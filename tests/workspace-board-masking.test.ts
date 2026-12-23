@@ -229,6 +229,13 @@ const hostile: Record<string, Shape> = {
   'the header with its scheme repeated': fill('Authorization: Bearer '),
   'half the header name': fill('Proxy-Author'),
   'the word Bearer': fill('Bearer '),
+  'flags without a value': fill('--token '),
+  'a flag and one long name': fill('a-', '--token-'),
+  'flags in quotes': fill('"--token", "'),
+  'calls that never close': fill('("token", "'),
+  'the word curl': fill('curl -u '),
+  'one curl and many colons': fill('a: -u b', 'curl '),
+  'quotes as a shell writes them': fill(`'"'"'`, `--token '`),
   'escaped quotes that never close': fill('\\\\"token\\\\":\\\\"a'),
   'escaped literals added up under a name': fill('\\\\"token\\\\"=\\\\"a\\\\"+'),
   'one escaped literal and a long line': fill('\\\\"token\\\\"=\\\\"\\\\" + b '),
@@ -569,6 +576,18 @@ test.each(ways)('code and pages of JSON that a log writes as a string lose each 
   expect(masked('## Now\n{"msg":"const token = \\"abc12345\\" + \\"hunter2hunter2\\"","name":"Jane Doe-12"}\n')).toBe('## Now\n{"msg":"const token = [redacted]","name":"Jane Doe-12"}\n')
   expect(masked('## Now\n{\\"token\\": \\"[redacted]; password=hunter2hunter2\\"}\n')).not.toMatch(/hunter2/)
   for (const plain of ['{"msg":"{\\"token\\": \\"\\", \\"name\\": \\"Jane Doe-12\\"}"}', '{"msg":"token = \\"\\"\\nnext \\"Jane Doe-12\\""}']) expect(masked(`## Now\n${plain}\n`)).toBe(`## Now\n${plain}\n`)
+})
+
+test.each(ways)('a command line loses the secret behind its flag, and a call the one behind the name: %s', (way, masked) => {
+  const shown: string[] = []
+  for (const line of ['login --password @', 'login --password "two @"', "x --token '@' --y", '`tool --api-key @`', '{"cmd":"login --password @ --x"}', '{"cmd":"login --password \\"two @\\" --x"}', 'spawn("x", ["--password", "@"])', "['--api-key','@']", '--db-pass @;', '-password @', 'localStorage.setItem("token", "@")', "f('client_secret', '@')", '{"js":"f(\\"token\\", \\"@\\")"}', 'curl -u admin:@ https://x', 'curl -s -X POST --user "admin:@" x', "sshpass -p '@' ssh x", 'sshpass -p@ ssh', "--password 'it'\"'\"'s @'", '--password a\\ @', '- `--token @`: x', '(--token @)', '--passphrase "@', '$ x --secret=@']) for (const secret of ['hunter2hunter2', 'hunter']) {
+    // A page's own script may say a short plain word: localStorage.setItem('token', 'none yet').
+    if (way === 'a page' && secret === 'hunter' && /[a-zA-Z(]\(\\?["']/.test(line)) continue
+    const text = line.replace('@', () => secret)
+    if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text)
+  }
+  expect(shown).toEqual([])
+  for (const line of ['use --token to sign in', 'the `--password` flag', 'x --token $TOKEN --y', 'x --token "$TOKEN"', 'x --token "${API_TOKEN}"', 'x --token $(cat ~/.t) y', 'x --token <token>', 'x --password-file /run/secrets/a', 'docker login --password-stdin host1234', 'x --no-password abc12345', 'x --max-tokens 1200', 'x --key ./certs/key.pem', 'x --seed 42', 'x --token --verbose', '--sort-key name', "f('password', 'string')", "f('token', 'token')", "['password', 'username', 'email12']", 'docker run -u 1000:1000 x', "input('key', 'Enter')", 'npm run x -- --keys', 'x --token [redacted] y', 'curl -u admin:$PASS x', '--token, --password and --x', '--password …', '-key 3']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a plain setting has its value there and no name, so a word without quotes is hidden: %s', (_, masked) => {

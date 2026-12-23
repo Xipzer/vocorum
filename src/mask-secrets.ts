@@ -431,6 +431,15 @@ const AUTHORIZATION = /\b((?:Proxy-)?Authorization(?:\\{0,7}["'`])?[ \t]*[:=][ \
 const BEARER = /\b(Bearer[ \t]+)[A-Za-z0-9._~+/=-]{16,}/g
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{1,30}:\/\/[^\s:@/]{0,256}:)[^\s@/]{1,1024}(?=@)/gi
 
+function hideSpans(text: string, spans: Span[]) {
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])
+  let out = '', from = 0
+  for (const [start, end] of spans) {
+    if (start >= from) out += text.slice(from, start) + REDACTED
+    from = Math.max(from, end)
+  }
+  return out + text.slice(from)
+}
 // name=value, name: value and "name": "value": the name stays, a value that could be a secret
 // goes. The scan moves on from the end of each value it has judged, so nothing is read twice.
 function maskAssigned(text: string, page: boolean, going?: (start: number) => void) {
@@ -525,14 +534,51 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
   }
   // Once: from there on no other statement begins a chain of its own.
   if (reach === Infinity) going?.(chain)
-  if (!spans.length) return text
-  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])
-  let out = '', from = 0
-  for (const [start, end] of spans) {
-    if (start >= from) out += text.slice(from, start) + REDACTED
-    from = Math.max(from, end)
+  return spans.length ? hideSpans(text, spans) : text
+}
+
+// A command line gives a secret without "=" or ":": --password x, --token "x y", also as a list of arguments ("--token", "x").
+// And a call with a secret's name as its first argument: setItem('token', 'x').
+const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=\((\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
+// A flag that says where the secret is, or that there is none.
+const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])/i
+// What stands in its place: a variable, a command's output, a placeholder.
+const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\w{1,60}%|<[^>\n]{0,80}>?|\[[^\]\n]{0,80}\]?|\{\{[^}\n]{0,80}\}\}|\.{2,3}|…|\*+)$/
+// The words that follow a flag in a sentence about it.
+const SENTENCE = /^(?:a|an|and|are|as|at|be|but|by|can|does|flag|flags|for|from|goes|has|if|in|into|is|it|its|must|needs|not|of|on|option|options|or|shows|so|takes|that|the|then|to|was|when|which|will|with|without)[.,:]?$/i
+const ARGUMENT = /(?:[^\s"'`;|<>()\\]|\\ |\\(?!["'`\\nrt])[^\s]?)+/y
+// curl -u name:secret, sshpass -p secret.
+const LOGIN = /\b(?:curl\b[^\n]{0,400}?[ \t](?:-u|--(?:proxy-)?user)[ \t=]{0,8}\\{0,7}["']?[^\s:"'\\]{1,80}:|sshpass[ \t]{1,8}-p[ \t]{0,8}(?=[^\s]))/g
+function argument(text: string, at: number): Span {
+  const held = escaped(text, at)
+  if (held) return held
+  const quote = QUOTED[text[at] ?? '']
+  if (!quote) { ARGUMENT.lastIndex = at; return [at, ARGUMENT.test(text) ? ARGUMENT.lastIndex : at] }
+  let end = at
+  // A quote inside quotes, as a shell writes it: 'it'"'"'s'.
+  do { quote.lastIndex = end + 1; quote.test(text); end = quote.lastIndex } while (text.startsWith(`'"'"'`, end) && (end += 4))
+  return [at + 1, end]
+}
+function maskArguments(text: string, page: boolean) {
+  const spans: Span[] = []
+  FLAG.lastIndex = LOGIN.lastIndex = 0
+  for (let m = FLAG.exec(text); m; m = FLAG.exec(text)) {
+    const at = FLAG.lastIndex, call = m[3] !== undefined, name = (m[1] ?? m[3]!).replace(/-/g, '_'), strength = nameStrength(name)
+    if (!strength || (!call && ELSEWHERE.test(name))) continue
+    const [start, end] = argument(text, at), value = text.slice(start, end), quoted = start > at
+    if (!value || value.startsWith(REDACTED) || STAND_IN.test(value) || (!quoted && (/^--?[A-Za-z]/.test(value) || SENTENCE.test(value)))) continue
+    if (strength === WEAK && /[/\\]|\.\w{1,5}$/.test(value)) continue
+    TYPE.lastIndex = start
+    if (call && ((TYPE.test(text) && TYPE.lastIndex === end) || value.toLowerCase() === m[3]!.toLowerCase())) continue
+    if (secretLike(value, page && call ? WEAK : strength, quoted && !(page && call))) spans.push([start, end])
+    FLAG.lastIndex = Math.max(at, end)
   }
-  return out + text.slice(from)
+  for (let m = LOGIN.exec(text); m; m = LOGIN.exec(text)) {
+    const [start, end] = argument(text, LOGIN.lastIndex), value = text.slice(start, end)
+    if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value)) spans.push([start, end])
+    LOGIN.lastIndex = Math.max(LOGIN.lastIndex, end)
+  }
+  return spans.length ? hideSpans(text, spans) : text
 }
 
 // Encoded data: a data: URL's base64, or any unbroken base64 run of 1 KB or more with a + or /
@@ -563,6 +609,7 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
+  safe = maskArguments(safe, page)
   return maskAssigned(safe, page, blocks && ((start) => {
     // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
     // block takes lines away, and with one in it the whole part is read again.
