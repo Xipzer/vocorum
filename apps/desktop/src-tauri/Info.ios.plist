@@ -26,6 +26,16 @@
     <string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string>
   </array>
+  <!-- The window waits for its screen (UIKit's scene). Without this it was made before iPadOS had connected one, and
+       a trackpad's strokes kept the axes of an iPad held upright: held sideways, up and down arrived as left and
+       right and no list moved (Xipz, 20 to 23 Dec). One window, as before. -->
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <false/>
+    <key>UISceneConfigurations</key>
+    <dict/>
+  </dict>
   <!-- An iPhone with a 120 Hz screen holds an app's own animations to 60 Hz unless it asks: the
        keyboard then moves at 120 and the message box beside it at 60, which reads as stutter (the
        iOS Simulator is 60 Hz and cannot show it). With this the web view's composited moves
