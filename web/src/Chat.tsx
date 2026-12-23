@@ -1265,6 +1265,8 @@ const MessageItem = memo(function MessageItem({
   // A buttons message answered: as on Discord, the bot's own edit shows, one grey line
   // `clicked "<label>"` (edited) in place of the buttons.
   const clicked = clickedLabel(message)
+  const asked = useRef(false)
+  if (clicked === null && message.components?.length) asked.current = true
   const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
   const spoken = isVoiceNote(message)
   // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
@@ -1635,7 +1637,7 @@ const MessageItem = memo(function MessageItem({
           </>} />
         ) : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
-            <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />
+            <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
@@ -2253,12 +2255,13 @@ function usePanel(channelId: string, output: boolean) {
 }
 
 // In place of a message's buttons once one was pressed and the bot answered (Discord shows a grey
-// "clicked" line): a tick in the pressed button's colour, "Chose", the label, and when.
+// "clicked" line): a tick in the pressed button's colour, "Chose", the label, and when. Where the
+// buttons stood on the screen it comes with a move.
 const CLICKED_TONE: Record<number, string> = { 1: 'primary', 3: 'success', 4: 'danger' }
-function ClickedMarker({ label, style, at }: { label: string; style?: number; at: string | null }) {
+function ClickedMarker({ label, style, at, arriving }: { label: string; style?: number; at: string | null; arriving: boolean }) {
   const tone = (style !== undefined && CLICKED_TONE[style]) || 'neutral'
   return (
-    <div className={`clicked-marker ${tone}`}>
+    <div className={`clicked-marker ${tone}${arriving ? ' arriving' : ''}`}>
       <Icon name="check" size={14} />
       <span>Chose</span>
       <span className="clicked-label">{label}</span>

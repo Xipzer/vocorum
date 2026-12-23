@@ -194,5 +194,20 @@ check('a green button and a red one keep the theme\'s green and red, never the a
   const marker = line.locator('.clicked-marker')
   await marker.waitFor()
   for (const [tick, green] of await fills(marker.locator('svg'), '--success-button', 'color')) expect(tick).toBe(green)
+  // Its words and its time stand on one line.
+  const foot = (part: string) => marker.locator(part).evaluate((el) => { const at = document.createElement('i'); at.style.cssText = 'display:inline-block;width:0;height:0'; el.append(at); const y = at.getBoundingClientRect().bottom; at.remove(); return y })
+  expect(Math.abs((await foot('.clicked-label')) - (await foot('.clicked-at')))).toBeLessThan(0.1)
+  await p.context().close()
+}, 60_000)
+
+check('the line comes with a move where the buttons stood', async () => {
+  const pick = await channel.send({ content: '', components: [{ type: 1, components: [button('move:ok', 'Go', 1), button('move:no', 'Wait')] }] } as never)
+  const p = await open(440, 956)
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await p.locator(`#m-${pick.id} .action-row`).waitFor()
+  await p.evaluate(() => document.addEventListener('animationstart', (e) => ((window as unknown as { moves: string[] }).moves ??= []).push(e.animationName)))
+  await pick.edit({ content: '-# clicked "Go"', components: [] })
+  await p.locator(`#m-${pick.id} .clicked-marker`).waitFor()
+  await expect.poll(() => p.evaluate(() => (window as unknown as { moves?: string[] }).moves ?? [])).toEqual(expect.arrayContaining(['fade', 'lit-sign']))
   await p.context().close()
 }, 60_000)
