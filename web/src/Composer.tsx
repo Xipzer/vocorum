@@ -1296,7 +1296,9 @@ export function Composer({
   useEffect(() => {
     const again = (event: Event) => {
       const { thread, text: back } = (event as CustomEvent<SendAgain>).detail
-      if (thread !== channelId || command || recording) return
+      if (thread !== channelId) return
+      if (recording) return void store.fail('Finish the recording in the box first.')
+      if (command) return void store.fail(`Send or remove /${command.name} in the box first.`)
       const returned = beforeInvite(back)
       if (!returned) return
       recoverText(returned, 'after')
