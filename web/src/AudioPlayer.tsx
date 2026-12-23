@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { PanelError } from './ErrorNote.tsx'
 import { useFailed } from './hub-away.ts'
 import { SendMark } from './SendMark.tsx'
-import { useSoundWaits } from './sound-waits.ts'
+import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 import { Icon } from './icons.tsx'
 import { handling } from './perf.ts'
 import { playingFile } from './VoiceMini.tsx'
@@ -22,7 +22,7 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
   const [speed, setSpeed] = useState(0)
   const [muted, setMuted] = useState(false)
   const [failed, setFailed] = useFailed()
-  const waits = useSoundWaits(audio, playing)
+  const waits = useSoundWaits(audio, playing), file = useOwnSound(url, audio)
   const draw = () => {
     const el = audio.current
     if (!el) return
@@ -102,12 +102,12 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
       </button>
       <audio
         ref={audio}
-        src={url}
+        src={file.src}
         muted={muted}
         // WebKit forgets a mute pressed before the first play as it loads the sound.
         onVolumeChange={(e) => { if (e.currentTarget.muted !== muted) e.currentTarget.muted = muted }}
         preload="metadata"
-        onError={() => { setPlaying(false); setFailed(true) }}
+        onError={() => { if (file.lose()) return; setPlaying(false); setFailed(true) }}
         onDurationChange={(e) => { setTotal(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0); draw() }}
         onPlay={(e) => {
           if (e.currentTarget.paused) return

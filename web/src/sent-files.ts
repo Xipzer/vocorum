@@ -27,9 +27,9 @@ const KEPT_MAX = 60
 const AFTER_SHOWN_MS = 5 * 60_000
 const kept = new Map<string, { url: string; film?: boolean; frame?: string; timer?: ReturnType<typeof setTimeout> }>()
 
-/** `from`: the file, or the address of a photo in the phone's library. */
+/** `from`: the file or the voice note, or the address of a photo in the phone's library. */
 export function keepPicture(id: string, from: Blob | string) {
-  if (kept.has(id) || (typeof from !== 'string' && !/^(image|video)\//.test(from.type))) return
+  if (kept.has(id) || (typeof from !== 'string' && !/^(image|video|audio)\//.test(from.type))) return
   kept.set(id, typeof from === 'string' ? { url: from } : { url: URL.createObjectURL(from), film: from.type.startsWith('video/') })
   for (const old of kept.keys()) {
     if (kept.size <= KEPT_MAX) break

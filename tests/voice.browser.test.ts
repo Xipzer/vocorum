@@ -366,6 +366,11 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   expect(await voiceNotes(page).count()).toBe(before + 1)
   await released(page)
   await expect(page.locator('.composer textarea').inputValue()).resolves.toBe('Later, please')
+  // The hub's row plays from the recording made here, and from the hub's copy once that will not play.
+  const sent = voiceNotes(page).last().locator('audio')
+  expect(await sent.getAttribute('src')).toMatch(/^blob:/)
+  await sent.dispatchEvent('error')
+  await expect.poll(() => sent.getAttribute('src')).toMatch(/^\/attachments\//)
   await context.close()
 }, 120_000)
 

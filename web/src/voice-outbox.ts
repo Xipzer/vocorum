@@ -21,6 +21,7 @@ import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contr
 import { drain, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
+import { keepPicture } from './sent-files.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
@@ -93,6 +94,8 @@ function confirmVoice(id: string) {
   confirmed.add(id)
   window.setTimeout(() => confirmed.delete(id), 700)
 }
+/** The hub's row of a note plays from the recording too: its copy had to come back first (sent-files.ts). */
+const stays = (d: VoiceDraft, message: Message) => { const file = message.attachments?.[0]; if (file) keepPicture(file.id, d.blob) }
 export const voiceJustSent = (id: string) => confirmed.has(id)
 
 /** The note shown sending had no sound after all (recorder.ts onEmpty): its row goes. */
@@ -500,6 +503,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (d.delivery === 'fork') followFork(channelId, posted.id)
         // The hub's copy takes the row's place.
         confirmVoice(posted.id)
+        stays(d, posted)
         store.confirmNonce(posted, d.nonce!)
       }
       return await done()
@@ -654,6 +658,7 @@ if (typeof window !== 'undefined') {
       // On its way now: that send ends it, knowing the hub has it. Waiting: it is let go here.
       if (note.sending && d.delivery === 'fork') followFork(message.channel_id, message.id)
       confirmVoice(message.id)
+      stays(d, message)
       sendFeedback(nonce, 'success')
       seen.add(d.key)
       if (note.sending) {

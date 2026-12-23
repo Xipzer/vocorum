@@ -1,5 +1,25 @@
-// A sound he pressed Play on that does not come yet: on a slow line its button said Pause, as if it played.
-import { useEffect, useState, type RefObject } from 'react'
+// A sound on a slow line. One he pressed Play on that does not come yet: its button said Pause, as if it played. And one
+// this device has just sent: it plays from its own file, not from the hub's copy of it.
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { pictureLost, sentPicture } from './sent-files.ts'
+
+/** What to play for the hub's `url`. `lose`: it would not play; true when that was its own file and the hub's follows. */
+export function useOwnSound(url: string, player: RefObject<HTMLMediaElement | null>) {
+  const own = useMemo(() => sentPicture(url), [url]), [lost, setLost] = useState<string>()
+  const src = lost !== url && own ? own : url, going = useRef(false)
+  useEffect(() => {
+    if (!going.current) return
+    going.current = false
+    void player.current?.play().catch(() => {})
+  }, [src])
+  return { src, lose: () => {
+    if (src === url) return false
+    going.current = player.current?.paused === false
+    pictureLost(url)
+    setLost(url)
+    return true
+  } }
+}
 
 const NEWS = ['play', 'playing', 'pause', 'waiting', 'canplay', 'error', 'emptied', 'ended', 'seeked']
 

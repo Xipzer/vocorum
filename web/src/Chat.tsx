@@ -118,7 +118,7 @@ import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { MessagePlace } from './video-copy.ts'
-import { useSoundWaits } from './sound-waits.ts'
+import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -159,9 +159,10 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   const [playing, setPlaying] = useState(false)
   // A note that would not load while the hub was away is offered again once it is back.
   const [failed, setFailed] = useFailed()
-  const waits = useSoundWaits(audio, playing)
+  const waits = useSoundWaits(audio, playing), own = useOwnSound(url, audio)
   // A note that fails while it starts has had its play event and never gets a pause: it is not playing.
   const fail = () => {
+    if (own.lose()) return
     setPlaying(false)
     setFailed(true)
   }
@@ -321,7 +322,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
       </button>
       <audio
         ref={audio}
-        src={url || undefined}
+        src={own.src || undefined}
         muted={muted}
         // WebKit forgets a mute pressed before the first play as it loads the sound.
         onVolumeChange={(e) => { if (e.currentTarget.muted !== muted) e.currentTarget.muted = muted }}

@@ -87,6 +87,22 @@ test.skipIf(webkit)('one still on its way after Play turns a ring in its button,
   await p.context().close()
 }, 60_000)
 
+test.skipIf(webkit)('one he has just sent plays from its own file, and goes on from the hub when that is gone', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'mine.wav', mimeType: 'audio/wav', buffer: tone(30) })
+  await p.locator('.composer textarea').first().fill('My own sound')
+  await p.keyboard.press('Enter')
+  const row = p.locator('.chat .message:not(.local)').filter({ hasText: 'My own sound' }), audio = row.locator('audio'), button = row.locator('.voice-play')
+  await expect.poll(() => audio.getAttribute('src'), { timeout: 15_000 }).toMatch(/^blob:/)
+  await button.click()
+  await expect.poll(() => audio.evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0)
+  await audio.dispatchEvent('error')
+  await expect.poll(() => audio.getAttribute('src')).toMatch(/^\/attachments\//)
+  await expect.poll(() => audio.evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(webkit)('the Workspace has the same player, and keeps the place', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'light' })
   await f.go(p, `#/c/${f.demo.website.id}`)

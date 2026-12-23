@@ -24,6 +24,7 @@ beforeAll(async () => {
       import { api } from './api.ts'
       import { bindInput, inputHub } from './input-owner.ts'
       import { listVoice, saveVoice, sentKey, voiceKey } from './voiceDraft.ts'
+      import { sentPicture } from './sent-files.ts'
       import './outbox.ts'
       import './voice-outbox.ts'
       const channel = '71', me = { id: '31', username: 'Reader' }, nonce = '991', id = '1000000000000000001'
@@ -51,6 +52,8 @@ beforeAll(async () => {
         start(phase) { hold = phase ?? null; window.dispatchEvent(new Event('online')) },
         held: () => !!release,
         resume() { const r = release; release = null; r() },
+        // The recording the hub's row plays from, when it is this window's own.
+        async own() { const url = sentPicture('/attachments/111/a.ogg'); return url ? (await fetch(url)).text() : null },
         gateway() { store.apply('MESSAGE_CREATE', copy()) },
         async history() { api.messages = async () => ({ messages: [copy()], hasMore: false }); await store.loadMessages(channel, { refresh: true, inPlace: true }) },
         async seen() {
@@ -90,6 +93,7 @@ for (const signal of ['history', 'gateway'] as const) test.skipIf(!executablePat
     await expect.poll(() => shown(a!)).toBe(1)
     await a!.evaluate(signal === 'history' ? 'scene.history()' : 'scene.gateway()')
     await expect.poll(() => seen(a!)).toEqual({ local: [], hub: 1, disk: [] })
+    expect(await a!.evaluate('scene.own()')).toBe('aaaa')
     await a!.evaluate('scene.history()')
     expect(await seen(a!)).toEqual({ local: [], hub: 1, disk: [] })
     expect(errors).toEqual([])
@@ -126,6 +130,7 @@ for (const kind of ['other', 'other posted'] as const) for (const signal of ['hi
     const after = await seen(a!)
     expect(after.local).toEqual([{ failed: 'Review', waiting: false }])
     expect(after.hub).toBe(1)
+    expect(await a!.evaluate('scene.own()'), 'another take is never played for it').toBe(null)
     expect(after.disk).toEqual([{ attachment: '222', posted: kind === 'other' ? null : ['222'] }])
     expect(errors).toEqual([])
   } finally { await context.close() }
