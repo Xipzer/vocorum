@@ -70,7 +70,9 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
           </button>
         </div>
       )}
-      {ask.above && <p className="approval-note">{ask.above.missing ? <><b>The last {ask.above.missing.toLocaleString('en')} of {ask.above.of.toLocaleString('en')} characters are not shown.</b> The rest is above. If in doubt, deny it.</> : 'All of it is shown above.'}</p>}
+      {ask.above && !ask.above.missing && !ask.above.lost && <p className="approval-note">All of it is shown above.</p>}
+      {ask.above?.lost && <p className="approval-note"><b>Part of the text above could not be sent.</b> If in doubt, deny it.</p>}
+      {Boolean(ask.above?.missing) && <p className="approval-note"><b>The last {ask.above!.missing.toLocaleString('en')} of {ask.above!.of.toLocaleString('en')} characters are not shown.</b> The rest is above. If in doubt, deny it.</p>}
       {open && ask.cut && <p className="approval-note">Cut short: this is not all of it.</p>}
       {open ? (
         <div className="approval-actions">

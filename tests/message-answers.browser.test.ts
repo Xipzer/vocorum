@@ -108,7 +108,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) {
       const accept = card.getByRole('button', { name: 'Accept', exact: true })
       await accept.waitFor()
       await capture('open')
-      expect.soft(await card.locator('.approval-actions button').allInnerTexts()).toEqual(['Accept'])
+      expect.soft((await card.locator('.approval-actions button').allInnerTexts()).map(t => t.trim())).toEqual(['Accept'])
       const refusal = p.waitForResponse('**/client/interactions')
       await accept.click()
       await (await refusal).finished()

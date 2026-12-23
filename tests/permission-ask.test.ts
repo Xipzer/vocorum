@@ -41,6 +41,9 @@ test('a request in the messages above the card: whole, or how much of it is not 
   const lines = (said: string) => ['**From:** `Shop Backend`', '**Type:** `bash`', `**Pattern:** ${said}`]
   expect(parsePermission(now(lines('the text above, whole'), '✓ _Accepted_'))).toMatchObject({ patterns: [], above: { missing: 0 }, outcome: 'accepted' })
   expect(parsePermission(now(lines('the text above. **Its last 2000 of 20000 characters are not shown.** If in doubt, deny it and ask the agent for a shorter one.')))).toMatchObject({ patterns: [], above: { missing: 2000, of: 20000 }, outcome: null })
+  const lost = '**Part of the text above could not be sent.** If in doubt, deny it.'
+  expect(parsePermission(now([...lines('the text above, whole'), lost]))).toMatchObject({ patterns: [], above: { missing: 0, lost: true } })
+  expect(parsePermission(now([...lines('`ls`'), lost]))).toBeNull()
   // The same words in a command are a command.
   expect(parsePermission(now(lines('`the text above, whole`')))).toMatchObject({ patterns: ['the text above, whole'], above: null })
   expect(parsePermission(now(lines('the text above, whole, and the backups')))).toBeNull()

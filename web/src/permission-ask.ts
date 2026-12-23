@@ -10,12 +10,13 @@ export type PermissionAsk = {
   outside: boolean
   /** The message was too short for all of it: the last pattern stops in the middle. */
   cut: boolean
-  /** Too long for the card, it stands in the messages above it: how much of it does not. */
-  above: { missing: number; of: number } | null
+  /** Too long for the card, it stands in the messages above it: how much of it does not, and whether one of them was lost. */
+  above: { missing: number; of: number; lost: boolean } | null
   outcome: 'accepted' | 'always' | 'rejected' | 'expired' | 'dismissed' | 'over' | null
 }
 
 const ABOVE = /^the text above(?:, whole$|\. \*\*Its last (\d+) of (\d+) characters are not shown\.\*\* If in doubt, deny it and ask the agent for a shorter one\.$)/
+const LOST = /(\n\*\*Pattern:\*\* the text above[^\n`]*)\n\*\*Part of the text above could not be sent\.\*\* If in doubt, deny it\.$/
 const HEAD = /^\s*(⚠️?\s*)?\*\*Permission Required\*\*[ \t]*(?=\n|$)/i
 // Only the last line says it: what is asked for can hold any of these words itself.
 const ENDS: Array<[RegExp, NonNullable<PermissionAsk['outcome']>]> = [
@@ -34,6 +35,8 @@ export function parsePermission(content: string): PermissionAsk | null {
   const last = rest.slice(rest.lastIndexOf('\n') + 1).trim()
   const outcome = ENDS.find(([says]) => says.test(last))?.[1] ?? null
   if (outcome) rest = rest.slice(0, rest.lastIndexOf('\n') + 1).trimEnd()
+  const lost = LOST.test(rest)
+  if (lost) rest = rest.replace(LOST, '$1')
   const at = /^\*\*Pattern:\*\*[ \t]*/m.exec(rest)
   const before = at ? rest.slice(0, at.index) : rest, asked = at ? rest.slice(at.index + at[0].length) : ''
   const field = (name: string) => new RegExp(`^\\*\\*${name}:\\*\\*[ \\t]*\`([^\`]*)\`[ \\t]*$`, 'm').exec(before)?.[1] ?? null
@@ -52,7 +55,7 @@ export function parsePermission(content: string): PermissionAsk | null {
   const unknown = before.replace(outside, '').replace(/^\*\*(?:From|Type):\*\*[ \t]*`[^`]*`[ \t]*$/gm, '')
   if (/[^\s,]/.test(left) || /\S/.test(unknown)) return null
   // The old wording put several into one pair of backticks.
-  return { type, patterns: (head[1] ? patterns.flatMap((p) => p.split(', ')) : patterns).filter(Boolean), from: field('From'), outside: outside.test(before), cut, above: far && { missing: Number(far[1] ?? 0), of: Number(far[2] ?? 0) }, outcome }
+  return { type, patterns: (head[1] ? patterns.flatMap((p) => p.split(', ')) : patterns).filter(Boolean), from: field('From'), outside: outside.test(before), cut, above: far && { missing: Number(far[1] ?? 0), of: Number(far[2] ?? 0), lost }, outcome }
 }
 
 type Part = { type: number; [field: string]: unknown }
