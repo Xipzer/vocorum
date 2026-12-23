@@ -21,6 +21,10 @@
 .outlines[data-of='page'] { flex: 1; gap: 20px; padding: 24px 20px; }
 .outlines[data-of='page'] .outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
 .outlines[data-of='line'] .outline { height: 20px; }
+.outlines[data-of='head'] .outline { height: 1lh; }
+.outlines[data-of='notice'] .outline { align-items: flex-start; gap: 17px; min-height: 98px; padding: 15px 17px 15px 24px; }
+.outlines[data-of='notice'] .outline-mark { width: 48px; height: 48px; }
+.outlines[data-of='notice'] .outline > span { padding-top: 4px; }
 .outlines[data-of='choice'] .outline { min-height: 36px; padding: 0 8px; }
 .outlines[data-of='choice'] .outline-mark { width: 18px; height: 18px; border-radius: var(--r-inline); }
 .sheet-layer.phone .outlines[data-of='choice'] .outline { min-height: var(--sheet-row-h); padding: 0 16px; gap: 15px; }
@@ -28,7 +32,7 @@
 .outlines[data-of='emoji'] .outline { height: 48px; justify-content: center; }
 
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
-.panel-body > .outlines:is([data-of='find'], [data-of='card'], [data-of='tile']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
+.panel-body > .outlines:is([data-of='find'], [data-of='card'], [data-of='tile'], [data-of='notice']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
 
 /* What is there within a moment shows no sign that it was waited for; its room is kept from the start.
    A screen has the sign for itself, so a whole page's mark (LoadingMark) does not wait. */

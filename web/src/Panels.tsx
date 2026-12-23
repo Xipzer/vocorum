@@ -1755,13 +1755,16 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
       {activity}
       {drawn.mentions && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
-      {reading ? <InboxRead error={null} retry={source.retry} /> : <>
+      {reading ? <>
+        {activity.length === 0 && <div className="panel-section notif-section"><Outlines of="head" /></div>}
+        <Outlines of="notice" rows={8} label="Loading inbox" />
+      </> : <>
         {error && <InboxRead error={error} retry={source.retry} />}
         {agentsNote}
         {failed && listStatus(failed)}
       </>}
       {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
-        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <Outlines of="notice" rows={8} label="Loading inbox" />
       )}
     </StillRows>
   )
@@ -2878,6 +2881,20 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       {sheet && <Sheet spec={sheet} onClose={() => (setSheet(null), setOpened(null))} />}
     </Panel>
   ) : null
+  // Not read yet: two groups, as those online and offline come, their heads not yet said.
+  if (thread && !left && !participants && !retry) return (
+    <Panel title="Members" icon="members" kind="members" onClose={onClose}>
+      <div className="panel-body">
+        {[3, 2].map((rows, i) => {
+          const people = <Outlines of="person" rows={rows} label={i ? undefined : 'Loading members'} />
+          return <Fragment key={rows}>
+            <div className="panel-section"><Outlines of="head" /></div>
+            {cards ? <div className="member-card">{people}</div> : people}
+          </Fragment>
+        })}
+      </div>
+    </Panel>
+  )
   if (thread && !participants?.size) return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">

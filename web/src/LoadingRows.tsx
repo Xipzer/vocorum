@@ -26,8 +26,9 @@ export function LoadingRows({ rows, label, className = '' }: { rows: readonly Ou
 
 /** The rows a list will have, by their shape; the sizes are in outlines.css.
  *  person: a picture and a name. find: a square and two lines. card: a name with lines under it.
+ *  notice: a phone's notification, a face and what it says. head: a section's title.
  *  choice: a menu's row, an icon and a name. emoji: the picker's grid. tile: a grid of pictures. setting: two lines. page: a document. line: one line. */
-export type OutlineShape = 'person' | 'find' | 'card' | 'tile' | 'setting' | 'page' | 'line' | 'choice' | 'emoji'
+export type OutlineShape = 'person' | 'find' | 'card' | 'tile' | 'setting' | 'page' | 'line' | 'choice' | 'emoji' | 'notice' | 'head'
 /** Each row's lines, as a share of its room; the first is the brighter one, a name. */
 const LINES: Record<OutlineShape, readonly (readonly number[])[]> = {
   person: [[46], [34], [58], [40]],
@@ -39,15 +40,18 @@ const LINES: Record<OutlineShape, readonly (readonly number[])[]> = {
   line: [[72]],
   choice: [[46], [62], [38], [54]],
   emoji: Array.from({ length: 63 }, () => []),
+  notice: [[88, 46, 72], [80, 58], [92, 34, 81], [74, 66]],
+  head: [[30]],
 }
-const MARKED: readonly OutlineShape[] = ['person', 'find', 'tile', 'choice', 'emoji']
+const MARKED: readonly OutlineShape[] = ['person', 'find', 'tile', 'choice', 'emoji', 'notice']
 
 /** What stands in a list's place while it is read: nothing for a moment, then the outline of its rows, so
- *  that what comes takes its place and nothing moves. An empty list says so only once it was read. */
-export function Outlines({ of, label, rows = LINES[of].length }: { of: OutlineShape; label: string; rows?: number }) {
+ *  that what comes takes its place and nothing moves. An empty list says so only once it was read.
+ *  Without a `label` it is part of one that has it. */
+export function Outlines({ of, label, rows = LINES[of].length }: { of: OutlineShape; label?: string; rows?: number }) {
   return (
-    <div className="loading-rows outlines" data-of={of} role="status" aria-label={label}>
-      <span className="visually-hidden">{label}</span>
+    <div className="loading-rows outlines" data-of={of} {...(label ? { role: 'status', 'aria-label': label } : { 'aria-hidden': true })}>
+      {label && <span className="visually-hidden">{label}</span>}
       {Array.from({ length: rows }, (_, i) => LINES[of][i % LINES[of].length]!).map((lines, i) => (
         <div key={i} className="outline" aria-hidden="true">
           {MARKED.includes(of) && <i className="outline-mark" />}
