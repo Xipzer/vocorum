@@ -11,8 +11,9 @@ export const PEM = /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \
 // A name, then "=", ":" or ":=", wherever a name can start: at the start of the text, after
 // any character that is not part of a name (an indent, a diff mark, a list or quote marker, a
 // prompt, a timestamp, a table pipe, a backtick, a quote), or after an escaped line end or tab
-// in raw JSON. The quote behind it may be escaped, as in JSON that stands in a string. Not "==", "=>", "=~" or "::". An optional field's "?" may stand before the colon.
-const ASSIGNED = /(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))([A-Za-z_][A-Za-z0-9_]{0,159})(?:\\{0,7}["'`])?\??[ \t]*(:=|[=:])(?![=>~:])[ \t]*/g
+// in raw JSON. The quote behind it may be escaped, as in JSON that stands in a string.
+// Markdown and HTML close what makes the name bold before the colon or behind it: **Password:** x, **Password**: x. Not "==", "=>", "=~" or "::". An optional field's "?" may stand before the colon.
+const ASSIGNED = /(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))([A-Za-z_][A-Za-z0-9_]{0,159})(?:\\{0,7}["'`]|<\/\w{1,10}>)?(?:\*{1,3})?\??[ \t]*(:=|[=:])(?![=>~:])(?:(?<=:)(?:\*{1,2}|_{1,2}|<\/\w{1,10}>){1,2}(?=\s|$))?[ \t]*/g
 const HYPHENATED = /[A-Za-z0-9_-]/
 // The name rule shared with the import scanner, in any letter case, and its short words
 // (KEY, PASS, PWD, SEED) as the last or a middle word of a camelCase name: apiKey, sshKeyFile.
@@ -443,6 +444,14 @@ function hideSpans(text: string, spans: Span[]) {
 }
 // A pair says the secret's name in one field and its value in the next: {"name":"DB_PASSWORD","value":"x"}, or in YAML
 // name: DB_PASSWORD and value: x on the line below.
+// A row of two cells, a name and a value: | password | `x` |. In a head both are words, so a plain word stays there.
+const ROW = /(?:^|\n)[ \t]{0,8}\|[ \t]{0,40}[*_`"']{0,3}([A-Za-z_](?:[\w -]{0,60}\w)?)[*_`"']{0,3}:?[ \t]{0,40}\|[ \t]{0,40}(`?)([^\s|`]{1,300})\2[ \t]{0,400}\|[ \t]*(?=\r?\n|$)/g
+const maskRows = (text: string) => text.replace(ROW, (all, name: string, code: string, value: string) => {
+  const strength = nameStrength(name.replace(/[ -]+/g, '_'))
+  if (!strength || value.startsWith(REDACTED) || STAND_IN.test(value) || !secretLike(value, code ? strength : WEAK, false)) return all
+  const at = all.lastIndexOf(value)
+  return all.slice(0, at) + REDACTED + all.slice(at + value.length)
+})
 const PAIR_NAME = /^(?:name|key|label|variable|var|field|header)$/i
 const PAIR = /(\\{0,7}["'`])?([A-Za-z_][\w-]{0,80})\1?[ \t]{0,8},?[ \t]{0,8}(\r?\n[ \t]{0,40})?(?:\\{0,7}["'`])?(?:value|val|default|content)(?:\\{0,7}["'`])?[ \t]{0,8}:[ \t]{0,8}/iy
 const PAIR_OPEN = /(\\{0,7}["'`])?([A-Za-z_][\w-]{0,80})\1?[ \t\r]{0,8},?[ \t\r]{0,8}(?:\n|$)/y
@@ -693,7 +702,7 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  safe = safe.replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
+  safe = maskRows(safe).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
   // Both read the same text and what either hides is hidden: a mark of the one, put in first, would change what the other finds.
   return hideSpans(safe, [...argued(safe, page), ...assigned(safe, page, blocks && ((start) => {
     // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key

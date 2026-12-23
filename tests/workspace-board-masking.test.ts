@@ -236,6 +236,10 @@ const hostile: Record<string, Shape> = {
   'the word cookie': fill('Cookie: a='),
   'headers in quotes that never close': fill('-H "X-Token: '),
   'addresses with a user': fill('https://a1b2c3d4'),
+  'bold names': fill('**token:** '),
+  'stars after a name': fill('*', 'token'),
+  'rows of a table': fill('| token | a1b2 |\n'),
+  'one row of many cells': fill('| token '),
   'pairs without a value': fill('name: token\n'),
   'pairs on one line': fill('{"name":"token","value":'),
   'a pair and one long name': fill('a', 'name: '),
@@ -594,6 +598,12 @@ test.each(ways)('a password given to a tool, in a header, a cookie or an address
   expect(shown).toEqual([])
   expect(masked('## Now\nhttps://hunter2hunter2@github.com/x\n')).toBe('## Now\nhttps://[redacted]@github.com/x\n')
   for (const line of ['mkdir -p dir/x', 'psql -p 5432', 'docker run -p 80:80 x', 'mysql -u root -p', 'tar -u a:b', 'cp -p a b', 'tsc -p tsconfig.json', 'claude -p "say hello"', 'docker login -u me -p $PW reg', 'curl -u $U:$P x', 'curl -u "$U:$P" x', 'curl -H "Accept: text/html" -H "X-Total: 12" x', 'curl -H "Authorization: Bearer $TOKEN" x', 'Cookie: theme=dark; lang=en', 'Set-Cookie: theme=dark; Max-Age=0; Domain=chat.example-1.test; Path=/a1b2c3d4', 'echo "$PW" | docker login --password-stdin', 'https://me@bitbucket.org/x', 'ssh://git@host/x', 'set -x EDITOR vim-9', 'set -euo pipefail', 'https://example.test/@name/12345']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('a name in bold, as a chat writes it, and a row of a table lose the value behind them: %s', (_, masked) => {
+  for (const line of ['**Password:** @', '**Password**: @', '- **API token**: `@`', '1. **Token:** @, for a day', '*Password:* @', '__Password:__ @', '***Password:*** @', '**Password** = @', '<b>Password:</b> @', '<b>Password</b>: @', '> **Password:** `@`', '**DB_PASSWORD:** "@"', '| password | `@` |', '| **API token** | `@` |', '| password | @2x |'])
+    for (const secret of ['hunter2hunter2', 'hunter']) expect(masked(`## Now\n${line.replace('@', () => secret)}\n`), line).not.toMatch(/hunter/)
+  for (const line of ['**Token**', '**Tokens:** 1200', '| password | Meaning |', '| token | name | count |', '| token | `$TOKEN` |', '**Name:** Jane-Doe-12', '| name | Jane-Doe-12 |', 'a ** token ** b-12345', '**Password:**', '2 * key * a1b2c3d4']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {
