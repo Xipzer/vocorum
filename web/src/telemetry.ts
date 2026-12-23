@@ -349,7 +349,8 @@ export class Recorder {
     this.off.push(onLineFault((fault) => this.add({ k: 'run-line', ...fault })))
 
     // Each tap the app was asked to play in his hand (haptics.ts).
-    this.off.push(onTap((tap) => this.add({ k: 'haptic', ...tap })))
+    // Told once it was played: kept at the moment it was asked for, so it stands in its order, and an erase meanwhile takes it.
+    this.off.push(onTap(({ at, ...tap }) => this.add({ k: 'haptic', ...tap, t: Math.round(Date.now() - (performance.now() - at)), m: Math.round(at) })))
 
     // Key presses as a count per burst, with the field they went to. Never which keys.
     let keys = 0, keysEnd = 0, keysIn: string | undefined

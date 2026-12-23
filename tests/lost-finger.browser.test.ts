@@ -17,15 +17,19 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 type Way = { live: number; deaf?: boolean }
-type Thumb = { way: Way; calls: string[]; taps: string[]; down: () => void; to: (dx: number, dy: number) => void; up: (dx?: number, dy?: number) => void; app: (ms: number) => void }
+type Thumb = { way: Way; calls: string[]; taps: string[]; asked: number[]; down: () => void; to: (dx: number, dy: number) => void; up: (dx?: number, dy?: number) => void; app: (ms: number) => void }
 declare global { interface Window { thumb: Thumb } }
 
 function standIn() {
-  const calls: string[] = [], taps: string[] = [], tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: any) => Promise<unknown>; transformCallback: (cb: (m: unknown) => void, once?: boolean) => number } }).__TAURI_INTERNALS__
+  const calls: string[] = [], taps: string[] = [], asked: number[] = [], tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: any) => Promise<unknown>; transformCallback: (cb: (m: unknown) => void, once?: boolean) => number } }).__TAURI_INTERNALS__
   const base = tauri.invoke, transform = tauri.transformCallback, heard = new Map<number, (m: unknown) => void>()
   tauri.transformCallback = (cb, once) => { const id = transform(cb, once); heard.set(id, cb); return id }
   tauri.invoke = async (cmd, args) => {
-    if (cmd === 'haptic') return void taps.push(args.kind)
+    if (cmd === 'haptic') {
+      taps.push(args.kind)
+      asked.push(Math.round(performance.now()))
+      return new Promise((played) => setTimeout(played, 150))
+    }
     if (!cmd.startsWith('mic_')) return base(cmd, args)
     calls.push(cmd)
     if (cmd === 'mic_start') setTimeout(() => heard.get(args.news.id)?.({ index: 0, message: { t: 'live' } }), window.thumb.way.live)
@@ -39,7 +43,7 @@ function standIn() {
     target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: 'touch', isPrimary: true, button: type === 'pointermove' ? -1 : 0, clientX: at.x, clientY: at.y }))
   }
   window.thumb = {
-    way: { live: 60 }, calls, taps,
+    way: { live: 60 }, calls, taps, asked,
     down: () => {
       const b = document.querySelector('.composer .mic')!.getBoundingClientRect()
       id++
@@ -141,6 +145,7 @@ test.skipIf(!behaviour)('ten voice notes in a row: every hold, lock and bin asks
   try {
     await expect.poll(() => p.evaluate(() => document.documentElement.dataset['recording'])).toBe('on')
     await taps()
+    await p.evaluate(() => { window.thumb.asked.length = 0 })
     for (let n = 0; n < 10; n++) {
       const how = (['fast', 'locked', 'binned', 'short'] as const)[n % 4]!, said = `${n + 1}: ${how}`
       if (how === 'short' || how === 'fast') {
@@ -161,11 +166,15 @@ test.skipIf(!behaviour)('ten voice notes in a row: every hold, lock and bin asks
       all.push(...want)
     }
     // Each is in his device's log, with how long the app took to play it.
+    await p.waitForTimeout(400)
     await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
     const dir = path.join(f.hub.options.paths.root, 'telemetry')
     const kept = () => fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.jsonl')).flatMap((file) => fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter(Boolean))
       .flatMap((line) => (JSON.parse(line) as TelemetryBatch).events).filter((e) => e.k === 'haptic')
     await expect.poll(() => kept().map((e) => e.s)).toEqual(all)
     expect(kept().every((e) => typeof e.ms === 'number')).toBe(true)
+    // Kept at the moment it was asked for, not when it had been played.
+    const asked = await p.evaluate(() => window.thumb.asked)
+    expect(kept().filter((e, i) => Math.abs(e.m - asked[i]!) > 40)).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)

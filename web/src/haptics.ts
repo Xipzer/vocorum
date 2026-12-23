@@ -25,8 +25,8 @@ export function setHaptics(on: boolean) {
 /** Whether this device can be felt at all: the iPhone app, or a browser that can vibrate a phone. */
 export const canFeel = () => appCan('haptics') || (typeof navigator.vibrate === 'function' && window.matchMedia('(pointer: coarse)').matches)
 
-/** One tap the page asked the app for. `ms`: until the app had played it; none where it did not say so in a second. */
-export type Tap = { s: HapticKind; ms?: number }
+/** One tap the page asked the app for. `at`: when (performance.now). `ms`: until the app had played it; none where it did not say so in a second. */
+export type Tap = { s: HapticKind; at: number; ms?: number }
 const listeners = new Set<(tap: Tap) => void>()
 /** Each tap asked of the app, for the device's log (telemetry.ts): one asked for and not felt is then iOS's. */
 export function onTap(fn: (tap: Tap) => void) {
@@ -44,7 +44,7 @@ export function haptic(kind: HapticKind) {
       if (told) return
       told = true
       clearTimeout(late)
-      for (const fn of listeners) fn({ s: kind, ...(ms !== undefined && { ms }) })
+      for (const fn of listeners) fn({ s: kind, at: from, ...(ms !== undefined && { ms }) })
     }
     const late = setTimeout(tell, 1_000)
     return void invoke('haptic', { kind }).then(() => tell(performance.now() - from), () => tell())
