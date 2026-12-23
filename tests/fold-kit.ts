@@ -93,8 +93,8 @@ export async function soundless(context: BrowserContext) {
   })()`)
 }
 /** What the app says before its keyboard moves: the keyboard's height on the screen (0: down). The page, opened as the app, moves its own layers. */
-export const appKeyboard = (p: Page, height: number) =>
-  p.evaluate(`(() => { const r = document.documentElement; r.dataset.kbAt = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', '${height}px'); r.style.setProperty('--kb-cover', '${height}px'); r.dataset.kb = ${height} ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) })()`)
+export const keyboardSaid = (height: number) => `(() => { const r = document.documentElement; r.dataset.kbAt = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', '${height}px'); r.style.setProperty('--kb-cover', '${height}px'); r.dataset.kb = ${height} ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) })()`
+export const appKeyboard = (p: Page, height: number) => p.evaluate(keyboardSaid(height))
 /** The screen's status bar and home bar: the page's safe-area insets (env(safe-area-inset-*)), in px. A test window has none
  *  until it is given them, so what would lie under a bar is not seen. Chromium only. */
 export async function safeArea(p: Page, insets: { top?: number; bottom?: number; left?: number; right?: number }) {

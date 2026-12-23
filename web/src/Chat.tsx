@@ -3208,7 +3208,7 @@ export function Chat({
     noteStood(el)
     const observer = new ResizeObserver(() => {
       const was = stood.current
-      if (!rewrapped(el) && !resized(el) && !steady.current(el, was)) follow.keep(el)
+      if (!rewrapped(el) && !resized(el, was) && !steady.current(el, was)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
       underLine(el)
     })
@@ -3419,15 +3419,22 @@ export function Chat({
     const value = String(Math.round(Math.min(1, Math.max(0, fromEnd(el) / UNDER_PX)) * 100) / 100)
     if (line && line.style.getPropertyValue('--under') !== value) line.style.setProperty('--under', value)
   }
-  const resized = (el: HTMLDivElement) => {
+  const resized = (el: HTMLDivElement, note = stood.current) => {
     const was = heldView.current
     if (!was.height || el.clientHeight === was.height || typeof follow.state === 'object') return false
     if (follow.reading(el)) return true
     if (follow.state === 'end' || follow.atEnd(was.fromEnd)) {
       follow.scroll(el, el.scrollHeight)
       follow.settle(el, 'end')
-    } else if (window.matchMedia('(pointer: coarse)').matches) follow.scroll(el, el.scrollHeight - el.clientHeight - was.fromEnd)
-    else return false
+    } else if (window.matchMedia('(pointer: coarse)').matches) {
+      // By the message he reads, not by what is under it: an answer can land there in the same frame.
+      const held = note?.width === el.clientWidth && note.height === was.height ? note.rows.find(({ id }) => el.querySelector(`#${CSS.escape(id)}`)) : undefined
+      const row = held && el.querySelector(`#${CSS.escape(held.id)}`)
+      follow.scroll(el, held && row
+        ? el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - held.top - (el.clientHeight - was.height)
+        : el.scrollHeight - el.clientHeight - was.fromEnd)
+      noteStood(el)
+    } else return false
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
     return true
   }
@@ -3933,7 +3940,7 @@ export function Chat({
           const el = e.currentTarget
           // Under his hand the hold is tried on the scroll too: a change in the same frame is seen only here.
           const note = stood.current
-          if (!rewrapped(el) && !resized(el) && follow.handOn()) steadied(el, note)
+          if (!rewrapped(el) && !resized(el, note) && follow.handOn()) steadied(el, note)
           const was = follow.state
           dragged(el, follow.scrolled(el))
           heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
