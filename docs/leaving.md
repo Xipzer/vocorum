@@ -37,6 +37,7 @@ vocorum uninstall
 This only lists what it would do:
 - stop and remove the hub's service, and the services of its Kimaki and admin agent;
 - stop anything running in the background;
+- if you set up Talk: sign its bot out and delete what it downloaded;
 - remove the `vocorum` command that setup made.
 
 When the list looks right:

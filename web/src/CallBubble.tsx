@@ -370,18 +370,21 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
  * A press held past HOLD_MS is a hold (`hold.down`, then `hold.up`), not a click: the bubble's fan and
  * the call screen share it. Letting go ends it wherever the pointer is (off the button, over a fold),
  * and so does the pointer being taken away, the window losing focus, the page being put away and the
- * button going. `pressed` says whether a click is the end of a hold (then not a click).
+ * button going. `pressed` says whether a click is the end of a hold (then not a click). `down` is true
+ * from the first moment of the press, before it is a hold; `after` is how long a press is to be one.
  */
-export function useHoldPress(hold: CallBubbleAction['hold'], onHolding?: (on: boolean) => void) {
+export function useHoldPress(hold: CallBubbleAction['hold'], onHolding?: (on: boolean) => void, after = HOLD_MS) {
   const live = useRef({ hold, onHolding })
   live.current = { hold, onHolding }
   const held = useRef<{ timer: number; holding: boolean; off: AbortController } | null>(null)
   const [holding, setHolding] = useState(false)
+  const [isDown, setDown] = useState(false)
   // True if a hold was ended (not a press let go before it became one).
   const end = useCallback(() => {
     const h = held.current
     held.current = null
     if (!h) return false
+    setDown(false)
     window.clearTimeout(h.timer)
     h.off.abort()
     if (!h.holding) return false
@@ -405,12 +408,18 @@ export function useHoldPress(hold: CallBubbleAction['hold'], onHolding?: (on: bo
       live.current.hold?.down()
       setHolding(true)
       live.current.onHolding?.(true)
-    }, HOLD_MS)
+    }, after)
     held.current = h
-    const id = e.pointerId
+    setDown(true)
+    const id = e.pointerId, from = e.nativeEvent.timeStamp
     // The click that may follow is the end of the hold, not a press.
     const over = () => { if (end()) el.dataset['held'] = '' }
-    const up = (ev: PointerEvent) => { if (ev.pointerId === id && held.current === h) over() }
+    // By the pointer's own clock: a busy page can run the timer before it hears that a tap was let go.
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id || held.current !== h) return
+      if (ev.type === 'pointerup' && ev.timeStamp - from < after) end()
+      else over()
+    }
     const options = { signal: off.signal, capture: true }
     window.addEventListener('pointerup', up, options)
     window.addEventListener('pointercancel', up, options)
@@ -426,7 +435,7 @@ export function useHoldPress(hold: CallBubbleAction['hold'], onHolding?: (on: bo
     delete b.dataset['held']
     return mark && e.detail > 0
   }
-  return { holding, onPointerDown: hold ? down : undefined, pressed }
+  return { holding, down: isDown, onPointerDown: hold ? down : undefined, pressed }
 }
 
 // One fanned-out button. With `hold`, a press held past HOLD_MS is a hold (down, then up when let

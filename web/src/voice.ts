@@ -35,6 +35,9 @@ export type VoiceUi = {
   // Why the last talk or call to a person ended, when the hub or the network ended it and not he (Talk.tsx shows it until
   // he dismisses it or starts another call).
   talkEnded: string | null
+  // How fast the agent talks to him: his speed, the speed while he holds, whether he holds, and the usual
+  // one. Null until the hub says that this agent's can be changed, so no control shows before.
+  speed: { rate: number; holdRate: number; hold: boolean; usual: number } | null
 }
 
 // Read where there is a page (the store, which ends a call on an account change, is also loaded in Node).
@@ -58,6 +61,7 @@ let ui: VoiceUi = {
   talk: false,
   person: false,
   talkEnded: null,
+  speed: null,
 }
 const listeners = new Set<() => void>()
 let releaseCall: (() => void) | undefined
@@ -168,6 +172,20 @@ export function holdTalk(down: boolean) {
   sendState()
 }
 
+// His speed for the agent's voice, kept by the hub for every device of his.
+export function setSpeed(rate: number) {
+  if (!ui.speed || session?.ws.readyState !== WebSocket.OPEN) return
+  session.ws.send(JSON.stringify({ op: 'speed', rate }))
+  set({ speed: { ...ui.speed, rate } })
+}
+
+// Faster while held: on when the button is held, off the moment it is let go (or the call goes first).
+export function holdSpeed(on: boolean) {
+  if (!ui.speed || ui.speed.hold === on || session?.ws.readyState !== WebSocket.OPEN) return
+  session.ws.send(JSON.stringify({ op: 'hold', on }))
+  set({ speed: { ...ui.speed, hold: on } })
+}
+
 export function setMute(mute: boolean) {
   held = false
   // In a call to a person it is of that call alone: pressed twice there, the next voice channel would open live.
@@ -267,6 +285,7 @@ export function leave() {
   held = false
   set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, person: false, mute })
   background(null)
+  if (ui.speed) set({ speed: null })
 }
 
 // A talk room goes on with the screen off or the app in the background where the platform lets it:
@@ -468,7 +487,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   ws.onmessage = (e) => {
     if (session !== s) return
     if (typeof e.data === 'string') {
-      const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number }
+      const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number }
+      if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: msg.hold === true, usual: msg.usual ?? 1 } })
       if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
       if (msg.op === 'error') set({ error: msg.message ?? 'Voice error' })
       // From the iPhone and iPad app: it let go of a speaker's audio that came too late (once per

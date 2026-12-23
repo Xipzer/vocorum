@@ -33,6 +33,7 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@discordjs/voice": "0.19.2",
     "@simplewebauthn/browser": "^13.2.2",
     "@tauri-apps/api": "2.12.5",
     "@types/node": "^24.11.0",

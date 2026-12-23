@@ -149,6 +149,10 @@ Move from Discord
   discord report           what moved, what was deleted, what Discord still keeps
   discord servers          which of your Discord servers the hub does not hold
 
+Talk
+  talk setup               talk to any thread aloud (preview: Linux, English; runs on this computer)
+  talk status|remove       how it is, or take all of it away again
+
 Bots and machines
   kimaki connect           an agent on this computer in one go, answering in #general
   kimaki setup <machine>   a Kimaki on this machine that lives on the hub

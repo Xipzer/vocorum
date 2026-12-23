@@ -24,6 +24,7 @@ import { endedTalk, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, us
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
+import { SpeedButton } from './VoiceSpeed.tsx'
 import { useGuest } from './guests/frames.ts'
 
 const NONE: Message[] = []
@@ -258,6 +259,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
       <div className="talk-screen-controls">
         <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
         <HoldButton action={speaker} />
+        <SpeedButton className="talk-screen-control" />
         <button className="talk-screen-stop" onClick={leave}>
           <Icon name="stop" size={22} />
           Stop
