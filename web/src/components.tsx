@@ -37,6 +37,11 @@ export function safeUrl(url: unknown): string | undefined {
 // control can be pressed. How the others look meanwhile: wait-ring.css.
 const Pending = createContext<{ id: string | null; take: (id: string) => boolean; release: () => void } | null>(null)
 
+// Nobody is there to answer a press: the agent's machine is not connected. Each control of its message reads this.
+const Unanswered = createContext(false)
+export const NoAnswerScope = Unanswered.Provider
+export const useUnanswered = () => useContext(Unanswered)
+
 export function AnswerScope({ children }: { children: ReactNode }) {
   const [id, set] = useState<string | null>(null)
   const held = useRef(false)
@@ -59,7 +64,7 @@ const Plain = ({ words }: { words: Array<string | undefined> }) => <>{words.map(
 // Buttons keep the style the bot gave them, as in Discord: primary (accent), secondary
 // (neutral), success (green), danger (red); link buttons open the URL.
 export function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
-  const pending = useContext(Pending)!
+  const pending = useContext(Pending)!, unanswered = useUnanswered()
   // Retry and a model selector can share the same bot custom_id.
   const control = useId()
   const busy = pending.id === control
@@ -83,7 +88,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   return (
     <button
       className={`button ${kind}`}
-      disabled={disabled || c['disabled'] || pending.id !== null}
+      disabled={disabled || unanswered || c['disabled'] || pending.id !== null}
       onClick={async () => {
         // One request in flight per message: a double click, or another button, must not answer too.
         if (!pending.take(control)) return
@@ -143,7 +148,8 @@ export function Select(props: SelectProps) {
   return <SelectPage key={page} {...props} control={control} />
 }
 
-function SelectPage({ c, interact, disabled, source = c, control }: SelectProps & { control: string }) {
+function SelectPage({ c, interact, disabled: off, source = c, control }: SelectProps & { control: string }) {
+  const unanswered = useUnanswered(), disabled = off || unanswered
   const first = useContext(OpenFirst)
   const opens = Boolean(first && first.select === source && !disabled)
   const options: Option[] = c['options'] ?? []
@@ -156,12 +162,12 @@ function SelectPage({ c, interact, disabled, source = c, control }: SelectProps 
       if (await interact({ type: 'select', customId: c['custom_id'], values }) !== false) setPicked(values)
     } finally { pending.release() }
   }
-  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || c['disabled'] || (pending.id !== null && !busy)} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
+  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} off={unanswered} disabled={disabled || c['disabled'] || (pending.id !== null && !busy)} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
 }
 
 /** A select's trigger and its field-anchored list (a sheet on phones). A modal's optional
  *  select may be left empty: picking its one value again clears it, and Done takes none. */
-export function SelectMenu({ options, min, max, placeholder, picked, busy = false, disabled, optional = false, label, onPick, onOpen }: { options: Option[]; min: number; max: number; placeholder?: string; picked: string[]; busy?: boolean; disabled?: boolean; optional?: boolean; label?: string; onPick: (values: string[]) => void; /** Given: the list opens by itself, then this is called. */ onOpen?: () => void }) {
+export function SelectMenu({ options, min, max, placeholder, picked, busy = false, off = false, disabled, optional = false, label, onPick, onOpen }: { options: Option[]; min: number; max: number; placeholder?: string; picked: string[]; busy?: boolean; /** Off for as long as its machine is away, not for the moment of a press. */ off?: boolean; disabled?: boolean; optional?: boolean; label?: string; onPick: (values: string[]) => void; /** Given: the list opens by itself, then this is called. */ onOpen?: () => void }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<ReturnType<typeof below> | null>(null)
   const [marked, setDraft] = useState<string[]>([])
@@ -187,7 +193,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   const shown = options.filter((o) => picked.includes(o.value)).map((o) => o.label).join(', ')
   return (
     <div className={`select${at ? ' open' : ''}`}>
-      <button type="button" ref={trigger} className="select-trigger" aria-haspopup="dialog" aria-expanded={Boolean(at)} aria-busy={busy} aria-label={label && `${label}: ${shown || title}`} disabled={disabled} onClick={(e) => {
+      <button type="button" ref={trigger} className="select-trigger" data-off={off || undefined} aria-haspopup="dialog" aria-expanded={Boolean(at)} aria-busy={busy} aria-label={label && `${label}: ${shown || title}`} disabled={disabled} onClick={(e) => {
         if (!busy) open(e.currentTarget)
       }}>
         <span className={shown ? '' : 'muted'}>{shown || title}</span>

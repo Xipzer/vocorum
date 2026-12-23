@@ -15,7 +15,7 @@ import { profileSheet, userMenu } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
-import { AnswerScope, Components, unshown, type Interact } from './components.tsx'
+import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { NotShared } from './guests/NotShared.tsx'
@@ -41,7 +41,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
@@ -996,6 +996,10 @@ function EditedMark({ at }: { at: string }) {
   return <span ref={mark} className="edited-tail" title={`Edited ${stamp(at)}`}>(edited)</span>
 }
 
+function AnswersAway({ machine }: { machine: string }) {
+  return <div className="answers-away" role="status">{useMachineName()(machine)} is offline</div>
+}
+
 const MessageItem = memo(function MessageItem({
   message,
   compact,
@@ -1333,6 +1337,8 @@ const MessageItem = memo(function MessageItem({
   // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
   const resume = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
   const Answers = resume ? AnswerScope : Fragment
+  // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
+  const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && hasOpenComponents(message.components) ? message.author.id : null)
   const components = message.components?.length && !ask ? (resume ? (resume.rest.length ? resume.rest : null) : message.components) : null
   // A buttons message answered: as on Discord, the bot's own edit shows, one grey line
   // `clicked "<label>"` (edited) in place of the buttons.
@@ -1706,7 +1712,7 @@ const MessageItem = memo(function MessageItem({
       <div className="message-body">
         {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, message.author.bot ? botName : null)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
-        <Answers>
+        <NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
           <EditBox text={editing} busy={saving} canSave={!changedEdit && writable} onCompose={invalidateApproval}
             onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
@@ -1747,7 +1753,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
-        </Answers>
+        </Answers></NoAnswerScope>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
         {pendingReactions.map(({ emoji, on, nonce }) => (
           <div key={nonce} className="send-waiting" role="status">
@@ -1761,7 +1767,8 @@ const MessageItem = memo(function MessageItem({
         {message.local && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
         {mine && (message.local ? message.local_failed === undefined && !waits && !goingUp(message) && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
-        {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
+        {away && <AnswersAway machine={away} />}
+        {pressFailed && !away && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>

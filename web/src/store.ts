@@ -6,7 +6,7 @@ import { keepSame } from './keep-same.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, call, resetWriting, stopWriting } from './api.ts'
-import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
@@ -4383,6 +4383,22 @@ export function useAgentOnline(channelId: string): boolean | undefined {
     for (const p of Object.values(store.presences)) for (const m of p.machines ?? []) if (m.machine === machine) return m.online
     return undefined
   })
+}
+// The machine that would have to answer a press on this bot's message, when it is not connected to the hub. Null: it is,
+// or nobody knows (no machine named, or this page itself is still finding out). One that has just gone is mostly back in a
+// moment (its Kimaki starts anew, its line drops): that is not said, and nothing goes off and on again.
+const AWAY_AFTER_MS = 15_000
+export function useAwayMachine(channelId: string, bot: string | null): string | null {
+  const away = useSyncExternalStore(store.onPresences, () => {
+    const machine = bot && !store.data.presencePending ? machineOf(store.data.state, store.channel(channelId)) : null
+    return machine && store.presences[bot!]?.machines?.some((m) => m.machine === machine && !m.online) ? machine : null
+  })
+  const [gone, setGone] = useState(away)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setGone(away), away ? AWAY_AFTER_MS : 0)
+    return () => window.clearTimeout(timer)
+  }, [away])
+  return away !== null && gone === away ? away : null
 }
 // Everyone's presence, for a list of people: drawn again whenever anyone's moves.
 export function usePresences(): Record<string, Presence> {

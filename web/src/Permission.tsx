@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
-import type { Interact } from './components.tsx'
+import { useUnanswered, type Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { permissionButtons, type PermissionAsk } from './permission-ask.ts'
@@ -38,6 +38,7 @@ const OUTCOMES = {
 export function PermissionCard({ ask, components, interact }: { ask: PermissionAsk; components?: Component[]; interact: Interact }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const unanswered = useUnanswered()
   const { copied, copy } = useCopyMark()
   const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
   // A guest reads what was asked and what came of it.
@@ -78,15 +79,15 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       {open && ask.cut && <p className="approval-note">Cut short: this is not all of it.</p>}
       {open ? (
         <div className="approval-actions">
-          {ids.once && <button className="button success" disabled={Boolean(busy)} onClick={() => press(ids.once)}>
+          {ids.once && <button className="button success" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.once)}>
             <Waits on={busy === ids.once} failed={failed} after={ANSWER_AFTER}>Accept</Waits>
           </button>}
           {ids.always && (
-            <button className="button" disabled={Boolean(busy)} onClick={() => press(ids.always)} title="Accept this and similar requests from now on">
+            <button className="button" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.always)} title="Accept this and similar requests from now on">
               <Waits on={busy === ids.always} failed={failed} after={ANSWER_AFTER}>Always allow</Waits>
             </button>
           )}
-          {ids.reject && <button className="button" disabled={Boolean(busy)} onClick={() => press(ids.reject)}>
+          {ids.reject && <button className="button" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.reject)}>
             <Waits on={busy === ids.reject} failed={failed} after={ANSWER_AFTER}>Deny</Waits>
           </button>}
         </div>
