@@ -13,7 +13,7 @@ beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
   thread = await f.demo.kimaki.threads.create({ name: 'A long read' })
-  for (let i = 0; i < 40; i++) await thread.send(`Line ${i}\nand the one under it.`)
+  for (let i = 0; i < 60; i++) await thread.send(`Line ${i}\nand the one under it.`)
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
@@ -30,7 +30,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
     try {
       await f.go(p, `#/c/${thread.id}`)
       const history = p.locator('.app > .chat .chat-history')
-      await history.getByText('Line 39').waitFor()
+      await history.getByText('Line 59').waitFor()
       await expect.poll(async () => { await history.evaluate((el) => { el.scrollTop -= 900 }); return p.locator('.present-button').count() }).toBe(1)
       await p.waitForTimeout(400)
       expect((await p.locator('.present-button').boundingBox())!.width).toBe(40)
