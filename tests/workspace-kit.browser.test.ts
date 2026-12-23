@@ -262,7 +262,8 @@ function tokens(css: string, selector: string, base: Record<string, string> = {}
   return Object.fromEntries(Object.entries(all).map(([name, value]) => [name, resolve(value)]))
 }
 
-const SHARED = ['bg-0', 'bg-1', 'bg-2', 'bg-3', 'bg-4', 'fill-hover', 'fill-selected', 'fill-press', 'line', 'line-strong', 'line-card', 'line-raised', 'text-strong', 'text', 'text-muted', 'text-faint', 'text-quiet', 'pink', 'cyan', 'accent', 'accent-rgb', 'accent-ink', 'link', 'ok', 'warn', 'danger', 'danger-text', 'success-button', 'button-ring', 'shadow-float', 'r-inline', 'r-control', 'r-card', 'r-float']
+// What the sample's v1 shares with the app. Not its shadow: v1 keeps the one it was served with (v3's: themes.test.ts).
+const SHARED = ['bg-0', 'bg-1', 'bg-2', 'bg-3', 'bg-4', 'fill-hover', 'fill-selected', 'fill-press', 'line', 'line-strong', 'line-card', 'line-raised', 'text-strong', 'text', 'text-muted', 'text-faint', 'text-quiet', 'pink', 'cyan', 'accent', 'accent-rgb', 'accent-ink', 'link', 'ok', 'warn', 'danger', 'danger-text', 'success-button', 'button-ring', 'r-inline', 'r-control', 'r-card', 'r-float']
 const normal = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase()
 const kitValues = (frame: Frame) => frame.evaluate((names) => Object.fromEntries(names.map((name) => [name, getComputedStyle(document.documentElement).getPropertyValue(`--vk-${name}`)])), SHARED)
 

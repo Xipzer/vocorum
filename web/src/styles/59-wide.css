@@ -49,8 +49,6 @@
     width: var(--panel-w);
     margin-left: max(-1 * var(--panel-w), var(--panel-floats) * -9999);
     z-index: var(--z-panel);
-    box-shadow:
-      0 calc(var(--panel-floats) * 2) calc(var(--panel-floats) * 8) rgb(0 0 0 / 0.5),
-      0 calc(var(--panel-floats) * 28) calc(var(--panel-floats) * 64) calc(var(--panel-floats) * -16) rgb(0 0 0 / 0.8);
+    box-shadow: 0 calc(var(--panel-floats) * 12) calc(var(--panel-floats) * 24) rgb(0 0 0 / 0.24);
   }
 }

@@ -261,7 +261,7 @@
   --dock-r: var(--r-control);
   /* One card padding: callouts, code, files, embeds. */
   --card-pad: 10px 12px;
-  --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
+  --shadow-float: 0 12px 24px rgb(0 0 0 / 0.24);
   /* The ring that counts down to a retry (HubUnreachable.tsx): its box, and its room to the title under it. */
   --retry-ring: 44px;
   --retry-ring-gap: 16px;

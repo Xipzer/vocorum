@@ -55,7 +55,7 @@
   --vk-warn-text: var(--vk-warn);
   --vk-overlay-rgb: 255 255 255;
   --vk-button-ring: inset 0 0 0 1px rgb(var(--vk-overlay-rgb) / 0.08);
-  --vk-shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
+  --vk-shadow-float: 0 12px 24px rgb(0 0 0 / 0.24);
   /* Roles built from the tokens above. */
   --vk-surface: var(--vk-bg-2);
   --vk-card: var(--vk-bg-3);
@@ -130,7 +130,7 @@
   --vk-warn-text: #8a5300;
   --vk-overlay-rgb: 151 151 159;
   --vk-danger-ink: #ffffff;
-  --vk-shadow-float: 0 2px 8px rgb(0 0 0 / 0.12), 0 28px 64px -16px rgb(0 0 0 / 0.24);
+  --vk-shadow-float: 0 1px 4px rgb(0 0 0 / 0.08), 0 12px 36px rgb(0 0 0 / 0.12);
   --vk-series-3: var(--vk-ok);
   color-scheme: light;
 }

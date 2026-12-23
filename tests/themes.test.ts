@@ -123,6 +123,20 @@ for (const { id, name, file } of THEMES) {
   })
 }
 
+// Discord's --shadow-high, read from its web styles and measured on its message menu, emoji picker and Threads
+// (23 Dec 2026): ours was four times as dark beside a menu.
+test("what floats casts Discord's shadow in every dark theme, and so does a side panel over the chat", () => {
+  const shadow = '0 12px 24px rgb(0 0 0 / 0.24)'
+  expect(new Map(declarations('styles/01-tokens-base.css')).get('--shadow-float')).toBe(shadow)
+  for (const { id, file } of THEMES.filter((t) => t.id !== 'light')) expect(values(file, id).get('--shadow-float'), id).toBe(shadow)
+  // Pages in the Workspace, on the kit's newest version: earlier ones keep drawing as they did.
+  const kit = '../workspace-kit/v3/kit.css'
+  expect(new Map(declarations(kit)).get('--vk-shadow-float')).toBe(shadow)
+  expect(values(kit, 'light').get('--vk-shadow-float')).toBe(values('theme-discord-light.css', 'light').get('--shadow-float'))
+  // The split panel scales the same numbers by whether it floats: arithmetic cannot scale a token.
+  expect(fs.readFileSync(path.join(dir, 'styles/59-wide.css'), 'utf8').replace(/calc\(var\(--panel-floats\) \* (\d+)\)/g, '$1px')).toContain(`box-shadow: ${shadow};`)
+})
+
 test('only Light asks for light native controls', () => {
   const scheme = (file: string) => /^\s*color-scheme:\s*([a-z ]+);/m.exec(fs.readFileSync(path.join(dir, file), 'utf8'))?.[1] ?? null
   expect(THEMES.map((t) => scheme(t.file))).toEqual(THEMES.map((t) => (t.id === 'light' ? 'light' : null)))

@@ -155,7 +155,7 @@
   --sheet-scrim: rgb(0 0 0 / 0.8);
   --on-scrim: var(--text-strong);
   /* The shadow under floating surfaces: menus, popouts, tooltips. */
-  --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
+  --shadow-float: 0 12px 24px rgb(0 0 0 / 0.24);
   /* Controls. A switch's knob when off; the well of an unticked radio or checkbox; a plain button hovered
      and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
   --switch-knob: #ffffff;
