@@ -232,7 +232,7 @@ const routeOf = (url: string) => {
 // new gesture is timed without anyone remembering). While a move runs their time is summed for
 // it (handled), and one of 4 ms or more is marked so the longest gap can name it. With nothing
 // moving, a handler is called as it is.
-type MoveEvents = { touchstart: TouchEvent; touchmove: TouchEvent; touchend: TouchEvent; touchcancel: TouchEvent; scroll: Event; pointermove: PointerEvent; wheel: WheelEvent }
+export type MoveEvents = { touchstart: TouchEvent; touchmove: TouchEvent; touchend: TouchEvent; touchcancel: TouchEvent; scroll: Event; pointermove: PointerEvent; wheel: WheelEvent }
 const timedHandlers = new WeakMap<object, Map<string, unknown>>()
 
 /** The handler, timed while a move runs. The same handler gives the same function back; none gives none. */

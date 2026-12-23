@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, Telemetry } from '../src/telemetry.ts'
+import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -118,6 +118,22 @@ test('a sheet let go of keeps what it did and what that was decided on (distance
   expect(cleanEvent({ k: 'sheet-drag', t, m: 5, ms: 18, c: 3, s: 'closed', sp: 1.1, gap: 8, moves: 5, dy: 90 })).toEqual({ k: 'sheet-drag', t, m: 5, ms: 18, c: 3 })
   expect(cleanEvent({ k: 'swipe', t, m: 5, s: 'cut', dy: 90, sp: 1.1, gap: 8, moves: 5 })).toEqual({ k: 'swipe', t, m: 5, dy: 90 })
   expect(cleanEvent({ k: 'native-touch', t, m: 5, ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120, sp: 1.1, gap: 8, moves: 5 })).toEqual({ k: 'native-touch', t, m: 5, ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 })
+})
+
+test('a stroke over a list keeps what the list did and what happened to it on the way, in words of its own, and nothing else', () => {
+  const t = Date.now(), classes = new Set(['messages', 'chat-history'])
+  expect([...STROKE]).toEqual(['wheel-stroke', 'touch-stroke'])
+  const n = 'div.messages.chat-history', kept = { c: 9, ask: -84, dy: -6, wait: 21, ms: 52, tail: -40, sp: -0.31, moves: 3, up: 4210, down: 6, fine: 1 }
+  const ours = (f: string) => f === 'index-ab12CD_4.js'
+  for (const k of STROKE) {
+    expect(KINDS).toContain(k)
+    expect(cleanEvent({ k, t, m: 5, v: 'thread', n: `${n}.Secret`, ...kept, s: 'up', x: 0.5, frames: 9, text: 'hello', id: '1400000000000000123',
+      by: [{ w: 'write', a: 12, c: 2, at: [{ f: 'index-ab12CD_4.js', l: 1, c: 2345 }, { f: 'Secret-1234abcd.js', l: 1, c: 9 }], stack: 'hello' }, { w: 'data-scrolling', a: -48, c: 1, text: 'hello' }, { w: 'Secret', a: 0, c: 1 }, { w: 'rows', a: 'now', c: 1 }, null] }, classes, new Set(), ours), k)
+      .toEqual({ k, t, m: 5, v: 'thread', n, ...kept, by: [{ w: 'write', a: 12, c: 2, at: [{ f: 'index-ab12CD_4.js', l: 1, c: 2345 }, { l: 1, c: 9 }] }, { w: 'data-scrolling', a: -48, c: 1 }] })
+  }
+  expect(cleanEvent({ k: 'wheel-stroke', t, m: 5, fine: 2, wait: 'long', by: 'Secret' })).toEqual({ k: 'wheel-stroke', t, m: 5, by: [] })
+  // Its numbers and words belong to it only.
+  expect(cleanEvent({ k: 'scroll', t, m: 5, dy: 90, ask: 4, tail: 4, by: [{ w: 'write', a: 0, c: 1 }] })).toEqual({ k: 'scroll', t, m: 5, dy: 90 })
 })
 
 test('a fault keeps the name of its error and where in the app it was, never its message', () => {

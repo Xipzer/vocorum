@@ -1,0 +1,98 @@
+// The stroke log (web/src/strokes.ts): what a list did under his wheel or finger, and what happened to it on the
+// way, so a glide that ends short on his iPad names what came just before.
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { WHYS, type TelemetryBatch, type TelemetryEvent } from '../src/telemetry.ts'
+import { WHYS as PAGE_WHYS } from '../web/src/strokes.ts'
+import { startFold, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
+
+let f: Fold
+let id: string
+beforeAll(async () => {
+  f = await startFold()
+  const thread = await f.demo.kimaki.threads.create({ name: 'Long one' })
+  id = thread.id
+  for (let i = 0; i < 40; i++) await thread.send(`Row ${i}. ${'words '.repeat(60)}`)
+}, 120_000)
+afterAll(() => f?.stop())
+beforeEach(() => f.hub.telemetry.erase())
+
+const dir = () => path.join(f.hub.options.paths.root, 'telemetry')
+const events = (): TelemetryEvent[] => !fs.existsSync(dir()) ? [] : fs.readdirSync(dir(), { recursive: true, encoding: 'utf8' }).filter((n) => n.endsWith('.jsonl') && !n.endsWith('.hub.jsonl'))
+  .flatMap((n) => fs.readFileSync(path.join(dir(), n), 'utf8').split('\n').filter(Boolean)).flatMap((l) => (JSON.parse(l) as TelemetryBatch).events)
+const strokes = () => events().filter((e) => e.k === 'wheel-stroke' || e.k === 'touch-stroke')
+
+async function open() {
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${id}`)
+  const list = p.locator('.chat-history')
+  await list.locator('.message').nth(5).waitFor()
+  await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+  await p.waitForTimeout(800)
+  await list.hover({ position: { x: 300, y: 300 } })
+  const told = async (n: number) => {
+    await p.waitForTimeout(600)
+    await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    await waitFor(() => strokes().length >= n)
+    return strokes()
+  }
+  return { p, list, told }
+}
+
+test('the page and the hub have the same words for what can happen to a list', () => {
+  expect([...PAGE_WHYS]).toEqual([...WHYS])
+})
+
+test('a stroke says what was asked and what the list did', async () => {
+  const { p, told } = await open()
+  try {
+    for (let i = 0; i < 4; i++) { await p.mouse.wheel(0, -60); await p.waitForTimeout(20) }
+    const [s, ...more] = await told(1)
+    expect(more).toEqual([])
+    expect(s).toMatchObject({ k: 'wheel-stroke', v: 'thread', c: 4, ask: -240, dy: -240 })
+    expect(s!.n).toMatch(/div\.messages\.chat-history$/)
+    expect(s!.down).toBeGreaterThanOrEqual(230)
+    expect(s!.moves).toBeGreaterThan(0)
+    // The app writes no place under his hand.
+    expect(s!.by!.map((b) => b.w)).not.toContain('write')
+  } finally { await p.context().close() }
+})
+
+test('a place written, a height changed and a row taken away on the way are named, with when', async () => {
+  const { p, list, told } = await open()
+  try {
+    const changed = list.evaluate(async (el) => {
+      await new Promise<void>((done) => el.addEventListener('scroll', () => done(), { once: true }))
+      const room = document.createElement('div')
+      room.style.height = '90px'
+      el.firstElementChild!.append(room)
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      el.scrollTop = el.scrollTop - 5
+    })
+    await p.waitForTimeout(100)
+    await p.mouse.wheel(0, -200)
+    await changed
+    const [s] = await told(1)
+    const by = Object.fromEntries(s!.by!.map((b) => [b.w, b]))
+    for (const why of ['write', 'height', 'rows'] as const) {
+      expect(by[why], why).toMatchObject({ c: expect.any(Number) })
+      expect(Math.abs(by[why]!.a), why).toBeLessThan(400)
+    }
+  } finally { await p.context().close() }
+})
+
+test('strokes in quick succession are told apart, and the page scrolls as before once recording is off', async () => {
+  const { p, list, told } = await open()
+  try {
+    for (let i = 0; i < 3; i++) { await p.mouse.wheel(0, -80); await p.waitForTimeout(130) }
+    expect((await told(3)).map((s) => s.dy)).toEqual([-80, -80, -80])
+    await f.hub.telemetry.set(false)
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === undefined))
+    expect(await list.evaluate((el) => { el.scrollTop = 40; const a = el.scrollTop; el.scrollTo({ top: 70 }); return [a, el.scrollTop, /native code/.test(String(Element.prototype.scrollTo))] })).toEqual([40, 70, true])
+  } finally {
+    await p.context().close()
+    await f.hub.telemetry.set(true)
+  }
+})
