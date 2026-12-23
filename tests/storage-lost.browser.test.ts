@@ -26,7 +26,7 @@ beforeAll(async () => {
       import { waitsTurn } from './turns.ts'
       import { nonceNow } from './outbox.ts'
       import { unsentActions } from './unsent.ts'
-      import { voiceKey, sentKey, listVoice, loadVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, heldKey } from './voiceDraft.ts'
+      import { voiceKey, sentKey, listVoice, loadVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, recoverVoice, heldKey } from './voiceDraft.ts'
       import { Recorder } from './recorder.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
@@ -134,6 +134,9 @@ beforeAll(async () => {
         },
         // The app was started again.
         show: async () => { away = false; window.shown = await loadVoice(heldKey(box, '903')); return window.shown.nonce },
+        // The page's own copy of it was made while the storage's process was away: empty, and it reads without an error.
+        empty: async () => { window.shown = { ...window.shown, blob: new Blob([], { type: 'audio/mp4' }) } },
+        recover: async () => (await recoverVoice(box)).map((d) => ({ size: d.blob.size, reason: d.reason })),
         // His Retry on what waits in the box.
         async again() {
           const { reason, ...d } = window.shown ?? (await listVoice())[0]
@@ -405,6 +408,32 @@ test.skipIf(!ready)('it is ended under a recording that waits in the box: his Re
     expect(await phone('show')).toBe('903')
     await end(next)
     expect(await phone('again')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 70000'] })
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('the page has only an empty copy of a recording that waits in the box: his Retry sends what the device has', async () => {
+  const { context, p } = await start()
+  try {
+    const phone = (what: string) => p.evaluate((what) => (window as unknown as { phone: Record<string, () => Promise<unknown>> }).phone[what]!(), what)
+    await phone('hold')
+    await phone('show')
+    await phone('empty')
+    expect(await phone('again')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 70000'] })
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a piece is lost and the app is ended as he speaks: what comes back says that it was damaged', async () => {
+  const { context, p, open, end, run } = await start()
+  try {
+    await run('read')
+    expect(await run('record')).toBe('locked')
+    await run('lose', 2)
+    await end()
+    await run('speak', 4)
+    await p.waitForTimeout(1_500)
+    await p.close()
+    const next = await open()
+    expect(await next.evaluate(() => (window as unknown as { phone: { recover: () => Promise<unknown> } }).phone.recover())).toEqual([{ size: 25_000, reason: 'This voice note was damaged on this device.' }])
   } finally { await context.close() }
 }, 60_000)
 

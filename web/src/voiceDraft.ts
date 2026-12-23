@@ -138,16 +138,18 @@ export async function loadVoice(key: string) {
 }
 /** The same take with bytes that can be read: the page's own, or the device's where those are gone (onBytesLost). */
 export async function readable(d: VoiceDraft): Promise<VoiceDraft> {
-  if (await opens(d.blob)) return d
+  // One made while that process was away reads as an empty one, with no error: no recording is.
+  if (d.blob.size && await opens(d.blob)) return d
   const kept = await onceRead(async () => {
     memory.delete(d.key)
     const kept = await loadVoice(d.key)
     // WebKit asks that process for a made Blob's size when it is first wanted: too late, it is 0.
     if (!kept || kept.nonce !== d.nonce || (d.blob.size && kept.blob.size !== d.blob.size)) return null
-    return await opens(kept.blob) ? kept : undefined
+    return kept.blob.size && await opens(kept.blob) ? kept : undefined
   })
   return kept ? { ...d, blob: kept.blob } : d
 }
+const DAMAGED = 'This voice note was damaged on this device.'
 /** All of its bytes, or null where they are not to be had. */
 const bytesOf = async (blob: Blob) => {
   const bytes = await blob.arrayBuffer().catch(() => null)
@@ -182,7 +184,7 @@ export async function wholeTake(d: VoiceDraft): Promise<VoiceDraft> {
   if (blob) return { ...d, blob }
   const rest = joined()
   if (later || !await bytesOf(rest)) throw damagedHere('voice note')
-  return { ...d, blob: rest, reason: 'This voice note was damaged on this device.' }
+  return { ...d, blob: rest, reason: DAMAGED }
 }
 // A revision names the bytes it was stamped for, so an older writer copying the revision but
 // replacing the Blob is caught. Chromium gives back one Blob for a Blob stored twice in a record;
@@ -455,11 +457,11 @@ export async function recoverVoice(box: string) {
     const name = lockName(box, nonce)
     if (active.has(name)) continue
     const recover = async () => {
-      const chunks = [...(await piecesOf(db, box, nonce)).values()]
+      const kept = await piecesOf(db, box, nonce), chunks = [...kept.values()]
       if (!chunks.length || session !== generation || !current()) return
       // Read whole (own): the pieces go as the recording is saved.
       const blob = await whole(new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' }))
-      const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), reason: 'Recording was interrupted.' }
+      const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), reason: Math.max(...kept.keys()) < kept.size ? 'Recording was interrupted.' : DAMAGED }
       await saveVoice(d.key, d, undefined, nonce)
       recovered.push(d)
     }

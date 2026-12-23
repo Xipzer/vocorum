@@ -409,7 +409,7 @@ export function createDraftFiles(deps: {
     const edit = list(at).find((u) => u.key === key)?.file?.lastModified
     const blob = (await deps.keep.load(at))?.find((k) => k.key === key && k.file?.lastModified === edit)?.blob
     if (home(draft, key) !== at) return undefined
-    if (!blob || blob.size !== file.size) return null
+    if (!blob || (file.size && blob.size !== file.size)) return null
     return await opens(blob) ? blob : undefined
   })
 
@@ -635,7 +635,7 @@ export function createDraftFiles(deps: {
         for (const k of read ?? await kept().catch(() => [])) {
           const at = home(draft, k.key), u = list(at).find((x) => x.key === k.key)
           // Edited since: what the page has is all there is.
-          if (!k.blob || !k.file || !u?.file || u.file !== lost.get(k.key) || k.blob.size !== u.file.size || k.file.lastModified !== u.file.lastModified) continue
+          if (!k.blob || !k.file || !u?.file || u.file !== lost.get(k.key) || (u.file.size && k.blob.size !== u.file.size) || k.file.lastModified !== u.file.lastModified) continue
           const file = fileOf(k.blob, k.file)
           if (u.preview) URL.revokeObjectURL(u.preview)
           patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })
