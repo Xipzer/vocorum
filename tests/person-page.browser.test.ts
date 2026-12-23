@@ -23,8 +23,8 @@ const sam = (): PersonShares => ({
   ],
   later: [],
 })
-async function open(size: Size, person: PersonShares | null, { undo_ms = 4000, on = true, fails = [] as string[] } = {}) {
-  const p = await f.page(size, process.env['FOLD_LIGHT'] ? { theme: 'light' } : {}, size === 'phone' ? { touch: true } : {})
+async function open(size: Size, person: PersonShares | null, { undo_ms = 4000, on = true, fails = [] as string[], ios = false } = {}) {
+  const p = await f.page(size, process.env['FOLD_LIGHT'] ? { theme: 'light' } : {}, size === 'phone' ? { touch: true, ios } : {})
   const hub = await friendly(p, on ? ['guests-v1'] : [], { hub_owner: true })
   const asked: string[] = [], say = { person, fails: new Set(fails) }
   const taken = new Map<string, PersonShares>()
@@ -199,6 +199,20 @@ check('End access of a guest: out, how much was closed, and Undo until he leaves
   await sheet.getByRole('button', { name: 'Undo' }).click()
   await p.getByRole('dialog', { name: 'Sam is back' }).getByText('Everything is shared again as it was.', { exact: false }).waitFor()
   expect(asked.slice(-2)).toEqual([`POST people/${SAM}/end{}`, `POST people/${SAM}/end/undo{}`])
+  await p.context().close()
+}, 60_000)
+
+check('in the app, before View as: the hub hears that he looks at no chat, or its alerts stayed away meanwhile', async () => {
+  const { p, page } = await open('phone', sam(), { ios: true })
+  const said: string[] = []
+  p.on('console', (m) => { if (m.text().startsWith('focus ')) said.push(m.text().slice(6)) })
+  await p.evaluate(() => {
+    const app = (window as any).__TAURI_INTERNALS__, real = app.invoke
+    app.invoke = (cmd: string, args: any, how: unknown) => { if (cmd === 'set_focus') console.log(`focus ${JSON.stringify(args.focus)}`); return real(cmd, args, how) }
+  })
+  await page.getByRole('button', { name: 'View as Sam' }).tap()
+  await p.waitForURL(/[?&]view=/)
+  expect(said.at(-1)).toBe('{"channel_id":null,"visible":false}')
   await p.context().close()
 }, 60_000)
 

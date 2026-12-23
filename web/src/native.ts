@@ -117,6 +117,10 @@ export function whenStill(kind: string, send: () => void) {
   watching = window.setTimeout(look, 0)
 }
 
+/** Before a page that says nothing of itself (guests/view.ts): the shell keeps the last word, and the hub would hold back
+ *  the alerts of the chat he left open here. */
+export const looksAway = async () => { if (native) await invoke('set_focus', { focus: { channel_id: null, visible: false } }).catch(() => {}) }
+
 export function sendNativeFocus(focus: { channel_id: string | null; visible: boolean }) {
   whenStill('focus', () => void invoke('set_focus', { focus }).catch(() => {}))
 }

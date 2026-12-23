@@ -203,8 +203,10 @@ self.addEventListener('notificationclick', (event) => {
   const url = new URL(data.url || '/', self.location.origin).href
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((w) => new URL(w.url).origin === self.location.origin)
-      if (!open) return self.clients.openWindow(url)
+      const ours = windows.filter((w) => new URL(w.url).origin === self.location.origin)
+      // A window that looks at what a guest sees (view.js) hears nothing of his: it goes to the alert, as himself.
+      const open = ours.find((w) => !new URL(w.url).pathname.startsWith('/view-as/'))
+      if (!open) return ours[0] ? ours[0].navigate(url).then((w) => (w ?? ours[0]).focus(), () => self.clients.openWindow(url)) : self.clients.openWindow(url)
       open.postMessage({ type: 'notification-click', channel_id: data.channel_id, message_id: data.message_id, url: data.url })
       return open.focus()
     }),

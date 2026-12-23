@@ -96,7 +96,8 @@
     if (!at) return real(request)
     var shows = function (again) {
       return ready().then(function (now) {
-        var asked = request.clone()
+        // Never from what this device was given as himself, a picture is kept there for a year; nor does this leave anything there.
+        var asked = new Request(request.clone(), { cache: 'no-store' })
         asked.headers.set('x-vocorum-view', now.pass)
         return real(asked).then(function (r) {
           if (r.status !== 401) return r
@@ -172,13 +173,14 @@
   var tab = window.open
   var ours = function (address) { try { var at = new URL(address, location.href); return at.protocol === location.protocol && at.host === location.host ? at : null } catch (e) { return null } }
   put(window, 'open', function (url) { return url && ours(url) ? null : tab.apply(window, arguments) })
-  document.addEventListener('click', function (e) {
+  // `auxclick`: the wheel, which opens a tab of its own.
+  ;['click', 'auxclick'].forEach(function (press) { document.addEventListener(press, function (e) {
     var a = e.target.closest && e.target.closest('a[href]'), at = a && ours(a.href)
     if (!at || at.pathname + at.search === location.pathname + location.search) return
     e.preventDefault()
-    if (at.pathname === '/' && at.hash) location.hash = at.hash
+    if (at.pathname === '/' && at.hash && press === 'click') location.hash = at.hash
     else e.stopImmediatePropagation()
-  }, true)
+  }, true) })
   var policy = document.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
   var here = location.protocol + '//' + location.host

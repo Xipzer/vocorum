@@ -16,6 +16,7 @@ import { store } from '../store.ts'
 import { headTime } from '../text.ts'
 import { Waits } from '../WaitRing.tsx'
 import { mayShare } from './guests.ts'
+import { looksAway } from '../native.ts'
 import { useVoice } from '../voice.ts'
 import { viewAs } from './view.ts'
 import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
@@ -83,7 +84,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
       </span>
     }>
       <div className="person-does">
-        {guest && <button type="button" className="button medium primary" onClick={() => viewAs(id)}>View as {name}{talking && ' (ends your call)'}</button>}
+        {guest && <button type="button" className="button medium primary" onClick={() => void looksAway().then(() => viewAs(id))}>View as {name}{talking && ' (ends your call)'}</button>}
         <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>
       {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}

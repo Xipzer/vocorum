@@ -91,6 +91,11 @@ async function look(size: Size, { status = 200, me = sam.id, ios = false, from =
   line.length = 0
   await p.evaluate(() => sessionStorage.removeItem('told'))
   const before = await kept(context)
+  // How the page's own script asks: it takes this in place of the real one.
+  await context.addInitScript(() => {
+    const real = window.fetch, how: string[] = ((window as any).asksHow = [])
+    window.fetch = (input, init) => { if (input instanceof Request && /^\/(client|attachments)\//.test(new URL(input.url).pathname)) how.push(input.cache); return real(input, init) }
+  })
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto(`${f.origin}/${ios ? `?view=${sam.id}&` : `view-as/${sam.id}?`}at=${encodeURIComponent(from)}`)
   return { p, context, shut: () => shut(), say, line, errors, before, asked: hub.asked }
@@ -125,6 +130,15 @@ for (const size of ['desktop', 'phone'] as const) check(`what Sam sees, under a 
   // Every question carried the pass, and only reading was asked.
   expect(asked.filter((a) => a.what !== 'POST /client/people/sam/view' && a.pass !== 'pass-1')).toEqual([])
   expect(asked.filter((a) => !a.what.startsWith('GET '))).toEqual([{ what: 'POST /client/people/sam/view', pass: null }])
+  // And none was answered from what this device keeps of his own pictures, nor left there.
+  const how = await p.evaluate(() => (window as any).asksHow as string[])
+  expect([how.length > 1, [...new Set(how)]]).toEqual([true, ['no-store']])
+  // A press on one of the hub's addresses opens nothing with his own rights, with the wheel neither.
+  await p.evaluate(() => { const a = Object.assign(document.createElement('a'), { href: '/client/state', target: '_blank', textContent: 'an address', id: 'an-address' }); a.style.cssText = 'position:fixed;top:300px;left:200px;z-index:99999'; document.body.append(a) })
+  const pages = context.pages().length
+  for (const button of ['left', 'middle'] as const) await p.locator('#an-address').click({ button })
+  await p.waitForTimeout(300)
+  expect(context.pages().length).toBe(pages)
   // The live line: the pass is the first word, and then only what this window shows.
   expect(line[0]).toBe('{"op":"view","d":{"pass":"pass-1"}}')
   expect(line.slice(1).every((l) => l.startsWith('{"op":"focus"'))).toBe(true)

@@ -35,10 +35,10 @@ function fixture() {
   }
   const names = new Set(['vocorum-shell-v6', 'vocorum-shell-v7', 'vocorum-share', 'other-offline'])
   const caches = { open: async () => cache, match: cache.match, keys: async () => [...names], delete: async (n: string) => names.delete(n) }
-  const clients = [{ id: 'here' }]
+  const clients: object[] = [{ id: 'here' }], opened: string[] = []
   const callbacks = new Map<string, (e: object) => void>()
   const self = {
-    location: new URL(origin), skipWaiting: async () => {}, clients: { matchAll: async () => clients, claim: async () => {} },
+    location: new URL(origin), skipWaiting: async () => {}, clients: { matchAll: async () => clients, claim: async () => {}, openWindow: async (url: string) => void opened.push(url) },
     addEventListener: (event: string, cb: (e: object) => void) => callbacks.set(event, cb),
   }
   let network: Response | Promise<Response> | undefined
@@ -57,7 +57,12 @@ function fixture() {
     await Promise.all(work)
     return response?.text()
   }
-  return { send, clients, names, seed, has: (path: string) => saved.has(key(path)), lazy, interrupt: () => { interrupt = true } }
+  const press = async (data: object) => {
+    const work: Promise<unknown>[] = []
+    callbacks.get('notificationclick')!({ notification: { close: () => {}, data }, waitUntil: (p: Promise<unknown>) => work.push(p) })
+    await Promise.all(work)
+  }
+  return { press, opened, send, clients, names, seed, has: (path: string) => saved.has(key(path)), lazy, interrupt: () => { interrupt = true } }
 }
 
 test('an interrupted navigation leaves the last working shell available offline', async () => {
@@ -149,4 +154,22 @@ test('an HTML error page returned as a script is not a usable boot file', async 
   await send('/assets/index-candidate.js', html('error'))
   expect(await send('/')).toBe(root('previous'))
   expect(has('/assets/index-candidate.js')).toBe(false)
+})
+
+test('a pressed alert goes to his own window; the one that looks at what a guest sees becomes his again', async () => {
+  const { press, clients, opened } = fixture(), did: string[] = []
+  const at = (path: string, goes = true) => {
+    const w = { url: origin + path, postMessage: () => did.push(`told ${path}`), focus: async () => did.push(`front ${path}`), navigate: async (url: string) => { if (!goes) throw new TypeError('not ours'); did.push(`${path} to ${url}`); return w } }
+    return w
+  }
+  const alert = { channel_id: '1', message_id: '2', url: '/#/c/1/2' }
+  clients.splice(0, 1, at('/view-as/5?at='), at('/#/c/9'))
+  await press(alert)
+  expect(did.splice(0)).toEqual(['told /#/c/9', 'front /#/c/9'])
+  clients.splice(0, 2, at('/view-as/5?at='))
+  await press(alert)
+  expect(did.splice(0)).toEqual([`/view-as/5?at= to ${origin}/#/c/1/2`, 'front /view-as/5?at='])
+  clients.splice(0, 1, at('/view-as/5?at=', false))
+  await press(alert)
+  expect([did, opened]).toEqual([[], [`${origin}/#/c/1/2`]])
 })
