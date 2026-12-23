@@ -12,7 +12,7 @@ import { ALLOWED, allowed, DEVICES, MAX_COUNT, VIEWPORTS, viewportBucket, type U
 import { actionName, startedText, surfaceName } from '../src/usage/report.ts'
 import { usage, type Usage } from '../src/usage/server.ts'
 import type { HubExtensionFactory } from '../src/extensions.ts'
-import { DAY, dayBefore, dayKey } from '../src/usage/store.ts'
+import { DAY, dayBefore, dayKey, UsageStore } from '../src/usage/store.ts'
 
 // Midday, so a day added or taken away never lands on another date.
 const START = new Date(2031, 2, 10, 12, 0, 30).getTime()
@@ -369,5 +369,27 @@ test('a file from before only days were kept loses its minute rows on first use,
     }
   } finally {
     await old.cleanup()
+  }
+})
+
+test('a file made by a hub that stopped before the switch was stored counts nothing, and a stored off stays off', async () => {
+  const hub = await startTestHub({ extensions: [usage({ now: () => START })] })
+  try {
+    const at = fileOf(hub.hub)
+    const cut = new UsageStore(at, () => START)
+    expect(await cut.since()).toBe(TODAY)
+    cut.close()
+    const device = new TestDevice(hub.hub)
+    await device.pair(await hub.hub.store.createPairing('desk'))
+    const state = () => device.json<UsageState>('/client/x/usage/state')
+    expect(await state()).toEqual({ on: false, since: TODAY })
+    const put = (on: boolean) => device.fetch('/client/x/usage/state', { method: 'PUT', json: { on } })
+    expect((await put(true)).status).toBe(200)
+    expect((await put(false)).status).toBe(200)
+    const again = new UsageStore(at, () => START + DAY)
+    expect(await again.on()).toBe(false)
+    again.close()
+  } finally {
+    await hub.cleanup()
   }
 })
