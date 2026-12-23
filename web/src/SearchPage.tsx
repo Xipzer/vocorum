@@ -15,7 +15,7 @@ import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
-import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
+import { CHANNEL_TABS as CHANNEL_ORDER, EMPTY, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty } from './Empty.tsx'
 import { memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, RosterNote, useThreadRoster, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
@@ -402,7 +402,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
 
   // Recent, with nothing typed: the newest pictures and videos here, as Discord's Photos & Media.
   const previewQuery = tab === 'recent' && !text ? scoped('', 'media') : ''
-  const preview = useFinds(previewQuery, 'newest', 0, within).results.filter(destination)
+  const previewed = useFinds(previewQuery, 'newest', 0, within), preview = previewed.results.filter(destination)
 
   // Suggestions for the filter being typed: people, channels, what a message has, days.
   const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
@@ -557,6 +557,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const measure = useRef<CanvasRenderingContext2D | null>(null)
   const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${guildName}` : 'Search messages'
   const chip = Boolean(inChannel && !dm)
+  const bare = text ? undefined : tab === 'pins' ? { icon: 'pin' as const, title: 'No pinned messages', line: 'Pin a message to keep it here.' } : tab === 'media' || tab === 'links' || tab === 'files' ? EMPTY[tab] : undefined
   const fit = () => {
     const el = input.current, row = line.current
     if (!el || !row) return
@@ -760,6 +761,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                 {grid(previewTiles)}
               </>
             )}
+            {!recent.length && !suggested.length && !previewTiles.length && previewed.total === 0 && !previewed.busy && <Empty icon="search" title="No recent searches" />}
           </>
         )}
         {/* A group with nothing in it is not shown, its heading neither (as Discord's). */}
@@ -868,8 +870,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             {busy && total === null && !error && <Outlines of={tab === 'media' ? 'tile' : tab === 'links' || tab === 'files' ? 'find' : 'card'} rows={tab === 'media' ? 12 : 8} label="Loading results" />}
             {!numbered && <SearchPaging found={pager} />}
             {total === 0 && !busy && !error && (
-              <Empty icon="search" title="No results">
-                Try fewer words or another tab.
+              // With no words typed the list is simply empty: there are none here.
+              <Empty icon={bare?.icon ?? 'search'} title={bare?.title ?? 'No results'}>
+                {bare ? bare.line : 'Try fewer words or another tab.'}
                 {chip && <button className="link-button" onClick={() => setInChannel(null)}>{WIDEN}</button>}
               </Empty>
             )}

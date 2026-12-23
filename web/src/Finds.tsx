@@ -284,7 +284,7 @@ export function FileRows({ results, onOpen }: { results: SearchResult[]; onOpen:
   )
 }
 
-const EMPTY: Record<FindKind, { icon: 'image' | 'link' | 'file'; title: string; line: string }> = {
+export const EMPTY: Record<FindKind, { icon: 'image' | 'link' | 'file'; title: string; line: string }> = {
   media: { icon: 'image', title: 'No media', line: 'Pictures and videos sent here show here.' },
   links: { icon: 'link', title: 'No links', line: 'Links sent here show here.' },
   files: { icon: 'file', title: 'No files', line: 'Files sent here show here.' },
