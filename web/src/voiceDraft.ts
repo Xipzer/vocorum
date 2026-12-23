@@ -142,7 +142,8 @@ export async function readable(d: VoiceDraft): Promise<VoiceDraft> {
   const kept = await onceRead(async () => {
     memory.delete(d.key)
     const kept = await loadVoice(d.key)
-    if (!kept || kept.nonce !== d.nonce || kept.blob.size !== d.blob.size) return null
+    // WebKit asks that process for a made Blob's size when it is first wanted: too late, it is 0.
+    if (!kept || kept.nonce !== d.nonce || (d.blob.size && kept.blob.size !== d.blob.size)) return null
     return await opens(kept.blob) ? kept : undefined
   })
   return kept ? { ...d, blob: kept.blob } : d

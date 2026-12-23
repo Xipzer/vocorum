@@ -26,7 +26,7 @@ beforeAll(async () => {
       import { waitsTurn } from './turns.ts'
       import { nonceNow } from './outbox.ts'
       import { unsentActions } from './unsent.ts'
-      import { voiceKey, sentKey, listVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, heldKey } from './voiceDraft.ts'
+      import { voiceKey, sentKey, listVoice, loadVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, heldKey } from './voiceDraft.ts'
       import { Recorder } from './recorder.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
@@ -127,9 +127,16 @@ beforeAll(async () => {
         // The next pieces he speaks are of now: ended before they come, they have their size and no bytes.
         lose: async (n) => { window.lost = Array.from({ length: n }, () => new Blob([new Uint8Array(5_000)], { type: 'audio/mp4' })); window.lost.map((b) => b.size) },
         box: async () => (await listVoice()).map((d) => ({ size: d.blob.size, reason: d.reason })),
+        // A recording that was cut short, as the box shows it after a start.
+        async hold() {
+          const key = heldKey(box, '903')
+          await saveVoice(key, { key, nonce: '903', name: 'voice-message.m4a', reason: 'The microphone stopped.', blob: new Blob([new Uint8Array(70_000)], { type: 'audio/mp4' }) })
+        },
+        // The app was started again.
+        show: async () => { away = false; window.shown = await loadVoice(heldKey(box, '903')); return window.shown.nonce },
         // His Retry on what waits in the box.
         async again() {
-          const [{ reason, ...d }] = await listVoice()
+          const { reason, ...d } = window.shown ?? (await listVoice())[0]
           window.ends = [await deliverVoice({ ...d, meta: { durationSecs: 4, waveform: '' } })]
           return this.told()
         },
@@ -167,7 +174,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -186,11 +193,11 @@ async function start() {
     return p
   }
   const p = await open()
-  const end = async () => {
+  const end = async (page = p) => {
     const pids = storage()
     expect(pids.length).toBeGreaterThan(0)
     for (const pid of pids) process.kill(pid, 'SIGKILL')
-    await p.waitForTimeout(500)
+    await page.waitForTimeout(500)
   }
   const run = <K extends Exclude<keyof Phone['phone'], 'full'>>(what: K, how?: unknown) => p.evaluate(([what, how]) => ((window as unknown as Phone).phone[what as K] as (how?: unknown) => Promise<unknown>)(how), [what, how]) as ReturnType<Phone['phone'][K]>
   return { context, p, open, end, run }
@@ -382,6 +389,19 @@ test.skipIf(!ready)('a piece of the recording is lost for good: the note is not 
     expect(await run('box')).toEqual([{ size: 25_000, reason: 'This voice note was damaged on this device.' }])
     expect(await run('again')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 25000'] })
     expect(await run('box')).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('it is ended under a recording that waits in the box: his Retry sends it whole', async () => {
+  const { context, p, open, end, run } = await start()
+  try {
+    await run('hold')
+    await p.close()
+    const next = await open()
+    const phone = <T,>(what: 'show' | 'again') => next.evaluate((what) => (window as unknown as { phone: Record<string, () => Promise<unknown>> }).phone[what]!(), what) as Promise<T>
+    expect(await phone('show')).toBe('903')
+    await end(next)
+    expect(await phone('again')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 70000'] })
   } finally { await context.close() }
 }, 60_000)
 
