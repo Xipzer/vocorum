@@ -5,6 +5,7 @@ import path from 'node:path'
 import { chromium, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { LOGIN, pairedDevice, rewriteState, startTestHub, visit } from './helpers.ts'
+import { finger } from './touch-kit.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -288,7 +289,18 @@ test.skipIf(!ready)('picking messages: the box of a reply does not stand on the 
       await curve.waitFor()
       if (touch) await row.dispatchEvent('contextmenu', { clientX: 200, clientY: 300 })
       else await row.click({ button: 'right' })
-      await page.getByRole('menuitem', { name: 'Select Messages' }).click()
+      const pick = page.getByRole('menuitem', { name: 'Select Messages' })
+      if (touch) {
+        // The sheet comes up at half its height with this row below the screen; a finger draws it up.
+        await page.locator('.sheet.half').waitFor()
+        const hand = await finger(page, { x: 200 })
+        await hand.down(600)
+        for (let y = 580; y >= 260; y -= 20) await hand.move(y)
+        await hand.up()
+        await page.locator('.sheet:not(.half)').waitFor()
+        await expect.poll(async () => (await pick.boundingBox())!.y).toBeLessThan(844 - 56)
+      }
+      await pick.click()
       await page.locator('.pick-mark').first().waitFor()
       expect(await curve.evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
       if (shots) await page.screenshot({ path: path.join(shots, `picking-reply-${touch ? 'phone' : 'desktop'}.png`) })
