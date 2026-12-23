@@ -662,3 +662,42 @@ test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   expect(await page.locator('.chat-header .talk-button').count()).toBe(0)
   await context.close()
 }, 90_000)
+
+// What the app says while he talks stands whole: over his chat with the circle beside it, and over the call screen.
+for (const view of ['desktop', 'phone'] as const) for (const [engine, how] of [['chromium', open], ['webkit', openWebkit]] as const) {
+  test.skipIf(!ready || (engine === 'webkit' && !fs.existsSync(webkitRun)))(`${view}, ${engine}: a word of the app is whole beside the circle and over the call`, async () => {
+    const { context, page } = await how(view)
+    const long = 'The list of favourites could not be changed just now, because the hub is being updated. It will be back in about a minute; what you chose is kept.'
+    let said = Promise.withResolvers<void>()
+    await page.route('**/client/favourites/*', async (r) => { await said.promise; await r.fulfill({ status: 403, json: { error: long } }) })
+    const refuse = async () => {
+      said = Promise.withResolvers<void>()
+      await page.locator('[data-thread-row][data-nav]').first().dispatchEvent('contextmenu', { clientX: 200, clientY: 300 })
+      await page.getByRole('menuitem', { name: 'Add to Favorites' }).dispatchEvent('click')
+      await page.locator('.sheet-layer').waitFor({ state: 'detached' })
+    }
+    const whole = async () => {
+      said.resolve()
+      const bar = page.locator('.snackbar')
+      await bar.waitFor()
+      await page.waitForTimeout(500)
+      if (process.env['PN']) await page.screenshot({ path: `${process.env['PN']}/talk-${view}-${engine}-${Date.now() % 1e6}.png` })
+      const out = await bar.evaluate((el) => {
+        const r = el.getBoundingClientRect(), on = (x: number, y: number) => el.contains(document.elementFromPoint(x, y))
+        return { inside: r.left >= 4 && r.top >= 0 && r.right <= innerWidth - 4 && r.bottom <= innerHeight, seen: on(r.left + 6, r.top + r.height / 2) && on(r.right - 6, r.top + r.height / 2) && on(r.left + r.width / 2, r.bottom - 6) }
+      })
+      await bar.getByRole('button', { name: 'Dismiss' }).click()
+      await bar.waitFor({ state: 'detached' })
+      return out
+    }
+    const { face } = await talkTo(page)
+    await refuse()
+    expect(await whole()).toEqual({ inside: true, seen: true })
+    await refuse()
+    await face.click()
+    await face.click()
+    await page.getByRole('dialog', { name: `Talking to ${demo.thread.name}` }).waitFor()
+    expect(await whole()).toEqual({ inside: true, seen: true })
+    await context.close()
+  }, 90_000)
+}
