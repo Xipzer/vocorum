@@ -60,7 +60,7 @@ async function recordAndDiscard(p: Page) {
 
 for (const [mode, app] of MODES) for (const width of [390, 430]) {
   test.skipIf(!runnable)(`phone ${width}, ${mode}: the box's placeholder is the name whole, or cut at a word only where it lacks room, also after a voice note`, async () => {
-    const p = await f.page({ width, height: 844 }, { theme: 'dark' }, { ...app, touch: true })
+    const p = await f.page({ width, height: 844 }, { theme: 'dark' }, { ...app, touch: true, motion: true })
     await p.context().grantPermissions(['microphone'])
     try {
       for (const [where, id, pills] of [['thread', f.demo.thread.id, false], ['channel', f.demo.kimaki.id, true]] as const) {
