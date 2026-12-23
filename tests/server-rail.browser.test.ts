@@ -4,7 +4,7 @@
 
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { atRest, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
 import { isFolder } from '../src/server-order.ts'
@@ -13,7 +13,7 @@ let f: Fold
 const id: Record<string, string> = {}
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   for (const name of ['Alpha', 'Bravo', 'Cedar', 'Delta']) id[name] = (await f.hub.store.addGuild(name)).id
   await f.hub.reload()
 }, 120_000)
@@ -35,9 +35,8 @@ async function order(...names: Array<string | string[]>) {
     ...items.filter((x) => !isFolder(x) && !servers.includes(x)),
   ])
 }
-async function open(size: Parameters<Fold['page']>[0] = 'desktop', motion = false) {
+async function open(size: Parameters<Fold['page']>[0] = 'desktop') {
   const p = await f.page(size)
-  if (motion) await p.emulateMedia({ reducedMotion: 'no-preference' })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await tile(p, 'Delta').waitFor({ state: 'attached' })
   return p
@@ -45,7 +44,7 @@ async function open(size: Parameters<Fold['page']>[0] = 'desktop', motion = fals
 
 test.skipIf(!behaviour)('a server dragged with the mouse: a line where it lands, its place empty, and the order on every device', async () => {
   await order('Alpha', 'Bravo', 'Cedar', 'Delta')
-  const p = await open('desktop', true), other = await open()
+  const p = await open(), other = await open()
   try {
     expect(await p.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(false)
     const from = await middle(p, 'Delta'), to = await middle(p, 'Bravo')
@@ -169,6 +168,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: held it shows its menu;
     await expect.poll(() => shown(p)).toBe('Bravo Cedar Alpha Delta')
     await expect.poll(kept).toBe('Bravo Cedar Alpha Delta')
     expect(await p.locator('.rail').getAttribute('data-held')).toBeNull()
+    await atRest(p, '.rail-ghost, .rail [data-server]')
     // A finger that moves at once scrolls or does nothing: it never takes a server along.
     await touch('touchStart', from.x, from.y)
     for (let i = 1; i <= 4; i++) await touch('touchMove', from.x, from.y + i * 20)
@@ -187,6 +187,7 @@ test.skipIf(!behaviour)('the hub away, or saying no: the order he made stays sho
   try {
     await away()
     const drag = async (name: string, over: string, dy: number) => {
+      await atRest(p, '.rail-ghost, .rail [data-server]')
       const from = await middle(p, name), to = await middle(p, over)
       await p.mouse.move(from.x, from.y)
       await p.mouse.down()
@@ -242,7 +243,7 @@ const inside = (p: Page) => folder(p).locator('[data-server]').evaluateAll((els,
 
 test.skipIf(!behaviour)('one server on another makes a folder; in, out and within it; the last one out takes it along', async () => {
   await order('Alpha', 'Bravo', 'Cedar', 'Delta')
-  const p = await open('desktop', true), other = await open()
+  const p = await open(), other = await open()
   // What the hub refused stands beside the order, so a lost move says why.
   const refused: string[] = []
   p.on('response', (r) => { if (r.url().endsWith('/client/server-order') && !r.ok()) void r.text().then((text) => refused.push(`${r.status()} ${text}`)) })
