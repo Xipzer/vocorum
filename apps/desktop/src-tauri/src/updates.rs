@@ -387,6 +387,9 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
         eprintln!("[vocorum] update not installed: {error}");
         offer(app, update);
       }
+      if matches!(no, No::Fetching(_)) {
+        SOON.notify_one();
+      }
       return Err(no.said(NOT_INSTALLED));
     }
   };

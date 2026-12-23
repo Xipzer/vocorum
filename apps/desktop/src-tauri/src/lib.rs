@@ -561,6 +561,8 @@ async fn pair_named(home: &Home, link: hub::PairLink, short: Option<String>, nam
   home.install(config).await?;
   hubs::changed(&home.app);
   let hub = home.hub().ok_or("not paired")?;
+  #[cfg(desktop)]
+  app_list::Seen::paired(&homes::shell(&home.app).dir, &hub.config.ca_sha256);
   hub.token().await.map_err(|e| e.message())?;
   Ok(Paired { hub: short.unwrap_or_else(|| link.name.split('.').next().unwrap_or(&link.name).to_string()) })
 }

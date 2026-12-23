@@ -344,7 +344,7 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
   #[cfg(desktop)]
   let update = crate::updates::waiting(app);
   #[cfg(desktop)]
-  let publisher = Some(crate::app_list::Seen::load(&crate::homes::shell(app).dir).at).filter(|at| !at.is_empty());
+  let publisher = hub.as_ref().and_then(|h| crate::app_list::Seen::at(&crate::homes::shell(app).dir, &h.config.ca_sha256));
   #[cfg(mobile)]
   let (update, publisher): (Option<String>, Option<String>) = (None, None);
   let body = serde_json::json!({

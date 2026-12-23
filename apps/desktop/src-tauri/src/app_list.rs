@@ -46,7 +46,7 @@ fn read(key: &str, signed: &Signed) -> Result<List, String> {
 pub struct Seen {
   number: u64,
   /// When the publisher last signed one: the page says so when it is long ago.
-  pub at: String,
+  at: String,
   hubs: BTreeSet<String>,
 }
 
@@ -55,8 +55,24 @@ fn file(dir: &Path) -> PathBuf {
 }
 
 impl Seen {
-  pub fn load(dir: &Path) -> Seen {
+  fn load(dir: &Path) -> Seen {
     std::fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+  }
+
+  /// When the publisher last signed a list, for a hub that takes its versions from him.
+  pub fn at(dir: &Path, hub: &str) -> Option<String> {
+    let seen = Seen::load(dir);
+    (seen.hubs.contains(hub) && !seen.at.is_empty()).then_some(seen.at)
+  }
+
+  /// He paired this device with `hub` anew: it may have begun to make versions of its own. The newest list stays known.
+  pub fn paired(dir: &Path, hub: &str) {
+    let mut seen = Seen::load(dir);
+    if seen.hubs.remove(hub) {
+      if let Err(error) = seen.save(dir) {
+        eprintln!("[vocorum] list of versions: {error}");
+      }
+    }
   }
 
   fn save(&self, dir: &Path) -> std::io::Result<()> {
@@ -68,13 +84,22 @@ impl Seen {
 
 /// What this app is called among a release's files, as the hub looks it up (src/app-releases.ts, `update`).
 pub fn system() -> Vec<String> {
-  use tauri::utils::{config::BundleType, platform::bundle_type};
   let os = if cfg!(target_os = "macos") { "darwin" } else { std::env::consts::OS };
-  let platform = format!("{os}-{}", std::env::consts::ARCH);
-  match bundle_type() {
-    Some(BundleType::Deb) => vec![format!("{platform}-deb")],
-    Some(BundleType::AppImage) => vec![format!("{platform}-appimage"), platform],
-    _ => vec![platform],
+  names(&format!("{os}-{}", std::env::consts::ARCH), tauri::utils::platform::bundle_type())
+}
+
+fn names(platform: &str, bundle: Option<tauri::utils::config::BundleType>) -> Vec<String> {
+  use tauri::utils::config::BundleType::*;
+  let plain = platform.to_string();
+  match bundle {
+    // The usual kind of its system is also listed under the plain name.
+    Some(AppImage) => vec![format!("{platform}-appimage"), plain],
+    Some(Nsis) => vec![format!("{platform}-nsis"), plain],
+    Some(App) => vec![format!("{platform}-app"), plain],
+    Some(Deb) => vec![format!("{platform}-deb")],
+    Some(Rpm) => vec![format!("{platform}-rpm")],
+    Some(Msi) => vec![format!("{platform}-msi")],
+    _ => vec![plain],
   }
 }
 
@@ -86,7 +111,7 @@ pub fn allows(dir: &Path, key: &str, hub: &str, signed: Option<&Signed>, offered
   let mut seen = Seen::load(dir);
   let Some(signed) = signed else {
     // Without this a hub need only leave the list out to offer a withdrawn version.
-    return if offered.is_some() && seen.hubs.contains(hub) { Err(format!("Your hub left out the publisher's list of versions. {NOTHING}")) } else { Ok(None) };
+    return if offered.is_some() && seen.hubs.contains(hub) { Err(format!("Your hub left out the publisher's list of versions. {NOTHING} If your hub makes its own versions now, pair this device again.")) } else { Ok(None) };
   };
   let list = read(key, signed).map_err(|error| {
     eprintln!("[vocorum] list of versions: {error}");
@@ -187,6 +212,34 @@ mod tests {
     assert!(dir.ask("friend", None, NEW).unwrap_err().contains("left out"));
     assert_eq!(dir.ask("friend", None, None), Ok(None));
     assert_eq!(dir.ask("own", None, NEW), Ok(None));
+  }
+
+  #[test]
+  fn a_hub_that_begins_to_make_its_own_versions_is_believed_once_he_pairs_anew() {
+    let dir = Dir::new("anew");
+    assert!(dir.ask("friend", Some(list(5, "0.3.0", &[])), None).is_ok());
+    assert!(dir.ask("friend", None, NEW).unwrap_err().contains("pair this device again"));
+    Seen::paired(&dir.0, "friend");
+    assert_eq!(dir.ask("friend", None, NEW), Ok(None));
+    assert!(dir.ask("friend", Some(list(4, "0.3.0", &[])), NEW).unwrap_err().contains("older"));
+  }
+
+  #[test]
+  fn when_he_last_signed_is_said_only_for_a_hub_that_takes_its_versions_from_him() {
+    let dir = Dir::new("at");
+    assert!(dir.ask("friend", Some(list(5, "0.3.0", &[])), None).is_ok());
+    assert_eq!(Seen::at(&dir.0, "friend").as_deref(), Some("day 5"));
+    assert_eq!(Seen::at(&dir.0, "own"), None);
+  }
+
+  #[test]
+  fn an_app_goes_by_the_names_the_hub_looks_it_up_under() {
+    use tauri::utils::config::BundleType::*;
+    let of = |bundle| names("windows-x86_64", bundle).join(" ");
+    assert_eq!(of(Some(Nsis)), "windows-x86_64-nsis windows-x86_64");
+    assert_eq!(of(Some(Msi)), "windows-x86_64-msi");
+    assert_eq!(of(None), "windows-x86_64");
+    assert_eq!(names("darwin-aarch64", Some(App)).join(" "), "darwin-aarch64-app darwin-aarch64");
   }
 
   #[test]
