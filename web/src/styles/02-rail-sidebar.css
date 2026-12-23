@@ -169,7 +169,9 @@ html[data-rail-drag=''] .tip-layer {
   width: calc(var(--rail-tile) + 8px);
   margin: -4px;
 }
-/* An icon that is a button is the button: no iOS image menu or image drag on a long press. */
+/* An icon that is a button is the button: no iOS image menu or image drag on a long press. So is a face, button
+   or not: held in his own profile, iOS lifted it out of the card, square (R167). */
+.avatar,
 .rail img,
 button img,
 [role='button'] img {

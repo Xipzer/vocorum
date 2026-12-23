@@ -63,6 +63,8 @@
   object-fit: cover;
   font-size: 40px;
   transition: filter var(--move), opacity var(--move);
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 .figure-tone:is([data-phase='asleep'], [data-phase='offline']) .voice-figure-face {
   filter: grayscale(1);
