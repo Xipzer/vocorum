@@ -21,7 +21,7 @@ test.skipIf(!behaviour)('agent receipt, replayed system lines and live activity 
     const bot = snowflake(), replacement = snowflake()
     await p.route('**/client/state*', async route => {
       const headers = { ...route.request().headers() }
-      headers['x-vocorum-state'] = 'v2'
+      headers['x-vocorum-state'] = ''
       const response = await route.fetch({ headers })
       const state = await response.json()
       state.features = [...(state.features ?? []), 'delivery-state']

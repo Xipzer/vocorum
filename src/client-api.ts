@@ -42,6 +42,7 @@ import { DEFAULT_LEVEL } from './notifications.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
 import { SharedReads } from './shared-reads.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
+import type { Pieces } from './state-pieces.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { PROGRAMS_FEATURE } from './started-programs.ts'
@@ -269,7 +270,11 @@ export class ClientApi {
     }
     if (method === 'GET' && pathname === '/client/state') {
       const since = req.headers['x-vocorum-state']
+      const pieces = typeof since === 'string' && /^v3(?:$|[-.])/.test(since) ? since : undefined
+      // Nothing of the state is in this: only that its last answer is not known here.
+      if (pieces && this.checkpoints.lost(pieces, v.userId, v.device.id)) return sendJson(res, 200, { checkpoint: { v: 3, lost: true } satisfies Pieces })
       const { state, own } = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
+      if (pieces) return endJson(res, 200, this.checkpoints.replyPieces(state, own, v.userId, v.device.id, pieces))
       return endJson(res, 200, this.checkpoints.reply(state, own, v.userId, v.device.id, typeof since === 'string' && /^v[12](?:-|$)/.test(since) ? since : undefined))
     }
     if (method === 'GET' && pathname === '/client/threads/touched') return send(200, await this.threadsTouched(v))

@@ -10,6 +10,7 @@ import type { ReplicaReports } from '../../src/replica-health.ts'
 import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { LogLine } from './log-lines.ts'
+import { keptAnswer } from './kept-answer.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 import { bytesFrom, whole } from './unreadable-file.ts'
@@ -517,7 +518,7 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob | Arr
 // Signed in by an open hub's local access: there is no session to sign out of, it opens again.
 export const signedIn = { local: false }
 
-const states = new StateReader()
+const states = new StateReader(keptAnswer)
 const readState = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
   : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
 

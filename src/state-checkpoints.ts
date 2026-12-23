@@ -1,9 +1,11 @@
 import { hash, randomUUID } from 'node:crypto'
+import { IDENTITY, LISTS, MAPS, ROWS, TAG, cut, orderText, readTags, stepFor, type PieceRef } from './state-pieces.ts'
 
 // Keep fingerprints, never a second copy of profiles or chat data on the hub.
 // The caller has already read and authorised the whole state. Only fields of
 // that new read can be reused, including when a channel has become private.
 type Part = { json: string; text: string; fingerprint?: string }
+type Piece = { text: string; print: string }
 type Mark = { user: string; device: string; fields: Map<string, string> }
 const digest = (text: string) => hash('sha256', text, 'base64')
 const MAX_ROWS = 32_768
@@ -107,5 +109,73 @@ export class StateCheckpoints {
     // unknown checkpoint gets a complete, independently usable snapshot.
     const checkpoint = base ? { id, base: since, reuse, ...(Object.keys(rows).length && { rows }) } : { id }
     return `{${[...texts, `"checkpoint":${this.clean(JSON.stringify(checkpoint))}`].join()}}`
+  }
+
+  // For an app that holds its last answer in pieces (state-pieces.ts); `v1` and `v2` above are for older ones.
+  private cuts = new WeakMap<object, Map<string, Piece[]>>()
+  private pieces(state: Record<string, unknown>, key: string, steps: number[]): Piece[] | undefined {
+    let known = this.cuts.get(state)
+    if (!known) this.cuts.set(state, known = new Map())
+    const value = state[key], list = LISTS.indexOf(key as never)
+    if (!value || typeof value !== 'object') return
+    const step = list < 0 ? 0 : (steps[list] = stepFor(Array.isArray(value) ? value.length : Object.keys(value).length, steps[list]!))
+    const slot = `${key} ${step}`, had = known.get(slot)
+    if (had) return had
+    const parts = ROWS.has(key) && Array.isArray(value) ? cut(value as Array<{ id: string }>, (row) => row.id, step).map((rows) => JSON.stringify(rows))
+      : MAPS.has(key) ? cut(Object.entries(value), ([id]) => id, step).map((rows) => JSON.stringify(Object.fromEntries(rows)))
+      : [this.part(state, key)!.json]
+    // What is short is sent as it is: its print would be as long.
+    if (parts.length === 1 && parts[0]!.length < 128) return
+    const made = parts.map((json) => { const text = this.clean(json); return { text, print: digest(`${key}\n${text}`).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22) } })
+    known.set(slot, made)
+    return made
+  }
+
+  // The last answers by name, so a return on an open page need not send what it holds. Prints only.
+  private named = new Map<string, { user: string; steps: string; tags: string[] }>()
+  private byName(name: string, user: string, device: string) {
+    const known = this.named.get(`${device} ${name}`)
+    return known?.user === user ? known : undefined
+  }
+
+  /** Whether an app that asks by `since` has to say piece by piece what it holds: the hub was restarted since. */
+  lost(since: string, user: string, device: string) {
+    return since.startsWith('v3-') && !this.byName(since.slice(3), user, device)
+  }
+
+  /** The answer's text for `since`: `v3` (it holds nothing), `v3-` and the name of its last answer, or what `asTags`
+   *  makes of the pieces it holds. */
+  replyPieces(state: Record<string, unknown>, own: Record<string, unknown>, user: string, device: string, since: string) {
+    const held = (since.startsWith('v3-') ? this.byName(since.slice(3), user, device) : undefined) ?? readTags(since)
+    const at = new Map(held.tags.map((tag, i) => [tag, i])), steps = Array.from(held.steps, Number)
+    const texts: string[] = [], refs: string[] = [], order: Array<[string, string]> = []
+    for (const key of new Set([...Object.keys(state), ...Object.keys(own)])) {
+      const from = Object.hasOwn(own, key) ? own : state
+      const pieces = (IDENTITY as readonly string[]).includes(key) ? undefined : this.pieces(from, key, steps)
+      if (!pieces) {
+        const part = this.part(from, key)
+        if (part) texts.push(part.text)
+        continue
+      }
+      const list: string[] = []
+      let run: [number, number] | undefined
+      const end = () => { if (run) list.push(JSON.stringify(run[1] === 1 ? run[0] : run satisfies PieceRef)); run = undefined }
+      for (const { print, text } of pieces) {
+        order.push([key, print])
+        const i = at.get(print.slice(0, TAG))
+        if (i !== undefined && run && i === run[0] + run[1]) { run[1]++; continue }
+        end()
+        if (i === undefined) list.push(`["${print}",${text}]`)
+        else run = [i, 1]
+      }
+      end()
+      refs.push(`${JSON.stringify(key)}:[${list.join()}]`)
+    }
+    const name = hash('sha256', orderText(order), 'base64url')
+    const slot = `${device} ${name}`
+    this.named.delete(slot)
+    this.named.set(slot, { user, steps: steps.join(''), tags: order.map(([, print]) => print.slice(0, TAG)) })
+    if (this.named.size > 64) this.named.delete(this.named.keys().next().value!)
+    return `{${[...texts, `"checkpoint":{"v":3,"name":"${name}","steps":"${steps.join('')}","pieces":{${refs.join()}}}`].join()}}`
   }
 }

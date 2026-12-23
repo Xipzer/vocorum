@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api, type HubStateIn } from '../web/src/api.ts'
 import { StateReader } from '../web/src/state-reader.ts'
 import { store } from '../web/src/store.ts'
+import { stateLine } from './state-line.ts'
 
 const me = { id: '31', username: 'Owner' }, other = { id: '32', username: 'Other' }
 const wire = () => ({ input_guild_id: '12', bot: { id: '20' }, me, device: { id: '54', name: 'Phone' }, users: [me, other], guilds: [{ id: '12', name: 'Home' }], guild: { id: '12', name: 'Home' }, hub_owner: true,
@@ -35,16 +36,17 @@ afterEach(() => {
 
 test('a read hands over the rows it was given, without copying them', async () => {
   const reader = new StateReader(), given = wire()
-  const state = await reader.read(false, async () => ({ ...given, checkpoint: { id: 'one' } }))
-  expect(state.threads).toBe(given.threads)
-  expect(state.users[0]).toBe(given.users[0])
+  const hub = stateLine('31', '54')
+  let sent: any
+  const state = await reader.read(false, async since => (sent = freeze(hub.answer(given, since))))
+  expect(state.threads[0]).toBe(sent.checkpoint.pieces.threads[0][1][0])
+  expect(state).toEqual(given)
+  expect((await reader.read(true, async since => freeze(hub.answer(given, since)))).threads[0]).toBe(state.threads[0])
 })
 
 test('the store writes into nothing it was given, at a load and at what happens after it', async () => {
-  const reader = new StateReader(), given = freeze(wire())
-  vi.spyOn(api, 'state').mockImplementation(resume => reader.read(Boolean(resume), async since => since === 'v2'
-    ? { ...given, checkpoint: { id: 'one' } }
-    : { me: given.me, bot: given.bot, device: given.device, checkpoint: { id: 'one', base: since, reuse: Object.keys(given).filter(key => !['me', 'bot', 'device'].includes(key)) } }))
+  const reader = new StateReader(), given = freeze(wire()), hub = stateLine('31', '54')
+  vi.spyOn(api, 'state').mockImplementation(resume => reader.read(Boolean(resume), async since => freeze(hub.answer(given, since))))
   store.setOnline(true)
   await store.loadState()
   const role = { id: '5', name: 'Crew', position: 2 }
@@ -80,17 +82,15 @@ test('the store writes into nothing it was given, at a load and at what happens 
   // channels and takes presence out, which the next resume must still find as they came.
   await store.loadState(true)
   expect(store.data.state!.channels.map(row => row.id)).toEqual(['71', '91'])
-  const read = await reader.read(true, async base => ({ me: given.me, bot: given.bot, device: given.device, checkpoint: { id: 'one', base, reuse: ['channels', 'presence'] } }))
-  expect(read.channels).toBe(given.channels)
-  expect(read.presence).toBe(given.presence)
+  const read = await reader.read(true, async since => freeze(hub.answer(given, since)))
+  expect(read.channels).toEqual(given.channels)
+  expect(read.presence).toEqual(given.presence)
 })
 
 test('a return in which nothing changed reads again only the chat on screen; one that brought no answer reads them all', async () => {
-  const reader = new StateReader(), given = { ...wire(), history: { instance: 'a', versions: { 81: 4, 82: 7 } } } as HubStateIn
+  const reader = new StateReader(), hub = stateLine('31', '54'), given = { ...wire(), history: { instance: 'a', versions: { 81: 4, 82: 7 } } } as HubStateIn
   let down = false
-  vi.spyOn(api, 'state').mockImplementation(resume => down ? Promise.reject(new Error('no hub')) : reader.read(Boolean(resume), async since => since === 'v2'
-    ? { ...given, checkpoint: { id: 'one' } }
-    : { me: given.me, bot: given.bot, device: given.device, checkpoint: { id: 'one', base: since, reuse: Object.keys(given).filter(key => !['me', 'bot', 'device'].includes(key)) } }))
+  vi.spyOn(api, 'state').mockImplementation(resume => down ? Promise.reject(new Error('no hub')) : reader.read(Boolean(resume), async since => freeze(hub.answer(given, since))))
   store.setOnline(true)
   await store.loadState()
   const read = vi.spyOn(store, 'loadMessages').mockResolvedValue(undefined as never)

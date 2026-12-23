@@ -24,11 +24,14 @@ type Head = { owner: string; at: number; write: string; pieces: number; rest: St
 let generation = 0
 const available = () => typeof indexedDB !== 'undefined'
 const moment = () => new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 30)))
-const settled = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
-const written = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
+export const settled = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+export const written = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 
-async function database() {
-  const db = await openDb(DB, 1, (r) => void r.result.createObjectStore(STORE))
+/** Also of the hub's last answer as it came (kept-answer.ts): the two go together. */
+export const ANSWER = 'answer'
+
+export async function database() {
+  const db = await openDb(DB, 2, (r, was) => { for (const name of [STORE, ANSWER].slice(was)) r.result.createObjectStore(name) })
   // Deleted by a sign-out in another window: this one lets go of it.
   db.onversionchange = () => db.close()
   return db
