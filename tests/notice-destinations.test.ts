@@ -13,6 +13,7 @@ function fixture() {
   const listed: Array<{ id: string; userId: string; kind: string; createdAt: number }> = []
   const hub = {
     options: { config: { ownerUserId: 'one' } }, guilds: [], userOf: (d: typeof listed[number]) => d.userId,
+    guests: { is: () => false, tells: () => true, alerted: () => [], place: (_: string, where: unknown) => where },
     access: { listed: vi.fn(async () => true), view: async () => ({ listed: new Map([['101', 1n]]) }), isCurrent: () => true },
     store: { notificationSettings: async () => ({}), notificationSettingsNow: () => ({}),
       currentAppSession: () => true, currentSubscription: (s: typeof subscriptions[number]) => subscriptions.includes(s),

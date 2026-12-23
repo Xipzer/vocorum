@@ -238,7 +238,8 @@ export class ClientApi {
       return res.end()
     }
     if (mutating) this.hub.auth.checkCsrf(req)
-    const device = await this.hub.auth.requireDevice(req)
+    const device = await this.hub.auth.anyone(req)
+    if (!device) throw new HttpError(401, 'Not signed in')
     const v: Viewer = { userId: this.hub.userOf(device), device }
     this.hub.checkIdentity(req, v.userId)
     // A signed-in device: what it sends from here on is an upload a restart waits for (Hub.lastCall).
@@ -252,6 +253,8 @@ export class ClientApi {
         throw new HttpError(409, 'The signed-in account or hub changed. Reload to continue.')
       }
     }
+    // The one door for a guest: his short list, and nothing below is ever asked for him.
+    if (this.hub.guests.is(v.userId)) return this.hub.guests.handle(req, res, pathname, v)
     const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
     let params: Record<string, string> | null
     if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId), this.hub.dockListener, { options: (purpose) => this.hub.stepUp.options(v, purpose, typeof req.headers.origin === 'string' ? req.headers.origin : null), confirmed: (purpose, body) => this.hub.stepUp.confirmed(v, purpose, body, typeof req.headers.origin === 'string' ? req.headers.origin : null) }, {
@@ -826,16 +829,7 @@ export class ClientApi {
     if (method === 'GET' && pathname === '/client/notifications') return send(200, await this.notificationState(v))
     if ((params = match('/client/guilds/:id/settings', pathname)) && method === 'PATCH') return send(200, await this.setGuildSettings(v, params['id']!, await readJson(req)))
     if ((params = match('/client/notifications/:scope', pathname)) && method === 'PUT') return send(200, await this.setNotification(v, params['scope']!, await readJson(req)))
-    if (pathname === '/client/push' && method === 'PUT') {
-      const body = await readJson(req)
-      const keys = (body['keys'] ?? {}) as Record<string, unknown>
-      const endpoint = str(body['endpoint'], 'endpoint')
-      if (!this.hub.notifications.allowEndpoint(endpoint)) throw new HttpError(400, 'Not a known push service')
-      const target = { endpoint, p256dh: str(keys['p256dh'], 'keys.p256dh'), auth: str(keys['auth'], 'keys.auth') }
-      if (!subscriptionKeys(target.p256dh, target.auth)) throw new HttpError(400, 'Bad subscription keys')
-      await this.hub.store.setPushSubscription(device.id, target)
-      return send(204, undefined)
-    }
+    if (pathname === '/client/push' && method === 'PUT') return send(204, await this.subscribe(v, await readJson(req)))
     if (pathname === '/client/push' && method === 'DELETE') {
       await this.hub.store.deletePushSubscription(device.id)
       return send(204, undefined)
@@ -911,7 +905,7 @@ export class ClientApi {
   private async handleAuth(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, method: string) {
     const auth = this.hub.auth
     if (method === 'GET' && pathname === '/client/auth/status') {
-      const device = await auth.device(req)
+      const device = await auth.anyone(req)
       // open: this computer may sign in with no code or passkey (POST /client/auth/local).
       // local: signed in that way, so signing out would only sign in again.
       const reason = !device && this.hub.isNobody(req) ? await auth.nobodys(req, pathname) : undefined
@@ -1244,6 +1238,16 @@ export class ClientApi {
   }
 
   // Body: { level: 'all' | 'mentions' | 'nothing' | null, muted_until: ms | null }; omitted fields keep their value.
+  // Where a browser's push service takes this device's alerts.
+  async subscribe(v: Viewer, body: Record<string, unknown>) {
+    const keys = (body['keys'] ?? {}) as Record<string, unknown>
+    const endpoint = str(body['endpoint'], 'endpoint')
+    if (!this.hub.notifications.allowEndpoint(endpoint)) throw new HttpError(400, 'Not a known push service')
+    const target = { endpoint, p256dh: str(keys['p256dh'], 'keys.p256dh'), auth: str(keys['auth'], 'keys.auth') }
+    if (!subscriptionKeys(target.p256dh, target.auth)) throw new HttpError(400, 'Bad subscription keys')
+    await this.hub.store.setPushSubscription(v.device.id, target)
+  }
+
   async setNotification(v: Viewer, scopeId: string, body: Record<string, unknown>) {
     if (!(await this.hub.access.guild(v.userId, scopeId))) await this.channel(v, scopeId)
     const current = (await this.hub.store.notificationSettings(v.userId))[scopeId] ?? { level: null, muted_until: null }
@@ -1397,7 +1401,7 @@ export class ClientApi {
     return { messages: await this.toClient(v, rows, () => channel.guildId ?? undefined) }
   }
 
-  private async toClient(v: Viewer, rows: Awaited<ReturnType<typeof this.prisma.message.findMany>>, guildOf: (channelId: string) => string | undefined): Promise<ClientMessage[]> {
+  async toClient(v: Viewer, rows: Awaited<ReturnType<typeof this.prisma.message.findMany>>, guildOf: (channelId: string) => string | undefined): Promise<ClientMessage[]> {
     // Authors, and the people mentioned in the text (Discord lists those in `mentions`).
     const mentioned = (row: { content: string }) => [...new Set([...row.content.matchAll(/<@!?(\d{1,20})>/g)].map((m) => m[1]!))]
     const authorIds = [...new Set([...rows.map((row) => row.authorId), ...rows.flatMap(mentioned)])]
@@ -1557,7 +1561,7 @@ export class ClientApi {
   // from (THREAD_STARTERS). A mirrored thread is taken to share its starter's id; where that id is
   // the parent's "started a thread" notice (type 18) the thread has no starter: the notice belongs
   // to the parent and is not shown in the thread.
-  private async starterOf(thread: { starterMessageId: string | null; parentId: string | null }) {
+  async starterOf(thread: { starterMessageId: string | null; parentId: string | null }) {
     if (!thread.starterMessageId) return null
     const starter = await this.prisma.message.findUnique({ where: { id: thread.starterMessageId } })
     return starter && starter.channelId === thread.parentId && THREAD_STARTERS.includes(starter.type) ? starter : null

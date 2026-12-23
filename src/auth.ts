@@ -157,6 +157,7 @@ export class HubAuth {
       tailscaleLogins: () => Map<string, string>
       allowedOrigins: () => string[]
       localOpen?: (req: http.IncomingMessage) => boolean
+      guest: (userId: string) => boolean
       rpName: string
     },
   ) {}
@@ -205,13 +206,20 @@ export class HubAuth {
     return token ? { token, kind: this.usesBearer(req) ? 'bearer' : 'cookie' } : null
   }
 
-  async device(req: http.IncomingMessage): Promise<DeviceRow | null> {
+  /** The device a request comes from, a guest's as well. Only for the doors that know guests (guests.ts): everything
+   *  else asks device() or requireDevice(), for which a guest's is none. */
+  async anyone(req: http.IncomingMessage): Promise<DeviceRow | null> {
     if (this.usesBearer(req)) {
       const token = this.bearerToken(req)
       return token ? this.store.sessionDevice(token, 'bearer') : null
     }
     const token = this.cookieToken(req)
     return token ? this.store.sessionDevice(token, 'cookie') : null
+  }
+
+  async device(req: http.IncomingMessage): Promise<DeviceRow | null> {
+    const device = await this.anyone(req)
+    return device?.userId && this.options.guest(device.userId) ? null : device
   }
 
   /** The word for a device of an account that is nobody's here, or none while the hub still knows the device or cannot tell.
@@ -221,7 +229,7 @@ export class HubAuth {
   async nobodys(req: http.IncomingMessage, pathname: string): Promise<NotAMember['reason']> {
     const signingIn = pathname.startsWith('/client/auth/app/')
     const keyId = req.headers['x-vocorum-key']
-    if (typeof keyId !== 'string' || !keyId) return signingIn || (await this.device(req)) ? undefined : 'not-a-member'
+    if (typeof keyId !== 'string' || !keyId) return signingIn || (await this.anyone(req)) ? undefined : 'not-a-member'
     const key = await this.store.getAppKey(keyId)
     const device = key && (await this.store.getDevice(key.deviceId))
     if (device && !device.revokedAt) return undefined

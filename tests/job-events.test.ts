@@ -18,7 +18,7 @@ function fixture() {
     },
     async fixture() { return false },
   }
-  const events = new ClientEvents({ access, relativize: (text: string) => text } as never)
+  const events = new ClientEvents({ access, guests: { is: () => false }, relativize: (text: string) => text } as never)
   function window(userId: string) {
     const frames: Frame[] = []
     const socket = { readyState: 1, send: (text: string) => frames.push(JSON.parse(text)) } as unknown as WebSocket

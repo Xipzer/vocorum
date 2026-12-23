@@ -48,6 +48,7 @@ import type { AppleService } from './apple-push.ts'
 import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
 import { Access, P } from './access.ts'
+import { Guests } from './guests.ts'
 import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
@@ -196,6 +197,7 @@ export class Hub {
   private unobserveForwards: (() => void) | undefined
   readonly settings: Settings
   readonly access: Access
+  readonly guests: Guests
   readonly members: Members
   readonly requests: Requests
   readonly dms: DirectMessages
@@ -285,6 +287,7 @@ export class Hub {
       tailscaleLogins: () => this.logins,
       allowedOrigins: () => this.allowedOrigins,
       localOpen: (req) => this.localOpen(req),
+      guest: (userId) => this.guests.is(userId),
       rpName: 'Vocorum',
     })
     const webDir = options.webDir ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -416,6 +419,7 @@ export class Hub {
     this.notifications = new Notifications(this, paths.vapid, { ...options.push, appleDir: paths.applePush })
     this.settings = new Settings(this)
     this.access = new Access(this)
+    this.guests = new Guests(this)
     this.members = new Members(this)
     this.requests = new Requests(this)
     this.dms = new DirectMessages(this)
@@ -555,6 +559,7 @@ export class Hub {
     await timed('store', async () => {
       await this.store.migrate()
       await this.store.migrateOwnerData(this.options.config.ownerUserId)
+      await this.guests.load()
       await this.boards.init()
       await this.queues.init()
       await this.inbox.init()
@@ -988,6 +993,13 @@ export class Hub {
     return [...own, ...carried]
   }
 
+  // The messages that hold a file themselves: no forward of it, and no preview.
+  private async carriersOf(attachmentId: string) {
+    if (!/^\d{1,20}$/.test(attachmentId)) return []
+    const rows = await this.twin.prisma.message.findMany({ where: { id: { in: await this.files.naming(attachmentId) } }, select: { id: true, channelId: true, timestamp: true, attachments: true } })
+    return rows.filter((m) => attachmentIdsOf(m.attachments).includes(attachmentId))
+  }
+
   // A snapshot names any file id it likes (bots and the mirror write them), so the name alone
   // never counts.
   // - A record does: it was made when the forward was, after its source was found to give the
@@ -1119,7 +1131,13 @@ export class Hub {
         if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed')
         const attachmentId = pathname.split('/')[2] ?? ''
         const machine = this.botMachine(req.headers.authorization)
-        const device = machine ? null : await this.auth.device(req)
+        const device = machine ? null : await this.auth.anyone(req)
+        // A guest's own rule and nothing beside it: no signature, no board, no copy kept on the way.
+        if (device?.userId && this.guests.is(device.userId)) {
+          await this.checkHuman(req, pathname)
+          this.checkIdentity(req, device.userId)
+          return await this.attachments.serve(req, res, { authorized: await this.guests.mayFile(device, await this.carriersOf(attachmentId)), cache: false })
+        }
         if (decodeURIComponent(pathname.split('/')[3] ?? '') === BOARD_FILE && (await this.store.getAttachment(attachmentId))?.uploadedBy === BOARD_UPLOAD) {
           const thread = await this.boards.fileThread(attachmentId)
           if (!thread) throw new HttpError(404, 'Unknown attachment')

@@ -127,6 +127,11 @@ export class Access {
     const cached = this.views.get(userId)
     if (cached && cached.version === this.version) return cached
     const version = this.version
+    if (this.hub.guests.is(userId)) {
+      const view = await this.hub.guests.view(userId, version)
+      if (this.isCurrent(view)) this.views.set(userId, view)
+      return view
+    }
     const prisma = this.hub.twin.prisma
     const guildIds = [...this.hub.guildIds]
     const members = await prisma.guildMember.findMany({ where: { userId, guildId: { in: guildIds } } })

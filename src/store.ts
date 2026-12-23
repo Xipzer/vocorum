@@ -7,6 +7,7 @@ import { openSqlite, type InStatement, type InValue, type ResultSet, type Row, t
 import { loadConfig, snowflake, type HubPaths } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust, type TrustConfig } from './machine-trust.ts'
 import { outsideWriter } from './switch-fence.ts'
+import type { Share } from './guests.ts'
 import { readItems, without, type ServerItem, type ServerOrder } from './server-order.ts'
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
 
@@ -62,6 +63,20 @@ const SCHEMA = [
     PRIMARY KEY (machine, kind)
   )`,
   // What the hub adds to a user's Discord profile: the name colour.
+  // Guests and what was shared with each (guests.ts). A guest's row is never deleted: without it he would be a member.
+  'CREATE TABLE IF NOT EXISTS guests (user_id TEXT PRIMARY KEY, made_at INTEGER NOT NULL)',
+  // refs: what was pressed; items: every channel and thread it opens; from_at: nothing before it, null everything.
+  `CREATE TABLE IF NOT EXISTS shares (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    guild_id TEXT NOT NULL,
+    refs TEXT NOT NULL,
+    items TEXT NOT NULL,
+    from_at INTEGER,
+    files INTEGER NOT NULL,
+    made_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS profiles (
     user_id TEXT PRIMARY KEY,
     color INTEGER
@@ -525,6 +540,28 @@ export class HubStore {
 
   private async rows(sql: string, args: InValue[] = []) {
     return (await this.db.execute({ sql, args })).rows
+  }
+
+  // --- guests (guests.ts)
+
+  async guests(): Promise<string[]> {
+    return (await this.rows('SELECT user_id FROM guests')).map((r) => String(r['user_id']))
+  }
+
+  async addGuest(userId: string) {
+    await this.db.execute({ sql: 'INSERT OR IGNORE INTO guests (user_id, made_at) VALUES (?, ?)', args: [userId, Date.now()] })
+  }
+
+  async shares(): Promise<Share[]> {
+    return (await this.rows('SELECT * FROM shares ORDER BY made_at, id')).map((r) => ({ id: String(r['id']), userId: String(r['user_id']), kind: String(r['kind']) as Share['kind'], guildId: String(r['guild_id']), refs: JSON.parse(String(r['refs'])) as string[], items: JSON.parse(String(r['items'])) as string[], from: r['from_at'] === null ? null : Number(r['from_at']), files: Number(r['files']) === 1, madeAt: Number(r['made_at']) }))
+  }
+
+  // All of it or none: a share that moves an item out of another changes both.
+  async putShares(shares: Share[], gone: string[]) {
+    await this.db.batch([
+      ...gone.map((id) => ({ sql: 'DELETE FROM shares WHERE id = ?', args: [id] })),
+      ...shares.map((s) => ({ sql: 'INSERT OR REPLACE INTO shares (id, user_id, kind, guild_id, refs, items, from_at, files, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', args: [s.id, s.userId, s.kind, s.guildId, JSON.stringify(s.refs), JSON.stringify(s.items), s.from, s.files ? 1 : 0, s.madeAt] })),
+    ], 'write')
   }
 
   // --- bots

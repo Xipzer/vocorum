@@ -71,6 +71,10 @@ export const CLIENT_EVENTS = new Set([
   'GUILD_APPLICATION_COMMANDS_UPDATE',
 ])
 
+// What a guest's window may say: which chat it shows, whether it is in front, whose typing it draws, and that it reads pulses.
+const GUEST_FOCUS = ['channel_id', 'visible', 'typing', 'takes'] as const
+const pickOut = <T extends object>(from: T, keys: readonly (keyof T)[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(from, k)).map((k) => [k, from[k]])) as Partial<T>
+
 // The most threads one window is sent live runs of, and channels typing notices of.
 const MAX_LIVE = 20
 
@@ -189,14 +193,25 @@ export class ClientEvents {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
   private sockets = new Map<WebSocket, DeviceConnection & { sequence: number; since: number }>()
 
+  // A guest hears what stands in his list and as he may have it (guests.ts), whoever sends it and by whichever way.
+  private asGiven(peer: DeviceConnection, frame: string) {
+    return this.hub.guests.is(peer.userId) ? this.hub.guests.frame(peer.userId, frame) : frame
+  }
+  // Out of band: not numbered.
+  private aside(socket: WebSocket, peer: DeviceConnection, event: string, d?: unknown) {
+    const own = this.asGiven(peer, JSON.stringify({ t: event, d }))
+    if (own && socket.readyState === WebSocket.OPEN) socket.send(own)
+  }
+
   // Number only frames actually delivered to this window, after all viewer,
   // fixture and focus checks. A new socket has its own sequence starting at
   // HELLO. Native-only notifications and restart control are out of band.
   private write(socket: WebSocket, frame: string) {
     const peer = this.sockets.get(socket)
     if (!peer || socket.readyState !== WebSocket.OPEN) return
+    const own = this.asGiven(peer, frame)
     // The JSON envelope is already encoded once for all eligible windows.
-    socket.send(`{"s":${++peer.sequence},${frame.slice(1)}`)
+    if (own) socket.send(`{"s":${++peer.sequence},${own.slice(1)}`)
   }
   private platforms = new Map<string, string>()
   private kindOf(connection: DeviceConnection) {
@@ -332,8 +347,7 @@ export class ClientEvents {
   // the same way whether it holds the socket itself or the native shell holds it (that one passes
   // frames on, not close reasons): it shows the hub restarting, not "Can't reach the hub" (film 1, X129).
   close(graceMs: number, notice: { update: boolean } = { update: false }) {
-    const frame = JSON.stringify({ t: 'HUB_RESTARTING', d: notice })
-    for (const socket of this.sockets.keys()) if (socket.readyState === WebSocket.OPEN) socket.send(frame)
+    for (const [socket, peer] of this.sockets) this.aside(socket, peer, 'HUB_RESTARTING', notice)
     return closeGently([...this.sockets.keys()], graceMs, 'hub restarting')
   }
 
@@ -352,6 +366,11 @@ export class ClientEvents {
     for (const socket of this.sockets.keys()) socket.terminate()
     this.sockets.clear()
     this.wss.close()
+  }
+
+  private hello(ws: WebSocket, { deviceId, userId }: DeviceConnection) {
+    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true } }))
+    if (frame) ws.send(`${frame.slice(0, -1)},"s":0}`)
   }
 
   // Which app a device runs (its version, build and platform), as it says in its focus message
@@ -419,7 +438,7 @@ export class ClientEvents {
       if (!this.hub.store.currentAppSession(c.deviceId, c.userId, this.hub.options.config.ownerUserId, c.session)) continue
       seen.add(c.deviceId)
       if (payload && !quiet.has(c.deviceId)) {
-        ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
+        this.aside(ws, c, 'NOTIFY', payload)
         notified.add(c.deviceId)
       }
       if (owed) this.ask(ws, [owed])
@@ -473,7 +492,7 @@ export class ClientEvents {
   private tellOwed(ws: WebSocket, connection: DeviceConnection) {
     void this.hub.notifications.owed.back(connection, (payload, ids) => {
       if (ws.readyState !== WebSocket.OPEN) return
-      if (payload) ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))
+      if (payload) this.aside(ws, connection, 'NOTIFY', payload)
       this.ask(ws, ids)
     }).catch((error) => console.error('[owed]', error))
   }
@@ -802,6 +821,7 @@ export class ClientEvents {
       const owner = this.hub.voice.talkOwner(data.channel_id)
       return owner === undefined ? access.can(userId, data.channel_id, 0n) : owner === userId
     }
+    if (this.hub.guests.is(userId)) return this.hub.guests.hears(userId, data)
     const channelId = data.channel_id
     return typeof channelId === 'string' && (await access.can(userId, channelId, 0n)) && this.hearsChange(userId, event, data, channelId)
   }
@@ -809,7 +829,7 @@ export class ClientEvents {
   // A change comes with the whole message, and a pin, a link's preview or a thread started from it changes an old one.
   // Someone who may not read what was said before hears of those that came while he was here: he has them already.
   private async hearsChange(userId: string, event: string, data: Data, channelId: string) {
-    if (event !== 'MESSAGE_UPDATE' || (await this.hub.access.can(userId, channelId, P.READ_MESSAGE_HISTORY))) return true
+    if (event !== 'MESSAGE_UPDATE' || this.hub.guests.is(userId) || (await this.hub.access.can(userId, channelId, P.READ_MESSAGE_HISTORY))) return true
     const here = Math.min(...[...this.sockets.values()].filter((c) => c.userId === userId).map((c) => c.since))
     return snowflakeTime(data.id ?? '0') >= here
   }
@@ -818,9 +838,12 @@ export class ClientEvents {
     try {
       await this.hub.checkHuman(req)
       this.hub.auth.checkCsrf(req)
-      const device = await this.hub.auth.requireDevice(req)
+      const device = await this.hub.auth.anyone(req)
+      if (!device) throw new HttpError(401, 'Not signed in')
       const userId = this.hub.userOf(device)
       this.hub.checkIdentity(req, userId)
+      const guest = this.hub.guests.is(userId)
+      if (guest && !this.hub.guests.on) throw new HttpError(403, 'Forbidden')
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
@@ -829,7 +852,7 @@ export class ClientEvents {
         keepPulse(ws, () => {
           ws.ping()
           // A page in a browser is not shown that: it is told in words, if it listens for them.
-          if (connection.takes.has('pulse')) ws.send('{"t":"PULSE"}')
+          if (connection.takes.has('pulse')) this.aside(ws, connection, 'PULSE')
         })
         // Its alerts wait for its first focus message: which chat it shows decides what it is told.
         let back = connection.kind === 'app'
@@ -856,6 +879,8 @@ export class ClientEvents {
             return
           }
           // {op: 'alerts.hello' | 'alerts.shown' | 'alerts.address', d}: what an app says about its alerts.
+          if (guest && message?.op === 'focus' && message.d) message.d = pickOut(message.d, GUEST_FOCUS)
+          else if (guest) return
           if (typeof message?.op === 'string' && message.op.startsWith('alerts.') && connection.kind === 'app') return void this.hub.notifications.fromApp(connection, message.op, message.d).catch((error) => console.error('[owed]', error))
           if (message?.op !== 'focus' || !message.d) return
           this.used.set(ws, ++this.uses)
@@ -878,8 +903,8 @@ export class ClientEvents {
             // A channel it starts to show: who is typing there now, told before it looked.
             for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
           }
-          this.writing.focus(connection, message.d.writing)
-          if (connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
+          if (!guest) this.writing.focus(connection, message.d.writing)
+          if (!guest && connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
           this.hub.presence.changed()
           if (back) this.tellOwed(ws, connection)
           back = false
@@ -893,7 +918,7 @@ export class ClientEvents {
         const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
         const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
         if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
-        ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId, pulse: true }, s: 0 }))
+        this.hello(ws, connection)
       })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500

@@ -77,7 +77,7 @@ async function held(run: (h: { t: Awaited<ReturnType<typeof startTestHub>>; phon
 test('devices that ask together get one build, each with its own name and push', () => held(async ({ t, phone, ipad, builds, release, started }) => {
   const own = (await t.hub.store.listDevices()).find((d) => d.name === 'phone')!
   await t.hub.store.setPushSubscription(own.id, { endpoint: 'https://push.example.test/1', p256dh: 'p', auth: 'a' })
-  const signedIn = vi.spyOn(t.hub.auth, 'requireDevice')
+  const signedIn = vi.spyOn(t.hub.auth, 'anyone')
   const first = phone.json('/client/state')
   await started
   const rest = Array.from({ length: 10 }, (_, i) => (i % 2 ? phone : ipad).json('/client/state'))
@@ -98,7 +98,7 @@ test('devices that ask together get one build, each with its own name and push',
 
 test.skipIf(process.platform !== 'linux')('with no agent yet, only the device at the hub\'s own computer is told it is there', () => held(async ({ t, phone, ipad, builds, release, started }) => {
   vi.spyOn(t.hub, 'atThisComputer').mockImplementation((req) => req.headers['x-test-here'] === '1')
-  const signedIn = vi.spyOn(t.hub.auth, 'requireDevice')
+  const signedIn = vi.spyOn(t.hub.auth, 'anyone')
   const first = phone.json('/client/state')
   await started
   const rest = [ipad.json('/client/state', { headers: { 'x-test-here': '1' } }), phone.json('/client/state')]

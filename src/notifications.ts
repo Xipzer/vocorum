@@ -324,8 +324,8 @@ export class Notifications {
     const where = await this.chain(message.channel_id)
     if (!where) return
     const news = await this.news(message, where)
-    for (const userId of await this.readers(message.channel_id)) {
-      const n = told.has(userId) ? null : news(userId)
+    for (const userId of [...(await this.readers(message.channel_id)), ...this.hub.guests.alerted(message)]) {
+      const n = told.has(userId) || !this.hub.guests.tells(userId, message) ? null : news(userId)
       if (!n) continue
       const { sent, failed } = await this.deliver(userId, where, { ...n, source: { current, check: () => this.sameMessage(message) } })
       if (sent + failed) told.add(userId)
@@ -365,7 +365,7 @@ export class Notifications {
   }
 
   private lets(userId: string, where: Where, kind: PushKind) {
-    const setting = effectiveSetting(where.chain, this.hub.store.notificationSettingsNow(userId))
+    const setting = effectiveSetting(this.hub.guests.place(userId, where).chain, this.hub.store.notificationSettingsNow(userId))
     // A direct message notifies like a mention, as on Discord, unless the person muted it.
     return shouldNotify(kind, setting) && !(where.guildId === null && setting.muted)
   }
@@ -627,13 +627,19 @@ export class Notifications {
     if (rehearsal()) return 'gone'
     const target = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === deviceId && this.apple.serviceOf(t.endpoint))
     if (!target) return 'gone'
-    const result = await this.apple.send(target, payload, lifeMs)
+    const result = await this.apple.send(target, this.asGiven(target, payload), lifeMs)
     if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
     return result
   }
 
+  // A guest's lock screen says that there is something new, and nothing of it (guests.ts).
+  private asGiven(target: PushSubscription, payload: PushPayload) {
+    return target.userId && this.hub.guests.is(target.userId) ? this.hub.guests.alert(payload) : payload
+  }
+
   private async pushOne(target: PushSubscription, payload: PushPayload) {
     if (rehearsal()) return 'failed' as const
+    payload = this.asGiven(target, payload)
     if (this.apple.serviceOf(target.endpoint)) {
       const result = await this.apple.send(target, payload, ALERT_LIFE_MS[payload.kind])
       if (result === 'gone') await this.hub.store.dropGoneSubscription(target)

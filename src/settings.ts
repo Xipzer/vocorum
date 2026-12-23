@@ -306,7 +306,7 @@ export class Settings {
   // --- devices
 
   // The viewer's own devices only.
-  private async devices(v: Viewer) {
+  async devices(v: Viewer) {
     const online = new Set(this.hub.events.connections().map((c) => c.deviceId))
     // An app is notified over its socket, so it has push while connected.
     const pushed = new Set((await this.hub.store.pushSubscriptions()).map((s) => s.deviceId))
@@ -334,7 +334,7 @@ export class Settings {
     return this.elsewhere.send(v, id, body['url'])
   }
 
-  private async renameDevice(id: string, body: Record<string, unknown>, v: Viewer) {
+  async renameDevice(id: string, body: Record<string, unknown>, v: Viewer) {
     await this.ownDevice(v, id)
     await this.hub.store.renameDevice(id, text(body['name'], 'name', 64))
     this.hub.presence.changed()
@@ -342,7 +342,7 @@ export class Settings {
   }
 
   // Signs the device out everywhere: sessions, push subscription, open sockets.
-  private async revokeDevice(id: string, v: Viewer) {
+  async revokeDevice(id: string, v: Viewer) {
     const device = await this.ownDevice(v, id)
     await this.hub.store.revokeDevice(device.id)
     await this.hub.leaveDocks(device.id)
