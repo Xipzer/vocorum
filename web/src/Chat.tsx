@@ -113,6 +113,7 @@ import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PIT
 import { letGo } from './let-go.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
+import { SecretAskCard } from './SecretAsk.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { waitsTurn } from './turns.ts'
@@ -1360,7 +1361,7 @@ const MessageItem = memo(function MessageItem({
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
-  const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || speaksTo(message.content, me))
+  const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
@@ -1725,7 +1726,7 @@ const MessageItem = memo(function MessageItem({
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
           </>} />
         ) : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}

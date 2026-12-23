@@ -4,6 +4,7 @@ import type { ScheduleRequest } from './schedule-receipt.ts'
 // In the app the same paths are served by Rust, which signs in with the device key.
 
 import { appCan, connectNativeEvents, freshHub, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
+import type { SecretAsk } from '../../src/secret-ask-types.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
@@ -95,6 +96,8 @@ export type Message = {
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
   // The agent asked him to look at something it published in the Workspace: the chat draws a card for it.
   workspace?: { item: string; v: number; kind: 'html' | 'doc' | 'site' | 'email'; title: string }
+  // Its agent asks for keys: the hub writes this field alone, and the chat draws the card to put them in.
+  secret_ask?: SecretAsk
   clicked_style?: number // the style of the button last pressed on it (chosen.ts)
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
@@ -807,6 +810,8 @@ export const api = {
   discordServersCheck: () => call<{ url: string }>('/client/setup/discord-servers/check', { method: 'POST', json: {} }),
   // The secrets vault (docs/secrets-vault.md).
   secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),
+  saveSecretAsk: (thread: string, ask: string, body: { rows: Array<{ asked: string | null; name: string } & ({ value: string } | { kept: true })>; machines: string[] }) => call<{ ask: SecretAsk }>(`/client/threads/${thread}/secret-asks/${ask}/save`, { method: 'POST', json: body }),
+  dismissSecretAsk: (thread: string, ask: string) => call<{ ask: SecretAsk }>(`/client/threads/${thread}/secret-asks/${ask}/dismiss`, { method: 'POST' }),
   addSecret: (body: { name: string; value: string; machines: string[] }) => call<SecretInfo>('/client/secrets', { method: 'POST', json: body }),
   removeSecret: (name: string) => call<{ removed: string }>(`/client/secrets/${name}`, { method: 'DELETE' }),
   deny: (id: string) => sentOnce(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),

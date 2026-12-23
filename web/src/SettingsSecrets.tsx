@@ -4,9 +4,8 @@
 
 import { useEffect, useState } from 'react'
 import { api, type SecretInfo } from './api.ts'
-import { appCan, confirmSecretInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
-import { confirmed as stepUp } from './step-up.ts'
+import { confirmSecret } from './secret-confirm.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
@@ -18,14 +17,6 @@ import { dateTime } from './text.ts'
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
 const ago = (ms: number) => dateTime(ms)
-
-// A fresh passkey for one action on one secret, then the call itself.
-async function confirmed<T>(name: string, action: 'reveal' | 'change', body: Record<string, unknown> = {}): Promise<T> {
-  // An app from before the general confirm (no `step-up`) still has its own for secrets.
-  if (native && !appCan('step-up')) return (await confirmSecretInApp(name, action, body)) as T
-  const route = `/client/secrets/${name}`
-  return stepUp<T>(`${route}/confirm`, { action }, action === 'reveal' ? { route: `${route}/reveal`, method: 'POST' } : { route, method: 'PUT', body })
-}
 
 // `had`: what the secret allows already, so that one that is gone can be taken off.
 function Machines({ all, had = [], picked, onChange }: { all: string[]; had?: string[]; picked: string[]; onChange: (machines: string[]) => void }) {
@@ -85,7 +76,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
                 className="button small success"
                 onClick={() =>
                   void feedback.run(async () => {
-                    onChanged(await confirmed<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
+                    onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
                     setEditing(false)
                     setValue('')
                   }, 'Saved.')
@@ -100,7 +91,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
       </div>
       {!editing && (
         <div className="settings-actions">
-          {here && <><button className="button small" onClick={() => (shown !== null ? setShown(null) : void feedback.run(async () => setShown((await confirmed<{ value: string }>(secret.name, 'reveal')).value)))}>
+          {here && <><button className="button small" onClick={() => (shown !== null ? setShown(null) : void feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value)))}>
             {shown !== null ? 'Hide' : 'Show'}
           </button>
           <button className="button small" onClick={() => (setAllowed(secret.machines), setEditing(true))}>

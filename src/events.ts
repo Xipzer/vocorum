@@ -722,6 +722,7 @@ export class ClientEvents {
     if (event === 'THREAD_DELETE' && data.id) await this.hub.threadNames.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.workspace.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.jobs.removed(data.id)
+    if (event === 'THREAD_DELETE' && data.id) await this.hub.secretAsks.removed(data.id)
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.jobs.removed(data.channel_id, data.id)
     if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.gone({ messageIds: [data.id] })
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })

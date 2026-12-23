@@ -23,6 +23,44 @@ and the value never appears in a chat, a transcript, a log or Discord.
 The machine's Kimaki puts the value in one command's environment and masks it in everything the
 command prints. The agent itself only ever sees the name.
 
+## Keys an agent asks for
+
+An agent that needs a key asks for it by name (`kimaki secret ask RENDER_API_KEY RENDER_SERVICE_ID --for
+'to deploy the shop'`). The hub posts a card in its thread: a row for each key, with the name (he may
+change it) and a covered field. Save puts all of them into the vault of the person who fills it in, or
+none; the card then folds to one line with the names. The values go from the field to the vault. They
+are never a message, a draft or a line in a log, and the agent hears only the names.
+
+- **Who may answer**: whom the agent works for in that thread (the last person who wrote there) and the
+  hub's owner, while they may write in the thread. Others see what is asked, without the fields.
+- **Whose agents may use them**: the machine that asked, and others he switches on in the card.
+- **A name he already has**: he takes the one he has (when that machine may use it already, or after his
+  passkey), gives the key another name, or replaces the value with his passkey. The card never opens or
+  changes a secret he has without one.
+- **One answer**: the first device that saves or dismisses wins, the card folds on all the others. Asking
+  again in the same thread takes the place of a card that is still open.
+- **No text can pass for a card**: it is a message of the hub itself with a field that nothing from outside
+  can carry (a bot's own message, a copy from Discord, a member's words), and a save is taken only for an
+  ask in the hub's own table.
+- What he typed stays in the page's memory while he looks elsewhere, and goes when the card is saved,
+  dismissed, answered on another device, or when he signs out.
+
+| Route (machines) | Answer |
+| --- | --- |
+| `POST /hub/secret-asks {thread, names, for?, new?}` | `{ id, message_id, names, had }`. 1 to 12 names. `had`: those an agent there may use already, which are not asked for again unless `new: true` (the old value is no good). `id: null` when none are left to ask for |
+| `GET /hub/secret-asks/ended` | `{ asks: [{ id, thread, state: 'saved' \| 'dismissed', saved: [{ asked, name }], missing, user: { id, name } }] }`: those of this machine it has not taken yet, oldest first. `asked: null`: a key he added himself |
+| `POST /hub/secret-asks/<id>/told` | takes it off that list |
+
+A bot that says `secret-ask` in its hello gets `SECRET_ASK_SETTLED {id}` on its gateway when one ends. It
+is only a wake: read `ended` then, and after every hello, so that nothing is lost while it was away.
+
+| Route (a signed-in device) | |
+| --- | --- |
+| `POST /client/threads/<id>/secret-asks/<ask>/save {rows, machines}` | `rows`: `{asked, name, value}` or `{asked, name, kept: true}` for a secret that machine may use already; `asked: null` for one nobody asked for. `409 {reason: 'taken', names}` saves nothing; `409 {reason: 'settled', ask}`: another device was first |
+| `POST /client/threads/<id>/secret-asks/<ask>/dismiss` | the agent hears that he dismissed it |
+
+The message carries `secret_ask: { id, machine, names, why, user_id, state, saved? }`.
+
 ## For apps (a signed-in device)
 
 | Route | |

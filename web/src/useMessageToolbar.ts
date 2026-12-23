@@ -4,6 +4,7 @@
 // message's sheet, and a bar there only by the keyboard's focus.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { raises, ringed } from './last-input.ts'
+import { editable } from './message-box.ts'
 import { listen } from './perf.ts'
 
 type Source = 'pointer' | 'keyboard'
@@ -78,11 +79,12 @@ export function useMessageToolbar() {
       if (owner?.source === 'pointer') release()
     },
     onKeyDownCapture: (e: React.KeyboardEvent) => {
-      if ((e.target as Element).closest('[role=dialog]')) return
+      // Typing into a field of the message (a card that asks for something) is not a way to its bar.
+      if ((e.target as Element).closest('[role=dialog]') || editable(e.target)) return
       pointer.current = ''; take('keyboard')
     },
     onFocus: (e: React.FocusEvent) => {
-      if (pointer.current === 'touch' || (e.target as Element).closest('[role=dialog]')) return
+      if (pointer.current === 'touch' || (e.target as Element).closest('[role=dialog]') || editable(e.target)) return
       // The message only keeping the keyboard's place for a control of its own that went (live-rows
       // parkOnList: its bar's button, as the pointer took the bar to another message) owns no bar: it
       // would take the bar back from the message under the pointer. A key on it takes the bar.

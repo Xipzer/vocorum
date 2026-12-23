@@ -16,6 +16,7 @@ import { TERMINAL_FEATURE } from './terminal.ts'
 import { threadsTouched } from './thread-touched.ts'
 import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
 import { TELEMETRY_FEATURE } from './telemetry.ts'
+import { AskSettled, NamesTaken } from './secret-asks.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -818,6 +819,15 @@ export class ClientApi {
     if (copying !== undefined) return send(200, copying)
     const fixtures = await this.hub.fixtures.handleClient(req, pathname, v)
     if (fixtures !== undefined) return send(200, fixtures)
+    // The keys an agent asked for (secret-asks.ts): a refusal says which names are taken, or how it ended elsewhere.
+    try {
+      const asked = await this.hub.secretAsks.handleClient(req, pathname, v)
+      if (asked !== undefined) return send(200, asked)
+    } catch (error) {
+      if (error instanceof NamesTaken) return send(409, { error: error.message, reason: 'taken', names: error.names })
+      if (error instanceof AskSettled) return send(409, { error: error.message, reason: 'settled', ask: error.ask })
+      throw error
+    }
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     const terminal = await this.hub.terminal.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (terminal !== undefined) return send(200, terminal)

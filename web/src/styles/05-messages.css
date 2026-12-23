@@ -225,6 +225,21 @@
   translate: 0 -100%;
   pointer-events: none;
 }
+/* A card that folds to its first line: its outline and ground are a layer of their own, which goes along (unfold.ts). */
+.fold-frame {
+  position: relative;
+  isolation: isolate;
+}
+.fold-frame::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--line-card);
+  border-radius: inherit;
+  background: var(--bg-3);
+  pointer-events: none;
+}
 /* A thought among the steps, laid out like a tool line: a bulb, its time, its headline.
    The live one carries the working colour. */
 .step-thought svg {

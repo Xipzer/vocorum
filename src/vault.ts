@@ -43,7 +43,7 @@ export function checkForSecrets(body: Record<string, unknown>) {
 }
 
 // An environment variable's name, as agents write it.
-const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
+export const SECRET_NAME_RULE = /^[A-Z][A-Z0-9_]{0,63}$/
 
 export type SecretInfo = {
   name: string
@@ -136,18 +136,36 @@ export class Vault {
 
   async add(v: Viewer, body: Record<string, unknown>) {
     const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
-    if (!NAME.test(name)) throw new HttpError(400, 'A secret name is capital letters, digits and _, starting with a letter (like GITHUB_TOKEN)')
     const value = typeof body['value'] === 'string' ? body['value'] : ''
-    if (!value) throw new HttpError(400, 'value is required')
-    const machines = await this.machinesOf(v, body['machines'])
-    const { iv, tag, data } = this.seal(v.userId, name, value)
-    const now = Date.now()
-    const added = await this.db.execute({
-      sql: 'INSERT OR IGNORE INTO vault_secrets (owner, name, iv, tag, data, machines, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      args: [v.userId, name, iv, tag, data, JSON.stringify(machines), now, now],
-    })
-    if (!added.rowsAffected) throw new HttpError(409, `You already have a secret named ${name}`)
+    if ((await this.addAll(v, [{ name, value }], body['machines'])).length) throw new HttpError(409, `You already have a secret named ${name}`)
     return (await this.list(v.userId)).find((s) => s.name === name)!
+  }
+
+  // All of them, with what else belongs to the same moment, or nothing: the names that are taken when there are any.
+  async addAll(v: Viewer, rows: Array<{ name: string; value: string }>, machines: unknown, also: Array<{ sql: string; args: Array<string | number | null> }> = []): Promise<string[]> {
+    for (const { name, value } of rows) {
+      if (!SECRET_NAME_RULE.test(name)) throw new HttpError(400, 'A secret name is capital letters, digits and _, starting with a letter (like GITHUB_TOKEN)')
+      if (!value) throw new HttpError(400, 'value is required')
+    }
+    const open = JSON.stringify(await this.machinesOf(v, machines)), now = Date.now()
+    const taken = async () => {
+      const own = new Set((await this.db.execute({ sql: 'SELECT name FROM vault_secrets WHERE owner = ?', args: [v.userId] })).rows.map((r) => String(r['name'])))
+      return rows.flatMap((r) => (own.has(r.name) ? [r.name] : []))
+    }
+    const already = await taken()
+    if (already.length) return already
+    try {
+      await this.db.batch([...rows.map(({ name, value }) => {
+        const { iv, tag, data } = this.seal(v.userId, name, value)
+        return { sql: 'INSERT INTO vault_secrets (owner, name, iv, tag, data, machines, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [v.userId, name, iv, tag, data, open, now, now] }
+      }), ...also], 'write')
+    } catch (error) {
+      // Saved from elsewhere in between.
+      const late = await taken()
+      if (late.length) return late
+      throw error
+    }
+    return []
   }
 
   async remove(v: Viewer, name: string) {
@@ -215,12 +233,17 @@ export class Vault {
     return out
   }
 
+  /** The names an agent in this thread on this machine may use. */
+  async names(machine: string, thread: string) {
+    return [...new Set((await this.usable(machine, thread)).map((s) => s.name))].sort()
+  }
+
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
     const method = req.method ?? 'GET'
     if (pathname === '/hub/secrets' && method === 'GET') {
       const thread = new URL(req.url ?? '/', 'http://x').searchParams.get('thread') ?? ''
       if (!thread) throw new HttpError(400, 'thread is required')
-      return { names: [...new Set((await this.usable(machine, thread)).map((s) => s.name))].sort() }
+      return { names: await this.names(machine, thread) }
     }
     if (pathname === '/hub/secrets/use' && method === 'POST') {
       const body = await readJson(req)

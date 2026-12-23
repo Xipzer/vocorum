@@ -1,7 +1,8 @@
 // What a press opens in a chat (an agent's steps, a thought's words, a transcript) comes out from under its line, and
 // goes back under it. The list has its new height at once, so its place is kept as for any other change; only then does
 // what he sees go from where it was to where it is, by transform: what stands above the opened part with its line, what
-// stands below it by itself, and the opened part between the two.
+// stands below it by itself, and the opened part between the two. In a card (.fold-frame around the line and what it
+// opens) the outline goes with them.
 import { flushSync } from 'react-dom'
 import { motionAt } from './motion.ts'
 
@@ -60,6 +61,7 @@ export function unfold(head: HTMLElement, change: () => void) {
   if (!pane || !list?.still() || !ms || document.hidden) return change()
   // Where all of it is seen now, also half way through an earlier press.
   const was = foldAfter(head), wasIn = was?.firstElementChild
+  const frame = head.parentElement?.matches('.fold-frame') ? head.parentElement : null, framed = frame?.getBoundingClientRect()
   const from = around(head, pane, 0), before = new Map<Element, DOMRect>(), stood = topOf(head)
   for (const e of [...from.up, ...from.down]) before.set(e, e.getBoundingClientRect())
   const old = was && wasIn && { end: was.getBoundingClientRect().bottom, top: topOf(wasIn), width: was.offsetWidth, copy: was.cloneNode(true) as HTMLElement }
@@ -88,6 +90,11 @@ export function unfold(head: HTMLElement, change: () => void) {
   }
   go(to.up, a)
   go(to.down, b)
+  // The card they stand in goes along: its outline, drawn by ::after, from where it stood to where it stands.
+  if (frame && framed) {
+    const at = frame.getBoundingClientRect(), out = parseFloat(getComputedStyle(frame, '::after').top) || 0
+    runs.push(frame.animate([{ top: `${framed.top - at.top + out}px`, bottom: `${at.bottom - framed.bottom + out}px` }, { top: `${out}px`, bottom: `${out}px` }], { ...timing, pseudoElement: '::after' }))
+  }
   let ghost: HTMLElement | undefined
   if (now) {
     now.dataset['moving'] = ''

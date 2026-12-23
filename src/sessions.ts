@@ -18,6 +18,7 @@ import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
 import { runWords } from './run-words.ts'
+import { askState } from './secret-asks.ts'
 import { dropMarks, holdLiterals } from './plain-marks.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
@@ -74,6 +75,8 @@ export type LiteMessage = {
   // Sent to queue or fork (agent-queues.ts), and how it left the queue once its bot said so.
   delivery?: string
   outcome?: string
+  // Asks him for keys (secret-asks.ts) and still waits for them.
+  keys?: true
 }
 
 const TOOL_LINE = /^-# (.*(┣|◼︎|◼|■)|\*?_?thinking\b)/
@@ -209,7 +212,7 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
 // Whether a bot's message asks something of the owner that is still open: buttons or a menu to
 // answer (a permission request is one), a question put as one, or the agent naming him, in its own words.
 function asks(m: LiteMessage, ownerId: string) {
-  if (hasOpenComponents(m.components)) return true
+  if (m.keys || hasOpenComponents(m.components)) return true
   // A provider's error that happens to name him, or reads as a question, asks nothing.
   if (canResume(m.components)) return false
   const card = containerText(m.components)
@@ -269,6 +272,7 @@ function answered(turn: LiteMessage[], ownerId: string): (m: LiteMessage) => boo
     })
   }
   return (m) => {
+    if (m.keys) return false
     const at = turn.indexOf(m)
     if (hasOpenComponents(m.components)) return closed(m, at)
     const next = turn.findIndex((o, i) => i > at && (pressOf(o) || hasOpenComponents(o.components)))
@@ -662,7 +666,8 @@ export class Sessions {
     const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
     const carriers = await this.hub.boards.carriers(found.map((r) => r.id))
     // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
-    const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{'))
+    // One that asks for keys counts while it waits for them.
+    const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{') && askState(r.extra) !== 'over')
     const bots = new Set((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] }, bot: true }, select: { id: true } })).map((u) => u.id))
     return rows.reverse().map((r) => ({
       id: r.id,
@@ -674,6 +679,7 @@ export class Sessions {
       attachments: safeJson(r.attachments),
       timestamp: r.timestamp.toISOString(),
       ...deliveryOf(r.extra),
+      ...(askState(r.extra) === 'open' && { keys: true as const }),
     }))
   }
 
