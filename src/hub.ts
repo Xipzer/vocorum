@@ -1193,6 +1193,11 @@ export class Hub {
   private identities = new WeakMap<http.IncomingMessage, string>()
   private firstPairings = new WeakMap<http.IncomingMessage, string>()
 
+  /** Of an account that is nobody's here: removed, or invited and yet to pair. */
+  isNobody(req: http.IncomingMessage) {
+    return this.firstPairings.has(req)
+  }
+
   // After a passkey is made with an invite code from an unknown Tailscale account: that
   // account becomes the invited person's, once. The owner's own code, or a person who
   // already has an account, cannot be used from an unknown one.

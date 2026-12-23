@@ -37,14 +37,19 @@ test('through a proxy: a removed person hears it, a browser gets the line, nobod
 test('on the private listener: only for an account Tailscale names, and pairing stays open', async () => {
   const hub = t.hub as unknown as { privateListener: unknown }
   const named = (req: http.IncomingMessage) => String(req.headers['x-test-peer'])
+  const lou = new TestDevice(t.hub, { 'tailscale-user-login': 'lou@example.org' })
+  await lou.pair((await (await admin('POST', '/admin/people', { username: 'lou', guilds: [t.config.guildId], tailscale_login: 'lou@example.org' })).json() as { code: string }).code)
   const before = hub.privateListener
   hub.privateListener = { owns: () => true, fromHere: () => false, config: { address: '127.0.0.1', names: [], port: 0 }, port: 0, appOrigins: [], checkPeer: async () => false, unknownLogin: (req: http.IncomingMessage) => (named(req) === 'unknown' ? null : named(req)) }
   try {
-    const ask = async (peer: string, route: string) => { const r = await fetch(url() + route, { headers: { 'x-test-peer': peer } }); return [r.status, ((await r.json().catch(() => ({}))) as { reason?: string }).reason] }
+    const ask = async (peer: string, route: string, cookie = '') => { const r = await fetch(url() + route, { headers: { 'x-test-peer': peer, cookie } }); return [r.status, ((await r.json().catch(() => ({}))) as { reason?: string }).reason] }
     expect(await ask('sam@example.org', '/client/state')).toEqual([403, 'not-a-member'])
     expect(await ask('unknown', '/client/state')).toEqual([403, undefined])
     expect(await ask(TAGGED, '/client/state')).toEqual([403, undefined])
-    expect((await ask('sam@example.org', '/client/auth/status'))[0]).toBe(200)
+    // Answered there, not refused: his app hears it all the same.
+    expect(await ask('sam@example.org', '/client/auth/status')).toEqual([200, 'not-a-member'])
+    for (const peer of ['unknown', TAGGED]) expect(await ask(peer, '/client/auth/status')).toEqual([403, undefined])
+    expect(await ask('work@example.com', '/client/auth/status', lou.cookie!)).toEqual([200, undefined])
   } finally {
     hub.privateListener = before
   }
