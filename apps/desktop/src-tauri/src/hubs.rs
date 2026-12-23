@@ -289,7 +289,9 @@ fn arrange(home: &Home) {
 fn covered(_app: &AppHandle) -> bool {
   #[cfg(any(target_os = "macos", windows))]
   return crate::lock::covers(_app);
-  #[cfg(not(any(target_os = "macos", windows)))]
+  #[cfg(target_os = "ios")]
+  return vocorum_photos::lock::covered();
+  #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
   false
 }
 

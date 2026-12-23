@@ -119,12 +119,16 @@ impl<L: Line> Keys for AtHub<'_, L> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub struct OnDevice(pub std::path::PathBuf);
+pub struct OnDevice {
+  pub dir: std::path::PathBuf,
+  /// What the system says it asks for.
+  pub reason: String,
+}
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 impl OnDevice {
   async fn with<T: Send + 'static>(&self, ask: impl FnOnce(&std::path::Path) -> T + Send + 'static) -> Result<T, String> {
-    let dir = self.0.clone();
+    let dir = self.dir.clone();
     tokio::task::spawn_blocking(move || ask(&dir)).await.map_err(|e| e.to_string())
   }
 }
@@ -139,7 +143,8 @@ impl Keys for OnDevice {
   }
   async fn open(&self) -> Result<Given, String> {
     use crate::vault::Unlock;
-    Ok(match self.with(crate::vault::unlock).await? {
+    let reason = self.reason.clone();
+    Ok(match self.with(move |dir| crate::vault::unlock(dir, &reason)).await? {
       Unlock::Open(key) => Given::Key(key),
       Unlock::Refused => Given::Refused,
       Unlock::Gone => Given::Gone,

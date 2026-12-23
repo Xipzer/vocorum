@@ -361,6 +361,15 @@ mod ios {
     });
   }
 
+  /// Below the lock's cover he sees no chat: his hub must not hold back an alert as if he were reading there.
+  pub fn lock_covers(app: &AppHandle) {
+    let app = app.clone();
+    vocorum_photos::lock::watch(move || {
+      let front = crate::homes::shell(&app).front();
+      tauri::async_runtime::spawn(async move { front.events.set_away(vocorum_photos::lock::covered()).await });
+    });
+  }
+
   /// A tapped alert (AlertTaps.swift) takes the window to its conversation, also when the tap started
   /// the app: the Swift side keeps the tap until it is taken here, once on hearing of it and once at the
   /// start (a tap that came before this listener did).
@@ -546,7 +555,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, alerts_read, alerts_shown, memory_warnings};
+pub use ios::{alert_address, alert_is_new, alert_taps, lock_covers, alerts_read, alerts_shown, memory_warnings};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

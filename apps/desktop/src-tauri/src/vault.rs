@@ -19,7 +19,7 @@ pub enum Unlock {
   Gone,
 }
 
-const REASON: &str = "open your docked chats";
+pub const REASON: &str = "open your docked chats";
 
 /// A new key for a store that is about to be made. Fails where there is one already.
 pub fn make(dir: &Path) -> Result<Key, String> {
@@ -34,8 +34,9 @@ pub fn make(dir: &Path) -> Result<Key, String> {
 
 pub use imp::{forget, has};
 
-pub fn unlock(dir: &Path) -> Unlock {
-  imp::unlock(dir, REASON)
+/// `reason`: what the system says it is for, `REASON` with the hub's name (`Home::asks`).
+pub fn unlock(dir: &Path, reason: &str) -> Unlock {
+  imp::unlock(dir, reason)
 }
 
 /// At a start: a key whose store is gone (the app was deleted and put back; a keychain outlives that) opens

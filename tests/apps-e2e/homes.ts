@@ -165,7 +165,7 @@ try {
     await until('the further hub signed in', async () => (await state('further'))?.text.includes('work'), 60)
     const rows = await list()
     assert.deepEqual(rows.map((h) => [h.name, h.own, h.front]), [['hub', true, false], ['Bob', false, true]])
-    // The page asks him for his own hub's name now ("Name this Vocorum"); he gives the one it has.
+    // The page asks him for his own hub's name when he is back at it ("Name this Vocorum"); here he gives the one it has.
     assert.deepEqual(await invoke('own', 'hub_name', { name: 'hub' }), { v: null })
     id = rows[1]!.id
     assert.equal((await B.devices()).length, 1)
@@ -394,14 +394,24 @@ try {
       : 'for k in minutes said; do xcrun simctl spawn "$udid" defaults delete dev.xipz.vocorum vocorum-lock-$k; done')
     await run.stop(); await open(true); await signedIn()
     assert.equal(await on('keys', ''), true, 'without the lock he can type')
+    // What each hub was told last: does he look?
+    const looks = () => [A, B].map((side) => side.hub.events.connections().some((c) => c.kind === 'app' && c.visible))
+    await until('his hub knows that he looks', async () => looks()[0], 10)
     kept(true)
     try {
       await run.stop(); await open(true); await signedIn()
       assert.equal(await on('keys', ''), false)
+      await sleep(1500)
+      assert.deepEqual(looks(), [false, false])
       await on('link', `vocorum://open/h/${B.short}/c/${work}`)
       await until('its page', async () => (await state('further'))?.text.includes('work'), 40)
       await sleep(1500)
       assert.equal(await on('keys', ''), false)
+      assert.deepEqual(looks(), [false, false])
+      // Locked at the start, and the answer is yes.
+      run.sh('xcrun simctl spawn "$udid" defaults write dev.xipz.vocorum vocorum-lock-said yes')
+      await run.stop(); await open(true); await signedIn()
+      await until('the lock lifted: his hub knows that he looks', async () => looks()[0], 10)
     } finally { kept(false); await run.stop(); await open(true); await signedIn() }
     await toOther()
     assert.equal(await on('keys', ''), true, 'there he can type once it is open')

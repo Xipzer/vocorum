@@ -182,6 +182,13 @@ impl Home {
     at_hub(act, crate::hubs::several(&self.app).then(|| self.called()).as_deref())
   }
 
+  /// He is asked, and what he confirms is signed with this device's approval key. The one way to that key, so no question
+  /// leaves out the hub.
+  pub async fn sign(&self, act: &str, tag: &str, message: String) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let (reason, tag) = (self.asks(act), tag.to_string());
+    tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason)).await.map_err(|e| e.to_string())?
+  }
+
   /// The window's title while this page shows: as the page last said it.
   pub fn title(&self) -> String {
     self.title.lock().ok().and_then(|t| t.clone()).unwrap_or_else(|| crate::app_name(&self.app))
@@ -397,11 +404,18 @@ mod tests {
     assert_eq!(at_hub("show the secret api-key", Some("Bob")), "show the secret api-key at Bob");
   }
 
-  /// Every question of the app's goes through `Home::asks` or is about the app itself.
   #[test]
-  fn no_question_is_asked_without_the_hub() {
-    let hub = include_str!("hub.rs");
-    let signs = hub.matches("approval::sign(").count();
-    assert!(signs > 0 && signs == hub.matches("home.asks(").count());
+  fn there_is_one_way_to_the_approval_key() {
+    fn signs(dir: &std::path::Path) -> Vec<String> {
+      std::fs::read_dir(dir).unwrap().flat_map(|e| {
+        let path = e.unwrap().path();
+        if path.is_dir() {
+          return signs(&path);
+        }
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        vec![name; std::fs::read_to_string(&path).unwrap().matches(concat!("approval::", "sign(")).count()]
+      }).collect()
+    }
+    assert_eq!(signs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")), ["homes.rs"]);
   }
 }

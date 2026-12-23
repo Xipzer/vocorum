@@ -469,11 +469,7 @@ impl Hub {
     let options: Options = serde_json::from_value(read(self.send(reqwest::Method::POST, &format!("/client/requests/{request_id}/approve/options"), headers, body).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", options.challenge, request_id, self.config.key_id);
-    let reason = home.asks("approve an agent's request");
-    let mut signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason))
-      .await
-      .map_err(|e| HubError::Other(e.to_string()))?
-      .map_err(HubError::Other)?;
+    let mut signed = home.sign("approve an agent's request", &tag, message).await.map_err(HubError::Other)?;
     signed.insert("challengeId".into(), options.challenge_id.into());
     signed.insert("keyId".into(), self.config.key_id.clone().into());
     let (headers, body) = json(serde_json::Value::Object(signed));
@@ -538,11 +534,7 @@ impl Hub {
       return Err(HubError::Other("The hub asked for another confirm than this".into()));
     }
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", confirm.challenge, confirm.purpose, self.config.key_id);
-    let reason = home.asks(act);
-    let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason))
-      .await
-      .map_err(|e| HubError::Other(e.to_string()))?
-      .map_err(HubError::Other)?;
+    let signed = home.sign(act, &tag, message).await.map_err(HubError::Other)?;
     let mut out = match body {
       serde_json::Value::Object(map) => map,
       serde_json::Value::Null => serde_json::Map::new(),

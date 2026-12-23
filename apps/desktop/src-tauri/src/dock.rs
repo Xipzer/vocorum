@@ -23,8 +23,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
 use tauri::{ipc::Channel, AppHandle, Manager, WebviewWindow};
 
+use crate::homes::{own, Home};
 use crate::hub::Hub;
-use crate::homes::own;
 use crate::MAIN;
 use desk::Desk;
 use keys::{unlock, Unlocked};
@@ -37,7 +37,7 @@ pub struct Docks {
   /// The last unlock found a store that nothing opens: only then may he start anew.
   gone: std::sync::atomic::AtomicBool,
   page: Mutex<Option<Channel<Value>>>,
-  desk: Mutex<Option<Arc<Desk<Hub>>>>,
+  desk: Mutex<Option<Arc<Desk<AtOwn>>>>,
   /// The hub said that something came.
   mail: tokio::sync::Notify,
   /// When he last did something in them.
@@ -69,7 +69,13 @@ impl Docks {
   }
 }
 
-impl press::Line for Hub {
+/// His own hub, where the docked chats are.
+pub struct AtOwn {
+  home: Home,
+  hub: Arc<Hub>,
+}
+
+impl press::Line for AtOwn {
   async fn call(&self, method: &'static str, path: String, body: Value) -> Result<(u16, Value), String> {
     use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
     let mut headers = HeaderMap::new();
@@ -78,7 +84,7 @@ impl press::Line for Hub {
       headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     }
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
-    let response = self.send(method, &path, headers, bytes).await.map_err(|e| format!("hub-away: {}", e.message()))?;
+    let response = self.hub.send(method, &path, headers, bytes).await.map_err(|e| format!("hub-away: {}", e.message()))?;
     let status = response.status().as_u16();
     let bytes = response.bytes().await.map_err(|_| "hub-away".to_string())?;
     Ok((status, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
@@ -86,20 +92,20 @@ impl press::Line for Hub {
 
   async fn part(&self, method: &'static str, path: String, part: Vec<u8>) -> Result<(u16, Vec<u8>), String> {
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
-    let response = self.send(method, &path, Default::default(), part).await.map_err(|e| format!("hub-away: {}", e.message()))?;
+    let response = self.hub.send(method, &path, Default::default(), part).await.map_err(|e| format!("hub-away: {}", e.message()))?;
     let status = response.status().as_u16();
     Ok((status, response.bytes().await.map_err(|_| "hub-away".to_string())?.to_vec()))
   }
 
   fn has_key(&self) -> bool {
-    self.config.approval_tag.is_some()
+    self.hub.config.approval_tag.is_some()
   }
 
   async fn sign(&self, challenge: &str, purpose: &str, reason: &str) -> Option<Map<String, Value>> {
-    let tag = self.config.approval_tag.clone()?;
-    let (message, reason) = (format!("vocorum-app-approve\n{challenge}\n{purpose}\n{}", self.config.key_id), reason.to_owned());
-    let mut fields = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason)).await.ok()?.ok()?;
-    fields.insert("keyId".into(), self.config.key_id.clone().into());
+    let config = &self.hub.config;
+    let message = format!("vocorum-app-approve\n{challenge}\n{purpose}\n{}", config.key_id);
+    let mut fields = self.home.sign(reason, config.approval_tag.as_ref()?, message).await.ok()?;
+    fields.insert("keyId".into(), config.key_id.clone().into());
     Some(fields)
   }
 }
@@ -126,15 +132,16 @@ pub fn watch(app: &AppHandle) {
 const QUIET: std::time::Duration = std::time::Duration::from_secs(60);
 
 // The desk for the hub this app is signed in to.
-fn desk(app: &AppHandle) -> Result<Arc<Desk<Hub>>, String> {
-  let hub = own(app).hub().ok_or("hub-away")?;
+fn desk(app: &AppHandle) -> Result<Arc<Desk<AtOwn>>, String> {
+  let home = own(app);
+  let hub = home.hub().ok_or("hub-away")?;
   let docks = app.state::<Docks>();
   let mut desk = docks.desk.lock().unwrap_or_else(|e| e.into_inner());
-  if let Some(desk) = desk.as_ref().filter(|d| Arc::ptr_eq(&d.line, &hub)) {
+  if let Some(desk) = desk.as_ref().filter(|d| Arc::ptr_eq(&d.line.hub, &hub)) {
     return Ok(desk.clone());
   }
   let (name, app) = (hub.config.device_name.clone(), app.clone());
-  let made = Arc::new(Desk::new(docks.shelves.clone(), hub, name, Arc::new(move |news| app.state::<Docks>().tell(news))));
+  let made = Arc::new(Desk::new(docks.shelves.clone(), Arc::new(AtOwn { home, hub }), name, Arc::new(move |news| app.state::<Docks>().tell(news))));
   *desk = Some(made.clone());
   Ok(made)
 }
@@ -275,15 +282,14 @@ pub async fn dock_shut(window: WebviewWindow, app: AppHandle) -> Result<(), Valu
 async fn ask(app: &AppHandle, docks: &Docks) -> Result<Unlocked, String> {
   #[cfg(any(target_os = "macos", target_os = "ios"))]
   let answer = {
-    let _ = app;
-    unlock(&docks.shelves, &keys::OnDevice(docks.shelves.file().parent().unwrap_or(Path::new("")).to_owned())).await?
+    let dir = docks.shelves.file().parent().unwrap_or(Path::new("")).to_owned();
+    unlock(&docks.shelves, &keys::OnDevice { dir, reason: own(app).asks(crate::vault::REASON) }).await?
   };
   #[cfg(not(any(target_os = "macos", target_os = "ios")))]
   let answer = {
-    let hub = own(app).hub().ok_or("hub-away")?;
     let show = |digits: press::Digits| docks.tell(press::digits_shown(&digits));
     let desk = desk(app)?;
-    let keys = keys::AtHub { line: hub.as_ref(), show: &show };
+    let keys = keys::AtHub { line: desk.line.as_ref(), show: &show };
     tokio::select! {
       answer = unlock(&docks.shelves, &keys) => answer?,
       _ = desk.stop.notified() => {

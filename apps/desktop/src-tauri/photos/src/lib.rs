@@ -69,6 +69,33 @@ pub mod page {
   }
 }
 
+/// Whether "Lock Vocorum" covers the app (Lock.swift): what stands below the cover he does not see.
+#[cfg(target_os = "ios")]
+pub mod lock {
+  use std::sync::atomic::{AtomicBool, Ordering};
+  use std::sync::OnceLock;
+
+  static COVERED: AtomicBool = AtomicBool::new(false);
+  static TOLD: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+  pub fn covered() -> bool {
+    COVERED.load(Ordering::SeqCst)
+  }
+
+  /// `told` runs at each change of `covered`, and once now: the cover may stand already.
+  pub fn watch(told: impl Fn() + Send + Sync + 'static) {
+    TOLD.get_or_init(|| Box::new(told))();
+  }
+
+  #[no_mangle]
+  extern "C" fn vocorum_lock_covers(covered: bool) {
+    COVERED.store(covered, Ordering::SeqCst);
+    if let Some(told) = TOLD.get() {
+      told();
+    }
+  }
+}
+
 /// The colour the web view shows before the page draws (the app's ground.rs), as 0xRRGGBB.
 static GROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 

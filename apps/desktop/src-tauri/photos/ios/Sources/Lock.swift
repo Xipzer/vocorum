@@ -166,11 +166,13 @@ final class Lock: NSObject {
     window.isHidden = false
     window.layoutIfNeeded()
     cover = window
+    vocorumLockCovers(true)
   }
 
   private func lift() {
     guard let window = cover else { return }
     cover = nil
+    vocorumLockCovers(false)
     let wasKey = window.isKeyWindow
     window.isHidden = true
     window.windowScene = nil
@@ -187,6 +189,10 @@ final class Lock: NSObject {
     return UIColor(red: CGFloat(rgb >> 16 & 0xff) / 255, green: CGFloat(rgb >> 8 & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
   }
 }
+
+// Defined by the plugin's Rust side (photos/src/lib.rs), linked into the same app.
+@_silgen_name("vocorum_lock_covers")
+private func vocorumLockCovers(_ covered: Bool)
 
 /// The V, "Vocorum is locked", and the button for after a check that was refused.
 private final class Cover: UIViewController {
