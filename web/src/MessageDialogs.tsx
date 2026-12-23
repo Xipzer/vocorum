@@ -190,7 +190,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         </>
       }
     >
-      <input className="forward-search" value={query} autoFocus placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), targets[0] && toggle(targets[0].channel.id))} />
+      <input className="forward-search" value={query} placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), targets[0] && toggle(targets[0].channel.id))} />
       <div className="forward-list" role="listbox" aria-multiselectable="true" aria-label="Destinations">
         {targets.map(({ channel, label, parent, server, dm, thread }) => {
           const on = picked.includes(channel.id)

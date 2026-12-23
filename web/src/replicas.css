@@ -30,5 +30,5 @@
 .ask-read > svg { flex: none; margin-top: 1px; }
 .ask-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .sheet-layer.phone .ask-acts > .button { flex: 1; }
-.ask-sheet .forward-search { width: 100%; background: var(--fill-hover); }
+.ask-sheet .forward-search { width: 100%; }
 .ask-list { margin: 8px -8px -8px; }

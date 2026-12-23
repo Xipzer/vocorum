@@ -240,3 +240,60 @@ test.skipIf(!ready)('phone: the long-press sheet offers Forward and Create Threa
   await page.waitForURL(new RegExp(`#/c/${message}`))
   await page.context().close()
 })
+
+test.skipIf(!ready)('phone: Forward opens with the keyboard down, and its two fields can be seen on the sheet in every theme', async () => {
+  const channel = await chat('phone-forward')
+  const message = await post(channel, 'Forward me')
+  const page = await open({ width: 390, height: 844 }, true, channel)
+  try {
+    const row = page.locator(`#m-${message}`)
+    const client = await page.context().newCDPSession(page)
+    await row.tap({ trial: true })
+    const box = (await row.boundingBox())!
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] })
+    const item = page.getByRole('menuitem', { name: 'Forward' })
+    await item.waitFor({ timeout: 5000 })
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(450)
+    await item.tap()
+    const dialog = page.getByRole('dialog', { name: 'Forward To' })
+    await dialog.waitFor()
+    // The list he picks from stays whole until he taps the field, as in every other sheet (Dialog.tsx).
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('INPUT')
+    for (const theme of ['vocorum', 'light', 'ash', 'dark', 'onyx']) {
+      const fields = await dialog.evaluate((card, theme) => {
+        document.documentElement.dataset.theme = theme
+        const probe = card.querySelector('.modal-body')!.appendChild(document.createElement('div'))
+        probe.className = 'field'
+        const plain = probe.appendChild(document.createElement('input'))
+        const look = (el: Element) => { const s = getComputedStyle(el); return `${s.backgroundColor} ${s.boxShadow}` }
+        plain.style.transition = 'none'
+        const want = look(plain), got = ['.forward-search', '.forward-note'].map((f) => look(card.querySelector(f)!))
+        probe.remove()
+        return { want, got }
+      }, theme)
+      expect(fields.got, theme).toEqual([fields.want, fields.want])
+    }
+  } finally { await page.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('picking messages: the box of a reply does not stand on the curve of its reply line', async () => {
+  const channel = await chat('picking-replies')
+  const first = await post(channel, 'Is the crane booked?')
+  const reply = (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: 'It is', message_reference: { message_id: first } } })).id
+  for (const touch of [false, true]) {
+    const page = await open(touch ? { width: 390, height: 844 } : { width: 1584, height: 991 }, touch, channel)
+    try {
+      const row = page.locator(`#m-${reply}`), curve = row.locator('.reply-spine')
+      await curve.waitFor()
+      if (touch) await row.dispatchEvent('contextmenu', { clientX: 200, clientY: 300 })
+      else await row.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Select Messages' }).click()
+      await page.locator('.pick-mark').first().waitFor()
+      expect(await curve.evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
+      if (shots) await page.screenshot({ path: path.join(shots, `picking-reply-${touch ? 'phone' : 'desktop'}.png`) })
+      await page.getByRole('button', { name: 'Cancel' }).click()
+      await expect.poll(() => curve.evaluate((el) => getComputedStyle(el).visibility)).toBe('visible')
+    } finally { await page.context().close() }
+  }
+}, 60_000)
