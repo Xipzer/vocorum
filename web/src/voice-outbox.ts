@@ -29,6 +29,7 @@ import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
 import { onBytesLost } from './device-db.ts'
 import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, wholeTake, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
+import { exportOwn } from './media-export.tsx'
 import { waveformOf } from './waveform.ts'
 
 /** A kept recording and whether it is on its way now. */
@@ -614,6 +615,7 @@ const sentIn = (channelId: string) => {
 const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed, final: d.final }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
 /** Save audio: the recording as a file, from this device. */
 const saveAudio = (d: VoiceDraft) => {
+  if (exportOwn(d.blob, d.name)) return
   const a = document.createElement('a')
   a.href = urlOf(d)
   a.download = d.name

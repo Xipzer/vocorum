@@ -40,7 +40,7 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
       {all.length > 0 && (
         <span className="error-note-acts">
           {all.map((a) => a.href
-            ? <a key={a.label} className="button error-note-act" href={a.href} download={a.download}>{a.label}</a>
+            ? <a key={a.label} className="button error-note-act" href={a.href} download={a.download} onClick={(e) => a.run(e)}>{a.label}</a>
             : <button key={a.label} type="button" className={`button error-note-act${a.danger ? ' soft-danger' : ''}`} disabled={a.disabled} onClick={(e) => a.run(e)}>{a.label === 'Retry' ? <Waits on={!!a.disabled} failed={null}>{a.label}</Waits> : a.label}</button>)}
         </span>
       )}

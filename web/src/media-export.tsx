@@ -118,6 +118,17 @@ export function exportFile(url: string, name: string, copyCurrent?: () => boolea
   return true
 }
 
+/** A file this page made itself, a recording not sent: its address is a `blob:`, which the web view saves where he finds it
+ *  nowhere and lets no request read. So its bytes go to the share sheet as they are. False elsewhere: a download does. */
+export function exportOwn(from: Blob, name: string, source?: HTMLElement) {
+  if (!iosApp()) return false
+  const viewer = store.viewerGuard(), valid = () => viewer() && (!source || source.isConnected)
+  const file = new File([from], name, { type: from.type.split(';')[0] })
+  if (!navigator.share || (navigator.canShare && !navigator.canShare({ files: [file] }))) failed()
+  else void share({ file, valid, copy: false }, true)
+  return true
+}
+
 export function MediaExport() {
   const [ready, setReady] = useState<Ready | null>(null)
   // A confirmation can be open when a live edit removes its source. Check

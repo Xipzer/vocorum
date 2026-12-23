@@ -5,7 +5,7 @@
 
 import { currentInput, draftOf, inputGeneration, inputHub } from './input-owner.ts'
 import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, reservedInvite, type DraftRange } from './invite-input.ts'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
@@ -34,6 +34,7 @@ import { replyIn, setReply } from './reply.ts'
 import { ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
+import { exportOwn } from './media-export.tsx'
 import { SendMark } from './SendMark.tsx'
 import { customName, customTag, emojify, emojiNow, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
@@ -2255,7 +2256,7 @@ export function Composer({
               // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
               <ErrorNote className="voice-recovery-note" detail={retained.reason}
                 retry={retained.final ? undefined : () => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}
-                actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save audio', run: () => {}, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
+                actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save audio', run: (e: ReactMouseEvent<HTMLElement>) => { if (exportOwn(retained.blob, retained.name, e.currentTarget)) e.preventDefault() }, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
                 {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
               </ErrorNote>
             )}
