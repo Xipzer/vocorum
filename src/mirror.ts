@@ -727,12 +727,19 @@ export class Mirror {
       const channels = await this.withoutVoiceTwins(listed)
       // Parents first, so a thread finds its channel's guild; then one write for the rest.
       const checked: Array<Awaited<ReturnType<Mirror['checkedChannel']>>> = []
+      const write = async () => {
+        const rows = checked.splice(0)
+        await this.hub.twin.mirrorChannels(rows)
+        // A title whose write failed is told by no event of an unchanged thread: written now. After the events of the
+        // changed ones, which write theirs: at the same moment each title would be kept twice.
+        this.hub.events.inOrder(() => this.hub.threadNames.seen(rows.flatMap((c) => (THREAD_TYPES.has(c.type) && c.name ? [{ thread: c.id, name: c.name }] : []))))
+      }
       for (const channel of channels) {
-        if (!channel.guild_id && channel.parent_id && checked.some((c) => c.id === channel.parent_id)) await this.hub.twin.mirrorChannels(checked.splice(0))
+        if (!channel.guild_id && channel.parent_id && checked.some((c) => c.id === channel.parent_id)) await write()
         checked.push(await this.checkedChannel(null, channel))
       }
       await this.fromDiscord(channels.map((c) => c.id))
-      await this.hub.twin.mirrorChannels(checked)
+      await write()
       return { channels: channels.length, copies, ...(deleted.length && { deleted }) }
     }
     if (pathname === '/admin/mirror/messages') return this.bulk(await readJson<DiscordMessage[]>(req))

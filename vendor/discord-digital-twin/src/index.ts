@@ -650,6 +650,7 @@ export class DigitalDiscord {
   }
 
   // Many channels in one transaction (an import's thousands of threads): one disk sync, not one each.
+  // One that stands as it stood is no news: the nightly import names every thread again.
   async mirrorChannels(channels: Array<Parameters<DigitalDiscord['mirrorChannel']>[0]>): Promise<APIChannel[]> {
     if (!channels.length) return []
     const existing = new Set((await this.prisma.channel.findMany({ where: { id: { in: channels.map((c) => c.id) } }, select: { id: true } })).map((c) => c.id))
@@ -657,7 +658,9 @@ export class DigitalDiscord {
     const guildOf = new Map(channels.flatMap((c) => (existing.has(c.id) || isThreadType(c.type) ? [] : [[c.id, c.guildId] as const])))
     const elsewhere = (channel: { guildId: string | null; parentId?: string | null }) => (guildOf.get(channel.parentId ?? '') ?? channel.guildId) !== channel.guildId
     const stray = guildOf.size ? (await this.prisma.channel.findMany({ where: { parentId: { in: [...guildOf.keys()] } }, select: { id: true, guildId: true, parentId: true } })).filter(elsewhere) : []
-    const writes = await this.prisma.$transaction([
+    // Read in the transaction, so a change by someone else in between counts as one.
+    const [stood, ...writes] = await this.prisma.$transaction([
+      this.prisma.channel.findMany({ where: { id: { in: [...existing] } } }),
       ...stray.map(({ id }) => this.prisma.channel.update({ where: { id }, data: { parentId: null } })),
       ...channels.map((channel) => {
         const thread = isThreadType(channel.type)
@@ -682,8 +685,13 @@ export class DigitalDiscord {
       }),
     ])
     for (const { id } of stray) existing.add(id)
+    const before = new Map(stood.map((row) => [row.id, JSON.stringify(channelToAPI(row))]))
     return writes.map((row) => {
       const api = channelToAPI(row)
+      const now = JSON.stringify(api)
+      if (before.get(row.id) === now) return api
+      // Named twice in one list: the second is measured by the first.
+      before.set(row.id, now)
       const thread = isThreadType(row.type)
       const event = thread ? (existing.has(row.id) ? GatewayDispatchEvents.ThreadUpdate : GatewayDispatchEvents.ThreadCreate) : existing.has(row.id) ? GatewayDispatchEvents.ChannelUpdate : GatewayDispatchEvents.ChannelCreate
       this.server?.gateway.broadcast(event, api)

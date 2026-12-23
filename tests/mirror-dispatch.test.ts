@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { P } from '../src/access.ts'
@@ -43,8 +44,10 @@ test('a channel import refreshes access once, keeping every permitted frame and 
     const changed = batch.map(row => ({ ...row, name: 'New ' + row.name, parentId: row.parentId === parent ? hidden : parent }))
     await hub.twin.mirrorChannels(changed)
     await hub.events.flush()
-    await deny(parent)
+    // Named again as it stands, as the nightly import does: nobody is told.
     await hub.twin.mirrorChannels(changed)
+    await deny(parent)
+    await hub.twin.mirrorChannels(changed.map(row => ({ ...row, locked: true })))
     await hub.events.flush()
     hub.events.send('BARRIER', {})
     await waitFor(() => [all, one, two].every(reader => reader.flushed()))
@@ -151,12 +154,38 @@ test('a failed title commit leaves the cache retryable without dropping channel 
     expect(report).toHaveBeenCalledWith('[thread titles]', error)
     for (const row of rows) expect(hub.threadNames.fields(row.id, true).title_history).toEqual([])
     batch.mockRestore()
-    await hub.twin.mirrorChannels(rows)
+    const again = await fetch(hub.localUrl + '/admin/mirror/channels', { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(rows.map(row => ({ id: row.id, guild_id: guildId, type: 11, name: row.name, parent_id: parentId, thread_metadata: { archived: true } }))) })
+    expect(again.status).toBe(200)
     await hub.events.flush()
     for (const row of rows) expect(hub.threadNames.fields(row.id, true).title_history.map(title => title.name)).toEqual(['New'])
   } finally {
     vi.restoreAllMocks()
     socket?.terminate()
+    await t.cleanup()
+  }
+})
+
+test('an import tells each new title once, and of a thread named twice in one list what stands in the end', async () => {
+  const t = await startTestHub({ extensions: [] })
+  try {
+    const { hub, config: { guildId } } = t
+    const parentId = (await hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId, type: 0 } })).id
+    const row = (id: string, name: string, archived = true) => ({ id, guild_id: guildId, type: 11, name, parent_id: parentId, thread_metadata: { archived } })
+    const send = async (rows: ReturnType<typeof row>[]) => {
+      const answer = await fetch(hub.localUrl + '/admin/mirror/channels', { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(rows) })
+      expect(answer.status).toBe(200)
+      await hub.events.flush()
+    }
+    const ids = Array.from({ length: 100 }, (_, i) => String(700000 + i))
+    for (const name of ['One', 'Two', 'Two']) await send(ids.map(id => row(id, name)))
+    for (const id of ids) expect(hub.threadNames.fields(id, true).title_history.map(title => title.name)).toEqual(['One', 'Two'])
+
+    const told: boolean[] = []
+    const stop = hub.twin.observeDispatches((event, data) => { if (event === 'THREAD_UPDATE') told.push((data as { thread_metadata: { archived: boolean } }).thread_metadata.archived) })
+    await send([row(ids[0]!, 'Two', false), row(ids[0]!, 'Two')])
+    stop()
+    expect(told.at(-1)).toBe(true)
+  } finally {
     await t.cleanup()
   }
 })
