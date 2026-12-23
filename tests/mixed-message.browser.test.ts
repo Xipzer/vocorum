@@ -235,7 +235,8 @@ for (const theme of ['vocorum', 'dark']) {
         const state = { code: 410, requested: 0, completed: 0, shares: [] as string[], release: () => {} }
         const gate = new Promise<void>(done => { state.release = done })
         window.fetch = async (...args) => {
-          if (!String(args[0]).includes('/attachments/70/')) return original(...args)
+          // The file itself. Its small picture (?width=) the page may fetch by itself at any idle moment, to keep it.
+          if (!/\/attachments\/70\/(?!.*[?&]width=)/.test(String(args[0]))) return original(...args)
           state.requested++
           if (state.code !== 200) return new Response('Unavailable', { status: state.code })
           await gate
