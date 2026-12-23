@@ -7,7 +7,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, IOS_APP_FEATURES, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 
@@ -98,32 +98,36 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 // The chat's foot is lifted by a transform in the app, even at rest, so it is a layer of its own
 // there: what opens from the box is painted with the foot, however high it is numbered. In a
 // browser the + drawer (30) lies over an iPad's channel list (6); in the app the list cut it off.
-// Since 09fa9b79 the drawer keeps to the chat's column, so it must still be on top there, and the
-// list beside it stays uncovered.
-test.skipIf(!behaviour)('in the iPad app, the + drawer lies over the chat across its column, and the channel list stays uncovered', async () => {
+// Discord's runs across the whole window there, over the servers and the channel list, with eight photos to a row; the
+// message box stands 10 over it and over the keyboard alike (ours stood 20 over both), its bar 24 over the foot.
+test.skipIf(!behaviour)('in the iPad app, the + drawer lies across the window, over the channel list, eight photos to a row', async () => {
   const size = { width: 1376, height: 1032 }
   const p = await f.page(size, {}, { touch: true, ios: [...IOS_APP_FEATURES, 'photos', 'photos-pick'] })
   await p.addInitScript(PHOTOS)
   await p.context().route('**/app/photos/thumb/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }))
   try {
+    await safeArea(p, { top: 24, bottom: 20 })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    const boxFoot = () => p.evaluate(() => Math.round(document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect().bottom))
+    expect(await boxFoot()).toBe(size.height - 20)
+    await say(p, 498)
+    await expect.poll(boxFoot).toBe(size.height - 498 - 10)
+    await say(p, 0)
+    await expect.poll(boxFoot).toBe(size.height - 20)
     await p.getByRole('button', { name: 'Add to message' }).tap()
     await p.locator('.attach-sheet.grid .attach-grid li').first().waitFor()
-    // Across the chat's column, as the box is (09fa9b79): a point a little way down the drawer is the
-    // drawer, and a point in the channel list at that height is still the list.
     const at = () => p.evaluate(() => {
-      const list = document.querySelector('.app > .sidebar')!.getBoundingClientRect(), room = document.querySelector('section.chat')!
-      // Inside the line at the chat's edge, which stays drawn beside it.
-      const chat = { left: room.getBoundingClientRect().left + room.clientLeft, width: room.clientWidth }
       const drawer = document.querySelector('.attach-sheet')!.getBoundingClientRect(), y = Math.round(drawer.top) + 60
       return {
-        across: [Math.round(drawer.left) - Math.round(chat.left), Math.round(drawer.width) - Math.round(chat.width)],
-        drawer: Boolean(document.elementFromPoint(drawer.left + drawer.width / 2, y)?.closest('.attach-sheet')),
-        list: Boolean(document.elementFromPoint(list.left + 40, y)?.closest('.sidebar')),
+        across: [Math.round(drawer.left), Math.round(drawer.right) - window.innerWidth],
+        on: [20, 200, drawer.width / 2, drawer.right - 20].map((x) => Boolean(document.elementFromPoint(x, y)?.closest('.attach-sheet'))),
+        columns: getComputedStyle(document.querySelector('.attach-grid')!).gridTemplateColumns.split(' ').length,
+        box: Math.round(drawer.top - document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect().bottom),
+        bar: Math.round(window.innerHeight - document.querySelector('.attach-bar')!.getBoundingClientRect().bottom),
       }
     })
-    await expect.poll(at).toEqual({ across: [0, 0], drawer: true, list: true })
+    await expect.poll(at).toEqual({ across: [0, 0], on: [true, true, true, true], columns: 8, box: 10, bar: 24 })
   } finally { await p.context().close() }
 }, 60_000)
 

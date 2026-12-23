@@ -14,7 +14,9 @@
    room the shrinking keyboard gives up; going (`leaving`) it gives the room back the same way.
    The room is a transition, so a turn taken halfway carries on from where it is. */
 .attach-sheet {
-  --attach-h: calc(24px + 68px + max(16px, env(safe-area-inset-bottom) - 9px));
+  /* From the actions' bar to the screen's foot. */
+  --attach-bar-foot: max(16px, env(safe-area-inset-bottom) - 9px);
+  --attach-h: calc(24px + 68px + var(--attach-bar-foot));
   --attach-move: var(--sheet-move);
   --attach-ease: var(--sheet-ease);
   position: relative;
@@ -116,7 +118,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   scrollbar-width: none;
   /* The last row scrolls clear of the bar. On a phone on its side the app itself keeps clear of
      the notch and the rounded corners (styles/02-rail-sidebar.css), so the sheet does too. */
-  padding: 0 12px calc(96px + max(16px, env(safe-area-inset-bottom) - 9px));
+  padding: 0 12px calc(96px + var(--attach-bar-foot));
 }
 /* The stroke crossed the top of a native scroll. Only the drawer now applies its remaining
    travel (including a reversal); don't let the same finger scroll the grid a second time. */
@@ -250,7 +252,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   scrollbar-width: none;
   max-width: calc(100% - 16px);
   height: 68px;
-  margin-bottom: max(16px, env(safe-area-inset-bottom) - 9px);
+  margin-bottom: var(--attach-bar-foot);
   padding: 0 7px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--composer-fill), rgb(var(--tint-rgb)) 3%);
@@ -302,7 +304,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 .attach-sheet.grid .attach-bar {
   position: absolute;
   left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom) - 9px);
+  bottom: var(--attach-bar-foot);
   z-index: 2;
   margin: 0;
   /* At the foot of what shows of the drawer: up by as much as the drawer stands down, and with it
@@ -321,7 +323,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 .attach-quick, .attach-quick-guard {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
-  bottom: calc(76px + max(16px, env(safe-area-inset-bottom) - 9px));
+  bottom: calc(76px + var(--attach-bar-foot));
   z-index: 3;
 }
 .attach-quick[inert] { opacity: 0; pointer-events: none; }
@@ -331,7 +333,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 :where(html:not([data-motion='reduce'])) .attach-quick { transition: opacity var(--move) ease-out; }
 @starting-style { :where(html:not([data-motion='reduce'])) .attach-quick { opacity: 0; } }
 .attach-sheet:has(> .attach-quick:not([inert])) .attach-photos {
-  padding-bottom: calc(144px + max(16px, env(safe-area-inset-bottom) - 9px));
+  padding-bottom: calc(144px + var(--attach-bar-foot));
 }
 .attach-quick .icon-button.send, .attach-quick > span {
   display: grid;
@@ -481,8 +483,8 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 
 
-/* A touch tablet (an iPad): the drawer spans the chat's column, as the box above it does, and
-   leaves the channel list and its user panel alone (it ran the screen's width, over them). */
+/* A touch tablet (an iPad), as Discord's (12 Dec captures, both ways up): the drawer runs from the window's
+   left edge to its right, over the channel list and its user panel, with eight photos to a row. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .attach-sheet {
     margin-left: calc(-1 * var(--attach-in-left, 16px));
@@ -491,7 +493,9 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
        (the drawer's own transform is its drag and slide). */
     translate: 0 var(--attach-foot, 0px);
     z-index: var(--z-drawer);
+    --attach-bar-foot: max(16px, env(safe-area-inset-bottom) + 4px);
   }
+  .attach-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 }
 
 /* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's), on an iPad too. */

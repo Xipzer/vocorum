@@ -15,7 +15,7 @@ import { fingerSpeed } from './finger-speed.ts'
 import { followTouch, goes, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
-import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp } from './keyboard.ts'
+import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp, liftFor } from './keyboard.ts'
 import { haptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark } from './perf.ts'
@@ -398,19 +398,19 @@ export function AttachSheet({
       el.style.removeProperty('--attach-cover')
     }
   }, [over, emoji])
-  // A touch tablet (an iPad): the drawer runs the chat's column, as the box does, down to the
-  // screen's foot, whatever room is left under it. Measured in the drawer's own terms (without the
-  // transform a drag or a slide puts on it).
+  // A touch tablet (an iPad), as Discord's there: the drawer runs the whole width of the window, over the
+  // channel list too, down to the screen's foot, whatever room is left under it. Measured in the
+  // drawer's own terms (without the transform a drag or a slide puts on it).
   useLayoutEffect(() => {
     const el = panel.current
     if (!el || window.matchMedia(media('(--phone)')).matches) return
     const fit = () => {
-      // Out to the column's edges from the box's room in the footer, whatever its insets there.
-      const column = el.closest('.chat-foot'), room = el.parentElement
-      if (column && room) {
-        const c = column.getBoundingClientRect(), b = room.getBoundingClientRect(), s = getComputedStyle(room)
-        el.style.setProperty('--attach-in-left', `${Math.round(b.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) - c.left)}px`)
-        el.style.setProperty('--attach-in-right', `${Math.round(c.right - b.right + parseFloat(s.borderRightWidth) + parseFloat(s.paddingRight))}px`)
+      // Out to the window's edges from the box's room in the footer, whatever its insets there.
+      const room = el.parentElement
+      if (room) {
+        const b = room.getBoundingClientRect(), s = getComputedStyle(room)
+        el.style.setProperty('--attach-in-left', `${Math.round(b.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft))}px`)
+        el.style.setProperty('--attach-in-right', `${Math.round(window.innerWidth - b.right + parseFloat(s.borderRightWidth) + parseFloat(s.paddingRight))}px`)
       }
       el.style.removeProperty('--attach-foot')
       const r = el.getBoundingClientRect(), moved = new DOMMatrix(getComputedStyle(el).transform).m42
@@ -418,7 +418,7 @@ export function AttachSheet({
       // or just starting to rise. Measure against the drawer's resting lift.
       const foot = el.closest('.chat-foot')
       const lift = over && foot ? -(parseFloat(getComputedStyle(foot).translate.split(' ')[1] ?? '') || 0) : 0
-      const rest = over && foot ? el.offsetHeight - top.current : 0
+      const rest = over && foot ? liftFor(foot, el.offsetHeight - top.current) : 0
       el.style.setProperty('--attach-foot', `${Math.max(0, Math.round(window.innerHeight - (r.bottom - moved + lift - rest)))}px`)
     }
     fit()
