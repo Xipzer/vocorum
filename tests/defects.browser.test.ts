@@ -169,6 +169,9 @@ test.skipIf(!ready)('a person in no server sees where they are and what to do, w
     expect(await p.getByText("Can't reach the hub").count()).toBe(0)
     expect(states).toBeLessThanOrEqual(1)
   }
+  // Invited anew, which signs his devices out and gives him a new code: the page says so without a press.
+  await api.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { user_id: invite.user.id } })
+  await p.getByLabel('Pairing code').waitFor()
   await context.close()
 }, 60_000)
 

@@ -3994,6 +3994,7 @@ export function App() {
   // Signed in but in no server (never added, or removed from the last one): nothing to
   // open, and nothing wrong to retry.
   const noServer = useStore((d) => d.state !== null && !d.state.guild)
+  const guest = useStore((d) => isGuest(d.state))
   // Main publishes the inbox total. These two confirmed screens have no Main.
   // A slow or unreachable hub tells us nothing about the last count.
   useAppBadge(phase === 'login' || (phase === 'ready' && noServer) ? 0 : null)
@@ -4124,6 +4125,20 @@ export function App() {
   // A hub that is restarting or out of reach: try again on its own every few seconds, counted
   // from the try that failed. The card's ring shows the same clock (retry.ts).
   const left = useRetry((phase === 'error' || kept) && !trying, () => void check())
+  // Without a server nothing of the app is up that listens. Taken into one, or shared with again, he is let in by itself;
+  // signed out meanwhile, he is told so.
+  useEffect(() => {
+    if (!noServer || phase !== 'ready' || kept) return
+    let timer: number | undefined
+    const look = () => {
+      window.clearTimeout(timer)
+      // One that is on its way may have asked before this.
+      if (checking.current) timer = window.setTimeout(look, 300)
+      else void check()
+    }
+    const close = connectEvents((t) => { if (t === 'ACCESS_CHANGED' || t === 'GUILD_CREATE') look() }, () => {}, (online) => { if (!online) look() })
+    return () => { window.clearTimeout(timer); close() }
+  }, [noServer, phase, kept])
   // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
   // moment over what comes next (the app, or sign-in), its ring completing, and fades into it.
   const unreachable = phase === 'error' || (phase === 'loading' && slow)
@@ -4162,16 +4177,21 @@ export function App() {
         <div className="login">
           <div className="login-card" role="status">
             <div className="login-head">
-              <h1>No servers yet</h1>
-              <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
+              {guest ? <>
+                <h1>Nothing shared now</h1>
+                <p>What is shared with you shows here by itself.</p>
+              </> : <>
+                <h1>No servers yet</h1>
+                <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
+              </>}
             </div>
             <div className="login-choices">
               <button className="button success wide" onClick={() => void check()}>
                 Check again
               </button>
-              <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
+              {!guest && <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
                 Add a device
-              </button>
+              </button>}
               <OtherHubs />
             </div>
             <SettingsHost />
