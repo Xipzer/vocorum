@@ -91,6 +91,8 @@ function styles(): CSSStyleSheet {
   return next
 }
 
+// What scrolls in what is copied: a chat's messages, or a page's list (Search over the chat).
+const SCROLLER = '.messages, .panel-body'
 const roots = new WeakMap<HTMLElement, ShadowRoot>()
 
 // The copy is still, so it needs only what is on the screen. Of the list's rows (up to about 150)
@@ -148,7 +150,7 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   for (const el of [copy, ...copy.querySelectorAll('[id]')]) el.removeAttribute('id')
   app.append(copy)
   root.append(app)
-  host.dataset['scroll'] = String(chat?.querySelector('.messages')?.scrollTop ?? 0)
+  host.dataset['scroll'] = String(chat?.querySelector(SCROLLER)?.scrollTop ?? 0)
   return host
 }
 
@@ -165,7 +167,7 @@ export function show(host: HTMLElement, z: number) {
   host.style.cssText = `position: fixed; inset: 0; z-index: ${z}; pointer-events: none; contain: strict`
   wear(host)
   if (!host.isConnected) document.body.append(host)
-  const list = roots.get(host)?.querySelector('.messages')
+  const list = roots.get(host)?.querySelector(SCROLLER)
   if (list) list.scrollTop = Number(host.dataset['scroll'] ?? 0)
 }
 

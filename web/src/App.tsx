@@ -49,7 +49,7 @@ import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
-import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ThreadsPanel, panelCoversChat, panelShut } from './Panels.tsx'
+import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
@@ -94,7 +94,7 @@ import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
-import { lift, lower, navSlide, navSliding, navStop, navTurn, pageHold } from './nav-slide.ts'
+import { lift, lower, navSlide, navSliding, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
@@ -2980,6 +2980,28 @@ function Main() {
     reopenList(l)
   }, [current])
   const coming = useRef<HTMLElement | null>(null)
+  // A page over the whole window (Search, Notifications) that closes for another chat: the address follows a moment
+  // later, and without this the chat under the page was drawn in between. Its copy stands until the chat comes, and
+  // lies beneath as that slides in.
+  const covered = useRef<{ copy: HTMLElement; to: string } | null>(null)
+  const uncover = () => {
+    covered.current?.copy.remove()
+    covered.current = null
+  }
+  /** Called before the address is changed: that can draw the new chat at once. */
+  const closeFor = (to: string) => {
+    uncover()
+    const over = to === current ? undefined : pageOverAll()
+    if (over) {
+      covered.current = { copy: ghost(over), to }
+      show(covered.current.copy, 60)
+      // An address that is refused brings no chat: never left standing over the app.
+      const copy = covered.current.copy
+      window.setTimeout(() => { if (covered.current?.copy === copy) uncover() }, 1000)
+    }
+    setPanel(null)
+  }
+  useEffect(() => uncover, [])
   const stackAccess = useStore(d => d.accessVersion)
   useLayoutEffect(() => {
     chatStack.bind(viewer)
@@ -3006,6 +3028,10 @@ function Main() {
       coming.current?.remove()
       coming.current = null
       const chat = document.querySelector<HTMLElement>('.app > .chat')
+      const cover = covered.current
+      covered.current = null
+      if (cover && (cover.to !== next || !isPhone() || motion() === 'auto')) cover.copy.remove()
+      else if (cover) return void (show(coming.current = cover.copy, 30))
       if (!isPhone() || next === route.current || listed.current || popping.current || !chat || motion() === 'auto') return
       coming.current = ghost(chat)
       show(coming.current, 30)
@@ -3032,7 +3058,8 @@ function Main() {
       return
     }
     if (!isPhone() || wasListed || !from || !current) {
-      left?.remove()
+      // From the list with a page over it: the chat is on its way already, over the page's copy.
+      if (left) whenStill(() => left.remove())
       return chatStack.clear()
     }
     // A chat taken away (closed to its channel) is not kept to go back to.
@@ -3482,13 +3509,13 @@ function Main() {
   // A chat opened from outside the list. The chat a phone keeps under its list is already the
   // route, so no hashchange comes to close the list over it.
   const reveal = (channelId: string) => {
-    setCurrent(channelId)
-    setDrawer(false)
     // A panel that covers the message goes as he jumps to it, so the message is what he sees: by its
     // form (Panels.tsx panelCoversChat), any panel on a phone, and on an iPad a whole page or a form
     // sheet. (Said here, not left to the sheet's Back entry noticing the page change under it.) A
     // computer's column beside the chat, and an iPad's popover, stay where they are.
-    setPanel((p) => (isPhone() || panelCoversChat() ? null : p))
+    if (isPhone() || panelCoversChat()) closeFor(channelId)
+    setCurrent(channelId)
+    setDrawer(false)
   }
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
   // A list he opened a message from (Search, the Inbox and a phone's Notifications, Bookmarks, Pins,
@@ -3611,9 +3638,9 @@ function Main() {
   // A thread picked in a channel's Threads. A computer's popout is no place to come back to.
   const openThread = (id: string) => whenReady(id, () => {
     if (isPhone() || panelCoversChat()) leaveList(id)
+    closeFor(id)
     setCurrent(id)
     setDrawer(false)
-    setPanel(null)
   })
   const jump = (channelId: string, messageId: string) => {
     leaveList(channelId)
@@ -3842,11 +3869,11 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
+      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
         <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={() => setPanel(null)}
-          onOpen={id => { setPanel(null); open(id) }} onForm={form => { setPanel(null); setDrawer(false); openForm(form) }} onJump={(c, m) => { setPanel(null); jump(c, m) }}
-          services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { setPanel(null); open(id) }} />} />
+          onOpen={id => { closeFor(id); open(id) }} onForm={form => { setPanel(null); setDrawer(false); openForm(form) }} onJump={(c, m) => { closeFor(c); jump(c, m) }}
+          services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { closeFor(id); open(id) }} />} />
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openThread} onCreate={() => startThread(panel.channelId)} />}
@@ -3862,7 +3889,7 @@ function Main() {
             setPanel(null)
           }}
           onJump={(c, m) => { jump(c, m); setPanel(null) }}
-          onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }}
+          onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }}
           onOpenThread={openThread}
           onCreate={() => startThread(pageOf)}
           // An iPad's page stays where it is under its Search, whose way back is to the page.
@@ -3874,7 +3901,7 @@ function Main() {
         // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
         return isPhone() ? <PanelDrawer key={`cpd${pageOf}`} place={`cpd${pageOf}`} title={plain(store.channel(pageOf)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
       })()}
-      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(panel.page && panel.channelId ? { kind: 'channel', channelId: panel.channelId } : null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
+      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(panel.page && panel.channelId ? { kind: 'channel', channelId: panel.channelId } : null)} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} />}
       {panel?.kind === 'members' && (panel.modal && isPhone()
         ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
         : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}

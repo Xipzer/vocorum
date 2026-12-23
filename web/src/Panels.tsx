@@ -263,6 +263,11 @@ let handing: { kind: string; origin: HTMLElement | null } | null = null
 // sheet), by their form: a jump to a message closes them, so the message is what he sees (App reveal).
 const covering = new Set<HTMLElement>()
 export const panelCoversChat = () => [...covering].some((el) => el.isConnected)
+/** The page over the whole window (a phone's Search, Notifications), if there is one. */
+export const pageOverAll = () => [...covering].reverse().find((el) => {
+  const box = el.isConnected && el.getBoundingClientRect()
+  return box && box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= document.documentElement.clientHeight
+})
 
 // A panel's tabs, as Discord's: the words, and under the chosen one a line that slides to the next
 // (on the compositor; at once with reduced motion). Arrow keys, Home and End move between them.
