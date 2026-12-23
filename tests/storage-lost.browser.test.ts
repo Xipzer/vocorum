@@ -155,9 +155,12 @@ beforeAll(async () => {
         posts: async () => posts,
         uploads: async () => took.length,
         // He takes the waiting note out at once: what is kept then, and what he is told.
-        // It goes again by itself a second after it could not be written: his press comes at once, before that.
+        // It goes again by itself a second after it could not be written: his press comes at once, before that, also
+        // where a busy computer needs that second for the press.
         async discard() {
           let said = null
+          const later = window.setTimeout
+          window.setTimeout = (run, ms, ...more) => later(run, ms >= 1_000 ? ms * 10 : ms, ...more)
           store.fail = (words) => { said = words }
           const { end } = await window.finish()
           this.full(false)
