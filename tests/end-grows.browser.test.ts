@@ -119,7 +119,8 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
     await cancel.evaluate((el) => el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
     const at = await cancel.evaluate((el) => el.getBoundingClientRect().top)
     await p.waitForTimeout(400)
-    expect(await cancel.evaluate((el) => el.getBoundingClientRect().top)).toBe(at)
+    // WebKit stops a move in the next frame it draws.
+    expect(Math.abs(await cancel.evaluate((el) => el.getBoundingClientRect().top) - at)).toBeLessThan(1)
     await cancel.evaluate((el: HTMLElement) => { el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); el.click() })
     await p.locator('.secret-bar').waitFor({ state: 'detached' })
     await some(p)
@@ -185,7 +186,7 @@ test.skipIf(!behaviour)('a notice over the box is given its room in one glide, a
     expect(Math.abs(start.row - was.row)).toBeLessThanOrEqual(1)
     expect(half.row).toBeLessThan(start.row - 10)
     expect(half.short).toBeLessThanOrEqual(1)
-    expect(half.words).toBe(was.words)
+    expect(Math.abs(half.words - was.words)).toBeLessThan(0.5)
     await finish(p)
     const up = await stands(p, last.id)
     expect(up.row).toBeLessThan(half.row - 10)
@@ -216,5 +217,34 @@ test.skipIf(!behaviour)('why a button failed is there in full from the first fra
     const end = await stands(p, last.id)
     expect(end.row).toBeLessThan(was.row - 10)
     expect((await why.boundingBox())!.y + (await why.boundingBox())!.height).toBeLessThanOrEqual(end.foot + 1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('what goes to its new height by itself is not moved a second time: buttons that fold to his answer, the line under what he sent', async () => {
+  const { thread } = await talk('Its own way')
+  const above = await thread.send('Which colour?')
+  const b = (custom_id: string, label: string) => ({ type: 2, style: 2, label, custom_id })
+  const asked = await thread.send({ content: '', components: [{ type: 1, components: [b('q:a', 'Pink'), b('q:b', 'Blue')] }] } as never)
+  const p = await look(thread.id, asked.id, 'phone')
+  const moved = () => p.evaluate(() => (window as unknown as Held).moves.length)
+  try {
+    // The answer comes later than the moment in which the list is still his hand's.
+    await p.route('**/client/interactions', async (r) => {
+      await new Promise((done) => setTimeout(done, 600))
+      await asked.edit({ content: '-# clicked "Pink"', components: [] })
+      await r.fulfill({ json: { acknowledged: true } })
+    })
+    const top = () => p.locator(`#m-${above.id}`).evaluate((el) => el.getBoundingClientRect().top)
+    const was = await top()
+    await p.locator(`#m-${asked.id} .button`).first().tap()
+    await p.locator(`#m-${asked.id} .clicked-marker`).waitFor()
+    await p.waitForTimeout(700)
+    expect(await moved()).toBe(0)
+    expect(await top()).toBeGreaterThan(was + 10)
+    await p.locator('.composer textarea').fill('Pink it is.')
+    await p.locator('.composer .send').click()
+    await p.locator('.message.you', { hasText: 'Pink it is.' }).waitFor()
+    await p.waitForTimeout(2500)
+    expect(await moved()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

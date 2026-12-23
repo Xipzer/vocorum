@@ -689,7 +689,7 @@ button.sheet-way-out:focus-visible {
   height: 22px;
 }
 .sheet-layer.phone .sheet-quick.add {
-  color: var(--text-muted);
+  color: color-mix(in srgb, var(--text) 37%, var(--text-muted)); /* Discord's phones: #c4c9ce on their dark */
 }
 .sheet-layer.phone .sheet-quick.on {
   background: rgb(var(--accent-rgb) / 0.2);

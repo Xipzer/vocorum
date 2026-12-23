@@ -2981,11 +2981,18 @@ export function Chat({
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
     lastRows.current = { whole, width: el.clientWidth, height: el.clientHeight, rows }
   }
+  // The last row, or what stands under it, is on a way of its own to another height (buttons that fold to his answer, the
+  // line under what he sent, a job's card): the chat goes with it as it is, frame by frame.
+  const growing = (el: HTMLElement, row: Element) => el.getAnimations({ subtree: true }).some(({ effect }) => effect instanceof KeyframeEffect && effect.target
+    && !(effect.target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
+    && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k))
   // The end of the chat has moved, by something that came or went whole: the rows go there. Not while an agent's words
   // come in line by line in the last one. What the foot takes or gives is the foot's own way (foot-grows.ts).
   const goes = (el: HTMLElement) => {
     const last = lastRows.current.whole && lastRows.current.rows.find(({ row }) => row.isConnected)
-    if (last && !last.row.querySelector('.steps-live, .live')) follow.rise(el, last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight), fadeUnder(el))
+    if (!last || last.row.querySelector('.steps-live, .live')) return
+    const by = last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight)
+    if (Math.abs(by) >= 1 && !growing(el, last.row)) follow.rise(el, by, fadeUnder(el))
   }
   const lastWords = useRef<{ id: string; text: string } | undefined>(undefined)
   const openedAt = useRef(0)
