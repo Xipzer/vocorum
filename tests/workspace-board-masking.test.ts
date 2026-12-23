@@ -443,8 +443,8 @@ test('a value beside a name: a status item, a table row or column, a JSON field;
   expect(kept).not.toContain(S); expect(kept).toContain(`{"a":${'['.repeat(40)}"API_KEY=[redacted]`)
 })
 
-test('a line of code that works a value out is no secret, whatever it is called', () => {
-  for (const line of ['let seed = hash(name);', 'seed = mix(title);', 'const seed = Math.floor(Math.random() * 1e9)',
+test('a line of code that works a value out is no secret, whatever it is called, nor is one number beside a seed', () => {
+  for (const line of ['seed = seed + 0x6D2B79F5 | 0;', 'seed = (seed + 0x6D2B79F5) | 0', 'seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);', 'let seed = hash(name);', 'seed = mix(title);', 'const seed = Math.floor(Math.random() * 1e9)',
     'function rand(seed = Date.now()) {', '<button onclick="seed = seed + 1">', "const key = names.join(',')", 'const key = event.key.toLowerCase()', 'const key = btn.dataset.date;', 'var key = iso(year, month, d);', 'const key = `${a.id}:${b}`', 'return { key: input.key, size: input.size }',
     'onKeyDown: (e) => drag.onKeyDown(id, e),', 'password: function (v) {', 'const token = this.cookieToken(req)', 'const apiKey = config.apiKey', 'token = process.env.TOKEN', 'const seeds = rows.map((r) => r.seed)', "const key = a + '|' + b;", "const token = cookie!.split('=')[1]!", 'const token = (page: Page) =>', 'const key = names.map((n) => {', 'key=key+1;', 'password = opts.password']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
 })
@@ -503,6 +503,7 @@ test('a literal still being written never shows, nor one behind a value that is 
   const shown: string[] = [], secret = 'q7Zxhunter91kd'
   for (const line of ['const token = opts.token || @', 'const apiKey = f(a, @', 'let dbPass = a.b + @', "const secret = '' || @", 'seed = seed + @', 'const token = [redacted] || @', "const token = '[redacted]' || @"]) for (const quote of ["'", '"', '`', '\\"'])
     for (const end of [4, secret.length, secret.length + 1]) { const open = line.replace('@', () => (quote + secret + quote).slice(0, quote.length + end)); if (masked(`## Now\n${open}\n`).includes(secret.slice(0, 4))) shown.push(open) }
+  for (const open of ["const key = f(a, 'Zx81kQ9f", "const sshKeys = { a: 'Zx81kQ"]) if (masked(`## Now\n${open}\n`).includes('Zx81')) shown.push(open)
   if (masked(`## Now\nconst token = f(${'a.b, '.repeat(75)}'${secret.repeat(4)}')\n`).includes('hunter')) shown.push('over the length that is read')
   expect(shown).toEqual([])
   for (const line of ["{ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },", "[{ text: 'PASSWORD=[redacted]', level: 'info' }]", '<button onclick="token = opts.token">Read it again</button>']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
@@ -515,8 +516,8 @@ test('in the same places a name, a call and a sum stay', () => {
   expect(hidden).toEqual([])
 })
 
-test("a page's own script may hold a number beside a seed, a short plain word and a plain remark; anywhere else such a line is hidden as it was", () => {
-  for (const line of ['seed = seed + 0x6D2B79F5 | 0;', 'seed = (seed + 0x6D2B79F5) | 0', '  seed = (seed * 16807) % 2147483647; // Lehmer', 'seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);', "const key = document.createElement('span')", "const token = localStorage.getItem('token')", "const key = page.querySelector('#play')", "emit({ type: 'show', key: `agent:${prompt.id}`, replyTo: null })", 'const token = opts.token; // the one he signed in with']) {
+test("a page's own script may hold a sum of numbers beside a seed, a short plain word and a plain remark; anywhere else such a line is hidden as it was", () => {
+  for (const line of ['  seed = (seed * 16807) % 2147483647; // Lehmer', "const key = document.createElement('span')", "const token = localStorage.getItem('token')", "const key = page.querySelector('#play')", "emit({ type: 'show', key: `agent:${prompt.id}`, replyTo: null })", 'const token = opts.token; // the one he signed in with']) {
     expect(maskSecrets(`## Now\n${line}\n`, true), line).toBe(`## Now\n${line}\n`)
     expect(masked(`## Now\n${line}\n`), line).toContain('[redacted]')
   }
@@ -539,7 +540,7 @@ test('what only looks like code is judged as any value', () => {
     ['const password = hunter2', 'hunter2'], ['const password = correcthorse;', 'correcthorse'], ['password = correct.horse.battery', 'horse'], ['DB_PASS=abc(def)', 'def'], ['DB_PASS = abc(def);', 'def'], ['DB_PASS=this.is.fine', 'fine'], ['PASSWORD=Hunter(two)', 'two'], ['seed: ab(cd)', 'cd'], ['SEED=xy(z)', 'xy'],
     // What stands after it.
     ['seed = seed + 1; // hunter2', 'hunter2'], ['seed = seed + 1 // hunter2', 'hunter2'], ['seed = seed + 1; // abandon ability able about above absent absorb abstract absurd abuse access accident', 'abandon'],
-    ['seed = seed + 1; password = hunter2', 'hunter2'], ['const key = pick({ password: "hunter2" })', 'hunter2'], ['seed = seed + 1; /* hunter2 */', 'hunter2'], ['seed = seed + 1; # hunter2', 'hunter2'],
+    ['seed = seed + 1; password = hunter2', 'hunter2'], ['seed = seed + 0x9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c', '9f8a'], ['seed = [seed, 1148, 8512, 2003]', '8512'], ['key = key + 0x6D2B79F5', '6D2B'], ['seed = seed + 11,48,85,2,3', '48'], ['seed = seed + 11 , 48 , 85', '48'], ['const key = pick({ password: "hunter2" })', 'hunter2'], ['seed = seed + 1; /* hunter2 */', 'hunter2'], ['seed = seed + 1; # hunter2', 'hunter2'],
     // A password made of the word itself, as people make them.
     ['PASSWORD=Password-123', '123'], ['Server=db;Password=Password-123;User=sa', '123'], ['password: password?', 'password?'], ['PASS=pass-123', '123'], ['DB_PASSWORD=my.password', 'my'], ['key=key-12345', '12345'],
     // The bytes of a key.

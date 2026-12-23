@@ -171,7 +171,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
   const near = text.slice(at, at + CODE_LENGTH), own = name.toLowerCase(), last = words(name).at(-1)
   // Under such a name a value written close to its "=" or its marks is a password of that shape, not a sum.
   const pass = strength === STRONG || last === 'pass', close = pass && sep === '=' && text[at - 1] === '='
-  let i = 0, depth = 0, operand = false, marks = 0, listed = 0, uses = false, end = ''
+  let i = 0, depth = 0, operand = false, marks = 0, listed = 0, long = 0, uses = false, end = ''
   for (;;) {
     while (near[i] === ' ' || near[i] === '\t') i++
     const c = near[i]
@@ -192,10 +192,11 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     }
     const number = CODE_NUMBER.exec(near)?.[0]
     if (number) {
-      if (operand || ((strength === STRONG || !page) && number.length > 3) || (strength === WEAK && /^0x.{5}/i.test(number))) return false
+      if (operand || (number.length > 3 && !(page && !pass) && (pass || strength !== COUNTED || ++long > 1)) || (strength === WEAK && /^0x.{5}/i.test(number))) return false
       operand = true
       i += number.length
-      if (/^[ \t]{0,8},/.test(near.slice(i, i + 9)) && ++listed > 2) return false
+      // A list of them, or one that goes on behind the statement's own end.
+      if (depth === 0 ? /^[ \t]{0,8},[ \t]{0,8}\d/.test(near.slice(i, i + 20)) : /^[ \t]{0,8},/.test(near.slice(i, i + 9)) && ++listed > 2) return false
       continue
     }
     const string = CODE_STRING.exec(near)?.[0]
@@ -249,7 +250,7 @@ function literals(text: string, at: number, name: string, strength: number, show
         i += holds.length + 1
         if (could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds)) last = i + 1
         // Not closed yet (a line still being written, or one longer than is read): its literal goes on to the end of the line.
-      } else if (!/[\w$)\]}"'`]/.test(before) && /^[^\s,;)\]}>]/.test(near.slice(i + 1, i + 2))) { open = could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds); break }
+      } else if (!/[\w$)\]}"'`]/.test(before) && /^[^\s,;)\]}>]/.test(near.slice(i + 1, i + 2))) { open = could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds) || (shown && /^[A-Za-z_+/=.-]*\d[\w+/=.-]*$/.test(holds)); break }
       // Else the end of what the statement stands in, or an apostrophe.
       else if (c !== "'" || !/[a-z]/i.test(near[i + 1] ?? '')) break
     } else if ('([{'.includes(c)) depth++
