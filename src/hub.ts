@@ -61,6 +61,7 @@ import { CopyAlarm } from './copy-alarm.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
+import { ChannelAgents } from './channel-agent.ts'
 import { MachineProjects } from './machine-projects.ts'
 import { Terminal, TERMINAL_CLIENT_PATH, TERMINAL_RELAY_PATH } from './terminal.ts'
 import { LiveRuns } from './live-runs.ts'
@@ -225,6 +226,7 @@ export class Hub {
   readonly machineLive: MachineLive
   readonly threadSteps: ThreadStepsReader
   readonly machineProjects: MachineProjects
+  readonly channelAgents: ChannelAgents
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
@@ -440,6 +442,7 @@ export class Hub {
     this.machineLive = new MachineLive(this)
     this.threadSteps = new ThreadStepsReader(this)
     this.machineProjects = new MachineProjects(this)
+    this.channelAgents = new ChannelAgents(this)
     this.threadNames = new ThreadNames(this)
     this.workspace = new WorkspaceItems(this)
     this.siteRelay = new WorkspaceRelay(this)
@@ -564,6 +567,7 @@ export class Hub {
     // Receipts of sends were kept in the hub's own database before they were written with the
     // message: those made then, or by an older version this hub went back to for a while, count.
     await timed('receipts', () => this.twin.adoptReceipts(this.store.receiptsNotIn(this.options.paths.twinDb)))
+    await this.channelAgents.start()
     await this.queues.start()
     // The file index is made here; messages from before it are read in the background.
     await timed('file index', () => this.files.init())
@@ -1365,6 +1369,7 @@ export class Hub {
     await this.store.removeGuild(id, all, messageIds)
     // As for a thread deleted by itself: what agents put beside it, and the files of that, go too.
     for (const thread of threads) await this.workspace.removed(thread)
+    this.channelAgents.released(...all.filter((c) => !threads.includes(c)))
     await this.reload()
     return { removed: id, channels: all.length, messages }
   }

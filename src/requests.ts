@@ -181,6 +181,8 @@ export class Requests {
       }
       return shown.length ? `: ${shown.join(', ')}` : ''
     }
+    // A folder on a computer is not an agent's to ask for: it opens one itself, with its own Kimaki.
+    if (match('/client/guilds/:id/channels', route) && body['agent'] !== undefined) throw new HttpError(400, 'A request cannot give a channel an agent: use kimaki project add')
     if ((p = match('/client/guilds/:id/channels', route))) return `Create the channel #${String(body['name'] ?? '')} in ${await guildName(p['id']!)}${await settings(['name'])}${await overwrites(null, p['id']!)}`
     if ((p = match('/client/channels/:id/settings', route))) {
       const channel = await prisma.channel.findUnique({ where: { id: p['id']! }, select: { guildId: true } })

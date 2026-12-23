@@ -95,8 +95,21 @@ test('connecting a folder where it is, or moved; refused inside another reposito
   expect((await call('/connect', { method: 'POST', json: { path: path.join(elsewhere, 'tool'), move: false } })).status).toBe(409)
   expect((await call('/connect', { method: 'POST', json: { path: path.join(elsewhere, 'nothing'), move: false } })).status).toBe(400)
   expect((await call('/connect', { method: 'POST', json: { path: path.join(elsewhere, 'mono', 'part'), move: true } })).status).toBe(409)
+  // The same folder by another name, the home folder, and the hub's own data.
+  fs.symlinkSync(path.join(elsewhere, 'tool'), path.join(work, 'link'))
+  for (const taken of [path.join(work, 'link'), os.homedir(), '/', t.paths.root]) expect((await call('/connect', { method: 'POST', json: { path: taken, move: false } })).status).toBe(409)
   const moved = await call('/connect', { method: 'POST', json: { path: path.join(elsewhere, 'mono'), move: true } })
   expect([moved.status, ((await moved.json()) as any).directory]).toEqual([200, path.join(root, 'mono')])
   expect(fs.existsSync(path.join(elsewhere, 'mono'))).toBe(false)
   expect((((await (await call('')).json()) as any)).candidates).toEqual([])
+})
+
+test('its projects folder is changed here; a file or a folder inside a repository is refused', async () => {
+  const next = path.join(work, 'next')
+  fs.mkdirSync(next)
+  const put = (to: string) => call('/root', { method: 'PUT', json: { path: to } })
+  expect((await put(path.join(work, 'nowhere'))).status).toBe(400)
+  expect((await put(path.join(root, 'my-app'))).status).toBe(409)
+  expect(await (await put(next)).json()).toEqual({ root: { path: next, how: 'chosen' } })
+  expect(((await (await call('')).json()) as any).root).toEqual({ path: next, how: 'chosen' })
 })

@@ -22,7 +22,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
-import { loadConfig } from './config.ts'
+import { initHub, loadConfig } from './config.ts'
 import { match, readJson } from './http.ts'
 import { keptCommand } from './kimaki-setup.ts'
 import { botTokenKey, sha256 } from './store.ts'
@@ -30,6 +30,8 @@ import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
 
 export const PROJECTS_FEATURE = 'projects'
+// Its Kimaki opens a folder for a channel the hub makes (channel-agent.ts).
+export const BIND_FEATURE = 'projects-bind'
 export const PROJECT_REGISTRATION_FEATURE = 'project-registration'
 // Stable across restarts, independent of the bot secret and the machine's
 // display name. A fresh registration gets a new random client id.
@@ -77,6 +79,12 @@ export function projectsRootFor(home = os.homedir()) {
 type Answer = { status: number; body: unknown }
 const refuse = (status: 400 | 409, error: string): Answer => ({ status, body: { error } })
 const isRepo = (dir: string) => fs.existsSync(path.join(dir, '.git'))
+
+// A folder's own place, whichever link or letter case names it.
+const real = (dir: string) => { try { return fs.realpathSync.native(dir) } catch { return path.resolve(dir) } }
+// The home folder, what holds it, and the hub's own data with all in it are no project.
+const within = (dir: string, outer: string) => (real(dir) + path.sep).startsWith(real(outer).replace(/[\\/]+$/, '') + path.sep)
+const noProject = (dir: string, hub: string) => within(os.homedir(), dir) || within(hub, dir) || within(dir, hub)
 
 function enclosingRepo(dir: string) {
   for (let up = path.dirname(dir); up !== path.dirname(up); up = path.dirname(up)) if (isRepo(up)) return up
@@ -172,6 +180,12 @@ export class MachineProjects {
     return !!here && botTokenKey(here.env['KIMAKI_BOT_TOKEN'] ?? '') === key
   }
 
+  /** Its Kimaki opens a folder for a channel the hub makes. */
+  binds(machine: string) {
+    const key = [...this.hub.botTokens].find(([, name]) => name.toLowerCase() === machine.toLowerCase())?.[0]
+    return key !== undefined && this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key) && this.hub.queues.hasFeature(machine, BIND_FEATURE, key)
+  }
+
   private root() {
     // Read each time: vocorum setup may set it while the hub runs.
     const chosen = loadConfig(this.hub.options.paths)?.projectsRoot
@@ -200,7 +214,7 @@ export class MachineProjects {
     const root = this.root()
     const projects = await this.localProjects(kimaki.dataDir)
     await this.stillCurrent(registration)
-    const connected = new Set(projects.map((p) => path.resolve(p.directory)))
+    const connected = new Set(projects.map((p) => real(p.directory)))
     const add = async (directory: string): Promise<Answer> => {
       await this.stillCurrent(registration)
       const [bin, ...pre] = kimaki.command
@@ -211,7 +225,7 @@ export class MachineProjects {
     }
     if (d['op'] === 'list') {
       const repos = await findRepos(this.scan ?? [root.path, os.homedir()])
-      const candidates = repos.filter((dir) => !connected.has(path.resolve(dir))).map((dir) => ({ path: dir, name: path.basename(dir), kind: 'git', under_root: dir.startsWith(root.path + path.sep) }))
+      const candidates = repos.filter((dir) => !connected.has(real(dir))).map((dir) => ({ path: dir, name: path.basename(dir), kind: 'git', under_root: dir.startsWith(root.path + path.sep) }))
       return { status: 200, body: { root, projects, candidates } }
     }
     if (d['op'] === 'create') {
@@ -222,9 +236,17 @@ export class MachineProjects {
       await run('git', ['init', '-q'], { cwd: directory, timeout: 10_000 }).catch(() => null)
       return add(directory)
     }
+    if (d['op'] !== 'connect' && d['op'] !== 'root') return refuse(400, 'This Kimaki cannot do that')
     const from = path.resolve(String(d['path']))
+    if (d['op'] === 'root') {
+      if (!fs.statSync(from, { throwIfNoEntry: false })?.isDirectory()) return refuse(400, `${from} is not a folder on this computer`)
+      if (isRepo(from) || enclosingRepo(from)) return refuse(409, `${from} is inside a git repository`)
+      initHub(this.hub.options.paths, { projectsRoot: from })
+      return { status: 200, body: { root: { path: from, how: 'chosen' } } }
+    }
     if (!fs.statSync(from, { throwIfNoEntry: false })?.isDirectory()) return refuse(400, `${from} is not a folder on this computer`)
-    if (connected.has(from)) return refuse(409, `${from} has a channel already`)
+    if (noProject(from, this.hub.options.paths.root)) return refuse(409, `${from} cannot be a project`)
+    if (connected.has(real(from))) return refuse(409, `${from} has a channel already`)
     let directory = from
     if (d['move'] === true) {
       const outer = isRepo(from) ? null : enclosingRepo(from)
@@ -245,7 +267,7 @@ export class MachineProjects {
     return add(directory)
   }
 
-  private async passOn(machine: string, d: Record<string, unknown>, expected?: string) {
+  async passOn(machine: string, d: Record<string, unknown>, expected?: string) {
     const registration = await this.registration(machine.toLowerCase())
     if (expected !== undefined && registration?.id !== expected) throw new RegistrationChanged()
     if (!registration) throw new HttpError(503, `${machine} is not connected`)

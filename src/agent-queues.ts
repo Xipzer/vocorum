@@ -416,6 +416,7 @@ export class AgentQueues {
     this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
     // What the machine's bot still owes an answer for is given to this connection now.
     await this.hub.inbox.hello(machine, key, features)
+    await this.hub.channelAgents.hello(key, features)
     // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
     // reply goes whole instead of in Discord-sized pieces.
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined

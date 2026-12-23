@@ -15,6 +15,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags } from 'discord-digital-twin/src/forum-tags'
 import { channelToAPI } from 'discord-digital-twin/src/serializers'
 import { attemptOf } from './attempts.ts'
+import { agentAsk } from './channel-agent.ts'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
 import { writeWhole } from './whole-file.ts'
@@ -77,6 +78,7 @@ export class Settings {
   async handle(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, v: Viewer): Promise<unknown | undefined> {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
+    if (/^\/client\/machines\/[^/]+\/projects\/(check|root)$/.test(pathname)) return this.hub.channelAgents.handleClient(req, pathname, v, async (guildId, body) => ({ guildId, parentId: await this.parent(v, guildId, body['parent_id']), overwrites: await this.overwritesFor(v, guildId, body['permission_overwrites']) }))
     if (pathname === '/client/me' && method === 'GET') return this.me(v)
     if (pathname === '/client/me' && method === 'PATCH') return this.patchMe(await readJson(req), v)
     if (pathname === '/client/me/avatar' && method === 'PUT') return this.setImage('avatar', v.userId, await readBody(req, IMAGE_LIMIT), v)
@@ -363,8 +365,11 @@ export class Settings {
     const position = body['position'] === undefined ? undefined : this.position(body['position'])
     const name = channelName(text(body['name'], 'name', 100), type)
     const overwrites = await this.overwritesFor(v, guildId, body['permission_overwrites'])
-    // With the app's attempt id it is made once: asked for again, it is the same channel.
-    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), [guildId, name, type, topic, parentId, position, overwrites], generateSnowflake(), async (id) => {
+    const agent = agentAsk(body['agent'])
+    if (agent) this.hub.channelAgents.only(v)
+    if (agent && type !== 0) throw new HttpError(400, 'Only a text channel has an agent')
+    const attempt = attemptOf(body['attempt'])
+    const make = async (id: string) => {
       const made = await this.prisma.channel.findUnique({ where: { id } })
       if (!made) for (const overwrite of overwrites) await this.hub.store.setOverwrite(id, overwrite)
       if (!made && overwrites.length) this.hub.access.invalidate()
@@ -372,7 +377,10 @@ export class Settings {
       // The hub's proof that it made this one (fixtures.ts marks nothing else).
       await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO hub_made (channel_id, at) VALUES (?, ?)', args: [id, Date.now()] })
       return { ...created, permission_overwrites: overwrites }
-    })
+    }
+    // With the app's attempt id it is made once: asked for again, it is the same channel.
+    return this.hub.attempts.make(v.userId, attempt, [guildId, name, type, topic, parentId, position, overwrites, ...(agent ? [agent.machine, agent.folder] : [])], generateSnowflake(), (id) =>
+      agent ? this.hub.channelAgents.make(v, agent, id, attempt, { guildId, parentId, overwrites }, () => make(id)) : make(id))
   }
 
   private async overwritesFor(v: Viewer, guildId: string, value: unknown): Promise<Overwrite[]> {
@@ -464,6 +472,7 @@ export class Settings {
     const thread = THREAD_TYPES.has(channel.type)
     if (!(await this.hub.access.can(v.userId, id, thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS))) throw new HttpError(403, 'Missing permissions')
     await this.hub.twin.simulateChannelDelete({ channelId: id })
+    if (!thread) this.hub.channelAgents.released(id)
     await this.hub.store.channelDeletedHere(id, channel.guildId!)
     return { deleted: id }
   }

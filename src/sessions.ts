@@ -58,7 +58,7 @@ export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sl
   return { ...state, ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts).
-export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string }
+export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
 
 export type LiteMessage = {
   id: string
@@ -763,6 +763,7 @@ export class Sessions {
       total[state === 'busy' ? 'running' : state]++
       counts.set(key, total)
     }
+    const agentGuilds = await this.hub.channelAgents.guilds(bots)
     // A machine in several guilds has a category in each: list it once.
     const seen = new Set<string>()
     const summary = (name: string): MachineSummary => {
@@ -774,6 +775,7 @@ export class Sessions {
         ...(bot && { registration_id: projectRegistrationId(bot.clientId) }),
         ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
         ...(key && this.hub.machineProjects.available(name, key) && { features: [PROJECTS_FEATURE] }),
+        ...(agentGuilds.has(name.toLowerCase()) && { agent_guilds: agentGuilds.get(name.toLowerCase())! }),
       }
     }
     const listed = categories.flatMap((category) => {
