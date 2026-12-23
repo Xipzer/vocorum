@@ -286,6 +286,16 @@
   top: 24px;
   animation: thumb-out var(--move) var(--ease-out) forwards;
 }
+/* The last ones go over the box, not in a strip of their own: the chat came down in two steps, 18px of it after them. */
+.upload-row:not(:has(> :not(.leaving))) {
+  height: 0;
+  margin: 0;
+  padding-block: 0;
+  overflow: visible;
+}
+.upload-row:not(:has(> :not(.leaving))) > .upload-thumb {
+  top: -72px;
+}
 @keyframes thumb-in {
   from {
     transform: scale(0.6);

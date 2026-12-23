@@ -16,7 +16,7 @@ import { useFocusKept, useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { isSpoiler, shownFileName } from './spoiler-file.ts'
 import type { DraftFile } from './draft.ts'
-import { hubShown, pictureLost, sentPicture, uploadKey, upSince } from './sent-files.ts'
+import { hubShown, keepFrame, pictureLost, sentFilm, sentPicture, uploadKey, upSince } from './sent-files.ts'
 import { useSendingFile } from './uploads.ts'
 import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
@@ -555,7 +555,7 @@ function ViewerVideo({ item }: { item: Viewable }) {
   }, [item.inline, src])
   return <>
     <video ref={ref} controls onClick={stop} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : undefined} />
-    {lack && <VideoFallback lack={lack} url={item.url} making={making} />}
+    {lack ? <VideoFallback lack={lack} url={item.url} making={making} /> : <FilmWaits player={ref} />}
   </>
 }
 
@@ -563,12 +563,20 @@ function ViewerVideo({ item }: { item: Viewable }) {
 // decoder for (H.264 in the Linux app, H.265 in many) loads without an error and plays its sound to an
 // empty box. `width`: the hub knows it has a picture; a film of sound alone lacks nothing.
 type Lack = 'file' | 'picture'
+/** A video this device has just sent, from its own file until that cannot be read or shown: the hub's still and the film
+ *  were on their way again for what had only now gone up, and its picture went out for as long as they took. */
+function useOwnFilm(url: string) {
+  const own = useMemo(() => sentFilm(url), [url]), [lost, setLost] = useState<string>()
+  return { ...(lost !== url && own), shown: (e: React.SyntheticEvent<HTMLVideoElement>) => { if (own?.film) keepFrame(own.film, e.currentTarget) }, lose: () => { pictureLost(url); setLost(url) } }
+}
 /** What plays at `url`: the film, or once this app turned out to lack something for it, the hub's copy (`making`: how
  *  far that is). He asked for the film by playing it, so the copy starts by itself where he still has it on screen. */
 function useFilm(url: string, width: number | null | undefined, player: () => HTMLVideoElement | null) {
+  const own = useOwnFilm(url)
   const [found, setFound] = useState<{ src: string; lack: Lack | null }>({ src: url, lack: null })
-  const { src, making } = useVideoCopy(url, (at) => found.src === at && found.lack !== null)
-  const set = (lack: Lack | null) => setFound((was) => (was.src === src && was.lack === lack ? was : { src, lack }))
+  const { src: hub, making } = useVideoCopy(url, (at) => !own.film && found.src === at && found.lack !== null)
+  const src = own.film ?? hub
+  const set = (lack: Lack | null) => own.film && lack ? own.lose() : setFound((was) => (was.src === src && was.lack === lack ? was : { src, lack }))
   const look = (e: React.SyntheticEvent<HTMLVideoElement>) => set(width && !e.currentTarget.videoWidth ? 'picture' : null)
   const waits = making !== undefined, played = useRef(false)
   useEffect(() => {
@@ -583,7 +591,7 @@ function useFilm(url: string, width: number | null | undefined, player: () => HT
     played.current = false
     void e.currentTarget.play().catch(() => {})
   }
-  return { src, making, lack: found.src === src ? found.lack : null, again: () => set(null), hear: { onError: () => set('file'), onLoadStart: starts, onLoadedData: look, onResize: look } }
+  return { src, still: own.still, making, lack: found.src === src ? found.lack : null, again: () => set(null), hear: { onError: () => set('file'), onLoadStart: starts, onLoadedData: (e: React.SyntheticEvent<HTMLVideoElement>) => { own.shown(e); look(e) }, onResize: look } }
 }
 // The hub's still stands where the picture would. (A poster goes when the sound starts.)
 const still = (lack: Lack | null, url: string): CSSProperties | undefined =>
@@ -599,6 +607,27 @@ function useVideoPlayer(url: string) {
     void invoke('open_video', { path }).then(() => setOpening(null), () => setOpening('failed'))
   }
   return { opening, path, open }
+}
+
+/** A film he pressed Play on whose picture is still on its way. The browser's own ring goes once the length is known, and
+ *  its button then offers Play again: on a slow line it looked stopped for as long as the film took to come. */
+function FilmWaits({ player }: { player: React.RefObject<HTMLVideoElement | null> }) {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const video = player.current
+    if (!video) return
+    let timer = 0
+    const look = () => {
+      window.clearTimeout(timer)
+      if (video.paused || video.error || video.readyState !== HTMLMediaElement.HAVE_METADATA) return setOn(false)
+      timer = window.setTimeout(() => setOn(true), 200)
+    }
+    const news = ['play', 'playing', 'pause', 'loadedmetadata', 'loadeddata', 'canplay', 'error', 'emptied', 'ended']
+    for (const e of news) video.addEventListener(e, look)
+    look()
+    return () => { window.clearTimeout(timer); for (const e of news) video.removeEventListener(e, look) }
+  }, [player])
+  return on ? <span className="film-waits" role="status" aria-label="Loading the video"><SendMark size={24} done={false} /></span> : null
 }
 
 /** `name`: offer the file too, where nothing beside it does. */
@@ -622,7 +651,7 @@ export function PlainVideo({ a, url, player }: { a: Attachment; url: string; pla
   if (lost) return <PanelError retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</PanelError>
   return <div className="plain-video">
     <video ref={player} className="look-media" src={src} controls preload="metadata" {...hear} style={still(lack, url)} />
-    {lack && <VideoFallback lack={lack} url={url} making={making} />}
+    {lack ? <VideoFallback lack={lack} url={url} making={making} /> : <FilmWaits player={player} />}
   </div>
 }
 
@@ -824,7 +853,7 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
       if (places.size > 100) places.delete(places.keys().next().value!)
     }
   }, [src, poster, autoPlay, firstFrame])
-  return <video ref={ref} {...props} />
+  return props.controls ? <><video ref={ref} {...props} /><FilmWaits player={ref} /></> : <video ref={ref} {...props} />
 }
 
 // The small copy of a picture for this place: the hub's address of it, and how wide it is. One small enough to be shown
@@ -965,6 +994,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   const own = item.width && item.height ? { width: item.width, height: item.height } : loaded
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
   const upload = useSendingFile(item.upload)
+  const kept = useOwnFilm(item.url)
   const image = useImageMenu(shown && !item.video && !item.upload ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw(item)) })
   const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
   const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
@@ -985,7 +1015,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
-        {item.video ? shown ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
+        {item.video ? shown ? kept.still && !kept.film ? <img src={kept.still} alt="" onError={kept.lose} /> : <InlineVideo src={kept.film ?? item.url} poster={kept.still} onLoadedData={kept.shown} onError={kept.film ? kept.lose : undefined} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -1304,7 +1334,7 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
 function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
   const tile = useRef<HTMLDivElement>(null)
-  const { src, lack, hear, making } = useFilm(a.url, a.width, () => tile.current?.querySelector('video') ?? null)
+  const { src, still: ownStill, lack, hear, making } = useFilm(a.url, a.width, () => tile.current?.querySelector('video') ?? null)
   const expand = (e: React.MouseEvent<HTMLButtonElement>) => {
     // Opening the viewer creates a second player. Never leave this one
     // playing underneath it, even when autoplay in the viewer is disabled.
@@ -1315,7 +1345,7 @@ function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoE
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
     <div ref={tile} className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
-      {shown ? <InlineVideo src={src} poster={src === a.url ? undefined : posterOf(a.url)} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
+      {shown ? <InlineVideo src={src} poster={ownStill ?? (src === a.url || src.startsWith('blob:') ? undefined : posterOf(a.url))} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
       {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} making={making} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">

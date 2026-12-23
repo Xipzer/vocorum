@@ -25,12 +25,12 @@ export const upSince = (id: string | undefined) => (id === undefined ? undefined
 
 const KEPT_MAX = 60
 const AFTER_SHOWN_MS = 5 * 60_000
-const kept = new Map<string, { url: string; timer?: ReturnType<typeof setTimeout> }>()
+const kept = new Map<string, { url: string; film?: boolean; frame?: string; timer?: ReturnType<typeof setTimeout> }>()
 
 /** `from`: the file, or the address of a photo in the phone's library. */
 export function keepPicture(id: string, from: Blob | string) {
   if (kept.has(id) || (typeof from !== 'string' && !/^(image|video)\//.test(from.type))) return
-  kept.set(id, { url: typeof from === 'string' ? from : URL.createObjectURL(from) })
+  kept.set(id, typeof from === 'string' ? { url: from } : { url: URL.createObjectURL(from), film: from.type.startsWith('video/') })
   for (const old of kept.keys()) {
     if (kept.size <= KEPT_MAX) break
     letGo(old)
@@ -55,6 +55,7 @@ export function letGo(id: string) {
   if (!k) return
   clearTimeout(k.timer)
   if (k.url.startsWith('blob:')) URL.revokeObjectURL(k.url)
+  if (k.frame) URL.revokeObjectURL(k.frame)
   kept.delete(id)
 }
 
@@ -63,6 +64,23 @@ const idOf = (url: string) => /^\/attachments\/([^/?#]+)\//.exec(url)?.[1]
 export const sentPicture = (url: string) => {
   const id = idOf(url)
   return id ? keptPicture(id) : undefined
+}
+/** What there is of a video of his while its file is kept: the film itself, or the still the phone's library gave of it.
+ *  `url`: the hub's address, or the kept one while it goes up. */
+export const sentFilm = (url: string): { film?: string; still?: string } | undefined => {
+  const id = idOf(url), k = id ? kept.get(id) : [...kept.values()].find((k) => k.url === url)
+  return k && (k.film ? { film: k.url, still: k.frame || undefined } : { still: k.url })
+}
+/** Its picture as a player shows it now: the row is drawn anew as the hub gets it, and the next player opens on this. */
+export function keepFrame(film: string, player: HTMLVideoElement) {
+  const k = [...kept.values()].find((k) => k.film && k.url === film)
+  if (!k || k.frame !== undefined || !player.videoWidth) return
+  const canvas = document.createElement('canvas'), scale = Math.min(1, 1600 / player.videoWidth)
+  canvas.width = Math.round(player.videoWidth * scale)
+  canvas.height = Math.round(player.videoHeight * scale)
+  canvas.getContext('2d')?.drawImage(player, 0, 0, canvas.width, canvas.height)
+  k.frame = ''
+  canvas.toBlob((blob) => { if (blob && [...kept.values()].includes(k)) k.frame = URL.createObjectURL(blob) }, 'image/jpeg', 0.85)
 }
 /** The hub's copy has shown: the file's goes a while later (another view of it may still be drawing). */
 export function hubShown(url: string) {

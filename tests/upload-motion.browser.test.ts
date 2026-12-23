@@ -199,6 +199,28 @@ test.skipIf(!ready)('phone: files added past the row\'s right end are brought in
   } finally { await page.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)('phone: the chat comes down once as a message with a file goes, not again when the thumbnail has faded', async () => {
+  const { page } = await open('Goes')
+  try {
+    await input(page).setInputFiles(pngs(['a']))
+    await page.waitForFunction(() => document.querySelector('.upload-thumb') && !document.querySelector('.upload-thumb.busy') && !document.getAnimations().some((a) => a.playState === 'running'))
+    await page.locator('.composer textarea').first().fill('With a picture')
+    const heights = page.evaluate(() => new Promise<number[]>((done) => {
+      const seen: number[] = [], t0 = performance.now()
+      const tick = () => {
+        const h = document.querySelector('.composer')!.closest('.footer')!.getBoundingClientRect().height | 0
+        if (seen.at(-1) !== h) seen.push(h)
+        if (performance.now() - t0 > 2500) done(seen); else requestAnimationFrame(tick)
+      }
+      tick()
+    }))
+    await page.getByRole('button', { name: /^Send/ }).first().tap()
+    const seen = await heights
+    expect(await page.locator('.upload-row').count()).toBe(0)
+    expect(seen, seen.join(' ')).toHaveLength(2)
+  } finally { await page.context().close() }
+}, 60_000)
+
 for (const at of ['start', 'end'] as const) {
   test.skipIf(!ready)(`phone: a thumbnail removed with the row at its ${at} shrinks where it was and the others slide into place by a transform`, async () => {
     const { page } = await open(`Remove ${at}`)

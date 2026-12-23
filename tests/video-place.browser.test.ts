@@ -35,3 +35,50 @@ test.skipIf(!ready || !clip || engine === 'webkit')('a paused chat video starts 
     await expect.poll(() => video.evaluate((el) => Math.round((el as HTMLVideoElement).currentTime * 10) / 10)).toBe(2.5)
   } finally { await f.stop() }
 }, 40_000)
+
+test.skipIf(!ready || !clip || engine === 'webkit')('a film he pressed Play on turns a ring until its picture is there', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page('desktop')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const sent = await f.demo.website.send({ files: [new AttachmentBuilder(clip!, { name: 'sample-slow.webm' })] })
+    const video = p.locator(`#m-${sent.id} video`), ring = p.locator(`#m-${sent.id}`).getByRole('status', { name: 'Loading the video' })
+    await expect.poll(() => video.getAttribute('src')).toBeTruthy()
+    // As on a slow line: the length is known, no picture yet.
+    await video.evaluate((v) => Object.defineProperty(v, 'readyState', { configurable: true, get: () => 1 }))
+    expect(await ring.count()).toBe(0)
+    await video.evaluate((v) => (v as HTMLVideoElement).play())
+    await ring.waitFor()
+    const [r, v] = [(await ring.boundingBox())!, (await video.boundingBox())!]
+    expect(Math.abs(r.x + r.width / 2 - v.x - v.width / 2)).toBeLessThanOrEqual(1)
+    expect(Math.abs(r.y + r.height / 2 - v.y - v.height / 2)).toBeLessThanOrEqual(1)
+    await video.evaluate((v) => { delete (v as unknown as { readyState?: number }).readyState; v.dispatchEvent(new Event('canplay')) })
+    await ring.waitFor({ state: 'detached' })
+  } finally { await f.stop() }
+}, 40_000)
+
+test.skipIf(!ready || !clip || engine === 'webkit')('a film he has just sent keeps its picture from its own file, and plays the hub\'s once that is gone', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page('desktop')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    // Nothing of the film comes back from the hub, as on a slow line.
+    let open!: () => void
+    const held = new Promise<void>((r) => { open = r })
+    await p.route(/\/attachments\/\d+\//, async (r) => { await held; await r.continue().catch(() => {}) })
+    await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'sent.webm', mimeType: 'video/webm', buffer: clip! })
+    await p.locator('.composer textarea').first().fill('A film from here')
+    await p.keyboard.press('Enter')
+    const video = p.locator('.chat .message').filter({ hasText: 'A film from here' }).locator('.video-attachment video')
+    await expect.poll(() => video.evaluate((v) => [(v as HTMLVideoElement).videoWidth, (v as HTMLVideoElement).readyState >= 2]), { timeout: 15_000 }).toEqual([320, true])
+    expect(await video.getAttribute('src')).toMatch(/^blob:/)
+    // Drawn again, it opens on the frame taken from it, not on a dark box.
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await video.waitFor({ state: 'detached' })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await expect.poll(() => video.getAttribute('poster')).toMatch(/^blob:/)
+    await video.dispatchEvent('error')
+    await expect.poll(() => video.getAttribute('src')).toMatch(/^\/attachments\//)
+    open()
+  } finally { await f.stop() }
+}, 40_000)
