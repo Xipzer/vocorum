@@ -6,7 +6,11 @@ import { HttpError } from './auth.ts'
 export const ACTIVITY_FEATURE = 'activity-v1'
 export const LEASE_MS = 35_000 // a report every 10 s, allowing two missed renewals
 export type Execution = { running: boolean; workers: boolean; waiting: boolean; startedAt?: number }
-type Source = { epoch: string; seq: number; active: Map<string, Execution>; ready: boolean; expires?: NodeJS.Timeout }
+// How the last run of a thread ended, as its own machine says. waiting: with a question that is still open.
+export type RunEnd = { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number }
+const HOW = new Set<unknown>(['finished', 'stopped', 'failed', 'waiting'])
+const ENDS_KEPT = 2_000
+type Source = { epoch: string; seq: number; active: Map<string, Execution>; ends: Map<string, RunEnd>; ready: boolean; expires?: NodeJS.Timeout }
 const idle: Execution = { running: false, workers: false, waiting: false }
 
 export class ThreadActivity {
@@ -25,7 +29,7 @@ export class ThreadActivity {
       previous.seq = -1
     } else {
       const expires = setTimeout(() => this.sources.delete(machine), LEASE_MS).unref()
-      this.sources.set(machine, { epoch, seq: -1, active: new Map(), ready: false, expires })
+      this.sources.set(machine, { epoch, seq: -1, active: new Map(), ends: new Map(), ready: false, expires })
     }
     return epoch
   }
@@ -54,6 +58,12 @@ export class ThreadActivity {
     return source.active.get(id) ?? idle
   }
 
+  // Undefined while it runs, and where nobody said: a reader never guesses one from it.
+  ended(machine: string | null, id: string): RunEnd | undefined {
+    const source = machine ? this.sources.get(machine.toLowerCase()) : undefined
+    return source?.ready && !source.active.get(id)?.running ? source.ends.get(id) : undefined
+  }
+
   report(machine: string, body: Record<string, unknown>) {
     const source = this.sources.get(machine)
     if (!source || source.epoch !== body.epoch) throw new HttpError(409, 'Renew the activity hello')
@@ -73,11 +83,27 @@ export class ThreadActivity {
       if (old && old.running === state.running && old.workers === state.workers && old.waiting === state.waiting && old.startedAt === state.startedAt) changed.delete(id)
       else changed.add(id)
     }
+    // The end of a run that is over goes when the next one begins, and when one that ran is gone without a word.
+    const ends = new Map(source.ends)
+    for (const [id, state] of [...source.active, ...next]) if (state.running) ends.delete(id)
+    for (const item of Array.isArray(body.ended) ? body.ended : []) {
+      const { id, how, at } = item ?? {}
+      // A word this hub does not know yet is no end, and no reason to lose the whole report.
+      if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || next.get(id)?.running || !HOW.has(how) || !Number.isSafeInteger(at) || at <= 0) continue
+      if (source.ends.get(id)?.at !== at || source.ends.get(id)?.how !== how) changed.add(id)
+      ends.delete(id)
+      ends.set(id, { how, at })
+    }
+    for (const id of ends.keys()) {
+      if (ends.size <= ENDS_KEPT) break
+      ends.delete(id)
+    }
     const reset = !source.ready
     source.ready = true
     this.stale.delete(machine)
     source.seq = seq
     source.active = next
+    source.ends = ends
     clearTimeout(source.expires)
     source.expires = setTimeout(() => this.forget(machine), LEASE_MS).unref()
     if (reset || changed.size) this.changed(machine, changed, reset)

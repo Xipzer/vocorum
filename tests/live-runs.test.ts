@@ -344,7 +344,7 @@ const activityHello = async () => (await hub('/hub/hello', 'POST', { features: [
 
 test('a complete machine report supersedes live detail, fences old connections and clears absent work', async () => {
   const thread = await session('remote worker')
-  const put = (epoch: string, seq: number, threads: unknown[]) => hub('/hub/activity', 'PUT', { epoch, seq, threads })
+  const put = (epoch: string, seq: number, threads: unknown[], ended?: unknown[]) => hub('/hub/activity', 'PUT', { epoch, seq, threads, ended })
   const first = await activityHello()
   expect(first.activityEpoch).toBeTruthy()
   const workers = [{ id: thread.id, running: false, workers: true, waiting: false }]
@@ -352,9 +352,9 @@ test('a complete machine report supersedes live detail, fences old connections a
   const state = async () => (await owner.json('/client/overview')).sessions.find((s: { id: string }) => s.id === thread.id)
   expect(await state()).toMatchObject({ state: 'busy', activity: { working: true, workers: true } })
   await live(thread.id, { run: 'old', seq: 1, tools: [{ id: 'check', name: 'read', status: 'running' }] })
-  expect((await put(first.activityEpoch, 2, [])).status).toBe(200)
+  expect((await put(first.activityEpoch, 2, [], [{ id: thread.id, how: 'finished', at: 12 }])).status).toBe(200)
   await put(first.activityEpoch, 1, workers)
-  expect(await state()).toMatchObject({ state: 'idle', activity: { working: false } })
+  expect(await state()).toMatchObject({ state: 'idle', activity: { working: false, ended: { how: 'finished', at: 12 } } })
   const second = await activityHello()
   expect((await put(first.activityEpoch, 3, workers)).status).toBe(409)
   expect((await put(second.activityEpoch, 1, workers)).status).toBe(200)

@@ -25,7 +25,7 @@ export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export const RETRYING_FEATURE = 'session-retrying'
 export type Choice = { customId: string; label: string; style: number }
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale' }
+  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -538,13 +538,14 @@ export class Sessions {
     // A report describes execution, not whether the person has answered a
     // question in chat. Keep that question until the conversation resolves it.
     const waiting = summary.state === 'waiting' || owner?.waiting
+    const ended = this.activity.ended(summary.machine, summary.id)
     const workers = owner?.workers ?? false
     const working = owner ? workers || (owner.running && !owner.waiting) :
       !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
         (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
     return { ...summary, state, runStartedAt: owner ? (owner.running ? owner.startedAt ?? null : null) : summary.runStartedAt,
-      activity: { working, workers, source: owner ? 'agent' : 'signals' } }
+      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(ended && { ended }) } }
   }
 
   private publish(summary: SessionSummary, quiet = false) {
