@@ -39,6 +39,13 @@ export const SEND_ONCE_TABLES = [
 // How many unanswered messages a drain gives at once (giveOwed).
 export const OWED_BATCH = 100
 
+/** A message that takes the place of the author's last one: both are written, or neither. `check` sees the old one as
+ *  it is in that write, with its reactions, and what the channel got since; it throws to refuse. */
+export type InPlaceOf = {
+  id: string
+  check: (old: (Message & { reactions: unknown[] }) | null, later: Array<{ content: string; bot: boolean }>) => void
+}
+
 export class SentBefore extends Error {
   constructor(readonly messageId: string) {
     super('This send was made before')
@@ -83,7 +90,7 @@ export class SendOnce {
   }
 
   // Writes the message. With a key, a send made before throws SentBefore and writes nothing.
-  async commit(data: Prisma.MessageUncheckedCreateInput & { id: string }, key: SendKey | null): Promise<Message> {
+  async commit(data: Prisma.MessageUncheckedCreateInput & { id: string }, key: SendKey | null, inPlaceOf?: InPlaceOf): Promise<Message> {
     const prisma = this.prisma
     // Who owes it an answer is decided before it is written, and written with it. A decision that
     // fails leaves the message as it was before obligations: given, with no answer awaited.
@@ -94,14 +101,28 @@ export class SendOnce {
         })
       : null
     try {
-      const done = await prisma.$transaction([
+      const writes = (prisma: Prisma.TransactionClient) => [
         ...(key ? [prisma.$executeRawUnsafe('INSERT INTO "MessageReceipt" ("channelId", "authorId", "nonce", "messageId", "createdAt") VALUES (?, ?, ?, ?, ?)', key.channelId, key.authorId, key.nonce, data.id, Date.now())] : []),
         ...(machine ? [insertObligation(prisma, { id: newObligationId(), messageId: data.id, channelId: data.channelId, authorId: data.authorId, machine })] : []),
         prisma.channel.update({ where: { id: data.channelId }, data: { lastMessageId: data.id, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } }),
         prisma.$executeRawUnsafe('INSERT INTO "MessageDispatch" ("messageId") VALUES (?)', data.id),
         prisma.message.create({ data }),
-      ])
-      return done[done.length - 1] as Message
+      ]
+      if (!inPlaceOf) {
+        const done = await prisma.$transaction(writes(prisma))
+        return done[done.length - 1] as Message
+      }
+      return await prisma.$transaction(async (tx) => {
+        const old = await tx.message.findUnique({ where: { id: inPlaceOf.id }, include: { reactions: true } })
+        const later = old ? await tx.message.findMany({ where: { channelId: data.channelId, timestamp: { gte: old.timestamp }, id: { not: old.id } }, select: { content: true, authorId: true }, orderBy: { timestamp: 'asc' }, take: 10 }) : []
+        const bots = new Set((await tx.user.findMany({ where: { id: { in: later.map((m) => m.authorId) }, bot: true }, select: { id: true } })).map((u) => u.id))
+        inPlaceOf.check(old, later.map((m) => ({ content: m.content, bot: bots.has(m.authorId) })))
+        await tx.message.delete({ where: { id: inPlaceOf.id } })
+        await tx.channel.update({ where: { id: data.channelId }, data: { messageCount: { decrement: 1 } } })
+        let row: unknown
+        for (const write of writes(tx)) row = await write
+        return row as Message
+      })
     } catch (error) {
       const earlier = key && (await this.sentBefore(key))
       if (earlier) throw new SentBefore(earlier)

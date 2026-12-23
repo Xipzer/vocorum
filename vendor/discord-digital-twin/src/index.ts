@@ -39,7 +39,7 @@ import { flushTogether, watchRows } from './node-sqlite.js'
 import { generateSnowflake } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
 import type { Give } from './message-news.js'
-import { SEND_ONCE_TABLES, SendOnce, type Receipt, type SendKey } from './send-once.js'
+import { SEND_ONCE_TABLES, SendOnce, type InPlaceOf, type Receipt, type SendKey } from './send-once.js'
 import { OBLIGATION_TABLES, type Obligation, type ObligationHooks, type Obligations } from './obligations.js'
 import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
 import {
@@ -1053,6 +1053,7 @@ export class DigitalDiscord {
     extra,
     nonce,
     once = false,
+    inPlaceOf,
   }: {
     // A forum post's opening message has its thread's id, as on Discord.
     id?: string
@@ -1078,6 +1079,8 @@ export class DigitalDiscord {
     // With a nonce: the send happens once (Discord's enforce_nonce). A send made before throws
     // SentBefore with the message it made then.
     once?: boolean
+    // This one takes the place of the author's last: the event says so (`replaces`), then the old one is deleted.
+    inPlaceOf?: InPlaceOf
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
@@ -1100,11 +1103,17 @@ export class DigitalDiscord {
         messageReference: messageReference
           ? JSON.stringify(messageReference)
           : null,
-        extra: extra ? JSON.stringify(extra) : null,
+        extra: extra || inPlaceOf ? JSON.stringify({ ...extra, ...(inPlaceOf && { replaces: inPlaceOf.id }) }) : null,
       },
       once && nonce !== undefined ? { channelId, authorId: userId, nonce } : null,
+      inPlaceOf,
     )
-    return this.once.announce(this.server.gateway, row)
+    const message = await this.once.announce(this.server.gateway, row)
+    if (inPlaceOf) {
+      const channel = await this.prisma.channel.findUnique({ where: { id: channelId }, select: { guildId: true } })
+      await this.once.news.deleted(this.server.gateway, inPlaceOf.id, channelId, channel?.guildId)
+    }
+    return message
   }
 
   // The message an earlier send with this key made (it may be deleted since), or null.
@@ -2630,7 +2639,7 @@ export { DiscordGateway, closeGently } from './gateway.js'
 export { KEEP_ALIVE_MS, knownSender, trackRequests, type RequestsInFlight } from './server.js'
 export { compareSnowflakes, generateSnowflake, snowflakeDate, sqlSnowflakeNewer } from './snowflake.js'
 export type { GatewayState } from './gateway.js'
-export { SentBefore, NONCE_MAX, type Receipt, type SendKey } from './send-once.js'
+export { SentBefore, NONCE_MAX, type InPlaceOf, type Receipt, type SendKey } from './send-once.js'
 export type { Obligation, ObligationHooks, ObligationState } from './obligations.js'
 export { resolveRouteScope, withThreads } from './server.js'
 export type { RouteScope } from './server.js'

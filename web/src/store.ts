@@ -2228,7 +2228,9 @@ class Store {
       const nonce = local.nonce
       if (this.senders.map(sender => sender.arrived(nonce, m)).includes(false)) local = undefined
     }
-    const merged = append && !local ? [...page.list, m] : mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
+    // In one step with the row it replaces: that one grows, it does not go and come back.
+    const old = m.replaces && page.list.some((row) => row.id === m.replaces && row.author.id === m.author.id)
+    const merged = append && !local && !old ? [...page.list, m] : mergeById(local || old ? page.list.filter((row) => row !== local && row.id !== m.replaces) : page.list, [m])
     this.setMessages(m.channel_id, { ...page, list: merged, ...(page.staleFrom ? page.overdue && { gaps: hole(page.staleFrom, merged, page.gaps) } : append && { through: m.id }) })
   }
 
@@ -3167,7 +3169,7 @@ class Store {
         // A Workspace Board's carrier is not chat: never a notice, unread, a mention or a reason to move the thread up.
         const news = !message.board_carrier
         // Only fresh ones: a message older than a minute is history arriving late, not news.
-        if (news && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
+        if (news && !message.replaces && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
         const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
         const channel = news && this.channel(message.channel_id)

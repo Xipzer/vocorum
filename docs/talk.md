@@ -38,7 +38,8 @@ is missing, run `vocorum talk setup` again.
 
 ## In a talk
 
-- **Speak normally.** A short pause to think does not end your turn.
+- **Speak normally.** A short pause to think does not end your turn. If you go on before you hear the
+  answer, both parts become one message, unless the agent has already shown some work.
 - **Speak over the answer** to stop it. "Yes" or "mhm" while it speaks does not.
 - **How fast it speaks** is the button with a number on the call screen: press it for 1× to 2×, or hold it to hear
   this part faster. Your speed is kept for next time, on every device.

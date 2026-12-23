@@ -30,11 +30,16 @@ const CUT_IN_MS = 320
 const LOUD = 600
 /** A word is known this long after its sound, at most: a short one on its own takes the longest. */
 const WORD_AFTER_MS = 2500
+// A reply does not begin while he speaks, nor until the words of it must be in. A voice that brings no words for
+// so long is not his (a television): it holds nothing up.
+const WORDS_IN_MS = 1200
+const NO_WORDS_MS = 4000
 // Right after joining, his page is busiest and his phone still changes its sound: a first sentence played
 // then arrives as a burst. It waits for his sound, which shows his side is there, or this long.
 const JOIN_HOLD_MS = 3000
 
-export type LoopHooks = { onTurn(text: string): void; onCutIn(): void }
+/** `onSound`: the first sound of the reply goes out. Until then what he says belongs to the turn before. */
+export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void }
 export type LoopParts = { hearing: Hearing; voice: Voice }
 
 export class TalkLoop {
@@ -51,6 +56,10 @@ export class TalkLoop {
   private unfinishedSince = 0
   private firstWordAt = 0
   private cutAt = -Infinity
+  /** His last turn has had no sound yet. */
+  private waiting = false
+  private voiceFrom = 0
+  private voiceAt = -Infinity
 
   private mouth: Mouth | null = null
   private out: SoundOut | null = null
@@ -95,7 +104,7 @@ export class TalkLoop {
     if (!this.words.length) this.firstWordAt = performance.now()
     this.words.push(word)
     this.unfinishedSince = 0
-    if (this.speaking && (this.words.length >= 2 || (!ALONG.test(word) && word.length > 3))) this.cutIn()
+    if (this.sounds && (this.words.length >= 2 || (!ALONG.test(word) && word.length > 3))) this.cutIn()
     this.endIn(this.ending ? SURE_MS : NO_END_MS)
   }
 
@@ -129,7 +138,7 @@ export class TalkLoop {
     // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent. Nor is one so loud that
     // it ended the reply.
     const cut = this.firstWordAt - this.cutAt < WORD_AFTER_MS
-    if (cut ? NOTHING_SAID.test(text) : this.speaking && ALONG.test(text)) return void (this.words = [])
+    if (cut || (this.waiting && !this.sounds) ? NOTHING_SAID.test(text) : this.sounds && ALONG.test(text)) return void (this.words = [])
     // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.
     if (UNFINISHED.test(text)) {
       this.unfinishedSince ||= Date.now()
@@ -139,14 +148,20 @@ export class TalkLoop {
     this.words = []
     this.finished = 0
     this.ending = false
+    this.waiting = true
     this.hooks.onTurn(text)
   }
 
   // --- speaking over the reply
 
   private onSpeaking(ms: number) {
+    const now = performance.now()
+    if (ms) {
+      if (now - this.voiceAt > WORDS_IN_MS) this.voiceFrom = now
+      this.voiceAt = now
+    }
     if (!ms) this.loudest = 0
-    else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.speaking) this.cutIn()
+    else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.sounds) this.cutIn()
   }
 
   private cutIn() {
@@ -157,10 +172,16 @@ export class TalkLoop {
 
   // --- the reply
 
-  get speaking(): boolean {
+  private get goesOn(): boolean {
+    const now = performance.now()
+    return this.words.length > 0 || (now - this.voiceAt < WORDS_IN_MS && now - this.voiceFrom < NO_WORDS_MS)
+  }
+
+  /** The reply is heard, or is between two sentences. */
+  private get sounds(): boolean {
     const { Playing, Buffering } = voiceLib().AudioPlayerStatus
     const { status } = this.player.state
-    return this.mouth !== null || status === Playing || status === Buffering
+    return (this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering
   }
 
   private get holdLeft(): number {
@@ -176,12 +197,14 @@ export class TalkLoop {
     }
     const play = () => {
       this.outState = 'playing'
+      this.waiting = false
+      this.hooks.onSound()
       this.player.play(createAudioResource(this.out!, { inputType: StreamType.Opus }))
     }
     const start = () => {
       if (this.outState !== 'new') return
       // The last sound of the reply before may still be playing, although all of it is handed over.
-      const wait = () => this.holdLeft > 0 || this.player.state.status !== AudioPlayerStatus.Idle
+      const wait = () => this.holdLeft > 0 || this.goesOn || this.player.state.status !== AudioPlayerStatus.Idle
       if (!wait()) return play()
       this.outState = 'held'
       const { out } = this

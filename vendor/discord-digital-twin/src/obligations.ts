@@ -54,7 +54,7 @@ const fromRow = (r: Row): Obligation => ({ ...r, revision: Number(r.revision), a
 
 export const newObligationId = () => crypto.randomUUID()
 
-export const insertObligation = (prisma: PrismaClient, o: Pick<Obligation, 'id' | 'messageId' | 'channelId' | 'authorId' | 'machine'>, at = Date.now()) =>
+export const insertObligation = (prisma: Pick<PrismaClient, '$executeRawUnsafe'>, o: Pick<Obligation, 'id' | 'messageId' | 'channelId' | 'authorId' | 'machine'>, at = Date.now()) =>
   prisma.$executeRawUnsafe(
     'INSERT INTO "MessageObligation" ("id", "messageId", "channelId", "authorId", "machine", "revision", "state", "reason", "sessionId", "at") VALUES (?, ?, ?, ?, ?, 1, \'committed\', NULL, NULL, ?)',
     o.id,

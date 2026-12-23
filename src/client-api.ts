@@ -26,7 +26,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { mayKnow, threadIn, withoutThread } from './thread-marks.ts'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
-import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
+import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent, type InPlaceOf } from 'discord-digital-twin/src'
 import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { channelToAPI, deleteRevision, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
@@ -176,6 +176,8 @@ function selectedIds(body: unknown): string[] {
   }
   return ids
 }
+
+export type Grow = () => Promise<{ content: string; inPlaceOf: InPlaceOf }>
 
 function requireMessageDelete(userId: string, authorId: string, permissions: bigint) {
   if (!(permissions & P.VIEW_CHANNEL)) throw new HttpError(404, 'Unknown channel')
@@ -1654,19 +1656,20 @@ export class ClientApi {
   // twice at once is one send.
   // spoken: the Talk bot posts what he said in the thread's talk room (talk-post.ts); the message is
   // marked talk: true. Never taken from a body: a client cannot mark a typed message as spoken.
-  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false }: { spoken?: boolean } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
-    return (await this.submitMessage(v, channelId, body, spoken)).message
+  // grow: the send is the author's last message made longer (talk-post.ts), and takes its place.
+  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false, grow }: { spoken?: boolean; grow?: Grow } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
+    return (await this.submitMessage(v, channelId, body, spoken, grow)).message
   }
 
-  private async submitMessage(v: Viewer, channelId: string, body: Body, spoken = false) {
+  private async submitMessage(v: Viewer, channelId: string, body: Body, spoken = false, grow?: Grow) {
     const nonce = nonceOf(body['nonce'])
-    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false, spoken), replay: false }
+    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false, spoken, grow), replay: false }
     const key = { channelId, authorId: v.userId, nonce }
     let replay = true
     const message = await this.hub.twin.joinedSend(key, async () => {
       const earlier = await this.hub.twin.sentBefore(key)
       if (earlier) return this.sentBefore(v, channelId, earlier)
-      const message = await this.post(v, channelId, body, nonce, true, spoken).then(created => {
+      const message = await this.post(v, channelId, body, nonce, true, spoken, grow).then(created => {
         replay = false
         return created
       }, (error) => {
@@ -1712,7 +1715,7 @@ export class ClientApi {
     return channel
   }
 
-  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false) {
+  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false, grow?: Grow) {
     const grant = this.hub.access.generation
     const channel = await this.writable(v, channelId)
     const thread = THREAD_TYPES.has(channel.type)
@@ -1749,7 +1752,8 @@ export class ClientApi {
       return sent(forwarded)
     }
     if (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length && !(await this.hub.access.can(v.userId, channelId, P.ATTACH_FILES))) throw new HttpError(403, 'You cannot attach files here')
-    const content = messageText(body['content'])
+    const grown = await grow?.()
+    const content = messageText(grown?.content ?? body['content'])
     const attachments = await this.attachmentsFor(v, body['attachmentIds'], body['descriptions'])
     if (!content.trim() && attachments.length === 0) throw new HttpError(400, 'Empty message')
     const voice = body['voice'] === true && attachments.length === 1 && attachments[0]!.content_type?.startsWith('audio/')
@@ -1780,6 +1784,7 @@ export class ClientApi {
       ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
       ...((delivery || spoken) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }) } }),
       ...(nonce !== null && { nonce, once }),
+      ...(grown && { inPlaceOf: grown.inPlaceOf }),
     })
     return sent(message)
   }

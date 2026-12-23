@@ -58,6 +58,8 @@ export type Message = {
   voice_note?: { duration_secs?: number; attachment_id?: string }
   // Said aloud in a thread's talk and posted by the hub as its person's message (the Talk bot heard it).
   talk?: boolean
+  // It took the place of this one: he went on after a pause, and the hub joined the two.
+  replaces?: string
   id: string
   channel_id: string
   author: User

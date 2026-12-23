@@ -225,6 +225,42 @@ for (const view of ['desktop', 'phone'] as const) {
   }, 90_000)
 }
 
+// He pauses and goes on: his row in the chat grows. It never goes and comes back, nor stands there twice.
+for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: a spoken turn he goes on with grows in its place`, async () => {
+  const { context, page } = await open(view)
+  await talkTo(page)
+  const say = async (content: string, joins?: string) => {
+    const res = await fetch(`${hub.localUrl}/hub/talk/messages`, { method: 'POST', headers: { authorization: `Bot ${talkBot.clientId}:${talkBot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: demo.thread.id, user_id: hub.options.config.ownerUserId, content, joins }) })
+    expect(res.status).toBe(200)
+    return ((await res.json()) as { id: string }).id
+  }
+  // The agent does not answer the first half: then it would stay.
+  const answers = demo.bot.listeners('messageCreate')
+  demo.bot.removeAllListeners('messageCreate')
+  const words = `Move the ${view} lamps`
+  const half = await say(words)
+  const row = page.locator('.message.you', { hasText: words })
+  await row.waitFor()
+  await page.evaluate((words) => {
+    const seen: string[] = []
+    Object.assign(window, { seen })
+    const look = () => {
+      const now = [...document.querySelectorAll('.message')].filter((m) => m.textContent!.includes(words) && m.querySelector('[aria-label="Said aloud"]')).map((m) => (m.textContent!.includes('second page') ? 'whole' : 'half')).join('+') || 'none'
+      if (seen.at(-1) !== now) seen.push(now)
+      requestAnimationFrame(look)
+    }
+    look()
+  }, words)
+  await say('to the second page.', half)
+  await page.locator('.message', { hasText: `${words} to the second page.` }).waitFor()
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(['half', 'whole'])
+  expect(await row.getByRole('img', { name: 'Said aloud' }).count()).toBe(1)
+  if (shots) await page.screenshot({ path: path.join(shots, `${view}-grown.png`) })
+  for (const f of answers) demo.bot.on('messageCreate', f as never)
+  await context.close()
+})
+
 // His turn as the Talk bot posts it (the hub's talk route), and the agent's answer: the turn carries
 // the talk mark in the chat, and the call screen captions both, the answer in its words only.
 test.skipIf(!ready)('his spoken turn is marked, and the call screen captions it and the answer', async () => {

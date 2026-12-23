@@ -75,6 +75,75 @@ test('the Talk bot posts his turn as him, marked talk, while he is in that threa
   expect((await say(talk, { channel_id: thread, user_id: me, content: 'after he left' })).status).toBe(409)
 })
 
+test('he goes on after a pause: the hub makes his last turn longer in one step, and only that one, while nobody answered', async () => {
+  const me = t.config.ownerUserId
+  const r = await room(thread)
+  const post = async (body: Record<string, unknown>) => {
+    const answer = await say(talk, { channel_id: thread, user_id: me, ...body })
+    return { status: answer.status, ...((await answer.json()) as { id: string; content: string }) }
+  }
+  const all = async () => (await owner.json(`/client/channels/${thread}/messages`)).messages as Array<{ id: string; content: string; talk?: boolean }>
+  const there = async () => (await all()).map((m) => m.content)
+  const bot = (content: string) => fetch(`${t.hub.localUrl}/api/v10/channels/${thread}/messages`, { method: 'POST', headers: { authorization: `Bot ${desk}`, 'content-type': 'application/json' }, body: JSON.stringify({ content }) })
+  const events: string[] = []
+  const off = t.hub.twin.observeDispatches((event, data) => {
+    const m = data as { id: string; content?: string; replaces?: string }
+    if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_DELETE') events.push(`${event} ${m.content ?? m.id}${m.replaces ? ` for ${m.replaces}` : ''}`)
+  })
+  const count = async () => (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: thread } })).messageCount
+  try {
+    const half = await post({ content: 'Make the plan.' })
+    await bot('-# *using some/model ⋅ build*')
+    const before = await count()
+    events.length = 0
+    const rest = { content: 'much shorter', nonce: 'rest-1', joins: half.id }
+    // The same send twice at once, and again after a lost answer: one message.
+    const [one, two] = await Promise.all([post(rest), post(rest)])
+    expect(one).toMatchObject({ status: 200, content: 'Make the plan much shorter' })
+    expect(two.id).toBe(one.id)
+    expect((await post(rest)).id).toBe(one.id)
+    expect(events).toEqual([`MESSAGE_CREATE Make the plan much shorter for ${half.id}`, `MESSAGE_DELETE ${half.id}`])
+    expect(await there()).not.toContain('Make the plan.')
+    expect((await all()).find((m) => m.id === one.id)?.talk).toBe(true)
+    expect(await count()).toBe(before)
+    // And once more.
+    const more = await post({ content: 'And in blue.', joins: one.id })
+    expect(more).toMatchObject({ status: 200, content: 'Make the plan much shorter And in blue.' })
+    // The half that is gone joins nothing.
+    expect((await post({ content: 'x', joins: half.id })).status).toBe(409)
+    // No secret, also not in two halves.
+    const secret = await post({ content: 'My key is sk-ant-api03-abcdefghijkl' })
+    if (secret.status === 200) expect((await post({ content: 'x', joins: secret.id })).status).not.toBe(500)
+
+    const refused = async (first: string, then: (id: string) => Promise<unknown>) => {
+      const turn = await post({ content: first })
+      expect(turn.status).toBe(200)
+      await then(turn.id)
+      expect((await post({ content: 'and the rest', joins: turn.id })).status).toBe(409)
+      expect(await there()).toContain(first)
+      expect(await there()).not.toContain(`${first} and the rest`)
+    }
+    await refused('The agent has begun', () => bot('-# ┣ shell _ls_'))
+    await refused('He typed after it', () => owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: '-# *using his hands*' } }))
+    await refused('It has a reaction', (id) => t.hub.twin.prisma.reaction.create({ data: { messageId: id, userId: me, emoji: '👍' } }))
+    await refused('He edited it', async (id) => { await t.hub.twin.prisma.message.update({ where: { id }, data: { editedTimestamp: new Date() } }) })
+    await refused('A minute ago', (id) => t.hub.store.db.execute({ sql: 'UPDATE talk_posts SET at = at - 61000 WHERE message_id = ?', args: [id] }))
+    await refused('From another device', (id) => t.hub.store.db.execute({ sql: "UPDATE talk_posts SET device_id = 'other' WHERE message_id = ?", args: [id] }))
+    const typed = await owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: 'typed by hand' } })
+    expect((await post({ content: 'x', joins: typed.id })).status).toBe(409)
+    expect(await there()).toContain('typed by hand')
+    // The write fails at its end: the first half is still there.
+    const kept = await post({ content: 'Both or neither' })
+    await t.hub.twin.prisma.$executeRawUnsafe(`CREATE TRIGGER no_more BEFORE INSERT ON "Message" BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    expect((await post({ content: 'at all', joins: kept.id })).status).toBeGreaterThanOrEqual(500)
+    await t.hub.twin.prisma.$executeRawUnsafe('DROP TRIGGER no_more')
+    expect(await there()).toContain('Both or neither')
+  } finally {
+    off()
+    await r.leave()
+  }
+})
+
 test('a typed message cannot mark itself as spoken', async () => {
   const typed = await owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: 'typed', talk: true, extra: { talk: true } } })
   expect(typed.talk).toBeUndefined()

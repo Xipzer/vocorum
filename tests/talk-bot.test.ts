@@ -129,6 +129,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   said = []
+  slow = 0
 })
 
 test('his turn is his own message, and the answer is said to him', async () => {
@@ -244,6 +245,83 @@ test('"no" while the agent works or speaks reaches it', async () => {
   await room.loud(450)
   says('No.')
   await waitFor(async () => (await messages()).some((m) => m.content === 'No.'))
+  await room.leave()
+}, 60_000)
+
+test('he pauses and goes on before the answer is heard: one message, and only the answer to that is spoken', async () => {
+  const room = await talk()
+  const mine = async () => (await messages()).filter((m) => m.talk).map((m) => m.content)
+  says('Move the yellow lamps')
+  await posted('Move the yellow lamps')
+  await answers('-# *using some/model ⋅ build*')
+  await wait(300)
+  says('to the second page.')
+  await posted('Move the yellow lamps to the second page.')
+  await waitFor(async () => !(await mine()).includes('Move the yellow lamps'))
+  expect(await mine()).not.toContain('to the second page.')
+  await answers('Moved.', FOOTER)
+  await waitFor(() => said.includes('Moved.'))
+
+  // A hub that answers slowly, and a connection that breaks between the halves, after the hub took the words. He
+  // goes on twice meanwhile.
+  await waitFor(() => room.heard.frames > 25 && Date.now() - room.heard.last > 400)
+  const real = options.hub
+  let lost = 0
+  const taken: string[] = []
+  const between = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => (body += chunk)).on('end', async () => {
+      const answer = await fetch(real + req.url, { method: 'POST', headers: { authorization: req.headers.authorization!, 'content-type': 'application/json' }, body })
+      const text = await answer.text()
+      taken.push(JSON.parse(body).content)
+      await wait(700)
+      if (taken.at(-1) === 'the red ones' && !lost++) return void res.destroy()
+      res.writeHead(answer.status).end(text)
+    })
+  })
+  await new Promise<void>((resolve) => between.listen(0, '127.0.0.1', resolve))
+  options.hub = `http://127.0.0.1:${(between.address() as AddressInfo).port}`
+  try {
+    says('Paint the chairs')
+    await waitFor(() => taken.length === 1)
+    says('the red ones')
+    await waitFor(() => taken.length === 2)
+    says('and only on Monday.')
+    await posted('Paint the chairs the red ones and only on Monday.')
+    await wait(1500)
+    expect(taken).toEqual(['Paint the chairs', 'the red ones', 'the red ones', 'and only on Monday.'])
+    expect((await mine()).filter((m) => /chairs|red|Monday/.test(m))).toEqual(['Paint the chairs the red ones and only on Monday.'])
+  } finally {
+    options.hub = real
+    between.close()
+  }
+  await answers('Painted.', FOOTER)
+  await waitFor(() => said.includes('Painted.'))
+
+  // The agent has shown work: that stays under the words that asked for it.
+  await waitFor(() => room.heard.frames > 25 && Date.now() - room.heard.last > 400)
+  says('Tidy the list')
+  await posted('Tidy the list')
+  await answers('-# ┣ shell _ls_')
+  await wait(300)
+  says('but keep the first one.')
+  await posted('but keep the first one.')
+  expect(await mine()).toEqual(expect.arrayContaining(['Tidy the list', 'but keep the first one.']))
+  await room.leave()
+}, 60_000)
+
+test('while he speaks the answer waits; after a cough or a "mhm" it is spoken, whole', async () => {
+  const room = await talk()
+  says('Is it done?')
+  await posted('Is it done?')
+  slow = 300
+  await answers('It is done.', FOOTER)
+  await room.loud(1500)
+  expect(room.heard.frames).toBe(0)
+  says('Mhm.')
+  await waitFor(() => room.heard.frames > 80)
+  expect(said).toEqual(['It is done.'])
+  expect((await messages()).some((m) => m.content === 'Mhm.')).toBe(false)
   await room.leave()
 }, 60_000)
 

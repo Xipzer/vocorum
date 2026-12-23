@@ -35,9 +35,21 @@ type Room = {
   reply: Sentences | null
   /** He spoke over the reply: the rest of it is not said. */
   cut: boolean
-  /** When his last turn was: the messages before it answer something else. */
+  /** When his last turn was, and the newest answer before it: those answer something else. */
   since: number
+  newest: string
+  before: string
+  /** His last turn, until its answer is heard: he may only have paused. */
+  open: Turn | null
+  posting: Promise<void>
 }
+/** `shown`: the agent has put something of its work into the thread. */
+type Turn = { id: string; at: number; shown: boolean }
+
+// The hub makes a turn of his longer for a minute (talk-post.ts); some of it goes by on the way.
+const JOINS_MS = 50_000
+// What Kimaki posts as a run starts is no work yet.
+const STARTS = /^-# \*using [^\n]*\*\s*$/
 
 export class TalkBot {
   readonly client: Client
@@ -163,6 +175,7 @@ export class TalkBot {
     connection.subscribe(player)
     const hooks: LoopHooks = {
       onTurn: (text) => void this.turn(room, text),
+      onSound: () => (room.open = null),
       onCutIn: () => {
         room.reply = null
         room.cut = true
@@ -176,7 +189,7 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now() }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve() }
     this.rooms.set(threadId, room)
     connection.on('stateChange', (_, s) => {
       if (s.status === VoiceConnectionStatus.Destroyed) this.close(room)
@@ -214,9 +227,13 @@ export class TalkBot {
     room.reply = null
     room.cut = false
     room.since = Date.now()
+    room.before = room.newest
+    const half = room.open
+    const turn: Turn = (room.open = { id: '', at: Date.now(), shown: false })
     try {
-      await postTurn(this.options, room, text)
+      await (room.posting = room.posting.catch(() => {}).then(() => this.post(room, turn, text, half)))
     } catch (error) {
+      if (room.open === turn) room.open = null
       log(`talk: his turn could not be posted in thread ${room.threadId}:`, (error as Error).message)
       if (this.rooms.get(room.threadId) !== room) return
       room.loop.say('I could not send that to the thread.')
@@ -224,23 +241,44 @@ export class TalkBot {
     }
   }
 
+  // He only paused, and goes on before he has heard anything: the hub writes both halves as one message in the place
+  // of the first, and as any new message it stops the run on that. Work the agent has shown stays where it is, under
+  // the words that asked for it, and the rest comes after it.
+  private async post(room: Room, turn: Turn, text: string, half: Turn | null) {
+    if (half?.id && !half.shown && Date.now() - half.at < JOINS_MS) {
+      const id = await postTurn(this.options, room, text, half.id).catch((error: Error) => {
+        if (error instanceof Refused) return null
+        throw error
+      })
+      if (id) return void (turn.id = id)
+    }
+    turn.id = await postTurn(this.options, room, text)
+  }
+
   private onMessage(m: Message | PartialMessage) {
     const room = this.rooms.get(m.channelId)
     if (!room || !m.author?.bot || m.author.id === this.client.user?.id || m.content == null) return
-    if (room.cut || m.createdTimestamp < room.since - 1000) return
+    if (BigInt(m.id) > BigInt(room.newest)) room.newest = m.id
+    if (m.createdTimestamp < room.since - 1000 || BigInt(m.id) <= BigInt(room.before)) return
+    if (room.open && !STARTS.test(m.content)) room.open.shown = true
+    if (room.cut) return
     const reply = (room.reply ??= new Sentences((s) => room.loop.say(s)))
     reply.update(m.id, m.content)
     if (!runEnded(m.content)) return
     reply.flush()
+    room.open = null
     void room.loop.endReply()
   }
 }
 
-/** His turn as his own message. One nonce, so the one retry after a lost answer is the same message; what
+/** The hub will not have it: he left the room, the text looks like a secret, or the turn is over that this one was to join. */
+class Refused extends Error {}
+
+/** His turn as his own message, or the rest of the one it `joins`. One nonce, so the one retry after a lost answer is the same message; what
  *  the hub refuses (he left the room, or the text looks like a secret) is not tried again. */
-export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string) {
+export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, joins?: string): Promise<string> {
   const nonce = `talk-${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
-  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce })
+  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, ...(joins && { joins }) })
   for (let last = false; ; last = true) {
     const response = await fetch(`${hub}/hub/talk/messages`, {
       method: 'POST',
@@ -248,7 +286,8 @@ export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'
       body,
       signal: AbortSignal.timeout(10_000),
     }).catch((error: Error) => error)
-    if (!(response instanceof Error) && response.ok) return
-    if (last || (!(response instanceof Error) && response.status < 500)) throw response instanceof Error ? response : new Error(`the hub answered ${response.status}`)
+    if (!(response instanceof Error) && response.ok) return ((await response.json()) as { id: string }).id
+    if (!(response instanceof Error) && response.status < 500) throw new Refused(`the hub answered ${response.status}`)
+    if (last) throw response instanceof Error ? response : new Error(`the hub answered ${response.status}`)
   }
 }

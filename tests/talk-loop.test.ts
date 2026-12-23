@@ -64,7 +64,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
     Object.assign(ears, { recognizer })
     return ears
   }
-  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, hearing })
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing })
   loop.start()
   for (let i = 0; i < 12; i++) {
     ears!.push(new Float32Array(1280).fill(0.5))
@@ -80,7 +80,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
 test('each new word gives an unfinished sentence its longer wait anew', async () => {
   const turns: string[] = []
   let ears: EarsEvents
-  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, close() {} }) })
   loop.start()
   const says = (text: string) => {
     for (const word of text.split(' ')) ears.word(word)
@@ -107,7 +107,7 @@ test('two short replies before his first sound are both heard', async () => {
       since = 0
     }
   })
-  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onCutIn() {} }, { ...parts, hearing: () => ({ push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onSound() {}, onCutIn() {} }, { ...parts, hearing: () => ({ push() {}, close() {} }) })
   loop.start()
   loop.say('First.')
   await loop.endReply()

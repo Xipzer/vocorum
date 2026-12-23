@@ -257,6 +257,8 @@ export class Notifications {
   }
 
   private queueMessage(message: MessageData) {
+    // His turn grown longer (talk-post.ts): told already, unless the first half still waits to be.
+    if (message.replaces && !this.messages.get(message.replaces)) return
     this.enqueue(this.messages.add(message.id, message, (m, current, told) => this.onMessage(m, current, told)))
   }
 
@@ -654,6 +656,7 @@ export class Notifications {
 }
 
 type MessageData = {
+  replaces?: string
   id: string
   channel_id: string
   type?: number

@@ -309,6 +309,21 @@ test('a second mention at once does not buzz again when the wall clock is set fo
   }
 })
 
+test('a message that takes the place of its author\'s last, grown longer, is not told a second time', async () => {
+  await phone.json('/client/push', { method: 'PUT', json: { endpoint: `${pushBase}/sub/iphone`, keys: { p256dh: browser.p256dh, auth: browser.auth } } })
+  await laterOn()
+  received.length = 0
+  const send = (content: string, id?: string) => t.hub.twin.simulateUserMessage({ channelId: general.id, userId: t.config.botUserId, content, mentions: [{ id: t.config.ownerUserId } as never], ...(id && { inPlaceOf: { id, check() {} } }) })
+  const first = await send(`<@${t.config.ownerUserId}> the first half`)
+  await waitFor(() => received.length === 1)
+  await laterOn()
+  await send(`<@${t.config.ownerUserId}> the first half and the rest`, first.id)
+  await new Promise((r) => setTimeout(r, 300))
+  await t.hub.notifications.flush()
+  expect(received.map((r) => r.payload.message_id)).toEqual([first.id])
+  await phone.fetch('/client/push', { method: 'DELETE' })
+})
+
 test('a deferral is forgotten when its reply is deleted or its token expires unanswered', async () => {
   const notes = new Notifications(t.hub, `${t.paths.vapid}.ttl`, { thinkingTtlMs: 1500 })
   // Finish restoring older deferrals before issuing the two live commands.
