@@ -122,3 +122,20 @@ test.skipIf(!behaviour)('phone: a message\u2019s menu and Create Reminder are on
     await p.getByText(/Reminder set for/).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a message to go later: the line over the box says when, and with two when the next one goes', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const box = p.locator('.composer textarea, .composer [contenteditable]').first(), send = p.getByRole('button', { name: 'Send', exact: false }).filter({ visible: true }).last()
+    const later = async (words: string, when: string) => {
+      await box.fill(words)
+      await send.click({ button: 'right' })
+      await sheet(p).getByRole('menuitem', { name: new RegExp(`^${when}`) }).tap()
+    }
+    await later('Snuff the lamp', 'Tomorrow')
+    await p.getByRole('button', { name: /^1 scheduled message · Tomorrow \d\d:\d\d$/ }).waitFor()
+    await later('Trim the wick', 'In 1 hour')
+    await p.getByRole('button', { name: /^2 scheduled messages · next (Tomorrow )?\d\d:\d\d$/ }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

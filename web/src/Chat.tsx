@@ -71,7 +71,7 @@ import { replyIn, setReply, useReply } from './reply.ts'
 import { Reveal } from './reveal.ts'
 import { TO_TOP } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
-import { remindSaid, remindSheet } from './remind.ts'
+import { remindSaid, remindSheet, remindTime } from './remind.ts'
 import { levelSheet, modelSheet } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
@@ -2436,7 +2436,7 @@ const whoTypes = (names: string[]) => (names.length > 3 ? 'Several people are ty
 // far end what waits in its queue (SendWay.tsx). On a desktop as on a phone the line is above the
 // message box, never inside its panel. What it says goes through one place (line-state.ts) and
 // moves in one way (LineParts.tsx).
-function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
+function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: string; scheduled: number; /** When the first of them goes. */ next: number | null; onJump?: (messageId: string) => void }) {
   const work = useWork(channelId)
   const watch = useMemo(() => new RunLine(), [channelId])
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
@@ -2458,7 +2458,7 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
           : says === 'scheduled' ? (
             <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
               <Icon name="clock" size={14} />
-              {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}
+              {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}{next && ` · ${scheduled > 1 ? 'next ' : ''}${remindTime(next)}`}
             </button>
           ) : <RunPart work={work} says={says} watch={watch} />}
       </LinePart>}
@@ -2568,6 +2568,7 @@ export function Chat({
   const fail = useCallback((why: unknown) => void store.fail(why, { chat: channel.id }), [channel.id])
   const failHere = useCallback((text: string) => void store.fail(text, { chat: channel.id, here: true }), [channel.id])
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
+  const scheduledNext = useStore((d) => d.scheduled.find((s) => s.channel_id === channel.id && s.status === 'pending')?.next_at ?? null)
   const schedulesOn = useStore((d) => d.reminders !== null)
   // Scrolled a screen or more above the newest.
   const [away, setAway] = useState(false)
@@ -4207,7 +4208,7 @@ export function Chat({
             if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
           }}>
             <NoticeSlot chat={channel.id} />
-            <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} />
+            <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} next={scheduledNext} onJump={rowJump} />
             <span className="visually-hidden" role="status">{said}</span>
             {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
             <Profiler id="composer" onRender={rendered}>
