@@ -123,7 +123,8 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const label = installing ? 'Updating Vocorum'
     : loading || checking ? 'Checking for updates'
     : waiting ? 'Vocorum update available'
-    : error ? 'Update unsuccessful'
+    : failed || appError ? 'Update unsuccessful'
+    : hubError ? "Couldn't check for updates"
     : blocked ? 'Update blocked'
     : manual && !desktopUpdates ? 'Updated by hand'
     : !canCheck ? 'Update checks are off'

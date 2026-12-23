@@ -37,7 +37,7 @@ import { Attachments, Embeds } from './Media.tsx'
 import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { failureText, because } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
-import { orNotDone } from './hub-away.ts'
+import { onBack, orNotDone } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
@@ -1474,6 +1474,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   }
   const failed = lists.find(key => reads?.[key] === 'failed')
   const pending = lists.some(key => reads?.[key] === 'loading')
+  // One cause, one note: with the mentions unread too, their Retry reads every list that failed.
+  const retryAll = () => {
+    source.retry()
+    for (const key of lists) if (reads?.[key] === 'failed') void store.loadInboxList(key).catch(() => {})
+  }
   // For you is drawn from the top as far as it is known, with one outline where it goes on: what is still
   // read never comes in above a row that stands. Once drawn a part stays, also while it is read again.
   const online = useStore(d => d.online)
@@ -1762,9 +1767,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {activity.length === 0 && <div className="panel-section notif-section"><Outlines of="head" /></div>}
         <Outlines of="notice" rows={8} label="Loading inbox" />
       </> : <>
-        {error && <InboxRead error={error} retry={source.retry} />}
+        {error && <InboxRead error={error} retry={retryAll} />}
         {agentsNote}
-        {failed && listStatus(failed)}
+        {!error && failed && listStatus(failed)}
       </>}
       {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
         !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <Outlines of="notice" rows={8} label="Loading inbox" />
@@ -1895,7 +1900,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           </div>
         )}
           {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
-          {error && <InboxRead error={error} retry={source.retry} />}
+          {error && <InboxRead error={error} retry={retryAll} />}
         {bookmarks.length > 0 && (
           <div className="panel-section">
             Bookmarks <span className="num">{bookmarks.length}</span>
@@ -1904,7 +1909,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {bookmarks.map((b) => (
           <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />
         ))}
-        {failed && listStatus(failed)}
+        {!error && failed && listStatus(failed)}
         {!failed && !error && !agentsNote && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
           !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
         )}
@@ -2504,13 +2509,21 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
     const el = card.current
     if (!wanted || !el) return
     let live = true
-    const load = () => void fetchStarter(threadId, wanted).then((m) => live && setFetched(m))
-    if (typeof IntersectionObserver === 'undefined') return load()
-    const near = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && (near.disconnect(), load()), { rootMargin: '400px' })
-    near.observe(el)
+    let missed = false
+    const load = () => void fetchStarter(threadId, wanted).then((m) => {
+      if (!live) return
+      // Not kept: it could not be read, which is not a thread without one.
+      missed = !starters.has(threadId)
+      setFetched(m)
+    })
+    const off = onBack(() => { if (missed) load() })
+    const near = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && (near?.disconnect(), load()), { rootMargin: '400px' })
+    if (near) near.observe(el)
+    else load()
     return () => {
       live = false
-      near.disconnect()
+      off()
+      near?.disconnect()
     }
   }, [card, threadId, wanted])
   // Still undefined: its words are to come.

@@ -392,7 +392,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !sites?.length && !started.length && !away.length && (
+            {services?.length === 0 && !error && !sites?.length && !started.length && !away.length && (
               <Empty icon="server" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
             )}
             {rest.length > 0 && (

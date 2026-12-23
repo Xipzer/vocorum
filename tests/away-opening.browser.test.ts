@@ -14,7 +14,10 @@ beforeAll(async () => {
   unread = await make('never-opened')
   await unread.send('Here it is.')
   long = await make('long-one')
-  for (let i = 1; i <= 60; i++) await long.send(`Line ${i}`)
+  for (let i = 1; i <= 60; i++) {
+    const m = await long.send(`Line ${i}`)
+    if (i === 1) await m.startThread({ name: 'From the first line' })
+  }
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
@@ -51,5 +54,23 @@ test.skipIf(!behaviour)('an older page that could not be read comes by itself wh
   await gap.back()
   await p.locator('.chat').getByText('Line 1', { exact: true }).waitFor({ state: 'attached' })
   expect(await line.count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)("a thread's first message that could not be read stands in the list once the hub is back", async () => {
+  const p = await f.page('desktop')
+  const gap = await hubGap(f, p)
+  let cut = true
+  await p.route((u) => u.pathname === `/client/channels/${long.id}/messages` && u.searchParams.get('limit') === '1', (r) => (cut ? r.abort() : r.fallback()))
+  await f.go(p, `#/c/${long.id}`)
+  await p.locator('.chat-header').getByRole('button', { name: 'Threads', exact: true }).click()
+  const row = p.locator('.panel-thread').filter({ hasText: 'From the first line' })
+  await row.waitFor()
+  await expect.poll(() => row.locator('.outlines').count()).toBe(0)
+  expect(await row.getByText('Line 1', { exact: true }).count()).toBe(0)
+  await gap.away()
+  cut = false
+  await gap.back()
+  await row.getByText('Line 1', { exact: true }).waitFor()
   await p.context().close()
 }, 60_000)
