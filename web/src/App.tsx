@@ -46,6 +46,7 @@ import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
+import { invitesHere } from './SettingsKit.tsx'
 import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
@@ -2636,7 +2637,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
   // title; Search puts the field in their place until Cancel. Add Friends invites a person (Members).
   const [finding, setFinding] = useState(false)
   const searching = finding || query !== ''
-  const inviter = (state.guilds ?? []).some((g) => canInvite(g.id))
+  const inviter = invitesHere(state)
   return (
     <>
       {!touch ? (

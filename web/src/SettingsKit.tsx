@@ -36,6 +36,7 @@ export function mutedText(until: number | null) {
 export const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
 import { navigationViewer } from './navigation-viewer.ts'
+import { canInvite } from './perms.ts'
 import { failureText } from './failure.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
@@ -43,6 +44,8 @@ export function currentGuild(state: HubState) {
   const picked = localStorage.getItem(`guild:${navigationViewer(state)}`)
   return store.guilds().find((g) => g.id === picked) ?? store.guilds()[0] ?? { ...state.guild, icon: null }
 }
+/** Whether an invite opened away from any server (Messages) has its form: it opens in this one. */
+export const invitesHere = (state: HubState | null) => state !== null && canInvite(currentGuild(state).id)
 
 
 // `stacked`: its groups stay one under the other at every width, where a wide window would
