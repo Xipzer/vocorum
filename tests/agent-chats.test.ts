@@ -44,6 +44,13 @@ test('kept over a restart of the hub', async () => {
   expect(again.all()).toEqual([app])
 })
 
+test('a computer that left the hub does not keep it from the next one', async () => {
+  await t.hub.store.db.execute({ sql: 'UPDATE agent_chats SET machine = ? WHERE channel = ?', args: ['gone', app] })
+  await t.hub.agentChats.start()
+  await desk.hello(FEATURES, [app])
+  expect(t.hub.agentChats.machineOf(app)).toBe('desk')
+})
+
 test('writing to it takes the right to write in the channel, not in its threads', async () => {
   const sam = await memberDevice(t.hub, 'sam')
   await owner.json(`/client/channels/${app}/permissions/${t.config.guildId}`, { method: 'PUT', json: { type: 0, allow: '0', deny: String(1n << 11n) } })

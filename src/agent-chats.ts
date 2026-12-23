@@ -46,12 +46,15 @@ export class AgentChats {
     const ids = (Array.isArray(said) ? said : []).filter((id): id is string => typeof id === 'string' && /^\d{1,20}$/.test(id)).slice(0, MOST)
     const rows = ids.length ? await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids }, type: 0 }, select: { id: true, guildId: true } }) : []
     const now = new Set<string>()
+    const known = new Set([...this.hub.botTokens.values()].map((m) => m.toLowerCase()))
     for (const row of rows) {
-      const other = this.channels.get(row.id)
+      const first = this.channels.get(row.id)
+      // A computer that is no longer the hub's keeps nothing.
+      const other = first && known.has(first) ? first : undefined
       if (row.guildId && (!other || other === name) && this.hub.sessions.routesTo(machine, row.guildId) && (await this.hub.machineInGuild(machine, row.guildId))) now.add(row.id)
     }
     const gone = [...this.channels].filter(([id, m]) => m === name && !now.has(id)).map(([id]) => id)
-    const come = [...now].filter((id) => !this.channels.has(id))
+    const come = [...now].filter((id) => this.channels.get(id) !== name)
     if (!gone.length && !come.length) return
     await this.hub.store.db.batch([
       ...gone.map((id) => ({ sql: 'DELETE FROM agent_chats WHERE channel = ?', args: [id] })),
