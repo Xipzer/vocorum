@@ -509,6 +509,13 @@ test('a literal still being written never shows, nor one behind a value that is 
   for (const line of ["{ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },", "[{ text: 'PASSWORD=[redacted]', level: 'info' }]", '<button onclick="token = opts.token">Read it again</button>']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
 })
 
+test.each(ways)('a plain setting has its value there and no name, so a word without quotes is hidden: %s', (_, masked) => {
+  const shown: string[] = []
+  for (const name of ['password', 'DB_PASSWORD', 'API_TOKEN', 'apiKey', 'client_secret', 'dbPass', 'PASSPHRASE', 'wallet_seed']) for (const spot of ['N = @', 'N=@', 'N: @', 'export N=@', 'export N = @', 'set N=@', '  N: @', '- N=@', 'N = @;', 'N: @,', 'N=@ # the old one', '"N": @', '--N=@', 'app.N=@', 'N := @', 'ENV N=@', '-e N=@ run'])
+    for (const secret of ['hunter', 'abc', 'correcthorse', 'my.hunter', 'hunter-two', 'hunter+two', 'hunter/two', 'hunter(two)']) { const line = spot.replace(/\bN\b/, name).replace('@', secret); if (masked(`## Now\n${line}\n`).includes(secret)) shown.push(line) }
+  expect(shown).toEqual([])
+})
+
 test('in the same places a name, a call and a sum stay', () => {
   const hidden: string[] = []
   for (const name of ['seed', 'key', 'apiKey', 'token']) for (const spot of ['const N = @;', 'let N = opts.N || @', 'N = opts.N ?? @;', 'const N = f(a, @)', 'const N = await load(@)', '{ size: 1, N: opts.N || @ }', 'const N = ok ? a.b : @', 'const N = [a.b, @]', 'N = N + @', 'const N = (x) => @', 'N: (x) => f(x, @),', 'const N = new Map([[a, @]])', 'this.N = this.N || @;'])
