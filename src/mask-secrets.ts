@@ -167,7 +167,7 @@ function notes(near: string, i: number, strength: number) {
   const said = remark.trim().split(/\s+/)
   return (near.length >= CODE_LENGTH && !near.includes('\n', i)) || said.length >= 12 || said.some((word) => (strength === WEAK ? secretLike(word, WEAK, false) : !PLAIN_WORD.test(word)))
 }
-function isCode(text: string, before: number, name: string, at: number, sep: string, strength: number) {
+function isCode(text: string, before: number, name: string, at: number, sep: string, strength: number, page: boolean) {
   const near = text.slice(at, at + CODE_LENGTH), own = name.toLowerCase(), last = words(name).at(-1)
   // Under such a name a value written close to its "=" or its marks is a password of that shape, not a sum.
   const pass = strength === STRONG || last === 'pass', close = pass && sep === '=' && text[at - 1] === '='
@@ -192,7 +192,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     }
     const number = CODE_NUMBER.exec(near)?.[0]
     if (number) {
-      if (operand || (strength === STRONG && number.length > 3) || (strength === WEAK && /^0x.{5}/i.test(number))) return false
+      if (operand || ((strength === STRONG || !page) && number.length > 3) || (strength === WEAK && /^0x.{5}/i.test(number))) return false
       operand = true
       i += number.length
       if (/^[ \t]{0,8},/.test(near.slice(i, i + 9)) && ++listed > 2) return false
@@ -201,7 +201,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     const string = CODE_STRING.exec(near)?.[0]
     if (string) {
       const holds = string[0] === '`' ? string.slice(1, -1).replace(PLACEHOLDER, '') : string.slice(1, -1)
-      if (operand || (holds && !NO_TEXT.test(holds) && holds.toLowerCase() !== own && !(strength === WEAK && !secretLike(holds, WEAK, true)))) return false
+      if (operand || (holds && !NO_TEXT.test(holds) && !(page && (holds.toLowerCase() === own || (strength === WEAK && !secretLike(holds, WEAK, true)))))) return false
       operand = true
       if (string[0] === '`' && holds.length < string.length - 2) marks++
       i += string.length
@@ -220,19 +220,20 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     i += mark.length
   }
   if (!marks || (!end && (depth > 0 || !operand) && !/(?:[{;]|=>)[ \t]*$/.test(near.slice(0, i)))) return false
-  if (end && notes(near, i, strength)) return false
+  if (end && (page ? notes(near, i, strength) : REMARK.test(near.slice(i)))) return false
   return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
     || (strength !== STRONG && (TEMPLATE.test(near) || OBJECT.test(near)))
     || (strength !== STRONG && CALL.test(near) && (sep === '=' ? end === ';' : strength === WEAK && end !== ''))
 }
 // A literal further on in the statement of a secret's name is its value as much as one that stands first: a default
 // (opts.token || 'hunter2'), an argument, a piece of a template, a number, a remark after it. The place past the last one
-// that could be a secret, or 0. Beside a value that shows by itself (`shown`: an object, a state) a bare key looks no further,
+// that could be a secret, or 0. Beside a value that shows by itself (`shown`: an object, a state) a bare key asks for one that is a key by its look,
 // and any name but a password's asks that a string looks like a secret.
+// Long, and of letters and digits as they come: a key by its look, whatever stands before it.
+const RANDOM = /^(?=(?:\D*\d){3})(?=\d*[A-Za-z_+/=.-])[\w+/=.-]{20,}$/
 function literals(text: string, at: number, name: string, strength: number, shown: boolean) {
-  if (shown && strength === WEAK) return 0
   const sure = !shown || CREDENTIAL.test(name) || words(name).some((part) => part.startsWith('pass') || part === 'pwd')
-  const could = (value: string) => value !== REDACTED && (sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
+  const could = (value: string) => value !== REDACTED && (shown && strength === WEAK ? RANDOM.test(value) : sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
   const near = text.slice(at, at + CODE_LENGTH)
   let i = 0, depth = 0, last = 0
   for (; i < near.length; i++) {
@@ -259,7 +260,7 @@ function literals(text: string, at: number, name: string, strength: number, show
     }
   }
   // One too long to be read is hidden to the end of its line, if its value is hidden at all.
-  if (i >= CODE_LENGTH ? !shown : notes(near, i, strength)) {
+  if (i >= CODE_LENGTH ? !shown : !(shown && strength === WEAK) && notes(near, i, strength)) {
     const eol = text.indexOf('\n', at + i)
     return eol < 0 ? text.length : eol
   }
@@ -273,7 +274,7 @@ const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{1,30}:\/\/[^\s:@/]{0,256}:)[^\s@/]{1,1
 
 // name=value, name: value and "name": "value": the name stays, a value that could be a secret
 // goes. The scan moves on from the end of each value it has judged, so nothing is read twice.
-function maskAssigned(text: string) {
+function maskAssigned(text: string, page: boolean) {
   let out = '', from = 0
   ASSIGNED.lastIndex = 0
   for (let m = ASSIGNED.exec(text); m; m = ASSIGNED.exec(text)) {
@@ -298,7 +299,7 @@ function maskAssigned(text: string) {
     const start = quote ? at + 1 : at, rest = quote ?? BARE
     // Masked already (a key shape, or text the hub kept before): leave it as it is.
     if (text.startsWith(REDACTED, start)) { ASSIGNED.lastIndex = start + REDACTED.length; continue }
-    if ((!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength)) { ASSIGNED.lastIndex = at; continue }
+    if ((!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength, page)) { ASSIGNED.lastIndex = at; continue }
     rest.lastIndex = start
     rest.exec(text)
     let end = rest.lastIndex
@@ -341,27 +342,29 @@ export const encodedRuns = (text: string) => [...text.matchAll(BASE64_RUN)].filt
 // Where a key block stood in the text, from its first character to past its last. `blocks`,
 // when given, is told of each one.
 type Span = [start: number, end: number]
-export function mask(text: string, blocks?: Span[]) {
-  if (text.length < 1024) return maskPlain(text, 0, blocks)
+// `page`: a page's own file, where a script is read for what it does: there a number beside a seed, a short plain word in
+// quotes, the name itself in quotes and a plain remark are part of the code. Everywhere else a line with any of them is judged as before.
+export function mask(text: string, blocks?: Span[], page = false) {
+  if (text.length < 1024) return maskPlain(text, 0, blocks, page)
   let out = '', from = 0
   for (const run of encodedRuns(text)) {
-    out += maskPlain(text.slice(from, run.index), from, blocks) + run[0]
+    out += maskPlain(text.slice(from, run.index), from, blocks, page) + run[0]
     from = run.index + run[0].length
   }
-  return from ? out + maskPlain(text.slice(from), from, blocks) : maskPlain(text, 0, blocks)
+  return from ? out + maskPlain(text.slice(from), from, blocks, page) : maskPlain(text, 0, blocks, page)
 }
 
 // `at` is where this part starts in the whole text.
-function maskPlain(text: string, at = 0, blocks?: Span[]) {
+function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   let safe = text.replace(PEM, (block, _label, index: number) => { blocks?.push([at + index, at + index + block.length]); return REDACTED })
   // The scanner's key and token shapes. Its NAME=value rule is for its rotate list; here the rule above decides.
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  return maskAssigned(safe)
+  return maskAssigned(safe, page)
 }
 
-export const maskSecrets = (text: string) => mask(text)
+export const maskSecrets = (text: string, page = false) => mask(text, undefined, page)
 
 // --- A text that grows a piece at a time (a live run's reasoning), masked as it grows and not
 // from its start each time. Of the rules above only a key block reads past the end of a line:

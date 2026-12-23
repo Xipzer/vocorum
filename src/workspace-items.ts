@@ -430,7 +430,7 @@ export class WorkspaceItems {
       await this.drop(file.id)
       bad('The file is empty')
     }
-    if ((TEXT.test(type) || fromJson) && (await this.holdsSecret(path.join(this.hub.options.paths.attachments, file.id, file.filename)))) {
+    if ((TEXT.test(type) || fromJson) && (await this.holdsSecret(path.join(this.hub.options.paths.attachments, file.id, file.filename), type === 'text/html'))) {
       await this.drop(file.id)
       // Refused whole: masking inside code or data would hand him a page that silently differs.
       throw new HttpError(422, 'The file holds what looks like a secret (a key, token or password). Remove it and publish again.')
@@ -592,7 +592,7 @@ export class WorkspaceItems {
     return first
   }
 
-  private async holdsSecret(file: string) {
+  private async holdsSecret(file: string, page: boolean) {
     const handle = await fs.promises.open(file, 'r')
     try {
       const piece = Buffer.alloc(SCAN_PIECE)
@@ -614,7 +614,7 @@ export class WorkspaceItems {
         }
         text += raw.slice(from)
         const judged = text.slice(position === 0 ? 0 : EDGE, last ? text.length : text.length - EDGE)
-        if (maskSecrets(judged) !== judged) return true
+        if (maskSecrets(judged, page) !== judged) return true
         if (last) return false
         position += bytesRead - overlap
       }
