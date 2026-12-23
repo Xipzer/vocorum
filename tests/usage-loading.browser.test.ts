@@ -23,7 +23,7 @@ test.skipIf(!behaviour)('Usage loads, then says why not, and only an answer says
     said.push(String(await none.count()))
     held.shift()!('fail')
     await panel.getByRole('alert').waitFor()
-    expect(await panel.getByRole('alert').innerText()).toContain('Could not load the accounts.')
+    expect(await panel.getByRole('alert').innerText()).toContain("Couldn't load the accounts.")
     said.push(String(await none.count()))
     await panel.getByRole('button', { name: 'Retry' }).tap()
     await expect.poll(() => held.length).toBeGreaterThan(0)

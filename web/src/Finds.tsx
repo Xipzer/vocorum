@@ -91,7 +91,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     } catch (e) {
       const denied = refused(e)
       if (denied) kept.drop(query)
-      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: failureText(e) })
+      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: failureText(e, "Couldn't load the results.") })
     }
   }, [query, order, within, context, access, keep])
   useEffect(() => {

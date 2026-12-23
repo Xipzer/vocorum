@@ -2108,7 +2108,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
       <div className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {status === 'failed' ? <InboxRead
-          error={`Could not load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
+          error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
         /> : status !== 'ready' && (first || !cached && !routineCount
           ? <Outlines of="card" label="Loading scheduled messages and reminders" />

@@ -190,7 +190,7 @@ function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   if (!machines.length && read !== 'not yet') return <Empty icon="monitor" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
-    {failed && <InboxRead error="Could not load the numbers." retry={readMachinesAgain} />}
+    {failed && <InboxRead error="Couldn't load the numbers." retry={readMachinesAgain} />}
     <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>
     <Machines machines={machines} unread={read === 'not yet'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
   </>
@@ -203,7 +203,7 @@ function Usage({ onOpen }: { onOpen: Open }) {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
-  if (!accounts && failed) return <InboxRead error="Could not load the accounts." retry={readPlansAgain} />
+  if (!accounts && failed) return <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}><Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>

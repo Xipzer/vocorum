@@ -114,3 +114,14 @@ test.skipIf(!behaviour)('computer, a friend: only what he may use is offered', a
     await p.locator('.sheet').getByRole('menuitem', { name: /owner/ }).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('computer: a search that fails says what did not come', async () => {
+  const p = await f.page('desktop')
+  try {
+    await p.route('**/client/search**', (r) => r.fulfill({ status: 500, json: { error: 'x' } }))
+    await general(p)
+    await p.getByRole('button', { name: /^Search messages/ }).click()
+    await p.locator('.side-panel').getByRole('tab', { name: 'Files' }).or(p.locator('.side-panel').getByRole('button', { name: 'Files', exact: true })).first().click()
+    await p.getByRole('alert').filter({ hasText: "Couldn't load the results." }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

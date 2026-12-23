@@ -223,7 +223,7 @@ for (const phone of [false, true]) {
     await f.verify(1)
     await f.answer(1, failure)
     await f.retry.waitFor()
-    expect(await f.alert.innerText()).toContain('Could not load scheduled messages and reminders.')
+    expect(await f.alert.innerText()).toContain("Couldn't load scheduled messages and reminders.")
     expect(await f.empty.count()).toBe(0)
     await f.verify(1)
     await f.retry.click()
