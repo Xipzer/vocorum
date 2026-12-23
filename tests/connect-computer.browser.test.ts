@@ -99,7 +99,7 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
     await row.getByRole('button', { name: 'Start it' }).waitFor()
     s.local = { ...s.local, byHand: true, stage: null }
     await p.goto(`${f.origin}/settings/setup`)
-    await expect.poll(() => row.innerText()).toContain('The agent on studio-pc is not running. Start Kimaki the way you set it up there.')
+    await expect.poll(() => row.innerText()).toContain('The agent on Studio-pc is not running. Start Kimaki the way you set it up there.')
     expect(await row.getByRole('button', { name: /Start it|Connect/ }).count()).toBe(0)
   } catch (error) { if (shots) await p.screenshot({ path: path.join(shots, 'fault.png') }); throw error
   } finally { await p.context().close() }
@@ -165,7 +165,7 @@ test.skipIf(!behaviour)('the first steps have their full height from their first
       await expect.poll(() => states).toBeGreaterThan(before)
       await p.waitForTimeout(500)
       const seen = await p.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])
-      expect(seen).toEqual([expect.stringContaining('No agent is connected yet. Open Vocorum on studio-pc')])
+      expect(seen).toEqual([expect.stringContaining('No agent is connected yet. Open Vocorum on Studio-pc')])
     } finally { await p.context().close() }
   }
 }, 60_000)
@@ -237,27 +237,27 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     const s = await machine(p, { here: false })
     await f.go(p, `#/c/${home}`)
     const card = p.locator('.welcome-connect')
-    await expect.poll(() => card.innerText()).toContain('Open Vocorum on studio-pc')
+    await expect.poll(() => card.innerText()).toContain('Open Vocorum on Studio-pc')
     expect(await card.getByRole('button', { name: 'Connect this computer' }).count()).toBe(0)
     expect(await p.locator('.nobody-answers').count()).toBe(0)
     await p.locator('.composer textarea').fill('Hello, can you help me?')
     await p.getByRole('button', { name: 'Send' }).tap()
-    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('Your message is answered once an agent is connected. Open Vocorum on Studio-pc to connect it.')
     expect(promised(f.hub.options.paths).ids).toHaveLength(1)
     // Nor is an answer promised to words of long ago, or in a channel the first agent does not read.
     await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date(Date.now() - 2 * 3_600_000) } })
     await p.reload()
-    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. Open Vocorum on Studio-pc to connect it.')
     await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date() } })
     s.local = { ...s.local, general: '140000000000000099' }
     await p.reload()
-    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. Open Vocorum on Studio-pc to connect it.')
     s.local = { ...s.local, general: home }
     // All of it stands above the message box.
     await expect.poll(async () => (await p.locator('.nobody-answers').boundingBox())!.y + (await p.locator('.nobody-answers').boundingBox())!.height).toBeLessThanOrEqual((await p.locator('.composer').boundingBox())!.y)
     s.local = { ...s.local, stage: 'failed', failed: 'install' }
     await p.reload()
-    await expect.poll(() => card.innerText()).toContain('Kimaki could not be downloaded. Open Vocorum on studio-pc to try again.')
+    await expect.poll(() => card.innerText()).toContain('Kimaki could not be downloaded. Open Vocorum on Studio-pc to try again.')
   } finally { await p.context().close() }
 }, 60_000)
 

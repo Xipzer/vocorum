@@ -8,7 +8,7 @@ import { api, type LocalMachine } from './api.ts'
 import { Confirm } from './Confirm.tsx'
 import { Empty } from './Empty.tsx'
 import type { IconName } from './icons.tsx'
-import { store, useStore } from './store.ts'
+import { machineName, store, useStore } from './store.ts'
 
 const WORKING = new Set(['install', 'setup', 'start'])
 const LINE: Record<string, string> = {
@@ -89,12 +89,13 @@ export function useConnectComputer(): Connecting | null {
     setFailed(false)
     void request().then((next) => hear(next, viewer), () => { if (viewer()) setFailed(true) })
   }
-  const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${local.machine ?? local.computer} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
+  const named = machineName(local.machine ?? local.computer)
+  const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${named} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
   const line = failed ? 'The hub could not start this. Try again.'
       : working && local.saved != null ? `Kimaki is downloaded. Saving it on this computer: ${Math.floor(100 * local.saved)}%.`
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
-      : `${stopped ? `The agent on ${local.machine} is not running.` : 'No agent is connected yet.'}${there}`
+      : `${stopped ? `The agent on ${named} is not running.` : 'No agent is connected yet.'}${there}`
   return {
     mends: working || again || stopped,
     line,
@@ -114,7 +115,7 @@ export function useConnectComputer(): Connecting | null {
       </button>
     ),
     question: asking && (
-      <Confirm title={`${stopped ? 'Start' : 'Connect'} ${local.machine ?? local.computer}?`} action={stopped ? 'Start' : 'Connect'} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); tell(api.connectComputer) }}>
+      <Confirm title={`${stopped ? 'Start' : 'Connect'} ${named}?`} action={stopped ? 'Start' : 'Connect'} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); tell(api.connectComputer) }}>
         <p>Your agent runs on this computer and can use its files and programs. It starts with the computer.</p>
         {local.needs && <p>It needs Kimaki, a free program: {local.needs.downloadMb} MB to download, {local.needs.diskMb} MB on disk.</p>}
       </Confirm>
