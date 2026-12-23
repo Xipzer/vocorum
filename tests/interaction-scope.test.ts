@@ -143,6 +143,19 @@ test('a form reaches the bot only if the bot opened it for that person, in that 
   expect(await t.hub.store.modalIsOpen(t.config.ownerUserId, general, 'order', Date.now() + MODAL_OPEN_MS + 1000)).toBe(false)
 })
 
+test('a press keeps the colour of its button on the message, and reaches the bot also where that cannot be written', async () => {
+  const send = async () => await (await api(`/channels/${general}/messages`, { content: 'Go on?', components: [{ type: 1, components: [{ type: 2, style: 4, label: 'Stop', custom_id: 'stop' }] }] })).json() as { id: string }
+  const extra = async (id: string) => JSON.parse((await t.hub.twin.prisma.message.findUnique({ where: { id }, select: { extra: true } }))!.extra ?? '{}')
+  const first = await send(), second = await send()
+  await received(sam, '/client/interactions', { type: 'button', messageId: first.id, customId: 'stop' })
+  expect(await extra(first.id)).toEqual({ clicked_style: 4 })
+  await t.hub.twin.prisma.$executeRawUnsafe(`CREATE TRIGGER no_extra BEFORE UPDATE OF "extra" ON "Message" BEGIN SELECT RAISE(ABORT, 'full'); END`)
+  try {
+    expect(await received(sam, '/client/interactions', { type: 'button', messageId: second.id, customId: 'stop' })).toMatchObject({ custom_id: 'stop' })
+    expect(await extra(second.id)).toEqual({})
+  } finally { await t.hub.twin.prisma.$executeRawUnsafe('DROP TRIGGER no_extra') }
+})
+
 test('a form sends on at most forty answers, and the format the app does not send is not read', async () => {
   const message: any = await (await api(`/channels/${general}/messages`, { content: 'bounds', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Open', custom_id: 'open-bounds' }] }] })).json()
   await received(owner, '/client/interactions', { type: 'button', messageId: message.id, customId: 'open-bounds' })

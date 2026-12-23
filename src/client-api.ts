@@ -2155,8 +2155,9 @@ export class ClientApi {
     switch (body['type']) {
       case 'button': {
         // The bot's answer takes the buttons off the message: which colour he pressed is kept with it, for every device (web/src/chosen.ts).
+        // Only a colour: where it cannot be written, the press goes to the bot all the same.
         const style = findComponent(components, customId)?.['style']
-        if (source && typeof style === 'number') await this.prisma.$executeRaw`UPDATE "Message" SET "extra" = json_set(COALESCE("extra", '{}'), '$.clicked_style', ${style}) WHERE "id" = ${source.id}`
+        if (source && typeof style === 'number') await this.prisma.$executeRaw`UPDATE "Message" SET "extra" = json_set(COALESCE("extra", '{}'), '$.clicked_style', ${style}) WHERE "id" = ${source.id}`.catch(() => {})
         started = await this.hub.twin.simulateButtonClick({ ...base, messageId: str(messageId, 'messageId') })
         break
       }
