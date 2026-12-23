@@ -1,6 +1,7 @@
 // Every icon of the app, the same drawings on a computer, an iPad and a phone (Xipz, 23 Dec): solid as Discord's apps
 // draw theirs, their cuts showing the surface beneath. Only what has nothing to fill is a line, and the bookmark, which
-// fills once something is saved. No emoji or text glyphs in chrome.
+// fills once something is saved. No emoji or text glyphs in chrome. One icon, one meaning: a new meaning gets a drawing of
+// its own, never the nearest one here (tests/icon-meaning.test.ts).
 
 // 1.75px lines with round ends.
 const LINES = {
@@ -59,7 +60,7 @@ const LINES = {
 // at twelve times). Icon sets them in a little, to the size of the lines beside them.
 const SOLID = {
   // An agent at work; `stop` is its pair.
-  running: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20zM9.4 8.3a1 1 0 0 1 1.5-.87l6.1 3.7a1 1 0 0 1 0 1.74l-6.1 3.7a1 1 0 0 1-1.5-.87z',
+  running: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20zM8.8 8.3a1 1 0 0 1 1.5-.87l6.1 3.7a1 1 0 0 1 0 1.74l-6.1 3.7a1 1 0 0 1-1.5-.87z',
   // The model an agent runs on, a chip; `bulb` is how long it reasons.
   model: 'M7.6 4.6H7.65V2.75a0.95 0.95 0 0 1 1.9 0V4.6H14.45V2.75a0.95 0.95 0 0 1 1.9 0V4.6H16.4a3 3 0 0 1 3 3V7.65H21.25a0.95 0.95 0 0 1 0 1.9H19.4V14.45H21.25a0.95 0.95 0 0 1 0 1.9H19.4V16.4a3 3 0 0 1 -3 3H16.35V21.25a0.95 0.95 0 0 1 -1.9 0V19.4H9.55V21.25a0.95 0.95 0 0 1 -1.9 0V19.4H7.6a3 3 0 0 1 -3 -3V16.35H2.75a0.95 0.95 0 0 1 0 -1.9H4.6V9.55H2.75a0.95 0.95 0 0 1 0 -1.9H4.6V7.6a3 3 0 0 1 3 -3zM10.4 9h3.2a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1 -1.4 1.4h-3.2a1.4 1.4 0 0 1 -1.4 -1.4v-3.2a1.4 1.4 0 0 1 1.4 -1.4z',
   // A machine's own terminal; `code` is code.
