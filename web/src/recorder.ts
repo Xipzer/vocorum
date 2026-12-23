@@ -355,7 +355,7 @@ export class Recorder {
     take.going = going ??= take.events.going?.() ?? {}
     // The note is sent from this moment: its row shows now, before the encoder's last audio,
     // its storage and its analysis, under the nonce it will be sent with.
-    if (take.journal) take.events.onSending?.(take.journal.nonce, going, Math.max(1, Math.round((clock() - take.started) / 1000)))
+    if (take.journal) take.events.onSending?.(take.journal.nonce, going, (clock() - take.started) / 1000)
     this.stop('send')
   }
 

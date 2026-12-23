@@ -146,6 +146,28 @@ test.skipIf(!runs)('a hold: the app records, the strip follows its loudness, and
   } finally { await s.p.context().close() }
 }, 60_000)
 
+// The recorder counts the whole seconds gone, a note's player rounds up, both as Discord's: 0:02, then 0:03. The row is
+// the player's from the moment he lets go, and its length does not change once the note is sent.
+test.skipIf(!runs)('a note let go of at 2.2 s says 0:03 from then on', async () => {
+  const s = await scene()
+  try {
+    await s.p.evaluate(() => {
+      const said: string[] = Object.assign(window, { said: [] as string[] }).said, had = document.querySelectorAll('.chat-history .voice-message').length
+      const look = () => {
+        const text = [...document.querySelectorAll('.chat-history .voice-message')].slice(had).at(-1)?.querySelector('.voice-time')?.textContent
+        if (text && said.at(-1) !== text) said.push(text)
+      }
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
+    await s.hold()
+    await s.p.locator('.recording-label .num', { hasText: '0:02' }).waitFor({ timeout: 8_000 })
+    await s.let()
+    await expect.poll(() => s.posts.length, { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => s.p.locator('.chat-history .message.sending').count(), { timeout: 10_000 }).toBe(0)
+    expect(await s.p.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['0:03'])
+  } finally { await s.p.context().close() }
+}, 60_000)
+
 test.skipIf(!runs)('pieces that did not come are read from the app: the note has no gap', async () => {
   const s = await scene({ lost: [1, 2, 5] })
   try {
