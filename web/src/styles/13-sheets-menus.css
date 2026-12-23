@@ -549,13 +549,15 @@ button.sheet-way-out:focus-visible {
    4pt rule, rows a finger's height with a 1pt rule between, the screen dimmed behind it as behind
    a sheet. */
 .sheet-layer.pop .sheet {
+  margin-left: 4px;
   width: var(--pop-menu-w, 220px);
   min-width: 0;
   padding: 0;
   overflow: hidden;
   background: var(--menu-bg, var(--sheet));
+  border: 0;
   border-radius: var(--pop-menu-r, 16px);
-  box-shadow: 0 0 0 1px var(--line-raised), var(--shadow-float);
+  box-shadow: inset 0 0 0 1px var(--menu-rule, var(--line-raised)), var(--shadow-float);
 }
 /* It grows out of the icon and goes back into it (Sheet.tsx places its origin), the dark with it. */
 :where(html:not([data-motion='reduce'])) .sheet-layer.pop .sheet { animation: pop-in var(--popmenu-in) var(--popmenu-in-ease); }
@@ -564,9 +566,9 @@ button.sheet-way-out:focus-visible {
 @keyframes pop-in { from { scale: 0.5; opacity: 0; } }
 @keyframes pop-out { to { scale: 0.5; opacity: 0; } }
 .sheet-layer.pop .sheet-head {
-  height: var(--hit);
+  height: calc(var(--hit) + 4px);
   padding: 0 12px;
-  border-bottom: 4px solid var(--line-raised);
+  border-bottom: 4px solid var(--menu-rule, var(--line-raised));
 }
 .sheet-layer.pop .sheet-title {
   font: var(--fw-bold) var(--fs-body) / 20px var(--font);
@@ -578,11 +580,13 @@ button.sheet-way-out:focus-visible {
   font: var(--fw-medium) var(--fs-body) / 20px var(--font);
 }
 .sheet-layer.pop .sheet-item + .sheet-item {
-  border-top: 1px solid var(--line-raised);
+  height: calc(var(--hit) + 1px);
+  border-top: 1px solid var(--menu-rule, var(--line-raised));
 }
 .sheet-layer.pop .sheet-item > svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  color: inherit;
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .select-trigger { box-shadow: inset 0 0 0 1px var(--line-raised); }

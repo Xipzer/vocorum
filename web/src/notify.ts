@@ -236,7 +236,7 @@ export function alertActions(state: HubState, place: Channel, at: SheetAt, open:
   const levels = (): SheetSpec => ({ at, plain: true, title: 'Notification Settings', groups: [levelActions(state, place, set, !THREAD_TYPES.has(place.type))] })
   return [
     muteAction(place, state.notifications?.settings[place.id]?.muted_until ?? null, at, open, set),
-    { label: W.notificationSettings, icon: 'bell', sub: LEVEL_TEXT[effective(state, place).level], run: () => open(levels()), more: levels },
+    { label: W.notificationSettings, icon: 'notifications', sub: LEVEL_TEXT[effective(state, place).level], run: () => open(levels()), more: levels },
   ]
 }
 

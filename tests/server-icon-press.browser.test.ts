@@ -71,10 +71,30 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on a serve
     const g = (await icon.locator('.rail-guild').boundingBox())!
     expect(c.x).toBeGreaterThanOrEqual(g.x + g.width)
     expect(c.x + c.width).toBeLessThanOrEqual(390)
+    // Discord's card (iPhone 5 Dec, 009): 12 beside the icon and level with it, 220 wide, the name 44 over a rule of 4,
+    // rows 44 with a hair between; an envelope, a bell and a wheel, solid and in the words' own ink.
+    expect([c.x - g.x - g.width, c.y - g.y, c.width]).toEqual([12, 0, 220])
+    expect(await card.evaluate((el) => ({ high: ['.sheet-head', ...[1, 2, 3].map((n) => `.sheet-item:nth-of-type(${n})`)].map((q) => el.querySelector(q)!.getBoundingClientRect().height), solid: [...el.querySelectorAll('.sheet-item > svg')].every((s) => s.getAttribute('fill') === 'currentColor'), ink: [...el.querySelectorAll('.sheet-item > svg')].every((s) => getComputedStyle(s).color === getComputedStyle(s.parentElement!).color) })))
+      .toEqual({ high: [48, 44, 45, 45], solid: true, ink: true })
     await card.locator('.sheet-item', { hasText: 'More Options' }).tap()
     const menu = p.locator('.sheet-layer.phone .sheet')
     await menu.waitFor()
     expect(await menu.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mark As Read', 'Copy Server ID']))
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour || engine !== 'chromium')("an iPad: the held icon's card is the phone's, with one hair round it", async () => {
+  const p = await f.page({ width: 1032, height: 1376 }, { 'developer-mode': '1' }, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const icon = p.locator(server).first(), r = (await icon.boundingBox())!, g = (await icon.locator('.rail-guild').boundingBox())!
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] })
+    const card = p.locator('.sheet-layer.pop .sheet')
+    try { await card.waitFor() } finally { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) }
+    const c = (await card.boundingBox())!
+    expect([c.x - g.x - g.width, c.y - g.y, c.width, c.height]).toEqual([12, 0, 220, 182])
+    expect(await card.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px')
   } finally { await p.context().close() }
 }, 60_000)
 

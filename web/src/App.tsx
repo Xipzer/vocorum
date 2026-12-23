@@ -2178,7 +2178,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', run: () => there(() => sessionActions.settings?.('server')) }] : []
     // As Discord's server menu, for people who can manage channels.
     const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', run: () => setCreating({ guildId: gid, category: true }) }] : []
-    const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
+    const alerts: SheetAction = { label: W.notificationSettings, icon: 'notifications', run: () => show(notifications()), more: notifications }
     const privacy: SheetAction = { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }
     const read: SheetAction = { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) }
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
@@ -2210,7 +2210,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       popover: true,
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [[
-        { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
+        { label: W.markAsRead, icon: 'mail', run: () => store.markAllSeen(ids) },
         { label: 'Notifications', icon: 'bell', run: () => show(bellSheet(state, { id: gid, type: -1 } as Channel, icon, show)) },
         { label: 'More Options', icon: 'gear', run: () => show(serverMenu(gid, at, r, show)) },
       ]],
