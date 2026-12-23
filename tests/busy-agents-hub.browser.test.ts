@@ -31,6 +31,7 @@ let token: string
 let owner: TestDevice
 let browser: Browser
 let thread: ThreadChannel
+let typing: NodeJS.Timeout | undefined
 let seq = 0
 const delivered: Array<{ id: string; content: string; delivery?: string }> = []
 const clicks: string[] = []
@@ -79,6 +80,8 @@ beforeAll(async () => {
   expect((await fromBot('/hub/hello', 'POST', { features: ['delivery'] })).status).toBe(200)
   await thread.send('-# ┣ read src/startup.ts')
   await waitFor(() => hub.sessions.summaryOf(thread.id)?.sendChoice === true && hub.sessions.summaryOf(thread.id)?.state === 'busy')
+  // It types for as long as it works, as a bot does: a step alone counts for 18 s, and on a busy machine these tests take longer.
+  typing = setInterval(() => { void thread.sendTyping().catch(() => {}) }, 6000)
   await report([{ id: 'r-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }])
   owner = await pairedDevice(hub, 'chromium')
   browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
@@ -86,6 +89,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ready) return
+  clearInterval(typing)
   await browser?.close()
   await bot?.destroy()
   await hub?.stop()
