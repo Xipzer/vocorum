@@ -141,7 +141,7 @@ test('what is refused: a secret in the text, a wrong type or id, another machine
 
 test('a film and a sound are kept, and downloaded, with the ending of what they are', async () => {
   const thread = await session('films')
-  const types = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/x-flac': 'flac', 'audio/vnd.made-up': 'bin' }
+  const types = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/x-flac': 'flac', 'audio/vnd.made-up': 'bin', 'video/exe': 'bin', 'audio/x-bat': 'bin' }
   for (const [i, type] of Object.keys(types).entries()) expect((await put(thread.id, `launch-${i}`, Buffer.from([0, 1, 2, i]), { 'content-type': type, 'x-ws-kind': 'doc' })).status).toBe(200)
   const names = (await items(thread.id)).map((x) => [x.versions[0]!.content_type, x.versions[0]!.filename.split('.').pop()])
   expect(Object.fromEntries(names)).toEqual(types)

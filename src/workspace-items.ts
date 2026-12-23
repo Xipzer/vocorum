@@ -53,8 +53,13 @@ type Action = { thread: string; item: string; v: number; attachment: string; nam
 const DOC_TYPES = /^(text\/(markdown|plain|csv)|application\/(pdf|json)|image\/(png|jpeg|gif|webp)|audio\/[\w.+-]+|video\/[\w.+-]+)$/
 const EXTENSIONS: Record<string, string> = { 'text/html': 'html', 'text/markdown': 'md', 'text/plain': 'txt', 'text/csv': 'csv', 'application/pdf': 'pdf', 'application/json': 'json', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
   'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wave': 'wav', 'video/quicktime': 'mov', 'video/mpeg': 'mpg', 'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi' }
-// The ending he downloads it with. A sound or a film not named above has its type's own name for one.
-const extension = (type: string) => EXTENSIONS[type] ?? /^(?:audio|video)\/(?:x-)?([a-z0-9]{2,5})$/.exec(type)?.[1] ?? 'bin'
+// The ending he downloads it with. A sound or a film not named above has its type's own name where that is an ending of
+// one: the type is the sender's word, and `video/exe` is none.
+const PLAYED = new Set(['wav', 'ogg', 'ogv', 'webm', 'mp4', 'm4a', 'm4v', 'mp3', 'aac', 'flac', 'opus', 'amr', 'aiff', 'midi'])
+const extension = (type: string) => {
+  const own = /^(?:audio|video)\/(?:x-)?([a-z0-9]+)$/.exec(type)?.[1]
+  return EXTENSIONS[type] ?? (own && PLAYED.has(own) ? own : 'bin')
+}
 // Text is read for pasted secrets before it is kept; larger text is read in pieces.
 const TEXT = /^(text\/|application\/json$)/
 const SCAN_PIECE = 4 * 1024 * 1024
