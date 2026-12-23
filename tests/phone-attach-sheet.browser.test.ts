@@ -454,8 +454,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect([panel.x, panel.w, panel.bottom, Math.round(panel.y - boxUp.bottom)]).toEqual([0, viewport.width, viewport.height, 10])
       expect(boxUp.h).toBe(box.h)
       expect(await page.locator('.attach-sheet').evaluate((el) => [el.classList.contains('grid'), el.querySelector('.attach-grid, .attach-photos') !== null, getComputedStyle(el).borderTopLeftRadius])).toEqual([false, false, '22px'])
-      // The chat above dims while it is open, as Discord's; the box does not.
-      await expect.poll(() => page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.7')
+      // The chat above stays as it is, as Discord's: it dims once a file is picked (below).
+      expect(await page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       expect(await page.locator('.composer-box').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       // Discord's bar: 68pt tall with 16pt corners, a 24pt glyph over a 12pt label. As Discord's: no
       // Camera in the bar (it is the grid's first tile), Photos before Files. With no grid under it the
@@ -489,6 +489,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       // The sheet stays open, and the thumbnails are above the box.
       expect(await sheet(page).count()).toBe(1)
       expect((await rect(page, '.upload-row')).bottom).toBeLessThanOrEqual((await rect(page, '.composer-box')).y)
+      await expect.poll(() => page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.7')
+      expect(await page.locator('.composer-box').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       await still(page, `sheet-${at}-browser-files`)
 
       // The X closes it and gives the box the keyboard; the thumbnails stay.

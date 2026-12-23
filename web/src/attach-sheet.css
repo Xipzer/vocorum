@@ -522,8 +522,9 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 :where([data-motion='reduce']) .composer .attach > svg {
   will-change: auto;
 }
-/* While the sheet is open the chat above it dims, as Discord's (its text at about 70%, measured on
-   his iPhone: 163 where it is 225, on the same background); the files and the box do not. */
+/* With a file picked and the sheet still open the chat above it dims, as Discord's (its text at about 70%, measured on
+   his iPhone: 163 where it is 225, on the same background); the files and the box do not. The sheet alone, and the
+   emoji in its place, leave the chat as it is (captures of 5 Dec, 006 and 007). */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat > .messages,
   .chat .messages {
