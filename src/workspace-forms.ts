@@ -140,7 +140,7 @@ export class WorkspaceForms {
   private async maySend(userId: string, thread: string) {
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { archived: true, locked: true } })
     if (!channel || channel.archived) return false
-    for (const right of [P.READ_MESSAGE_HISTORY, P.SEND_MESSAGES_IN_THREADS, ...(channel.locked ? [P.MANAGE_THREADS] : [])]) if (!(await this.hub.access.can(userId, thread, right))) return false
+    for (const right of [P.READ_MESSAGE_HISTORY, this.hub.agentChats.right(thread), ...(channel.locked ? [P.MANAGE_THREADS] : [])]) if (!(await this.hub.access.can(userId, thread, right))) return false
     return true
   }
 

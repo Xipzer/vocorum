@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
-import { P, THREAD_TYPES } from './access.ts'
+import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import { boardText } from './board-text.ts'
 import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, blockFiles, blockMessages, blockOf, blockText, checkBlock, fenceOf, findBlock, isBlockId, parseBlock, readBlock, readBoard, splitBoard, type ActionForm, type Block, type ChoiceRefusal, type Parsed } from './board-blocks.ts'
@@ -200,8 +200,8 @@ export class WorkspaceBoards {
   }
 
   private async thread(id: string) {
-    const row = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { guildId: true, type: true, archived: true, locked: true } })
-    return row?.guildId && this.hub.guildIds.has(row.guildId) && THREAD_TYPES.has(row.type) ? row : null
+    const row = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true, guildId: true, type: true, archived: true, locked: true } })
+    return row?.guildId && this.hub.guildIds.has(row.guildId) && this.hub.agentChats.has(row) ? row : null
   }
 
   async canRead(userId: string, thread: string) {

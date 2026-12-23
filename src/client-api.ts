@@ -2160,7 +2160,7 @@ export class ClientApi {
   // A Workspace page's action, clicked to the item's machine; the answer says whether its agent took it.
   async workspaceAction(v: Viewer, threadId: string, item: string, body: Body, mail = false) {
     const channel = await this.channel(v, threadId, P.READ_MESSAGE_HISTORY)
-    if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
+    if (!this.hub.agentChats.has(channel) || !(await this.hub.access.can(v.userId, threadId, this.hub.agentChats.right(threadId)))) throw new HttpError(403, 'You cannot send messages here')
     const click = await this.hub.workspace.action(threadId, item, v.userId, body, mail)
     let started: { id: string }
     try {
@@ -2213,7 +2213,7 @@ export class ClientApi {
 
   async queueAction(v: Viewer, threadId: string, body: Body, revision?: string) {
     const channel = await this.channel(v, threadId, P.READ_MESSAGE_HISTORY)
-    if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
+    if (!this.hub.agentChats.has(channel) || !(await this.hub.access.can(v.userId, threadId, this.hub.agentChats.right(threadId)))) throw new HttpError(403, 'You cannot send messages here')
     const click = await this.hub.queues.click(threadId, body, revision)
     if (click.result !== undefined) return { custom_id: click.customId, result: click.result }
     let started: { id: string }

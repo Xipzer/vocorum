@@ -462,7 +462,7 @@ export class Schedules {
     const delivery = kind === 'message' ? deliveryOf(body['delivery']) : null
     if (body['delivery'] != null && !delivery) throw new HttpError(400, 'delivery must be queue or fork, on a message')
     // Only a thread can ever take one; whether its agent does is asked when it is sent.
-    if (delivery && !THREAD_TYPES.has(channel.type)) throw new HttpError(409, 'Only a thread takes a queued or forked message')
+    if (delivery && !this.hub.agentChats.has(channel)) throw new HttpError(409, 'Only a thread takes a queued or forked message')
     if (kind === 'message') {
       if (!content.trim()) throw new HttpError(400, 'content is required')
       if (!(await this.hub.access.can(v.userId, channelId, THREAD_TYPES.has(channel.type) ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')

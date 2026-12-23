@@ -7,7 +7,6 @@
 
 import type http from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { readBody, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -238,8 +237,8 @@ export class Jobs {
   }
 
   private async thread(machine: string, id: string) {
-    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { type: true, guildId: true } })
-    if (!channel || !THREAD_TYPES.has(channel.type) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true, type: true, guildId: true } })
+    if (!channel || !this.hub.agentChats.has(channel) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
     // Another machine's thread: only the machine whose agent works there reports its jobs.
     const owner = this.hub.sessions.summaryOf(id)?.machine
     if (owner && owner !== machine) throw new HttpError(403, "This thread is another machine's")

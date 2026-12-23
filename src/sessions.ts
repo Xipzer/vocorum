@@ -511,7 +511,7 @@ export class Sessions {
   async warm() {
     // Threads active in the last 30 days; an older one joins when something happens in it.
     const since = String((BigInt(Date.now() - WARM_DAYS * 86_400_000) - 1420070400000n) << 22n)
-    const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: [...THREAD_TYPES] }, archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
+    const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, OR: [{ type: { in: [...THREAD_TYPES] } }, { id: { in: this.hub.agentChats.all() } }], archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
     const ids = new Set([...threads.map((t) => t.id), ...this.summaries.keys()])
     for (const id of ids) {
       if (this.stopped) return
@@ -541,8 +541,8 @@ export class Sessions {
   // worked out from it already knows whose thread it is). Kept for threads only.
   async posted(channelId: string, machine: string | undefined) {
     if (!machine || this.postedBy.get(channelId) === machine) return
-    const channel = await this.prisma.channel.findUnique({ where: { id: channelId }, select: { type: true } })
-    if (!channel || !THREAD_TYPES.has(channel.type)) return
+    const channel = await this.prisma.channel.findUnique({ where: { id: channelId }, select: { id: true, type: true } })
+    if (!channel || !this.hub.agentChats.has(channel)) return
     this.postedBy.set(channelId, machine)
     await this.hub.store.db.execute({ sql: 'INSERT INTO thread_machines (thread, machine, at) VALUES (?, ?, ?) ON CONFLICT(thread) DO UPDATE SET machine = excluded.machine, at = excluded.at', args: [channelId, machine, Date.now()] })
   }
@@ -697,7 +697,7 @@ export class Sessions {
   private async compute(channelId: string, quiet: boolean) {
     const { config } = this.hub.options
     const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
-    if (!thread || !THREAD_TYPES.has(thread.type) || !this.hub.guildIds.has(thread.guildId ?? '') || thread.archived) {
+    if (!thread || !this.hub.agentChats.has(thread) || !this.hub.guildIds.has(thread.guildId ?? '') || thread.archived) {
       this.viaDiscord.delete(channelId)
       this.published.delete(channelId)
       this.models.delete(channelId)
@@ -706,7 +706,8 @@ export class Sessions {
       return
     }
     const messages = await this.recent(channelId)
-    const parent = thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
+    // A channel where an agent talks is its own project.
+    const parent = !THREAD_TYPES.has(thread.type) ? thread : thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
     const category = parent?.parentId ? await this.prisma.channel.findUnique({ where: { id: parent.parentId } }) : null
     // deriveState counts in wall time, as the stamps of its messages do: the typing that is left
     // (kept on the monotonic clock) is handed to it as a wall time.
@@ -715,7 +716,7 @@ export class Sessions {
     const derived = deriveState(messages, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
     const model = this.modelOf(channelId, messages)
     // Its agent's posts, its category, the credential that posted here, or a queue report.
-    const source = this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '', thread.guildId) : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))
+    const source = this.registered(this.hub.agentChats.machineOf(channelId)) ?? this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '', thread.guildId) : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))
     const machine = source && this.routesTo(source, thread.guildId) ? source : null
     // Opening a thread, editing a tool line and reconnecting can all change `since`.
     // None can create a clock. A bound source can also report a run before any text arrives.

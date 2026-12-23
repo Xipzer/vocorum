@@ -22,7 +22,6 @@
 
 import type http from 'node:http'
 import type { Obligation } from 'discord-digital-twin/src'
-import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { snowflakeAt } from './discord/rest.ts'
 import { JSON_LIMIT, readJson } from './http.ts'
@@ -100,10 +99,10 @@ export class Inbox {
   /** The machine whose agent works in this thread, or whose category the channel is in. */
   async machineIn(channelId: string): Promise<{ machine: string | null; guildId: string | null }> {
     const prisma = this.hub.twin.prisma
-    const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { type: true, parentId: true, guildId: true } })
+    const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { id: true, type: true, parentId: true, guildId: true } })
     if (!channel?.guildId) return { machine: null, guildId: null }
     const { guildId } = channel
-    if (THREAD_TYPES.has(channel.type)) {
+    if (this.hub.agentChats.has(channel)) {
       if (!this.hub.sessions.summaryOf(channelId)) await this.hub.sessions.recompute(channelId)
       return { machine: this.hub.sessions.summaryOf(channelId)?.machine ?? null, guildId }
     }

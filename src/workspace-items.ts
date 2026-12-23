@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { P, THREAD_TYPES } from './access.ts'
+import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { InStatement } from './sqlite.ts'
@@ -215,7 +215,7 @@ export class WorkspaceItems {
   }
 
   private async currentAction(action: Action) {
-    if (!(await this.hub.access.can(action.user, action.thread, P.SEND_MESSAGES_IN_THREADS))) return false
+    if (!(await this.hub.access.can(action.user, action.thread, this.hub.agentChats.right(action.thread)))) return false
     if (action.name === BRIEFING_KIND && !(await this.hub.access.can(action.user, action.thread, P.READ_MESSAGE_HISTORY))) return false
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: action.thread }, select: { archived: true, locked: true } })
     if (!channel || (channel.archived && !action.mail)) return false
@@ -393,8 +393,8 @@ export class WorkspaceItems {
     if (!found || (req.method !== 'PUT' && req.method !== 'DELETE')) throw new HttpError(404, 'Not found')
     const thread = found[1]!, id = found[2]!
     if (!ITEM_ID.test(id)) bad('An item id is 1 to 32 of a-z, 0-9 and -, starting with a letter or digit')
-    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, guildId: true, archived: true } })
-    if (!channel || !THREAD_TYPES.has(channel.type) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { id: true, type: true, guildId: true, archived: true } })
+    if (!channel || !this.hub.agentChats.has(channel) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
     const owner = this.hub.sessions.summaryOf(thread)?.machine
     if (owner && owner.toLowerCase() !== machine.toLowerCase()) throw new HttpError(403, "This thread is another machine's")
     const before = (await this.db.execute({ sql: 'SELECT kind, title, machine, v FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]

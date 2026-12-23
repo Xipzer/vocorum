@@ -1267,11 +1267,18 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   })
   const locked = isPrivate(channel)
   const glyph = channelIcon(channel)
+  // A channel that is one conversation has a session of its own and shows it as a thread's row does.
+  const session = useSession(channel.id)
+  const state = useRowState(channel.id, session?.state)
+  const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session))
+  const row = useRef<HTMLButtonElement>(null)
+  useRowLight(row, state === 'waiting')
   return (
-    <button data-nav={channel.id} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
+    <button ref={row} data-nav={channel.id} {...(session && mark)} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
+      {session && state === 'busy' && <BusyHalo />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
@@ -2833,7 +2840,9 @@ function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; 
   const pageAgent = (page?.useAgent ?? NO_AGENT)()
   // A machine's direct messages belong to its agent.
   const agent = page ? pageAgent : channel && isDm(channel) ? (channel.machine ?? null) : null
-  const scope: ServicesScope | undefined = !page && channel && THREAD_TYPES.has(channel.type) ? { thread: channel.id } : agent ? { agent } : undefined
+  // An agent talks in a thread, and in a channel that is one conversation: that one has a session.
+  const talks = useStore((d) => Boolean(channel && (THREAD_TYPES.has(channel.type) || d.sessions[channel.id])))
+  const scope: ServicesScope | undefined = !page && channel && talks ? { thread: channel.id } : agent ? { agent } : undefined
   return <ServicesPanel {...props} scope={scope} />
 }
 

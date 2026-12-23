@@ -205,7 +205,7 @@ export class WorkspaceSites {
     if (!listener) return false
     const login = await listener.checkPeer(req)
     const user = typeof login === 'string' ? this.hub.tailscaleLogins.get(login) : undefined
-    return Boolean(user && (await this.hub.access.can(user, thread, P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES_IN_THREADS)))
+    return Boolean(user && (await this.hub.access.can(user, thread, P.READ_MESSAGE_HISTORY | this.hub.agentChats.right(thread))))
   }
 
   // The gate knows the person's device, not which page of its browser asks, and any website open

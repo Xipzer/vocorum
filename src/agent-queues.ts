@@ -472,6 +472,7 @@ export class AgentQueues {
     // What the machine's bot still owes an answer for is given to this connection now.
     await this.hub.inbox.hello(machine, key, features)
     await this.hub.channelAgents.hello(key, features)
+    await this.hub.agentChats.hello(machine, body['chats'])
     // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
     // reply goes whole instead of in Discord-sized pieces.
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
@@ -493,8 +494,8 @@ export class AgentQueues {
 
   // A thread of the hub in one of the machine's servers.
   private async thread(machine: string, id: string) {
-    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { type: true, guildId: true } })
-    if (!channel || !THREAD_TYPES.has(channel.type) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true, type: true, guildId: true } })
+    if (!channel || !this.hub.agentChats.has(channel) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
     return channel.guildId
   }
 

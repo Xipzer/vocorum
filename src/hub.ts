@@ -67,6 +67,7 @@ import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
 import { ChannelAgents } from './channel-agent.ts'
 import { ChannelCoordinator } from './channel-coordinator.ts'
+import { AgentChats } from './agent-chats.ts'
 import { MachineProjects } from './machine-projects.ts'
 import { Terminal, TERMINAL_CLIENT_PATH, TERMINAL_RELAY_PATH } from './terminal.ts'
 import { LiveRuns } from './live-runs.ts'
@@ -244,6 +245,7 @@ export class Hub {
   readonly machineProjects: MachineProjects
   readonly channelAgents: ChannelAgents
   readonly channelCoordinator = new ChannelCoordinator(this)
+  readonly agentChats = new AgentChats(this)
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
@@ -600,6 +602,7 @@ export class Hub {
     // message: those made then, or by an older version this hub went back to for a while, count.
     await timed('receipts', () => this.twin.adoptReceipts(this.store.receiptsNotIn(this.options.paths.twinDb)))
     await this.channelAgents.start()
+    await this.agentChats.start()
     await this.queues.start()
     // The file index is made here; messages from before it are read in the background.
     await timed('file index', () => this.files.init())

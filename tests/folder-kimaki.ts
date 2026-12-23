@@ -26,8 +26,8 @@ export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work'
     modes: new Map<string, boolean>(),
     onMessage: (_content: string) => {},
     ops: () => asked.map((d) => d['op']),
-    hello: async (features: string[]) => {
-      const r = await call('/hub/hello', 'POST', { features })
+    hello: async (features: string[], chats?: string[]) => {
+      const r = await call('/hub/hello', 'POST', { features, chats })
       if (r.status !== 200) throw new Error(`hello: ${r.status}`)
     },
     stop: () => bot.destroy(),
