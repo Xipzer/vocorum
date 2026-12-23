@@ -154,7 +154,7 @@ test.skipIf(!ready)('each machine says its one next step, and a session opens wi
   await machineSwitch(true)
   await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Ready · Turn off Open$/)
   await desk.getByRole('button', { name: /^Open on/ }).click()
-  await at(page).getByRole('status').filter({ hasText: /^Live shell on desk\s*2 h left/i }).waitFor()
+  await at(page).getByRole('status').filter({ hasText: /^Live shell on desk\s*2h left/i }).waitFor()
   await at(page).locator('.xterm-rows', { hasText: '$' }).waitFor()
   await page.keyboard.type('ls')
   await page.keyboard.press('Enter')
@@ -177,7 +177,7 @@ test.skipIf(!ready)('it goes on while he looks elsewhere: a red mark in the list
   expect(await mark.count()).toBe(0)
   await go(page, elsewhere)
   await mark.waitFor()
-  expect(await words(mark)).toMatch(/^Live shell on desk 2 h left End$/i)
+  expect(await words(mark)).toMatch(/^Live shell on desk 2h left End$/i)
   // The channel list ends above it, and it stands clear of his own bar.
   const [m, bar] = [(await mark.boundingBox())!, (await page.locator('.sidebar > .user-panel').boundingBox())!]
   expect(m.y + m.height).toBeLessThanOrEqual(bar.y)
@@ -300,7 +300,7 @@ test.skipIf(!ready)('phone: the header is the red bar, the row of keys types wha
   const keys = at(phone).getByRole('toolbar', { name: 'Terminal keys' })
   await keys.waitFor()
   const header = at(phone).locator('.chat-header')
-  expect(await words(header.locator('.chat-titles'))).toMatch(/^Live shell on desk 2 h left$/i)
+  expect(await words(header.locator('.chat-titles'))).toMatch(/^Live shell on desk 2h left$/i)
   await at(phone).locator('.xterm-rows', { hasText: '$' }).waitFor()
   await at(phone).locator('.tm-screen').tap()
   typed.clear()
