@@ -9,7 +9,7 @@ import { whyOut } from './signout.ts'
 import { useEffect, useRef, useState } from 'react'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
-import { hubFailure, nameHub, useOtherHubs } from './hubs/hubs.ts'
+import { hubFailure, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { pairLinkOf } from './pair-link.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -63,7 +63,7 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
   const handed = useRef<string | null>(null)
   // Another hub is in this app already, and this place is a new one for a further hub.
   const [further, setFurther] = useState(false)
-  const others = useOtherHubs(), beside = others.find((h) => h.own) ?? others[0]
+  const called = useHubName(), others = useOtherHubs(), beside = others.find((h) => h.own) ?? others[0]
   const [asked, setAsked] = useState<string | null>(null)
   // What went wrong, from the app's 'WORD: message' or the hub's own words, as its sentence and fix.
   const fail = (text: string) => {
@@ -152,7 +152,7 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
     <div className="login">
       <div className="login-card">
         <div className="login-head">
-          <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
+          <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
           <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (

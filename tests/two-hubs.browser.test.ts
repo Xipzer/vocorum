@@ -164,6 +164,9 @@ check('the first screen of a place just made has a way back; one signed out lead
       expect(await asked(p, 'hub_add_cancel')).toHaveLength(1)
       expect(await p.getByRole('button', { name: /^Remove/ }).count()).toBe(0)
     } else {
+      await p.getByRole('heading', { name: 'Studio' }).waitFor()
+      // The ways on are links below, none of them among the buttons that add this device again.
+      expect(await p.locator('.login-card .link-button').allInnerTexts()).toEqual(['Go to Attic', 'Add another Vocorum', 'Remove Studio from this app'])
       await p.getByRole('button', { name: 'Go to Attic' }).click()
       expect(await asked(p, 'hub_show')).toEqual([{ id: 'b2' }])
       let out = 0
@@ -177,6 +180,26 @@ check('the first screen of a place just made has a way back; one signed out lead
     }
     await p.context().close()
   }
+})
+
+check('the only hub, signed out here: another can still be added beside it, and it says so where that fails', async () => {
+  for (const fails of [{}, { hub_add: 'no room' }] as Array<Record<string, string>>) {
+    const { p } = await app('phone', { places: [ATTIC], info: { signedOut: true }, fails })
+    await signedOut(p)
+    await p.goto(`${fold.origin}/`)
+    expect(await p.getByRole('button', { name: /^(Remove|Go to|Cancel)/ }).count()).toBe(0)
+    await p.getByRole('button', { name: 'Add another Vocorum' }).click()
+    await expect.poll(() => asked(p, 'hub_add')).toEqual([{}])
+    if (fails['hub_add']) await p.getByText('Another Vocorum could not be added.').waitFor()
+    await p.context().close()
+  }
+  // Nothing was ever added: the first screen is as it was.
+  const { p } = await app('phone', { places: [{ ...ATTIC, name: 'New' }], info: { paired: false, origin: null, place: { id: 'a1', name: 'New', named: false, others: 0, new: true } } })
+  await signedOut(p)
+  await p.goto(`${fold.origin}/`)
+  await p.getByRole('heading', { name: 'Add this device' }).waitFor()
+  expect(await p.getByRole('button', { name: /Vocorum|Cancel/ }).count()).toBe(0)
+  await p.context().close()
 })
 
 check('the menu of a hub: this one is renamed or removed, with one question; the other is only gone to', async () => {
@@ -342,5 +365,14 @@ for (const [name, size] of [['desktop', 'desktop'], ['ipad', IPAD], ['phone', 'p
     await first.p.getByRole('button', { name: 'Cancel' }).waitFor()
     await still(first.p, `${name}-${theme}-first`)
     await first.p.context().close()
+    for (const places of [[ATTIC], [ATTIC, STUDIO]]) {
+      const out = await app(size, { theme, places, info: { signedOut: true } })
+      await signedOut(out.p)
+      await out.p.goto(`${fold.origin}/`)
+      await out.p.getByRole('button', { name: 'Add another Vocorum' }).waitFor()
+      if (places.length > 1) await out.p.getByRole('button', { name: 'Go to Studio' }).waitFor()
+      await still(out.p, `${name}-${theme}-out${places.length}`)
+      await out.p.context().close()
+    }
   })
 }

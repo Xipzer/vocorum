@@ -48,6 +48,14 @@
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
+.other-hubs {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.login-choices > .other-hubs {
+  margin-top: 0;
+}
 .add-hub {
   align-self: flex-start;
 }

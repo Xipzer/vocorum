@@ -1,11 +1,11 @@
 // More than one hub in this app: which one he is at, the way to the others, and adding one.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountBadge } from '../CountBadge.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Icon } from '../icons.tsx'
-import { appInfo } from '../native.ts'
+import { appCan, appInfo } from '../native.ts'
 import { beside, Sheet, usePress, type SheetSpec } from '../Sheet.tsx'
 import { initials } from '../ServerRail.tsx'
 import { Waits } from '../WaitRing.tsx'
@@ -82,23 +82,36 @@ function RemoveHub({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** The ways out of a page that has no rail to show: the first screen, no servers, a hub out of reach. */
-export function OtherHubs() {
-  return <>{useOtherHubs().map((h) => <button key={h.id} type="button" className="button wide" onClick={() => goTo(h.id)}>Go to {h.name}</button>)}</>
+/** A way out on a page with no rail, where no notice is drawn either: what failed stands under it. */
+function Way({ link, disabled, go, failed, children }: { link?: boolean; disabled?: boolean; go: () => Promise<unknown>; failed: string; children: ReactNode }) {
+  const { busy, error, run } = useAsk(failed)
+  return (
+    <>
+      <button type="button" className={link ? 'link-button login-help' : 'button wide'} disabled={disabled || busy} onClick={() => void run(go, () => {})}>{children}</button>
+      <FormError>{error}</FormError>
+    </>
+  )
 }
 
-/** The first screen's ways out while the app has another hub: back from adding one, or on from one this device is no longer signed in to. */
+/** The ways out of a page that has no rail to show: the first screen, no servers, a hub out of reach. */
+export function OtherHubs({ link }: { /** Among links, not as buttons of their own. */ link?: boolean }) {
+  const ways = useOtherHubs().map((h) => <Way key={h.id} link={link} go={() => showHub(h.id)} failed="That hub could not be opened.">Go to {h.name}</Way>)
+  return link || !ways.length ? <>{ways}</> : <div className="other-hubs">{ways}</div>
+}
+
+/** The first screen's ways out: back from adding a hub, or on from one this device is no longer signed in to, which takes no other hub's code. */
 export function LeaveFirstScreen({ busy }: { busy: boolean }) {
   const others = useOtherHubs(), here = useHubs().find((h) => h.here)
   const [place, setPlace] = useState<{ fresh: boolean } | null>(null)
   const [removing, setRemoving] = useState(false)
   useEffect(() => void appInfo().then((i) => setPlace(i.place ? { fresh: i.place.new } : null)).catch(() => {}), [])
-  if (!others.length || !place) return null
-  if (place.fresh) return <button type="button" className="link-button login-help" disabled={busy} onClick={() => void dropNewHub().catch(() => {})}>Cancel</button>
+  if (!place || !appCan('two-hubs')) return null
+  if (place.fresh) return !others.length ? null : <Way link disabled={busy} go={dropNewHub} failed="The other hub could not be opened.">Cancel</Way>
   return (
     <>
-      <OtherHubs />
-      <button type="button" className="link-button login-help" disabled={busy} onClick={() => setRemoving(true)}>Remove {here?.name} from this app</button>
+      <OtherHubs link />
+      <Way link disabled={busy} go={addHub} failed="Another Vocorum could not be added.">{ADD_HUB}</Way>
+      {others.length > 0 && <button type="button" className="link-button login-help" disabled={busy} onClick={() => setRemoving(true)}>Remove {here?.name} from this app</button>}
       {removing && <RemoveHub onClose={() => setRemoving(false)} />}
     </>
   )
@@ -194,7 +207,7 @@ function HubName({ value, onChange }: { value: string; onChange: (name: string) 
 function useAsk(failed: string) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const run = async (ask: () => Promise<void>, done: () => void) => {
+  const run = async (ask: () => Promise<unknown>, done: () => void) => {
     setBusy(true)
     setError(null)
     try {
