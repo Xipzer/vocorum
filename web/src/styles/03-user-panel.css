@@ -268,7 +268,7 @@ html[data-desktop] .sidebar.with-rail::before {
 .user-audio { display: flex; align-items: center; flex: none; }
 .user-audio { gap: 4px; margin-right: 4px; }
 .user-audio button {
-  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  display: grid; grid-template-columns: 100%; place-items: center; width: 32px; height: 32px; padding: 0;
   border: 0; color: var(--text-muted); background: transparent; cursor: pointer;
 }
 .user-audio .you-settings { border-radius: var(--r-control); }

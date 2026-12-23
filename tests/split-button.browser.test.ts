@@ -66,6 +66,10 @@ for (const theme of ['vocorum', 'dark', 'ash', 'onyx', 'light']) test.skipIf(!be
     for (const side of [seen.width, seen.height]) { expect(side).toBeGreaterThanOrEqual(17); expect(side).toBeLessThanOrEqual(19) }
     expect(seen.rises, 'the slash rises to the right').toBe(true)
 
+    // Each glyph stands in the middle of its half, also where a browser's bar leaves the menu's half narrower than its arrow.
+    const off = await p.locator('.user-audio button').evaluateAll((all) => all.map((b) => { const [o, i] = [b.getBoundingClientRect(), b.querySelector('svg')!.getBoundingClientRect()]; return [i.x + i.width / 2 - o.x - o.width / 2, i.y + i.height / 2 - o.y - o.height / 2].map((n) => Math.round(n * 10) / 10 || 0) }))
+    expect(off).toEqual(off.map(() => [0, 0]))
+
     // The pointer lights the half it is on, no more. (Its tooltip's shadow falls on both.)
     await p.addStyleTag({ content: '.tip-layer { visibility: hidden }' })
     await mic.hover()
