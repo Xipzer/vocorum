@@ -155,6 +155,7 @@ export class Guests {
     for (const s of was) this.shares.delete(s.id)
     for (const s of now) this.shares.set(s.id, s)
     if (ended !== undefined) this.people.set(userId, ended ? Date.now() : null)
+    if (ended) this.hub.views.end(userId)
     this.reckon()
     this.hub.access.invalidate()
     // His windows read everything again, also when only the start or the files changed.

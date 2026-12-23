@@ -235,7 +235,8 @@ test('a private thread cannot be shared, a guest is made and let in only with th
   heard.length = 0
   await post(shared.thread!, 'nobody hears this')
   await t.hub.events.flush()
-  expect(heard).toEqual([])
+  // Told to read his state again, which is not found: that may come now or a moment later.
+  expect(heard.filter((e) => e.t !== 'ACCESS_CHANGED')).toEqual([])
   t.config.guests = true
   t.hub.access.invalidate()
   // Read from the disk again, he is a guest still and never a member.

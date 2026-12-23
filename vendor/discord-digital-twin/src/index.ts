@@ -201,6 +201,8 @@ export interface DigitalDiscordOptions {
   // that may see one, or null when the channel is not a direct message.
   // Without it, events of guildless channels go to every client.
   directAudience?: (channelId: string) => ReadonlySet<string> | null
+  // People whose doings no gateway client is told.
+  unheard?: (userId: string) => boolean
   // How long a gateway connection may take to identify before it is closed
   // (4003). Default 15 s, room for discord.js's own Identify pacing.
   gatewayIdentifyTimeoutMs?: number
@@ -406,6 +408,7 @@ export class DigitalDiscord {
       storeAttachment: this.options.storeAttachment,
       tokenKey: this.options.gatewayClientKey,
       directAudience: this.options.directAudience,
+      unheard: this.options.unheard,
       clientUser: (token) => this.gatewayClientUsers.get(this.options.gatewayClientKey ? this.options.gatewayClientKey(token) : token) ?? null,
       gatewayIdentifyTimeoutMs: this.options.gatewayIdentifyTimeoutMs,
       channelPositions: (guildId, moves, authorize) => this.setChannelPositions(guildId, moves, authorize),
@@ -1412,6 +1415,8 @@ export class DigitalDiscord {
             permissions: this.options.memberPermissions ? await this.options.memberPermissions(userId, channelId) : (member.permissions ?? '1099511627775'),
           }
         : undefined,
+      // Somebody who is no member there: still named, never a press of nobody's.
+      ...(!member && { user: userToAPI(user) }),
       token: interactionToken,
       version: 1,
       app_permissions: this.options.memberPermissions ? await this.options.memberPermissions(this.botUserId, channelId) : '1099511627775',

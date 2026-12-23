@@ -242,7 +242,7 @@ export class ClientApi {
     const device = await this.hub.auth.anyone(req)
     if (!device) throw new HttpError(401, 'Not signed in')
     const v: Viewer = { userId: this.hub.userOf(device), device }
-    this.hub.checkIdentity(req, v.userId)
+    this.hub.checkIdentity(req, this.hub.holderOf(device))
     // A signed-in device: what it sends from here on is an upload a restart waits for (Hub.lastCall).
     knownSender(req)
     // An already open tab can share a newly paired window's cookies. Compare

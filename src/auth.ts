@@ -13,6 +13,7 @@
 import crypto from 'node:crypto'
 import type http from 'node:http'
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server'
+import { VIEW_HEADER } from './guest-view.ts'
 import { isShortCode, type DeviceRow, type HubStore } from './store.ts'
 
 // __Host-: only ever sent back to this exact host, over HTTPS, for path /.
@@ -158,6 +159,8 @@ export class HubAuth {
       allowedOrigins: () => string[]
       localOpen?: (req: http.IncomingMessage) => boolean
       guest: (userId: string) => boolean
+      // Whose rights a request with a View as pass has; throws where the pass stands no more.
+      view: (pass: unknown, device: DeviceRow | null) => DeviceRow
       rpName: string
     },
   ) {}
@@ -209,6 +212,11 @@ export class HubAuth {
   /** The device a request comes from, a guest's as well. Only for the doors that know guests (guests.ts): everything
    *  else asks device() or requireDevice(), for which a guest's is none. */
   async anyone(req: http.IncomingMessage): Promise<DeviceRow | null> {
+    const device = await this.signedIn(req)
+    return req.headers[VIEW_HEADER] === undefined ? device : this.options.view(req.headers[VIEW_HEADER], device)
+  }
+
+  private async signedIn(req: http.IncomingMessage): Promise<DeviceRow | null> {
     if (this.usesBearer(req)) {
       const token = this.bearerToken(req)
       return token ? this.store.sessionDevice(token, 'bearer') : null

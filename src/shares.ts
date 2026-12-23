@@ -53,6 +53,7 @@ export class Shares {
     if (method === 'POST' && (params = match('/client/shares/undo/:undo', pathname))) return this.undo(params['undo']!)
     if (method === 'DELETE' && (params = match('/client/shares/:share', pathname))) return this.stop(params['share']!, new URL(req.url ?? '/', 'http://x').searchParams.get('only'))
     if (method === 'GET' && (params = match('/client/people/:id/shares', pathname))) return this.person(params['id']!)
+    if (method === 'POST' && (params = match('/client/people/:id/view', pathname))) return this.hub.views.make(v, params['id']!)
     if (method === 'POST' && (params = match('/client/people/:id/later', pathname))) return this.answer(params['id']!, await readJson(req))
     return undefined
   }

@@ -14,7 +14,8 @@ import { HttpError } from './auth.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { snowflakeTime } from './discord/rest.ts'
 import type { Hub } from './hub.ts'
-import type { DeviceUi } from './store.ts'
+import type { DeviceRow, DeviceUi } from './store.ts'
+import { VIEW_HELLO_MS } from './guest-view.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
 import { messagePreview } from './preview-text.ts'
@@ -109,7 +110,9 @@ const ACCESS = new Set(['GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DE
 // `typing`: the channels whose typing notices it shows, in the same way.
 // `takes`: the smaller forms of events the window said it reads (its focus message's `takes`), e.g.
 // 'services-delta'; a window that did not say gets the whole form, as older apps expect.
-export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' } }
+export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' };
+  // The owner looking as a guest (guest-view.ts): it hears what the guest hears and stands for nobody's presence.
+  view?: { pass: string; deviceId: string } }
 // What an app was asked to answer for: the number its ping held, and the alerts sent before it.
 type Asked = { last: number; open: Array<{ n: number; ids: string[] }> }
 
@@ -408,18 +411,26 @@ export class ClientEvents {
     for (const [socket, connection] of this.sockets) {
       if (!connection.session) continue
       const device = await this.hub.store.sessionDevice(connection.session.token, connection.session.kind)
-      if (!device || device.id !== connection.deviceId) socket.close(4001, 'Session ended')
+      if (connection.view ? !this.viewStands(connection.view, device) : !device || device.id !== connection.deviceId) socket.close(4001, 'Session ended')
     }
   }
 
   disconnectDevice(deviceId: string) {
-    for (const [socket, connection] of this.sockets) if (connection.deviceId === deviceId) socket.close(4001, 'Device revoked')
+    for (const [socket, connection] of this.sockets) if (connection.deviceId === deviceId || connection.view?.deviceId === deviceId) socket.close(4001, 'Device revoked')
+  }
+
+  private viewStands(view: { pass: string }, device: DeviceRow | null) {
+    try {
+      return Boolean(this.hub.views.as(view.pass, device))
+    } catch {
+      return false
+    }
   }
 
   reading(userId: string, channelId: string): Set<string> {
     const devices = new Set<string>()
     for (const [ws, c] of this.sockets) {
-      if (ws.readyState === WebSocket.OPEN && c.userId === userId && c.visible && c.channelId === channelId) devices.add(c.deviceId)
+      if (!c.view && ws.readyState === WebSocket.OPEN && c.userId === userId && c.visible && c.channelId === channelId) devices.add(c.deviceId)
     }
     return devices
   }
@@ -497,8 +508,9 @@ export class ClientEvents {
     }).catch((error) => console.error('[owed]', error))
   }
 
+  /** The open windows of people here. One that only looks as a guest is nobody's. */
   connections(): DeviceConnection[] {
-    return [...this.sockets.values()]
+    return [...this.sockets.values()].filter((c) => !c.view)
   }
 
   // Hub-made events (session state, machine health, settings).
@@ -842,90 +854,115 @@ export class ClientEvents {
       const device = await this.hub.auth.anyone(req)
       if (!device) throw new HttpError(401, 'Not signed in')
       const userId = this.hub.userOf(device)
-      this.hub.checkIdentity(req, userId)
-      const guest = this.hub.guests.is(userId)
-      if (guest && !this.hub.guests.on) throw new HttpError(403, 'Forbidden')
-      this.wss.handleUpgrade(req, socket, head, (ws) => {
-        const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
-        this.sockets.set(ws, connection)
-        void this.accessNews.connected(userId).catch((error) => console.error('[access news]', error))
-        this.used.set(ws, ++this.uses)
-        keepPulse(ws, () => {
-          ws.ping()
-          // A page in a browser is not shown that: it is told in words, if it listens for them.
-          if (connection.takes.has('pulse')) this.aside(ws, connection, 'PULSE')
-        })
-        // Its alerts wait for its first focus message: which chat it shows decides what it is told.
-        let back = connection.kind === 'app'
-        if (back) this.answers(ws, connection)
-        const opened = performance.now()
-        // The recording this socket's time falls in: none when it was off at the open.
-        const recorded = this.hub.telemetry.enabled ? this.hub.telemetry.generation : null
-        this.traceSocket('open', connection)
-        ws.on('error', () => ws.terminate())
-        this.hub.presence.changed()
-        ws.on('close', (code) => {
-          this.sockets.delete(ws)
-          this.writing.leave(connection)
-          const whole = recorded !== null && this.hub.telemetry.enabled && this.hub.telemetry.generation === recorded
-          this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
-          this.hub.presence.changed()
-        })
-        // {op: 'focus', d: {channel_id: string | null, visible: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
-        ws.on('message', (raw) => {
-          let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
-          try {
-            message = JSON.parse(String(raw))
-          } catch {
-            return
-          }
-          // {op: 'alerts.hello' | 'alerts.shown' | 'alerts.address', d}: what an app says about its alerts.
-          if (guest && message?.op === 'focus' && message.d) message.d = pickOut(message.d, GUEST_FOCUS)
-          else if (guest) return
-          if (typeof message?.op === 'string' && message.op.startsWith('alerts.') && connection.kind === 'app') return void this.hub.notifications.fromApp(connection, message.op, message.d).catch((error) => console.error('[owed]', error))
-          if (message?.op !== 'focus' || !message.d) return
-          this.used.set(ws, ++this.uses)
-          this.noteApp(connection, message.d.app)
-          if (Array.isArray(message.d.takes)) connection.takes = new Set(message.d.takes.filter((t): t is string => typeof t === 'string' && /^[a-z0-9-]{1,32}$/.test(t)).slice(0, 16))
-          const channelId = message.d.channel_id
-          const previous = connection.channelId
-          connection.channelId = typeof channelId === 'string' && /^\d{1,20}$/.test(channelId) ? channelId : null
-          connection.visible = message.d.visible !== false
-          if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
-          if (Array.isArray(message.d.live)) {
-            const before = connection.live
-            connection.live = watched(message.d.live, connection.channelId)
-            // The first focus after a reconnect can also be mid-run.
-            for (const thread of connection.live) if (!before?.has(thread)) void this.sendLive(ws, connection, thread).catch(() => {})
-          }
-          if (Array.isArray(message.d.typing)) {
-            const before = connection.typing
-            connection.typing = watched(message.d.typing, connection.channelId)
-            // A channel it starts to show: who is typing there now, told before it looked.
-            for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
-          }
-          if (!guest) this.writing.focus(connection, message.d.writing)
-          if (!guest && connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
-          this.hub.presence.changed()
-          if (back) this.tellOwed(ws, connection)
-          back = false
-        })
-        // An app's shell says what it is when it connects: `x-vocorum-app: 0.2.55; build 412; ios`,
-        // or without a build, `0.2.55; windows`; and the UI it would serve its page, `...; ui 1a2b3c4d5e6f built-in`
-        // or `...; ui 1a2b3c4d5e6f bundle 7`. Only a page's `loaded` report (ui-bundles.ts) says one drew.
-        // A desktop app adds its Update automatically switch: `...; auto-update on` or `off`.
-        const [version, ...rest] = String(req.headers['x-vocorum-app'] ?? '').split(';').map((part) => part.trim())
-        const [, commit, source, seq] = rest.map((part) => /^ui\s+(\S+)\s+(built-in|bundle)(?:\s+(\d{1,9}))?$/i.exec(part)).find(Boolean) ?? []
-        const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
-        const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
-        if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
-        this.hello(ws, connection)
-        // What was taken from him while he was away is still on his device: he always reads his state again.
-        if (guest) this.write(ws, JSON.stringify({ t: 'ACCESS_CHANGED', d: { guild_id: this.hub.options.config.guildId } }))
-      })
+      this.hub.checkIdentity(req, this.hub.holderOf(device))
+      if (this.hub.guests.is(userId) && !this.hub.guests.on) throw new HttpError(403, 'Forbidden')
+      const view = new URL(req.url ?? '/', 'http://x').searchParams.has('view')
+      this.wss.handleUpgrade(req, socket, head, (ws) => (view ? this.asView(ws, req) : this.opened(ws, req, device)))
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
       socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
     }
+  }
+
+  // A window that says it is a view hears nothing until its first message names the pass, and is never his own instead.
+  private asView(ws: WebSocket, req: http.IncomingMessage) {
+    const over = () => ws.close(4003, 'This view is over')
+    const late = setTimeout(over, VIEW_HELLO_MS)
+    ws.on('error', () => ws.terminate())
+    ws.once('close', () => clearTimeout(late))
+    ws.once('message', async (raw) => {
+      clearTimeout(late)
+      try {
+        // Asked again: he may have signed out since the window opened.
+        const device = await this.hub.auth.anyone(req)
+        if (ws.readyState !== WebSocket.OPEN) return
+        const { op, d } = JSON.parse(String(raw)) as { op?: unknown; d?: { pass?: unknown } }
+        const pass = op === 'view' ? d?.pass : undefined
+        this.opened(ws, req, this.hub.views.as(pass, device), String(pass))
+      } catch {
+        over()
+      }
+    })
+  }
+
+  private opened(ws: WebSocket, req: http.IncomingMessage, device: DeviceRow, pass?: string) {
+    const userId = this.hub.userOf(device)
+    const guest = this.hub.guests.is(userId)
+    const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
+    this.sockets.set(ws, connection)
+    void this.accessNews.connected(userId).catch((error) => console.error('[access news]', error))
+    this.used.set(ws, ++this.uses)
+    keepPulse(ws, () => {
+      ws.ping()
+      // A page in a browser is not shown that: it is told in words, if it listens for them.
+      if (connection.takes.has('pulse')) this.aside(ws, connection, 'PULSE')
+    })
+    // Its alerts wait for its first focus message: which chat it shows decides what it is told.
+    let back = connection.kind === 'app'
+    if (back) this.answers(ws, connection)
+    const opened = performance.now()
+    // The recording this socket's time falls in: none when it was off at the open.
+    const recorded = this.hub.telemetry.enabled ? this.hub.telemetry.generation : null
+    this.traceSocket('open', connection)
+    ws.on('error', () => ws.terminate())
+    this.hub.presence.changed()
+    ws.on('close', (code) => {
+      this.sockets.delete(ws)
+      this.writing.leave(connection)
+      const whole = recorded !== null && this.hub.telemetry.enabled && this.hub.telemetry.generation === recorded
+      this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
+      this.hub.presence.changed()
+    })
+    // {op: 'focus', d: {channel_id: string | null, visible: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
+    ws.on('message', (raw) => {
+      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
+      try {
+        message = JSON.parse(String(raw))
+      } catch {
+        return
+      }
+      // {op: 'alerts.hello' | 'alerts.shown' | 'alerts.address', d}: what an app says about its alerts.
+      if (guest && message?.op === 'focus' && message.d) message.d = pickOut(message.d, GUEST_FOCUS)
+      else if (guest) return
+      if (typeof message?.op === 'string' && message.op.startsWith('alerts.') && connection.kind === 'app') return void this.hub.notifications.fromApp(connection, message.op, message.d).catch((error) => console.error('[owed]', error))
+      if (message?.op !== 'focus' || !message.d) return
+      this.used.set(ws, ++this.uses)
+      this.noteApp(connection, message.d.app)
+      if (Array.isArray(message.d.takes)) connection.takes = new Set(message.d.takes.filter((t): t is string => typeof t === 'string' && /^[a-z0-9-]{1,32}$/.test(t)).slice(0, 16))
+      const channelId = message.d.channel_id
+      const previous = connection.channelId
+      connection.channelId = typeof channelId === 'string' && /^\d{1,20}$/.test(channelId) ? channelId : null
+      connection.visible = message.d.visible !== false
+      if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
+      if (Array.isArray(message.d.live)) {
+        const before = connection.live
+        connection.live = watched(message.d.live, connection.channelId)
+        // The first focus after a reconnect can also be mid-run.
+        for (const thread of connection.live) if (!before?.has(thread)) void this.sendLive(ws, connection, thread).catch(() => {})
+      }
+      if (Array.isArray(message.d.typing)) {
+        const before = connection.typing
+        connection.typing = watched(message.d.typing, connection.channelId)
+        // A channel it starts to show: who is typing there now, told before it looked.
+        for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
+      }
+      if (!guest) this.writing.focus(connection, message.d.writing)
+      if (!guest && connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
+      this.hub.presence.changed()
+      if (back) this.tellOwed(ws, connection)
+      back = false
+    })
+    // An app's shell says what it is when it connects: `x-vocorum-app: 0.2.55; build 412; ios`,
+    // or without a build, `0.2.55; windows`; and the UI it would serve its page, `...; ui 1a2b3c4d5e6f built-in`
+    // or `...; ui 1a2b3c4d5e6f bundle 7`. Only a page's `loaded` report (ui-bundles.ts) says one drew.
+    // A desktop app adds its Update automatically switch: `...; auto-update on` or `off`.
+    const [version, ...rest] = String((!pass && req.headers['x-vocorum-app']) || '').split(';').map((part) => part.trim())
+    const [, commit, source, seq] = rest.map((part) => /^ui\s+(\S+)\s+(built-in|bundle)(?:\s+(\d{1,9}))?$/i.exec(part)).find(Boolean) ?? []
+    const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
+    const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
+    if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
+    this.hello(ws, connection)
+    // What was taken from him while he was away is still on his device: he always reads his state again.
+    if (guest) this.write(ws, JSON.stringify({ t: 'ACCESS_CHANGED', d: { guild_id: this.hub.options.config.guildId } }))
   }
 }

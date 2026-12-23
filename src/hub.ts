@@ -38,7 +38,7 @@ import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
 import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
-import { serveStatic } from './static.ts'
+import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
 import { PrivateListener } from './private-listener.ts'
 import { SearchIndex } from './search.ts'
 import { hasCopy } from './mirror-files.ts'
@@ -50,6 +50,7 @@ import { Settings } from './settings.ts'
 import { Access, P } from './access.ts'
 import { Guests } from './guests.ts'
 import { Shares } from './shares.ts'
+import { GuestViews, onlyReads } from './guest-view.ts'
 import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
@@ -200,6 +201,7 @@ export class Hub {
   readonly access: Access
   readonly guests: Guests
   readonly shares: Shares
+  readonly views: GuestViews
   readonly members: Members
   readonly requests: Requests
   readonly dms: DirectMessages
@@ -290,6 +292,7 @@ export class Hub {
       allowedOrigins: () => this.allowedOrigins,
       localOpen: (req) => this.localOpen(req),
       guest: (userId) => this.guests.is(userId),
+      view: (pass, device) => this.views.as(pass, device),
       rpName: 'Vocorum',
     })
     const webDir = options.webDir ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -309,6 +312,8 @@ export class Hub {
       memberPermissions: async (userId, channelId) => String(await this.access.channel(userId, channelId)),
       // Direct messages reach only the bot of the machine they were opened with.
       directAudience: (channelId) => this.dms.audience(channelId),
+      // A guest only reads: nothing of his reaches an agent, whichever way it was done (guests.ts).
+      unheard: (userId) => this.guests.is(userId),
       // Never used by a bot: every machine gets its own clientId:secret. A
       // random value keeps the default fake token from being accepted.
       botToken: `${generateSnowflake()}.hub.${readSecret(paths.signingKey).slice(0, 8)}`,
@@ -423,6 +428,7 @@ export class Hub {
     this.access = new Access(this)
     this.guests = new Guests(this)
     this.shares = new Shares(this)
+    this.views = new GuestViews(this)
     this.members = new Members(this)
     this.requests = new Requests(this)
     this.dms = new DirectMessages(this)
@@ -871,6 +877,11 @@ export class Hub {
     return device.userId ?? this.options.config.ownerUserId
   }
 
+  /** The person who holds the device in his hand: the owner, also while he looks as a guest. */
+  holderOf(device: DeviceRow) {
+    return device.viewedBy?.userId ?? this.userOf(device)
+  }
+
   // Tailscale logins allowed past the network gate: the owner's and any set for invited people.
   private logins = new Map<string, string>()
   async refreshLogins() {
@@ -1096,6 +1107,7 @@ export class Hub {
         } as typeof writeHead
         res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms, ready after ${Math.round((ready || performance.now()) - started)}ms`))
       }
+      onlyReads(req)
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
       if (pathname.startsWith('/hub/shared/')) return await handleShared(this, req, res, pathname)
       // Asked by an app that lost its hub, before it signs in there. Only a device of this hub hears where else it may run.
@@ -1138,7 +1150,7 @@ export class Hub {
         // A guest's own rule and nothing beside it: no signature, no board, no copy kept on the way.
         if (device?.userId && this.guests.is(device.userId)) {
           await this.checkHuman(req, pathname)
-          this.checkIdentity(req, device.userId)
+          this.checkIdentity(req, this.holderOf(device))
           return await this.attachments.serve(req, res, { authorized: await this.guests.mayFile(device, await this.carriersOf(attachmentId)), cache: false })
         }
         if (decodeURIComponent(pathname.split('/')[3] ?? '') === BOARD_FILE && (await this.store.getAttachment(attachmentId))?.uploadedBy === BOARD_UPLOAD) {
@@ -1175,7 +1187,7 @@ export class Hub {
         res.writeHead(303, { location: '/#/share-again', 'cache-control': 'no-store' }).end()
         return
       }
-      return await serveStatic(req, res, pathname, this.api.webDir, this.workspace.sites.frameOrigins())
+      return await serveStatic(req, res, pathname, this.api.webDir, pathname.startsWith(VIEW_PAGE) ? viewHeaders(this.allowedOrigins) : securityHeaders(this.workspace.sites.frameOrigins()))
     } catch (error) {
       if (error instanceof NotAMember && !res.headersSent && req.method === 'GET' && /\btext\/html\b/.test(req.headers.accept ?? '') && !(req.url ?? '').startsWith('/client/')) {
         return void res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }).end(NO_ACCESS)

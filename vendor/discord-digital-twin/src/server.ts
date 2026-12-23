@@ -653,6 +653,7 @@ export function createServer({
   storeAttachment,
   tokenKey,
   directAudience,
+  unheard,
   clientUser,
   gatewayIdentifyTimeoutMs,
   channelPositions,
@@ -677,6 +678,7 @@ export function createServer({
   storeAttachment?: AttachmentStore
   tokenKey?: (token: string) => string
   directAudience?: (channelId: string) => ReadonlySet<string> | null
+  unheard?: (userId: string) => boolean
   // gatewayProxy mode: a client token that acts as its own bot user (null: the shared bot).
   clientUser?: (token: string) => string | null
   // How long a gateway connection may take to identify. Default: the gateway's own.
@@ -2528,6 +2530,7 @@ export function createServer({
     resumeUrl: gatewayUrlOverride,
     tokenKey,
     directAudience,
+    unheard,
     clientUser,
     identifyTimeoutMs: gatewayIdentifyTimeoutMs,
   })

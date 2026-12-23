@@ -420,7 +420,9 @@ export type PushSubscription = {
   endpoint: string; p256dh: string; auth: string
 }
 // local: the row open access signs this computer's browsers in as (no pairing, no passkey).
-export type DeviceRow = { id: string; name: string; userId: string | null; kind: DeviceKind; createdAt: number; lastSeenAt: number | null; revokedAt: number | null; local: boolean }
+export type DeviceRow = { id: string; name: string; userId: string | null; kind: DeviceKind; createdAt: number; lastSeenAt: number | null; revokedAt: number | null; local: boolean;
+  // A guest's, as the owner looks at it from this device of his (guest-view.ts).
+  viewedBy?: { deviceId: string; userId: string } }
 export type CredentialRow = { id: string; deviceId: string; publicKey: Uint8Array; counter: number; transports: string[] }
 export type AttachmentRow = {
   id: string

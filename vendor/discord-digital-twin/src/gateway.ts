@@ -162,6 +162,7 @@ export class DiscordGateway {
   private directAudience: ((channelId: string) => ReadonlySet<string> | null) | null
   private clientUser: ((token: string) => string | null) | null
   private identifyTimeoutMs: number
+  private unheard: ((userId: string) => boolean) | null
 
   constructor({
     httpServer,
@@ -179,6 +180,7 @@ export class DiscordGateway {
     directAudience,
     clientUser,
     identifyTimeoutMs = IDENTIFY_TIMEOUT_MS,
+    unheard,
   }: {
     httpServer: http.Server
     port: number
@@ -202,7 +204,10 @@ export class DiscordGateway {
     clientUser?: (token: string) => string | null
     // How long a connection may take to identify before it is closed (4003).
     identifyTimeoutMs?: number
+    // People whose doings no client is ever told, whatever it is and by whichever way.
+    unheard?: (userId: string) => boolean
   }) {
+    this.unheard = unheard ?? null
     this.identifyTimeoutMs = identifyTimeoutMs
     this.clientUser = clientUser ?? null
     this.tokenKey = tokenKey ?? ((token) => token)
@@ -315,6 +320,7 @@ export class DiscordGateway {
   broadcast<T>(event: string, data: T, only?: ReadonlySet<string>, shape?: (clientKey: string) => T): number {
     let given = 0
     this.notifyObservers(event, data)
+    if (this.keptFrom(data)) return 0
     // gateway-proxy forwards guild events only to clients authorized for that guild.
     const guildId =
       data && typeof data === 'object' && 'guild_id' in data && typeof data.guild_id === 'string'
@@ -509,11 +515,19 @@ export class DiscordGateway {
     })
   }
 
+  // Whether this was said, pressed or done by somebody no client hears.
+  private keptFrom(data: unknown) {
+    if (!this.unheard || !data || typeof data !== 'object') return false
+    const d = data as { user_id?: unknown; author?: { id?: unknown } | null; user?: { id?: unknown } | null; member?: { user?: { id?: unknown } | null } | null }
+    return [d.user_id, d.author?.id, d.user?.id, d.member?.user?.id].some((id) => typeof id === 'string' && this.unheard!(id))
+  }
+
   private sendDispatch<T>(
     client: ConnectedClient,
     event: string,
     data: T,
   ): Promise<void> {
+    if (this.keptFrom(data)) return Promise.resolve()
     const obligation = (data as { obligation?: OwedTo['obligation'] } | null)?.obligation
     if (obligation && client.ws.readyState === WebSocket.OPEN) {
       if (client.given.size >= GIVEN_LIMIT) client.given.delete(client.given.values().next().value!)
@@ -683,6 +697,7 @@ export class DiscordGateway {
 
   // A dispatch of the host's own to every live connection of one client token. Returns how many got it.
   sendToToken(token: string, event: string, data: unknown): number {
+    if (this.keptFrom(data)) return 0
     const clients = this.clients.filter((client) => client.identified && client.token === token && !client.held)
     for (const client of clients) this.sendDispatch(client, event, data)
     return clients.length

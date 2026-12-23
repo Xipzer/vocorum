@@ -38,7 +38,24 @@ export function securityHeaders(frames: string[] = []) {
   return { ...SECURITY_HEADERS, 'content-security-policy': csp }
 }
 
-export async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, webDir: string, frames: string[] = []) {
+// View as (guest-view.ts) is a load of the page of its own, under /view-as/<person>. What a page draws by its address goes
+// out with the owner's sign-in and cannot carry the pass, so here pictures and films are the page's own files, or bytes
+// it fetched itself. The app's own worker is not started for it either.
+export const VIEW_PAGE = '/view-as/'
+export function viewHeaders(origins: string[]) {
+  const own = (...paths: string[]) => origins.flatMap((o) => paths.map((p) => `${o}${p}`)).join(' ')
+  const only: Record<string, string> = {
+    'img-src': `data: blob: ${own('/assets/', '/emoji/', '/icons/', '/icon.svg', '/favicon.svg', '/icon-192.png', '/icon-512.png')}`,
+    'media-src': `blob: ${own('/assets/')}`,
+    'worker-src': own('/assets/'),
+    'frame-src': "'none'",
+    'object-src': "'none'",
+  }
+  const kept = SECURITY_HEADERS['content-security-policy'].split('; ').filter((line) => !Object.hasOwn(only, line.split(' ')[0]!))
+  return { ...SECURITY_HEADERS, 'content-security-policy': [...kept, ...Object.entries(only).map(([k, v]) => `${k} ${v}`)].join('; ') }
+}
+
+export async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, webDir: string, security: http.OutgoingHttpHeaders = SECURITY_HEADERS) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405).end()
     return
@@ -61,7 +78,7 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
   const ext = path.extname(file)
   // Hashed bundles, and emoji images in a folder named by their set's version.
   const immutable = file.includes(`${path.sep}assets${path.sep}`) || file.includes(`${path.sep}emoji${path.sep}`)
-  const headers = { ...securityHeaders(frames), 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' }
+  const headers = { ...security, 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' }
   // Text assets (the app bundle is ~500 KB) go out compressed, made once per file version.
   const accepts = String(req.headers['accept-encoding'] ?? '')
   const encoding = COMPRESSIBLE.has(ext) && stat.size > 1400 ? (/\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null) : null
