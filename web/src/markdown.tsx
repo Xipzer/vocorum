@@ -148,6 +148,12 @@ function Link({ url, ctx, title, children }: { url: string; ctx: MarkdownContext
   )
 }
 
+/** Plain words whose addresses can be pressed, each shown as what it is: no other markup is read (a person's bio). */
+export function WordsWithLinks({ text }: { text: string }) {
+  return displayText(text).split(/(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/).map((part, i) => i % 2 ? <Link key={i} url={part} ctx={PLAIN}>{part}</Link> : emojify(part, `${i}`))
+}
+const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
+
 const firstWord = (text: string) => text.match(/^\S*/)![0]
 const restWords = (text: string) => text.slice(firstWord(text).length)
 

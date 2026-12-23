@@ -371,7 +371,7 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
 // confirmed. Keep the draft's identity across remounts, even for equal text.
 type TextDraft = { value: string }
 const interruptedFields = new Map<string, TextDraft>()
-type TextProps = { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; onSaved?: () => void; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit'; latestOnly?: boolean }
+type TextProps = { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; /** Several lines, with what is left of `max` in the corner, as Discord's Bio. */ counted?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; onSaved?: () => void; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit'; latestOnly?: boolean }
 type TextWrites = {
   pending: string | null
   queued: { value: string; save: TextProps['onSave']; grantGuild?: string; replaces?: TextDraft } | null
@@ -416,7 +416,7 @@ export function TextSetting(props: TextProps) {
   return <TextEditor key={field} {...props} viewer={viewer} field={field} />
 }
 
-function TextEditor({ label, note, value, max, placeholder, allowEmpty, multiline, disabled, onSave, onSaved, saveMode, latestOnly, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
+function TextEditor({ label, note, value, max, placeholder, allowEmpty, multiline, counted, disabled, onSave, onSaved, saveMode, latestOnly, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
   const recover = saveMode === 'recover'
   const explicit = saveMode === 'explicit'
   const current = store.viewerGuard()
@@ -548,6 +548,11 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
       <div className="settings-field-row">
         {multiline ? (
           <textarea {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
+        ) : counted ? (
+          <span className="settings-counted">
+            <textarea {...props} dir="auto" rows={5} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
+            <span className="settings-left" aria-label={`${max - draft.length} characters left`}>{max - draft.length}</span>
+          </span>
         ) : (
           <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}

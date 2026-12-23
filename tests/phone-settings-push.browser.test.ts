@@ -4,10 +4,10 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, safeArea, startFold, type Fold, engine } from './fold-kit.ts'
+import { engine, longProfile, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+beforeAll(async () => { if (ready) await longProfile((f = await startFold()).hub) }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
 const open = async (motion: 'no-preference' | 'reduce', theme = 'vocorum') => {

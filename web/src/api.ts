@@ -19,7 +19,7 @@ import { PARTS_FROM, sendParts } from './upload-parts.ts'
 import { DROPPED } from './upload-stop.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
-export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
+export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; /** What they say of themselves (src/bio.ts). */ bio?: string | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
 export type Attachment = { id: string; filename: string; size: number; /** Its colours (16 px, base64 WebP), drawn until it is there; never on a spoiler. */ tint?: string; url: string; proxy_url?: string; content_type?: string; duration_secs?: number; waveform?: string; width?: number | null; height?: number | null; flags?: number; description?: string; spoiler?: boolean; missing?: boolean }
 export type EmbedMedia = { url: string; proxy_url?: string; width?: number; height?: number }
 export type Embed = {
@@ -714,7 +714,7 @@ export const api = {
   me: () => call<Me>('/client/me'),
   /** The hub owner's colour for a machine's name (null: none). */
   machineColor: (machine: string, color: number | null) => call<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
-  patchMe: (body: { global_name?: string | null; color?: number | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
+  patchMe: (body: { global_name?: string | null; color?: number | null; bio?: string | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
   setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
   setLinkPreviews: (on: boolean) => call<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
   // How the owner uses the app, recorded to his hub (docs/telemetry.md): his switch, and erasing what was kept.

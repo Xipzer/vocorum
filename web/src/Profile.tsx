@@ -4,7 +4,6 @@
 import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { CountBadge } from './CountBadge.tsx'
-import { accentChoices, useChosenAccent } from './accent.ts'
 import { useLayoutEffect, useState, type CSSProperties } from 'react'
 import type { HubState, User } from './api.ts'
 import { Avatar, StatusDot } from './Avatar.tsx'
@@ -14,9 +13,9 @@ import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './She
 import { plain, wallHue } from './text.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { goTo } from './layers.ts'
-import { liveCustom, ownStatus, STATUS_SUB, STATUS_TEXT } from './Status.tsx'
-import { askLogOut } from './LogOut.tsx'
-import type { ChosenStatus } from './api.ts'
+import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
+import { BIO_FEATURE } from '../../src/bio.ts'
+import { WordsWithLinks } from './markdown.tsx'
 import { rolesOf } from './scope.ts'
 import { TabPages } from './TabPages.tsx'
 import { useDesktop } from './viewport.ts'
@@ -71,9 +70,9 @@ export function userMenu(of: ProfileOf, at: SheetAt, card: SheetAt, channelId: s
 
 const messageable = (state: HubState | null, user: User) => !user.bot && user.id !== state?.me.id && Boolean(state?.private_channels)
 
-/** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
- *  does: his status, custom status, accent colour, settings and sign out, in its own sections. */
-export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string | null; pick: (value: string) => void }
+/** What his own card carries on a phone and an iPad, where tapping himself opens it as in Discord's apps: his status
+ *  opens Change Online Status from here (R167). What else is his to set is in Settings, at its foot. */
+export type SelfCard = { onStatus: () => void; onCustom: () => void; settings: () => void
   /** What his bar's buttons open, while the bar is his picture alone (an iPad with its list folded away). */
   panels?: Array<{ name: string; icon: IconName; count: number; open: () => void }> }
 
@@ -107,6 +106,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
   const custom = user.bot ? null : liveCustom(me ? state.user_status?.custom_status : p?.custom_status)
   const name = authorName(state.machine_bots, user, machine)
+  const writes = self && state.features?.includes(BIO_FEATURE)
   // His own is the accent he picked, wherever his card is opened.
   const hue = me ? 'var(--accent)' : user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
   const where = (id: string | null) => {
@@ -195,7 +195,12 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {user.bot && <BotTag />}
         </div>
         {custom && !self && <div className="profile-custom"><E>{custom.text}</E></div>}
-        {presence && <div className="profile-presence">{presence}</div>}
+        {presence && (self ? (
+          <button className="profile-presence" aria-haspopup="menu" title="Change Online Status" onClick={self.onStatus}>
+            <i className={`status-icon ${pending ? 'unknown' : status}`} aria-hidden="true" />{presence}<Icon name="down" size={14} />
+          </button>
+        ) : <div className="profile-presence">{presence}</div>)}
+        {desktop && user.bio && <div className="profile-bio" dir="auto"><WordsWithLinks text={user.bio} /></div>}
         {!desktop && buttons}
         {desktop ? <>
           {!pending && devices}
@@ -206,13 +211,26 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>
           {!pending && (devices || <div className="profile-presence">No current activity</div>)}
         </> : <>
+          {self?.panels && (
+            <div className="profile-group">
+              {self.panels.map((i) => (
+                <button key={i.name} className="profile-row" onClick={() => finish(i.open)}>
+                  <Icon name={i.icon} size={20} />
+                  <span className="profile-row-text">{i.name}</span>
+                  <CountBadge count={i.count} />
+                </button>
+              ))}
+            </div>
+          )}
+          {(user.bio || writes) && <div className="profile-heading">Bio</div>}
+          {user.bio ? <div className="profile-bio" dir="auto"><WordsWithLinks text={user.bio} /></div>
+            : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('account'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
           {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machine} · {STATUS_TEXT[status]}</div></>}
           {joined && Number.isFinite(Date.parse(joined)) && <div className="profile-since">
             <div className="profile-heading">Member since</div>
             <time dateTime={joined}>{new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
           </div>}
           {held}
-          {self && <SelfSections self={self} finish={finish} />}
         </>} />}
       </div>
     </>
@@ -251,73 +269,5 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
       <input readOnly={busy} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message @${name}`} aria-label={`Message @${name}`} enterKeyHint="send" />
       <FormError>{error}</FormError>
     </form>
-  )
-}
-
-function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => void) => void }) {
-  const chosen = useStore((d) => d.state?.user_status?.status ?? 'online')
-  const [accent, setAccent] = useState(() => self.accent?.value() ?? null)
-  const selectedAccent = useChosenAccent(accent)
-  const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.failed)
-  return (
-    <>
-      {self.panels && (
-        <div className="profile-group">
-          {self.panels.map((i) => (
-            <button key={i.name} className="profile-row" onClick={() => finish(i.open)}>
-              <Icon name={i.icon} size={20} />
-              <span className="profile-row-text">{i.name}</span>
-              <CountBadge count={i.count} />
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="profile-heading">Status</div>
-      <div className="profile-group" role="radiogroup" aria-label="Status">
-        {(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => (
-          <button key={s} className="profile-row" role="radio" aria-checked={chosen === s} onClick={() => pick(s)}>
-            <i className={`status-icon ${s}`} />
-            <span className="profile-row-text">
-              {STATUS_TEXT[s]}
-              {STATUS_SUB[s] && <small>{STATUS_SUB[s]}</small>}
-            </span>
-            {chosen === s && <i className="profile-row-on" aria-hidden="true" />}
-          </button>
-        ))}
-      </div>
-      {self.accent && (
-        <>
-          <div className="profile-heading">Accent colour</div>
-          <div className="profile-group" role="radiogroup" aria-label="Accent colour">
-            {accentChoices(accent).map((c) => {
-              const on = selectedAccent === c.id
-              return (
-                <button key={c.id} className="profile-row" role="radio" aria-checked={on} onClick={() => (setAccent(c.value), self.accent!.pick(c.value))}>
-                  <i className="swatch" style={{ background: c.hex }} />
-                  <span className="profile-row-text">{c.name}</span>
-                  {on && <i className="profile-row-on" aria-hidden="true" />}
-                </button>
-              )
-            })}
-          </div>
-        </>
-      )}
-      {self.addDevice && (
-        <div className="profile-group">
-          <button className="profile-row" onClick={() => chrome ? finish(self.addDevice!) : self.addDevice?.()}>
-            <Icon name="phone" size={20} />
-            <span className="profile-row-text">Add a device</span>
-          </button>
-        </div>
-      )}
-      {self.signOut && (
-        <div className="profile-group">
-          <button className="profile-row red" onClick={() => finish(askLogOut)}>
-            <Icon name="signout" size={20} />
-            <span className="profile-row-text">Log Out</span>
-          </button>
-        </div>
-      )}
-    </>
   )
 }

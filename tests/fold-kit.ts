@@ -94,6 +94,8 @@ export async function soundless(context: BrowserContext) {
 }
 /** What the app says before its keyboard moves: the keyboard's height on the screen (0: down). The page, opened as the app, moves its own layers. */
 export const keyboardSaid = (height: number) => `(() => { const r = document.documentElement; r.dataset.kbAt = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', '${height}px'); r.style.setProperty('--kb-cover', '${height}px'); r.dataset.kb = ${height} ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) })()`
+/** His own profile longer than any screen: a Bio of ninety lines. For what is about a card that scrolls. */
+export const longProfile = (hub: Hub) => hub.store.setProfile(hub.options.config.ownerUserId, { bio: Array.from({ length: 90 }, (_, i) => i % 10).join('\n') })
 export const appKeyboard = (p: Page, height: number) => p.evaluate(keyboardSaid(height))
 /** The screen's status bar and home bar: the page's safe-area insets (env(safe-area-inset-*)), in px. A test window has none
  *  until it is given them, so what would lie under a bar is not seen. Chromium only. */

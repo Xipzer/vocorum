@@ -53,6 +53,7 @@ import { can, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
+import { BIO_FEATURE, BIO_MAX, bioText } from '../../src/bio.ts'
 import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
@@ -628,7 +629,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
 
 // Writes to one profile field run in order, even across settings re-entry.
 // The reply is a whole user, but only the field we sent is ours to apply.
-type ProfileField = 'avatar' | 'global_name' | 'color'
+type ProfileField = 'avatar' | 'global_name' | 'color' | 'bio'
 const profileWrites = new Map<ProfileField, { owner: string; done: Promise<void> }>()
 async function saveProfile(id: string, field: ProfileField, expected: string | number | null | undefined, write: () => Promise<{ user: User }>) {
   const access = store.data.viewerVersion
@@ -718,6 +719,7 @@ function AccountPage({ state }: { state: HubState }) {
       </div>
       <Group title="Profile">
         <TextSetting label="Display name" saveMode="recover" latestOnly note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
+        {state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" saveMode="recover" latestOnly counted allowEmpty note="On your profile, for everyone who can open it. Links can be pressed." value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />}
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
@@ -1839,7 +1841,7 @@ function AdvancedPage() {
 // `keywords`: the name of every section and setting on the page, then other words people use for them.
 // tests/settings-search.browser.test.ts opens every page and fails on a name its search does not find.
 const USER_SECTIONS: NavItem[] = [
-  { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name username avatar picture name colour color this device name machines' },
+  { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name bio about me username avatar picture name colour color this device name machines' },
   { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'add a device current device other devices sessions sign out rename pair pairing code qr new device' },
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },

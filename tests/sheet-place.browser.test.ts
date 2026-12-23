@@ -2,10 +2,10 @@
 // changes. His profile, scrolled to its status rows and turned on its side and back, came back at
 // its top: the sheet kept a pixel offset, which the other layout clamped.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { longProfile, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
+beforeAll(async () => { if (ready) await longProfile((f = await startFold()).hub) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 for (const motion of ['reduce', 'no-preference'] as const)

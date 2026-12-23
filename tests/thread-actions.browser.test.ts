@@ -317,10 +317,11 @@ test.skipIf(!ready)('on a touch phone the user menu and the message box suggesti
   }
   await box.fill('')
   await p.getByRole('button', { name: 'Channels' }).first().tap()
-  // His own profile sheet (a phone opens it from his name): its rows.
+  // His own profile sheet (a phone opens it from his name): the rows his status opens.
   await p.locator('.user-panel-me').tap()
-  await p.locator('.self-sheet .profile-row').first().waitFor()
-  expect(Math.min(...(await heights('.self-sheet .profile-row')))).toBeGreaterThanOrEqual(44)
+  await p.locator('.self-sheet button.profile-presence').tap()
+  await p.locator('.sheet[role=menu] .sheet-item').first().waitFor()
+  expect(Math.min(...(await heights('.sheet[role=menu] .sheet-item')))).toBeGreaterThanOrEqual(44)
   await p.context().close()
 })
 

@@ -3,7 +3,7 @@
 // that scrolls. And held, his name opened a small menu loose over the chat, where Discord's is a sheet from the foot.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { longProfile, ready, startFold, type Fold } from './fold-kit.ts'
 import { liftOff, stroke } from './touch-kit.ts'
 
 let f: Fold
@@ -148,11 +148,12 @@ for (const { name, width, height } of SIZES.slice(0, 2)) {
 }
 
 test.skipIf(!ready)('his card scrolled to its tabs stays there when a shorter page is turned to', async () => {
+  await longProfile(f.hub)
   const p = await open(440, 956)
   try {
     await p.locator('.user-panel-me').tap()
     const box = p.locator('.self-sheet > .sheet-scroll')
-    await box.locator('.profile-row').first().waitFor()
+    await box.locator('.profile-bio').waitFor()
     await still(p)
     const at = await box.evaluate((el) => (el.scrollTop = 150, el.scrollTop))
     expect(at).toBe(150)

@@ -527,11 +527,9 @@ function UserPanel({ state }: { state: HubState }) {
         // A phone's own profile, and an iPad's in a form sheet as Discord's iPad app shows it (its stills
         // of 12 Dec: a card 936pt wide, not a popover on the user bar).
         if ((isPhone() || isTablet()) && me) return setSelf({ ...selfSheet(me, {
+          onStatus: () => setStatusOpen(true),
           onCustom: () => setCustomOpen(true),
           settings: () => sessionActions.settings?.(),
-          addDevice: () => sessionActions.settings?.('devices'),
-          signOut: signedIn.local ? undefined : () => void signOut(),
-          accent: { value: savedAccent, pick },
           panels: isTablet() && document.documentElement.dataset['sideCollapsed'] === 'true' ? bar : undefined,
         }), form: isTablet() })
         setOpen(!open)

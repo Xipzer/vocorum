@@ -214,6 +214,24 @@
   display: contents;
 }
 
+/* What they say of themselves: their own line breaks, a long address broken where it must. The small card shows eight
+   lines of it and scrolls the rest. */
+.profile-bio {
+  margin-top: 8px;
+  color: var(--text);
+  font: 400 14px/18px var(--font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sheet-layer:not(.phone) .profile-bio {
+  max-height: 144px;
+  overflow-y: auto;
+}
+.sheet-layer.phone .profile-bio {
+  margin: 0 0 16px;
+  font: 400 15px/20px var(--font);
+}
+
 /* Phones: his own profile, opened by tapping himself, as Discord's iPhone app shows it: the
    whole height, the phone card's taller banner with a grab on it and bigger avatar, a custom status
    bubble beside it, then his status, accent colour and sign out as grouped rows, and Settings in
@@ -257,6 +275,11 @@
   font: italic 500 15px/20px var(--font);
   text-align: left;
 }
+/* An iPad's banner and picture are the small card's: the bubble starts under the banner, beside the picture. */
+.sheet-layer.tablet .self-sheet .profile-bubble {
+  top: 111px;
+  left: 108px;
+}
 .self-sheet .profile-bubble span,
 .self-sheet .profile-bubble {
   overflow: hidden;
@@ -295,24 +318,39 @@
 .self-sheet .profile-row + .profile-row {
   border-top: 1px solid var(--group-line);
 }
-.self-sheet .profile-row.red {
-  color: var(--danger-text);
-}
 .self-sheet .profile-row-text {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
 }
-.self-sheet .profile-row-text small {
-  color: var(--text-muted);
-  font: 400 13px/18px var(--font);
+/* His status, a word to press: Change Online Status opens from it. */
+.self-sheet button.profile-presence {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  color: var(--text);
 }
-.self-sheet .profile-row-on {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent-mark);
+.self-sheet button.profile-presence::before {
+  content: '';
+  position: absolute;
+  inset: -13px -12px;
+}
+.self-sheet .profile-presence > .status-icon {
+  margin: 0;
+}
+.self-sheet .profile-write {
+  min-height: 24px;
+  position: relative;
+  color: var(--text-muted);
+  font: 400 15px/20px var(--font);
+  text-align: left;
+}
+.self-sheet .profile-write::before {
+  content: '';
+  position: absolute;
+  inset: -10px -12px;
 }
 /* The sheet's foot bar (Sheet.tsx `foot`), over what scrolls in it. Where Discord's stands: 24 above the
    screen's edge on a phone with a home bar, 10 into its 34 (Discord iOS 2130/019: the dock's foot at

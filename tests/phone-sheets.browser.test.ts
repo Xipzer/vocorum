@@ -334,7 +334,7 @@ test.skipIf(!ready)('an iPad: his own profile goes away on a tap outside it, and
   await page.context().close()
 })
 
-test.skipIf(!ready)('a phone: tapping himself opens his profile as a sheet, as Discord does: status, accent, settings, sign out', async () => {
+test.skipIf(!ready)('a phone: tapping himself opens his profile as a sheet, as Discord does: status, custom status, settings', async () => {
   const { page } = await phone({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
@@ -344,13 +344,17 @@ test.skipIf(!ready)('a phone: tapping himself opens his profile as a sheet, as D
   // The whole height but the status bar's room, with the X on the banner.
   const box = (await sheet.boundingBox())!
   expect(Math.round(box.height)).toBeGreaterThan(844 - 60)
-  for (const name of ['Online', 'Idle', 'Do Not Disturb', 'Invisible']) await sheet.getByRole('radio', { name: new RegExp(`^${name}`) }).waitFor()
-  await sheet.getByRole('radio', { name: /^Idle/ }).tap()
-  await expect.poll(() => sheet.getByRole('radio', { name: /^Idle/ }).getAttribute('aria-checked')).toBe('true')
-  await sheet.getByRole('radio', { name: /^Online/ }).tap()
-  await expect.poll(() => sheet.getByRole('radio', { name: /^Online/ }).getAttribute('aria-checked')).toBe('true')
-  // Every row a finger can reach easily.
-  for (const h of await sheet.locator('.profile-row').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44)
+  // His status opens over it from its own word, and it says the new one after.
+  const status = sheet.locator('button.profile-presence'), choices = page.locator('.sheet-layer .sheet', { hasText: 'Change Online Status' })
+  for (const [now, next] of [['Online', 'Idle'], ['Idle', 'Online']] as const) {
+    await expect.poll(() => status.innerText()).toBe(now)
+    await status.tap()
+    await choices.getByRole('menuitemradio', { name: next }).tap()
+    await choices.waitFor({ state: 'detached' })
+    await expect.poll(() => status.innerText()).toBe(next)
+  }
+  // What is his to set elsewhere is in Settings alone.
+  for (const name of ['Add a device', 'Log Out', 'Blurple']) expect(await sheet.getByText(name, { exact: true }).count()).toBe(0)
   await sheet.getByRole('button', { name: 'Close' }).tap()
   await sheet.waitFor({ state: 'detached' })
   // The custom status bubble opens its dialog; Settings in the bar opens settings.

@@ -5,10 +5,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { longProfile, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
+beforeAll(async () => { if (ready) await longProfile((f = await startFold()).hub) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const shots = process.env['SHOTS_TO']
@@ -41,7 +41,7 @@ for (const theme of ['dark', 'vocorum']) {
     } finally { await p.context().close() }
   }, 40_000)
 
-  test.skipIf(!ready)(`M1: rows under his profile's Settings bar fade into the sheet (${theme})`, async () => {
+  test.skipIf(!ready)(`M1: what lies under his profile's Settings bar fades into the sheet (${theme})`, async () => {
     const p = await f.page('phone', { theme }, { ios: true })
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -53,10 +53,10 @@ for (const theme of ['dark', 'vocorum']) {
       await p.waitForTimeout(300)
       await shot(p, `profile-${theme}`)
       const dock = (await sheet.locator('.profile-dock').boundingBox())!
-      // A row runs under the bar at rest: the sheet is taller than the screen.
+      // His words run under the bar at rest: the sheet is taller than the screen.
       const y = Math.round(dock.y + dock.height / 2)
-      const under = await sheet.evaluate((el, y) => [...el.querySelectorAll('.profile-group')].some((r) => { const b = r.getBoundingClientRect(); return b.top < y && b.bottom > y }), y)
-      expect(under, 'a row lies under the bar').toBe(true)
+      const under = await sheet.evaluate((el, y) => [...el.querySelectorAll('.profile-bio')].some((r) => { const b = r.getBoundingClientRect(); return b.top < y && b.bottom > y }), y)
+      expect(under, 'his words lie under the bar').toBe(true)
       // Beside the bar, level with it: the sheet's own colour, not the row's.
       const sheetColour = rgb(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor))
       const png = await p.screenshot({ clip: { x: 24, y, width: 1, height: 1 }, animations: 'disabled' })
