@@ -454,6 +454,7 @@ export class Hub {
           tailscaleLogins: () => this.logins,
           installers: async (code, peer) => ((await this.auth.pairingCodeValid(code, peer)) ? this.apps.installers() : null),
           downloads: () => this.apps.downloads(),
+          forGuest: async (code) => { const userId = (await this.store.findPairing(code))?.userId; return Boolean(userId && userId !== config.ownerUserId) },
           sendInstaller: (req, res, file) => {
             const found = this.apps.installerFile(file)
             if (found) sendDownload(req, res, found, file)

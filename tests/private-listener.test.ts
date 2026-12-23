@@ -174,6 +174,11 @@ test('Add a device: a short code, a QR the app can check the hub with, and word 
   expect(page).toContain(`href="vocorum://pair?`)
   expect(await (await fetch(`http://127.0.0.1:${http}/vocorum-hub.json`)).json()).toEqual({ name: NAME, short: NAME, address: '127.0.0.1', port: hub.privateListener!.port, httpPort: http, fingerprint: fp })
 
+  expect(page).not.toContain('Vocorum of your own')
+  const friend = await hub.twin.prisma.user.create({ data: { id: '990000000000000001', username: 'sam' } })
+  const theirs = await hub.store.createPairing('laptop', { userId: friend.id })
+  expect(await (await fetch(`http://127.0.0.1:${http}/?code=${theirs}`)).text()).toContain('Vocorum of your own')
+
   // Waiting, then used by an app that names itself.
   expect(await owner.json('/client/devices/pair/outcome', { method: 'POST', json: { code: added.code } })).toEqual({ state: 'ready', device: null })
   const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
@@ -202,6 +207,12 @@ test('the setup page offers the app for the visitor\'s own system first, the bro
   const before = (html: string, a: string, b: string) => {
     expect(html.indexOf(a), a).toBeGreaterThan(-1)
     expect(html.indexOf(a), `${a} before ${b}`).toBeLessThan(html.indexOf(b))
+  }
+  const guest = (userAgent: string) => enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: 'ABC123', userAgent, installers, appLink: 'vocorum://pair?c=x', guest: true })
+  // Somebody else's first code: his app may be on his own hub, and an iPhone has no installer in front of the button.
+  for (const ua of ['Mozilla/5.0 (Windows NT 10.0)', 'Mozilla/5.0 (iPhone)']) {
+    expect(guest(ua)).toContain('Is your app on a Vocorum of your own already? Then use a browser')
+    expect(page(ua)).not.toContain('Vocorum of your own')
   }
   const lead = (html: string) => html.slice(html.indexOf('<div class="lead">'), html.indexOf('</div>', html.indexOf('<div class="lead">')))
 

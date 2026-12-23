@@ -253,7 +253,9 @@ function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
   if (/Linux|X11|CrOS/.test(userAgent)) return 'linux'
   return null
 }
-function appFirst(code: string, installers: Download[], userAgent: string, appLink: string | null) {
+// Its app may be on a hub of its own, and holds one hub: such a guest is told to stay in the browser.
+const OWN_HUB = 'Is your app on a Vocorum of your own already? Then use a browser: follow the steps below.'
+function appFirst(code: string, installers: Download[], userAgent: string, appLink: string | null, guest: boolean) {
   const system = systemOf(userAgent)
   const mine = installers.filter((i) => i.platform.split('-')[0] === system)
   if (!mine.length) return ''
@@ -264,7 +266,7 @@ function appFirst(code: string, installers: Download[], userAgent: string, appLi
   const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'
     : system === 'windows' ? '<li>Open it. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>' : '<li>Open it.</li>'
   const open = appLink ? `<li><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><span class="sub">The app adds this device in one step.</span></li>` : ''
-  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}</ol><p class="sub">Or use a browser instead: follow the steps below.</p></div>`
+  return `<div class="lead"><h2>Get the Vocorum app</h2><ol>${buttons}${which}${unsigned}${open}</ol><p class="sub">${guest ? OWN_HUB : 'Or use a browser instead: follow the steps below.'}</p></div>`
 }
 
 // A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
@@ -278,7 +280,7 @@ all.forEach(function(i){i.at=i.src;i.style.visibility='hidden';i.onload=function
 ask();setInterval(ask,3000);document.addEventListener('visibilitychange',ask);addEventListener('pageshow',ask)})()`
 export const TICKS_CSP = `'sha256-${crypto.createHash('sha256').update(TICKS).digest('base64')}'`
 
-export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], downloads, appLink = null }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; /** What the app is installed from (app-releases.ts downloads); the hub's installers when absent. */ downloads?: Download[]; appLink?: string | null }) {
+export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], downloads, appLink = null, guest = false }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; /** What the app is installed from (app-releases.ts downloads); the hub's installers when absent. */ downloads?: Download[]; appLink?: string | null; guest?: boolean }) {
   const named = tailnetName(hostsLine.split(' ')[1] ?? '')
   const tick = `<img class="ok" src="${xml(appUrl)}/setup/ok.svg" alt="" width="20" height="20">`
   const check = `<p class="check"><span class="dot">${tick}</span>A green tick here means this device now trusts the hub.</p>`
@@ -307,13 +309,13 @@ ${named ? '' : `<li>Add this line to the hosts file:<code class="cmd">${xml(host
     },
   }
   const mine = platformOf(userAgent)
-  const first = code ? appFirst(code, downloads ?? installers, userAgent, appLink) : ''
+  const first = code ? appFirst(code, downloads ?? installers, userAgent, appLink, guest) : ''
   const others = (Object.keys(steps) as Platform[]).filter((p) => p !== mine)
   const section = (p: Platform) => `<h2>${steps[p].title}</h2>${steps[p].body}`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Set up Vocorum</title><style>${ENROL_CSS}</style></head><body><main><div class="card">
 <h1>Set up this device</h1>
-${first || (appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. To use a browser instead, follow the steps below.</p></div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
+${first || (appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. ${guest ? OWN_HUB : 'To use a browser instead, follow the steps below.'}</p></div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
 <p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>The certificate can only vouch for this hub's own names, never for any other site.</p>
 ${section(mine)}
 <h2>Then</h2>
@@ -373,6 +375,8 @@ export class PrivateListener {
       installers?(code: string, peer: string): Promise<Installer[] | null>
       // What the app is installed from, first on the setup page (for a valid code).
       downloads?(): Download[]
+      // The code is for somebody else than the hub's owner: his app may be on a hub of his own.
+      forGuest?(code: string): Promise<boolean>
       sendInstaller?(req: http.IncomingMessage, res: http.ServerResponse, file: string): boolean
     },
   ) {
@@ -696,7 +700,7 @@ export class PrivateListener {
       const listed = code && this.hooks.installers ? await this.hooks.installers(code, req.socket.remoteAddress ?? '') : null
       const installers = listed ?? []
       const downloads = listed && this.hooks.downloads ? this.hooks.downloads() : undefined
-      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, downloads, appLink: code ? this.pairingLinks(code).app : null })
+      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, downloads, appLink: code ? this.pairingLinks(code).app : null, guest: Boolean(listed && code && (await this.hooks.forGuest?.(code))) })
       return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${appUrl}; script-src ${TICKS_CSP}` }).end(body)
     }
     res.writeHead(404, headers).end()

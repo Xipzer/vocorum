@@ -1,6 +1,6 @@
 // A pairing link opened in an app that is already signed in (a QR code scanned with this device's
 // own camera, or Open in app pressed here): the app has nothing to pair, so it says why and what
-// to do instead. Mounted once in the signed-in app; the first screen (NativeLogin) has the rest.
+// to do instead. Another hub's code goes to a browser: logging out for it would take his own hub out of the app. Mounted once in the signed-in app; the first screen (NativeLogin) has the rest.
 
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
@@ -16,10 +16,20 @@ const hostOf = (url: string | null, param?: string) => {
     return null
   }
 }
+/** The hub's setup page with the code filled in (private-listener.ts pairingLinks), or null when the link has no address for it. */
+const setupPage = (link: string) => {
+  try {
+    const { searchParams: q } = new URL(link), at = (k: string) => q.get(k) ?? ''
+    if (!/^[\da-f.:]+$/i.test(at('a')) || !/^\d{1,5}$/.test(at('hp')) || !at('c')) return null
+    return `http://${at('a').includes(':') ? `[${at('a')}]` : at('a')}:${at('hp')}/?${new URLSearchParams({ code: at('c'), h: at('h'), p: at('p'), fp: at('fp') })}`
+  } catch {
+    return null
+  }
+}
 const short = (name: string) => (name.endsWith('.ts.net') ? name.split('.')[0]! : name)
 
 export function PairLinkHost() {
-  const [told, setTold] = useState<{ here: string; there: string | null } | null>(null)
+  const [told, setTold] = useState<{ here: string; there: string | null; page: string | null } | null>(null)
   useEffect(() => {
     if (!native) return
     const look = () =>
@@ -31,7 +41,7 @@ export function PairLinkHost() {
           sessionStorage.setItem(SAID, link)
           const here = hostOf(i.origin)
           const there = hostOf(link, 'h')
-          if (here) setTold({ here: short(here), there: there && there !== here ? short(there) : null })
+          if (here) setTold({ here: short(here), there: there && there !== here ? short(there) : null, page: setupPage(link) })
         })
         .catch(() => {})
     look()
@@ -45,14 +55,21 @@ export function PairLinkHost() {
       className="pair-link-notice"
       onClose={() => setTold(null)}
       footer={(close) => (
-        <button type="button" className="button medium" onClick={close}>
-          Close
-        </button>
+        <>
+          <button type="button" className="button medium" onClick={close}>
+            Close
+          </button>
+          {told.there && told.page && (
+            <button type="button" className="button medium primary" onClick={() => { window.open(told.page!, '_blank', 'noopener'); close() }}>
+              Open in browser
+            </button>
+          )}
+        </>
       )}
     >
       {told.there ? (
         <p>
-          That code adds a device to {told.there}, and this app is signed in to {told.here}. To move this app to {told.there}, log out here first, then open the code again.
+          That code is for {told.there}. Open it in a browser, and this app stays on {told.here}. Logging out for it would take {told.here} out of this app.
         </p>
       ) : (
         <p>This device is already added to {told.here}, so there is nothing to do here. To add another device, scan the code with that device.</p>

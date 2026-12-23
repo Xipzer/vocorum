@@ -68,12 +68,16 @@ check('a code for the hub this app is on: already added, nothing to do', async (
   await context.close()
 })
 
-check('a code for another hub, opened from cold: which hub this app is on, and how to move it', async () => {
+check('a code for another hub, opened from cold: which hub this app is on, what logging out would do, and the browser', async () => {
   const { p, context } = await app(link('studio.tail1234.ts.net'))
   const dialog = p.getByRole('dialog', { name: 'This app is on attic' })
   await dialog.waitFor()
   const text = await dialog.innerText()
-  expect(text).toContain('adds a device to studio')
-  expect(text).toContain('log out here first, then open the code again')
+  expect(text).toContain('That code is for studio')
+  expect(text).toContain('would take attic out of this app')
+  await p.evaluate(() => { window.open = ((url: string) => { (window as any).opened = url; return null }) as typeof window.open })
+  await dialog.getByRole('button', { name: 'Open in browser' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  expect(await p.evaluate(() => (window as any).opened)).toBe(`http://100.64.0.1:47080/?code=ABCDEFGHJK&h=studio.tail1234.ts.net&p=47443&fp=${'ab'.repeat(32)}`)
   await context.close()
 })
