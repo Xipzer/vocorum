@@ -29,7 +29,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import type { Packed } from './idb-blobs.ts'
-import { appRecords, appTake, type AppTake, type Ended } from './app-mic.ts'
+import { appRecords, appTake, micLive, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
 import { listen, mark, timed } from './perf.ts'
 import { chosenInput, holdsMicrophone, noMicrophone } from './voice.ts'
@@ -533,10 +533,10 @@ export class Recorder {
     if (!journal) return false
     const asked = performance.now(), busy = pageHeld()
     const app: Mic['app'] = { journal, rec: appTake(journal.nonce, journal.box, {
-      live: () => {
+      live: (took) => {
         timed('mic-open', performance.now() - asked, 0)
         timed('mic-open-busy', busy(), 0)
-        this.begin(mic)
+        this.begin(mic, took)
       },
       piece: (sound) => { if (app!.take) this.heard(app!.take, sound) },
       ended: (why) => {
@@ -602,9 +602,13 @@ export class Recorder {
     track.addEventListener('unmute', ready)
   }
 
-  private begin(mic: Mic) {
+  private begin(mic: Mic, took?: Record<string, number>) {
     this.attempt = null
-    if (this.pressed) timed(this.pressed.cold ? 'mic-live-cold' : 'mic-live-warm', performance.now() - this.pressed.at, 0)
+    if (this.pressed) {
+      const at = this.pressed.at, s = this.pressed.cold ? 'cold' : 'warm', ms = performance.now() - at
+      timed(`mic-live-${s}`, ms, 0)
+      micLive({ s, at, ms, ...(took && { took }) })
+    }
     this.pressed = null
     const take: Take = (this.take = { mic, mime: mic.app ? 'audio/mp4' : pickMime(), chunks: [], size: 0, events: this.events(), started: clock(), journal: mic.app?.journal })
     if (mic.app) mic.app.take = take

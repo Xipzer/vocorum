@@ -76,6 +76,12 @@ export const LINE_STATES = new Set(['back', 'again', 'next'])
 // long until the app had played it (ms; none: it did not say so). Nothing else is kept of it.
 export const HAPTIC = ['haptic'] as const
 export const HAPTIC_STATES = new Set(['selection', 'light', 'medium', 'heavy', 'soft', 'rigid', 'success', 'warning', 'error'])
+// A press on the microphone, once it recorded (web/src/app-mic.ts MicLive): whether it was open still (s, one of MIC_STATES),
+// how long it took (ms), and in the iPhone and iPad app how long each of MIC_STEPS took there (took; `haptics`: 1 where iOS
+// plays taps while it records). Nothing else is kept of it, and never a word of the note.
+export const MIC = ['mic-live'] as const
+export const MIC_STATES = new Set(['cold', 'warm'])
+export const MIC_STEPS = ['session', 'node', 'ready', 'engine', 'file', 'first', 'haptics'] as const
 // What could not be drawn (web/src/telemetry.ts faultOf): the whole app or one part of it (s, one of
 // FAULT_STATES), the error's name (e, one of ERRORS, else "other"), where in the app's scripts it was thrown
 // (at) and what it was in (in), at most FAULT_SPOTS each, and React's number for its own errors (c). A script
@@ -95,7 +101,7 @@ export const STROKE = ['wheel-stroke', 'touch-stroke'] as const
 export const GLIDE = ['native-glide'] as const
 export const GLIDE_STATES = new Set(['end', 'next', 'cancel', 'gone'])
 export const WHYS = ['write', 'height', 'pane', 'rows', 'under', 'around', 'refused', 'next', 'across', 'class', 'style', 'data-scrolling', 'data-wheeling', 'data-prepending', 'data-held', 'data-lit-waits', 'attribute'] as const
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...HAPTIC, ...STROKE, ...GLIDE, ...FAULT] as const
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...HAPTIC, ...MIC, ...STROKE, ...GLIDE, ...FAULT] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
@@ -103,6 +109,7 @@ const RELEASE_KINDS = new Set<string>(RELEASE)
 const LANDING_KINDS = new Set<string>(LANDING)
 const LINE_KINDS = new Set<string>(LINE)
 const HAPTIC_KINDS = new Set<string>(HAPTIC)
+const MIC_KINDS = new Set<string>(MIC)
 const STROKE_KINDS = new Set<string>(STROKE)
 const GLIDE_KINDS = new Set<string>(GLIDE)
 const FAULT_KINDS = new Set<string>(FAULT)
@@ -113,10 +120,10 @@ export const FELT = new Set(['wrong'])
 // (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
 // word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
 // how far, in px. ms: how long. c: how many. frames, late, longestMs, hz: an app's move (NATIVE).
-// sp, gap, moves: a sheet let go of (RELEASE). ask, wait, tail, up, down, fine, by: a stroke (STROKE, GLIDE). e, at, in: what could not be drawn (FAULT).
+// sp, gap, moves: a sheet let go of (RELEASE). ask, wait, tail, up, down, fine, by: a stroke (STROKE, GLIDE). e, at, in: what could not be drawn (FAULT). took: the microphone (MIC).
 export type Spot = { f?: string; l: number; c: number }
 export type Cause = { w: (typeof WHYS)[number]; a: number; c: number; at?: Spot[] }
-export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Cause[] }
+export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Cause[]; took?: Partial<Record<(typeof MIC_STEPS)[number], number>> }
 // ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
@@ -228,14 +235,14 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), tap = HAPTIC_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line, a tap in his hand or a fault names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || tap || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), tap = HAPTIC_KINDS.has(k), mic = MIC_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line, a tap in his hand, a press on the microphone or a fault names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || tap || mic || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && !stroke && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap ? GESTURE_FIELDS : EVENT_FIELDS
+  if (!gesture && !native && !stroke && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : mic ? MIC_STATES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap || mic ? GESTURE_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)
@@ -248,6 +255,11 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
       return w && a !== undefined && c !== undefined ? [{ w, a, c, ...(at.length && { at }) }] : []
     })
     out.by = WHYS.flatMap((why) => by.find((b) => b.w === why) ?? [])
+  }
+  if (mic) {
+    const said = e['took'] && typeof e['took'] === 'object' ? (e['took'] as Record<string, unknown>) : {}
+    const took = MIC_STEPS.flatMap((step) => { const ms = num(said[step], 0, 3.6e6); return ms === undefined ? [] : [[step, ms]] })
+    if (took.length) out.took = Object.fromEntries(took)
   }
   if (fault) {
     out.e = typeof e['e'] === 'string' && ERRORS.has(e['e']) ? e['e'] : 'other'

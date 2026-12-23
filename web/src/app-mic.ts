@@ -8,6 +8,17 @@ import type { Packed } from './idb-blobs.ts'
 import { appCan, appReady, invoke, invokeNews } from './native.ts'
 import { timed } from './perf.ts'
 
+/** A press on the microphone (`at`, performance.now), and when it recorded: `ms` later. `s`: whether the page had it open still. `took`: where the
+ *  app's part of that went, by step (Mic.swift: ms; `haptics` 1 or 0, whether iOS plays taps meanwhile), none where its
+ *  engine still ran. Kept in the owner's record (telemetry.ts): the page's own times go with each start of the app. */
+export type MicLive = { s: 'cold' | 'warm'; at: number; ms: number; took?: Record<string, number> }
+const listeners = new Set<(live: MicLive) => void>()
+export function onMicLive(fn: (live: MicLive) => void) {
+  listeners.add(fn)
+  return () => void listeners.delete(fn)
+}
+export const micLive = (live: MicLive) => { for (const fn of listeners) fn(live) }
+
 /** Why the app's take ended by itself, or never began. `silent`: the app gave no answer. */
 export type Ended = 'call' | 'background' | 'route' | 'none' | 'denied' | 'busy' | 'failed' | 'silent'
 type News = { t: 'asking' } | { t: 'live'; took?: Record<string, number> } | { t: 'level'; v: number } | { t: 'data'; at: number; bytes: string } | { t: 'ended'; why: Ended }
@@ -34,7 +45,7 @@ const whole = new Set<string>()
 
 /** Records under `nonce`. `box`: the message box it is for, kept with it by the app. A piece is handed on as its bytes:
  *  a Blob made while storage's process is away (device-db.ts) is empty from the start, and nothing says so. */
-export function appTake(nonce: string, box: string, on: { live: () => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
+export function appTake(nonce: string, box: string, on: { live: (took?: Record<string, number>) => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
   let level = 0, have = 0, over = false, closed = false, filling: Promise<boolean> | undefined
   const put = (at: number, bytes: Uint8Array) => {
     const known = have - at
@@ -69,7 +80,7 @@ export function appTake(nonce: string, box: string, on: { live: () => void; piec
     if (over) return
     window.clearTimeout(silence)
     if (n.t !== 'live') return
-    on.live()
+    on.live(n.took)
     // Where the app's part of the wait went (ms by step), for the device's log beside recorder.ts's mic-live-*.
     for (const [step, ms] of Object.entries(n.took ?? {})) if (/^[a-z]{1,16}$/.test(step) && Number.isFinite(ms)) timed(`mic-app-${step}`, ms, 0)
   }).catch(() => end('failed'))

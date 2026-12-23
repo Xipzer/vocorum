@@ -106,6 +106,13 @@ test('a tap in his hand is kept as its kind and how long the app took, and nothi
   expect(cleanEvent({ k: 'haptic', t, m: 5, s: 'a hard one' })).toEqual({ k: 'haptic', t, m: 5 })
 })
 
+test('a press on the microphone keeps how long until it recorded and the known steps of it, and nothing else', () => {
+  const t = Date.now(), took = { session: 12, node: 3, ready: 1.5, engine: 160, file: 0, first: 40, haptics: 1 }
+  expect(cleanEvent({ k: 'mic-live', t, m: 5, v: 'thread', s: 'cold', ms: 331.2, took: { ...took, words: 'hello', studio: 4 }, n: 'button.mic', x: 0.5, text: 'hello' })).toEqual({ k: 'mic-live', t, m: 5, v: 'thread', s: 'cold', ms: 331.2, took })
+  expect(cleanEvent({ k: 'mic-live', t, m: 5, s: 'open', ms: -1, took: { engine: 'long', first: -4 } })).toEqual({ k: 'mic-live', t, m: 5 })
+  expect(cleanEvent({ k: 'tap', t, m: 5, took })).toEqual({ k: 'tap', t, m: 5 })
+})
+
 test('a sheet let go of keeps what it did and what that was decided on (distance, last speed, gap, moves) within bounds, and nothing else', () => {
   const t = Date.now()
   const classes = new Set(['sheet', 'grab'])

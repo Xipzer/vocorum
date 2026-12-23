@@ -16,6 +16,7 @@ import { appReady } from './native.ts'
 import { displayTouches } from './show-touches.ts'
 import { onTap } from './haptics.ts'
 import { onLineFault } from './run-line.ts'
+import { onMicLive } from './app-mic.ts'
 import { watchStrokes, type Cause, type Stroke } from './strokes.ts'
 import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecord, type NativeKind, type ReleaseKind } from './perf.ts'
 
@@ -26,8 +27,8 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw. A stroke over a list (strokes.ts) keeps what the list did under it and what
 // happened to the list on the way (`by`), a write of its place with where in the app's code it was.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | 'native-glide' | 'fault'
-export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }> }
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | 'mic-live' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | 'native-glide' | 'fault'
+export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }>; took?: Record<string, number> }
 
 /** What the namer reads of an element: nothing that holds content. */
 export type Named = { tagName: string; className?: unknown; getAttribute(name: string): string | null; parentElement: Named | null }
@@ -351,6 +352,9 @@ export class Recorder {
     // Each tap the app was asked to play in his hand (haptics.ts).
     // Told once it was played: kept at the moment it was asked for, so it stands in its order, and an erase meanwhile takes it.
     this.off.push(onTap(({ at, ...tap }) => this.add({ k: 'haptic', ...tap, t: Math.round(Date.now() - (performance.now() - at)), m: Math.round(at) })))
+
+    // A press on the microphone, once it records (app-mic.ts): kept at the press.
+    this.off.push(onMicLive(({ at, ...live }) => this.add({ k: 'mic-live', ...live, t: Math.round(Date.now() - (performance.now() - at)), m: Math.round(at) })))
 
     // Key presses as a count per burst, with the field they went to. Never which keys.
     let keys = 0, keysEnd = 0, keysIn: string | undefined

@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { TelemetryBatch } from '../src/telemetry.ts'
 import { behaviour, engine, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -254,7 +255,7 @@ test.skipIf(!runs)('the button loses a real finger in the middle of a slide: let
 }, 60_000)
 
 test.skipIf(!runs)('how long each step of the opening took in the app is in the device log', async () => {
-  const s = await scene({ took: { session: 210, voice: 140, engine: 60 } })
+  const s = await scene({ took: { session: 210, voice: 140, engine: 60, haptics: 1 } })
   try {
     await s.hold()
     await live(s.p)
@@ -262,6 +263,13 @@ test.skipIf(!runs)('how long each step of the opening took in the app is in the 
     const totals = await s.p.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number; ms: number }> } }).perfLog().totals)
     expect(['session', 'voice', 'engine'].map((step) => totals[`mic-app-${step}`]?.ms)).toEqual([210, 140, 60])
     expect(totals['mic-live-cold']?.n).toBe(1)
+    // And in the owner's record: the page's own log goes with the next start of the app.
+    await s.p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    const dir = path.join(f.hub.options.paths.root, 'telemetry')
+    const kept = () => fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.jsonl') && !file.endsWith('.hub.jsonl')).flatMap((file) => fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter(Boolean))
+      .flatMap((line) => (JSON.parse(line) as TelemetryBatch).events).filter((e) => e.k === 'mic-live')
+    await expect.poll(() => kept().filter((e) => e.took).map(({ s: state, took }) => ({ state, took }))).toEqual([{ state: 'cold', took: { session: 210, engine: 60, haptics: 1 } }])
+    expect(kept().every((e) => e.ms! > 0)).toBe(true)
   } finally { await s.p.context().close() }
 }, 60_000)
 
