@@ -342,10 +342,11 @@ export function createDraftFiles(deps: {
     const there = list(draft).find((x) => x.key === key)?.there
     if (!there) return undefined
     const bytes = await deps.fetchBack(there.at, true)
-    const at = home(draft, key)
-    if (!bytes || list(at).find((x) => x.key === key)?.there !== there) return bytes
+    const at = home(draft, key), now = list(at).find((x) => x.key === key)
+    if (!bytes || now?.there !== there || now.file) return bytes
     const file = fileOf(bytes, there.file)
-    patch(at, key, { file, there: undefined, ...(visual(file.type) && { preview: URL.createObjectURL(file) }) })
+    // On its way up again it keeps its place at the hub until it is there: the device may have no room for it.
+    patch(at, key, { file, ...(now.attachment && { there: undefined }), ...(visual(file.type) && { preview: URL.createObjectURL(file) }) })
     return file
   }
   // Asked for just now, and no answer: not again at every other answer of the hub's.

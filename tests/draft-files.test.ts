@@ -219,11 +219,11 @@ test('renamed before its bytes have come, it waits for the hub and goes up under
 
 for (const how of ['its bytes only at the hub', 'too big to keep here'] as const) test(`renamed while the hub is away, ${how}, and the app is started again: it goes up under its new name once the hub is back`, async () => {
   const disk = new Map<string, KeptFile[]>(), up: Array<[string, number]> = [], big = how === 'too big to keep here'
-  const size = big ? FILE_KEPT_MAX + 1 : 12, hub = { away: false }
+  const size = big ? FILE_KEPT_MAX + 1 : 12, hub = { away: false, stops: false }
   if (!big) disk.set('draft:a', [{ key: 'k', name: 'big.mov', description: '', spoiler: false, file: { name: 'big.mov', type: 'video/quicktime', lastModified: 7 }, attachment: { id: '9', filename: 'big.mov', size, url: '/x' } }])
   const start = async () => {
     const files = createDraftFiles({
-      upload: async (file, filename) => { if (hub.away) throw new Error('away'); up.push([filename, file.size]); return { id: String(9 + up.length), filename, size: file.size, url: '/x' } },
+      upload: async (file, filename) => { if (hub.away) throw new Error('away'); if (hub.stops) await new Promise(() => {}); up.push([filename, file.size]); return { id: String(9 + up.length), filename, size: file.size, url: '/x' } },
       fetchBack: async (_a, bytes) => hub.away ? undefined : new Blob(bytes ? [new Uint8Array(size)] : []),
       unreached: (e) => (e as Error).message === 'away',
       keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, f) : disk.delete(d)) },
@@ -247,6 +247,15 @@ for (const how of ['its bytes only at the hub', 'too big to keep here'] as const
   const one = () => files.list('draft:a')[0]
   expect([one()?.name, one()?.spoiler, one()?.waiting, one()?.attachment]).toEqual(['big.mov', true, true, undefined])
   hub.away = false
+  // Its bytes are here, and the app is ended while it goes up.
+  hub.stops = true
+  files.resume()
+  await new Promise((r) => setTimeout(r, 0))
+  await files.flushed()
+  expect(one()!.file!.size).toBe(size)
+  hub.stops = false
+  files = await start()
+  expect(one()?.spoiler).toBe(true)
   files.resume()
   await new Promise((r) => setTimeout(r, 0))
   await files.flushed()
