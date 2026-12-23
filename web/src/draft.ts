@@ -21,7 +21,7 @@ import type { Attachment } from './api.ts'
 import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
 import { draftOf, storedInput, writer } from './input-owner.ts'
 import { keepText } from './keep-text.ts'
-import { onceRead, opens } from './device-db.ts'
+import { allOpen, onceRead, opens } from './device-db.ts'
 import { damaged, UnreadableFile } from './unreadable-file.ts'
 import { DROPPED } from './upload-stop.ts'
 
@@ -630,7 +630,7 @@ export function createDraftFiles(deps: {
         const kept = async () => (await deps.keep.load(draft)) ?? []
         const read = await onceRead(async () => {
           const files = await kept()
-          return (await Promise.all(files.map((k) => !k.blob || !lost.has(k.key) || opens(k.blob)))).every(Boolean) ? files : undefined
+          return await allOpen(files.filter((k) => lost.has(k.key))) ? files : undefined
         })
         for (const k of read ?? await kept().catch(() => [])) {
           const at = home(draft, k.key), u = list(at).find((x) => x.key === k.key)

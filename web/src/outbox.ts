@@ -25,6 +25,7 @@ import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
+import { allOpen, onceRead } from './device-db.ts'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
@@ -959,7 +960,13 @@ async function postWithRecovery(o: Outgoing, generation: number) {
   try { return await post(o) } catch (e) {
     // Only the explicit file-gone refusal guarantees that no message landed.
     if (!(e instanceof ApiError && e.reason === 'file-gone' && o.fileKey && o.attachments)) throw e
-    const files = await loadFiles(o.fileKey)
+    const { fileKey } = o
+    // Read until all of them can be: where they cannot, the hub's refusal stands, with its Retry.
+    const files = await onceRead(async () => {
+      const kept = await loadFiles(fileKey)
+      if (!kept) return null
+      return await allOpen(kept) ? kept : undefined
+    })
     const owned = () => inFlight === o && activeWriter(o.owner, generation) && pending(o)
     if (!owned()) return
     if (!files || files.length !== o.attachments.length) throw e

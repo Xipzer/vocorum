@@ -6,6 +6,7 @@ import { bindInput } from '../web/src/input-owner.ts'
 import { store } from '../web/src/store.ts'
 import { arrived, discard, drain, retry, send, sendWithFiles, waitingIn } from '../web/src/outbox.ts'
 import type { DraftFile } from '../web/src/draft.ts'
+import { UnreadableFile } from '../web/src/unreadable-file.ts'
 
 const { staged, upload } = vi.hoisted(() => ({ staged: new Map<string, unknown[]>(), upload: vi.fn() }))
 vi.mock('../web/src/voiceDraft.ts', () => ({
@@ -78,6 +79,25 @@ for (const deleted of [true, false]) test(`replacement upload after a manual ret
   expect(waitingIn(channelId)).toEqual([])
   expect(staged.size).toBe(0)
   expect(rows().map(row => row.id)).toEqual(deleted ? [] : ['81'])
+})
+
+test('the hub has lost a file and storage cannot give the device\'s own yet: it is read again, and the message goes once', async () => {
+  const picture = new File(['picture'], 'sample.png', { type: 'image/png' })
+  const dead = Object.assign(new Blob(['picture']), { slice: () => ({ arrayBuffer: () => Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError')) }) })
+  const staging = (blob: Blob) => { for (const [key, kept] of staged) staged.set(key, kept.map((file) => ({ ...file as object, blob }))) }
+  const again = vi.spyOn(api, 'upload').mockImplementation(async (file) => {
+    if (file === dead) throw new UnreadableFile('The file has changed or is gone. Add it again.')
+    return photo('222')
+  })
+  const post = vi.spyOn(api, 'send').mockImplementationOnce(async () => { staging(dead); throw new ApiError(400, 'Expired', 'file-gone') }).mockResolvedValue(message({ attachments: [photo('222')] }))
+  const sent = await sendWithFiles({ channelId, content: '', attachments: [photo('111')] }, [{ key: 'one', name: 'sample.png', file: picture }] as DraftFile[])
+  if (!sent.saved) throw new Error(sent.error)
+  await vi.advanceTimersByTimeAsync(500)
+  staging(picture)
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect((await sent.answer).id).toBe('81')
+  expect(again.mock.calls.map(([file]) => file)).toEqual([picture])
+  expect(post.mock.calls.map(([, body]) => body.attachmentIds)).toEqual([['111'], ['222']])
 })
 
 for (const result of ['late', 'lost', 'edit'] as const) test(`gateway confirmation beats ${result} HTTP response`, async () => {
