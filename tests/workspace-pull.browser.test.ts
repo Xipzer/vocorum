@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder } from 'discord.js'
+import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { finger, frames, settle, springAt } from './touch-kit.ts'
 
@@ -121,6 +122,12 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
   } finally { await p.context().close() }
 }, 40_000)
 
+/** With motion back on the sheet comes up once more: at rest again. */
+const arrived = async (p: Page) => {
+  await p.locator('html:not([data-motion=reduce])').waitFor({ state: 'attached' })
+  await p.locator('.wsp-sheet').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => {}))
+}
+
 for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
   test.skipIf(!run)(`Workspace catches a ${cancel ? 'cancelled' : 'released'} pull at contact, ${theme}`, async () => {
     const p = await f.page('phone', { theme }, { ios: true })
@@ -144,6 +151,7 @@ for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
       await p.locator(`#m-${post.id}`).locator('button.text-file-name').press('Enter')
       await sheet.locator('.look-doc h1').waitFor()
       await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await arrived(p)
       await sheet.evaluate(el => {
         document.addEventListener('touchstart', () => {
           document.body.dataset.down = String(el.getBoundingClientRect().top)
@@ -208,6 +216,7 @@ for (const theme of ['vocorum', 'dark']) for (const action of ['resize', 'file',
       await p.locator(`#m-${post.id}`).locator('button.text-file-name').press('Enter')
       await sheet.locator('.look-doc h1').waitFor()
       await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await arrived(p)
       await touch('touchStart', 645)
       await touch('touchMove', 740)
       // Caught two frames into its return, however late the next contact comes.

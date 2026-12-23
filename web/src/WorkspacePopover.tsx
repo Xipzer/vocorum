@@ -32,7 +32,8 @@ import { elsewhereRow } from './elsewhere.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, store, useStore } from './store.ts'
-import { displayName } from './text.ts'
+import { popSheetMotion } from './motion.ts'
+import { displayName, leave } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
@@ -327,7 +328,11 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       box.current?.focus({ preventScroll: true })
     }
   }, [phone, mode, item?.id, item?.output?.kind, menuAt, items])
+  const gone = useRef(false)
   const giveBack = () => {
+    // Once: a phone's sheet still slides away as he goes on in the chat.
+    if (gone.current) return
+    gone.current = true
     const now = opener && openerNow(opener)
     // Opened by its address (a reload, a link, Back), nothing had focus: the page body is no opener.
     const back = now && now !== document.body && now.getClientRects().length && !now.matches(':disabled')
@@ -336,7 +341,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   }
   const close = () => {
     giveBack()
-    onClose()
+    if (phone) leave(box.current, onClose, popSheetMotion().out, true)
+    else onClose()
   }
   // Closed by its address (Back, Forward, a link) it unmounts without close: the keyboard still goes back.
   const leaving = useRef(giveBack)
@@ -550,15 +556,16 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         },
         end(dy, speed, cancelled) {
           setHeld(false)
-          setPull(null)
-          if (cancelled || (!header && dy <= 0)) return
+          if (cancelled || (!header && dy <= 0)) return setPull(null)
           const now = h - dy, hs = heights()
           let to: number | 'close'
           if (speed > 0.5) to = hs.filter(height => height < now - 2).at(-1) ?? 'close'
           else if (speed < -0.5) to = hs.find(height => height > now + 2) ?? hs.at(-1)!
           else to = now < hs[0]! - 70 ? 'close' : hs.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
-          if (to === 'close') close()
-          else setStop(header ? hs.indexOf(to) : Math.min(stop, hs.indexOf(to)))
+          // It goes from where the finger left it.
+          if (to === 'close') return close()
+          setPull(null)
+          setStop(header ? hs.indexOf(to) : Math.min(stop, hs.indexOf(to)))
         },
       }
     })

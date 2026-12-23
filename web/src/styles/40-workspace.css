@@ -772,9 +772,22 @@ html:not([data-desktop]) {
   border-width: 1px 0 0;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   transition: height var(--nav, 0.25s) var(--nav-ease, ease-out);
+  /* It comes and goes as a page in a drawer does (13-sheets-menus.css, .panel-sheet). */
+  animation: sheet-in var(--sheet-move) var(--sheet-ease);
 }
 .workspace-pop.wsp-sheet[data-dragging] {
   transition: none;
+}
+.workspace-pop.wsp-sheet[data-leaving] {
+  transform: translateY(100%);
+  transition: transform var(--popsheet-out) var(--popsheet-out-ease);
+  animation: none;
+}
+html[data-motion='reduce'] .workspace-pop.wsp-sheet {
+  animation: none;
+}
+.workspace-pop.wsp-sheet:is(.at-tall, .at-full)[data-leaving] {
+  transition-duration: var(--popsheet-out-whole);
 }
 .workspace-pop.wsp-sheet.at-full {
   border-radius: 0;
