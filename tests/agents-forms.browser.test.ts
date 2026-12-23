@@ -62,7 +62,7 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       const dismiss = fence.getByRole('button', { name: 'Dismiss' }).filter({ visible: true }).first()
       await (touch ? dismiss.tap() : dismiss.click())
       await expect.poll(() => counts(p)).toEqual(all(n - 1))
-      const undo = p.locator('.agents-panel .ov-feedback').getByRole('button', { name: 'Undo' })
+      const undo = p.locator('.agents-panel .cm-toast').getByRole('button', { name: 'Undo' })
       await (touch ? undo.tap() : undo.click())
       await expect.poll(() => counts(p)).toEqual(all(n))
       await expect.poll(() => forms(fence)).toEqual(['The gate 3 questions', 'The posts 1 question'])

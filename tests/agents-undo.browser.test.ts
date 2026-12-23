@@ -29,7 +29,7 @@ const open = async (size: { width: number; height: number }, touch: boolean) => 
   return p
 }
 const titles = (p: Page) => p.locator('.agents-panel .ov-item .ov-title').evaluateAll((all) => all.map((t) => t.firstChild?.textContent?.trim() ?? ''))
-const strip = (p: Page) => p.locator('.agents-panel .ov-feedback')
+const strip = (p: Page) => p.locator('.agents-panel .cm-toast')
 const undo = (p: Page) => strip(p).getByRole('button', { name: 'Undo' })
 
 test.skipIf(!behaviour)('a desktop: Dismiss offers Undo, which brings every row dismissed since back', async () => {

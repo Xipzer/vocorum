@@ -190,7 +190,7 @@ test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissin
   expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   // A slip is undone where agents' alerts are (the coordinator's ruling, 19 Dec; Discord has none):
   // the Undo line puts the row back in its place and tells the hub.
-  const status = p.locator('.inbox-panel .inbox-feedback')
+  const status = p.locator('.inbox-panel .cm-toast')
   await expect.poll(async () => (await status.innerText()).trim()).toMatch(/^Notification removed\s*Undo$/)
   await status.getByRole('button', { name: 'Undo' }).tap()
   await expect.poll(() => line.count()).toBe(1)

@@ -4,12 +4,15 @@
 // something to press, stands over the message box of the chat on screen, which gives it room as it gives a reply's
 // bar; else on the head bar, over whatever page, list or sheet he is on, with Back beside it on a phone. A failure
 // looks like one, is announced as one, and has a Dismiss. Each goes as it came.
+// What is done to a row of a panel or page (dismissed, with Undo) is said there, by PanelNotice, on room of its own at
+// the foot: the list ends above it.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icons.tsx'
 import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
+import { focusHome } from './live-rows.ts'
 import { store, useStore, type Notice } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 
@@ -59,12 +62,23 @@ export function NoticeSlot({ chat }: { chat: string }) {
   return <div ref={ref} className="notice-slot">{said && <Snackbar bar={bar} {...said} />}</div>
 }
 
+// Whether a panel lies over the place of a notice in this foot: the Inbox, a search, the Workspace over the chat. It was
+// cut off by it. A menu or a tip is gone in a moment and moves nothing.
+function under(el: HTMLElement) {
+  const r = el.parentElement!.getBoundingClientRect(), chat = el.closest('.chat')
+  return [r.left + 16, r.left + r.width / 2, r.right - 16].some((x) => {
+    const over = document.elementFromPoint(x, r.top - 20)
+    return Boolean(over && chat && !chat.contains(over) && !over.contains(chat) && !over.closest('.sheet-layer, [role=menu], [role=tooltip]'))
+  })
+}
+
 // The foot to stand in: its own chat's, else the one he is in, else the first. Not one a phone has slid
 // away or a page or dialog covers.
 function footFor(chat: string | undefined, covered: boolean) {
   if (covered) return null
   const seen = [...slots.keys()].filter((el) => !el.closest('[aria-hidden=true], [inert]') && el.parentElement!.getClientRects().length)
-  return seen.find((el) => slots.get(el) === chat) ?? seen.find((el) => el.closest('.chat')?.contains(document.activeElement)) ?? seen[0] ?? null
+  const free = seen.filter((el) => !under(el))
+  return free.find((el) => slots.get(el) === chat) ?? free.find((el) => el.closest('.chat')?.contains(document.activeElement)) ?? free[0] ?? null
 }
 
 /** One in the app's shell: how long a notice stays, and drawing it where no chat does. */
@@ -87,8 +101,10 @@ export function Notices() {
     if (!notice || isPill(notice)) return
     const marks = new MutationObserver(changed)
     marks.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['aria-hidden', 'inert'] })
-    return () => marks.disconnect()
-  }, [notice])
+    // A panel opened over it, or closed, carries no such mark; it may still be moving when it is there.
+    const look = window.setInterval(() => { if (footFor(notice.chat, layer && phone) !== foot) changed() }, 200)
+    return () => { marks.disconnect(); window.clearInterval(look) }
+  }, [notice, layer, phone])
   useEffect(() => {
     if (!notice || held) return
     const timer = window.setTimeout(() => store.clearNotice(notice), !notice.pill && (notice.bad || notice.action) ? FAILED_MS : DONE_MS)
@@ -161,6 +177,17 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
           <Icon name="close" size={16} />
         </button>
       )}
+    </div>
+  )
+}
+
+/** What was done to a row here, with Undo: the last child of the panel or page, under its list. `offer`: useOffer's. */
+export function PanelNotice({ text, bad, undo, busy, offer }: { text: string; bad?: boolean; undo?: () => void; busy?: boolean; offer: object }) {
+  return (
+    <div className={`snackbar cm-toast${bad ? '' : ' ok'}`} {...focusHome} {...offer} data-row-action="" role={bad ? 'alert' : 'status'}>
+      <Icon name={bad ? 'error' : 'check'} size={18} />
+      <span>{text}</span>
+      {undo && <button className="link-button snackbar-action" disabled={busy} onClick={undo}>Undo</button>}
     </div>
   )
 }

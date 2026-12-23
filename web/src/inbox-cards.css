@@ -32,7 +32,6 @@
 .inbox-card .inbox-words .cm-text[data-expanded=false] { max-height: 640px; overflow: hidden; }
 .inbox-file { color: var(--text-muted); overflow-wrap: anywhere; }
 
-.inbox-feedback { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .inbox-alert {
   position: relative;
   & .result.thread-row { width: 100%; }

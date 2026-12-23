@@ -258,7 +258,7 @@ test.skipIf(!behaviour)('a phone: a removal the hub refuses says it failed, not 
     const items = await hold(p, row)
     await items.filter({ hasText: 'Remove Notification' }).tap()
     await sheetGone(p)
-    const said = page.locator('.inbox-feedback')
+    const said = page.locator('.cm-toast')
     await expect.poll(() => said.innerText().catch(() => '')).toMatch(/^Could not remove the notification/)
     expect(await said.getAttribute('role')).toBe('alert')
     expect(await said.getByRole('button', { name: 'Undo' }).count()).toBe(0)

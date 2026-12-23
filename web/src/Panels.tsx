@@ -23,6 +23,7 @@ import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type CodeWays, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
 import { AuthorAvatar, Avatar, GuildPicture, StatusDot } from './Avatar.tsx'
+import { PanelNotice } from './notices.tsx'
 import { useOffer } from './offer.ts'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -1236,24 +1237,8 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           )}
         </div>
       </StillRows>
-      {undo?.toast && (
-        <div className="snackbar ok cm-toast" {...focusHome} {...undoOffer} data-row-action="" role="status">
-          <Icon name="check" size={18} />
-          <span>{`Cleared ${undo.count} old FYI ${undo.count === 1 ? 'mention' : 'mentions'}`}</span>
-          <button className="link-button snackbar-action" onClick={back}>
-            Undo
-          </button>
-        </div>
-      )}
-      {gone && gone.length > 0 && (
-        <div className="snackbar ok cm-toast" {...goneOffer} role="status">
-          <Icon name="check" size={18} />
-          <span>{`Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`}</span>
-          <button className="link-button snackbar-action" onClick={takeBack}>
-            Undo
-          </button>
-        </div>
-      )}
+      {undo?.toast && <PanelNotice text={`Cleared ${undo.count} old FYI ${undo.count === 1 ? 'mention' : 'mentions'}`} undo={back} offer={undoOffer} />}
+      {gone && gone.length > 0 && <PanelNotice text={`Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`} undo={takeBack} offer={goneOffer} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </>
   )
@@ -1840,10 +1825,6 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
       </div>}
-      {tab === 'you' && feedback?.viewer === alerts.viewer && <div className="panel-meta inbox-feedback" {...focusHome} {...feedbackOffer} data-row-action="" role={feedback.error ? 'alert' : 'status'}>
-        {feedback.text}
-        {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
-      </div>}
       {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</StillRows>
       : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
@@ -1925,6 +1906,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         </>}
       </StillRows>
       )}
+      {tab === 'you' && feedback?.viewer === alerts.viewer && <PanelNotice text={feedback.text} bad={feedback.error} undo={feedback.undo} busy={marking} offer={feedbackOffer} />}
     </Panel>
   )
 }

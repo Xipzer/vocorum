@@ -6,6 +6,8 @@ import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { runKey } from './run-actions.tsx'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
+import { PanelNotice } from './notices.tsx'
 import { useOffer } from './offer.ts'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -232,6 +234,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   // A question answered from its row goes without one.
   const [undo, setUndo] = useState<Array<() => void>>([])
   const offer = useOffer(undo.length > 0 && undo, () => setUndo([]))
+  const at = useRef<HTMLDivElement>(null)
   const { onOpen, onForm, onDismiss } = useStable({ onOpen: openLatest, onForm: formLatest, onDismiss: (session: SessionSummary, offer?: boolean, forms = NO_FORMS, formsOnly?: boolean) => {
     const done = !formsOnly && dismiss(session)
     if (!offer) return
@@ -286,12 +289,11 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   const row = (id: string) => ({ onOpen, onForm, names, onDismiss, arriving: known.current !== null && !known.current.has(id) })
   const { title, icon, none } = LISTS[only]
   const noAgents = useStore(agentless)
-  return (
-    <div className="ov" {...hold}>
-      {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status" {...offer}>
-        {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
-        <button className="link-button" onClick={() => { for (const back of [...undo].reverse()) back(); setUndo([]) }}>Undo</button>
-      </div>}
+  return (<>
+    {/* Outside the list: the pointer on it does not hold the rows as they are. What he brings back shows at once. */}
+    {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
+      undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
+    <div ref={at} className="ov" {...hold}>
       {!shown.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read ? '' : ' earlier'}`} inert={!read}>
@@ -315,5 +317,5 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
         </div>
       )}
     </div>
-  )
+  </>)
 })
