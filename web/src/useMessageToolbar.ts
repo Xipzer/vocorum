@@ -104,24 +104,18 @@ let shift = false
 const shiftWatchers = new Set<() => void>()
 const setShift = (on: boolean) => { if (on !== shift) { shift = on; shiftWatchers.forEach((w) => w()) } }
 function watchShift(w: () => void) {
-  if (!shiftWatchers.size) {
-    addEventListener('keydown', onShiftKey, true)
-    addEventListener('keyup', onShiftKey, true)
-    addEventListener('blur', offShift)
-  }
   shiftWatchers.add(w)
-  return () => {
-    shiftWatchers.delete(w)
-    if (shiftWatchers.size) return
-    removeEventListener('keydown', onShiftKey, true)
-    removeEventListener('keyup', onShiftKey, true)
-    removeEventListener('blur', offShift)
-    shift = false
-  }
+  return () => { shiftWatchers.delete(w) }
 }
-function onShiftKey(e: KeyboardEvent) { setShift(e.shiftKey) }
-function offShift() { setShift(false) }
-/** Shift held while `on` (the row owns the bar); false otherwise, with nothing listening. */
+// Heard all the time, not only while a bar stands: held before the pointer came, or as it went on to the next
+// message, Shift was missed there on a Mac, whose Shift does not repeat.
+if (typeof window !== 'undefined') {
+  const onShiftKey = (e: KeyboardEvent) => setShift(e.shiftKey)
+  window.addEventListener('keydown', onShiftKey, true)
+  window.addEventListener('keyup', onShiftKey, true)
+  window.addEventListener('blur', () => setShift(false))
+}
+/** Shift held while `on` (the row owns the bar); false otherwise. */
 export function useShiftHeld(on: boolean) {
   return useSyncExternalStore(on ? watchShift : noWatch, () => on && shift)
 }

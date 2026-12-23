@@ -111,3 +111,18 @@ test.skipIf(!behaviour)(`the Delete key with Shift, and Pin Message with Shift, 
   expect(await p.getByText(/^(Pin|Delete) message\?$/).count()).toBe(0)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)(`Shift held before the pointer comes: each message he passes has the bar for it (${engine})`, async () => {
+  const { p, row } = await scene()
+  const first = p.locator('.message').filter({ hasText: FIRST })
+  await p.locator('.chat-title').hover()
+  // Once, as a Mac says it: only Windows and Linux repeat a held Shift.
+  await p.keyboard.down('Shift')
+  for (const message of [first, row, first]) {
+    await message.hover()
+    await message.locator('.message-actions.shift').waitFor({ timeout: 3000 })
+  }
+  await p.keyboard.up('Shift')
+  await first.locator('.message-actions:not(.shift)').waitFor({ timeout: 3000 })
+  await p.context().close()
+}, 60_000)
