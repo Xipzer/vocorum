@@ -611,6 +611,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
     for (const [kind, code, reason] of [
       ['expired', 410, /unavailable|not available/i], ['denied', 403, /access/i], ['temporary', 503, /try again/i],
       ['empty', 200, /empty|incomplete/i], ['partial', 206, /incomplete/i], ['truncated', 200, /incomplete/i], ['interrupted', 200, /try again/i],
+      ['too large', 200, /up to 64 MB. Save this one on a computer/],
     ] as const) test.skipIf(!behaviour || engine !== 'chromium')(`archive download rejects ${kind} bytes before a good retry: ${label}`, async () => {
       const file = archive(87, 'archive.zip')
       const { p, row, open, check, shot } = await scene(size, theme, { attachments: [file] })
@@ -630,6 +631,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
             }))
             const headers = new Headers()
             if (kind === 'truncated') headers.set('content-length', '8')
+            if (kind === 'too large') headers.set('content-length', String(65 * 1024 * 1024))
             if (kind === 'partial') headers.set('content-range', 'bytes 0-3/8')
             return new Response(kind === 'empty' ? '' : 'part', { status: code, headers })
           }

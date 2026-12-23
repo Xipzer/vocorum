@@ -34,7 +34,8 @@ export function originalProblem(response: Response, received?: number, allowEmpt
 
 let offer: ((ready: Ready | null) => void) | undefined
 let loading: { request: AbortController; valid: () => boolean } | undefined
-const failed = () => showCopyResult(false, 'Could not share this file. Try Open Media Link in Safari.')
+const failed = () => showCopyResult(false, 'Could not share this file. Try again.')
+const tooLarge = () => showCopyResult(false, 'This app saves files up to 64 MB. Save this one on a computer.')
 const cancelled = (e: unknown) => e === 'cancelled' || (e instanceof DOMException && e.name === 'AbortError')
 
 async function share(ready: Ready, retry: boolean) {
@@ -73,14 +74,17 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
     if (problem) return showCopyResult(false, problem)
     // Older shells have no native streaming export. Bound the in-memory fallback.
     const limit = 64 * 1024 * 1024
-    if (!response.body || Number(response.headers.get('content-length')) > limit) throw new Error()
+    if (!response.body) throw new Error()
+    // Known before a byte of it is taken: the request ends with it.
+    if (Number(response.headers.get('content-length')) > limit) { request.abort(); return tooLarge() }
     const reader = response.body.getReader()
     const chunks: Uint8Array<ArrayBuffer>[] = []
     let size = 0
     for (;;) {
       const { value, done } = await reader.read()
       if (done) break
-      if (!valid() || (size += value.length) > limit) { await reader.cancel(); throw new Error() }
+      if (!valid()) { await reader.cancel(); return }
+      if ((size += value.length) > limit) { await reader.cancel(); return tooLarge() }
       chunks.push(value)
     }
     if (!valid()) return
