@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, IOS_APP_FEATURES, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 
@@ -52,16 +53,17 @@ test.skipIf(!behaviour)('in the app, the message sheet opens at its half height,
   } finally { await p.context().close() }
 }, 60_000)
 
-// A chat with no message box ends in a bar of its own (an archived thread's, here). With a keyboard
+// A chat with no message box ends in a bar of its own (one he cannot write in, here). With a keyboard
 // up for a field elsewhere, that bar is the chat's foot as the box is: it stands above the keyboard,
 // and the list ends at it. (Only the box was lifted: the list, which gives up the keyboard's room
 // in every chat, then ended in mid-air above a bar left under the keyboard.)
 test.skipIf(!behaviour)('in the app, a chat that ends in a bar and not a box keeps that bar above the keyboard, the list ending at it', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Closed work' })
-  for (let i = 0; i < 30; i++) await thread.send(`Line ${i} of a thread that was then archived.`)
-  await thread.setArchived(true)
+  for (let i = 0; i < 30; i++) await thread.send(`Line ${i} of a thread he can only read.`)
   const p = await f.page('phone', {}, { touch: true, ios: true })
   try {
+    await rewriteState(p, state => ({ ...state, threads: state.threads.map(c => c.id === thread.id ? { ...c, permissions: String(1024n | 65536n) } : c) }))
+    await p.reload()
     await f.go(p, `#/c/${thread.id}`)
     await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
     await p.locator('.chat > .chat-foot > .archived-bar').waitFor()

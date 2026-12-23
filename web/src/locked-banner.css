@@ -21,7 +21,7 @@
   height: 28px;
   padding: 0 14px;
   background: color-mix(in srgb, var(--backdrop, var(--bg-2)), #fff 8%);
-  color: var(--text-muted);
+  color: var(--text-strong);
   font: var(--fw-semibold) 14px/18px var(--font);
 }
 /* Phone: leave room between the notice and the action. Unlock's touch area
@@ -36,16 +36,10 @@
   .locked-banner .locked-unlock {
     position: relative;
     height: 32px;
-    color: var(--text-strong);
   }
   .locked-banner .locked-unlock::after {
     content: '';
     position: absolute;
     inset: -6px 0;
-  }
-}
-@media (hover: hover) {
-  .locked-banner .locked-unlock:hover:not(:disabled) {
-    color: var(--text-strong);
   }
 }

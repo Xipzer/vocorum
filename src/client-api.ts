@@ -1676,7 +1676,10 @@ export class ClientApi {
     // Queue, fork or add instead of interrupting: only where the thread's agent takes it now, never
     // turned into an interrupt. A forward carries none.
     const chosen = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()
-    if (chosen && !(await this.hub.queues.offered(channelId, chosen))) throw new HttpError(409, chosen === 'add' ? 'This thread does not take an added message now' : 'This thread does not take a queued or forked message now')
+    // Writing in an archived thread opens it (thread-touched.ts, for whoever writes). A send opens it first, as on
+    // Discord: a bot that started since knows only the open threads, and hears nothing said in another. Nor is a
+    // queue on offer there before: the hub keeps no session of an archived thread.
+    const reopen = async (archived = false) => { if (thread && channel.archived) await this.hub.twin.simulateThreadArchive({ channelId, archived }) }
     // Sending a message in a thread joins it, as on Discord.
     const sent = async <T>(message: T) => {
       if (thread) await this.hub.twin.simulateThreadMember({ channelId, userId: v.userId, joined: true })
@@ -1689,6 +1692,7 @@ export class ClientApi {
       if (body['content'] || chosen || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
       const from = await this.prisma.channel.findUnique({ where: { id: source.channelId } })
       if (grant !== this.hub.access.generation) throw new HttpError(409, 'Permissions changed. Check the source and destination again.')
+      await reopen()
       const forwarded = await this.hub.twin.simulateUserMessage({
         channelId,
         userId: v.userId,
@@ -1715,6 +1719,12 @@ export class ClientApi {
     const replied = replyTo && await this.hub.access.can(v.userId, channelId, P.READ_MESSAGE_HISTORY) ? await this.messageIn(v, channelId, replyTo).catch((error) => { if (error instanceof HttpError && error.status === 404) return null; throw error }) : null
     const pinged = replied && replied.authorId !== v.userId && (allowed ? allowed.replied_user === true : true) ? await this.prisma.user.findUnique({ where: { id: replied.authorId } }) : null
     const delivery = chosen ?? (thread && body['join'] === true ? await this.joined(v, channelId, body['join_after']) : null)
+    // After every other check: what is refused leaves the thread as he closed it.
+    await reopen()
+    if (chosen && !(await this.hub.queues.offered(channelId, chosen))) {
+      await reopen(true)
+      throw new HttpError(409, chosen === 'add' ? 'This thread does not take an added message now' : 'This thread does not take a queued or forked message now')
+    }
     const message = await this.hub.twin.simulateUserMessage({
       channelId,
       userId: v.userId,

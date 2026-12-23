@@ -106,6 +106,44 @@ test('the choice is offered only after the bot says it takes it on a live connec
   expect((await t.hub.twin.prisma.message.findMany({ where: { channelId: thread.id, content: { in: ['later please', 'odd', 'x'] } } })).length).toBe(0)
 })
 
+test('a message in an archived thread opens it and reaches the bot, sent plainly or to the queue', async () => {
+  const thread = await session('closed-last-week')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  for (const delivery of [undefined, 'queue']) {
+    expect((await owner.fetch(`/client/channels/${thread.id}`, { method: 'PATCH', json: { archived: true } })).status).toBe(200)
+    await waitFor(() => !summary(thread.id))
+    const res = await send(thread.id, { content: `one more thing, ${delivery ?? 'now'}`, ...(delivery && { delivery }) })
+    expect(res.status).toBe(200)
+    const sent = (await res.json()) as Sent
+    const got = await waitFor(() => raws.find((p) => p.d['id'] === sent.id))
+    expect(got.d['delivery']).toBe(delivery)
+    await waitFor(async () => !(await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: thread.id } })).archived)
+    await waitFor(() => summary(thread.id)?.sendChoice === true)
+  }
+})
+
+test('a refused send leaves an archived thread archived', async () => {
+  const thread = await session('closed-for-good')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  for (const [id, body, status] of [[thread.id, { content: '', delivery: 'queue' }, 400], [thread.id, { content: '' }, 400], [thread.id, { content: 'and this', delivery: 'add' }, 409]] as const) {
+    await owner.fetch(`/client/channels/${id}`, { method: 'PATCH', json: { archived: true } })
+    expect((await send(id, body)).status).toBe(status)
+    expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id } })).archived).toBe(true)
+  }
+})
+
+// A bot that started while the thread was archived was never told of it: its library hands on no message of a chat it does not know.
+test('a bot that started after a thread was archived gets the message that opens it', async () => {
+  const thread = await session('closed-before-the-start')
+  await owner.fetch(`/client/channels/${thread.id}`, { method: 'PATCH', json: { archived: true } })
+  const late = await connect(token), heard: string[] = []
+  late.on('messageCreate', (m) => heard.push(m.content))
+  expect(late.channels.cache.has(thread.id)).toBe(false)
+  expect((await send(thread.id, { content: 'are you still there' })).status).toBe(200)
+  await waitFor(() => heard.includes('are you still there'))
+  await late.destroy()
+})
+
 test('a queued send reaches the bot beside its text, keeps it through an edit, and its outcome is what the bot reports', async () => {
   const thread = await session('queued-send')
   await waitFor(() => summary(thread.id)?.sendChoice === true)

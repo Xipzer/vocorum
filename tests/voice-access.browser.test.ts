@@ -133,6 +133,17 @@ for (const theme of ['vocorum', 'dark']) for (const [stage, loss, delivery] of c
         await p.locator('.message.waiting .send-waiting').waitFor()
         blocked = true
       } else await refresh(true)
+      // An archived thread is still written in: he records on, and his Send opens it.
+      if (stage === 'locked' && loss === 'archive') {
+        await p.locator('.locked-banner').first().waitFor()
+        expect(await audio.evaluate(s => s.stream.getTracks().every(t => t.readyState === 'live'))).toBe(true)
+        retrying = true
+        await p.locator('.composer .send').tap()
+        await p.locator(`#m-${postedId}`).waitFor()
+        expect(posts.map(post => post.destination)).toEqual([id])
+        expect(await saved(p)).toHaveLength(0)
+        return
+      }
       // Reload the waiting row before its retry timer. Waiting for the idle
       // track to cool first would exercise a retry under the old grant.
       if (stage !== 'restore') await p.waitForFunction(s => s.stream.getTracks().every(t => t.readyState === 'ended'), audio)
@@ -143,7 +154,8 @@ for (const theme of ['vocorum', 'dark']) for (const [stage, loss, delivery] of c
         expect((await saved(p))[0]?.wanted).toBe(true)
         await p.reload()
       }
-      if (loss === 'read-only' || loss === 'archive' || loss === 'regranted') await p.locator('.archived-bar').first().waitFor()
+      if (loss === 'read-only' || loss === 'regranted') await p.locator('.archived-bar').first().waitFor()
+      if (loss === 'archive') await p.locator('.locked-banner').first().waitFor()
       if (loss === 'regranted') { await refresh(false); await box.waitFor() }
       if (loss === 'removed') { await go(other); await box.waitFor() }
       hold.resolve()

@@ -319,20 +319,21 @@ test.skipIf(!ready)('an archived thread: Unarchive is offered only to who may us
   const mine = await open(`#/c/${id}`)
   const theirs = await open(`#/c/${id}`, sam.device, sam.login)
   try {
-    // Sam can read it and may not unarchive it: the bar says archived, with no button.
-    await theirs.locator('.archived-bar', { hasText: 'This session is archived.' }).waitFor()
-    expect(await theirs.locator('.archived-bar').getByRole('button', { name: 'Unarchive' }).count()).toBe(0)
+    // Sam can read it and may not unarchive it: the banner says archived, with no button.
+    await theirs.locator('.locked-banner', { hasText: 'This session is archived.' }).waitFor()
+    expect(await theirs.locator('.locked-banner').getByRole('button', { name: 'Unarchive' }).count()).toBe(0)
 
     // The owner may. A refusal is shown, and the next press goes through. (The hub away, a 502,
     // 503 or 504, is not a refusal: the press waits for it, hub-away.browser.test.ts.)
-    const unarchive = mine.locator('.archived-bar').getByRole('button', { name: 'Unarchive' })
+    const unarchive = mine.locator('.locked-banner').getByRole('button', { name: 'Unarchive' })
     await mine.route(`**/client/channels/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The thread could not be saved"}' }) : route.continue()))
     await unarchive.click()
-    await mine.locator('.archived-bar [role=alert]', { hasText: 'The thread was not unarchived.' }).waitFor()
+    await mine.getByRole('alert').filter({ hasText: 'The thread was not unarchived.' }).waitFor()
     await mine.unroute(`**/client/channels/${id}`)
     await unarchive.click()
+    await mine.locator('.locked-banner').waitFor({ state: 'detached' })
     await mine.locator('.composer textarea').waitFor()
-    // The hub's event opens the box; the refusal goes with the answer to the press, which can come after it.
+    // The hub's event takes the banner away; the refusal goes with the answer to the press, which can come after it.
     await expect.poll(() => mine.getByRole('alert').count()).toBe(0)
   } finally {
     await mine.context().close()

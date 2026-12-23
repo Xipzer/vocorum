@@ -3741,7 +3741,7 @@ export function Chat({
   // Why this channel takes no messages, with the machine named as everywhere else.
   const note = channel.note ? (channel.machine ? channel.note.replace(channel.machine, agentName(state.machine_bots, channel.machine)) : channel.note) : null
   // The message box is shown: the chat keeps room at its end for the line above it.
-  const composing = !(output || note) && sendOk && !channel.thread_metadata?.archived
+  const composing = !(output || note) && sendOk
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
@@ -4120,7 +4120,7 @@ export function Chat({
         {composing && <div className="status-room" aria-hidden="true" />}
       </div>
       {/* The chat's foot (.chat-foot): the jump button's dock, and under it the bar the chat ends in, whichever it
-          is: the message box, the bar of a chat he cannot write in, an archived thread's, an output's (a locked thread
+          is: the message box, the bar of a chat he cannot write in, an output's (a locked thread
           he may not write in has none: its banner above says so, as Discord's notice does). The bar is
           the last thing in it; while he picks messages their dock stands above the bar, which is then hidden.
           What stands at the chat's foot is told by that name: a keyboard lying over the page lifts it, and the
@@ -4180,17 +4180,6 @@ export function Chat({
             <NoticeSlot chat={channel.id} />
             <Icon name="info" size={18} />
             You don’t have permission to send messages here.
-          </div>
-        ) : channel.thread_metadata?.archived ? (
-          <div className="archived-bar" {...liveRows}>
-            <NoticeSlot chat={channel.id} />
-            This session is archived.
-            {/* The hub's rule: the thread's starter, or Manage Threads. */}
-            {manageThread && (
-              <button className="button" onClick={() => void orNotDone(api.patchThread(channel.id, { archived: false }), 'The thread was not unarchived.').then(() => store.madeGood(channel.id), fail)}>
-                Unarchive
-              </button>
-            )}
           </div>
         ) : (
           <div className="footer" {...liveRows} onChange={(event) => {

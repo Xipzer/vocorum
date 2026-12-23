@@ -412,6 +412,13 @@ test('reactions, thread rename and archive, own message edit and delete', async 
   expect(messages[0].id).toBe(starter.id)
   expect(messages[0].reactions_summary).toEqual([{ emoji: '🔥', count: 1, me: true }])
 
+  // A message opens it again, as on Discord; one the hub refuses does not.
+  const shut = async () => (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: thread.id } })).archived
+  expect((await phone.fetch(`/client/channels/${thread.id}/messages`, { method: 'POST', json: { content: ' ' } })).status).toBe(400)
+  expect(await shut()).toBe(true)
+  await phone.json(`/client/channels/${thread.id}/messages`, { method: 'POST', json: { content: 'one more thing' } })
+  expect(await shut()).toBe(false)
+
   const edited = await phone.json(`/client/channels/${general}/messages/${starter.id}`, { method: 'PATCH', json: { content: 'edited' } })
   expect(edited.content).toBe('edited')
   const botMessage = await channel.send('not yours')

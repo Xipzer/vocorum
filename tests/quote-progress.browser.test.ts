@@ -17,7 +17,7 @@ test.skipIf(!behaviour)('a cold archived thread and repeated navigation through 
       const text = await row.textContent()
       for (const raw of ['>5', '>>', '>\tplain', '>x']) expect(text).toContain(raw)
       expect(await row.locator('blockquote').allTextContents()).toEqual(['first quote\n\nsecond quote', 'rest of message'])
-      await p.locator('.archived-bar').waitFor()
+      await p.locator('.locked-banner', { hasText: 'archived' }).waitFor()
       await p.evaluate(([a, b]) => {
         for (let i = 0; i < 32; i++) location.hash = `#/c/${i % 2 ? a : b}`
         location.hash = `#/c/${b}`

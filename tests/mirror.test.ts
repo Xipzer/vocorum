@@ -532,6 +532,20 @@ test('a rename that says only the name keeps the rest of the thread as the hub h
   expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: TH } })).archived).toBe(false)
 })
 
+test('a message typed on Discord opens a thread archived here; older history does not', async () => {
+  const CH = '920000000000000016', TH = '930000000000000016'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'closed-work' })
+  await put(`/channels/${TH}`, { id: TH, guild_id: GUILD, type: 11, name: 'Finished', parent_id: CH })
+  await t.hub.twin.simulateThreadArchive({ channelId: TH, archived: true })
+  const archived = async () => (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: TH } })).archived
+  const write = (id: string, timestamp: string) => put(`/messages/${id}`, { id, channel_id: TH, author: { id: OWNER_DISCORD, username: 'owner' }, content: 'one more thing', timestamp })
+  expect((await write('980000000000000216', '2026-11-21T10:00:00.000Z')).status).toBe(200)
+  await new Promise((r) => setTimeout(r, 200))
+  expect(await archived()).toBe(true)
+  expect((await write('980000000000000217', new Date(Date.now() + 1000).toISOString())).status).toBe(200)
+  await expect.poll(archived).toBe(false)
+})
+
 test('a rename passed on with ?known=1 changes what the hub has and never makes a thread', async () => {
   const CH = '920000000000000014', TH = '930000000000000014', UNKNOWN = '930000000000000015'
   await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'known' })
