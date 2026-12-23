@@ -151,6 +151,52 @@ test('a checkout changed by hand is told so; a fork or a checkout with no remote
   expect(await check(paths, work)).toMatchObject({ supported: false, reason: expect.stringMatching(/not installed with git/) })
 })
 
+test('a branch written over at the publisher stops a hub only for as long as it stands so', async () => {
+  const dir = path.join(work, 'rewritten')
+  const [page, writer, hub] = [path.join(dir, 'page.git'), path.join(dir, 'writer'), path.join(dir, 'hub')]
+  fs.mkdirSync(dir)
+  execFileSync('git', ['clone', '-q', '--bare', origin, page])
+  execFileSync('git', ['clone', '-q', page, writer])
+  execFileSync('git', ['clone', '-q', page, hub])
+  const write = (title: string) => {
+    fs.writeFileSync(path.join(writer, 'notes.txt'), `${title}\n`)
+    git(writer, 'commit', '-q', '-a', '-m', title)
+  }
+  // The version it runs came with the last update, which moved the checkout as git does.
+  write('Voice rooms')
+  git(writer, 'push', '-q', 'origin', 'main')
+  expect(await check(paths, hub)).toMatchObject({ supported: true, available: [{ title: 'Voice rooms' }] })
+  git(hub, 'merge', '-q', '--ff-only', 'origin/main')
+  expect(await check(paths, hub)).toMatchObject({ supported: true, available: [] })
+  const good = git(writer, 'rev-parse', 'HEAD')
+
+  git(writer, 'reset', '-q', '--hard', 'HEAD~1')
+  write('Something else')
+  git(writer, 'push', '-q', '--force', 'origin', 'main')
+  for (let i = 0; i < 2; i++) expect(await check(paths, hub)).toMatchObject({ supported: true, target: null, available: [], blocked: expect.stringMatching(/does not continue from the version this hub runs/) })
+  expect(git(hub, 'rev-parse', 'HEAD')).toBe(good)
+
+  git(writer, 'reset', '-q', '--hard', good)
+  write('Faster rooms')
+  git(writer, 'push', '-q', '--force', 'origin', 'main')
+  expect(await check(paths, hub)).toMatchObject({ supported: true, blocked: null, available: [{ title: 'Faster rooms' }] })
+
+  // Installed by a version that noted nothing in the checkout, and the remote's branch as last fetched is older.
+  git(hub, 'update-ref', '-d', 'refs/vocorum/installed')
+  git(hub, 'update-ref', 'refs/remotes/origin/main', 'HEAD~1')
+  const state = hubPaths(path.join(dir, 'state'))
+  fs.mkdirSync(state.root)
+  const run = (status: string) => fs.writeFileSync(path.join(state.root, 'update.json'), JSON.stringify({ run: { from: 'a'.repeat(40), to: good, started_at: 1, finished_at: 2, status, step: 'restart', error: null } }))
+  run('failed')
+  expect(await check(state, hub)).toMatchObject({ supported: false, reason: expect.stringMatching(/commits of its own/) })
+  run('done')
+  expect(await check(state, hub)).toMatchObject({ supported: true, blocked: null, available: [{ title: 'Faster rooms' }] })
+
+  // Commits of its own on top are still somebody's fork, whatever was installed before.
+  git(hub, 'commit', '-q', '--allow-empty', '-m', 'My own feature')
+  expect(await check(paths, hub)).toMatchObject({ supported: false, reason: expect.stringMatching(/commits of its own/) })
+})
+
 test('a checkout that moved after its build is stale, even to a commit dated before the build', async () => {
   const repo = path.join(work, 'built')
   fs.mkdirSync(path.join(repo, 'web/dist'), { recursive: true })
@@ -763,6 +809,7 @@ test('a hub installed with git takes a version in which only the app is new and 
       expect(await page()).toBe(title)
       expect(machine.asked).toEqual([])
       expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(source, 'rev-parse', 'HEAD'))
+      expect(git(repo, 'rev-parse', 'refs/vocorum/installed')).toBe(git(repo, 'rev-parse', 'HEAD'))
       expect(await staleBuild(repo)).toBe(false)
       expect(fs.readdirSync(path.join(repo, 'web'))).toEqual(['dist'])
     }
@@ -780,6 +827,12 @@ test('a hub installed with git takes a version in which only the app is new and 
     git(source, 'push', '-q', 'origin', 'main')
     expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
     expect(machine.asked).toHaveLength(2)
+
+    // What it installed is known as published, also when the remote's branch no longer says so.
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD~1')
+    release('Third hub', 'hub')
+    git(source, 'push', '-q', 'origin', 'main')
+    expect(await check(t.paths, repo)).toMatchObject({ supported: true, blocked: null, available: [{ title: 'Third hub' }] })
   } finally {
     machine.pnpm = machine.restart = null
     await t.cleanup()

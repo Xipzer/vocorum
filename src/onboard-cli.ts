@@ -601,7 +601,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     if (flags['check'] === true || checked.available.length === 0 || checked.blocked) {
       await emit(checked, () => {
-        if (checked.available.length === 0) return console.log(`Up to date: ${checked.current.title} (${when(checked.current.date)}).`)
+        if (checked.available.length === 0) return console.log(checked.blocked ?? `Up to date: ${checked.current.title} (${when(checked.current.date)}).`)
         console.log(`${checked.available.length === 1 ? 'A new version is' : `${checked.available.length} new versions are`} available. You have: ${checked.current.title} (${when(checked.current.date)}).`)
         show(checked.available)
         console.log(checked.blocked ? `\nNot installed: ${checked.blocked}` : '\nInstall with: vocorum update')

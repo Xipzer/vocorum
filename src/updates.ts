@@ -125,6 +125,12 @@ async function upstream(repo: string): Promise<{ remote: string; branch: string 
   return 'This checkout has no remote to update from. It is updated by hand.'
 }
 
+// What this checkout last held that was published: noted at every look, and at every install. The
+// remote's own branch does not tell for long: it can be written over, and a version can be
+// fetched by its commit alone.
+const INSTALLED = 'refs/vocorum/installed'
+const noteInstalled = (repo: string, commit: string) => git(repo, ['update-ref', INSTALLED, commit])
+
 // What the hub's process is made of: two checkouts alike in it, both built, differ in the app alone.
 const PROGRAM = ['dist/hub.mjs', 'dist/schema.sql', 'bin', 'src/agent-programs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
 const programIn = (repo: string) => {
@@ -160,10 +166,13 @@ const gitCheckout: UpdateSource = {
     const found = { current, source: `${from.remote}/${from.branch}`, target: null, available: [], blocked: null }
     const ancestor = (a: string, b: string) => git(repo, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false)
     // A checkout with commits of its own is someone's fork: they update it by hand and are not
-    // nagged. Known from what was last fetched, so such a hub never contacts its remote at all.
+    // nagged. Known from what was last fetched or installed, so such a hub never contacts its remote at all.
     const own = 'This checkout has commits of its own, so it is updated with git, by you or by your agent: docs/update-with-an-agent.md has the task for it.'
     const tracking = `refs/remotes/${from.remote}/${from.branch}`
-    if ((await git(repo, ['rev-parse', '--verify', '--quiet', tracking]).then(() => true, () => false)) && !(await ancestor('HEAD', tracking))) return own
+    const has = (ref: string) => git(repo, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false)
+    if (await ancestor('HEAD', tracking)) await noteInstalled(repo, current.commit)
+    const published = await ancestor('HEAD', INSTALLED)
+    if (!published && (await has(tracking))) return own
     const listed = await git(repo, ['ls-remote', from.remote, `refs/heads/${from.branch}`], 30_000)
     const target = listed.split(/\s+/)[0] ?? ''
     if (!/^[0-9a-f]{40,64}$/.test(target)) throw new Error(`${from.remote} has no branch ${from.branch}`)
@@ -171,7 +180,9 @@ const gitCheckout: UpdateSource = {
     if (!(await git(repo, ['cat-file', '-e', `${target}^{commit}`]).then(() => true, () => false))) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, from.branch], 300_000)
     // The remote is behind this checkout: nothing to install.
     if (await ancestor(target, 'HEAD')) return found
-    if (!(await ancestor('HEAD', target))) return own
+    // The remote's branch was written over. Asked again at every look: it may be put right.
+    if (!(await ancestor('HEAD', target))) return published ? { ...found, blocked: `What ${from.remote} publishes now does not continue from the version this hub runs, so nothing is installed. The hub looks again by itself.` } : own
+    if (!published) await noteInstalled(repo, current.commit)
     const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
     const blocked = changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or give your agent the task in docs/update-with-an-agent.md: it keeps them.` : null
     return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked }
@@ -207,7 +218,7 @@ const gitCheckout: UpdateSource = {
     try {
       step('build', 'Building the new version beside the running one')
       await build(stage)
-      if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return
+      if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return void (await noteInstalled(repo, found.target))
       step('check', 'Starting the new version on a copy of the hub\'s data')
       await rehearse(paths, stage, backup)
       step('restart', 'Switching the hub to it')
@@ -229,6 +240,7 @@ const gitCheckout: UpdateSource = {
       endSwitch(paths)
       copyOnStart(paths, stopped, id)
       await restartHub(paths, repo, startAllowance(paths), 0)
+      await noteInstalled(repo, found.target)
     } catch (error) {
       if (switched) {
         step('rollback', 'Putting the previous version back')
@@ -285,7 +297,11 @@ export const source = (repo: string): UpdateSource => updateSources.find((s) => 
 // ledgers are not listed, and on their own are neither news nor a reason to restart: they
 // come with the next change people see.
 export async function check(paths: HubPaths, repo: string): Promise<Checked> {
-  const found = await source(repo).look(repo)
+  const from = source(repo)
+  // The version before this one may have installed it, and it noted nothing in the checkout.
+  const { run } = load(paths)
+  if (from === gitCheckout && run && run.status !== 'failed' && (await git(repo, ['rev-parse', 'HEAD']).catch(() => '')) === run.to) await noteInstalled(repo, run.to)
+  const found = await from.look(repo)
   const shown = typeof found === 'string' ? [] : found.available.filter((r) => !backstage(r.title))
   const checked: Checked = typeof found === 'string' ? { supported: false, reason: found } : { supported: true, checked_at: Date.now(), ...found, available: shown, target: shown.length ? found.target : null }
   save(paths, { checked })
