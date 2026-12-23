@@ -26,7 +26,7 @@ test('each thing in the way is said in plain words, and nothing on a computer th
 
 test('what it costs and under which licences is said before the question', () => {
   const terms = talkTerms()
-  for (const word of ['Download', 'Memory', 'NVIDIA Open Model License', 'GPL 3', 'Apache 2.0', 'https://', 'vocorum talk remove']) expect(terms).toContain(word)
+  for (const word of ['AI provider gets your', 'Download', 'Memory', 'NVIDIA Open Model License', 'GPL 3', 'Apache 2.0', 'https://', 'vocorum talk remove']) expect(terms).toContain(word)
 })
 
 const DATA = crypto.randomBytes(300_000)
@@ -70,6 +70,10 @@ test('another file than the one named is never taken', async () => {
   const to = path.join(dir, 'other')
   await expect(fetchFile({ ...file, url, sha256: '0'.repeat(64) }, to, () => {}, 1)).rejects.toThrow(/not the file it should be/)
   expect(fs.readdirSync(dir).filter((f) => f.startsWith('other'))).toEqual([])
+  // One that does not end is not read to its end.
+  let got = 0
+  await expect(fetchFile({ ...file, url, bytes: 1000 }, to, (bytes) => (got = bytes), 1)).rejects.toThrow(/not the file it should be/)
+  expect(got).toBeLessThanOrEqual(1000)
 })
 
 test('its bot: every server but Admin, one key kept, and never in the place of another Talk bot by itself', async () => {
@@ -88,6 +92,10 @@ test('its bot: every server but Admin, one key kept, and never in the place of a
 
     const at = talkPaths(paths)
     fs.mkdirSync(at.root, { mode: 0o700 })
+    // A server kept for a machine the hub trusts only in part is not its either.
+    await hub.store.db.execute({ sql: "INSERT INTO guilds (id, name, position, created_at) VALUES ('77', 'Kept', 1, 1)", args: [] })
+    await hub.store.addBot('helper', ['77'])
+    config.semiTrusted = ['helper']
     await makeBot(config, paths, true)
     const [mine] = await active()
     expect(mine!.clientId).not.toBe(others.clientId)

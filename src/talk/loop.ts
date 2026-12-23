@@ -11,8 +11,8 @@ import { Ears, type EarsEvents, type Hearing } from './ears.ts'
 import { voiceLib } from './libs.ts'
 import { Mouth, type Voice } from './mouth.ts'
 
-// "Yes", "go on": said along with the reply, not over it.
-const ALONG = /^(yeah|yep|yes|ok(ay)?|mhm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow|no|nah)[.!,\s]*$/i
+// "Yes", "go on": said along with the reply, not over it. "No" is not: it is meant to stop the agent.
+const ALONG = /^(yeah|yep|yes|ok(ay)?|mhm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!,\s]*$/i
 // Ends on a word or a comma that asks for more: the sentence is not finished.
 const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|on|at|to|of|for|with|from|into|about|the|a|an|my|your|our|their|this|that|these|those|is|are|was|were|be|which|who|if|when|then|than|basically|actually|just|also|maybe|i|we|you|it's|i'm|i've|i'd))\s*$/i
 

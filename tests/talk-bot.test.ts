@@ -227,6 +227,18 @@ test('a loud "mhm" may end the answer, but is not posted', async () => {
   await room.leave()
 }, 60_000)
 
+test('"no" while the agent works or speaks reaches it', async () => {
+  const room = await talk()
+  says('Tidy up the folder')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'Tidy up the folder'))
+  await answers('I will delete the old files now.')
+  await waitFor(() => room.heard.frames > 25)
+  await room.loud(450)
+  says('No.')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'No.'))
+  await room.leave()
+}, 60_000)
+
 test('a thought that breaks off is one turn with what comes after it', async () => {
   const room = await talk()
   says('Put it on the')

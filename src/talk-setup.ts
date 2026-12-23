@@ -1,5 +1,5 @@
-// `vocorum talk setup|remove|status` (preview: Linux, English): talk to any thread aloud, with nothing
-// leaving this computer. Setup says what it costs and under which licences, then fetches the programs and
+// `vocorum talk setup|remove|status` (preview: Linux, English): talk to any thread aloud, heard and spoken
+// on this computer. Setup says what it costs and under which licences, then fetches the programs and
 // models from their makers, each checked against the hash written here, makes the Talk bot and starts it as
 // a service. Everything is in <hub folder>/talk; remove takes the service, the bot and that folder away.
 
@@ -155,9 +155,10 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
             for await (const chunk of response.body) {
               clearTimeout(late)
               late = setTimeout(() => stop.abort(new Error('no answer for a minute')), 60_000)
-              await out.write(chunk)
+              if ((have += chunk.length) > file.bytes) break // Never more than was said: it is not the file.
+              await out.appendFile(chunk)
               hash.update(chunk)
-              got((have += chunk.length))
+              got(have)
             }
             await out.sync()
           } finally {
@@ -167,7 +168,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
           clearTimeout(late)
         }
       }
-      if (hash.digest('hex') !== file.sha256) {
+      if (have !== file.bytes || hash.digest('hex') !== file.sha256) {
         fs.rmSync(part, { force: true })
         throw new Error('it is not the file it should be')
       }
