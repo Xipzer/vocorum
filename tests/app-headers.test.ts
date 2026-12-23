@@ -17,7 +17,8 @@ test('the app hands on every header the page sends', () => {
   for (const file of fs.readdirSync(root, { recursive: true, encoding: 'utf8' })) {
     if (!/\.tsx?$/.test(file)) continue
     // A header read from an answer (`.get('x-name')`) is not sent.
-    for (const [, before, name] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/(\.get\()?['"`](x-[a-z0-9-]+)['"`]/g)) if (!before) named.set(name!, file)
+    // Those beside bytes for a command of the app itself (invokeBytes) never go to the hub.
+    for (const [, before, name] of fs.readFileSync(path.join(root, file), 'utf8').replaceAll(/\binvokeBytes\([^\n]*/g, '').matchAll(/(\.get\()?['"`](x-[a-z0-9-]+)['"`]/g)) if (!before) named.set(name!, file)
   }
   expect([...named.keys()]).toEqual(expect.arrayContaining(['x-filename', 'x-upload-key', 'x-size', 'x-vocorum-state', 'x-vocorum-input', 'x-queue-revision']))
   expect([...named].filter(([name]) => !passes(name))).toEqual([])
