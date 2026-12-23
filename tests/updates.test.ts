@@ -181,6 +181,12 @@ test('a branch written over at the publisher stops a hub only for as long as it 
   git(writer, 'push', '-q', '--force', 'origin', 'main')
   expect(await check(paths, hub)).toMatchObject({ supported: true, blocked: null, available: [{ title: 'Faster rooms' }] })
 
+  // A lock file left by a power cut stops no look.
+  const lock = path.join(hub, '.git/refs/vocorum/installed.lock')
+  fs.writeFileSync(lock, '')
+  expect(await check(paths, hub)).toMatchObject({ supported: true, available: [{ title: 'Faster rooms' }] })
+  fs.rmSync(lock)
+
   // Installed by a version that noted nothing in the checkout, and the remote's branch as last fetched is older.
   git(hub, 'update-ref', '-d', 'refs/vocorum/installed')
   git(hub, 'update-ref', 'refs/remotes/origin/main', 'HEAD~1')

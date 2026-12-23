@@ -129,7 +129,8 @@ async function upstream(repo: string): Promise<{ remote: string; branch: string 
 // remote's own branch does not tell for long: it can be written over, and a version can be
 // fetched by its commit alone.
 const INSTALLED = 'refs/vocorum/installed'
-const noteInstalled = (repo: string, commit: string) => git(repo, ['update-ref', INSTALLED, commit])
+// A note only: one that cannot be written (a lock file left by a power cut) neither stops a look nor undoes an install.
+const noteInstalled = (repo: string, commit: string) => git(repo, ['update-ref', INSTALLED, commit]).catch((error: Error) => void console.error('[updates] the installed version was not noted:', error.message))
 
 // What the hub's process is made of: two checkouts alike in it, both built, differ in the app alone.
 const PROGRAM = ['dist/hub.mjs', 'dist/schema.sql', 'bin', 'src/agent-programs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
@@ -170,8 +171,9 @@ const gitCheckout: UpdateSource = {
     const own = 'This checkout has commits of its own, so it is updated with git, by you or by your agent: docs/update-with-an-agent.md has the task for it.'
     const tracking = `refs/remotes/${from.remote}/${from.branch}`
     const has = (ref: string) => git(repo, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false)
-    if (await ancestor('HEAD', tracking)) await noteInstalled(repo, current.commit)
-    const published = await ancestor('HEAD', INSTALLED)
+    const inBranch = await ancestor('HEAD', tracking)
+    if (inBranch) await noteInstalled(repo, current.commit)
+    const published = inBranch || (await ancestor('HEAD', INSTALLED))
     if (!published && (await has(tracking))) return own
     const listed = await git(repo, ['ls-remote', from.remote, `refs/heads/${from.branch}`], 30_000)
     const target = listed.split(/\s+/)[0] ?? ''
