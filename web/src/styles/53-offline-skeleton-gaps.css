@@ -21,6 +21,9 @@
 /* Discord's loading rows (f-09), its tones measured: over the background, white at 13.6% for the name,
    7.5% for the avatar, 5.2% for the text and 2.6% for a picture. All of them come from --skeleton. */
 .history-skeleton { padding-bottom: 16px; }
+/* Holds the words only a screen reader hears: held by nothing in the list they hung out below it, and the
+   whole app could be scrolled up to them, its header off the screen. */
+.loading-rows { position: relative; }
 .skeleton-message { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 18px; padding: 2px 16px 2px var(--gutter); max-width: none; }
 .skeleton-message > i { display: block; max-width: 100%; }
 .skeleton-avatar { position: absolute; left: 16px; top: 2px; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 2.4%); }

@@ -184,6 +184,18 @@ for (const [mode, touch, open] of modes) {
     }
   }, 120_000)
 
+  // What a screen reader or a script asks to see is brought into view by the list alone, never by the app's frame.
+  test.skipIf(!behaviour)(`${mode}: far back in a chat, with newer messages still to load, the app itself cannot be scrolled`, async () => {
+    const p = await open()
+    try {
+      await p.goto(`${f.origin}/#/c/${id}/${far}`)
+      await p.locator(`#m-${far}`).waitFor({ timeout: 15_000 })
+      await p.locator('.chat-history .message ~ * .history-skeleton, .chat-history .message ~ .history-skeleton').first().waitFor({ state: 'attached' })
+      await p.locator(`#m-${far}`).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+      expect(await p.evaluate(() => { const root = document.getElementById('root')!; return { past: root.scrollHeight - root.clientHeight, up: root.scrollTop } })).toEqual({ past: 0, up: 0 })
+    } finally { await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${mode}: his hand on the list stops the jump where it is`, async () => {
     const { p } = await visit()
     try {
