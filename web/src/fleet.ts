@@ -1,22 +1,28 @@
 // The machines and what their agents do, as Agents and Machines begin with them: the hub's own answer, else what this
 // device read last, else nothing yet. "No machines", "No agents running" is said only of an answer.
 
+import { useMemo } from 'react'
 import type { MachineSummary, SessionSummary } from './api.ts'
 import { lastRead } from './last-read.ts'
-import { store, useStore } from './store.ts'
+import { sameButCounts, store, useStore } from './store.ts'
 
 const machinesRead = lastRead<MachineSummary[]>('machines', () => (store.data.sessionsRead ? store.data.machines : undefined), true)
 const sessionsRead = lastRead<Record<string, SessionSummary>>('sessions', () => (store.data.sessionsRead ? Object.fromEntries(Object.entries(store.data.sessions).filter(([, s]) => s.state !== 'idle')) : undefined), true)
 
 const NONE: Record<string, SessionSummary> = {}
+/** Those of chats he may read by the hub's word. While there is none, or it is asked again, they stay as they were. */
+function useMayRead(kept: Record<string, SessionSummary> | undefined) {
+  const chats = useStore((d) => (d.keptAt === undefined && !d.pendingAccess ? d.state : null), sameButCounts)
+  return useMemo(() => kept && chats ? Object.fromEntries(Object.entries(kept).filter(([id]) => store.channel(id))) : kept, [kept, chats])
+}
 type Read = 'now' | 'earlier' | 'not yet'
 
 /** The sessions of a list, and how far they are the hub's answer. */
 export function useSessionsRead(): { sessions: Record<string, SessionSummary>; read: Read } {
   const now = useStore((d) => d.sessionsRead)
   const sessions = useStore((d) => d.sessions)
+  const kept = useMayRead(now ? undefined : sessionsRead.get()?.value)
   if (now) return { sessions, read: 'now' }
-  const kept = sessionsRead.get()?.value
   return { sessions: kept ?? NONE, read: kept ? 'earlier' : 'not yet' }
 }
 
@@ -26,7 +32,7 @@ export function useFleet(): { machines: MachineSummary[]; read: Read } {
   const machines = useStore((d) => d.machines)
   const names = useStore((d) => d.state?.machines)
   if (now || machines.length) return { machines, read: 'now' }
-  const kept = machinesRead.get()?.value
+  const kept = machinesRead.get()?.value.filter((m) => !names || names.includes(m.name))
   if (kept) return { machines: kept, read: 'earlier' }
   return { machines: (names ?? []).map((name) => ({ name, online: true, waiting: 0, running: 0, failed: 0 }) as MachineSummary), read: 'not yet' }
 }

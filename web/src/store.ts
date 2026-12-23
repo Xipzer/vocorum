@@ -974,6 +974,12 @@ class Store {
       // now. Against the state with what landed during the check put back (a thread made while it
       // was on its way is in no answer to it), and only in the servers it checked.
       if (previous && !handoff && pending && this.data.state) this.withdraw(previous, this.data.state, pending)
+      // What agents do in a chat goes with the chat: their own list is read apart, and can be long in coming.
+      if (previous && this.data.state) {
+        const was = new Set([...previous.channels, ...previous.threads].map((c) => c.id))
+        const sessions = Object.entries(this.data.sessions), left = sessions.filter(([id]) => !was.has(id) || this.channel(id))
+        if (left.length < sessions.length) this.set({ sessions: Object.fromEntries(left) })
+      }
       for (const listener of this.snapshotListeners) listener()
     })
     if (pending && !this.data.pendingAccess) {
