@@ -3292,11 +3292,13 @@ function Main() {
   useEffect(() => {
     const onHash = (followed: boolean) => {
       const mentions = location.hash === '#/inbox'
-      if (!mentions && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
+      const secrets = location.hash === '#/settings/secrets'
+      if (!mentions && !secrets && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
       const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current ? `#/c/${current}` : '#'
       history.replaceState(history.state, '', back)
       // A link followed in the app added an entry: not a Back step of its own (layers.ts).
       if (followed) linkEntry()
+      if (secrets) return sessionActions.settings?.('secrets')
       setPanel({ kind: 'inbox', start: mentions ? 'mentions' : 'you', opened: Date.now() })
     }
     onHash(false)

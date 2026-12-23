@@ -44,6 +44,7 @@ function elsewhereSheet(url: string, at?: SheetSpec['at']): SheetSpec {
   return { title: TITLE, at, groups: [waiting('Looking for your devices')], later, again: () => elsewhereSheet(url, at) }
 }
 
+const CONFIRMS = /^#\/(requests\/[0-9a-f]{12}|x\/terminal|settings\/secrets)$/
 const either = (names: string[]) => names.length > 2 ? 'another device' : names.join(' or ')
 const every = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!
 
@@ -88,10 +89,26 @@ export function ConfirmHereNotice() {
   const [offer, setOffer] = useState<{ d: ConfirmHere; viewer: () => boolean; key: number } | null>(null)
   const key = useRef(0)
   useEffect(() => {
+    // He came by the alert, or was there already: the notice for the same place says nothing new.
+    let last = ''
+    const gone = (url: string) => setOffer((o) => (o?.d.url === url ? null : o))
     const off = store.onEvent((type, d) => {
-      if (type === 'CONFIRM_HERE' && typeof d?.url === 'string' && /^#\/(requests\/[0-9a-f]{12}|x\/terminal|settings\/secrets)$/.test(d.url)) setOffer({ d: d as ConfirmHere, viewer: store.viewerGuard(), key: ++key.current })
+      if (type === 'CONFIRM_OVER') gone(d?.url)
+      if (type === 'CONFIRM_HERE' && typeof d?.url === 'string' && CONFIRMS.test(d.url) && d.url !== last && d.url !== location.hash) setOffer({ d: d as ConfirmHere, viewer: store.viewerGuard(), key: ++key.current })
     })
-    return () => { off() }
+    let forget = 0
+    const there = () => {
+      const url = location.hash
+      if (!CONFIRMS.test(url) || !store.data.state?.confirm_on) return
+      last = url
+      window.clearTimeout(forget)
+      forget = window.setTimeout(() => { last = '' }, 15_000)
+      gone(url)
+      void api.confirmOpened(url).catch(() => {})
+    }
+    there()
+    window.addEventListener('hashchange', there)
+    return () => { off(); window.clearTimeout(forget); window.removeEventListener('hashchange', there) }
   }, [])
   const decided = useStore((s) => offer?.d.kind === 'request' && s.requests.some((r) => offer.d.url === `#/requests/${r.id}` && r.status !== 'pending'))
   if (!offer || !offer.viewer() || decided) return null
@@ -100,7 +117,7 @@ export function ConfirmHereNotice() {
   return (
     <div key={offer.key} className="notice open-here" {...focusHome} data-row-action="" data-edge="waiting" role="status" aria-live="polite">
       <Icon name={deviceIcon(from.name, from.platform)} size={24} />
-      <button type="button" className="notice-body" onClick={() => { close(); if (url === '#/settings/secrets') sessionActions.settings?.('secrets'); else goTo(url) }}>
+      <button type="button" className="notice-body" onClick={() => { close(); goTo(url) }}>
         <span className="notice-head"><b>From {from.name}</b></span>
         <span className="notice-text">{kind === 'request' ? `Approve: ${plain(title)}` : `Open ${title}`}</span>
       </button>

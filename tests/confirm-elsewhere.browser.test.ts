@@ -41,6 +41,12 @@ test.skipIf(!behaviour)('approve on the phone what the computer cannot', async (
   await offer.getByRole('button', { name: /Approve: Invite/ }).tap()
   await phone.locator('.request-card.pending').getByRole('button', { name: 'Approve', exact: true }).waitFor()
   if (LOOK) { await phone.waitForTimeout(500); await phone.screenshot({ path: `${LOOK}/phone-request.png` }) }
+  // Already on the request there (he came by the alert): no notice lies over it.
+  await f.go(phone, `#/requests/${id}`)
+  await phone.locator('.request-card.pending').waitFor()
+  await there.click()
+  await phone.waitForTimeout(700)
+  expect(await offer.count()).toBe(0)
   // A second one, denied on the computer: its notice on the phone goes by itself.
   const second = await file()
   await f.go(phone, NO_CHAT)

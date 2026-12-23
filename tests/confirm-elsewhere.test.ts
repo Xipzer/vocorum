@@ -108,6 +108,30 @@ test('one press asks on the device that can: in front at once, else when he open
   for (const w of [here, robin, mine]) w.ws.terminate()
 })
 
+test('a page opened on one device is asked for on no other; a request opened there still waits on the rest', async () => {
+  forget()
+  const pad = await pairedDevice(t.hub, 'iPad'), r = await request(), url = `#/requests/${r.id}`
+  const here = await window(phone), there = await window(pad)
+  await here.focus(false); await there.focus(false)
+  const opened = async (d: TestDevice, u: string) => (await d.fetch('/client/confirm/opened', { method: 'POST', json: { url: u } })).json()
+  await ask(bare, '#/x/terminal')
+  // The one that asked comes to the page again (a reload): the others still have it.
+  expect(await opened(bare, '#/x/terminal')).toEqual({ waited: false })
+  expect(await opened(phone, '#/x/terminal')).toEqual({ waited: true })
+  await there.focus(true); await there.focus(false)
+  await ask(bare, url)
+  // Another person opening the same address changes nothing for him.
+  expect(await opened(other, url)).toEqual({ waited: false })
+  expect(await opened(phone, url)).toEqual({ waited: true })
+  await here.focus(true); await there.focus(true)
+  await waitFor(() => there.asked().length === 1)
+  await settle()
+  expect([here.asked().length, there.asked()[0].url]).toEqual([0, url])
+  expect((await phone.fetch('/client/confirm/opened', { method: 'POST', json: { url: 'https://example.test/' } })).status).toBe(400)
+  for (const w of [here, there]) w.ws.terminate()
+  await t.hub.store.revokeDevice('iPad')
+})
+
 test('only the places that need a confirm, and a request only by the hub\'s owner', async () => {
   forget()
   const r = await request()

@@ -116,6 +116,18 @@ export class OpenElsewhere {
     return true
   }
 
+  /** He is there: this device has nothing more to show for it, and a page he opened on one that
+   *  can confirm needs no other (the one that asked stands on that page itself). A request still waits on the rest:
+   *  opening it decides nothing. */
+  async opened(from: { userId: string; device: { id: string } }, url: unknown) {
+    if (typeof url !== 'string' || !(REQUEST.test(url) || Object.hasOwn(PAGES, url))) throw new HttpError(400, 'url must be a place in the app')
+    const page = Object.hasOwn(PAGES, url) && (await this.hub.store.canConfirm(from.device.id))
+    let had = false
+    for (const [device, w] of this.waiting) if (w.userId === from.userId && w.data.url === url && (page || device === from.device.id)) had = this.waiting.delete(device)
+    if (page) this.hub.events.send('CONFIRM_OVER', { url }, { userId: from.userId })
+    return { waited: had }
+  }
+
   /** The signed-in devices of this person with something to confirm with, the one used last first. */
   async confirmers(userId: string): Promise<Array<{ id: string; name: string }>> {
     const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === userId)

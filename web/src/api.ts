@@ -742,6 +742,7 @@ export const api = {
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   /** Shows a place in the app (`#/c/…`) on another device of his, as a notice there. reached: that it has Vocorum open. */
   confirmElsewhere: (url: string) => call<{ devices: AskedOn[] }>('/client/confirm/elsewhere', { method: 'POST', json: { url } }),
+  confirmOpened: (url: string) => call<{ waited: boolean }>('/client/confirm/opened', { method: 'POST', json: { url } }),
   openOn: (id: string, url: string) => call<{ reached: boolean }>(`/client/devices/${id}/open`, { method: 'POST', json: { url } }),
   declineCall: (channelId: string) => call<void>(`/client/channels/${channelId}/call/decline`, { method: 'POST', json: {} }),
   ringCall: (channelId: string) => call<void>(`/client/channels/${channelId}/call/ring`, { method: 'POST', json: {} }),
