@@ -74,8 +74,8 @@ function read(machine: string) {
 let beforeOverview: typeof store.data.machines | undefined
 store.onSnapshot(() => { beforeOverview = store.data.machines })
 function sync() {
-  // Opened without the hub, only their names are known: each then says itself that no answer came.
-  const fleet = store.data.machines.length ? store.data.machines : (store.data.state?.machines ?? []).map((name): { name: string; online?: boolean } => ({ name }))
+  // Until the hub has told of its machines only their names are known: each then says itself that no answer came.
+  const fleet = store.data.machines.length || store.data.sessionsRead ? store.data.machines : (store.data.state?.machines ?? []).map((name): { name: string; online?: boolean } => ({ name }))
   const machines = fleet === beforeOverview ? fleet.filter(m => store.data.state?.machines.includes(m.name)) : fleet
   const access = allowed()
   choice = access ? choice?.filter(name => machines.some(m => m.name === name)) : undefined
