@@ -180,6 +180,13 @@ html:not([data-desktop]) {
   }
 }
 
+/* The day's line and the New Messages line run to 13pt from the edges on a phone, past the faces and the words. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  :is(.day-divider, .new-divider) {
+    margin-inline: 13px;
+  }
+}
+
 /* A thread's card on a phone: 56pt with 12pt corners, two 19pt lines 16 in from its sides, 4pt under a
    message's text and 8 under a "started a thread" line. The spine runs down the reply spine's line, from
    3pt under the avatar (or the glyph) to 27pt down the card's side: 3 short of it under a message, 15

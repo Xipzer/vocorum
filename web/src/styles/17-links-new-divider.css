@@ -42,13 +42,17 @@ html[data-underline-links] .markdown a:not([class]) {
   display: none;
   font-style: normal;
 }
-/* Phones, as Discord's iPhone app: "NEW MESSAGES" centred in red, 8px caps, the rule on each side 12px clear of the words. */
+/* Phones, as Discord's iPhone app: "NEW MESSAGES" centred in the light red of its texts, 8px caps, 18 under the words
+   before it and 16 over the name after it (a row's own 3 are part of both); a fainter rule on each side, 9px clear of
+   the words. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .new-divider {
+    --new-rule: color-mix(in srgb, color-mix(in srgb, var(--danger-text) 20%, var(--new-line, var(--danger))) 44%, transparent);
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 9px;
     height: auto;
+    margin-block: 15px 13px;
     background: none;
   }
   .new-divider::before,
@@ -56,7 +60,7 @@ html[data-underline-links] .markdown a:not([class]) {
     content: '';
     flex: 1;
     height: 1px;
-    background: var(--new-line, var(--danger));
+    background: var(--new-rule);
   }
   .new-divider span {
     position: static;
@@ -65,7 +69,7 @@ html[data-underline-links] .markdown a:not([class]) {
     border-radius: 0;
     background: none;
     clip-path: none;
-    color: var(--danger);
+    color: var(--danger-text);
     font: 600 13px/16px var(--font);
   }
   .new-divider i {

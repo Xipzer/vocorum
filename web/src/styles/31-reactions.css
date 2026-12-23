@@ -246,10 +246,23 @@
   font-size: 16px;
   line-height: 20px;
 }
-/* Discord iOS counts its reactions a size down from the message text. */
+/* Discord's iPhone app: 6 under the words and a little more after them, the count a size down from the text and
+   only as wide as it is, the sign that adds one at 18. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .reactions {
+    margin: 6px 0 2px;
+  }
   .reaction {
+    gap: 5px;
     font-size: 14px;
+  }
+  .reaction .num {
+    min-width: 0;
+  }
+  .reaction.add > svg {
+    width: 18px;
+    height: 18px;
+    margin: 0 1px;
   }
 }
 .message-actions > button.quick.on {

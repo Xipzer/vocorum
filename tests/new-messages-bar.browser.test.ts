@@ -55,3 +55,31 @@ test.skipIf(!behaviour)('desktop: the new-messages bar and line sit and read as 
     expect(m.line).toEqual({ left: 16, right: 30, tag: 13 })
   } finally { await p.context().close() }
 }, 240_000)
+
+// Discord's iPhone app (captures 013, 010 and 025 of 5 Dec at 3x, Dark): the words 176 to 263 of 440, 18 under the text
+// before them and 16 over the name after them; the rules from 13 inside each edge to 9 short of the words, (110 42 47)
+// on (26 26 30); a reaction 6 under its message's words, the next name 20 under it.
+test.skipIf(!behaviour)('phone: the New messages line and a reaction stand where Discord\'s do', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'A few new on a phone' })
+  const read = await th.send('Read')
+  await f.hub.store.setRead(f.owner, [[th.id, read.id]])
+  const reacted = await th.send('New')
+  await reacted.react('📝')
+  const p = await f.page('phone', { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat .new-divider').waitFor()
+    await p.locator('.reaction').first().waitFor()
+    const m = await p.evaluate(([read, fresh]) => {
+      const box = (q: string) => document.querySelector(q)!.getBoundingClientRect()
+      const line = document.querySelector('.chat .new-divider')!, words = line.querySelector('span')!, pane = box('.chat-history')
+      const l = line.getBoundingClientRect(), w = words.getBoundingClientRect(), pill = box(`#m-${fresh} .reaction`), icon = box(`#m-${fresh} .reaction.add svg`)
+      return {
+        inset: [l.left - pane.left, pane.right - l.right], gap: getComputedStyle(line).columnGap,
+        before: w.top - box(`#m-${read} .paragraph`).bottom, after: box(`#m-${fresh} .message-head`).top - w.bottom,
+        words: getComputedStyle(words).color, reaction: [pill.top - box(`#m-${fresh} .paragraph`).bottom, pill.height], add: icon.width,
+      }
+    }, [read.id, reacted.id])
+    expect(m).toEqual({ inset: [13, 13], gap: '9px', before: 18, after: 16, words: 'rgb(248, 126, 122)', reaction: [6, 30], add: 18 })
+  } finally { await p.context().close() }
+}, 120_000)
