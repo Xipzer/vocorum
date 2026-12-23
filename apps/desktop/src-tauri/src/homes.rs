@@ -418,4 +418,29 @@ mod tests {
     }
     assert_eq!(signs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")), ["homes.rs"]);
   }
+
+  /// Asking the app for a state nobody has given it ends the app, and it compiles all the same. 0.2.100 ended at each start
+  /// on Windows that way: one place still asked for `State`, which is one hub's and in no app any more.
+  #[test]
+  fn nobody_asks_the_app_for_what_it_was_never_given() {
+    const GIVEN: [&str; 6] = ["Shell", "Lock", "Docks", "Badge", "UpdateMenu", "Photos"];
+    fn asked(dir: &std::path::Path) -> Vec<(String, String)> {
+      std::fs::read_dir(dir).unwrap().flat_map(|e| {
+        let path = e.unwrap().path();
+        if path.is_dir() {
+          return asked(&path);
+        }
+        let (name, text) = (path.display().to_string(), std::fs::read_to_string(&path).unwrap_or_default());
+        let types = text.split(concat!("state", "::<")).skip(1).map(|rest| {
+          let whole = rest.split(['>', '<']).next().unwrap_or_default();
+          whole.rsplit("::").next().unwrap_or_default().to_string()
+        });
+        types.map(|t| (name.clone(), t)).collect()
+      }).collect()
+    }
+    let asked = asked(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    assert!(asked.len() > 3);
+    let wrong: Vec<_> = asked.iter().filter(|(_, t)| !GIVEN.contains(&t.as_str())).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+  }
 }
