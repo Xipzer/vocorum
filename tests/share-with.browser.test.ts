@@ -218,6 +218,8 @@ check('switched off, or not his hub: no menu has it and the hub is asked nothing
     await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
     expect(await share(p).count()).toBe(0)
     await p.keyboard.press('Escape')
+    // Closed for good: its step back in the history would take the list opened next away.
+    await expect.poll(() => p.getByRole('menuitem').count()).toBe(0)
     // Nor a face in the head, nor the word at a name.
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Members', exact: true }).click()
