@@ -553,7 +553,7 @@ export class ClientApi {
     if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/playable/:file', pathname))) {
       const { id: channelId, mid, file } = params as { id: string; mid: string; file: string }
       const message = await this.messageIn(v, channelId, mid, P.READ_MESSAGE_HISTORY)
-      const row = /^\d{1,20}$/.test(file) && [message.attachments, message.components, message.extra].some((part) => part?.includes(`/attachments/${file}/`)) ? await this.hub.store.getAttachment(file) : null
+      const row = /^\d{1,20}$/.test(file) && [message.attachments, message.components, message.extra].some((part) => this.hub.attachments.signedIn(part, file)) ? await this.hub.store.getAttachment(file) : null
       if (!row || !(await this.hub.attachments.whole(row))) throw new HttpError(404, 'Unknown attachment')
       const about = { channel_id: channelId, message_id: mid, attachment_id: file }
       const url = (copy: VideoCopy) => copy.state === 'ready' ? { url: `/attachments/${file}/${encodeURIComponent(row.filename)}?playable=1`, content_type: COPY_TYPE } : {}

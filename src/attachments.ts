@@ -229,6 +229,14 @@ export class AttachmentStore {
     return expected.length === given.length && crypto.timingSafeEqual(expected, given)
   }
 
+  // Whether this text of a message has an address of the file that the hub itself wrote, however old: another computer can
+  // write an address, but not its signature.
+  signedIn(text: string | null, id: string): boolean {
+    return [...(text ?? '').matchAll(new RegExp(`/attachments/${id}/([^/?"\\\\]+)\\?ex=([0-9a-f]+)&hm=([0-9a-f]+)`, 'g'))].some(([, name, ex, hm]) => {
+      try { return this.verify(id, decodeURIComponent(name!), ex!, hm!, 0) } catch { return false }
+    })
+  }
+
   url(id: string, filename: string, now = Date.now()): string {
     const ex = Math.floor((now + URL_TTL_MS) / 1000).toString(16)
     return `${this.baseUrl()}/attachments/${id}/${encodeURIComponent(filename)}?ex=${ex}&hm=${this.sign(id, filename, ex)}`

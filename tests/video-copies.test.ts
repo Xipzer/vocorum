@@ -111,3 +111,15 @@ test('a camera is told from a screen, and more than 60 pictures a second are not
   expect(copyArgs('/a', 'mov', facts).join(' ')).toMatch(/min\(1440,iw\).*fps=60.*-b:v 5000000/)
   expect(copyArgs('/a', 'mov', { ...facts, camera: true, fps: 30 }).join(' ')).toMatch(/min\(1080,iw\)(?!.*fps=60).*-b:v 4000000/)
 })
+
+test('a message that only claims an address of a file asks for no copy of it, one whose component shows the file does', async () => {
+  const { id } = await device.json<{ id: string }>('/client/uploads', { method: 'POST', headers: { 'content-type': 'video/mp4', 'x-filename': 'elsewhere.mp4' }, body: new Uint8Array(400) })
+  const row = (await t.hub.store.getAttachment(id))!
+  const say = async (n: number, url: string) => {
+    await t.hub.mirror.message(null, { id: `91000000000000010${n}`, channel_id: channel, author: { id: '910000000000000009', username: 'someone' }, components: [{ type: 12, items: [{ media: { url } }] }] })
+    return ask({ id, message: `91000000000000010${n}` })
+  }
+  expect((await say(1, `/attachments/${id}/elsewhere.mp4`)).status).toBe(404)
+  expect((await say(2, `/attachments/${id}/elsewhere.mp4?ex=ffffffff&hm=${'0'.repeat(32)}`)).status).toBe(404)
+  expect((await say(3, t.hub.attachments.url(id, row.filename))).status).toBe(200)
+})
