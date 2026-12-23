@@ -35,10 +35,15 @@ const wheel = async (p: Page, by: number) => {
   })
 }
 
+// Hundreds of messages come faster than a loaded machine draws them: on to the next step once the page has the last one
+// (the newest rows are always drawn).
+const drawn = (p: Page, id: string) => p.locator(`#m-${id}`).waitFor({ state: 'attached', timeout: 90_000 })
+
 for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${device}: rows he has not seen are not all drawn, and are there as he comes down`, async () => {
   const th: ThreadChannel = await f.demo.kimaki.threads.create({ name: `Long stay ${device}` })
   let n = 0
-  const write = async (many: number) => { for (let i = 0; i < many; i++, n++) await th.send(`No ${n}. What the agent did.${n % 3 ? '\nA second line of it.' : ''}`) }
+  let newest = ''
+  const write = async (many: number) => { for (let i = 0; i < many; i++, n++) newest = (await th.send(`No ${n}. What the agent did.${n % 3 ? '\nA second line of it.' : ''}`)).id }
   await write(80)
   const p = await f.page(device)
   await f.go(p, `#/c/${th.id}`)
@@ -48,6 +53,7 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${d
   await p.waitForTimeout(700)
   const was = await look(p)
   await write(1000)
+  await drawn(p, newest)
   await p.waitForTimeout(1000)
   const now = await look(p)
   expect(now.said).toEqual(was.said)
@@ -79,6 +85,7 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${d
   await wheel(p, -700)
   await p.waitForTimeout(700)
   await write(700)
+  await drawn(p, newest)
   await p.waitForTimeout(800)
   expect((await look(p)).rows).toBeLessThan(700)
   await p.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 9000 })
@@ -87,7 +94,7 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${d
   expect(mid.said.length).toBeGreaterThan(3)
   expect(mid.said.every((s, k) => !k || s === mid.said[k - 1]! + 1)).toBe(true)
   await p.close()
-}, 240_000)
+}, 420_000)
 
 // For all who change the V, the bar of new messages, a jump or the glide in this list: each must work over rows that
 // are not drawn. The row it goes to is not in the page before it.
@@ -107,7 +114,7 @@ test.skipIf(!behaviour)('phone: the count, a jump to a message and the V work ov
   await up()
   await write(700)
   const middle = ids[60 + 350]!
-  await p.locator(`#m-${ids.at(-1)}`).waitFor({ state: 'attached' })
+  await drawn(p, ids.at(-1)!)
   await expect.poll(() => p.locator(`#m-${middle}`).count()).toBe(0)
   // Every new message counts, drawn or not.
   await expect.poll(() => p.locator('.new-bar-jump').textContent()).toContain('700 new messages')
@@ -119,6 +126,7 @@ test.skipIf(!behaviour)('phone: the count, a jump to a message and the V work ov
   // The V: the newest, with no frame that is empty on the way, and he stays there.
   await up()
   await write(700)
+  await drawn(p, ids.at(-1)!)
   await expect.poll(() => p.locator(`#m-${ids[ids.length - 350]}`).count()).toBe(0)
   await p.evaluate(() => {
     const w = globalThis as unknown as { blank: number; over: boolean; document: { querySelector(s: string): any }; requestAnimationFrame(f: () => void): void }
@@ -145,4 +153,4 @@ test.skipIf(!behaviour)('phone: the count, a jump to a message and the V work ov
   expect(next.end).toBeLessThanOrEqual(3)
   expect(await p.evaluate(() => { const w = globalThis as unknown as { blank: number; over: boolean }; w.over = true; return w.blank })).toBe(0)
   await p.close()
-}, 240_000)
+}, 420_000)
