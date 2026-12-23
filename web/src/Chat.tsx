@@ -2439,6 +2439,8 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
 
 // The fade's height above the line over the message box (08-composer.css, --fade-above).
 const UNDER_PX = 54
+// What one read of a chat's newest messages holds (api.ts).
+const PAGE = 50
 
 // `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a glide to a row is a
 // scroll on each frame, with a `scrollend` after each), nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
@@ -3055,6 +3057,11 @@ export function Chat({
   const seek = () => {
     const page = store.data.messages[channel.id], access = store.data.accessVersion
     // The newest page first: it says what is new. And under the access he has: not while that is being checked.
+    const waits = told && !store.data.pendingAccess && isWaiting(page)
+    if (!waits) store.dropAhead(channel.id)
+    // It is still being read, but what is here holds a page of new messages without an end: the newest page will not
+    // reach him either. (Read on elsewhere, it may: then what is here ends before him.)
+    else if (!seeking.current && page?.loading && onEntry.after && page.list.length >= PAGE && snowflakeGt(page.list[0]!.id, onEntry.after)) store.windowAhead(channel.id, onEntry.after)
     if (seeking.current || !told || !page || page.loading || page.staleFrom || store.data.pendingAccess || !isWaiting(page)) return
     const mine = seeking.current = {}
     const current = () => seeking.current === mine && entering.current && store.data.accessVersion === access
@@ -3076,6 +3083,7 @@ export function Chat({
   }
   // Also as his access has been checked again.
   useEffect(seek, [entry, onEntry, checking, told])
+  useEffect(() => () => store.dropAhead(channel.id), [channel.id])
   // Jump to present, one press to the newest message (follow.arrive). From far back, or above a stretch
   // that is not loaded, the list becomes its newest messages (gliding down what is loaded went one page
   // at a time, through the stretch loading by itself, and flashed what it passed).

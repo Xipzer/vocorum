@@ -228,3 +228,37 @@ test.skipIf(!behaviour)('phone: back to the list and in again: what came meanwhi
     expect(await read(th.id)).toBe(last)
   } finally { await p.context().close() }
 }, 120_000)
+
+test.skipIf(!behaviour)('phone: a start into a chat with more new than one page asks for his place beside the newest page, and draws nothing deleted meanwhile', async () => {
+  const { th, p, last } = await left('phone', 30)
+  let release!: () => void
+  const held = new Promise<void>((r) => { release = r })
+  try {
+    const since = await post(th, 'Since', 170)
+    // Opened, he is at the message he read last, and the device keeps the newest page: all of it is new to him.
+    await go(p, th.id)
+    await pane(p).locator(`#m-${last}`).waitFor()
+    await p.waitForTimeout(2500)
+    const asked: string[] = []
+    await p.route(`**/client/channels/${th.id}/messages?*`, async (route) => {
+      const q = new URL(route.request().url()).searchParams
+      asked.push(q.has('after') ? 'after' : q.has('before') ? 'before' : 'newest')
+      if (asked.at(-1) === 'newest') await held
+      await route.fallback()
+    })
+    await p.reload()
+    await expect.poll(() => asked.filter((a) => a !== 'newest').sort()).toEqual(['after', 'before'])
+    const gone = await th.messages.fetch(since[2]!)
+    // The stretch is in by now, with the message in it.
+    await p.waitForTimeout(500)
+    await gone.delete()
+    await f.hub.events.flush()
+    await p.waitForTimeout(300)
+    release()
+    await pane(p).locator(`#m-${last}`).waitFor()
+    await pane(p).locator(`#m-${since[3]}`).waitFor()
+    expect(await pane(p).locator(`#m-${since[2]}`).count()).toBe(0)
+    expect(asked.filter((a) => a === 'after')).toHaveLength(1)
+    await expect.poll(async () => Math.abs((await view(p, last, since.at(-1)!)).off ?? 99)).toBeLessThanOrEqual(1)
+  } finally { release(); await p.context().close() }
+}, 90_000)

@@ -1916,6 +1916,27 @@ class Store {
     }
   }
 
+  // The stretch round the message he read last, asked for while the newest page is read once more after the hub's
+  // greeting: it is put in only after that page (loadJumpWindow), and one after the other was a wait more on a slow line.
+  // Held with what has changed since it was asked, and only for the connection and the access it was asked on.
+  private ahead = new Map<string, { id: string; connection: number; gap: number; access?: number; history: ReturnType<Store['beginHistory']>; both: ReturnType<Store['window']> }>()
+  private window(channelId: string, id: string) {
+    // Both sides at once: what is before it, and from it on (after the id just under its own).
+    return Promise.all([api.messagesAfter(channelId, String(BigInt(id) - 1n)), api.messages(channelId, id)])
+  }
+  windowAhead(channelId: string, id: string) {
+    const now = this.ahead.get(channelId)
+    if (now?.id === id && now.connection === this.connection && now.gap === this.gaps && now.access === this.data.accessVersion) return
+    this.dropAhead(channelId)
+    const history = this.beginHistory(channelId), both = this.window(channelId, id)
+    both.catch(() => {})
+    this.ahead.set(channelId, { id, connection: this.connection, gap: this.gaps, access: this.data.accessVersion, history, both })
+  }
+  dropAhead(channelId: string) {
+    this.ahead.get(channelId)?.history.finish()
+    this.ahead.delete(channelId)
+  }
+
   // The stretch around a message, never the history between: what is before it, and from it on. Both
   // are asked for at once, so he waits for the hub one time. True: it was put into the list.
   // `after`: what follows the id is wanted, which need not be a message still there (where he read to).
@@ -1923,11 +1944,14 @@ class Store {
     const viewer = this.viewerGuard(), access = this.data.accessVersion
     const valid = () => viewer() && current() && this.data.accessVersion === access && !this.data.pendingAccess
     if (!valid()) return
-    const history = this.beginHistory(channelId)
+    const early = this.ahead.get(channelId)
+    const mine = early?.id === id && early.connection === this.connection && early.gap === this.gaps && early.access === access ? early : undefined
+    if (mine) this.ahead.delete(channelId)
+    else this.dropAhead(channelId)
+    const history = mine?.history ?? this.beginHistory(channelId)
     let newer, older
     try {
-      // Both sides at once: what is before it, and from it on (after the id just under its own).
-      ;[newer, older] = await Promise.all([api.messagesAfter(channelId, String(BigInt(id) - 1n)), api.messages(channelId, id)])
+      ;[newer, older] = await (mine ? mine.both.catch(() => this.window(channelId, id)) : this.window(channelId, id))
       // One timed before its own id (a clock set back between the two) is in neither.
       if (!after && valid() && !newer.messages.some(m => m.id === id)) older = await api.messages(channelId, (await api.messagesAfter(channelId, id, 1)).messages[0]?.id)
       if (!valid() || !history.valid() || (!after && deleted.has(`${channelId}:${id}`))) return
