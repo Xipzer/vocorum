@@ -567,7 +567,7 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
 
 // A command line gives a secret without "=" or ":": --password x, --token "x y", also as a list of arguments ("--token", "x").
 // And a call with a secret's name as its first argument: setItem('token', 'x').
-const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=\((\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
+const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}(?!:?=)|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=\((\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
 // A flag that says where the secret is, or that there is none.
 const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])/i
 // What stands in its place: a variable, a command's output, a placeholder.
