@@ -28,7 +28,7 @@ test.skipIf(!behaviour)('approve on the phone what the computer cannot', async (
   const there = card.getByRole('button', { name: /^Approve on phone/ })
   await there.waitFor()
   expect(await card.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0)
-  expect(await there.locator('.waits').getAttribute('data-icon')).toBe('handset')
+  expect(await there.locator('.waits path').first().getAttribute('d')).toMatch(/^M8\.5 1\.5h7a3/) // the phone
   if (LOOK) await card.screenshot({ path: `${LOOK}/after.png` })
   await there.click()
   await there.locator('.waits[data-mark="done"]').waitFor()
