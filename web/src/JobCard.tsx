@@ -2,7 +2,7 @@
 // A job is drawn in three sizes from the same parts: its card, its row in Jobs, and one line once it
 // ended. Name says what it is (whole on a card and an open row, cut with its tip on one line), Bar how
 // far, and lastLine what is known without a number; tests/job-layout holds every state in each.
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import { duration } from '../../src/duration.ts'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
@@ -14,6 +14,7 @@ import type { BackgroundItem, Message } from './api.ts'
 import { mayStopBackground, stopBackground, useThreadBackground } from './background.ts'
 import { FormError } from './ErrorNote.tsx'
 import { LoadingRows } from './LoadingRows.tsx'
+import { handling } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Waits } from './WaitRing.tsx'
 export { legacyOutcome } from './job-outcome.ts'
@@ -224,7 +225,7 @@ function Output({ opened }: { opened: { command?: string; text: string } | undef
   if (!opened) return <div className="work-output" aria-busy="true" />
   return <div className="work-output">
     {opened.command && <pre className="work-command" tabIndex={0} aria-label="Command">$ {opened.command}</pre>}
-    {opened.text && <pre ref={box} tabIndex={0} aria-label="Output" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8 }}>{opened.text}</pre>}
+    {opened.text && <pre ref={box} tabIndex={0} aria-label="Output" onScroll={handling('scroll', (e: UIEvent<HTMLElement>) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8 })}>{opened.text}</pre>}
   </div>
 }
 
