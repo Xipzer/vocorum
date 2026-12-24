@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
 #
 # It asks for no administrator. Where this computer has no Node.js or no git that Vocorum can use, it gets one
-# into a folder of its own (%LOCALAPPDATA%\vocorum-node, %LOCALAPPDATA%\vocorum-git, which is added to your PATH),
+# into a folder of its own (%LOCALAPPDATA%\vocorum-node, %LOCALAPPDATA%\vocorum-git),
 # checked against the checksum below. It clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already
 # there) and runs `vocorum setup --open`: the app opens on this computer with no certificate, code or passkey, and
 # no other device can connect yet. Run it again any time.
@@ -69,6 +69,7 @@ if (-not $Node) {
 $env:PATH = "$(Split-Path $Node);$env:PATH"
 
 function GitHere { [bool](Get-Command git -ErrorAction SilentlyContinue) }
+# The hub and its agent find this one by themselves (src/git.ts): your own PATH stays as it is.
 if (-not (GitHere) -and (Test-Path "$GitDir\cmd\git.exe")) { $env:PATH = "$GitDir\cmd;$env:PATH" }
 if (-not (GitHere)) {
   # Git's own portable build and not winget, whose Git for Windows asks for an administrator. As with Node.js: this one, tried.
@@ -87,18 +88,6 @@ if (-not (GitHere)) {
   $env:PATH = "$GitDir\cmd;$env:PATH"
   if (-not (GitHere)) { Fail "git did not install. $byHand" }
 }
-# The hub and its agent run from the task, which has only the PATH kept for this user: they find this Git there.
-if ((Get-Command git).Source -eq "$GitDir\cmd\git.exe") {
-  $key = Get-Item HKCU:\Environment
-  # As it is written there: read the plain way, every %NAME% in it would be replaced for good.
-  $kept = "$($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
-  if (($kept -split ';') -notcontains "$GitDir\cmd") {
-    Set-ItemProperty HKCU:\Environment Path ((@($kept.TrimEnd(';'), "$GitDir\cmd") | Where-Object { $_ }) -join ';') -Type ExpandString
-    # Any change made this way tells the programs that run to read it again.
-    [Environment]::SetEnvironmentVariable('VOCORUM_PATH_CHANGED', $null, 'User')
-  }
-}
-
 $again = $false
 if (Test-Path "$HomeDir\.git") {
   if (-not (Test-Path "$HomeDir\bin\vocorum.js")) { Fail "$HomeDir holds only part of Vocorum (a download that was cut off). Move that folder away, then run this again. Your messages are not in it." }

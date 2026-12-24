@@ -166,6 +166,37 @@ export async function restartTask(service: string, port: number) {
   if ((await out('schtasks', ['/Run', '/TN', name])) === null) throw new Error(`schtasks could not start ${name}. Is it installed? vocorum setup`)
 }
 
+/** The helper that deletes these once this command and the one that started it have ended. */
+export function deleter(files: string[], pids: number[]): Buffer {
+  // rd, and the longest form of the path: the other ways stop at the long names in node_modules.
+  return vbsFile(`Set shell = CreateObject("WScript.Shell")
+Set files = CreateObject("Scripting.FileSystemObject")
+Set processes = GetObject("winmgmts:")
+For i = 1 To 240
+  If processes.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ${pids.map((pid) => `ProcessId = ${pid}`).join(' OR ')}").Count = 0 Then Exit For
+  WScript.Sleep 500
+Next
+WScript.Sleep 500
+For Each at In Array(${files.map((file) => `"${file}"`).join(', ')})
+  For i = 1 To 30
+    If files.FileExists(at) Then shell.Run "cmd /c del /f /q ""\\\\?\\" & at & """", 0, True
+    If files.FolderExists(at) Then shell.Run "cmd /c rd /s /q ""\\\\?\\" & at & """", 0, True
+    If Not (files.FileExists(at) Or files.FolderExists(at)) Then Exit For
+    WScript.Sleep 1000
+  Next
+Next
+files.DeleteFile WScript.ScriptFullName
+`)
+}
+
+/** Windows deletes no program that runs, so a helper does it after this command. */
+export function deleteLater(files: string[]) {
+  const file = path.join(os.tmpdir(), `vocorum-remove-${process.pid}.vbs`)
+  fs.writeFileSync(file, deleter(files, [process.pid, process.ppid]))
+  // Not in one of the folders it deletes. wscript and not PowerShell, which does nothing without a console.
+  spawn('wscript.exe', [file], { cwd: os.tmpdir(), detached: true, stdio: 'ignore' }).unref()
+}
+
 export async function removeTask(service: string) {
   await out('schtasks', ['/Delete', '/TN', taskName(service), '/F'])
 }

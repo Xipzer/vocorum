@@ -28,10 +28,10 @@ export function run(cmd: string, args: string[], cwd: string, timeout = 600_000,
     }),
   )
 }
-/** The PATH with the git the install script got for a computer that has none (scripts/install.sh). First: a new Mac's own `git` only asks for the developer tools. */
+/** The PATH with the git the install script got for a computer that has none (scripts/install.sh, install.ps1). First: a new Mac's own `git` only asks for the developer tools. */
 export function withOwnGit(PATH: string, home = os.homedir()): string {
-  const dir = path.join(home, '.vocorum-git', 'cmd')
-  return !fs.existsSync(path.join(dir, 'git')) || PATH.split(path.delimiter).includes(dir) ? PATH : [dir, PATH].filter(Boolean).join(path.delimiter)
+  const [dir, name] = process.platform === 'win32' ? [path.join(process.env['LOCALAPPDATA'] ?? '', 'vocorum-git', 'cmd'), 'git.exe'] : [path.join(home, '.vocorum-git', 'cmd'), 'git']
+  return !fs.existsSync(path.join(dir, name)) || PATH.split(path.delimiter).includes(dir) ? PATH : [dir, PATH].filter(Boolean).join(path.delimiter)
 }
 export const git = (repo: string, args: string[], timeout = 60_000) => run('git', args, repo, timeout).then((out) => out.trim())
 

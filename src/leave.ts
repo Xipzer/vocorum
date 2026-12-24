@@ -167,7 +167,7 @@ async function onlyACopy(repo: string): Promise<boolean> {
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo }: { execute: boolean; deleteData: boolean; repo: string }) {
   const { serviceName, backgroundPid } = await import('./setup.ts')
-  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, WINDOWS } = await import('./platform.ts')
+  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
@@ -242,7 +242,9 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // The file setup writes today, or the symlink it used to make.
   const ours = () => fs.lstatSync(link).isSymbolicLink() ? fs.readlinkSync(link) === cli : fs.readFileSync(link, 'utf8').includes('# Written by vocorum setup.') && fs.readFileSync(link, 'utf8').includes(cli)
   if (usual && fs.lstatSync(link, { throwIfNoEntry: false }) && ours()) await step('command', `remove ${link}`, () => fs.rmSync(link))
-  if (usual && WINDOWS && fs.existsSync(shim) && [repo, cmdPath(repo)].some((at) => fs.readFileSync(shim, 'utf8').includes(at))) await step('command', `remove ${shim}`, () => fs.rmSync(shim))
+  // Windows deletes no program that runs, and these run now: a helper takes them once this command has ended.
+  const later: string[] = []
+  if (usual && WINDOWS && fs.existsSync(shim) && [repo, cmdPath(repo)].some((at) => fs.readFileSync(shim, 'utf8').includes(at))) await step('command', `remove ${shim}`, () => void later.push(shim))
   if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (messages, files, keys, backups in it)`, async () => {
     // Not under a hub that still runs from it: one that was stopped above takes up to its 5 s to end.
     for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200))
@@ -251,13 +253,15 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     fs.rmSync(paths.root, { recursive: true, force: true, maxRetries: 10 })
   })
   else if (fs.existsSync(paths.root)) steps.push({ step: 'data', detail: `kept: ${paths.root} (delete it with --delete-data, or by hand)`, done: false })
-  // What the install script fetched goes with the data; without it, running it again finds all there. Windows lets
-  // nobody delete a program that runs, and this one runs from them.
-  const fetched = [/^(.*[\\/]\.vocorum-node)[\\/]/.exec(process.execPath)?.[1], path.join(os.homedir(), '.vocorum-git')].filter((dir): dir is string => dir !== undefined && fs.existsSync(dir))
-  const all = deleteData && usual && !WINDOWS
+  // What the install script fetched goes with the data; without it, running it again finds all there.
+  const ownGit = WINDOWS ? path.join(process.env['LOCALAPPDATA'] ?? '', 'vocorum-git') : path.join(os.homedir(), '.vocorum-git')
+  const fetched = [/^(.*[\\/]\.?vocorum-node)[\\/]/.exec(process.execPath)?.[1], ownGit].filter((dir): dir is string => dir !== undefined && fs.existsSync(dir))
+  const all = deleteData && usual
+  const gone = (dir: string) => (WINDOWS ? void later.push(dir) : fs.rmSync(dir, { recursive: true, force: true }))
   const code = all && (await onlyACopy(repo))
-  if (all) for (const dir of fetched) await step('programs', `delete ${dir} (from the install script)`, () => fs.rmSync(dir, { recursive: true, force: true }))
-  if (code) await step('code', `delete ${repo}`, () => fs.rmSync(repo, { recursive: true, force: true }))
+  if (all) for (const dir of fetched) await step('programs', `delete ${dir} (from the install script)`, () => gone(dir))
+  if (code) await step('code', `delete ${repo}`, () => gone(repo))
+  if (later.length) deleteLater(later)
   return {
     steps,
     by_hand: [
@@ -266,7 +270,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       ...(code ? [] : [`This code: delete ${repo} when you no longer need it.`]),
       // The install script's own Node.js (scripts/install.sh, install.ps1), when this hub runs on it.
       ...(!all && /[\\/]\.?vocorum-node[\\/]/.test(process.execPath) ? [`Node.js from the install script: delete ${path.dirname(process.execPath).replace(/[\\/]bin$/, '')} too.`] : []),
-      ...(WINDOWS && fs.existsSync(path.join(process.env['LOCALAPPDATA'] ?? '', 'vocorum-git')) ? [`Git from the install script: delete ${path.join(process.env['LOCALAPPDATA']!, 'vocorum-git')} and its entry in your PATH, unless you use it for other things.`] : []),
+      ...(!all && WINDOWS && fs.existsSync(ownGit) ? [`Git from the install script: delete ${ownGit} too.`] : []),
       'Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.',
     ],
   }

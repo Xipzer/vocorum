@@ -23,7 +23,7 @@ The script:
    (`~/.vocorum-node`, or `%LOCALAPPDATA%\vocorum-node` on Windows), changing nothing else,
 2. uses the git on this computer, or gets one, checked against a checksum in the script and kept in
    its own folder: on Linux and macOS the build GitHub Desktop brings along (`~/.vocorum-git`), on
-   Windows Git's own portable build (`%LOCALAPPDATA%\vocorum-git`, which it adds to your PATH),
+   Windows Git's own portable build (`%LOCALAPPDATA%\vocorum-git`),
 3. clones Vocorum into `~/vocorum` (`VOCORUM_HOME` picks another folder),
 4. runs `vocorum setup --open`, which installs the packages (about 290 MB), builds the app
    and starts the hub as a service, so it comes back after a reboot,
