@@ -227,6 +227,24 @@ test.skipIf(!behaviour)('the reply bar he asks for is there in half the time, an
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`files he picks make room for their strip in half the time, not at once, on a ${size}`, async () => {
+  const { thread, last } = await talk(`Two files ${size}`)
+  const p = await look(thread.id, last.id, size)
+  try {
+    const was = await stands(p, last.id)
+    await p.locator('.composer input[type=file]').first().setInputFiles(['a', 'b'].map((n) => ({ name: `${n}.txt`, mimeType: 'text/plain', buffer: Buffer.from(n) })))
+    await some(p)
+    const start = await stands(p, last.id, 0)
+    expect(start.for).toEqual([150])
+    expect(Math.abs(start.foot - was.foot)).toBeLessThanOrEqual(1)
+    expect(Math.abs(start.row - was.row)).toBeLessThanOrEqual(1)
+    await finish(p)
+    const now = await stands(p, last.id)
+    expect(now.foot).toBeLessThan(was.foot - 40)
+    expect(Math.abs((was.row - now.row) - (was.foot - now.foot))).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('with motion reduced, and to one who reads further up, it is all there at once', async () => {
   const { thread, last } = await talk('At once')
   for (const reduced of [true, false]) {

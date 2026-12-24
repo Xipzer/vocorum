@@ -36,7 +36,8 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
   sizes.observe(foot)
   // What he did in it that it changes for: over as soon as the page has drawn the answer to it.
   let did: 'click' | 'input' | null = null
-  const does = (e: Event) => { did = e.type as 'click' | 'input'; setTimeout(() => { did = null }) }
+  // Files he picks are an input too, but nothing he writes: their strip comes in as any other bar.
+  const does = (e: Event) => { if (e.type === 'input' && (e.target as Element).matches('[type=file]')) return; did = e.type as 'click' | 'input'; setTimeout(() => { did = null }) }
   foot.addEventListener('click', does, true)
   foot.addEventListener('input', does, true)
   // What moves a bar's own height now.
