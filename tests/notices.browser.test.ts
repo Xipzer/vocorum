@@ -40,7 +40,7 @@ check('a failed press is a failure in the chat, on the Dashboard with no chat, a
     await p.locator('.composer textarea').waitFor()
     await favourite(p)
     await bar.waitFor()
-    expect(await seen(bar)).toMatchObject({ role: 'alert', text: REFUSED, failure: true, dismiss: true, whole: true, onTop: true, inFoot: true })
+    expect(await seen(bar)).toMatchObject({ role: 'alert', text: `Not added to Favorites. ${REFUSED}`, failure: true, dismiss: true, whole: true, onTop: true, inFoot: true })
     await still(p, 'chat')
     await bar.getByRole('button', { name: 'Dismiss' }).click()
     expect(await bar.count()).toBe(0)
@@ -49,7 +49,7 @@ check('a failed press is a failure in the chat, on the Dashboard with no chat, a
     await p.locator('.composer textarea').waitFor({ state: 'detached' })
     await favourite(p)
     await bar.waitFor()
-    expect(await seen(bar)).toMatchObject({ role: 'alert', text: REFUSED, failure: true, dismiss: true, whole: true, onTop: true, inFoot: false })
+    expect(await seen(bar)).toMatchObject({ role: 'alert', text: `Not added to Favorites. ${REFUSED}`, failure: true, dismiss: true, whole: true, onTop: true, inFoot: false })
     expect((await seen(bar)).width).toBeLessThanOrEqual(480)
     await still(p, 'dashboard')
 
@@ -93,7 +93,7 @@ check('a phone: a press refused on the thread list says so there', async () => {
     await favourite(p)
     const bar = p.locator('.snackbar')
     await bar.waitFor()
-    expect(await seen(bar)).toMatchObject({ role: 'alert', text: REFUSED, dismiss: true, whole: true, onTop: true })
+    expect(await seen(bar)).toMatchObject({ role: 'alert', text: `Not added to Favorites. ${REFUSED}`, dismiss: true, whole: true, onTop: true })
     await still(p, 'phone-list')
 
     // Over a page of a chat: on its head bar, and Back stays in reach beside it.

@@ -161,7 +161,7 @@ for (const [before, after] of [['mentions', 'nothing'], ['nothing', 'mentions']]
           await expect.poll(note).toBe(`${label[after]}, from the server.`)
           expect(await selected()).toBe('all')
           release.resolve()
-          await p.getByText('Not saved', { exact: true }).waitFor()
+          await p.getByText('The notification setting was not changed. Not saved', { exact: true }).waitFor()
           await check('refused')
         }
         await show(p, true)
