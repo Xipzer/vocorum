@@ -49,3 +49,18 @@ test('a kit file is asked about behind every open: unchanged it is a 304, change
   expect(changed.headers.get('etag')).not.toBe(etag)
   expect(await changed.text()).toContain('after the fix')
 })
+
+test('a kit file goes out packed to a device that takes it so, under the same tag', async () => {
+  const text = `export const long = "${'words '.repeat(1000)}"\n`
+  fs.writeFileSync(kitFile, text)
+  const plain = await get({ 'accept-encoding': 'identity' })
+  expect([plain.headers.get('content-encoding'), Number(plain.headers.get('content-length')), await plain.text()]).toEqual([null, text.length, text])
+  for (const way of ['br', 'gzip']) {
+    const packed = await get({ 'accept-encoding': way })
+    expect(packed.headers.get('content-encoding')).toBe(way)
+    expect(Number(packed.headers.get('content-length'))).toBeLessThan(text.length / 10)
+    expect(packed.headers.get('vary')).toBe('Accept-Encoding')
+    expect(packed.headers.get('etag')).toBe(plain.headers.get('etag'))
+    expect(await packed.text()).toBe(text)
+  }
+})

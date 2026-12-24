@@ -83,15 +83,13 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
   const immutable = file.includes(`${path.sep}assets${path.sep}`) || file.includes(`${path.sep}emoji${path.sep}`)
   const headers = { ...security, 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' }
   // Text assets (the app bundle is ~500 KB) go out compressed, made once per file version.
-  const accepts = String(req.headers['accept-encoding'] ?? '')
-  const encoding = COMPRESSIBLE.has(ext) && stat.size > 1400 ? (/\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null) : null
-  if (encoding) {
-    const body = await compressedFile(file, stat.mtimeMs, encoding)
-    res.writeHead(200, { ...headers, 'content-encoding': encoding, vary: 'Accept-Encoding', 'content-length': body.length })
-    res.end(req.method === 'HEAD' ? undefined : body)
+  const packed = await packedFile(req, file, stat)
+  if (packed.body) {
+    res.writeHead(200, { ...headers, ...packed.headers })
+    res.end(req.method === 'HEAD' ? undefined : packed.body)
     return
   }
-  res.writeHead(200, { ...headers, ...(COMPRESSIBLE.has(ext) && { vary: 'Accept-Encoding' }), 'content-length': stat.size })
+  res.writeHead(200, { ...headers, ...packed.headers, 'content-length': stat.size })
   if (req.method === 'HEAD') {
     res.end()
     return
@@ -103,6 +101,16 @@ const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.svg', '.json', '
 const compressedCache = new Map<string, Promise<Buffer>>()
 // The app handed out from now on is another build: nothing asks for the old one's files again.
 export const forgetCompressed = () => compressedCache.clear()
+
+/** A file of the app or of the Workspace kit as this device takes it: packed, or no `body` and it goes out as it is. */
+export async function packedFile(req: http.IncomingMessage, file: string, stat: { size: number; mtimeMs: number }): Promise<{ body: Buffer | null; headers: Record<string, string | number> }> {
+  if (!COMPRESSIBLE.has(path.extname(file))) return { body: null, headers: {} }
+  const accepts = String(req.headers['accept-encoding'] ?? '')
+  const encoding = stat.size <= 1400 ? null : /\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null
+  if (!encoding) return { body: null, headers: { vary: 'Accept-Encoding' } }
+  const body = await compressedFile(file, stat.mtimeMs, encoding)
+  return { body, headers: { 'content-encoding': encoding, vary: 'Accept-Encoding', 'content-length': body.length } }
+}
 
 function compressedFile(file: string, mtime: number, encoding: 'br' | 'gzip'): Promise<Buffer> {
   const key = `${encoding}:${mtime}:${file}`

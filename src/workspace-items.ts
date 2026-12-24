@@ -23,6 +23,7 @@ import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
 import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
 import type { ItemMail } from './form-types.ts'
 import { readJson } from './http.ts'
+import { packedFile } from './static.ts'
 import { signed } from './page-sign.ts'
 import { askItems, BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
 
@@ -544,8 +545,9 @@ export class WorkspaceItems {
       if (version === 'latest' && manifest.latest) return void res.writeHead(302, { location: `/kit/${manifest.latest}/${file}`, 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end()
       // Only what the manifest lists: no path is built from the request.
       if (!manifest.versions.find((v) => v.version === version)?.files.some((f) => f.path === file)) return plain(404)
-      const data = await fs.promises.readFile(path.join(kit, version, file)).catch(() => null)
-      if (!data) return plain(404)
+      const from = path.join(kit, version, file)
+      const [data, stat] = await Promise.all([fs.promises.readFile(from), fs.promises.stat(from)]).catch(() => [])
+      if (!data || !stat) return plain(404)
       // A fix to a version is made in place, for the pages that name it and are never rebuilt. So a
       // device draws with the copy it kept and asks behind it whether that is still the file (the
       // tag is the file's own sum): unchanged, a 304 with no body; changed, the new file, which the
@@ -561,8 +563,9 @@ export class WorkspaceItems {
       }
       const held = String(req.headers['if-none-match'] ?? '').split(',').map((tag) => tag.trim().replace(/^W\//, ''))
       if (held.includes(etag) || held.includes('*')) return void res.writeHead(304, shared).end()
-      res.writeHead(200, { ...shared, 'content-type': KIT_TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': data.length })
-      return void res.end(req.method === 'HEAD' ? undefined : data)
+      const packed = await packedFile(req, from, stat)
+      res.writeHead(200, { ...shared, 'content-type': KIT_TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': data.length, ...packed.headers })
+      return void res.end(req.method === 'HEAD' ? undefined : packed.body ?? data)
     }
     const url = new URL(req.url ?? '/', 'http://localhost')
     const [, , id = '', rawName = '', of, ...more] = pathname.split('/')
