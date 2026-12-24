@@ -29,13 +29,11 @@ computer, not at Discord and not with us.
 
 - Servers, channels, threads, buttons, menus, slash commands, files and voice
   notes, like Discord.
-- Agents you can watch and steer: their reasoning and tools live as they work,
-  and a message to a busy agent can interrupt it, wait in its queue, or start a
-  fork. A run that failed shows why and can be resumed.
+- Agents you can watch and steer: each step shows as they work, and a message to
+  a busy agent interrupts it, or waits when you end it with `. queue`. A run that
+  failed says why.
 - Every machine and every session one click away, and which ones need you, with
   your mentions and scheduled messages beside them.
-- A Workspace beside a session, where an agent shows its steps, tables, charts and
-  choices for you to click.
 - Direct messages, reminders and scheduled messages.
 - An Admin server where you ask your own agent to run the hub, and approve each
   change.
@@ -43,6 +41,10 @@ computer, not at Discord and not with us.
   Vocorum's own look or a Discord-style one.
 - Updates in the app: what changed, then one click, or automatic.
 - One small program with its data in one folder. No Docker, no database server.
+
+Some of these pictures show parts that are not in the public version yet: live
+reasoning, the Workspace, Briefings, job cards, resuming a failed run and each
+machine's load.
 
 <p>
   <img src="docs/images/flow.gif" width="100%" alt="Asking an agent, answering its question with one click, and seeing it finish">
