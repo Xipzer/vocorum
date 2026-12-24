@@ -74,6 +74,6 @@ test('the computer is away: it is named, nothing is claimed, and nothing is chan
   expect([refused.status, await refused.json()]).toEqual([409, { error: 'desk is not connected' }])
 })
 
-test('no app is told of it before it has been tried in the whole app', async () => {
-  expect((await owner.json('/client/state')).features).not.toContain(COORDINATOR_OFFER)
+test('the app is told that the hub has the switch', async () => {
+  expect((await owner.json('/client/state')).features).toContain(COORDINATOR_OFFER)
 })

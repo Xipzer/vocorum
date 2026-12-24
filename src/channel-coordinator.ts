@@ -6,7 +6,7 @@
 //       ─▶ PUT /client/channels/:id/coordinator {on}   ─▶ PROJECTS {request, op: 'coordinator', channel_id, on}
 //   ◀─ {machine, state: 'here', on} | {machine, state: 'away' | 'old', on: null} | {machine: null}: no agent works here
 //
-// COORDINATOR_OFFER stays out of the hub's features until a channel in this mode has been tried in the whole app.
+// COORDINATOR_OFFER in the hub's features lets the app show the switch.
 
 import type http from 'node:http'
 import { P, THREAD_TYPES } from './access.ts'

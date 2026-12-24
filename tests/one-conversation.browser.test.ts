@@ -18,7 +18,8 @@ async function edit(size: 'desktop' | 'phone' = 'desktop', { offered = true, ans
   const p = await f.page(size)
   const asked: string[] = []
   p.on('request', (r) => { if (r.url().endsWith('/coordinator')) asked.push(r.method()) })
-  if (offered) await rewriteState(p, (s) => ({ ...s, features: [...(s.features ?? []), 'channel-coordinator'] }))
+  // A hub from before the switch does not say it.
+  if (!offered) await rewriteState(p, (s) => ({ ...s, features: (s.features ?? []).filter((x: string) => x !== 'channel-coordinator') }))
   if (answer) await p.route('**/coordinator', (r) => r.fulfill({ json: answer }))
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   if (size === 'phone') { await p.locator('.chat-header .chat-title').first().tap(); await p.getByRole('button', { name: 'More options' }).tap() }
