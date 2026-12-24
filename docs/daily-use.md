@@ -3,6 +3,12 @@
 Vocorum works like Discord. This page covers what is different, and the
 commands you will use on the hub.
 
+> **Not in the public version yet:** the agent that Vocorum sets up for you does not have all of
+> this today. Missing are its reasoning as it happens, the choice between Interrupt, Add, Queue and
+> Fork in the message box with the list of what waits, a failed run's Resume, the Workspace, and
+> under Machines the load, services, log and accounts. A new message interrupts the agent. To let
+> it finish first, end your message with `. queue`; to start a new thread from it, with `. fork`.
+
 ## Agents, Machines and the Inbox
 
 These cover every server and open over what you are reading: from the title bar on

@@ -61,8 +61,8 @@ company sets up the connection but cannot read what passes. With WireGuard you r
 - One small program with its data in one folder. No Docker, no database server.
 
 Some of these pictures show parts that are not in the public version yet: live
-reasoning, the Workspace, Briefings, job cards, resuming a failed run and each
-machine's load.
+reasoning, a session's own model menu (`/model` does it today), the Workspace, Briefings,
+job cards, resuming a failed run and each machine's load.
 
 <p>
   <img src="docs/images/flow.gif" width="100%" alt="Asking an agent, answering its question with one click, and seeing it finish">
@@ -116,6 +116,8 @@ Settings, under Appearance.
 - On iPhone, in Safari and from the Home Screen, recording a voice message has not
   been confirmed yet. Reading and sending text and pictures work.
 - Notifications on an iPhone while the app is closed have not been confirmed yet.
+- To write out a voice note, your agent needs a ChatGPT sign-in, or an OpenAI or Gemini key.
+  Without one it says so, and how to add it.
 
 ## Get started
 
