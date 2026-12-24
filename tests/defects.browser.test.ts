@@ -152,14 +152,16 @@ test.skipIf(!ready)('a person in no server sees where they are and what to do, w
   await p.getByText('Pair this device').click()
   await p.locator('.sidebar .channel', { hasText: 'general' }).waitFor()
   await api.json(`/client/guilds/${t.config.guildId}/members/${invite.user.id}`, { method: 'DELETE' })
-  let states = 0
+  // The hub's word of the removal may come only to the page opened again: that is one look more, no loop.
+  let states = 0, told = 0
   p.on('request', (r) => void (r.url().endsWith('/client/state') && states++))
+  p.on('websocket', (w) => w.on('framereceived', (e) => void (String(e.payload).includes('"ACCESS_CHANGED"') && told++)))
   // Count only the reloaded page's own loads: the page before it may still send one for the
   // removal while the reload starts (a loaded machine can delay it that long).
-  p.on('framenavigated', (frame) => void (frame === p.mainFrame() && (states = 0)))
+  p.on('framenavigated', (frame) => void (frame === p.mainFrame() && (states = told = 0)))
   for (const [width, height] of [[1584, 991], [390, 844]] as const) {
     await p.setViewportSize({ width, height })
-    states = 0
+    states = told = 0
     await p.reload()
     await p.getByRole('heading', { name: 'No servers yet' }).waitFor()
     // Longer than the app's retry period (5 s), on the page's own timers: a loop would show here.
@@ -167,7 +169,8 @@ test.skipIf(!ready)('a person in no server sees where they are and what to do, w
     await shot(p, `defect4-no-server-${width}.png`)
     expect(await p.getByRole('heading', { name: 'No servers yet' }).count()).toBe(1)
     expect(await p.getByText("Can't reach the hub").count()).toBe(0)
-    expect(states).toBeLessThanOrEqual(1)
+    expect(told).toBeLessThanOrEqual(1)
+    expect(states).toBeLessThanOrEqual(1 + told)
   }
   // Invited anew, which signs his devices out and gives him a new code: the page says so without a press.
   await api.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { user_id: invite.user.id } })
