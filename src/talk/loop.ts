@@ -28,6 +28,8 @@ const UNFINISHED_MS = 1500
  *  one in the background is not this loud (rms of 16 bit samples). */
 const CUT_IN_MS = 320
 const LOUD = 600
+/** Before that it gets quieter, so that he hears at once that he is heard. */
+const LOW_MS = 160
 /** A word is known this long after its sound, at most: a short one on its own takes the longest. */
 const WORD_AFTER_MS = 2500
 // A reply does not begin while he speaks, nor until the words of it must be in. A voice that brings no words for
@@ -38,8 +40,9 @@ const NO_WORDS_MS = 4000
 // then arrives as a burst. It waits for his sound, which shows his side is there, or this long.
 const JOIN_HOLD_MS = 3000
 
-/** `onSound`: the first sound of the reply goes out. Until then what he says belongs to the turn before. */
-export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void }
+/** `onSound`: the first sound of the reply goes out. Until then what he says belongs to the turn before. `onVoice`: the
+ *  reply is quieter, as he may be speaking over it, full again, or cut off: his device still holds some of it. */
+export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void; onVoice?(voice: 'low' | 'full' | 'cut'): void }
 export type LoopParts = { hearing: Hearing; voice: Voice }
 
 export class TalkLoop {
@@ -58,6 +61,7 @@ export class TalkLoop {
   private cutAt = -Infinity
   /** His last turn has had no sound yet. */
   private waiting = false
+  private low = false
   private voiceFrom = 0
   private voiceAt = -Infinity
 
@@ -160,6 +164,8 @@ export class TalkLoop {
       if (now - this.voiceAt > WORDS_IN_MS) this.voiceFrom = now
       this.voiceAt = now
     }
+    const low = ms >= LOW_MS && this.loudest > LOUD && this.sounds
+    if (low !== this.low && (low || !ms)) this.hooks.onVoice?.((this.low = low) ? 'low' : 'full')
     if (!ms) this.loudest = 0
     else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.sounds) this.cutIn()
   }
@@ -181,7 +187,8 @@ export class TalkLoop {
   private get sounds(): boolean {
     const { Playing, Buffering } = voiceLib().AudioPlayerStatus
     const { status } = this.player.state
-    return (this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering
+    // After a cut the player still sends a tenth of a second of silence.
+    return this.out !== null && ((this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering)
   }
 
   private get holdLeft(): number {
@@ -245,11 +252,14 @@ export class TalkLoop {
   }
 
   cutOff() {
+    const { sounds } = this
     this.mouth?.cancel()
     this.mouth = null
     const { out } = this
     this.out = null
     this.player.stop()
     out?.cutOff()
+    this.low = false
+    if (sounds) this.hooks.onVoice?.('cut')
   }
 }

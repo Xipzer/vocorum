@@ -113,6 +113,11 @@ test('a press on the microphone keeps how long until it recorded and the known s
   expect(cleanEvent({ k: 'tap', t, m: 5, took })).toEqual({ k: 'tap', t, m: 5 })
 })
 
+test('a voice cut off keeps when, what was let go and what the output adds, and nothing else', () => {
+  const t = Date.now()
+  expect(cleanEvent({ k: 'voice-cut', t, m: 5, v: 'thread', ms: 740, c: 12, s: 'cold', n: 'button.mic', x: 0.5, text: 'hello', hz: 440 })).toEqual({ k: 'voice-cut', t, m: 5, v: 'thread', ms: 740, c: 12 })
+})
+
 test('a sheet let go of keeps what it did and what that was decided on (distance, last speed, gap, moves) within bounds, and nothing else', () => {
   const t = Date.now()
   const classes = new Set(['sheet', 'grab'])

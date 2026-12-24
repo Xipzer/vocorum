@@ -16,7 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { generateSnowflake } from 'discord-digital-twin/src'
@@ -687,6 +687,52 @@ for (const [view, engine] of engines) {
     await hub.machineIcons.set('workstation', 'avatar', null)
   }, 90_000)
 }
+
+// His device can hold up to a second of the voice (web/src/playout.ts). The app's own output is measured, not its messages.
+test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the cut silent, whatever the device still held', async () => {
+  const { context, page } = await open('phone')
+  await page.addInitScript(() => {
+    const given = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { ...given, set(stream: MediaStream | null) {
+      given.set!.call(this, stream)
+      if (!stream) return
+      const ctx = new AudioContext(), meter = ctx.createAnalyser(), none = ctx.createGain(), wave = new Float32Array(meter.fftSize = 512)
+      none.gain.value = 0
+      ctx.createMediaStreamSource(stream).connect(meter).connect(none).connect(ctx.destination)
+      Object.assign(window, { loud: () => { meter.getFloatTimeDomainData(wave); return Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) } })
+    } })
+  })
+  await page.reload()
+  await talkTo(page)
+  const { default: Opus } = await import('opusscript')
+  const encoder = new Opus(48_000, 1, Opus.Application.AUDIO)
+  let at = 0
+  const relay = (hub.voice as unknown as { relay(userId: string, guildId: string, channelId: string, opus: Buffer, by: { fromBot: boolean }): void })
+  const frames = (n: number) => { for (let k = 0; k < n; k++) relay.relay(hub.voice.talkBot!, demo.thread.guildId, demo.thread.id, encoder.encode(Buffer.from(Int16Array.from({ length: 960 }, () => 9000 * Math.sin(at++ / 12)).buffer), 960), { fromBot: true }) }
+  const loud = () => page.evaluate(() => (window as unknown as { loud(): number }).loud())
+  // A hiccup: 0.8 s at once, and from then on as it is spoken.
+  frames(40)
+  const speech = setInterval(() => frames(1), 20)
+  await vi.waitFor(async () => expect(await loud()).toBeGreaterThan(0.1), 5000)
+  const full = await loud()
+  hub.voice.talkVoice(demo.thread.id, 'low')
+  await page.waitForTimeout(250)
+  expect(await loud()).toBeLessThan(full * 0.4)
+  hub.voice.talkVoice(demo.thread.id, 'full')
+  await page.waitForTimeout(400)
+  expect(await loud()).toBeGreaterThan(full * 0.8)
+  clearInterval(speech)
+  hub.voice.talkVoice(demo.thread.id, 'cut')
+  await page.waitForTimeout(300)
+  expect(await loud()).toBeLessThan(0.01)
+  // The next answer is as loud as ever.
+  const next = setInterval(() => frames(1), 20)
+  await page.waitForTimeout(700)
+  expect(await loud()).toBeGreaterThan(full * 0.8)
+  clearInterval(next)
+  encoder.delete()
+  await context.close()
+}, 90_000)
 
 test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await hub.store.revokeBot('talk')

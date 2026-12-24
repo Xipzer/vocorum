@@ -14,7 +14,7 @@ export type PlayoutContext = Pick<BaseAudioContext, 'currentTime' | 'createBuffe
 // (appDropped, appBursts), so a stall can be told apart: before the page (link or app) or in it.
 export type PlayoutStats = { dropped: number; bursts: number; largest: number; appDropped: number; appBursts: number; eased: number }
 type Queued = { source: AudioBufferSourceNode; end: number }
-export type Playout = { next: number; queued: Queued[]; segment: GainNode | null; stats: PlayoutStats; quiet: number }
+export type Playout = { next: number; deafUntil: number; queued: Queued[]; segment: GainNode | null; stats: PlayoutStats; quiet: number }
 
 // The jitter lead for a queue that ran dry, the most audio that may wait (a greeting loses little,
 // a conversation stays live), and the fade that lets the waiting audio go.
@@ -25,19 +25,28 @@ export const EASE = 0.2
 // A silence: this many frames in a row (60 ms, longer than the stop inside a word) under this peak.
 const QUIET_FRAMES = 3
 const QUIET = 0.004
+// After a cut, what was still on its way of the speech that ended.
+const STRAY = 0.06
+// How quiet a voice is while he may be speaking over it, how fast it gets there and back, and when it comes back by itself.
+export const LOW = 0.25
+const DOWN = 0.05
+const UP = 0.15
+const LOW_AT_MOST = 1.5
 
-export const newPlayout = (): Playout => ({ next: 0, queued: [], segment: null, stats: { dropped: 0, bursts: 0, largest: 0, appDropped: 0, appBursts: 0, eased: 0 }, quiet: 0 })
+export const newPlayout = (): Playout => ({ next: 0, deafUntil: 0, queued: [], segment: null, stats: { dropped: 0, bursts: 0, largest: 0, appDropped: 0, appBursts: 0, eased: 0 }, quiet: 0 })
 
 export function playFrame(ctx: PlayoutContext, p: Playout, out: AudioNode, samples: Float32Array<ArrayBuffer>) {
   if (!samples.length) return
   const now = ctx.currentTime
+  if (now < p.deafUntil) return
   p.queued = p.queued.filter((q) => q.end > now)
   if (p.next < now) p.next = now + LEAD
   const waiting = p.next - now
   p.stats.largest = Math.max(p.stats.largest, waiting)
   if (waiting > BOUND) {
+    p.stats.bursts++
+    p.stats.dropped += 1 + p.queued.filter((q) => q.end - q.source.buffer!.duration >= now).length
     letGo(p, now)
-    p.stats.dropped++
     return
   }
   p.quiet = samples.every((x) => Math.abs(x) < QUIET) ? p.quiet + 1 : 0
@@ -70,8 +79,6 @@ export function droppedInApp(p: Playout, dropped: number) {
 function letGo(p: Playout, now: number) {
   const segment = p.segment
   const end = now + FADE
-  p.stats.bursts++
-  p.stats.dropped += p.queued.filter((q) => q.end - q.source.buffer!.duration >= now).length
   if (segment) {
     segment.gain.cancelScheduledValues(now)
     segment.gain.setValueAtTime(1, now)
@@ -83,4 +90,27 @@ function letGo(p: Playout, now: number) {
   p.queued = []
   p.segment = null
   p.next = end
+}
+
+/** The speaker stopped, and so does what waited here of him. How much that was, in seconds: 0 when nothing sounded. */
+export function cutPlayout(ctx: PlayoutContext, p: Playout, gain: AudioParam): number {
+  const now = ctx.currentTime
+  const waiting = Math.max(0, p.next - now)
+  if (waiting) letGo(p, now)
+  p.deafUntil = now + STRAY
+  gain.cancelScheduledValues(now)
+  gain.setValueAtTime(1, now + FADE)
+  return waiting
+}
+
+/** Quieter while he may be speaking over it, and loud again. */
+export function turnDown(ctx: PlayoutContext, gain: AudioParam, low: boolean) {
+  const now = ctx.currentTime
+  const { value } = gain
+  gain.cancelScheduledValues(now)
+  gain.setValueAtTime(value, now)
+  gain.linearRampToValueAtTime(low ? LOW : 1, now + (low ? DOWN : UP))
+  if (!low) return
+  gain.setValueAtTime(LOW, now + LOW_AT_MOST)
+  gain.linearRampToValueAtTime(1, now + LOW_AT_MOST + UP)
 }

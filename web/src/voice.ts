@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
 import { native, nativeVoiceSocket } from './native.ts'
-import { droppedInApp, newPlayout, playFrame, type Playout, type PlayoutStats } from './playout.ts'
+import { cutPlayout, droppedInApp, FADE, newPlayout, playFrame, turnDown, type Playout, type PlayoutStats } from './playout.ts'
 
 export type NoiseMode = 'standard' | 'none'
 export type VoiceUi = {
@@ -522,9 +522,14 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number }
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string }
         if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: msg.hold === true, usual: msg.usual ?? 1 } })
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
+        if (msg.op === 'voice' && msg.user_id) {
+          const { playout, out } = peerFor(s, msg.user_id)
+          if (msg.voice === 'cut') cut(s, playout, out.gain)
+          else turnDown(s.ctx, out.gain, msg.voice === 'low')
+        }
         if (msg.op === 'error') set({ error: msg.message ?? 'Voice error' })
         // From the iPhone and iPad app: it let go of a speaker's audio that came too late (once per
         // speaker per burst). Counted with that speaker's playout; there is no audio in it.
@@ -651,6 +656,23 @@ function play(s: Session, peer: Peer, audio: AudioData) {
 
 function schedule(s: Session, peer: Peer, samples: Float32Array<ArrayBuffer>) {
   playFrame(s.ctx, peer.playout, peer.out, samples)
+}
+
+/** He spoke over a voice and it fell silent: when (on the page's clock), how much of it was let go that waited here (ms),
+ *  and what the device's own output adds until it is silent (c, ms). Kept in the owner's record (telemetry.ts). */
+export type VoiceCut = { at: number; ms: number; c: number }
+const cutListeners = new Set<(cut: VoiceCut) => void>()
+export function onVoiceCut(fn: (cut: VoiceCut) => void) {
+  cutListeners.add(fn)
+  return () => void cutListeners.delete(fn)
+}
+
+function cut(s: Session, playout: Playout, gain: AudioParam) {
+  const waiting = cutPlayout(s.ctx, playout, gain)
+  if (!waiting) return
+  const ms = Math.round(waiting * 1000)
+  const told = { at: performance.now() + FADE * 1000, ms, c: Math.round((s.ctx.outputLatency || s.ctx.baseLatency || 0) * 1000) }
+  for (const fn of cutListeners) fn(told)
 }
 
 /** Dismiss why the last talk or call ended (Talk.tsx). */

@@ -75,6 +75,9 @@ and is never sent anywhere else.
   taps while it records;
   and what it was opened on: `playing` 1 where another app played, `hears` and `speaks` (1 the device itself, 2 wireless,
   3 by a cable, 4 another, 0 none), `rested`, the seconds since it was last open, 999 at most. Never how long the note was, or anything of it.
+- **An agent's voice cut off:** when he speaks over it in a talk, one event `voice-cut` (`web/src/voice.ts`), at the moment
+  it fell silent on this device: `ms`, how much of its sound still waited here and was let go, and `c`, the ms the device's
+  own output adds. Never a sound, or a word of either.
 - **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
   `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
   thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`

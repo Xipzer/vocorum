@@ -8,8 +8,8 @@
 // Client to hub: text {op:'state', self_mute, self_deaf}; binary: one byte
 // format (0: an Opus packet, 48 kHz mono 20 ms; 1: 20 ms of PCM s16le 48 kHz
 // mono, which the hub encodes), then the payload.
-// Hub to client: text {op:'speaking', user_id, speaking} and {op:'error',
-// message}; binary: one byte length of the speaker's user id, the id in
+// Hub to client: text {op:'speaking', user_id, speaking}, {op:'error',
+// message} and {op:'voice', user_id, voice} (talkVoice); binary: one byte length of the speaker's user id, the id in
 // ASCII, then one Opus packet.
 //
 // A direct message (/client/voice?channel=<dm>) is a room for its two people. It has no guild, and
@@ -115,6 +115,14 @@ export class VoiceRooms {
     const room = this.talkRooms.get(channelId)
     const c = room && this.byUser.get(room.userId)
     return c && c.talk && c.channelId === channelId && this.connections.has(c) ? { userId: c.userId, deviceId: c.deviceId } : undefined
+  }
+
+  /** What the Talk bot's voice does as he speaks over it: `low` while it may be only an "mhm", `full` again, or `cut`,
+   *  and then his device lets go of the sound that waits there. It comes after that sound, on the same socket. */
+  talkVoice(channelId: string, voice: 'low' | 'full' | 'cut') {
+    const room = this.talkRooms.get(channelId)
+    const c = room && this.byUser.get(room.userId)
+    if (this.talkBot && c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify({ op: 'voice', user_id: this.talkBot, voice }))
   }
 
   start() {

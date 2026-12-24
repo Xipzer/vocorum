@@ -42,6 +42,8 @@ type Room = {
   /** His last turn, until its answer is heard: he may only have paused. */
   open: Turn | null
   posting: Promise<void>
+  /** What his device is told of the voice, in order. */
+  telling: Promise<void>
   /** The agent is at work, or may be: a message of a person's came, and no end of a run since. */
   running: boolean
   /** When his last turn was posted, and its id; Infinity while it is on its way. */
@@ -104,6 +106,11 @@ export class TalkBot {
   // An older hub has no such call: then it speaks at its own pace.
   private async offerSpeed() {
     await fetch(`${this.options.hub}/hub/talk/speed`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}` }, signal: AbortSignal.timeout(10_000) }).catch((error: Error) => log('talk: the hub was not told that the speed can change:', error.message))
+  }
+
+  // His device is told what the voice does. An older hub has no such call: then it plays on what it still holds.
+  private async tellVoice(channel_id: string, voice: string) {
+    await fetch(`${this.options.hub}/hub/talk/voice`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id, voice }), signal: AbortSignal.timeout(2000) }).catch(() => {})
   }
 
   private onSpeed(d: Record<string, unknown>) {
@@ -192,6 +199,7 @@ export class TalkBot {
         room.reply = null
         room.cut = true
       },
+      onVoice: (voice) => (room.telling = room.telling.then(() => this.tellVoice(threadId, voice))),
     }
     // His leaving is not always told: after a new connection to the hub the library only fills its list
     // again. Two looks in a row must miss him, so a short break ends no talk.
@@ -201,7 +209,7 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), running: false, asked: 0, turn: '0', held: null }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null }
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {

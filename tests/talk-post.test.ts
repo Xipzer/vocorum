@@ -23,7 +23,9 @@ async function room(channel: string) {
     ws.once('open', () => resolve())
     ws.once('unexpected-response', (_req, res) => reject(new Error(String(res.statusCode))))
   })
-  return { leave: async () => { ws.close(); await closed } }
+  const told: unknown[] = []
+  ws.on('message', (data, binary) => { if (!binary && JSON.parse(String(data)).op === 'voice') told.push(JSON.parse(String(data))) })
+  return { told, leave: async () => { ws.close(); await closed } }
 }
 
 beforeAll(async () => {
@@ -147,4 +149,19 @@ test('he goes on after a pause: the hub makes his last turn longer in one step, 
 test('a typed message cannot mark itself as spoken', async () => {
   const typed = await owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: 'typed', talk: true, extra: { talk: true } } })
   expect(typed.talk).toBeUndefined()
+})
+
+test('what the Talk bot says of its voice reaches the device he talks from, in that room only, and from no other bot', async () => {
+  const tell = (credential: string, body: object) => fetch(`${t.hub.localUrl}/hub/talk/voice`, { method: 'POST', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
+  const r = await room(thread)
+  try {
+    expect(await tell(desk, { channel_id: thread, voice: 'cut' })).toBe(403)
+    expect(await tell(talk, { channel_id: thread, voice: 'louder' })).toBe(400)
+    expect(await tell(talk, { channel_id: otherThread, voice: 'cut' })).toBe(200)
+    for (const voice of ['low', 'full', 'cut']) expect(await tell(talk, { channel_id: thread, voice })).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(r.told).toEqual(['low', 'full', 'cut'].map((voice) => ({ op: 'voice', user_id: t.hub.voice.talkBot, voice })))
+  } finally {
+    await r.leave()
+  }
 })

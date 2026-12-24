@@ -34,11 +34,12 @@ async function talk() {
   // The run before is over.
   await answers(FOOTER)
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
-  const heard = { frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
+  const heard = { voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
   ws.on('message', (data, binary) => {
     if (!binary) {
       const { op, ...rest } = JSON.parse(String(data))
       if (op === 'speed') heard.speed = rest
+      if (op === 'voice') heard.voice.push(rest.voice)
       return
     }
     heard.frames++
@@ -189,6 +190,8 @@ test('speaking over the answer ends it, and the rest of it is not said', async (
   await waitFor(() => room.heard.frames > 25)
   await room.loud(700)
   await waitFor(() => Date.now() - room.heard.last > 400)
+  // His device: quieter as he begins, and then it lets go of what it holds.
+  expect(room.heard.voice).toEqual(['low', 'cut'])
   await answers('The second part.', FOOTER)
   await wait(500)
   expect(said).toEqual(['The first part.'])

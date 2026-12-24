@@ -3,7 +3,7 @@
 // a second of waiting audio instead of being started again over what is still queued, and frames
 // that arrive at real-time pace play back to back without a gap.
 import { expect, test } from 'vitest'
-import { EASE, newPlayout, playFrame, type PlayoutContext } from '../web/src/playout.ts'
+import { cutPlayout, EASE, FADE, LOW, newPlayout, playFrame, turnDown, type PlayoutContext } from '../web/src/playout.ts'
 
 const FRAME = 960 / 48000
 const BOUND = 1.0
@@ -165,4 +165,47 @@ test('with a small queue her pauses are left whole, and a stop inside a word alw
   deliver(f, p, 20)
   for (let i = 0; i < 20; i++) { deliver(f, p, 3, SILENCE); deliver(f, p, 5); f.ctx.currentTime += 8 * FRAME }
   expect(p.stats.eased).toBe(0)
+})
+
+// What the volume is set to do: [what, to, when].
+function volume(value = 1) {
+  const told: Array<[string, number, number]> = []
+  const gain = { value, cancelScheduledValues: () => void (told.length = 0), setValueAtTime: (to: number, at: number) => told.push(['set', to, at]), linearRampToValueAtTime: (to: number, at: number) => told.push(['ramp', to, at]) }
+  return { told, gain: gain as unknown as AudioParam }
+}
+
+test('he speaks over a voice: what waited here of it is let go at once, and the next answer is whole', () => {
+  const f = fakeContext()
+  const p = newPlayout()
+  deliver(f, p, 45)
+  f.ctx.currentTime += 0.1
+  const { gain, told } = volume(LOW)
+  const cutAt = f.ctx.currentTime
+  expect(cutPlayout(f.ctx, p, gain)).toBeCloseTo(0.06 + 45 * FRAME - 0.1, 9)
+  expect(ahead(f.sources, cutAt)).toBeLessThanOrEqual(FADE + 1e-9)
+  expect(told).toEqual([['set', 1, cutAt + FADE]])
+  // It is no burst that went wrong.
+  expect(p.stats).toMatchObject({ dropped: 0, bursts: 0 })
+  // The last packet of it was still on its way.
+  f.ctx.currentTime += 0.03
+  const before = f.sources.length
+  deliver(f, p, 1)
+  expect(f.sources).toHaveLength(before)
+  f.ctx.currentTime += 2
+  deliver(f, p, 10)
+  expect(f.sources).toHaveLength(before + 10)
+  expectNoOverlap(f.sources)
+  // Nothing sounded: nothing was cut.
+  f.ctx.currentTime += 2
+  expect(cutPlayout(f.ctx, p, gain)).toBe(0)
+})
+
+test('a voice turned down comes back when told, and by itself when nothing more is told', () => {
+  const f = fakeContext()
+  const { gain, told } = volume()
+  turnDown(f.ctx, gain, true)
+  expect(told[1]).toEqual(['ramp', LOW, expect.closeTo(10.05, 9)])
+  expect(told.at(-1)).toEqual(['ramp', 1, expect.closeTo(11.65, 9)])
+  turnDown(f.ctx, gain, false)
+  expect(told).toEqual([['set', 1, 10], ['ramp', 1, expect.closeTo(10.15, 9)]])
 })

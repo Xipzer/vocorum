@@ -40,7 +40,7 @@ is missing, run `vocorum talk setup` again.
 
 - **Speak normally.** A short pause to think does not end your turn. If you go on before you hear the
   answer, both parts become one message, unless the agent has already shown some work.
-- **Speak over the answer** to stop it. "Yes" or "mhm" while it speaks does not.
+- **Speak over the answer** to stop it. It gets quieter as you begin. "Yes" or "mhm" while it speaks does not.
 - **Speak while the agent still works** and it stops for your new message. With an older Kimaki you hear the answer
   to that one only when it is complete: until then nothing says that it is not the old answer.
 - **How fast it speaks** is the button with a number on the call screen: press it for 1× to 2×, or hold it to hear
