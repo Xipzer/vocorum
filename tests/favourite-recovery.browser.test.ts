@@ -8,7 +8,7 @@ const saved = store.data
 const previous = ['1', '2', '3'], order = ['3', '1', '2']
 const snapshot = (favourites: string[]) => ({
   bot: { id: '10' }, me: { id: '11' }, device: { id: '12' }, guild: { id: '13' }, channels: [], threads: [], favourites,
-} as HubState)
+} as unknown as HubState)
 const interrupted = new ApiError(503, 'Pins or permissions are changing. Try again.')
 function setup() {
   store.data = { ...saved, state: snapshot(previous), favourites: previous, accessVersion: 1, viewerVersion: 1 }
