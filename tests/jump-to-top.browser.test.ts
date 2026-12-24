@@ -1,4 +1,5 @@
-// Discord's Jump To Top heads a thread's More menu (its desktop thread menu, MENU-018). It brings the
+// Discord's Jump To Top is in a thread's More menu (its desktop thread menu, MENU-018), right under the app's own
+// "Give to my agent…", which comes first wherever a thread's menu opens. It brings the
 // thread's first message to the top of the view, also when that message is pages older than what is
 // loaded, and the reader is no longer held at the newest. Synthetic threads on a test hub; a computer,
 // and the iPhone app's page More, in both engines.
@@ -38,8 +39,8 @@ const check = async (p: Page, open: () => Promise<void>) => {
   await open()
   const items = p.locator('.sheet-layer .sheet .sheet-item')
   await items.first().waitFor()
-  expect((await items.first().innerText()).split('\n')[0]!.trim()).toBe('Jump To Top')
-  await items.first().click()
+  expect((await items.allInnerTexts()).slice(0, 2).map((t) => t.split('\n')[0]!.trim())).toEqual(['Give to my agent…', 'Jump To Top'])
+  await items.filter({ hasText: 'Jump To Top' }).click()
   await p.locator('.sheet-layer').waitFor({ state: 'detached' })
   await expect.poll(() => atTop(p, long.first), { timeout: 10_000 }).toMatchObject({ scrollTop: 0 })
   const got = (await atTop(p, long.first))!
@@ -47,7 +48,7 @@ const check = async (p: Page, open: () => Promise<void>) => {
   expect(got.below).toBeLessThan(400)
 }
 
-test.skipIf(!ready)("a computer: Jump To Top heads a thread's More and brings its first message to the top", async () => {
+test.skipIf(!ready)("a computer: Jump To Top stands right under Give in a thread's More and brings its first message to the top", async () => {
   const p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${long.thread}`)
