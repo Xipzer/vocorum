@@ -162,7 +162,7 @@ export class Questions {
     const words = masked(text), message = generateSnowflake(), name = await this.nameOf(threads.to.id)
     if (!wantsAnswer) {
       // As one computer's Kimaki names itself to another's when it sends by itself.
-      await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine } })
+      await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine, ...(body['fyi'] === true && { fyi: true }) } })
       for (const [sent, { at }] of this.sent) if (Date.now() - at > 10 * SWEEP_MS) this.sent.delete(sent)
       this.sent.set(`${machine.toLowerCase()} ${key}`, { at: Date.now(), message, computer: other, name })
       return { message, computer: other, name, online: this.hub.inbox.online(other) }

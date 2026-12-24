@@ -19,7 +19,7 @@ With the machine's hub bot credential. A bot that takes questions says `question
 | Request | |
 |---|---|
 | `POST /hub/questions {key, from, to, text}` | `{id, state, computer, online, round, message}`. The same `key` from the same computer gives the same question. 404 for every no about rights, before anything else is said. Then 409 with a `reason`: `own-thread`, `no-agent`, `cannot-take` (that Kimaki needs an update, or has a bot user of its own), `too-many` (10 open for each thread), `rounds` |
-| the same with `answer: false`, and `session` of the asking agent | only the message in L: `{message, computer, online}`. How it stands: `GET /hub/relays/{message}` (`delivery.md`) |
+| the same with `answer: false`, and `session` of the asking agent | only the message in L: `{message, computer, online}`. With `fyi: true` it starts no run there: it is laid down for the next one. How it stands: `GET /hub/relays/{message}` (`delivery.md`) |
 | `POST /hub/questions/{id}/state` | the asked computer alone: `{state: 'answering', for_person?, asleep_until?}`, `{state: 'answered', text}`, `{state: 'failed', reason}` with `person`, `halted`, `replaced`, `error`, `restart`, `refused` or `empty`. 409 when it is over: then its run is to be stopped |
 | `POST /hub/questions/{id}/stop` | the asking computer alone takes it back; answers with the state it has now |
 | `GET /hub/questions` | `{owes, asked}`: what this computer still has open, asked for at every hello. `taken`: its bot said that it starts it |

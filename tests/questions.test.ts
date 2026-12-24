@@ -316,6 +316,8 @@ test('a message without an answer goes over the hub too, and nothing is kept of 
   expect((await last(to)).footer.options).toEqual({ sourceSessionId: 'ses_shop', sourceThreadId: from, sourceMachine: 'desk' })
   expect((await call(desk, `/hub/relays/${sent.body.message}`)).body).toMatchObject({ state: 'committed', machine: 'laptop' })
   expect((await owner.json(`/client/channels/${from}/questions`)).questions).toEqual([])
+  await ask(desk, from, to, 'read this when you go on', { answer: false, fyi: true })
+  expect((await last(to)).footer.options).toEqual({ sourceThreadId: from, sourceMachine: 'desk', fyi: true })
 })
 
 test('a message without an answer is asked for again when the hub’s own answer was lost: it stands there once', async () => {
