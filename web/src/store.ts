@@ -4041,7 +4041,9 @@ class Store {
         const shown = this.data.reminders?.filter(r => r.id === id) ?? []
         if (shown.length === 1) this.noteReminder(shown[0]!, reminderChanged, true)
       } else if (current()) {
-        this.noteReminder(this.data.changingReminders![id] as Reminder, failureText(error), false)
+        // An answer that did not confirm it says so itself: whether it was done is not known then.
+        const notDone = at !== undefined ? 'Not moved.' : row.source?.status === 'pending' ? 'Not cancelled.' : 'Not marked done.'
+        this.noteReminder(this.data.changingReminders![id] as Reminder, failureText(error instanceof ApiError ? notDoneFor(error, notDone) : error), false)
         return false
       }
     } finally {

@@ -40,14 +40,14 @@ export function remindOptions(now = new Date()): { label: string; at: number }[]
 }
 
 // The menu: pick a time; for an existing reminder it moves (snooze), else one is made.
-export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId?: string } | { reminder: Reminder }) & { current?: () => boolean }, onError: (text: string) => void, onDone?: (r: Reminder) => void): SheetSpec {
+export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId?: string } | { reminder: Reminder; move: (when: number) => unknown }) & { current?: () => boolean }, onError: (text: string) => void, onDone?: (r: Reminder) => void): SheetSpec {
   // Later on a fired reminder snoozes the same one.
   const viewer = store.viewerGuard()
   const current = () => viewer() && (target.current?.() ?? true)
   const set = (when: number) => {
     if (!current()) return
     if ('reminder' in target) {
-      void store.changeReminder(target.reminder, when)
+      target.move(when)
       return
     }
     void api.remind({ channel_id: target.channelId, ...(target.messageId && { message_id: target.messageId }), at: when })

@@ -41,7 +41,7 @@
 .hold-row-quick > .icon-button:active:not(:disabled)::before { background: var(--fill-control-press); }
 .hold-row-quick > .icon-button:focus-visible { outline: none; }
 .hold-row-quick > .icon-button:focus-visible::before { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
-.hold-row-quick > .icon-button > svg { position: relative; left: var(--quick-out, 0); width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
+.hold-row-quick > .icon-button svg { position: relative; left: var(--quick-out, 0); width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
 /* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
    list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
 .hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger-icon); }

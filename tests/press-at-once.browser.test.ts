@@ -293,3 +293,25 @@ test.skipIf(!behaviour)('a change refused after he has left its page is said whe
     await p.getByRole('alert').filter({ hasText: 'An earlier change was not saved. Refused here.' }).waitFor()
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a reminder he cancels on a phone: the ring is in its cross, a refusal says what was not done, a lost answer never says it is still there', async () => {
+  const p = await f.page('phone')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.evaluate(async (channel_id) => { await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reminder', content: 'Water the plants', channel_id, at: Date.now() + 3_600_000 }) }) }, f.demo.website.id)
+    const at = await door(p, '**/client/schedules/*')
+    await p.locator('.chat-header .menu').first().tap()
+    await openDashboardTab(p, 'Scheduled', true)
+    const row = p.locator('.reminder-row', { hasText: 'Water the plants' }), cross = row.locator('.hold-row-quick button')
+    const cancel = async () => { await cross.tap(); await p.locator('.sheet').getByRole('button', { name: 'Cancel Reminder' }).or(p.getByRole('menuitem', { name: 'Cancel Reminder' })).tap() }
+    await cancel()
+    await cross.locator('.send-mark').waitFor()
+    await at.answer('refuse')
+    await expect.poll(() => row.locator('.reminder-error').allTextContents()).toEqual(['Not cancelled. Refused here.'])
+    await expect.poll(() => cross.locator('.send-mark').count()).toBe(0)
+    await cancel()
+    await at.answer('lose')
+    await expect.poll(() => row.count()).toBe(0)
+    expect(at.writes).toHaveLength(2)
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)

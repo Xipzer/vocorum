@@ -2,7 +2,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from './icons.tsx'
 import { below, HoldsLayers, Sheet, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { parkOnList } from './live-rows.ts'
+import { usePressed } from './PressButton.tsx'
 import { useDesktop } from './viewport.ts'
+import { Waits } from './WaitRing.tsx'
 
 /** One of a row's actions. `confirm`: the question it asks before it runs. */
 export type RowAction = {
@@ -12,8 +14,9 @@ export type RowAction = {
   name?: string
   icon?: IconName
   tone?: 'destructive' | 'accent' | 'neutral'
-  /** Given the row, to place a menu or sheet it opens. */
-  run: (row: HTMLElement) => void
+  /** Given the row, to place a menu or sheet it opens. What it asks of the hub, when it gives that back, runs its
+   *  ring in the row's quick button (`false`: refused). */
+  run: (row: HTMLElement) => unknown
   disabled?: boolean
   /** Why it cannot run now (its title). */
   why?: string
@@ -88,7 +91,14 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   const pressed = useRef(0), askedAt = useRef(0)
   const fresh = (e: { detail: number }) => !e.detail || pressed.current > askedAt.current
 
-  const run = (a: RowAction) => { if (!a.disabled && row.current) a.run(row.current) }
+  const { on: waiting, failed: refused, press: ask } = usePressed()
+  const [ran, setRan] = useState<string>()
+  const run = (a: RowAction) => {
+    if (a.disabled || !row.current) return
+    const from = row.current
+    if (!a.quick) return void a.run(from)
+    void ask(() => { setRan(a.id); return a.run(from) })
+  }
   const open = (at: SheetAt) => setOpened({ at })
   const asked = opened?.asking ? list.find(a => a.id === opened.asking && a.confirm) : undefined
   // A question is asked once the menu has gone, at the same place; one whose action has left the row goes with it.
@@ -176,12 +186,13 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   return <><div ref={row} className={name} data-hold="" data-quick={quick.length || undefined} {...press}>
     <div className="hold-row-content">{children}</div>
     {quick.length > 0 && <div className="hold-row-quick" role="group" aria-label={`Quick actions for ${label}`} data-own-touch="">
-      {quick.map(a => (
-        <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
-          aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={e => { e.stopPropagation(); tap(a, e.currentTarget) }}>
-          {a.icon ? <Icon name={a.icon} size={16} /> : a.label}
+      {quick.map(a => {
+        const on = waiting && ran === a.id
+        return <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={!on && a.disabled} aria-disabled={on || undefined}
+          aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={e => { e.stopPropagation(); if (!on) tap(a, e.currentTarget) }}>
+          {a.icon ? <Waits icon={a.icon} on={on} failed={ran === a.id ? refused : false} /> : a.label}
         </button>
-      ))}
+      })}
     </div>}
     {/* A keyboard's or VoiceOver's way to the menu a hold opens. Drawn only when focused (hold-row.css). */}
     <button type="button" className="hold-row-a11y visually-hidden" aria-label={`Actions for ${label}`} aria-haspopup="menu" aria-expanded={Boolean(sheet)}

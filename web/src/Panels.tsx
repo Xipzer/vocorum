@@ -77,7 +77,7 @@ import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { FormError, PanelError } from './ErrorNote.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
-import { PressButton } from './PressButton.tsx'
+import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -2025,6 +2025,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
     if (!current() || busy) return
     return store.changeReminder(r)
   }
+  const later = usePressed()
   const cancel = !due && (
     <PressButton className="icon-button reminder-cancel" icon="close" busy={busy} onPress={done} aria-label="Cancel reminder" title="Cancel reminder" />
   )
@@ -2045,8 +2046,8 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
       </NotificationRow>
       {due && (
         <span className="reminder-actions">
-          <button className="button" disabled={busy} onClick={(e) => current() && !busy && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
-            Later
+          <button className="button" disabled={busy && !later.on} aria-disabled={later.on || undefined} onClick={(e) => current() && !busy && setSheet(remindSheet(below(e.currentTarget), { reminder: r, move: (when) => later.press(() => store.changeReminder(r, when)), current }, setError))}>
+            <Waits on={later.on} failed={later.failed}>Later</Waits>
           </button>
           <PressButton className="button" busy={busy} onPress={done}>Done</PressButton>
         </span>

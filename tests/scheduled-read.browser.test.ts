@@ -456,7 +456,7 @@ for (const variant of ['accepted', 'partial', 'time', 'text', 'run', 'result', '
     expect(await row.locator('.reminder-actions button:enabled').count()).toBe(valid ? 0 : 2)
     const error = row.locator('.reminder-error')
     expect(await error.count()).toBe(valid ? 0 : 1)
-    if (variant.endsWith('quota')) expect(await error.innerText()).toBe(quota)
+    if (variant.endsWith('quota')) expect(await error.innerText()).toBe(`Not moved. ${quota}`)
   }, 15000)
 }
 for (const variant of ['accepted', 'partial', 'manual refusal', 'automatic refusal']) {
@@ -483,7 +483,7 @@ for (const variant of ['accepted', 'partial', 'manual refusal', 'automatic refus
     expect(await button.isEnabled()).toBe(true)
     const error = f.list.locator('.reminder-error')
     expect(await error.count()).toBe(1)
-    if (status === 503) expect(await error.innerText()).toBe('Previous refusal')
+    if (status === 503) expect(await error.innerText()).toBe('Not cancelled. Previous refusal')
   }, 15000)
 }
 // The hub's own sentence on a 409 is not shown; the note is the app's, true for every cause.
@@ -526,7 +526,7 @@ for (const variant of ['done after later', 'later after later', 'later after ref
     expect(await row.locator('.reminder-text').allTextContents()).toEqual([item.content])
     if (variant === 'later after dismiss') {
       expect(await row.locator('time').getAttribute('datetime')).toBe(new Date(item.last_run_at).toISOString())
-      expect(await error.innerText()).toBe('It is no longer there.')
+      expect(await error.innerText()).toBe('Not moved. It is no longer there.')
       expect(await note.count()).toBe(0)
       return
     }
