@@ -19,6 +19,7 @@ import { askWords } from './ask-words.ts'
 import { runWords } from './run-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
+import { relativeTimes } from './relative-time.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -334,22 +335,25 @@ export class Notifications {
     }
   }
 
-  /** A message's words as an alert has them, for each person: the marks off, as every list has them, and people and
-   *  channels by name, those he may see. Never `**Done** <@123> <#456>`, nor a spoiler's words: a lock screen shows them
-   *  to whoever holds the phone. */
+  /** A message's words as an alert has them, for each person: the marks off, as every list has them, a time told from now
+   *  (the hub does not know his clock), and people, roles and channels by name, those he may see. Never
+   *  `**Done** <@123> <#456>`, nor a spoiler's words: a lock screen shows them to whoever holds the phone. */
   async worded(content: string): Promise<(userId: string) => Promise<string>> {
     // A block of code is left out beside other words, as in every list; alone it is what was said.
-    const text = (plainText(content) || hideSpoilers(content).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim()).replace(/<a?:(\w+):\d+>/g, ':$1:')
+    const text = relativeTimes(plainText(content) || hideSpoilers(content).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim()).replace(/<a?:(\w+):\d+>/g, ':$1:')
     const named = (tag: RegExp) => ({ id: { in: [...new Set([...text.matchAll(tag)].map((m) => m[1]!))] } })
-    const [users, channels] = await Promise.all([
+    const [users, roles, channels] = await Promise.all([
       text.includes('<@') ? this.hub.twin.prisma.user.findMany({ where: named(/<@!?(\d+)>/g), select: { id: true, username: true, globalName: true } }) : [],
+      text.includes('<@&') ? this.hub.twin.prisma.role.findMany({ where: named(/<@&(\d+)>/g), select: { id: true, name: true, guildId: true } }) : [],
       text.includes('<#') ? this.hub.twin.prisma.channel.findMany({ where: named(/<#(\d+)>/g), select: { id: true, name: true } }) : [],
     ])
     const people = new Map(users.map((u) => [u.id, u.globalName ?? u.username]))
     return async (userId) => {
-      const rooms = new Map<string, string | null>()
+      const rooms = new Map<string, string | null>(), groups = new Map<string, string>()
+      for (const r of roles) if (await this.hub.access.canGuild(userId, r.guildId, 0n)) groups.set(r.id, r.name)
       for (const c of channels) if (await this.hub.access.can(userId, c.id, 0n)) rooms.set(c.id, c.name)
       return text.replace(/<@!?(\d+)>/g, (_, id: string) => `@${id === userId ? 'you' : people.get(id) ?? 'someone'}`)
+        .replace(/<@&(\d+)>/g, (_, id: string) => `@${groups.get(id)?.replace(/^@/, '') ?? 'role'}`)
         .replace(/<#(\d+)>/g, (_, id: string) => `#${rooms.get(id) ?? 'channel'}`)
     }
   }

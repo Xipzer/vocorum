@@ -47,7 +47,7 @@ import { can, canInvite, P } from './perms.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
-import { askWords, clock, saidIn, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
+import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary, untilTime } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -127,13 +127,14 @@ export function Snippet({ text, source, userName, channelName }: { text: string;
   // never another chance to find a tag or introduce a highlight.
   let offset = 0
   const render = (part: string, i: number) => {
-    const value = part.replace(/\\([^\w\s]|_)|<@!?(\d+)>|<#(\d+)>|<@&\d+>|<a?:(\w+):\d+>|^#{1,6}\s+|^>\s?|^-#\s+|[*_~`]/gmu,
-      (tag, escaped, user, channel, emoji, index) => {
+    const value = part.replace(/\\([^\w\s]|_)|<@!?(\d+)>|<#(\d+)>|<@&\d+>|<a?:(\w+):\d+>|<t:(-?\d+)(?::[tTdDfFR])?>|^#{1,6}\s+|^>\s?|^-#\s+|[*_~`]/gmu,
+      (tag, escaped, user, channel, emoji, seconds, index) => {
         if (escaped) return escaped
         if (literal.has(offset + index)) return tag
         if (user) return `@${userName(user) ?? 'someone'}`
         if (channel) return `#${channelName(channel) ?? 'channel'}`
         if (emoji) return `:${emoji}:`
+        if (seconds) return stampWords(tag, seconds)
         if (tag.startsWith('<@&')) return '@role'
         return i % 2 ? tag : ''
       })

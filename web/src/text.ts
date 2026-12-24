@@ -15,15 +15,9 @@ import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
 import { reducedMotion } from './motion.ts'
 import { wholeAddress } from '../../src/whole-address.ts'
+import { timestampDate } from '../../src/relative-time.ts'
 
 export { clock, clockSeconds, dateTime, dayTime, fromTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
-
-// Both previews and chat accept the same timestamp range. Outside it the
-// original tag is text, never an invalid Date passed to Intl or toISOString.
-export function timestampDate(seconds: string) {
-  const date = new Date(Number(seconds) * 1000)
-  return Number.isFinite(date.getTime()) ? date : null
-}
 
 // Limit the Markdown work after masking. Its mark patterns take the square
 // of the length on a long run of * or _.
@@ -52,13 +46,16 @@ function preview(text: string, userName: Name = known.user, channelName: Name = 
   return { body, restore }
 }
 
+/** A `<t:…>` stamp in a line that cannot draw one, by the seconds in it. */
+export const stampWords = (tag: string, seconds: string) => {
+  const date = timestampDate(seconds)
+  return date ? formatted(date, 'stamp') : tag
+}
+
 export function plain(text: string, userName?: Name, channelName?: Name): string {
   const { body, restore } = preview(modelWords(text), userName, channelName)
   return restore(dropMarks(body
-    .replace(/<t:(-?\d+)(?::([tTdDfFR]))?>/g, (tag, s: string) => {
-      const date = timestampDate(s)
-      return date ? formatted(date, 'stamp') : tag
-    })
+    .replace(/<t:(-?\d+)(?::[tTdDfFR])?>/g, stampWords)
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3})\s+/gm, '')
     // List items keep their marker, the number typed or a bullet, and run on with " · ".

@@ -11,7 +11,8 @@ import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
-import { hourCycle, plain, timestampDate } from './text.ts'
+import { hourCycle, plain } from './text.ts'
+import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
 import { modelName } from './providers.tsx'
@@ -92,19 +93,7 @@ function TimeMention({ date, style }: { date: Date; style: string | undefined })
 }
 
 function formatTimestamp(date: Date, style = 'f'): string {
-  if (style === 'R') {
-    const diff = (date.getTime() - Date.now()) / 1000
-    const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-      ['year', 31536000],
-      ['month', 2592000],
-      ['day', 86400],
-      ['hour', 3600],
-      ['minute', 60],
-      ['second', 1],
-    ]
-    const [unit, size] = units.find(([, s]) => Math.abs(diff) >= s) ?? ['second', 1]
-    return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(Math.round(diff / size), unit)
-  }
+  if (style === 'R') return relativeTime(date)
   // Times follow the time format chosen in Appearance, as Discord's stamps do.
   const options: Record<string, Intl.DateTimeFormatOptions> = {
     t: { timeStyle: 'short', ...hourCycle() },

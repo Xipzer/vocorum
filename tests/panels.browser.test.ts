@@ -242,9 +242,9 @@ test.skipIf(!ready)('search: Ctrl+F opens the panel, filters work, a result jump
   await page.locator('.side-panel').waitFor({ state: 'detached' })
 })
 
-test.skipIf(!ready)('search: a result that starts with a mention shows the name, not the id', async () => {
+test.skipIf(!ready)('search: a result that starts with a mention shows the name, not the id, and a time as lists do', async () => {
   // The bot mentions itself, so no unread mention is left behind for the tests after this one.
-  const sent = await demo.website.send(`<@${demo.bot.user!.id}> the heron survey is in <#${demo.kimaki.id}>`)
+  const sent = await demo.website.send(`<@${demo.bot.user!.id}> the heron survey is in <#${demo.kimaki.id}> since <t:1796385900:f>`)
   await visit(page, `${origin}/#/c/${demo.website.id}`)
   const mention = page.locator(`#m-${sent.id} .mention`).first()
   await mention.waitFor()
@@ -254,7 +254,7 @@ test.skipIf(!ready)('search: a result that starts with a mention shows the name,
   await page.getByRole('textbox', { name: 'Search messages' }).fill('heron')
   const snippet = page.locator('.result .snippet', { hasText: 'heron' })
   await snippet.waitFor()
-  await expect(snippet.textContent()).resolves.toBe(`${name} the heron survey is in #kimaki`)
+  await expect(snippet.textContent()).resolves.toMatch(new RegExp(`^${name} the heron survey is in #kimaki since .*2026`))
   await page.keyboard.press('Escape')
   await page.locator('.side-panel').waitFor({ state: 'detached' })
 })

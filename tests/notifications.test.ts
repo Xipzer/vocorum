@@ -208,6 +208,12 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await general.send(say)
   expect((await expectPush('message')).payload.body).toContain('in #general, not #channel, says')
   t.hub.access.can = can
+  // A time as it stands to now, whatever his clock is, and once where it is told twice; a role by its name.
+  const role = await t.hub.twin.prisma.role.create({ data: { id: '990003', guildId: general.guild.id, name: 'Night crew', permissions: '0', position: 4 } as never })
+  const at = Math.floor(Date.now() / 1000)
+  await laterOn()
+  await general.send(`The last copy is from <t:${at - 3 * 86400}:f>; retrying <t:${at + 7300}:R>, at <t:${at + 7300}:f> with <@&${role.id}>, <@&990004> and <t:8640000000002:R>`)
+  expect((await expectPush('message')).payload.body).toBe('The last copy is from 3 days ago; retrying in 2 hours with @Night crew, @role and <t:8640000000002:R>')
   // A run's model by name, as the chat has it.
   await laterOn()
   await general.send('Tests pass\n-# *kimaki ⋅ 12s ⋅ 4% ⋅ claude-opus-5-6#high*')
