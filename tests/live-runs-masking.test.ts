@@ -21,6 +21,7 @@ function liveRun() {
   const sent: LiveView[] = []
   const hub = {
     twin: { prisma: { channel: { findUnique: async () => ({ type: 11, guildId: '1' }) } } },
+    agentChats: { has: () => true },
     machineInGuild: async () => true,
     sessions: { summaryOf: () => undefined, liveChanged: () => undefined },
     events: { send: (_: string, d: LiveView) => void sent.push(d) },
