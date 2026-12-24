@@ -6,7 +6,7 @@ import { Failsafe } from './Failsafe.tsx'
 import { highlight } from './highlight.tsx'
 import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { documentText } from './document-text.ts'
-import { Icon } from './icons.tsx'
+import { Icon, type IconName } from './icons.tsx'
 import { FriendThread } from './passes.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
@@ -37,7 +37,8 @@ export type MarkdownContext = {
   openMessage?: (channelId: string, messageId: string) => void
   // The hub thread of a Kimaki session ID, when known.
   sessionThread?: (sessionId: string) => string | null
-  isThread?: (id: string) => boolean
+  /** A channel's or a thread's own sign. */
+  placeIcon?: (id: string) => IconName
   // A role mention's name and colour.
   role?: (id: string) => { name: string; color: number } | null
   // Long press or right click on a link: the link sheet.
@@ -177,7 +178,7 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
     >
       {/* The glyph never parts from the first word when the pill wraps. */}
       <span className="chip-lead">
-        <Icon name={ctx.isThread?.(id) ? 'threadCrumb' : 'hash'} size={14} />
+        <Icon name={ctx.placeIcon?.(id) ?? 'hash'} size={14} />
         {firstWord(plain(name))}
       </span>
       <span>{restWords(plain(name))}</span>

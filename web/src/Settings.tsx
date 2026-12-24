@@ -55,7 +55,7 @@ import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
-import { can, canArrange, P } from './perms.ts'
+import { can, canArrange, channelIcon, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
 import { CommandLine } from './CommandLine.tsx'
@@ -1650,7 +1650,7 @@ function ChannelsPage({ state }: { state: HubState }) {
   }
   const row = (c: Channel, list: Channel[], index: number) => (
     <div key={c.id} className={`settings-channel${c.type === 4 ? ' category' : ''}`}>
-      {c.type !== 4 && <Icon name={c.type === 15 ? 'threads' : c.type === 5 ? 'feed' : 'hash'} size={18} />}
+      {c.type !== 4 && <Icon name={channelIcon(c)} size={18} />}
       <div className="settings-item-text">
         <div className="settings-label">{c.name}</div>
         {topicText(c.topic) && <div className="settings-item-note">{topicText(c.topic)}</div>}

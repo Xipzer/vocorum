@@ -14,7 +14,7 @@ import type { MarkdownContext } from './markdown.tsx'
 import { bellSheet } from './notify.ts'
 import { EmbeddedPanels, InDrawer, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
-import { can, P } from './perms.ts'
+import { can, channelIcon, P } from './perms.ts'
 import { below, PageMenus, sessionActions, Sheet, type SheetSpec } from './Sheet.tsx'
 import { channelSettingsFrom } from './Settings.tsx'
 import { parentName } from './guests/frames.ts'
@@ -47,7 +47,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   if (!state || !channel) return null
   const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined, inName = thread && parentName(state, thread)
   const topic = topicText(channel.topic)
-  const mark = thread ? 'threadCrumb' : channel.type === 15 ? 'threads' : channel.type === 2 ? 'speaker' : channel.type === 5 ? 'megaphone' : 'hash'
+  const mark = thread ? 'threadCrumb' : channelIcon(channel)
   const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
   return (
     <PageMenus.Provider value>
@@ -66,7 +66,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
       }
     >
       <div className="channel-page-id">
-        <span className="channel-page-mark"><Icon name={mark} size={mark === 'hash' ? 27 : 24} full /></span>
+        <span className="channel-page-mark"><Icon name={mark} size={mark.startsWith('hash') ? 27 : 24} full /></span>
         <div className="channel-page-names">
           <h2 className="channel-page-name"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
           <div className={`channel-page-kind${thread ? ' thread' : ''}`}>

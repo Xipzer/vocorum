@@ -11,6 +11,7 @@ import { BotTag } from './BotTag.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { GuildMark } from './ServerRail.tsx'
+import { channelIcon } from './perms.ts'
 import { byId, dmName, dmUser, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
 import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
@@ -126,7 +127,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const sub = [voice ? 'Voice' : '', parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
         // Navigation opens the room preview. Joining stays a separate action there.
-        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: q ? name(c) : '', of: c, sub, side: guildName(c.guild_id), why, icon: voice ? 'speaker' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
+        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: q ? name(c) : '', of: c, sub, side: guildName(c.guild_id), why, icon: thread ? 'thread' : channelIcon(c), unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
       }
     }
     if ((prefix === '' && q) || prefix === '*') {

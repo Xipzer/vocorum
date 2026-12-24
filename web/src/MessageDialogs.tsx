@@ -11,7 +11,7 @@ import { keepText } from './keep-text.ts'
 import { useKept } from './kept.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import type { MarkdownContext } from './markdown.tsx'
-import { can, P } from './perms.ts'
+import { can, channelIcon, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
 import { plain } from './text.ts'
@@ -197,7 +197,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
           const sub = dm ? 'Direct Message' : [thread && parent, server].filter(Boolean).join(' · ')
           return (
             <button type="button" key={channel.id} role="option" aria-selected={on} className={`forward-item${on ? ' on' : ''}`} onClick={() => toggle(channel.id)}>
-              {dm ? <DmAvatar channel={channel} size="inline" /> : <Icon name={thread ? 'thread' : 'hash'} size={18} />}
+              {dm ? <DmAvatar channel={channel} size="inline" /> : <Icon name={thread ? 'thread' : channelIcon(channel)} size={18} />}
               <span className="forward-label">{label}</span>
               {sub && <span className="forward-sub">{sub}</span>}
               <span className="forward-check">{on && <Tick />}</span>

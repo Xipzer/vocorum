@@ -10,7 +10,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { ApiError, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
-import { can, P } from './perms.ts'
+import { can, channelIcon, P } from './perms.ts'
 import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
@@ -652,6 +652,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const name = author(r)
     const thread = THREAD_TYPES.has(place.type)
     const parent = thread && place.parent_id ? channelName(place.parent_id) : null
+    const above = thread && place.parent_id ? store.channel(place.parent_id) : undefined
     const context = where(place)
     // plain() has already resolved live names and restored literal tags.
     // Only server hits carry highlight delimiters. Neither shows a spoiler's words (the hub's
@@ -662,9 +663,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
     return <button key={m.id} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>
-        <Icon name={thread ? 'thread' : 'hash'} size={16} />
+        <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
         <b>{plain(place.name ?? '') || 'Conversation'}</b>
-        {parent && <span><Icon name="hash" size={14} />{plain(parent)}</span>}
+        {parent && <span><Icon name={above ? channelIcon(above) : 'hash'} size={14} />{plain(parent)}</span>}
       </> : context}</span>
       <span className="search-message">
         {cards && avatar}
@@ -746,7 +747,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             {suggested.length > 0 && <div className="search-head">Suggested</div>}
             {suggested.map((c) => (
               <button key={c.id} className="search-place" onClick={() => setInChannel(c.id)}>
-                <Icon name="hash" size={22} />
+                <Icon name={channelIcon(c)} size={22} />
                 <span>
                   <b>{plain(c.name ?? '')}</b>
                   <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>
@@ -825,7 +826,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               .filter((c) => like(c.name ?? ''))
               .map((c) => (
                 <button key={c.id} className="search-place" onClick={() => (setInChannel(c.id), setQ(''), input.current?.focus())}>
-                  <Icon name="hash" size={22} />
+                  <Icon name={channelIcon(c)} size={22} />
                   <span>
                     <b>{plain(c.name ?? '')}</b>
                     {lasts[c.id] && <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>}

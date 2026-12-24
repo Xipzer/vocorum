@@ -49,7 +49,7 @@ import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
 import { invitesHere } from './SettingsKit.tsx'
-import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, P } from './perms.ts'
+import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
 import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
@@ -3670,7 +3670,7 @@ function Main() {
           const channelId = currentRef.current
           if (channelId) setRoleSheet({ id, channelId, at: beside(at, 'right') })
         },
-        isThread: (id) => { const s = live(); return Boolean(s && byId(s.threads, id)) },
+        placeIcon: (id) => { const s = live(), channel = s && byId(s.channels, id); return s && byId(s.threads, id) ? 'threadCrumb' : channel ? kindIcon(channel) : 'hash' },
         role: (id) => {
           for (const list of Object.values(live()?.roles ?? {})) {
             const role = list.find((r) => r.id === id)

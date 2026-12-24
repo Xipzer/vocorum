@@ -2608,7 +2608,7 @@ function stillList(pane: HTMLElement, done: () => void) {
 
 const undrawn = (m: Message) => Boolean(m.board_carrier) || (m.type === 21 && !m.content)
 
-const CrumbName = ({ name }: { name: string }) => <><Icon name="hash" size={18} /><span className="crumb-parent-label">{name}</span></>
+const CrumbName = ({ name, channel }: { name: string; channel?: Channel }) => <><Icon name={channel ? channelIcon(channel) : 'hash'} size={18} /><span className="crumb-parent-label">{name}</span></>
 
 export function Chat({
   channel,
@@ -4056,7 +4056,7 @@ export function Chat({
               {inName && !split && (
                 <>
                   {parent
-                    ? <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to #${inName}`}><CrumbName name={inName} /></a>
+                    ? <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to #${inName}`}><CrumbName name={inName} channel={parent} /></a>
                     : <span className="crumb-parent desk-only wide-only"><CrumbName name={inName} /></span>}
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>

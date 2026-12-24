@@ -10,6 +10,7 @@ import { HoldRow } from './HoldRow.tsx'
 import { focusHome, liveRows } from './live-rows.ts'
 import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
+import { channelIcon } from './perms.ts'
 import { store } from './store.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
@@ -174,7 +175,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
       <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
         {rows.map((r) => (
           <button key={r.channel.id} role="option" disabled={frozen} aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
-            <Icon name={r.dm ? 'at' : r.thread ? 'thread' : 'hash'} size={16} />
+            <Icon name={r.dm ? 'at' : r.thread ? 'thread' : channelIcon(r.channel)} size={16} />
             <span className="switcher-label">{r.label}</span>
             {/* As in Forward: the name whole, and where it is in the room that is left. */}
             <span className="switcher-sub">{r.dm ? 'Direct message' : [r.parent, servers && r.server].filter(Boolean).join(' · ')}</span>
