@@ -1269,8 +1269,9 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   const locked = isPrivate(channel)
   const glyph = channelIcon(channel)
   // A channel that is one conversation has a session of its own and shows it as a thread's row does.
+  // Only then: a row's state watches its live run, and the hub sends those of so many places only.
   const session = useSession(channel.id)
-  const state = useRowState(channel.id, session?.state)
+  const state = useRowState(session ? channel.id : '', session?.state)
   const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
