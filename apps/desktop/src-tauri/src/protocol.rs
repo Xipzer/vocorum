@@ -3,13 +3,14 @@
 // are passed to the hub from Rust, so the page keeps its relative URLs and
 // never holds a credential. Nothing else is reachable.
 
-use std::time::Duration;
 use std::borrow::Cow;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tauri::http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode};
 use tauri::{AppHandle, UriSchemeResponder};
 
-use crate::hub::HubError;
+use crate::hub::{Hub, HubError};
 use crate::homes::{shell, Home};
 
 /// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
@@ -447,6 +448,65 @@ async fn until_there<T, A: std::future::Future<Output = Response<T>>>(waits: Dur
   }
 }
 
+/// How long an answer may stand still before it is asked for again over a line that is new since.
+const STOOD: Duration = Duration::from_secs(5);
+
+/// When something last came of an answer.
+#[derive(Clone)]
+struct Heard(Arc<Mutex<Instant>>);
+
+impl Heard {
+  fn new() -> Heard {
+    Heard(Arc::new(Mutex::new(Instant::now())))
+  }
+  fn now(&self) {
+    *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+  }
+  fn silent(&self) -> Duration {
+    self.0.lock().unwrap_or_else(|e| e.into_inner()).elapsed()
+  }
+}
+
+/// A read, to its last byte. After a change of network the line is a new one, and what still came over the old one may stand
+/// for minutes, or end as a picture that the page takes for lost: such a read is asked for again over the new line. `newer`: the
+/// line that took this one's place, if one did. A line that is only slow stays, for as long as it is the one in use.
+async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
+  mut line: L, stood: Duration, newer: impl Fn(&L) -> Option<L>, cut: impl Fn(&E) -> bool, mut ask: impl FnMut(&L, Heard) -> A,
+) -> Result<T, E> {
+  loop {
+    let heard = Heard::new();
+    let answer = ask(&line, heard.clone());
+    tokio::pin!(answer);
+    line = loop {
+      tokio::select! {
+        done = &mut answer => match done {
+          Err(error) if cut(&error) => match newer(&line) {
+            Some(next) => break next,
+            None => return Err(error),
+          },
+          done => return done,
+        },
+        _ = tokio::time::sleep(stood / 5) => if heard.silent() >= stood {
+          if let Some(next) = newer(&line) {
+            break next;
+          }
+        }
+      }
+    };
+  }
+}
+
+/// The answer's body. No size limit (his rule): the web view takes a response whole, so a large file asked for
+/// without a range is held once in memory while it passes. Media asks in ranges, capped above.
+async fn whole(mut response: reqwest::Response, heard: &Heard) -> Result<Vec<u8>, reqwest::Error> {
+  let mut bytes = Vec::with_capacity(response.content_length().unwrap_or(0).min(64 << 20) as usize);
+  while let Some(part) = response.chunk().await? {
+    heard.now();
+    bytes.extend_from_slice(&part);
+  }
+  Ok(bytes)
+}
+
 async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
   let path = request.uri().path().to_string();
   let path_and_query = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path.clone());
@@ -501,36 +561,68 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   // renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up; if the hub
   // still answers, the hub is only slow and the first ask goes on.
   let launch = method == reqwest::Method::GET && (path == "/client/auth/status" || path == "/client/state");
-  let body = request.into_body();
-  let sent = if launch {
+  let body = bytes::Bytes::from(request.into_body());
+  let closed = |_| HubError::Unreachable("The hub closed the connection.".into());
+  // The launch's answer so far, and the line it comes over.
+  let begun = if launch {
     let first = hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
     tokio::pin!(first);
     let late = || HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into());
     match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
-      Ok(Ok(response)) => Ok(response),
+      Ok(Ok(response)) => Ok((hub.clone(), Some(response))),
       // New connections change nothing about these two.
       Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
-      Err(_) if matches!(home.refresh().await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())),
+      Err(_) if matches!(home.refresh().await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())).map(|response| (hub.clone(), Some(response))),
       waited => {
         if waited.is_ok() {
           let _ = home.refresh().await;
         }
         let hub = home.hub().unwrap_or(hub.clone());
-        tokio::time::timeout(Duration::from_secs(10), hub.send(method, &path_and_query, headers, body)).await.unwrap_or_else(|_| Err(late()))
+        let sent = tokio::time::timeout(Duration::from_secs(10), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await.unwrap_or_else(|_| Err(late()));
+        sent.map(|response| (hub, Some(response)))
       }
     }
   } else {
-    let body = bytes::Bytes::from(body);
-    let length = body.len();
-    let send = || hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
-    if method == reqwest::Method::PUT {
-      crate::away::part(home, &path_and_query, length, send, |sent| sent.as_ref().is_ok_and(|r| r.status().is_success())).await
-    } else {
-      send().await
+    Ok((hub.clone(), None))
+  };
+  let answered = match begun {
+    Err(error) => Err(error),
+    Ok((line, mut begun)) if method == reqwest::Method::GET => {
+      // The same hub and the same sign-in over another line; what he asked on one account is never asked on the next.
+      let newer = |old: &Arc<Hub>| home.hub().filter(|now| !Arc::ptr_eq(now, old) && !now.config.signed_out && now.config.origin() == old.config.origin() && now.config.device_id == old.config.device_id);
+      got(line, STOOD, newer, |error| matches!(error, HubError::Unreachable(_)), |line, heard| {
+        let (line, begun, path, headers) = (line.clone(), begun.take(), path_and_query.clone(), headers.clone());
+        async move {
+          let response = match begun {
+            Some(response) => response,
+            None => line.send(reqwest::Method::GET, &path, headers, bytes::Bytes::new()).await?,
+          };
+          heard.now();
+          let (status, said) = (response.status(), response.headers().clone());
+          Ok((status, said, whole(response, &heard).await.map_err(closed)?))
+        }
+      })
+      .await
+    }
+    Ok(_) => {
+      let length = body.len();
+      let send = || hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
+      let sent = if method == reqwest::Method::PUT {
+        crate::away::part(home, &path_and_query, length, send, |sent| sent.as_ref().is_ok_and(|r| r.status().is_success())).await
+      } else {
+        send().await
+      };
+      match sent {
+        Ok(response) => {
+          let (status, said) = (response.status(), response.headers().clone());
+          whole(response, &Heard::new()).await.map(|bytes| (status, said, bytes)).map_err(closed)
+        }
+        Err(error) => Err(error),
+      }
     }
   };
-  let response = match sent {
-    Ok(response) => response,
+  let (status, said, bytes) = match answered {
+    Ok(answer) => answer,
     Err(HubError::Removed(message)) => {
       eprintln!("[vocorum] sign-in refused: {message}");
       return json_error(StatusCode::UNAUTHORIZED, "This device was signed out of the hub. Pair it again.");
@@ -545,21 +637,17 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
     }
   };
   // Also what a hub says that is not in charge any more, on a line that holds.
-  if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+  if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
     home.events.in_doubt().await;
   }
-  let out = passed(response.status(), response.headers());
-  // No size limit (his rule): the web view takes a response whole, so a large file asked for
-  // without a range is held once in memory while it passes. Media asks in ranges, capped above.
-  match response.bytes().await {
-    Ok(bytes) => out.body(Cow::Owned(Vec::from(bytes))).unwrap(),
-    Err(_) => json_error(StatusCode::BAD_GATEWAY, "The hub closed the connection."),
-  }
+  passed(status, &said).body(Cow::Owned(bytes)).unwrap()
 }
 
 #[cfg(test)]
 mod tests {
   use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
+  use super::{got, whole, Heard, STOOD};
+  use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
 
   #[test]
@@ -664,6 +752,75 @@ mod tests {
     // What the hub itself says goes to the page as it is.
     let gone = until_there(long, short, || async { Response::builder().status(404).body(()).unwrap() }, || true).await;
     assert_eq!(gone.status(), 404);
+  }
+
+  /// A hub on a line of its own: it sends `first` of a picture, and the rest only when it is `alive`.
+  async fn hub_that(alive: bool, asked: Arc<Mutex<Vec<bool>>>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}/picture", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+      while let Ok((mut socket, _)) = listener.accept().await {
+        asked.lock().unwrap().push(alive);
+        tokio::spawn(async move {
+          let _ = socket.read(&mut [0; 4096]).await;
+          let _ = socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2000\r\n\r\n").await;
+          let _ = socket.write_all(&[1; 1000]).await;
+          if alive {
+            // Slow, but it never stands still for long.
+            for _ in 0..10 {
+              tokio::time::sleep(Duration::from_millis(40)).await;
+              let _ = socket.write_all(&[2; 100]).await;
+            }
+          }
+          std::future::pending::<()>().await;
+        });
+      }
+    });
+    at
+  }
+
+  fn picture(line: &str, heard: Heard) -> impl std::future::Future<Output = Result<usize, reqwest::Error>> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let asked = reqwest::Client::builder().no_proxy().build().unwrap().get(line);
+    async move {
+      let response = asked.send().await?;
+      whole(response, &heard).await.map(|bytes| bytes.len())
+    }
+  }
+
+  #[tokio::test]
+  async fn a_picture_that_stands_on_an_old_line_is_asked_for_again_on_the_new_one() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (old, new) = (hub_that(false, asked.clone()).await, hub_that(true, asked.clone()).await);
+    let next = |line: &String| (*line == old).then(|| new.clone());
+    let came = tokio::time::timeout(Duration::from_secs(5), got(old.clone(), Duration::from_millis(200), next, |_| true, |line: &String, heard| picture(line, heard))).await;
+    assert_eq!(came.expect("it stood on the old line").unwrap(), 2000);
+    assert_eq!(*asked.lock().unwrap(), [false, true]);
+  }
+
+  #[tokio::test]
+  async fn a_picture_on_the_line_in_use_is_waited_for_and_a_slow_one_comes_whole() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let stands = hub_that(false, asked.clone()).await;
+    let none = |_: &String| None;
+    let waits = tokio::time::timeout(Duration::from_millis(900), got(stands, Duration::from_millis(100), none, |_| true, |line: &String, heard| picture(line, heard))).await;
+    assert!(waits.is_err(), "it was given up on the line in use");
+    // The line is a new one, but this answer still comes over the old.
+    let slow = hub_that(true, asked.clone()).await;
+    let other = |_: &String| Some("http://127.0.0.1:1/".to_string());
+    assert_eq!(got(slow, Duration::from_millis(300), other, |_| false, |line: &String, heard| picture(line, heard)).await.unwrap(), 2000);
+    assert_eq!(*asked.lock().unwrap(), [false, true]);
+  }
+
+  #[tokio::test]
+  async fn a_read_cut_with_its_line_goes_over_the_new_one_and_a_refusal_is_said_at_once() {
+    let next = |line: &u8| (*line == 0).then_some(1);
+    let ask = |answers: [Result<u8, &'static str>; 2]| move |line: &u8, _| std::future::ready(answers[*line as usize]);
+    let cut = |error: &&str| *error == "cut";
+    assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Ok(7)])).await, Ok(7));
+    assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Err("cut")])).await, Err("cut"));
+    assert_eq!(got(0, STOOD, next, cut, ask([Err("refused"), Ok(7)])).await, Err("refused"));
   }
 
   #[test]
