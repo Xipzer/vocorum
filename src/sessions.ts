@@ -257,28 +257,13 @@ function wordsAbove(turn: LiteMessage[], at: number, labels: string[]) {
 
 const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => clip(wordsAbove(turn, turn.indexOf(asking), choices.map((c) => c.label)), 160)
 
-/** What he answered with a press: the same question asked before, and one in words alone that stood above its buttons.
- *  A press leaves only the button's name, and "Yes" is on many questions. So the same one is one under the same words, or a
- *  choice whose button, of more than one word, is named in the words above both. In doubt it still waits: better seen twice than never. */
+/** What he answered with a press: the question in words alone that stood above its buttons, with nothing asked between.
+ *  Buttons that are still open are not answered: Kimaki closes every copy of the ones he pressed. */
 function answered(turn: LiteMessage[], ownerId: string): (m: LiteMessage) => boolean {
-  const presses = turn.flatMap((m, at) => { const label = pressOf(m); return label ? [{ at, label, words: wordsAbove(turn, at, [label]) }] : [] })
-  if (!presses.length) return () => false
-  const closed = (m: LiteMessage, at: number) => {
-    const labels: string[] = []
-    walk(m.components, (c) => { if (interactive(c) && !c.disabled) labels.push(String(c.label ?? '')) })
-    return presses.some((p) => {
-      if (p.at < at || !labels.includes(p.label)) return false
-      const words = plainText(text(m)) || wordsAbove(turn, at, [p.label])
-      return Boolean(words) && (words === p.words || (labels.length > 1 && /\s/.test(p.label) && [words, p.words].every((w) => w.includes(p.label))))
-    })
-  }
   return (m) => {
-    if (m.keys) return false
-    const at = turn.indexOf(m)
-    if (hasOpenComponents(m.components)) return closed(m, at)
-    const next = turn.findIndex((o, i) => i > at && (pressOf(o) || hasOpenComponents(o.components)))
-    if (next < 0 || turn.slice(at + 1, next).some((o) => !isToolOnly(o) && (asks(o, ownerId) || plainText(o.content).includes('?')))) return false
-    return Boolean(pressOf(turn[next]!)) || closed(turn[next]!, next)
+    if (m.keys || hasOpenComponents(m.components)) return false
+    const at = turn.indexOf(m), next = turn.findIndex((o, i) => i > at && (pressOf(o) || hasOpenComponents(o.components)))
+    return next >= 0 && Boolean(pressOf(turn[next]!)) && !turn.slice(at + 1, next).some((o) => !isToolOnly(o) && (asks(o, ownerId) || plainText(o.content).includes('?')))
   }
 }
 

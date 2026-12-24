@@ -101,10 +101,10 @@ describe('deriveState', () => {
   test('his press answers the question it was, also where it was asked before; another one still waits', () => {
     const you = `<@${OWNER}>`, pressed = (label: string, minutes = 1) => bot(`-# clicked "${label}"`, {}, minutes)
     const state = (...turn: LiteMessage[]) => deriveState([owner('go', 60), ...turn], OWNER, { now: NOW })
-    // Asked twice, answered once: the first one's buttons are still there, and wait for nothing.
-    const both = { components: buttons('All are gone', 'I saw one') }
-    expect(state(bot('Seen any since?\n\nPress **All are gone** and I close them.', {}, 22), bot('', both, 20), bot('Still about those: **All are gone** closes them.', {}, 15), pressed('All are gone')).state).not.toBe('waiting')
-    expect(state(bot('Go on?', {}, 22), bot('', { components: buttons('Yes') }, 20), bot('Go on?', {}, 15), pressed('Yes')).state).not.toBe('waiting')
+    // Asked twice, answered once: Kimaki closes every copy.
+    expect(state(bot('Go on?', {}, 22), pressed('Yes', 20), bot('Go on?', {}, 15), pressed('Yes')).state).not.toBe('waiting')
+    // One it left open is another question, whatever its button is called.
+    expect(state(bot('Go on?', {}, 22), bot('', { components: buttons('Yes') }, 20), bot('Go on?', {}, 15), pressed('Yes')).state).toBe('waiting')
     // The words that named him above the buttons went with them.
     expect(state(bot(`${you} may I restart it?`, {}, 20), pressed('Restart')).state).not.toBe('waiting')
     // A different question from before, and one asked since, are still open.
