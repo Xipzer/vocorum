@@ -333,7 +333,13 @@ const active = new Set<string>()
 /** By a take's nonce, until it is stored: what the microphone gave, in its order. Each piece as its bytes, as soon as
  *  they are read: the page loses every Blob it holds when iOS ends the process that has them (device-db.ts). */
 const recorded = new Map<string, (ArrayBuffer | Blob)[]>()
-export function recordVoice(box: string, nonce: string, warn: () => void) {
+// What goes beside a recording in its message, kept from its first second as the recording is: one that comes back after
+// the app was ended still says what it was about. Small, and read at once, so not in the database.
+const beside = (nonce: string) => `vocorum.voice-words:${nonce}`
+const keepBeside = (nonce: string, words?: string) => { try { if (words) localStorage.setItem(beside(nonce), words); else localStorage.removeItem(beside(nonce)) } catch { /* The recording itself is kept. */ } }
+const wordsBeside = (nonce: string) => { try { return localStorage.getItem(beside(nonce)) || undefined } catch { return undefined } }
+export function recordVoice(box: string, nonce: string, warn: () => void, words?: string) {
+  keepBeside(nonce, words)
   const session = generation, name = lockName(box, nonce)
   active.add(name)
   let unlock!: () => void
@@ -388,6 +394,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
         if (session !== generation) return
         if (save) return void await save()
         await write()
+        keepBeside(nonce)
         recorded.delete(nonce)
         appLetGo(nonce, true)
       } catch { failure() }
@@ -467,8 +474,10 @@ export async function recoverVoice(box: string) {
       if (!chunks.length || session !== generation || !current()) return
       // Read whole (own): the pieces go as the recording is saved.
       const blob = await whole(new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' }))
-      const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), ...(Math.max(...kept.keys()) < kept.size ? { reason: 'Recording was interrupted.' } : damagedAs(kept.has(0))) }
+      const words = wordsBeside(nonce)
+      const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), ...(words && { words }), ...(Math.max(...kept.keys()) < kept.size ? { reason: 'Recording was interrupted.' } : damagedAs(kept.has(0))) }
       await saveVoice(d.key, d, undefined, nonce)
+      keepBeside(nonce)
       recovered.push(d)
     }
     if (navigator.locks) await navigator.locks.request(name, { ifAvailable: true }, (lock) => lock ? recover() : undefined)

@@ -90,6 +90,32 @@ check('Undo gives the recording back: it is there when he opens the card again, 
   await p.context().close()
 }, 90_000)
 
+check('the app is ended before it left: the note comes back in that chat unsent, and sent from there it still names the thread', async () => {
+  const { p, sent, card, start, mic, go } = await open('phone')
+  await start()
+  await mic.tap()
+  await spoke(p, card, 1)
+  await go.tap()
+  await card.waitFor({ state: 'detached' })
+  // Ended, not left: a page that goes away by itself sends what it holds.
+  const context = p.context(), cdp = await context.newCDPSession(p), ended = p.waitForEvent('crash')
+  void cdp.send('Page.crash').catch(() => {})
+  await ended
+  const back = await context.newPage()
+  const again: Array<{ to: string; voice?: boolean; content: string }> = []
+  await back.route('**/channels/*/messages', async (r) => {
+    if (r.request().method() === 'POST') { const { voice, content } = r.request().postDataJSON(); again.push({ to: new URL(r.request().url()).pathname.split('/').at(-2)!, voice, content }) }
+    await r.continue()
+  })
+  await f.go(back, `#/c/${other.id}`)
+  await back.locator('.voice-recovery').waitFor()
+  expect(sent).toEqual([])
+  await still(back, 'voice-ended')
+  await back.locator('.voice-recovery').getByRole('button', { name: 'Retry' }).tap()
+  await expect.poll(() => again.map((s) => [s.to, s.voice, s.content]), { timeout: 20_000 }).toEqual([[other.id, true, `Look at <#${f.demo.thread.id}>.`]])
+  await context.close()
+}, 90_000)
+
 check('by keyboard: Escape drops the recording and leaves the card, Enter sends it', async () => {
   const { p, sent, card, start, mic } = await open('desktop')
   await start()

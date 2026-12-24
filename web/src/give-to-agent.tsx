@@ -211,7 +211,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   // His voice in place of the words, where that agent's computer takes both in one message.
   const speaks = Boolean(target && takes(target, about) && canMore(target) && can(P.ATTACH_FILES, target.id))
   const [recorder, rec] = useRecorder({
-    journal: () => recordVoice(boxOf(to!)!, nonceNow(), () => setError('Could not save this recording on this device. Keep this window open.')),
+    journal: () => recordVoice(boxOf(to!)!, nonceNow(), () => setError('Could not save this recording on this device. Keep this window open.'), `Look at <#${about}>.`),
     // The recorder keeps its own copy until this has gone out or been taken back.
     onNote: (blob, nonce) => new Promise<void>((done) => {
       const spoken = { to: to!, draft: { key: heldKey(boxOf(to!)!, nonce), nonce, blob, name: voiceFile(blob) }, seconds: rec.seconds }
