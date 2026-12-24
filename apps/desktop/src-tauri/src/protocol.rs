@@ -75,7 +75,7 @@ fn json_error(status: StatusCode, message: &str) -> Response<Cow<'static, [u8]>>
 ///
 /// Apple's web view takes a request back on the main thread (a film paused or moved, a page left), and an answer to one that
 /// was taken back is an exception. Given from another thread, the answer could meet that between two of its steps, however
-/// often it is asked before; and where a panic ends the app, as in a finished build, so does that exception (his Mac on 22 Dec,
+/// often it is asked before; and where a panic ends the app, as in a finished build, so does that exception (seen on a Mac,
 /// under `didFinish`). So the whole answer is given on the main thread, in one turn.
 pub struct Answer(pub UriSchemeResponder);
 
