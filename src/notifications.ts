@@ -338,9 +338,9 @@ export class Notifications {
   /** A message's words as an alert has them, for each person: the marks off, as every list has them, a time told from now
    *  (the hub does not know his clock), and people, roles and channels by name, those he may see. Never
    *  `**Done** <@123> <#456>`, nor a spoiler's words: a lock screen shows them to whoever holds the phone. */
-  async worded(content: string): Promise<(userId: string) => Promise<string>> {
+  async worded(content: string, now = Date.now()): Promise<(userId: string) => Promise<string>> {
     // A block of code is left out beside other words, as in every list; alone it is what was said.
-    const text = relativeTimes(plainText(content) || hideSpoilers(content).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim()).replace(/<a?:(\w+):\d+>/g, ':$1:')
+    const text = relativeTimes(plainText(content) || hideSpoilers(content).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim(), now).replace(/<a?:(\w+):\d+>/g, ':$1:')
     const named = (tag: RegExp) => ({ id: { in: [...new Set([...text.matchAll(tag)].map((m) => m[1]!))] } })
     const [users, roles, channels] = await Promise.all([
       text.includes('<@') ? this.hub.twin.prisma.user.findMany({ where: named(/<@!?(\d+)>/g), select: { id: true, username: true, globalName: true } }) : [],

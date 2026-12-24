@@ -314,18 +314,19 @@ export class Schedules {
     }
     // A reminder: only about something the person can still see.
     if (!(await this.hub.access.listed(s.user_id, s.channel_id))) throw new Error('The channel is no longer visible')
-    const { payload, excerpt } = await this.reminder(s)
-    await this.hub.notifications.pushAll(payload, { userId: s.user_id, reminderExcerpt: excerpt, refreshExcerpt: async () => (await this.reminder(s)).payload.body, about: s.id })
+    // Its words are made again just before it goes and must be the same: a time in them is told from one moment for both.
+    const now = Date.now(), { payload, excerpt } = await this.reminder(s, now)
+    await this.hub.notifications.pushAll(payload, { userId: s.user_id, reminderExcerpt: excerpt, refreshExcerpt: async () => (await this.reminder(s, now)).payload.body, about: s.id })
     this.hub.events.send('REMINDER_DUE', { reminder: { ...reminderOf(s), due: true } }, { userId: s.user_id })
     return 'reminded'
   }
 
-  private async reminder(s: Schedule) {
+  private async reminder(s: Schedule, now = Date.now()) {
     const where = await this.hub.notifications.chain(s.channel_id)
     // The excerpt the list shows, under the same checks: a note the person wrote wins.
     const [row] = !s.content && s.message_id ? await this.withMessages(s.user_id, [s]) : []
     const said = row?.message?.content
-    const body = s.content || (said && (await (await this.hub.notifications.worded(said))(s.user_id))) || 'Reminder'
+    const body = s.content || (said && (await (await this.hub.notifications.worded(said, now))(s.user_id))) || 'Reminder'
     const payload = { kind: 'reminder' as const, title: 'Reminder', body, tag: `reminder-${s.id}`, url: `/?channel=${s.channel_id}${s.message_id ? `&message=${s.message_id}` : ''}`, channel_id: s.channel_id, guild_id: where?.guildId ?? null, message_id: s.message_id }
     return { payload, excerpt: !!row?.message }
   }

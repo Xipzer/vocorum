@@ -53,6 +53,15 @@ test('a no-note reminder delivers the excerpt the list shows, of the message as 
   expect(await row(owner, r.id)).toMatchObject({ content: '', status: 'done', message: { content: excerpt } })
 })
 
+test('a time in the message is told from one moment, however long the alert takes to go', async () => {
+  const target = await send(`It goes on <t:${Math.floor(Date.now() / 1000) + 40}:R>`)
+  const r = await remind(owner, target.id)
+  const worded = t.hub.notifications.worded.bind(t.hub.notifications)
+  const slow = vi.spyOn(t.hub.notifications, 'worded').mockImplementation(async (...of) => { await new Promise((go) => setTimeout(go, 1100)); return worded(...of) })
+  try { await t.hub.schedules.runDue(r.at) } finally { slow.mockRestore() }
+  expect(bodies(target.id)).toEqual([expect.stringMatching(/^It goes on in \d+ seconds$/)])
+})
+
 test('bot and human messages keep the 160 character limit, and a note wins', async () => {
   const content = raw.repeat(9)
   const bot = await send(content)
