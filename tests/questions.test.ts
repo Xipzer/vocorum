@@ -178,8 +178,14 @@ test('reading is not enough to give its agent orders', async () => {
 test('whoever reads the asked thread sees the question, so the owner points at it himself', async () => {
   const [from, to] = await pair('seen')
   await withFriend(laptop.guild)
-  expect((await ask(desk, from, to)).status).toBe(404)
+  await t.hub.twin.prisma.guildMember.deleteMany({ where: { userId: friendId, guildId: desk.guild } })
+  t.hub.access.invalidate()
+  // The agent reads there and hears why it cannot ask, also before it tries.
+  const found = async () => (await call(desk, `/hub/threads/find?q=login%20seen&from=${from}`)).body.threads[0]
+  expect(await ask(desk, from, to)).toMatchObject({ status: 404, body: { error: expect.stringContaining('You may read this thread, but not write to its agent') } })
+  expect(await found()).toMatchObject({ id: to, unasked: true })
   await write(owner, from, `ask <#${to}>`)
+  expect((await found()).unasked).toBeUndefined()
   expect((await ask(desk, from, to)).status).toBe(200)
 })
 

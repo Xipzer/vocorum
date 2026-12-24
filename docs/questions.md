@@ -43,7 +43,8 @@ that a stop of the hub cut off is written into S within a minute of its next sta
    text and without a name (`unshown`). Only the 24 hours of a pointing count from the question, so a long run keeps its answer.
 2. The question is an order to L's agent. Everybody who writes in S may give it orders, or somebody who may named L in S and nobody
    who may not has written there since. The same for a message without an answer.
-3. L shows the question. Everybody who reads L may read S, or somebody who may give orders there named L in S.
+3. L shows the question. Everybody who reads L may read S, or somebody who may give orders there named L in S. This no has words
+   of its own, as S may read L already: the agent hears that it can read there, and what the person can do.
 4. Who wrote in S counts in L as having written when the question is laid down there, and the other way round with the answer
    (`thread_behind`). Else somebody in S could have L's agent read a third thread for him.
 

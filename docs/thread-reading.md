@@ -13,7 +13,8 @@ With the machine's hub bot credential, both `GET`:
   page thread"), the best first, each as above with the beginning of what was last said. `sure`: fits about as well as the best, and is
   not silent for a week longer than the newest of these. A whole name goes before a longer one that has it in it.
   Two of them are for the person to choose from. In a chat others read, only threads that all of them may read are looked through;
-  a thread that somebody named there himself comes with its number and name alone.
+  a thread that somebody named there himself comes with its number and name alone. `unasked`: it may be read, but its agent takes
+  no question from here until somebody names it here himself (`questions.md`, 3).
 
 A bot that does this says `reads-threads` in its hello. The app finds the word beside `projects`, in `features` of
 that computer in `machines` (`/client/overview`, `MACHINES_UPDATE`), while its bot is connected. A semi-trusted computer never has it.

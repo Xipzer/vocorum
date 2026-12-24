@@ -25,6 +25,8 @@ export const READS_THREADS_FEATURE = 'reads-threads'
 // Said for every no, by who reads the asking chat alone: what the thread is, or whether it is, is not told by the words.
 const NO = 'Not found, or not readable from this chat.'
 const NO_SHARED = 'Not found, or not everybody here may see it. The user can point at it here with # or its link (again, if others wrote since), or ask in a thread of his own.'
+// Only to an agent that may read the thread: so it says nothing new.
+const NOT_SHOWN = 'You may read this thread, but not write to its agent: others read it who cannot see this chat. Read it (kimaki session read), or let the user name it here himself with #, its link or its full name, then ask again.'
 const SAID = [MessageType.Default, MessageType.Reply, MessageType.ChatInputCommand, MessageType.ContextMenuCommand]
 // A prompt a bot writes out in the chat, for whoever gave it (Kimaki's queue.ts echoLine): `-# » **name:** words`.
 const WRITTEN_OUT = /^-# » \*\*(.{1,100}?):\*\*\s?([\s\S]*)$/
@@ -284,8 +286,12 @@ export class ThreadReading {
     const target = await this.channel(to), asking = await this.asking(machine, from)
     const ordered = (await this.may(asking, target)) && (await this.may(asking, target, 'drive'))
     if (!ordered || !target) return refused(others(asking))
-    if (target.id !== asking.chat.id && ordered !== 'pointed' && !(await this.shownTo(target, asking.chat)) && !(await this.pointed(asking, target, 'drive'))) return refused(others(asking))
+    if (ordered !== 'pointed' && !(await this.showsWhatIsAsked(asking, target))) throw new HttpError(404, NOT_SHOWN)
     return { from: asking.chat, to: target }
+  }
+
+  private async showsWhatIsAsked(asking: Asking, target: Channel) {
+    return target.id === asking.chat.id || (await this.shownTo(target, asking.chat)) || Boolean(await this.pointed(asking, target, 'drive'))
   }
 
   private async shownTo(target: Channel, chat: Channel) {
@@ -423,7 +429,8 @@ export class ThreadReading {
       if (!thread || (await this.may(asking, thread)) !== 'all') continue
       // The last that somebody said: under an answer stand small lines of the bot (`-# `).
       const last = (await this.page(thread, { before: null, limit: 20 })).rows.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
-      rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
+      const unasked = !(await this.may(asking, thread, 'drive')) || !(await this.showsWhatIsAsked(asking, thread))
+      rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
     }
     // Of namesakes he means the one that is alive.
     const newest = Math.max(...rows.filter((row) => row.sure).map((row) => Date.parse(row.last?.at ?? '') || 0))
