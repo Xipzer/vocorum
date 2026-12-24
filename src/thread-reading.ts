@@ -57,7 +57,8 @@ export function ownWords(text: string) {
 }
 
 export class ThreadReading {
-  // Who pressed or used a command in a chat, and when last: what he gave the agent so stands in no message of his.
+  // Who wrote, pressed or used a command in a chat, and when last: a press stands in no message, and a message he deleted
+  // again is still what the agent went to work on.
   private used = new Map<string, Map<string, number>>()
 
   constructor(private readonly hub: Hub) {}
@@ -69,17 +70,18 @@ export class ThreadReading {
     this.used.clear()
     for (const r of (await db.execute('SELECT channel, user, at FROM thread_uses')).rows) this.uses(String(r['channel']), String(r['user']), Number(r['at']))
     this.hub.twin.observeDispatches((event, data: any) => {
-      if (event !== 'INTERACTION_CREATE' || data.type === InteractionType.ApplicationCommandAutocomplete) return
-      const user = data.member?.user?.id ?? data.user?.id, at = Date.now()
-      if (!user || !data.channel_id) return
+      const wrote = event === 'MESSAGE_CREATE' && !data.author?.bot
+      if (!wrote && (event !== 'INTERACTION_CREATE' || data.type === InteractionType.ApplicationCommandAutocomplete)) return
+      const user = wrote ? data.author?.id : (data.member?.user?.id ?? data.user?.id), at = wrote ? Date.parse(data.timestamp) : Date.now()
+      if (!user || !data.channel_id || !(at >= Date.now() - DAY_MS)) return
       this.uses(data.channel_id, user, at)
-      void db.execute({ sql: 'INSERT INTO thread_uses (channel, user, at) VALUES (?, ?, ?) ON CONFLICT (channel, user) DO UPDATE SET at = excluded.at', args: [data.channel_id, user, at] }).catch((error) => console.error('[thread-reading]', error))
+      void db.execute({ sql: 'INSERT INTO thread_uses (channel, user, at) VALUES (?, ?, ?) ON CONFLICT (channel, user) DO UPDATE SET at = max(at, excluded.at)', args: [data.channel_id, user, at] }).catch((error) => console.error('[thread-reading]', error))
     })
   }
 
   private uses(channel: string, user: string, at: number) {
     const users = this.used.get(channel) ?? new Map<string, number>()
-    this.used.set(channel, users.set(user, at))
+    this.used.set(channel, users.set(user, Math.max(at, users.get(user) ?? 0)))
   }
 
   static takes(pathname: string) {

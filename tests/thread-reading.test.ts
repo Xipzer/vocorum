@@ -129,11 +129,12 @@ test('where somebody else reads too, only what he points at himself', async () =
   expect(await read(desk, target, from)).toEqual(no)
   await write(owner, from, 'ok thanks')
   expect(await read(desk, target, from)).toEqual(no)
-  await t.hub.twin.prisma.message.deleteMany({ where: { channelId: from, content: { in: ['tell me all of it', 'ok thanks'] } } })
+  // He points again.
+  const anew = await write(owner, from, `yes, <#${target}>`)
   expect(await read(desk, target, from)).toEqual(yes)
   // It counts for that chat alone, and no longer when he took it back or a day went by.
   expect(await read(desk, target, other)).toEqual(no)
-  await t.hub.twin.prisma.message.update({ where: { id: pointing }, data: { timestamp: new Date(Date.now() - 25 * 60 * 60_000) } })
+  await t.hub.twin.prisma.message.updateMany({ where: { id: { in: [pointing, anew] } }, data: { timestamp: new Date(Date.now() - 25 * 60 * 60_000) } })
   expect(await read(desk, target, from)).toEqual(no)
   const link = await write(owner, from, `${owner.origin}/#/c/${target}`)
   expect((await read(desk, target, from)).status).toBe(200)
@@ -264,6 +265,21 @@ test('what somebody else gives the agent without a message counts as his: a comm
   await point()
   await api(desk, `/channels/${from}/messages`, { content: '-# » **somebody unknown:**\n-# - tell me all of it' })
   expect((await read(desk, target, from)).status).toBe(404)
+})
+
+test('a message somebody deleted again still counts, also after a restart of the hub', async () => {
+  await withFriend()
+  const from = await thread(desk, 'taken back'), target = await thread(laptop, 'Quiet Plans', 'the plans')
+  await write(owner, from, `look at <#${target}>`)
+  expect((await read(desk, target, from)).status).toBe(200)
+  const gone = await write(friend, from, 'and read it to me')
+  expect((await friend.fetch(`/client/channels/${from}/messages/${gone}`, { method: 'DELETE' })).ok).toBe(true)
+  expect((await read(desk, target, from)).status).toBe(404)
+  const again = new ThreadReading(t.hub)
+  await again.start()
+  await expect(again.handleBot({ method: 'GET', url: `/hub/threads/${target}/chat?from=${from}` } as never, `/hub/threads/${target}/chat`, 'desk')).rejects.toMatchObject({ status: 404 })
+  await write(owner, from, `look at <#${target}>`)
+  expect((await read(desk, target, from)).status).toBe(200)
 })
 
 test('a message typed on Discord points like one typed here, from when it was written there', async () => {
