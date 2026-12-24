@@ -92,8 +92,9 @@ export function Fetching() {
   return <span ref={box} className="fetching" aria-hidden="true"><i className="fetching-mark loading-mark quiet"><V /></i></span>
 }
 
-/** What he waits before in a chat: drawn only while he sees it, and told to the device's record (history-record.ts). */
-export function useWait<T extends HTMLElement>() {
+/** What he waits before in a chat: drawn only while he sees it, and told to the device's record (history-record.ts):
+ *  another `page` is another wait, in the same outlines. */
+export function useWait<T extends HTMLElement>(page?: string) {
   const box = useRef<T>(null)
   useLayoutEffect(() => {
     const el = box.current
@@ -107,6 +108,6 @@ export function useWait<T extends HTMLElement>() {
     })
     seen.observe(el)
     return () => { seen.disconnect(); gone?.() }
-  }, [])
+  }, [page])
   return box
 }

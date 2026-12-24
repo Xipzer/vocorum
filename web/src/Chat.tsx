@@ -413,7 +413,7 @@ const PageFailed = ({ what, cut, retry }: { what: string; cut: boolean; retry: (
 )
 const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} />
 // The same, of messages between or above those he reads.
-const HistoryRoom = ({ label }: { label?: string }) => <div ref={useWait<HTMLDivElement>()}><HistorySkeleton label={label} /></div>
+const HistoryRoom = ({ page, label }: { page: string; label?: string }) => <div ref={useWait<HTMLDivElement>(page)}><HistorySkeleton label={label} /></div>
 // The newest run of steps at the bottom of a chat whose agent is still working keeps its
 // latest step outside the fold, so the owner sees what is happening now. It folds in when
 // the agent writes text (a checkpoint) or stops working.
@@ -3883,7 +3883,7 @@ export function Chat({
     <div key={`gap-${gap.after}`} className="history-gap" data-gap={gap.after}>
       {history.failed === gap.after
         ? <PageFailed what="Couldn't load the messages." cut={history.cut} retry={history.retry} />
-        : <HistoryRoom key={gap.before} label="Loading messages" />}
+        : <HistoryRoom page={gap.before} label="Loading messages" />}
     </div>
   )
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
@@ -4236,7 +4236,7 @@ export function Chat({
           {from === 0 && <>
           {entry?.hasMore && entry.list.length > 0 && <div className={earlier ? undefined : 'fetching-room at-edge'}>
             {!earlier && history.state !== 'error' && <Fetching key={entry.list[0]!.id} />}
-            {earlier ? <HistoryRoom key={entry.list[0]!.id} />
+            {earlier ? <HistoryRoom page={entry.list[0]!.id} />
               : history.state === 'error' ? <PageFailed what="Couldn't load earlier messages." cut={history.cut} retry={() => void history.older()} />
               : <div className="history-edge quiet"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
                 <Icon name="back" size={14} /><span>Load earlier messages</span>
