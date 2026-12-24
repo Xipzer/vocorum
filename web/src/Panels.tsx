@@ -1285,10 +1285,12 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const count = mentions ? mentions.filter(m => unread?.(m)).length : total + Number(capped)
   const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
   const readTo = mentions?.[0]?.message.id ?? last
+  // A chat's mentions stay here once read: then there is nothing left to mark.
+  const read = mentions !== undefined && !count
   const actions = (
     <>
       {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), setMenu))}><Icon name="bell" size={18} /></button>}
-      <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, readTo)} aria-label="Mark read" title="Mark read">
+      <button className="icon-button cm-read" disabled={read} onClick={() => store.markSeen(channel.id, readTo)} aria-label="Mark read" title={read ? undefined : 'Mark read'}>
         <Icon name="check" size={18} />
       </button>
     </>
@@ -1299,7 +1301,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       <header className="cm-group-head">
         <NotificationRow target={readTo} label={where(found)} desk={actions} held={[
           state && { id: 'bell', label: 'Notifications', icon: 'bell', run: (at) => setMenu(bellSheet(state, channel, below(at), setMenu)) },
-          { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(channel.id, readTo) },
+          !read && { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(channel.id, readTo) },
         ]}>
           <button className="inbox-place" data-opens={channel.id} onClick={() => onJump(channel.id, first)}>
           <span className="inbox-server"><GuildPicture guild={guild}>{server?.slice(0, 1)}</GuildPicture></span>

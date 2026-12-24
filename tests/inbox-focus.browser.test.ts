@@ -110,3 +110,22 @@ for (const action of cases) test.skipIf(!ready)(`Inbox focus after ${action}`, a
     if (action !== 'list back') expect(new URL(p.url()).hash === origin).toBe(true)
   } finally { gate.resolve(); vi.restoreAllMocks(); await p.context().close() }
 }, 20_000)
+
+test.skipIf(!ready)('a chat whose mentions are read offers no tick to press, and the keyboard stays in the Inbox', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await f.demo.website.send(`<@${f.owner}> a fresh one`)
+    await p.locator('.inbox-button:visible').first().click()
+    const panel = p.locator('.inbox-panel')
+    await panel.getByRole('tab', { name: 'Mentions' }).click()
+    const tick = panel.locator('.inbox-card', { hasText: 'a fresh one' }).getByRole('button', { name: 'Mark read' })
+    await expect.poll(() => tick.isEnabled()).toBe(true)
+    await tick.focus()
+    await p.keyboard.press('Enter')
+    await expect.poll(() => tick.isDisabled()).toBe(true)
+    await panel.getByText('a fresh one').waitFor()
+    await p.keyboard.press('Escape')
+    await panel.waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 60_000)
