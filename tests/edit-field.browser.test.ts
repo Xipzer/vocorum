@@ -70,3 +70,41 @@ for (const [name, size, keyboard] of [['a phone', 'phone', 336], ['an iPad', { w
       await expect.poll(() => list.evaluate((l) => l.scrollHeight - l.clientHeight - l.scrollTop), { message: 'at the newest message again' }).toBeLessThanOrEqual(3)
     } finally { await p.context().close() }
   }, 60_000)
+
+for (const [name, size, how] of [['a computer', 'desktop', {}], ['a phone', 'phone', { touch: true, ios: true }]] as const)
+  test.skipIf(!behaviour)(`${name}: a file sent without words is given some by Edit${size === 'phone' ? '' : ', a voice note is passed over'}`, async () => {
+    const p = await f.page(size, {}, how)
+    try {
+      const { id } = await f.demo.kimaki.threads.create({ name: 'Files alone' })
+      await f.go(p, `#/c/${id}`)
+      const give = async (name: string) => {
+        await p.locator('.composer input[type=file]').first().setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })
+        if (size === 'phone') await p.locator('.composer').getByRole('button', { name: 'Send', exact: true }).tap()
+        else await p.locator('.composer textarea').press('Enter')
+      }
+      await give('plan.txt')
+      const sent = async () => { const all = await f.hub.twin.prisma.message.findMany({ where: { channelId: id }, orderBy: { id: 'asc' } }); return all.map((m) => [m.content, JSON.parse(m.attachments).length]) }
+      await expect.poll(sent).toEqual([['', 1]])
+      const file = p.locator(`#m-${(await f.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: id } })).id}`)
+      await file.waitFor()
+      let field = p.locator('.edit-box textarea')
+      if (size === 'phone') field = await edit(p, 'plan.txt')
+      else { await p.locator('.composer textarea').press('ArrowUp'); await field.waitFor() }
+      expect(await field.inputValue()).toBe('')
+      await field.pressSequentially('This is the plan')
+      if (size === 'phone') await p.locator('.edit-box').getByRole('button', { name: /^save/i }).tap()
+      else await field.press('Enter')
+      await expect.poll(sent).toEqual([['This is the plan', 1]])
+      await field.waitFor({ state: 'detached' })
+      expect(await file.innerText()).toMatch(/This is the plan[\s\S]*plan\.txt/)
+      if (size === 'phone') return
+      await give('hum.txt')
+      await expect.poll(sent).toEqual([['This is the plan', 1], ['', 1]])
+      const hum = (await f.hub.twin.prisma.message.findMany({ where: { channelId: id }, orderBy: { id: 'desc' }, take: 1 }))[0]!
+      await f.hub.twin.prisma.message.update({ where: { id: hum.id }, data: { flags: 1 << 13 } })
+      await p.reload()
+      await p.locator(`#m-${hum.id}`).waitFor()
+      await p.locator('.composer textarea').press('ArrowUp')
+      await expect.poll(() => field.inputValue()).toBe('This is the plan')
+    } finally { await p.context().close() }
+  }, 60_000)

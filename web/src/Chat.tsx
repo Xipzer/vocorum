@@ -145,6 +145,8 @@ import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
+/** Its words can be changed; files that came without any can be given some, as on Discord. A voice note's sound cannot. */
+const editsWords = (m: Message) => Boolean(m.content || (m.attachments?.length && !isVoiceNote(m)))
 
 const IS_COMPONENTS_V2 = 1 << 15
 const SUPPRESS_EMBEDS = 1 << 2
@@ -1277,9 +1279,10 @@ const MessageItem = memo(function MessageItem({
   // Menu actions can outlive the row version they were built from. Resolve
   // the editor on activation and never replace an open edit, even an empty one.
   const mine = message.author.id === me
+  const editable = mine && editsWords(message)
   const beginEdit = () => editors.get(message.id)?.()
   useLayoutEffect(() => {
-    if (!mine || (!message.content && !unfinished && !savedEdit)) return
+    if (!mine || (!editable && !unfinished && !savedEdit)) return
     editors.set(message.id, () => {
       if (editing === null) {
         const review = unfinished ?? savedEdit
@@ -1292,7 +1295,7 @@ const MessageItem = memo(function MessageItem({
       row?.scrollIntoView({ block: 'nearest' })
     })
     return () => void editors.delete(message.id)
-  }, [channelId, message.id, message.content, revision, draft, editing, savedEdit, unfinished, mine])
+  }, [channelId, message.id, message.content, revision, draft, editing, savedEdit, unfinished, mine, editable])
   const { hot, warm } = useMessageToolbar()
   const shiftBar = useShiftHeld(hot && isDesktop())
   const deleting = useDeleteState(message.id)
@@ -1524,7 +1527,7 @@ const MessageItem = memo(function MessageItem({
       ],
       groups: [
         reads ? [] : [
-          ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
+          ...(editable ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           replyRow,
           { label: 'Forward', icon: 'forward', leads: true, run: () => setDialog('forward') },
           ...(canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
@@ -1568,7 +1571,7 @@ const MessageItem = memo(function MessageItem({
           { label: W.addReaction, icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
         ],
         reads ? [] : [
-          ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
+          ...(editable ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           replyRow,
           { label: 'Forward', icon: 'forward', leads: true, run: () => setDialog('forward') },
           ...(canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
@@ -1679,7 +1682,7 @@ const MessageItem = memo(function MessageItem({
       box.setSelectionRange(start, start)
       typeIntoBox(message.content.replace(/^/gm, '> ') + '\n', box)
     }
-    else if (key === 'e' && mine && message.content) beginEdit()
+    else if (key === 'e' && editable) beginEdit()
     else if (key === 'p' && pinOk) changePin(e.shiftKey ? null : below(el))
     else if ((key === '+' || key === '=') && mayReact) setPicker(el.getBoundingClientRect())
     else if ((key === 'Delete' || key === 'Backspace') && (mine || canManage)) e.shiftKey ? quickDelete() : confirmDelete(below(el))
@@ -1866,7 +1869,7 @@ const MessageItem = memo(function MessageItem({
           <Icon name="smile" size={20} />
         </button>}
         {/* As Discord's: Reply on another person's message, Edit on your own, then Forward; Pin is under More. */}
-        {reads ? null : mine && message.content ? (
+        {reads ? null : editable ? (
           <button onClick={beginEdit} aria-label="Edit" title="Edit">
             <Icon name="pencil" size={20} />
           </button>
@@ -3936,7 +3939,7 @@ export function Chat({
   }
   const firstNewAt = firstNew ? byId.get(firstNew)?.timestamp : undefined
   const lastOwnerId = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19))?.id
-  const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && m.content && !isVoiceNote(m))?.id
+  const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && editsWords(m) && !isVoiceNote(m))?.id
   useEffect(() => {
     const onEditLast = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== channel.id || !lastEditable) return
