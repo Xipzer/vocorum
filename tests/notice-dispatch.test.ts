@@ -343,7 +343,7 @@ test('an edit between two readers tells the first once and the second as it now 
   await t.hub.twin.simulateUserMessageEdit({ channelId: channel, messageId: m.id, content: `<@${owner}> <@${peer.userId}> after` })
   b.resume()
   await t.hub.notifications.flush()
-  expect(web.mock.calls.map(([, p]) => p.body.replace(/<@\d+>/g, '@other')).sort()).toEqual(['@other @you after', '@you @other before'])
+  expect(web.mock.calls.map(([, p]) => p.body).sort()).toEqual(['@owner @you after', '@you @second before'])
 })
 const question = (text: string, state = 'waiting', removed = false) => t.hub.notifications.hubEvent('SESSION_STATE', {
   id: channel, title: 'Decision', state, removed, since: '2099-01-01T00:00:00Z', ask: { text, messageId: '1' },
