@@ -1137,6 +1137,8 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(userId),
       // Whether anything answers here, for the first steps and the line under a message (computers.ts).
       agent: computers.agent,
+      // To the owner until a second device has signed in: the first steps stay when the first agent is there, which takes a minute.
+      ...(this.hub.access.isHubOwner(userId) && { first_steps: (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && !d.local && (d.userId ?? userId) === userId).length < 2 }),
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.

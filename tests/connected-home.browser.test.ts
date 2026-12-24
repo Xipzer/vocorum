@@ -1,6 +1,22 @@
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { behaviour, startFold } from './fold-kit.ts'
+import { pairedDevice, startTestHub } from './helpers.ts'
+
+test('the first steps go with the second device, not with the first agent', async () => {
+  const t = await startTestHub()
+  try {
+    const phone = await pairedDevice(t.hub, 'phone')
+    const steps = async () => ((await phone.json('/client/state')) as { first_steps?: boolean }).first_steps
+    expect(await steps()).toBe(true)
+    // This computer's own browser, on a hub open to it, is no device he signed in.
+    await t.hub.store.createDevice('This computer', null, 'web', true)
+    expect(await steps()).toBe(true)
+    const second = await pairedDevice(t.hub, 'laptop')
+    expect(await steps()).toBe(false)
+    expect(((await second.json('/client/state')) as { first_steps?: boolean }).first_steps).toBe(false)
+  } finally { await t.hub.stop() }
+})
 
 for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`connected Home on ${phone ? 'phone' : 'desktop'}: one-off help with and without project support`, async () => {
@@ -24,7 +40,10 @@ for (const phone of [false, true]) {
       const help = start.locator('.start-project p')
       const create = start.locator('.start-project button')
       await start.waitFor()
-      expect(await start.locator('.welcome-step').count()).toBe(0)
+      // The first agent took a minute; what he does after it is still there, until his second device.
+      await expect.poll(() => start.locator('.welcome-step b').allInnerTexts()).toEqual([phone ? 'Add a device' : 'Add your phone', 'Move from Discord', 'Invite people'])
+      expect(await start.innerText()).not.toContain('Ask your agent in #general')
+      if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/steps-${phone ? 'phone' : 'desktop'}.png` })
       await expect.poll(() => help.allTextContents()).toEqual([expect.stringMatching(/one-off.*project/i)])
       expect(await create.count()).toBe(0)
       if (!phone) {
@@ -51,6 +70,10 @@ for (const phone of [false, true]) {
       await publish()
       await create.waitFor({ state: 'detached' })
       expect(await help.count()).toBe(0)
+      await pairedDevice(hub, 'tablet')
+      await p.reload()
+      await start.waitFor()
+      await expect.poll(() => start.locator('.welcome-step').count()).toBe(0)
       expect(await box.inputValue()).toBe('Still a draft')
       expect(new URL(p.url()).hash).toBe(here)
     } finally { await f.stop() }

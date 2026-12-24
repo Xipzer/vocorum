@@ -27,6 +27,8 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
     if (thread || general?.channel_id !== channel.id) return null
     return general.machine
   })
+  // The hub's first steps stay in Home #general after the first agent, until he has a second device.
+  const steps = useStore((d) => firstRun || (machine !== null && d.state?.first_steps === true))
   const finger = useMediaQuery('(pointer: coarse)')
   const viewer = useStore(d => machine ? navigationViewer(d.state) : '')
   return (
@@ -54,10 +56,10 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       )}
       {locked && <WhoCanSee channel={channel} />}
       {machine && !firstRun && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
-      {firstRun && !thread && (
+      {steps && !thread && (
         <div className="start-steps">
-          <AskInGeneral />
-          <FirstSteps />
+          {firstRun && <AskInGeneral />}
+          <FirstSteps connected={!firstRun} />
         </div>
       )}
     </div>

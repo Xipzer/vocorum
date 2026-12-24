@@ -242,6 +242,8 @@ export type HubState = {
   machines: string[]
   // Several people on one hub: who runs it, roles and members per guild, and this person's privacy.
   hub_owner?: boolean
+  /** To the hub's owner: fewer than two devices have signed in. Missing on an older hub. */
+  first_steps?: boolean
   // His devices that can confirm with a passkey or an app's own key, the last used first; absent from an older hub.
   confirm_on?: Array<{ id: string; name: string }>
   /** To its owner, while it has no agent: the hub's computer as GET /client/setup/machine says it. */

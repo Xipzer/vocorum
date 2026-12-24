@@ -1,5 +1,5 @@
 // What a hub's owner does first, as Discord's welcome checklist: on a server with no channel,
-// and at the start of a channel while no machine has connected yet. In a browser the app comes
+// at the start of a channel while no machine has connected yet, and of Home #general until a second device has signed in. In a browser the app comes
 // first (Native app first): Get the app opens Add a device, which has this computer's download and
 // Open in app. For the hub's owner, the machines and Discord steps open Setup and health where that has
 // something for them; what it cannot do is a step that copies the instructions for an AI agent, never a command
@@ -49,7 +49,8 @@ function SkipTips() {
   )
 }
 
-export function FirstSteps() {
+/** `connected`: in Home #general, whose agent is there: nothing more to do about the machine. */
+export function FirstSteps({ connected = false }: { connected?: boolean }) {
   const { copied, copy } = useCopyMark()
   const state = useStore(d => d.state)
   // The live machine list doesn't carry the assignment of Home #general.
@@ -73,7 +74,7 @@ export function FirstSteps() {
   ]
   const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
     ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('devices') }]),
-    ...(owner && !connect ? machine : []),
+    ...(owner && !connect && !connected ? machine : []),
     ...(!native ? [] : isPhone()
       ? [{ icon: 'handset' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('devices') }]
       : [{ icon: 'handset' as const, title: 'Add your phone', note: 'Use Vocorum on another device too', run: () => sessionActions.settings?.('devices') }]),
