@@ -64,8 +64,22 @@
   align-items: center;
   gap: 8px;
 }
+/* One line, however narrow: the thread it comes from gives way, and a name only when nothing else can. */
+.message-head > * {
+  flex: none;
+  white-space: nowrap;
+}
 .author {
   color: var(--text-strong);
+}
+.message-head > .author {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-head > .writer-thread {
+  flex: 0 9999 auto;
 }
 .message-time {
   color: var(--time-text, var(--text-faint));
@@ -73,11 +87,10 @@
 /* The thread another agent wrote from, beside its name. */
 .writer-thread {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 2px;
   min-width: 0;
   color: var(--text-faint);
-  font-size: var(--fs-meta);
 }
 .writer-thread span {
   min-width: 0;
@@ -87,6 +100,7 @@
 }
 .writer-thread svg {
   flex: none;
+  align-self: center;
 }
 @media (hover: hover) {
   .writer-thread:hover {

@@ -73,7 +73,7 @@
   .author {
     font-weight: var(--fw-semibold);
   }
-  .message-head > :not(.author, .message-time) {
+  .message-head > :not(.author, .writer-thread, .message-time) {
     align-self: center;
   }
   .message-head .avatar.inline,

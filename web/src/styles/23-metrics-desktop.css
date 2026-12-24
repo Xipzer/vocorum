@@ -157,7 +157,8 @@
     margin-left: 4px;
   }
 }
-.message-time {
+.message-time,
+.writer-thread {
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .markdown {

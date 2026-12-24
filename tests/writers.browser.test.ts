@@ -1,6 +1,6 @@
 // Another computer's agent writes into a chat: its own face and name above it, and the thread it wrote from. The chat's own
 // agent then begins anew under its own. WR_SHOTS=<folder> keeps pictures; WR_WEB takes them of
-// another build of the app, WR_THEME in another theme.
+// another build of the app, WR_THEME in another theme. FOLD_ENGINE=webkit runs it in the engine of the iPhone.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,8 +9,10 @@ import { once } from 'node:events'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { webkit } from 'playwright-webkit'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, startTestHub, visit, waitFor } from './helpers.ts'
+import { engine, signedContext, webkitRun } from './fold-kit.ts'
+import { LOGIN, pairedDevice, startTestHub, visit, waitFor } from './helpers.ts'
 
 const webDir = process.env['WR_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist'), shots = process.env['WR_SHOTS']
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -71,7 +73,7 @@ beforeAll(async () => {
   await up
   await call(studio, '/hub/hello', { features: ['delivery'] })
   await call(studio, `/hub/queues/${login}`, { seq: 1, items: [{ id: 'a', text: 'And one for idling, please.', queuedAt: Date.now(), from: { kind: 'agent', name: 'CLI', thread: shop, machine: 'den' } }] }, 'PUT')
-  browser = await chromium.launch({ executablePath })
+  browser = engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun }) as unknown as Browser : await chromium.launch({ executablePath })
 }, 90_000)
 afterAll(async () => { await browser?.close(); await online?.destroy(); await t?.cleanup() })
 
@@ -80,6 +82,14 @@ const VIEWS = { desktop: { viewport: { width: 1280, height: 800 } }, phone: { vi
 async function open(view: keyof typeof VIEWS, id: string, says = 'engine'): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', ...VIEWS[view] })
   if (process.env['WR_THEME']) await context.addInitScript((name) => localStorage.setItem('theme', name), process.env['WR_THEME'])
+  if (engine === 'webkit') {
+    await signedContext(context, (await pairedDevice(t.hub)).cookie!, `http://localhost:${t.hub.port}`)
+    const page = await context.newPage()
+    page.setDefaultTimeout(15_000)
+    await visit(page, at(id))
+    await page.locator('.message', { hasText: says }).first().waitFor()
+    return { page, context }
+  }
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
   const cdp = await context.newCDPSession(page)
@@ -143,6 +153,26 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
   if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-long-open.png`) }) }
   await folds.first().click()
   await expect.poll(async () => (await words.first().boundingBox())!.height).toBe(before)
+  await context.close()
+}, 60_000)
+
+test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message on every width: only the name of the thread gets shorter', async () => {
+  const far = await thread(home, 'The rally car that needs an engine sound'), said = 'Is the exhaust done as well?'
+  await call(home, `/api/v10/channels/${login}/messages`, { content: said, flags: 4096, ...over({ threadId: login, sourceThreadId: far }) })
+  const { page, context } = await open('phone', login)
+  const head = page.locator('.message', { hasText: said }).locator('.message-head')
+  await head.waitFor()
+  for (const [width, big] of [[320, false], [375, true], [390, false], [440, false], [768, false], [1280, false]] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.evaluate((on) => document.documentElement.style.setProperty('--chat-font', on ? '20px' : ''), big)
+    if (shots) await page.locator('.message', { hasText: said }).screenshot({ path: path.join(shots, `line-${width}.png`) })
+    const { parts, feet, cut, inside, height } = await head.evaluate((e) => {
+      const middle = (one: Element) => { const r = one.getBoundingClientRect(); return Math.round(r.top + r.height / 2) }
+      const name = e.querySelector('.author')!
+      return { parts: [...e.children].filter((one) => one.getClientRects().length).map(middle), feet: middle(e.querySelector('.writer-thread span')!) - middle(e.querySelector('.message-time')!), cut: name.scrollWidth > name.clientWidth, inside: e.scrollWidth <= e.clientWidth, height: e.getBoundingClientRect().height }
+    })
+    expect.soft({ width, inside, cut, line: height < 30, apart: Math.max(...parts) - Math.min(...parts) <= 2, feet }).toEqual({ width, inside: true, cut: false, line: true, apart: true, feet: 0 })
+  }
   await context.close()
 }, 60_000)
 
