@@ -32,7 +32,8 @@ async function usage(p: Page) {
   await p.locator('.chat-header .menu').first().tap()
   await p.locator('.user-panel > .machines-button').tap()
   await p.getByRole('tab', { name: 'Usage' }).tap()
-  await p.locator('.machines-panel .db-account').first().waitFor()
+  // Not the outline of them, which has the same shape.
+  await p.locator('.machines-panel button.db-account').first().waitFor()
 }
 
 const panel = (p: Page) => p.locator('.machines-panel')
