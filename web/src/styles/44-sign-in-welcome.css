@@ -159,6 +159,17 @@
     color: var(--text);
   }
 }
+.welcome-skip {
+  align-self: center;
+  padding: 8px 12px;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  transition: opacity var(--fast), visibility var(--fast);
+}
+.welcome-skip[data-gone] {
+  opacity: 0;
+  visibility: hidden;
+}
 /* A row like the others, with a button of its own on it: the row's reaches over the whole card. */
 .welcome-connect {
   position: relative;

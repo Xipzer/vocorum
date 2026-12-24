@@ -5,7 +5,7 @@
 // something for them; what it cannot do is a step that copies the instructions for an AI agent, never a command
 // for him to type. Each step does one thing, so there is no second way under them.
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { onlineHome } from './home-machine.ts'
@@ -13,7 +13,9 @@ import { native } from './native.ts'
 import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { tipsOn } from './tips.tsx'
 
 const MACHINE = 'On the computer running my Vocorum hub, check whether Kimaki is installed and already set up. If it is missing, offline or still starting, explain what to do next. Ask me before installing anything, registering a machine or changing a service. Only for a new machine, after I confirm its name, use vocorum kimaki setup in the Vocorum folder. Check the connection and the Home #general assignment before reporting success.'
 const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum folder, follow docs/migrate-from-discord.md step by step. Ask me before each step that reads or changes my Discord, and check each step with vocorum doctor. Leave the copy of conversations to Discord off unless I turn it on.'
@@ -28,6 +30,21 @@ export function AskInGeneral() {
     <p>
       Ask your agent in <button className="link-button" onClick={() => goTo(`#/c/${general}`)}>#general</button>.
     </p>
+  )
+}
+
+// For who knows his way around. The way back is Settings, Accessibility. Its place stays when it goes: the steps over it do not move.
+function SkipTips() {
+  const on = useStore((d) => !!d.state?.tips && tipsOn(d.state))
+  const feedback = useFeedback()
+  const offered = useRef(false)
+  offered.current ||= on
+  if (!offered.current) return null
+  return (
+    <>
+      <button className="link-button welcome-skip" data-gone={!on || undefined} onClick={() => void feedback.run(() => store.setTips(false))}>Skip the tips</button>
+      <Feedback text={feedback.text} />
+    </>
   )
 }
 
@@ -92,6 +109,7 @@ export function FirstSteps() {
           <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
         </button>
       ))}
+      <SkipTips />
     </div>
   )
 }
