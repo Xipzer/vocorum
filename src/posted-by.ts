@@ -12,7 +12,11 @@ export class PostedBy {
 
   /** Before the message is given out, so that its event says it too. */
   async note(messageId: string, channelId: string, machine: string | undefined) {
-    if (!machine) return
+    // A message never fails for the sake of a name.
+    if (machine) await this.keep(messageId, channelId, machine).catch((error) => console.error('[posted by]', error))
+  }
+
+  private async keep(messageId: string, channelId: string, machine: string) {
     const here = await this.home(channelId)
     if (!here || here.toLowerCase() === machine.toLowerCase()) return
     await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO message_posters (message_id, machine) VALUES (CAST(? AS INTEGER), ?)', args: [messageId, machine] })
