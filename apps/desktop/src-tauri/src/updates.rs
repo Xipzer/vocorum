@@ -148,7 +148,7 @@ pub struct Resume {
   pub focus: bool,
   minimized: bool,
   maximized: bool,
-  place: Option<(i32, i32, u32, u32)>,
+  pub place: Option<crate::frame::Place>,
   /// The app's own lock was shut (lock.rs): it is after the restart too.
   #[serde(default)]
   pub shut: bool,
@@ -168,6 +168,14 @@ impl Resume {
       Some((at.x, at.y, size.width, size.height))
     });
     Resume { open: window.is_some(), focus, minimized, maximized, place, shut: false }
+  }
+
+  /// `frame`: how the last window was left. After an update it knows what a window that fills the screen does not say.
+  pub fn with(resume: Option<Resume>, frame: Option<crate::frame::Frame>) -> Option<Resume> {
+    let Some(frame) = frame else { return resume };
+    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, place: None, shut: false };
+    let resume = resume.unwrap_or(opened);
+    Some(Resume { place: resume.place.or(frame.place), ..resume })
   }
 
   fn save(app: &AppHandle, focus: bool) {
@@ -201,13 +209,17 @@ impl Resume {
     };
     let screens = app.available_monitors().unwrap_or_default();
     let scale = screens.iter().find(on).map_or(1.0, |m| m.scale_factor());
-    builder.inner_size(f64::from(width) / scale, f64::from(height) / scale).position(f64::from(x) / scale, f64::from(y) / scale)
+    let builder = builder.inner_size(f64::from(width) / scale, f64::from(height) / scale);
+    if cfg!(target_os = "linux") { builder } else { builder.position(f64::from(x) / scale, f64::from(y) / scale) }
   }
 
   pub fn apply(&self, window: &tauri::WebviewWindow) {
-    if let Some((x, y, width, height)) = self.place {
+    // One made to fill the screen has its own size from the builder; a new one now would end that.
+    if let Some((x, y, width, height)) = self.place.filter(|_| !self.maximized || self.kept_back()) {
       let _ = window.set_size(tauri::PhysicalSize::new(width, height));
-      let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+      if !cfg!(target_os = "linux") {
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+      }
     }
     if self.maximized {
       let _ = window.maximize();

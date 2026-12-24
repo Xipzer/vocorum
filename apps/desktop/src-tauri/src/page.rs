@@ -102,6 +102,9 @@ pub fn lost(webview: &Webview, cause: String) {
   let Some(home) = shell(webview.app_handle()).of(webview.label()) else { return };
   // The page loads again: a link or a tapped alert waits for it (place.rs).
   home.place.unloaded();
+  // A call went with it: the hub would still have him in there, unheard.
+  let call = home.clone();
+  tauri::async_runtime::spawn(async move { call.voice.close().await });
   #[cfg(target_os = "ios")]
   crate::stay::ended(&home);
   let Some(step) = home.page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };

@@ -132,6 +132,12 @@ update installs while the window is closed, or once nobody has touched the app
 for five minutes (never during a call or a recording). The app comes back as it
 was: in the tray, or with its window at the same place, without taking focus.
 
+Closed, the window's page ends and the app stays in the tray. The next window
+opens where the last one was left (on Linux: at its size), or in the middle of
+the first screen when that one is gone. While a call runs or a file is still
+going up, a closed window only goes out of sight, and ends once that is over;
+opened before, it is the same page. **Quit** in the tray menu ends everything.
+
 `apps/desktop/scripts/release.sh linux|windows|macos [out-dir]` builds the
 installers and writes `SHA256SUMS`. Builds are repeatable: the Rust version is
 pinned in `src-tauri/rust-toolchain.toml`, dependencies come from the lock

@@ -7,6 +7,8 @@ mod app_list;
 mod approval;
 mod away;
 mod bundles;
+#[cfg(desktop)]
+mod closing;
 #[cfg(feature = "dock")]
 mod dock;
 #[cfg(target_os = "macos")]
@@ -17,6 +19,8 @@ mod elsewhere;
 mod events;
 mod felt;
 mod films;
+#[cfg(desktop)]
+mod frame;
 mod ground;
 mod lock;
 mod homes;
@@ -108,6 +112,9 @@ pub struct State {
   unread: std::sync::atomic::AtomicU32,
   says_stays: Mutex<Option<hubs::Stays>>,
   left_at: Mutex<Option<std::time::Instant>>,
+  // Its page has a file on the way to the hub (closing.rs).
+  #[cfg(desktop)]
+  sends: std::sync::atomic::AtomicBool,
   // The app itself met another certificate where this hub should be.
   other_cert: std::sync::atomic::AtomicBool,
 }
@@ -313,6 +320,8 @@ pub fn show_main(app: &AppHandle) {
   }
   if let Some(window) = app.get_webview_window(MAIN) {
     #[cfg(desktop)]
+    closing::back(app);
+    #[cfg(desktop)]
     let _ = window.unminimize();
     let _ = window.show();
     if data_dir().is_none() {
@@ -493,9 +502,9 @@ pub(crate) fn build_page(home: &Home) -> tauri::Result<tauri::WebviewWindow> {
 }
 
 fn build_main(home: &Home) -> tauri::Result<()> {
-  // The first window after an update comes back the way the last one was.
+  // The first window after an update comes back the way the last one was, any other where he left it.
   #[cfg(desktop)]
-  let resume = shell(&home.app).resume.lock().ok().and_then(|mut r| r.take());
+  let resume = updates::Resume::with(shell(&home.app).resume.lock().ok().and_then(|mut r| r.take()), frame::kept(&home.app));
   let builder = page_of(home)?;
   // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
@@ -552,6 +561,9 @@ fn watch_front(window: &tauri::WebviewWindow) {
     *AWAY.lock().unwrap() = None;
   }
   window.on_window_event(move |event| {
+    if target.label() == MAIN && matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
+      frame::moved(&target);
+    }
     if let tauri::WindowEvent::Focused(focused) = event {
       let back = {
         let mut away = AWAY.lock().unwrap();
@@ -1399,6 +1411,7 @@ pub fn run() {
       voice_send,
       voice_close,
       copy_image,
+      #[cfg(desktop)] closing::page_sends,
       films::open_video,
       #[cfg(desktop)] zoom::zoom,
       workspace_origin,
@@ -1545,15 +1558,27 @@ pub fn run() {
       // so it ends here and the next opening is a start of its own.
       #[cfg(target_os = "ios")]
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => std::process::exit(0),
-      // The further pages stand in this window: they go first.
       #[cfg(desktop)]
-      RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. }, .. } if label == MAIN => hubs::close_pages(app),
+      RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == MAIN => {
+        if let Some(window) = app.get_webview_window(MAIN) {
+          frame::note(&window);
+        }
+        closing::asked(app, &api);
+      }
       #[cfg(not(target_os = "ios"))]
       // Closing the window frees it entirely; the tray and the alert socket stay.
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
         for home in shell(app).all() {
           home.place.unloaded();
-          tauri::async_runtime::spawn(async move { home.events.set_hidden(true).await });
+          tauri::async_runtime::spawn(async move {
+            // Its call went with the page: nobody is there to speak or to hear.
+            home.voice.close().await;
+            home.events.set_hidden(true).await;
+            // His own page is the one that shows when he opens it again.
+            if home.is_own() {
+              home.events.set_away(false).await;
+            }
+          });
         }
         // Before the update below, which keeps for its restart whether he is away.
         #[cfg(any(target_os = "macos", windows))]

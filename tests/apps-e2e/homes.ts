@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -72,7 +72,7 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
 let asked = 0
 async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
@@ -135,7 +135,7 @@ async function check(what: string, does: () => Promise<unknown>) {
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
-const kit = { A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop() }
+const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.() }
 export type Kit = typeof kit
 
 win?.prepareWindows()
@@ -144,6 +144,11 @@ try {
   await open()
   await signedIn()
   if (process.argv.includes('--ui')) await (await import('./homes-ui.ts')).buttons(kit)
+  else if (process.argv.includes('--window')) await (await import('./homes-window.ts')).windows({ ...kit, kept: (frame) => {
+    const file = path.join(profile!, 'config/window.json')
+    if (frame) fs.writeFileSync(file, JSON.stringify(frame))
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+  }, locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
   await on('own', `(localStorage.setItem('mine', 'of A'), location.hash = '#/c/${work}', 1)`)

@@ -49,7 +49,16 @@ function stays() {
   const as = (['recording', 'upload', 'shell'] as const).some((kind) => busy.has(kind)) ? 'runs' : !front && text() ? 'kept' : null
   if (as !== staying) void invoke('hub_stays', { as: (staying = as) }).catch(() => {})
 }
+// A window closed while a file goes up stays out of sight until it is there; of a call the app knows itself.
+let sending = false
+function sends() {
+  if (busy.has('upload') !== sending) void invoke('page_sends', { on: (sending = !sending) }).catch(() => {})
+}
 export const hubsReady = appReady.then(async () => {
+  if (appCan('close-waits')) {
+    onBusyChange(sends)
+    sends()
+  }
   if (!appCan('two-hubs')) return
   window.addEventListener('vocorum-hubs', () => void read())
   tellTruth()

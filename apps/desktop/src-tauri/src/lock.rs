@@ -278,10 +278,16 @@ mod imp {
     }
   }
 
+  /// He closes the window and its page goes on out of sight (closing.rs): he leaves as ever, and no cover comes up.
+  pub fn tuck(app: &AppHandle, main: &tauri::WebviewWindow) {
+    put_away(app, main);
+    lock(app).gate().leave(system::now());
+  }
+
   /// The screen is open again. Within the time the main window returns, without taking the keyboard; after
   /// it, the cover stays, and asks when it comes to the front.
   pub fn back(app: &AppHandle) {
-    let window = app.get_webview_window(COVER).is_some() || app.get_webview_window(crate::MAIN).is_some();
+    let window = app.get_webview_window(COVER).is_some() || (app.get_webview_window(crate::MAIN).is_some() && !crate::closing::tucked());
     let shut = lock(app).gate().screen_open(system::now(), window);
     if let (false, Some(cover)) = (shut, app.get_webview_window(COVER)) {
       if let Some(main) = app.get_webview_window(crate::MAIN) {
@@ -363,7 +369,7 @@ mod imp {
       }
       return;
     }
-    if !opening && main.is_none() {
+    if !opening && (main.is_none() || crate::closing::tucked()) {
       return;
     }
     let at = crate::app_url().join("app/lock").expect("an address of the app");
@@ -419,7 +425,7 @@ mod imp {
     let (app, main) = (app.clone(), main.clone());
     tauri::async_runtime::spawn(async move {
       tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-      if app.get_webview_window(COVER).is_some() {
+      if app.get_webview_window(COVER).is_some() || crate::closing::tucked() {
         let _ = main.hide();
       }
     });

@@ -1,0 +1,118 @@
+// The app's one window as he closes and opens it (homes.ts --window): with nothing running its page ends and the window comes
+// back where it was; in a call, or while a file goes up, it goes out of sight and the page goes on until that is over.
+import assert from 'node:assert/strict'
+import type { Kit } from './homes.ts'
+
+type Frame = { maximized: boolean; place: [number, number, number, number] | null }
+
+export async function windows({ A, room, ownerUserId, on, until, state, sleep, check, open, signedIn, stop, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
+  const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
+  // The answer to this one may be lost with the page.
+  const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
+  const show = () => on('app', '0')
+  const there = () => state('own').catch(() => null)
+  const inCall = () => A.hub.twin.voiceStates().some((v) => v.channel_id === room && v.user_id === ownerUserId)
+  const looks = () => A.hub.events.connections().some((c) => c.kind === 'app' && c.visible)
+  const join = () => on('own', `window.__TAURI_INTERNALS__.invoke('voice_open', { query: 'channel=${room}&format=opus', channel: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback(() => {}) }).then(() => 1)`)
+  const back = async () => { await show(); await signedIn(); await until('the hub to see him look', looks) }
+
+  await check('nothing runs: the page ends with its window, and a new one opens', async () => {
+    const was = (await state('own'))!.born
+    await close()
+    await until('the page to end', async () => !(await there()))
+    await back()
+    assert.notEqual((await state('own'))!.born, was)
+  })
+  await check('in a call: out of sight, the call goes on, and the hub takes him to be away', async () => {
+    const was = (await state('own'))!.born
+    await join()
+    await until('the call', inCall)
+    await close()
+    await until('the hub to see him gone', () => !looks())
+    await sleep(8000)
+    assert.ok(inCall(), 'the call ended')
+    assert.equal((await there())?.born, was)
+    await back()
+    assert.equal((await state('own'))!.born, was, 'another page')
+    assert.ok(inCall(), 'the call ended as he came back')
+  })
+  await check('the call over, the window goes too', async () => {
+    await close()
+    await until('the hub to see him gone', () => !looks())
+    await invoke('voice_close')
+    await until('the page to end', async () => !(await there()), 15)
+    assert.ok(!inCall())
+    await back()
+  })
+  if (!linux) await check('with the lock on, he is asked first and finds the call as it was', async () => {
+    await stop()
+    locks(true)
+    await open(true)
+    await signedIn()
+    const was = (await state('own'))!.born
+    await join()
+    await until('the call', inCall)
+    await close()
+    await until('the hub to see him gone', () => !looks())
+    await on('leave', '0')
+    await on('face', 'no')
+    await show()
+    await sleep(3000)
+    assert.ok(!looks() && inCall(), 'the page shows below a shut lock, or the call ended')
+    await on('face', 'yes')
+    await show()
+    await until('the hub to see him look', looks)
+    assert.equal((await state('own'))!.born, was, 'another page')
+    assert.ok(inCall(), 'the call ended')
+    locks(false)
+    await stop()
+    await open(true)
+    await signedIn()
+  })
+  await check('a file on its way up: the page stays until it is there', async () => {
+    const was = (await state('own'))!.born
+    await invoke('page_sends', { on: true })
+    await close()
+    await sleep(8000)
+    assert.equal((await there())?.born, was)
+    await invoke('page_sends', { on: false })
+    await until('the page to end', async () => !(await there()), 15)
+    await back()
+  })
+  await check('the window comes back where he left it, time after time, also after a new start', async () => {
+    await stop()
+    kept({ maximized: false, place: [140, 90, 1000, 640] })
+    await open(true)
+    await signedIn()
+    const size = (await state('own'))!.size
+    for (let n = 0; n < 3; n++) {
+      await close()
+      await until('the page to end', async () => !(await there()))
+      await back()
+    }
+    assert.deepEqual((await state('own'))!.size, size)
+    const [x, y, width, height] = kept()!.place!
+    // A Linux desktop places a window itself.
+    assert.ok((linux || (Math.abs(x - 140) < 3 && Math.abs(y - 90) < 3)) && width === 1000 && height === 640, `it stands at ${[x, y, width, height]}`)
+  })
+  await check('one that filled the screen does so again, and gets its size back', async () => {
+    await invoke('window_control', { action: 'toggle_maximize' })
+    await until('it to fill the screen', () => invoke('window_maximized'))
+    await until('that to be noted', () => kept()?.maximized)
+    await close()
+    await until('the page to end', async () => !(await there()))
+    await back()
+    await until('it to fill the screen again', () => invoke('window_maximized'), 5)
+    await invoke('window_control', { action: 'toggle_maximize' })
+    await until('it to be a window again', async () => !(await invoke('window_maximized')))
+    await sleep(1500)
+    const [, , width, height] = kept()!.place!
+    assert.deepEqual([width, height], [1000, 640])
+  })
+  if (linux) await check('the page lost in a call: the hub sees him leave it', async () => {
+    await join()
+    await until('the call', inCall)
+    await lose()
+    await until('him out of it', () => !inCall())
+  })
+}

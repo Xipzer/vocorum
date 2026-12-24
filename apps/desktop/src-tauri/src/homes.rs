@@ -142,6 +142,8 @@ impl Home {
       unread: Default::default(),
       says_stays: Mutex::new(None),
       left_at: Mutex::new(None),
+      #[cfg(desktop)]
+      sends: Default::default(),
       other_cert: Default::default(),
       dir,
     }))
