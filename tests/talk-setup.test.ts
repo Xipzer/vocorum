@@ -9,8 +9,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkSlow, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
+import { chooseTalk, talkChoice } from '../src/talk-choice.ts'
 import { writePid } from '../src/folder-owner.ts'
-import { startTestHub } from './helpers.ts'
+import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39', cpu: 'sse2 avx avx2', memory: 16 * 1024 ** 3, free: 50e9 }
 
@@ -133,6 +134,40 @@ test('its bot: every server but Admin, one key kept, and never in the place of a
     await talkRemove(config, paths)
     expect(fs.existsSync(at.root)).toBe(false)
     expect((await active())[0]!.clientId).toBe(later.clientId)
+  } finally {
+    await t.cleanup()
+  }
+}, 60_000)
+
+test('the app: the owner alone sees and chooses; what cannot run is refused with its reason, and a try that broke off says so', async () => {
+  const t = await startTestHub()
+  const { paths } = t.hub.options
+  try {
+    const owner = await pairedDevice(t.hub), { device: member } = await memberDevice(t.hub, 'member')
+    const put = (device: typeof owner, strength: string) => device.fetch('/client/talk/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ strength }) }).then((r) => r.status)
+    expect((await owner.json('/client/state')).features).toContain('talk-setup')
+    expect((await member.json('/client/state')).features).not.toContain('talk-setup')
+    expect((await owner.json('/client/talk/setup')).state).toBe('none')
+    expect((await member.fetch('/client/talk/setup')).status).toBe(403)
+    expect([await put(member, 'none'), await put(owner, 'loud'), await put(owner, 'none')]).toEqual([403, 400, 200])
+    const first = await talkChoice(paths)
+    expect(first).toMatchObject({ state: 'none', strength: null })
+    expect(first.options.map((o) => o.id)).toEqual(['best', 'light'])
+    const progress = path.join(paths.root, 'talk-setup.json')
+    fs.writeFileSync(progress, JSON.stringify({ strength: 'light', at: new Date().toISOString(), pid: process.pid, percent: 40 }))
+    expect(await talkChoice(paths)).toMatchObject({ state: 'loading', strength: 'light', percent: 40 })
+    fs.writeFileSync(progress, JSON.stringify({ strength: 'light', at: new Date().toISOString(), pid: 4194304, percent: 40 }))
+    expect(await talkChoice(paths)).toMatchObject({ state: 'failed', why: expect.stringMatching(/goes on where it stopped/) })
+    fs.writeFileSync(progress, JSON.stringify({ strength: 'light', at: new Date().toISOString(), pid: process.pid, failed: 'No room.' }))
+    expect(await talkChoice(paths)).toMatchObject({ state: 'failed', why: 'No room.' })
+    // Off clears it.
+    expect((await chooseTalk(paths, 'none')).state).toBe('none')
+    // A Talk bot from elsewhere is not touched.
+    await t.hub.store.addBot('talk')
+    const other = await talkChoice(paths)
+    expect(other).toMatchObject({ state: 'on', strength: null })
+    expect(other.options.every((o) => o.off)).toBe(true)
+    await expect(chooseTalk(paths, 'light')).rejects.toThrow(/set up by hand/)
   } finally {
     await t.cleanup()
   }

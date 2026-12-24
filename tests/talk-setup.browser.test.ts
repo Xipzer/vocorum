@@ -7,9 +7,9 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(() => f?.stop())
 
-const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 1.8, memory_gb: 1.6 }
+const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 3.2, memory_gb: 2 }
 const light = { id: 'light', recommended: false, off: null as string | null, download_gb: 1.1, memory_gb: 2.5 }
-const NO_CARD = 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none.'
+const NO_CARD = 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
 
 async function health(p: Page, size: 'desktop' | 'phone') {
   if (size === 'phone') {
@@ -49,7 +49,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, a
   await still(p, `talk-setup-${size}`)
   if (behaviour) {
     await pick('Best (recommended)')
-    await layer.getByText("Best downloads 1.8 GB to the hub's computer.").waitFor()
+    await layer.getByText("Best downloads 3.2 GB to the hub's computer.").waitFor()
     expect(chosen).toEqual([])
     await layer.getByRole('button', { name: 'Cancel' }).click()
     expect(await group.getByRole('radio', { name: /^Off/ }).isChecked()).toBe(true)

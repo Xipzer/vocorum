@@ -9,13 +9,11 @@ type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
 const GOOD = { best: 'Hears you sooner, and its voice begins at once.', light: 'Runs without a graphics card. Its voice begins a little later.' }
 
-export function TalkSetup() {
+/** What the hub says of Talk, read again while it loads; null before its first answer and on a hub without it. */
+export function useTalkSetup() {
   const [now, setNow] = useState<Setup | null>(null)
   const [lost, setLost] = useState(false)
-  const [asked, setAsked] = useState<TalkStrength | null>(null)
-  const [saving, setSaving] = useState(false)
   const open = useRef(true)
-  const feedback = useFeedback({ latestOnly: true, target: 'talk-setup' })
   const loading = now?.state === 'loading'
   useEffect(() => {
     open.current = true
@@ -26,27 +24,47 @@ export function TalkSetup() {
     return () => { open.current = false; clearInterval(timer) }
   }, [loading])
   if (!now) return null
-  const choose = async (to: Choice) => {
-    setAsked(null)
-    setSaving(true)
-    await feedback.run(async () => {
+  const { strength, state, percent = 0, why } = now
+  return {
+    now,
+    /** It can run there, in one strength at least. */
+    possible: now.options.some((o) => o.off === null),
+    /** While it loads. */
+    percent: loading ? percent : null,
+    line: lost ? "The hub doesn't answer." : loading ? `Getting ${strength ? NAME[strength] : 'it'} ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? `Not working: ${why}` : state === 'on' ? why ?? 'On. Press the headphones in a thread.' : 'Off. Speak to a thread, and hear its answers.',
+    async choose(to: Choice) {
       const said = await api.talkSetup(to)
       if (open.current) setNow(said)
-    })
-    if (open.current) setSaving(false)
+    },
   }
-  const on = now.strength
+}
+
+export function TalkSetup() {
+  const setup = useTalkSetup()
+  return setup && <Group title="Talk" note={setup.line}><TalkChoice setup={setup} /></Group>
+}
+
+/** The two strengths and Off, with the question before a download. */
+export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<ReturnType<typeof useTalkSetup>> }) {
+  const [asked, setAsked] = useState<TalkStrength | null>(null)
+  const [saving, setSaving] = useState(false)
+  const feedback = useFeedback({ latestOnly: true, target: 'talk-setup' })
+  const pick = async (to: Choice) => {
+    setAsked(null)
+    setSaving(true)
+    await feedback.run(() => choose(to))
+    setSaving(false)
+  }
   const of = (id: TalkStrength) => now.options.find((o) => o.id === id)!
   const gb = (n: number) => `${n.toFixed(1)} GB`
-  const state = lost ? "The hub doesn't answer." : loading ? `Getting ${on ? NAME[on] : 'it'} ready, ${now.percent ?? 0}%. You can go on meanwhile.` : now.state === 'failed' ? `Not working: ${now.why}` : now.state === 'on' ? now.why ?? 'On. Press the headphones in a thread.' : 'Off. Speak to a thread, and hear its answers.'
   return (
-    <Group title="Talk" note={state}>
+    <>
       <Radios<Choice>
         name="talk-setup"
         label="Talk"
-        value={asked ?? on ?? 'none'}
+        value={asked ?? now.strength ?? 'none'}
         saving={saving}
-        onChange={(to) => (to === 'none' || of(to).download_gb === 0 ? void choose(to) : setAsked(to))}
+        onChange={(to) => (to === 'none' || of(to).download_gb === 0 ? void pick(to) : setAsked(to))}
         options={[
           ...(['best', 'light'] as const).map((id) => {
             const { recommended, off, download_gb, memory_gb } = of(id)
@@ -55,8 +73,8 @@ export function TalkSetup() {
           { id: 'none' as const, label: 'Off' },
         ]}
       />
-      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void choose(asked)} onCancel={() => setAsked(null)} />}
+      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)} />}
       <Feedback text={feedback.text} />
-    </Group>
+    </>
   )
 }
