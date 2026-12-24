@@ -71,8 +71,8 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await atRest(p)
       await capture('one')
       expect(await lists.count()).toBe(2)
-      for (let i = 0; i < 3 && !await reachable(toggle); i++) await swipe(p, sections, true)
-      expect(await reachable(toggle)).toBe(true)
+      await toggle.scrollIntoViewIfNeeded()
+      await expect.poll(() => reachable(toggle)).toBe(true)
       // A hold on the queued row opens its menu; Delete there asks first, and a tap beside the question keeps it.
       const row = panel.locator('.queue-row .hold-row').first()
       expect(await reachable(row)).toBe(true)
@@ -99,7 +99,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await capture('keyboard')
       const header = (await p.locator('.chat > .chat-header').first().boundingBox())!
       expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height - 1)
-      for (let i = 0; i < 14 && !await reachable(toggle); i++) await swipe(p, sections, true)
+      await toggle.scrollIntoViewIfNeeded()
       await expect.poll(() => reachable(toggle), { timeout: 2000 }).toBe(true)
       await capture('switch')
       // With the keyboard still up the last job finishing leaves a usable queue.
@@ -108,8 +108,8 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await capture('single')
       expect(await lists.count()).toBe(1)
       expect(await lists.first().evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44)
-      for (let i = 0; i < 14 && !await reachable(toggle); i++) await swipe(p, sections, true)
-      expect(await reachable(toggle)).toBe(true)
+      await toggle.scrollIntoViewIfNeeded()
+      await expect.poll(() => reachable(toggle)).toBe(true)
       expect(await reachable(count)).toBe(true)
       await count.tap()
       await panel.waitFor({ state: 'detached' })

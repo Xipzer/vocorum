@@ -171,18 +171,19 @@
    moving edge shows more or less of it: only the room there is bounds it, never a height on the way. */
 .wait-view { flex: 0 1 auto; min-height: 0; overflow: clip; border-radius: 9px 9px 0 0; }
 .wait-sections {
-  --rows-h: calc(var(--wait-room, 100vh) - var(--wait-foot) - 2px);
+  --rows-h: min(var(--wait-room, 100vh) - var(--wait-foot) - 2px, 60vh, 560px);
   --wait-end: calc(var(--wait-inset) - var(--lane));
-  max-height: min(var(--rows-h), 60vh, 560px);
+  max-height: var(--rows-h);
   overflow: hidden var(--lane-y);
   overscroll-behavior: contain;
   outline: none;
 }
-.wait-panel[data-phone] .wait-sections { max-height: var(--rows-h); touch-action: pan-y; }
-/* One part of it (WaitSection.tsx). Its heading is as tall as a row to press with its words in the middle, so the air over
-   and under them is one measure, folded or open, first or last, whatever stands before it. */
+.wait-panel[data-phone] .wait-sections { --rows-h: calc(var(--wait-room, 100vh) - var(--wait-foot) - 2px); touch-action: pan-y; }
+/* One part of it (WaitSection.tsx). Its words stand in the middle of its heading, so the air over and under them is one
+   measure, folded or open, first or last, whatever stands before it; and the heading is as tall as its button with the
+   list's own room round it, the same over, under and beside it. */
 .wait-section + .wait-section { border-top: 1px solid var(--line-card); }
-.queue-head { display: flex; align-items: center; gap: 8px; min-height: max(var(--wait-row), 40px); padding-inline-end: var(--wait-end); }
+.queue-head { display: flex; align-items: center; gap: 8px; min-height: calc(var(--button-h-inline) + 2 * var(--wait-inset)); padding-inline-end: var(--wait-end); }
 .wait-heading { display: contents; font: inherit; }
 .wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: start; }
 .wait-name > * { flex: none; }

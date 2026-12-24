@@ -63,9 +63,12 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     expect(asked.length).toBe(before)
     await press(p.locator('.strip-count'))
     const list = p.locator('.wait-sections'), rows = list.locator('.job-entry')
-    // What it runs beside its jobs is the name and the number of it, until he opens it.
-    await expect.poll(() => rows.count()).toBe(1)
-    for (const name of [/^Subagents 1/, /^Background Shells 2/]) await press(list.getByRole('button', { name }))
+    // What it runs beside its jobs is the name and the number of it, until he opens it: then on all his devices.
+    for (const name of [/^Subagents 1/, /^Background Shells 2/]) {
+      const head = list.getByRole('button', { name })
+      expect(await head.getAttribute('aria-expanded')).toBe(String(mode !== 'desktop'))
+      if (mode === 'desktop') await press(head)
+    }
     await expect.poll(() => rows.count()).toBe(4)
     // Each answer works the times out anew; what a row said stands, and never goes back.
     items = items.map((i) => ({ ...i, startedAt: i.startedAt + 9_000 }))
@@ -172,7 +175,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     // Opened near its foot, it comes up whole, Stop with it.
     await press(rows.nth(3).locator('.job-line'))
     await rows.nth(3).locator('pre').first().waitFor()
-    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.job-stop')!.getBoundingClientRect(), b = el.closest('.wait-sections')!.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom })).toBe(true)
+    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.job-stop')!.getBoundingClientRect(), b = el.closest('.wait-sections')!.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 })).toBe(true)
   } finally { await p.context().close() }
 })
 

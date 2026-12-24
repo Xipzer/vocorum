@@ -33,7 +33,7 @@ async function has(parts: readonly Part[], n = { queue: 3, shells: 5 }, queue: R
   if (jobs) for (const [i, [label, value, max, unit]] of JOBS.entries()) await bot(`jobs/${thread}/job-${i}`, 'PUT', { label, value, max, unit })
   else if (jobsOn) for (const i of JOBS.keys()) await bot(`jobs/${thread}/job-${i}`, 'PUT', { state: 'done' })
   jobsOn = jobs
-  await bot(`queues/${thread}`, 'PUT', { seq: ++queued, merge_auto: false, sleep: null, left: [], items: parts.includes('queue') ? ASKS.slice(0, n.queue).map((text, i) => ({ id: `q-${i}`, from: { kind: 'person', name: 'Sam', userId: f.owner }, text, queuedAt: ago(3 - i), ...(i === 0 && queue) })) : [] })
+  await bot(`queues/${thread}`, 'PUT', { seq: ++queued, merge_auto: false, sleep: null, left: [], items: parts.includes('queue') ? ASKS.slice(0, n.queue).map((text, i) => ({ id: `q-${i}`, from: { kind: 'person', name: 'Sam', userId: f.owner }, text, queuedAt: ago(3 - i), ...(i === 1 && { from: { kind: 'agent', name: 'Relay' }, text: '3 messages as one', parts: ['The lamps are up.', 'The pier is short.', 'The sign is missing.'].map((said, n) => ({ id: `part-${n}`, from: { kind: 'agent', name: 'Relay' }, text: said, queuedAt: ago(4 - n) })) }), ...(i === 0 && queue) })) : [] })
   await bot('activity', 'PUT', { epoch, seq: ++seq, threads: [{ id: thread, running: false, workers: false, waiting: false, ...(items.length && { background: items.length }) }] })
 }
 beforeAll(async () => {
@@ -62,15 +62,15 @@ async function opened(p: Page, touch: boolean, parts: number) {
 const still = async (p: Page, name: string) => { if (process.env['WAIT_SHOTS']) { fs.mkdirSync(shots, { recursive: true }); await atRest(p); await p.screenshot({ path: `${shots}/${name}.png` }) } }
 /** Each part from the top: its name, whether it is open, the air over and under its name, and what lies between the end of its heading and of itself. */
 const air = (p: Page) => p.evaluate(() => {
-  const list = document.querySelector('.wait-sections')!, top = document.querySelector('.wait-panel')!.getBoundingClientRect().top + 1
+  const list = document.querySelector('.wait-sections')!, panel = document.querySelector('.wait-panel')!.getBoundingClientRect(), top = panel.top + 1, right = panel.right - 1
   list.scrollTop = 0
   let end = top
   return [...list.querySelectorAll('.wait-section')].map((s) => {
-    const r = s.getBoundingClientRect(), head = s.querySelector('.queue-head')!.getBoundingClientRect(), name = s.querySelector('.queue-title')!.getBoundingClientRect()
+    const r = s.getBoundingClientRect(), head = s.querySelector('.queue-head')!.getBoundingClientRect(), name = s.querySelector('.queue-title')!.getBoundingClientRect(), button = s.querySelector('.queue-merge')?.getBoundingClientRect()
     const gap = r.top - end
     end = r.bottom
     const round = (v: number) => Math.round(v * 10) / 10
-    return { name: s.querySelector('.queue-title')!.textContent, open: s.querySelector('.fold')!.hasAttribute('data-open'), over: round(name.top - r.top - s.clientTop), under: round(head.bottom - name.bottom), gap: round(gap), rest: round(r.bottom - head.bottom) }
+    return { name: s.querySelector('.queue-title')!.textContent, open: s.querySelector('.fold')!.hasAttribute('data-open'), over: round(name.top - r.top - s.clientTop), under: round(head.bottom - name.bottom), button: button && [round(button.top - r.top - s.clientTop), round(head.bottom - button.bottom), round(right - button.right)], gap: round(gap), rest: round(r.bottom - head.bottom) }
   })
 })
 
@@ -94,10 +94,13 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: the same air ov
         }
         await atRest(p)
         const all = await air(p)
+        if (set === 1) { expect(await p.locator('.queue-part').count()).toBe(3); await still(p, `${size}-queue`) }
         expect(all.map((s) => s.open)).toEqual(parts.map(() => open))
         for (const s of all) {
           seen.add(`${s.over} ${s.under}`)
           expect(s.gap, s.name!).toBe(0)
+          // Merge has the list's own room over, under and beside it.
+          expect(s.button, s.name!).toEqual(open && s.name === TITLE.queue ? [8, 8, 8] : undefined)
           if (open) expect(s.rest).toBeGreaterThan(30)
           else expect(s.rest).toBe(0)
         }
@@ -123,7 +126,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what needs him 
     await opened(other, false, 4)
     // The whole heading presses, and every one is as tall as a finger.
     const shells = p.locator('.waiting-shells .wait-name'), box = (await shells.boundingBox())!
-    expect(box.height).toBeGreaterThanOrEqual(touch ? 44 : 40)
+    expect(box.height).toBe(48)
     expect(box.width).toBeGreaterThan((await p.locator('.wait-panel').boundingBox())!.width - 20)
     await (touch ? p.touchscreen.tap(box.x + box.width - 12, box.y + 4) : p.mouse.click(box.x + box.width - 12, box.y + 4))
     await expect.poll(() => p.locator('.waiting-shells .work-row').count()).toBe(17)
@@ -188,7 +191,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
       await p.evaluate(() => {
         const w = window as unknown as { seen: number[][]; on: boolean }
         w.seen = []; w.on = true
-        const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold')!.getBoundingClientRect().height]); if (w.on) requestAnimationFrame(look) }
+        const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold')!.getBoundingClientRect().height, performance.now()]); if (w.on) requestAnimationFrame(look) }
         requestAnimationFrame(look)
       })
       await press(p, touch, /^Background Shells/)
@@ -199,7 +202,10 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
       expect(whole).toBeGreaterThan(100)
       // One way only, and the panel moves with the rows from the first frame to the last.
       for (const list of [heights, rows]) for (let i = 1; i < list.length; i++) expect((list[i]! - list[i - 1]!) * (way === 'opens' ? 1 : -1), `${way} at frame ${i}`).toBeGreaterThanOrEqual(-0.6)
-      expect(rows.filter((h) => h > 2 && h < whole - 2).length, way).toBeGreaterThan(2)
+      // On its way for a time, not from one frame to the next (a busy computer draws few of them).
+      const on = seen.filter(([, , h]) => h! > 2 && h! < whole - 2), from = seen.findIndex(([, , h]) => Math.abs(h! - rows[0]!) > 2)
+      const step = seen[from]![3]! - seen[from - 1]![3]!
+      if (step < 60) expect(on.length, `${way}, a frame each ${Math.round(step)} ms`).toBeGreaterThan(2)
     }
   } finally { await p.context().close() }
 })

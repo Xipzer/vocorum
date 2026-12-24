@@ -18,6 +18,7 @@ import { FormError } from './ErrorNote.tsx'
 import { runningCount, useWork } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
+import { FOOT, KEYBOARD_EVENT, keyboardLift } from './keyboard.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
@@ -202,7 +203,10 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     if (pane) {
       const top = Math.max(0, pane.getBoundingClientRect().top)
       const header = pane.querySelector<HTMLElement>(':scope > .chat-header')
-      const under = bottom - (header ? header.getBoundingClientRect().bottom : top) - ROOM_GAP
+      // Where a keyboard lies over the page the box rises by a move: the room is the one it will have there.
+      const foot = line.closest(FOOT)
+      const rises = foot ? keyboardLift(line) + (parseFloat(getComputedStyle(foot).translate.split(' ')[1] ?? '') || 0) : 0
+      const under = bottom - rises - (header ? header.getBoundingClientRect().bottom : top) - ROOM_GAP
       const several = el.querySelectorAll('.wait-section').length > 1
       const room = isPhone && !several ? Math.min(under, Math.max((box.top - top) / 2, LEAST)) : under
       el.style.setProperty('--wait-room', `max(0px, ${Math.floor(room)}px - var(--notice-room, 0px))`)
@@ -305,7 +309,8 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     // Overlay keyboard movement translates the footer without resizing it.
     const history = pane.querySelector(':scope > .chat-history')
     if (history) observer.observe(history)
-    return () => observer.disconnect()
+    window.addEventListener(KEYBOARD_EVENT, place)
+    return () => { observer.disconnect(); window.removeEventListener(KEYBOARD_EVENT, place) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, isPhone])
   const toggle = () => { if (open) setOpen(false); else { setOpen(true); setShown(true) } }
