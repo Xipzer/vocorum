@@ -5,6 +5,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
@@ -81,6 +82,14 @@ export async function permittedNames(certFile: string): Promise<string[]> {
 
 // Zones private by definition: a constraint to one of them can never cover a public site.
 const PRIVATE_ZONES = ['home.arpa', 'internal', 'lan', 'local']
+
+/** An address anyone may be given and sign in at: a public name over https. A bare address is none (no passkey works on
+ *  one), nor is a name only his own network knows, which is not to be told elsewhere. */
+export function publicSite(url: string | null): boolean {
+  if (!url || !URL.canParse(url)) return false
+  const { protocol, hostname } = new URL(url)
+  return protocol === 'https:' && hostname.includes('.') && !net.isIP(hostname) && ![...PRIVATE_ZONES, 'ts.net', 'localhost'].some((zone) => hostname === zone || hostname.endsWith(`.${zone}`))
+}
 
 // Constraint entries broader than the hub's names: a whole zone that may be a
 // public suffix (ts.net, co.uk). Older hubs made such CAs.

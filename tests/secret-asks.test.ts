@@ -124,12 +124,21 @@ test('a card that is deleted while it waits counts as dismissed: its agent does 
   // On a hub with a public address the agent's side has a link to the card, for Discord.
   t.config.publicUrl = 'https://hub.test'
   const { id, message_id, url } = await ask(['GONE_KEY'])
-  t.config.publicUrl = null
   expect(url).toBe(`https://hub.test/#/c/${thread}/${message_id}`)
+  t.config.publicUrl = null
   expect((await owner.fetch(`/client/channels/${thread}/messages/${message_id}`, { method: 'DELETE' })).status).toBeLessThan(300)
   await vi.waitFor(() => expect(woken).toContain(id))
   expect((await ended()).find((a: { id: string }) => a.id === id)).toMatchObject({ state: 'dismissed', missing: ['GONE_KEY'] })
   expect((await press(owner, id, 'save', { rows: [{ asked: 'GONE_KEY', name: 'GONE_KEY', value: 'x' }] })).status).toBe(409)
+})
+
+test('the link is given only on a hub anyone can be sent to', async () => {
+  // An address of his own network opens nothing from Discord and is not told there.
+  for (const own of ['https://10.0.0.7:47443', 'https://[fd00::7]:47443', 'https://desk.example.ts.net:47443', 'https://hub.home.arpa', 'https://localhost:4', 'http://hub.test', null]) {
+    t.config.publicUrl = own
+    expect(await ask(['OTHER_KEY']), String(own)).not.toHaveProperty('url')
+  }
+  t.config.publicUrl = null
 })
 
 test('who may ask, and who may answer', async () => {

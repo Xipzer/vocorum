@@ -47,7 +47,7 @@ are never a message, a draft or a line in a log, and the agent hears only the na
 
 | Route (machines) | Answer |
 | --- | --- |
-| `POST /hub/secret-asks {thread, names, for?, new?}` | `{ id, message_id, url?, names, had }`. 1 to 12 names. `url`: the card in Vocorum, for a link elsewhere (a hub with a public address). `had`: those an agent there may use already, which are not asked for again unless `new: true` (the old value is no good). `id: null` when none are left to ask for |
+| `POST /hub/secret-asks {thread, names, for?, new?}` | `{ id, message_id, url?, names, had }`. 1 to 12 names. `url`: the card in Vocorum, for a link elsewhere (only on a hub with a public name: an address of a private network opens nothing from there, and is not told). `had`: those an agent there may use already, which are not asked for again unless `new: true` (the old value is no good). `id: null` when none are left to ask for |
 | `GET /hub/secret-asks/ended` | `{ asks: [{ id, thread, state: 'saved' \| 'dismissed', saved: [{ asked, name }], missing, user: { id, name } }] }`: those of this machine it has not taken yet, oldest first. `asked: null`: a key he added himself. A card that was deleted while it waited counts as dismissed, with `user.id: null` |
 | `POST /hub/secret-asks/<id>/told` | takes it off that list |
 

@@ -11,6 +11,7 @@ import type http from 'node:http'
 import { MessageType } from 'discord-api-types/v10'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { publicSite } from './ca.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
@@ -185,7 +186,7 @@ export class SecretAsks {
       }
       void this.hub.sessions.recompute(thread)
       const { publicUrl } = this.hub.options.config
-      return { id: ask.id, message_id: sent.id, ...(publicUrl && { url: `${publicUrl}/#/c/${thread}/${sent.id}` }), names, had }
+      return { id: ask.id, message_id: sent.id, ...(publicSite(publicUrl) && { url: `${publicUrl}/#/c/${thread}/${sent.id}` }), names, had }
     })
   }
 
