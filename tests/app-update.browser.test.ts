@@ -73,7 +73,10 @@ check('a waiting update shows in the title bar, and a failed install leaves the 
 
   await dialog.getByRole('button', { name: 'Restart to update', exact: true }).click()
   await dialog.getByText(FAILED, { exact: true }).waitFor()
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  // What changed stays to be read, and he may try again.
+  await expect.poll(() => dialog.getByRole('button', { name: 'Restart to update', exact: true }).isEnabled()).toBe(true)
+  expect(await dialog.getByRole('listitem').count()).toBe(2)
+  await dialog.getByRole('button', { name: 'Later', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
 
   // Installed, or no longer offered: the app says so and the button goes.

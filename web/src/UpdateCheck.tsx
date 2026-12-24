@@ -1,10 +1,11 @@
 // Keep the native menu and tray dialog available, even in an unpaired window. After sign-in
 // the single Updates button lives beside the other controls, wherever this device draws them.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Dialog } from './Dialog.tsx'
 import { appInfo, invoke } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
-import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, installingNow, useInterruption, useUpdates } from './updates.ts'
+import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, installingNow, updatesNow, useInterruption, useUpdates } from './updates.ts'
 import { appSaid, failureText } from './failure.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 
@@ -40,7 +41,7 @@ function Notes({ text }: { text: string }) {
 const CHECKING = 'Checking your hub'
 
 export function UpdateCheck() {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
   const [installed, setInstalled] = useState('')
   const [status, setStatus] = useState('')
   const updates = useUpdates()
@@ -49,18 +50,20 @@ export function UpdateCheck() {
   const interrupted = useInterruption()
   const [version, setVersion] = useState<string | null>(null)
   const found = app?.version === version ? app : null
-  const [installing, setInstalling] = useState(false)
+  const installing = updates.installing === 'app'
   useEffect(() => {
     if (!desktopUpdates) return
     let active = true, checking = false
+    // Known before anything is asked: the panel opens with the line of it, and does not grow by it a moment later.
+    const info = appInfo().then((i) => { if (active) setInstalled(i.version) }, () => {})
     const check = async () => {
+      await info
       if (!active) return
-      if (!dialog.current?.open) dialog.current?.showModal()
-      if (checking) return
+      setOpen(true)
+      if (checking || updatesNow().installing === 'app') return
       checking = true
-      setVersion(null); setInstalling(false); setStatus(CHECKING)
+      setVersion(null); setStatus(CHECKING)
       try {
-        setInstalled((await appInfo()).version)
         const update = await checkDesktop()
         if (!active) return
         setVersion(update?.version ?? null)
@@ -77,28 +80,29 @@ export function UpdateCheck() {
     return () => { active = false; window.removeEventListener('vocorum-update-check', consume); window.removeEventListener('vocorum-settings-update-check', settings) }
   }, [])
   // The app downloads the signed build, installs it and restarts itself.
-  const install = () => {
+  const install = (close: () => void) => {
     if (appWaitsForHub()) {
-      dialog.current?.close()
+      close()
       sessionActions.settings?.('updates')
       return
     }
-    setInstalling(true); setStatus(`Installing version ${found!.version}. Vocorum restarts when it's done.`)
-    installDesktop().catch((e) => { setInstalling(false); setVersion(null); setStatus(said(e, 'The update didn’t install.')) })
+    setStatus(`Installing version ${found!.version}. Vocorum will restart.`)
+    installDesktop().catch(async (e) => {
+      setStatus(said(e, 'The update didn’t install.'))
+      // The notes and the button stay, unless it failed because it is no longer offered.
+      const info = await appInfo().catch(() => null)
+      if (info && !info.update) setVersion(null)
+    })
   }
-  return desktopUpdates ? <dialog className="update-check" ref={dialog} aria-labelledby="update-check-heading" onCancel={(e) => { if (installing) e.preventDefault() }}>
-    <div className="update-panel">
-    <header className="modal-header"><h2 id="update-check-heading">Vocorum updates</h2></header>
-    <div className="modal-body">
-    {installed && <p>Installed on this device: {installed}</p>}
-    <p role="status">{found && appWaitsForHub() ? 'Finish the hub update first.' : found && interrupted ? interrupted : status === CHECKING ? <WaitLine>{CHECKING}</WaitLine> : status}</p>
+  if (!open) return null
+  return <Dialog title="Vocorum updates" className="update-check" onClose={() => setOpen(false)} footer={(close) => <>
+    {(!found || !installing) && <button type="button" className="button medium" onClick={close}>{found ? 'Later' : 'Done'}</button>}
+    {found && <button type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={() => install(close)}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button>}
+  </>}>
+    <div className="update-said">
+      {installed && <p>Installed on this device: {installed}</p>}
+      <p role="status">{found && appWaitsForHub() ? 'Finish the hub update first.' : found && interrupted ? interrupted : status === CHECKING ? <WaitLine>{CHECKING}</WaitLine> : status}</p>
+    </div>
     {found && <section className="update-notes"><h3>What changed</h3><Notes text={found.notes?.trim() || 'No release notes were provided.'} /></section>}
-    </div>
-    <form method="dialog" className="modal-footer">
-      {found && !installing && <button className="button medium" autoFocus={false}>Later</button>}
-      {/* A fast rejection must not turn the clicked button into a dialog submitter. */}
-      {found ? <button key="install" type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={install}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button> : <button key="done" className="button medium" autoFocus>Done</button>}
-    </form>
-    </div>
-  </dialog> : null
+  </Dialog>
 }

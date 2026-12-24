@@ -23,10 +23,10 @@ const looks = (p: Page) => p.evaluate(() => {
   stage.innerHTML = `<div class="chat-history">
     <div class="message highlight" role="article"></div>
     <div class="message last-read" role="article"></div><div class="new-divider"></div></div>
-    <div class="working-dots"><i></i></div><svg class="send-mark pending"></svg><div class="mark"></div><div class="job-card"><div class="job-track"><i></i></div></div>`
+    <div class="working-dots"><i></i></div><span class="send-mark pending"><svg></svg></span><div class="mark"></div><div class="job-card"><div class="job-track"><i></i></div></div>`
   document.body.append(stage)
   const rest = (sel: string, pseudo?: string) => { const s = getComputedStyle(stage.querySelector(sel)!, pseudo); return [sel, s.animationName, s.animationDuration, s.transitionDuration, s.transitionDelay, s.opacity].join(' | ') }
-  const marks = [rest('.message.highlight', '::before'), rest('.last-read', '::after'), rest('.working-dots i'), rest('.send-mark'), rest('.mark'), rest('.job-track > i')]
+  const marks = [rest('.message.highlight', '::before'), rest('.last-read', '::after'), rest('.working-dots i'), rest('.send-mark > svg'), rest('.mark'), rest('.job-track > i')]
   stage.remove()
   return { lengths, marks }
 })

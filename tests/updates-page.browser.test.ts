@@ -345,7 +345,7 @@ check('past the grace, the title bar dialog lets Restart to update through too',
   await p.keyboard.press('Escape')
   await expect.poll(() => p.locator('.settings-stack').count()).toBe(0)
   await p.evaluate(() => { (window as any).askCheck = true; window.dispatchEvent(new Event('vocorum-update-check')) })
-  const restart = p.locator('dialog.update-check').getByRole('button', { name: 'Restart to update' })
+  const restart = p.locator('.update-check').getByRole('button', { name: 'Restart to update' })
   await expect.poll(() => restart.isEnabled(), { timeout: 8000 }).toBe(true)
   await restart.click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
@@ -422,7 +422,7 @@ check('mixed automatic updates: expose both actual values, write each independen
   expect(await auto.getByRole('switch').count()).toBe(0)
   await auto.locator('summary').click()
   const values = () => auto.getByRole('switch').evaluateAll(all => all.map(el => el.getAttribute('aria-checked')))
-  expect(await values()).toEqual(['true', 'true', 'false'])
+  await expect.poll(values).toEqual(['true', 'true', 'false'])
   await auto.getByRole('switch', { name: /^Wait/ }).click()
   await expect.poll(values).toEqual(['true', 'false', 'false'])
   await auto.getByRole('switch', { name: /this app/ }).click()
@@ -437,7 +437,7 @@ check('a non-owner can manage only the local desktop installation', async () => 
   const p = await open({ checked: checked() }, { app: APP, owner: false, devices })
   await actionsAre(p, ['Restart to update'])
   await p.locator('.update-auto summary').click()
-  expect(await p.getByRole('switch').count()).toBe(1)
+  await expect.poll(() => p.getByRole('switch').count()).toBe(1)
   expect(await p.locator('.update-devices').count()).toBe(0)
   expect(await p.evaluate(() => performance.getEntriesByType('resource').filter(r => r.name.endsWith('/client/hub/update')).length)).toBe(0)
   await p.context().close()
@@ -452,7 +452,7 @@ check('devices use the published UI, never the running hub commit; technical det
   expect(await p.locator('.update-state').allInnerTexts()).toEqual(['On next open', 'Unknown', 'Unknown', 'On next open', 'Unknown'])
   expect(await p.locator('.updates-page').innerText()).not.toContain(latest.commit)
   await rows.first().click()
-  expect(await p.locator('.update-detail').first().locator('dt, dd').allInnerTexts()).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', `Bundle ${latest.seq}`, 'Reported', 'just now'])
+  await expect.poll(() => p.locator('.update-detail').first().locator('dt, dd').allInnerTexts()).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', `Bundle ${latest.seq}`, 'Reported', 'just now'])
   await p.context().close()
   const old = await open({ checked: checked([]) }, { devices, app: APP })
   await expect.poll(() => old.locator('.update-state').allInnerTexts()).toEqual(['App update ready', 'Unknown', 'Unknown', 'Unknown', 'Unknown'])
@@ -478,6 +478,7 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
     const detail = async (i: number) => {
       const row = p.locator('.update-devices details').nth(i)
       await row.locator('summary').click()
+      await expect.poll(() => row.locator('dd').first().innerText()).not.toBe('')
       return row.locator('dt, dd').allInnerTexts()
     }
     expect(await detail(0)).toEqual(['App build', 'Vocorum 0.2.68', 'Loaded UI', 'Not reported', 'Served UI', 'Bundle 12', 'Reported', 'just now'])
@@ -493,7 +494,7 @@ check('native build and active UI are independent; a downloaded pack is not acti
       const here = p.locator('.update-devices details').first()
       await expect.poll(() => here.locator('.update-state').innerText()).toBe(state)
       await here.locator('summary').click()
-      expect(await here.locator('dd').allInnerTexts()).toEqual(['Vocorum 0.2.20 (104)', shown, ...(ready ? ['Bundle 12'] : [])])
+      await expect.poll(() => here.locator('dd').allInnerTexts()).toEqual(['Vocorum 0.2.20 (104)', shown, ...(ready ? ['Bundle 12'] : [])])
     } finally { await p.context().close() }
   }
 })

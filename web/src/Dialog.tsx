@@ -9,6 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { SheetDismiss } from './SheetDismiss.tsx'
+import { cardGrows } from './card-grows.ts'
 import { swallowRelease } from './gesture.ts'
 import { tabbable, useBackEntry, useModal } from './layers.ts'
 import { pressOnce } from './own-press.ts'
@@ -78,6 +79,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pulls])
+  useLayoutEffect(() => (bare || !card.current ? undefined : cardGrows(card.current)), [bare])
   // Focus starts inside: a field that asked for it, else the first control (a phone gets the
   // card itself, so the keyboard stays down until a field is tapped).
   useLayoutEffect(() => {

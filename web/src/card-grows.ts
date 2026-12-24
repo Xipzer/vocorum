@@ -1,0 +1,40 @@
+// What a dialog says may change while it stands: an answer comes with its notes, a line is added, a failure takes something
+// away. The card goes to its new height in the time a new message glides in, as the foot of a chat does (foot-grows.ts), and
+// its buttons with it. In one frame, a card in the middle of the window leaped at both ends.
+import { reducedMotion } from './motion.ts'
+import { TAP_GLIDE } from './text.ts'
+
+const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
+
+export function cardGrows(card: HTMLElement): () => void {
+  let stood = card.offsetHeight, run: Animation | null = null
+  // The window's size, the keyboard, a field that grows with his words: the card has those at once.
+  const sizes = new ResizeObserver(() => { if (!run) stood = card.offsetHeight })
+  sizes.observe(card)
+  let typed = false
+  const types = () => { typed = true; setTimeout(() => { typed = false }) }
+  card.addEventListener('input', types, true)
+  const over = () => { run = null; delete card.dataset['grows']; stood = card.offsetHeight }
+  const changes = new MutationObserver(() => {
+    const from = run ? card.offsetHeight : stood
+    if (run) { run.onfinish = run.oncancel = null; run.cancel(); over() }
+    const to = card.offsetHeight
+    stood = to
+    if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion()) return
+    const body = card.querySelector<HTMLElement>(':scope > .modal-body')
+    // On the way it is lower than it will be: a bar only where there will be one.
+    card.dataset['grows'] = body && body.scrollHeight > body.clientHeight ? 'bar' : ''
+    // WebKit lays a move's first frame out only as it draws: until then the new height is there by itself.
+    card.style.height = `${from}px`
+    run = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: TAP_GLIDE.ms, easing: EASE })
+    run.onfinish = run.oncancel = over
+    requestAnimationFrame(() => { card.style.height = '' })
+  })
+  changes.observe(card, { childList: true, characterData: true, subtree: true })
+  return () => {
+    changes.disconnect()
+    sizes.disconnect()
+    card.removeEventListener('input', types, true)
+    run?.cancel()
+  }
+}

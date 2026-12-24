@@ -143,7 +143,7 @@ test.skipIf(!behaviour)('a computer\u2019s app that says what became of a file: 
     await p.waitForTimeout(1200)
     expect(await p.getByText('Saving a build.zip').count()).toBe(0)
     await app({ id: 2, state: 'saving', name: 'a film.mov' })
-    await p.getByText('Saving a film.mov…').waitFor()
+    await p.getByText('Saving a film.mov').waitFor()
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/saving.png`, animations: 'disabled' })
     await app({ id: 2, state: 'failed', name: 'a film.mov', why: 'full' })
     await p.locator('.copy-notice[role=alert]').getByText('a film.mov was not saved. There is no room left on this computer.').waitFor()

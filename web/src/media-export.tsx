@@ -201,7 +201,7 @@ export function MediaExport() {
       const save = (e as CustomEvent<Save>).detail
       window.clearTimeout(going.get(save.id))
       going.delete(save.id)
-      if (save.state === 'saving') going.set(save.id, window.setTimeout(() => store.notice(`Saving ${save.name}…`, undefined, { pill: true, going: true }), SAVING_MS))
+      if (save.state === 'saving') going.set(save.id, window.setTimeout(() => store.notice(`Saving ${save.name}`, undefined, { pill: true, going: true }), SAVING_MS))
       else if (save.state === 'saved') showCopyResult(true, `${save.name} is in ${save.folder}`)
       else showCopyResult(false, `${save.name} was not saved. ${UNSAVED[save.why] ?? 'Try again.'}`)
     }

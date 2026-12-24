@@ -44,6 +44,18 @@
 .updates-page summary::-webkit-details-marker { display: none; }
 .updates-page summary > svg { color: var(--text-muted); }
 .updates-page details[open] > summary > svg:last-child { transform: rotate(90deg); }
+.updates-page summary > svg:last-child { transition: transform var(--move) var(--ease-out); }
+/* What a row holds comes out from under it and goes back, and the rows below go with it; pressed again on the way, it turns round. */
+@supports selector(::details-content) {
+  .updates-page details::details-content {
+    display: grid;
+    grid-template-rows: 0fr;
+    overflow: clip;
+    transition: grid-template-rows var(--move) var(--ease-out), content-visibility var(--move) allow-discrete;
+  }
+  .updates-page details[open]::details-content { grid-template-rows: 1fr; }
+}
+.updates-page .update-fold { min-height: 0; overflow: clip; }
 .updates-page summary:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -2px; }
 @media (hover: hover) { .updates-page summary:hover { background: var(--fill-hover); } }
 .updates-page summary small, .update-state, .update-detail { font: 400 13px/18px var(--font); color: var(--text-muted); }

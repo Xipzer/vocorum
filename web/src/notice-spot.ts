@@ -1,7 +1,7 @@
 // Where the connection's pill stands (App.tsx OfflineNotice): over no control, whatever is open. It has three places in the
 // stylesheet (styles/53-offline-skeleton-gaps.css): under a chat's header, over a phone's own bar in the channel list, and at
 // the window's foot. The view says which is its own; a layer that covers that place sends it to one it leaves free, or to the
-// foot of its own card, above the bar that card may keep there (Sheet.tsx `foot`). A panel over the middle of a chat (its
+// foot of its own card, above the bar that card may keep there (Sheet.tsx `foot`, a dialog's buttons). A panel over the middle of a chat (its
 // threads, on a computer) leaves the message box in reach: the pill stands above that one too.
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
@@ -26,7 +26,7 @@ export function useSpot(pill: RefObject<HTMLElement | null>, home: Spot): Spot {
     const next = !over(home) ? home : home !== 'head' && !over('head') ? 'head' : 'foot'
     const card = next === 'foot' ? over('foot') : null
     const box = next === 'foot' && !card ? chatFoot() : null
-    const bar = card?.querySelector<HTMLElement>('.sheet-scroll + *') ?? (box && !under(restsAt(box).top - 8 - el.offsetHeight) ? box : null)
+    const bar = card?.querySelector<HTMLElement>('.sheet-scroll + *, .modal-footer') ?? (box && !under(restsAt(box).top - 8 - el.offsetHeight) ? box : null)
     el.style.setProperty('--spot-bar', bar ? `${innerHeight - restsAt(bar).top + 8}px` : '0px')
     setSpot(next)
   }

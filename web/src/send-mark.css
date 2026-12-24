@@ -1,6 +1,7 @@
-.send-mark { flex: none; vertical-align: middle; }
+.send-mark { display: inline-block; flex: none; width: var(--mark); height: var(--mark); vertical-align: middle; overflow: clip; }
+.send-mark > svg { display: block; width: 100%; height: 100%; }
 .send-mark.confirmed { color: var(--accent-mark); }
-:where(html:not([data-motion='reduce'])) .send-mark.pending {
+:where(html:not([data-motion='reduce'])) .send-mark.pending > svg {
   animation: send-turn 900ms linear infinite;
   animation-play-state: var(--ambient, running);
 }

@@ -105,6 +105,7 @@ async function refreshHub() {
     else if (before === revision) set({})
   } finally { loading = false }
 }
+export const updatesNow = () => state
 export function useUpdates() {
   const allowed = useStore(d => d.state?.hub_owner === true)
   const updates = useSyncExternalStore(subscribe, () => state)

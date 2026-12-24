@@ -183,6 +183,7 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
   const together = managed && desktopUpdates && hubAuto === automatic && (!hubAuto || !hub.whileBusy)
   return <details className="update-auto">
     <summary><Icon name="repeat" /><span>Automatic updates</span><small>{together ? hubAuto ? 'When idle' : 'Off' : modes.join(' · ')}</small><Icon name="chevron" size={16} /></summary>
+    <div className="update-fold">
     {managed && <>
       <Item label="Update the hub automatically" note={hub.mode === 'off' ? 'Update checks are disabled on this hub.' : 'Off: notify me and let me choose when to install.'}>
         <Switch label="Update the hub automatically" checked={hubAuto} saving={saving} disabled={disabled || hub.mode === 'off'} onChange={on => void save(() => changeHub(() => api.hubUpdateMode(on ? 'auto' : 'notify')))} />
@@ -195,6 +196,7 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
       {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} saving={saving} disabled={disabled || automatic === null} onChange={on => void desktop(on)} />}
     </Item>}
     {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}
+    </div>
   </details>
 }
 
@@ -266,7 +268,7 @@ function Devices({ status }: { status: Status }) {
             <span className="update-state" data-tone={tones[label]}><Icon name={markers[label]} size={16} />{label}</span>
             <Icon name="chevron" size={16} />
           </summary>
-          <DeviceDetails device={d} local={here} ready={d.current ? ready : null} />
+          <div className="update-fold"><DeviceDetails device={d} local={here} ready={d.current ? ready : null} /></div>
         </details>
       })}
     </div>}
