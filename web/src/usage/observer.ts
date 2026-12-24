@@ -147,7 +147,8 @@ let workspaceRoute: string | null = null
 let activeTab: 'inbox' | 'panel-scheduled' | 'panel-services' | null = null
 let strip: Element | null = null
 function syncTab() {
-  const label = strip?.querySelector('[role=tab][aria-selected=true]')?.textContent
+  // Its name alone: a count can stand behind it.
+  const label = strip?.querySelector('[role=tab][aria-selected=true]')?.textContent?.match(/^\p{L}+/u)?.[0]
   const next = label === 'Mentions' ? 'inbox' : label === 'Scheduled' ? 'panel-scheduled' : label === 'Services' ? 'panel-services' : null
   if (next && next !== activeTab) bump(next, 'open')
   activeTab = next
