@@ -32,6 +32,12 @@ export class LiveReply {
     this.midway = false
   }
 
+  /** A part of it stands in the thread, whole: "Let me look:" is said now, and not after the look. */
+  posted(text: string) {
+    const rest = bare(this.sentences.rest)
+    if (rest && bare(text).endsWith(rest)) this.flush()
+  }
+
   flush() {
     this.sentences.flush()
   }

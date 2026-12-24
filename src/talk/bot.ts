@@ -373,7 +373,10 @@ export class TalkBot {
     if (ended) room.running = false
     const lived = room.lived.at(-1)
     if (lived && !lived.over) {
-      if (!ended) return
+      if (!ended) {
+        if (!room.cut) room.live?.posted(text)
+        return
+      }
       lived.over = true
       if (!room.cut) this.endOfLived(room, m.id, m.content)
       // What of it is still changed is not said either.
