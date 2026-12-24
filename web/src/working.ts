@@ -15,7 +15,7 @@ import { useLiveActive } from './live-run.ts'
 import { activityState, isWorking } from './activity.ts'
 import type { SessionState } from './api.ts'
 import { useFormWaits } from './open-forms.ts'
-import { elapsedRun } from './run-clock.ts'
+import { lastRun } from './run-clock.ts'
 import { authorName, machineOf, store, useAgentName, useStore, useTyping } from './store.ts'
 
 // After a bot's typing lapses, how long it still counts, for a signal that comes late.
@@ -115,13 +115,14 @@ export function useWork(channelId: string, row = false): Work {
     // An explicit agent stop can outlive its last typing pulse: that retired pulse is never a typing line.
     names: busy ? (bots.length ? bots.map(t => t.name) : [agent ?? 'The agent']) : [],
     typing: typers.filter(t => !t.bot).map(t => t.name),
-    began: () => store.data.sessions[channelId]?.runStartedAt ?? null,
+    began: () => { const s = store.data.sessions[channelId]; return s?.runStartedAt ?? s?.runWas ?? null },
     // The hub's clock where it has been sampled (run-clock.ts), else the run's start by this device's
     // clock, else since this device first saw it.
     elapsed: () => {
       const s = store.data.sessions[channelId]
       const now = performance.now()
-      return elapsedRun(s) ?? Math.max(0, s?.state === 'busy' && s.runStartedAt ? Date.now() - s.runStartedAt : now - (seenSince.get(channelId) ?? now))
+      const start = s?.state === 'busy' ? s.runStartedAt ?? s.runWas : undefined
+      return lastRun(s) ?? Math.max(0, start ? Date.now() - start : now - (seenSince.get(channelId) ?? now))
     },
   }
 }

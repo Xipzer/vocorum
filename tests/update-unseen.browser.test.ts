@@ -123,6 +123,34 @@ test.skipIf(!behaviour)('the hub restarts, and no dot, line, count or light chan
   for (const [, p] of pages) await p.close()
 }, 200_000)
 
+// On a poor line the page may not hear that the hub restarts, or it takes long. The line over the box stands on what the
+// agent last wrote, so its time has to stand too.
+test.skipIf(!behaviour)('the hub is away for longer than the page keeps quiet, and the time of a run never falls', async () => {
+  const p = await f.page('desktop')
+  await reports()
+  await f.go(p, `#/c/${t.works.id}`)
+  await fromBot(`/hub/live/${t.works.id}`, 'PUT', { seq: 900, run: 'r9', reasoning: { block: 'b9', offset: 0, text: 'The wick is still too long.' }, tools: [{ id: 't9', name: 'bash', title: 'Measure it again', status: 'running' }] })
+  await p.locator('.working-for').waitFor()
+  await p.evaluate(() => {
+    const w = window as any
+    w.times = []
+    const each = () => {
+      const said = document.querySelector('.working-for')?.textContent ?? '', [, m, s] = /(?:(\d+)m)?\s*(?:(\d+)s)?$/.exec(said)!
+      if (said) w.times.push(Number(m ?? 0) * 60 + Number(s ?? 0))
+      requestAnimationFrame(each)
+    }
+    each()
+  })
+  await restart({ away: 12_000 })
+  await speaks()
+  await p.waitForTimeout(2500)
+  const times = await p.evaluate(() => (window as any).times as number[])
+  expect(times[0]).toBeGreaterThanOrEqual(95)
+  expect(times.filter((x, i) => x < times[i - 1]!)).toEqual([])
+  expect(times.at(-1)! - times[0]!).toBeGreaterThanOrEqual(12)
+  await p.close()
+}, 90_000)
+
 // The nightly import ends with one for every server, and each change of a role or a channel sends one.
 test.skipIf(!behaviour)('the rights in a server are read again, and no dot, line, count or time changes for the owner', async () => {
   const pages: Array<[string, Page]> = []

@@ -21,6 +21,11 @@ export function sampleRun<T extends Timed>(s: T, serverTime: unknown): T {
 }
 
 export function elapsedRun(s: Timed | undefined) {
+  return s?.runStartedAt == null ? null : lastRun(s)
+}
+
+/** The same, also of a run nobody vouches for since the hub is away (`runWas`): for what goes on saying that it works. */
+export function lastRun(s: Timed | undefined) {
   const sample = s && samples.get(s)
   return sample ? sample.held ? sample.age : sample.age + Math.max(0, performance.now() - sample.received) : null
 }
@@ -32,6 +37,8 @@ export function keepRunClock<T extends Timed>(copy: T, of: Timed): T {
   return copy
 }
 
-export function forgetRunClocks() {
-  samples = new WeakMap()
+/** `lost`: copies that say `runWas`, each with the session it was made of. */
+export function forgetRunClocks(lost: [Timed, Timed][] = []) {
+  const kept = lost.flatMap(([copy, of]) => { const sample = samples.get(of); return sample ? [[copy, sample] as const] : [] })
+  samples = new WeakMap(kept)
 }

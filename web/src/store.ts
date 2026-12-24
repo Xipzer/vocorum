@@ -1494,9 +1494,14 @@ class Store {
 
   // Nobody knows whether they still run.
   private forgetRuns() {
-    forgetRunClocks()
-    if (!Object.values(this.data.sessions).some((s) => s.runStartedAt != null)) return
-    this.set({ sessions: Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null, runWas: s.runStartedAt }])) })
+    const lost: [SessionSummary, SessionSummary][] = []
+    const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => {
+      const now = s.runStartedAt == null ? s : { ...s, runStartedAt: null, runWas: s.runStartedAt }
+      lost.push([now, s])
+      return [id, now]
+    }))
+    forgetRunClocks(lost)
+    if (lost.some(([now, s]) => now !== s)) this.set({ sessions })
   }
 
   setOnline(online: boolean) {
