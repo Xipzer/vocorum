@@ -54,6 +54,19 @@ async function guest(size: 'desktop' | 'phone', { threads = () => [f.demo.thread
 const list = (p: Page) => p.locator('.sidebar .channel-list')
 const words = async (p: Page, of: string) => (await p.locator(of).first().innerText()).replace(/\s+/g, ' ').trim()
 
+check('what he reads stays, when a word comes into another thread and when one more is shared with him', async () => {
+  const { p, say, changed } = await guest('desktop', { threads: () => [f.demo.thread.id] })
+  await p.locator('.chat-history').getByText('The reducer skipped turns').waitFor()
+  say.threads = [f.demo.thread.id, second.id]
+  changed()
+  await list(p).getByText('Second cut').waitFor()
+  await (second as typeof f.demo.thread).send('A word in the other one.')
+  await p.locator('.sidebar .channel.unread', { hasText: 'Second cut' }).waitFor()
+  await p.waitForTimeout(400)
+  expect(await p.locator('.chat-header').innerText()).toContain('Fix footer on short turns')
+  await p.context().close()
+}, 60_000)
+
 check('opened with nothing in the address: the newest shared thread, under its channel’s bare name', async () => {
   const { p, errors } = await guest('desktop', { threads: () => [f.demo.thread.id, second.id] })
   await p.locator('.chat-history').getByText('The second cut is ready.').waitFor()

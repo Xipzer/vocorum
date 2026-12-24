@@ -3525,6 +3525,7 @@ function Main() {
   }, [setCurrent])
   // Ctrl+F: search this channel (its in: chip); Ctrl+Shift+F: every server; Ctrl+,: Settings;
   // Ctrl+Shift+M and Ctrl+Shift+D: mute and deafen, as the bar's buttons (Discord's keys).
+  const startedOn = useRef<string | null>(null)
   const searchHere = useRef<string | null>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -3712,7 +3713,11 @@ function Main() {
   const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]
   // An empty server must not inherit another server's chat or search target.
   const chooseChannel = !current && location.hash === '#/channels'
-  const channel = page || dmHome || unresolved || chooseChannel ? undefined : routed || firstChat(state, (c) => !guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick)
+  const inPick = (c: Channel) => !guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick
+  // Opened with no chat in the address, the one it began with stays: a word or a share elsewhere does not turn the page he reads.
+  const began = startedOn.current ? [...state.channels, ...state.threads].find((c) => c.id === startedOn.current && inPick(c)) : undefined
+  const channel = page || dmHome || unresolved || chooseChannel ? undefined : routed || began || firstChat(state, inPick)
+  startedOn.current = routed ? null : channel?.id ?? null
   searchHere.current = channel?.id ?? null
   // The server shown in the sidebar: the open channel's, else the one picked last.
   const activeGuild = guildIds.includes(guildPick) ? guildPick : channel?.guild_id && guildIds.includes(channel.guild_id) ? channel.guild_id : state.guild.id
