@@ -161,3 +161,13 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('the queue and Search name
   expect(await found.locator('img').first().getAttribute('src')).toContain('/den/')
   await context.close()
 }, 60_000)
+
+test.skipIf(!ready || Boolean(process.env['WR_WEB']))('a toast has the name and the face of the one who wrote', async () => {
+  const { page, context } = await open('desktop', garden, 'The gears are cut')
+  await post(home, login, `<@${t.config.ownerUserId}> which of the two do you like?`, { ...over({ threadId: login, sourceThreadId: shop }) })
+  const toast = page.locator('.notice')
+  await toast.waitFor()
+  expect(await toast.textContent()).toContain('Home PC')
+  expect(await toast.locator('img').first().getAttribute('src')).toContain('/den/')
+  await context.close()
+}, 60_000)

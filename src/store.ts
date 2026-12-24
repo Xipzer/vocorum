@@ -482,6 +482,8 @@ export class HubStore {
     for (const row of await this.rows("SELECT machine, secret FROM bots WHERE secret != ''")) {
       await this.db.execute({ sql: "UPDATE bots SET secret_hash = ?, secret = '' WHERE machine = ?", args: [sha256(String(row['secret'])), String(row['machine'])] })
     }
+    // Who wrote a message is kept with it (writers.ts), once in a table of its own.
+    await this.db.execute('DROP TABLE IF EXISTS message_posters')
     // Several people: devices and pairing codes belong to a user (NULL: the owner).
     await this.addColumn('devices', 'user_id', 'TEXT')
     await this.addColumn('user_favourites', 'pin_order', 'INTEGER')

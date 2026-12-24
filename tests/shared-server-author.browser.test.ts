@@ -20,7 +20,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let t: Awaited<ReturnType<typeof startTestHub>>
 let browser: Browser, page: Page
 const clients: Client[] = []
-let mine: ThreadChannel, theirs: ThreadChannel
+let mine: ThreadChannel, theirs: ThreadChannel, project: ThreadChannel, peer: Client<true>
 
 const connect = async (credential: string) => {
   const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages], rest: { api: `${t.hub.localUrl}/api`, version: '10' } })
@@ -42,7 +42,8 @@ beforeAll(async () => {
   await t.hub.mirror.machineBot('peer', { discord_user_id: '960000000000000012', name: 'Desk PC' })
   const icon = await fetch(`${t.hub.localUrl}/hub/machine-icons/avatar`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'application/octet-stream' }, body: PNG })
   expect(icon.status).toBe(200)
-  const runner = await connect(token), peer = await connect(`${two.clientId}:${two.secret}`)
+  const runner = await connect(token)
+  peer = await connect(`${two.clientId}:${two.secret}`)
   const guild = runner.guilds.cache.get(t.config.guildId)!
   const plain = (await guild.channels.create({ name: 'Text Channels', type: ChannelType.GuildCategory })) as CategoryChannel
   const general = (await guild.channels.create({ name: 'general', type: ChannelType.GuildText, parent: plain.id })) as TextChannel
@@ -53,6 +54,13 @@ beforeAll(async () => {
   // The hub knows each thread's machine only from the credential that posted in it.
   await waitFor(() => t.hub.sessions.summaryOf(mine.id)?.machine === 'runner')
   await waitFor(() => t.hub.sessions.summaryOf(theirs.id)?.machine === 'peer')
+  const own = (await guild.channels.create({ name: 'Kimaki runner', type: ChannelType.GuildCategory })) as CategoryChannel
+  const shop = (await guild.channels.create({ name: 'shop', type: ChannelType.GuildText, parent: own.id })) as TextChannel
+  project = (await shop.threads.create({ name: 'till roll' })) as ThreadChannel
+  await project.send('The till is set up.')
+  // Both say what they run, as our Kimaki does: a visitor's word then never takes a thread over.
+  const feed = t.hub.sessions.activity
+  for (const machine of ['runner', 'peer']) feed.report(machine, { epoch: feed.hello(machine), seq: 1, threads: [] })
   browser = await chromium.launch({ executablePath })
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width: 1440, height: 900 } })
   page = await context.newPage()
@@ -83,4 +91,24 @@ test.skipIf(!ready)("each thread's agent carries its machine's name and picture 
   const other = page.locator('.messages .message', { hasText: 'The backup queue is clear.' })
   await other.waitFor()
   await expect.poll(() => other.locator('.author').textContent()).toBe('Desk PC')
+})
+
+for (const where of ['its project', 'a channel of nobody']) test.skipIf(!ready)(`a message from another computer's agent has that computer's name, picture and a head of its own: ${where}`, async () => {
+  const home = where === 'its project' ? project : mine
+  const visitor = (await peer.channels.fetch(home.id)) as ThreadChannel
+  await visit(page, `http://localhost:${t.hub.port}/#/c/${home.id}`)
+  const row = (text: string) => page.locator('.messages .message', { hasText: text })
+  await row(home === mine ? 'The DHCP fixes worked.' : 'The till is set up.').waitFor()
+  await visitor.send('How many rolls are left?')
+  await visitor.send('I need two for tomorrow.')
+  await home.send('Six are left.')
+  for (const _ of ['as it comes', 'from the list']) {
+    await row('Six are left.').waitFor()
+    await expect.poll(() => row('How many rolls are left?').locator('.author').textContent()).toBe('Desk PC')
+    expect(await row('How many rolls are left?').locator('.avatar').getAttribute('src') ?? '').not.toContain('/runner/')
+    expect(await row('I need two for tomorrow.').locator('.author').count()).toBe(0)
+    expect(await row('Six are left.').locator('.author').textContent()).toBe('Laptop')
+    if (process.env['HUB_SCREENSHOTS']) await page.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/posted-by.png` })
+    await page.reload()
+  }
 })
