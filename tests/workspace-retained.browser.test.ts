@@ -294,5 +294,13 @@ test.skipIf(!behaviour)('retained desktop enlarged picture: Escape, close and re
     await q.pop.locator('img.look-image').waitFor()
     await frames(q.p)
     expect(await box.count()).toBe(0)
+    // A key enlarges it too, and Escape gives the picture back its focus.
+    const picture = q.pop.getByRole('button', { name: /^pic/ }).and(q.pop.locator('img'))
+    await picture.focus()
+    await q.p.keyboard.press('Enter')
+    await box.waitFor()
+    await q.p.keyboard.press('Escape')
+    await expect.poll(() => box.count()).toBe(0)
+    expect(await picture.evaluate(el => el === document.activeElement)).toBe(true)
   } finally { await q.close() }
 }, 20_000)

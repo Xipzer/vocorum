@@ -139,6 +139,7 @@ import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
 import { Fetching, LoadingRows, useWait, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
+import { pressable } from './pressable.ts'
 import { MessagePlace } from './video-copy.ts'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 
@@ -1705,7 +1706,7 @@ const MessageItem = memo(function MessageItem({
     <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
-          <div className="reply-preview" onClick={() => onJump(reference.id)}>
+          <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
             <span className="reply-spine" />
             {/* One run of text: a desktop lays its parts out in a row, a phone wraps them to two lines. */}
             <span className="reply-line">
@@ -2055,8 +2056,7 @@ function MissingReply({ channelId, target, onJump }: { channelId: string; target
   const unavailable = deleted || complete
   const jump = () => onJump(target)
   return <div className="reply-preview missing" style={unavailable ? { cursor: 'default' } : undefined}
-    role={unavailable ? undefined : 'button'} tabIndex={unavailable ? undefined : 0} onClick={unavailable ? undefined : jump}
-    onKeyDown={unavailable ? undefined : e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } }}>
+    {...(unavailable ? undefined : pressable(jump))}>
     <span className="reply-spine" />
     <span className="reply-text">{deleted ? 'Original message was deleted' : complete ? 'Original message unavailable' : 'Click to see the original message'}</span>
   </div>

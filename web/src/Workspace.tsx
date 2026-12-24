@@ -17,6 +17,7 @@ import { Outlines } from './LoadingRows.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { listen } from './perf.ts'
+import { pressable } from './pressable.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
@@ -180,7 +181,7 @@ function Picture({ a, url, name, onOpen }: { a: Attachment; url: string; name: s
       {waits && <span className="visually-hidden" role="status">{label}</span>}
       <img ref={there} className="look-image" src={url} alt={waits ? '' : name} data-arriving={waits ? '' : undefined}
         style={waits ? { width: a.width ?? '100%', aspectRatio: a.width && a.height ? `${a.width} / ${a.height}` : '3 / 2' } : undefined}
-        onLoad={() => setState('here')} onError={() => setState('failed')} onClick={waits ? undefined : onOpen} />
+        onLoad={() => setState('here')} onError={() => setState('failed')} {...(waits ? undefined : pressable(onOpen))} />
     </>
   )
 }
@@ -402,7 +403,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
             <div className="look-compare">
               {[prev, version].map((x, i) => (
                 <figure key={x.attachment.id}>
-                  <img src={x.attachment.url} alt="" onClick={() => enlarge(x.attachment)} />
+                  <img src={x.attachment.url} alt={`${output.name}, v${x.v ?? v + i}`} {...pressable(() => enlarge(x.attachment))} />
                   <figcaption className="num">v{x.v ?? v + i}</figcaption>
                 </figure>
               ))}

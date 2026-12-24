@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { softwareReturn } from './keyboard.ts'
 import { textHeight } from './text-height.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { W } from './menu-words.ts'
 
 // Words edited where they stand: a message in the chat, or one that is still scheduled. Enter saves,
 // Escape leaves, and Discord's line under the box says so, its two verbs doing what the keys do; a phone
@@ -29,6 +30,7 @@ export function EditBox({ text, busy, canSave = true, before, onText, onCompose,
       {before}
       <textarea
         ref={box}
+        aria-label={W.editMessage}
         autoFocus
         value={text}
         readOnly={busy}

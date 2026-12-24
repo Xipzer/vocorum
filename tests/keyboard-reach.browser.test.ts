@@ -90,6 +90,28 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await p.context().close() }
   })
 
+  test.skipIf(!behaviour)(`the line of an answered message takes Tab, and Enter goes to that message ${theme}`, async () => {
+    const thread = await f.demo.kimaki.threads.create({ name: 'Answered far up' }), first = await thread.send('The question')
+    for (let i = 0; i < 12; i++) await thread.send(`Between ${i}\nA second line\nA third`)
+    const answer = await thread.send({ content: 'The answer', reply: { messageReference: first.id } })
+    const { p, box, posts, shot } = await open(thread.id)
+    try {
+      const line = p.locator(`#m-${answer.id}`).getByRole('button', { name: /The question/ })
+      await line.waitFor()
+      await p.locator(`#m-${answer.id}`).focus()
+      await p.keyboard.press('Tab')
+      expect(await line.evaluate(el => el === document.activeElement)).toBe(true)
+      await shot('answer-line')
+      await p.keyboard.press('Enter')
+      await expect.poll(() => p.locator(`#m-${first.id}`).evaluate(el => {
+        const row = el.getBoundingClientRect(), pane = el.closest('.chat-history')!.getBoundingClientRect()
+        return row.top >= pane.top - 1 && row.bottom <= pane.bottom + 1
+      })).toBe(true)
+      expect(await box.inputValue()).toBe('Keep this')
+      expect(posts).toEqual([])
+    } finally { await p.context().close() }
+  })
+
   test.skipIf(!behaviour)(`Alt+Enter marks the focused row and Shift+PageUp reaches that unread boundary ${theme}`, async () => {
     const { p, box, row, posts, shot } = await open()
     try {

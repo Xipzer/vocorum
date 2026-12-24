@@ -34,6 +34,7 @@ import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { pressable } from './pressable.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -534,7 +535,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
             </span>
           )
           const main = (
-                    <div className="queue-main" {...(jump && { role: 'button', tabIndex: 0, title: 'Jump to this message', onClick: jump, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } } })}>
+                    <div className="queue-main" {...(jump && { title: 'Jump to this message', ...pressable(jump) })}>
                       <span className="queue-line">
                         <span className="queue-who">{who}</span>
                         {label && <span className="queue-label">{label}</span>}
