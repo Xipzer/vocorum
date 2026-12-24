@@ -121,7 +121,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     }
     await running.click()
     await room.sendTyping()
-    if (!other) await expect.poll(() => p.locator('.steps-list').last().locator('.step-thought.live').innerText()).toMatch(/^\s*12s\s*Resize the images before the build$/)
+    // Opened, the live thought stays where it was, under the steps before it.
+    if (!other) await expect.poll(() => p.locator('.unfolds + .steps-live .step-thought.live').innerText()).toMatch(/^\s*12s\s*Resize the images before the build$/)
     await shoot(p, width, 'expanded')
     await p.context().close()
   }, 60_000)

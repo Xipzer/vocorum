@@ -117,3 +117,68 @@ test.skipIf(!behaviour)('pressed again half way it turns round where it is; a me
     expect(still.way[0]!.moving).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// While the agent works its newest step stands under the line of the others. It was drawn a second time in the opened
+// list, and the one under the line went: it changed its place in one frame (40 px).
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a working agent's newest step is one row, open or folded: the others come out above it, ${size}`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Harbour at work ${size}` })
+  for (let i = 0; i < 14; i++) await thread.send(`Entry ${i} of the harbour log.\n\nThe tide stood at mark ${i} and the wind had gone round to the west.`)
+  await thread.sendTyping()
+  for (let i = 0; i < 4; i++) await thread.send(step(i))
+  const p = await f.page(size, {}, { touch: size === 'phone' })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const newest = p.locator('.step-line:visible').last(), head = p.locator('button.steps')
+    await newest.getByText('mark 3').waitFor()
+    await head.waitFor()
+    await p.waitForTimeout(600)
+    const seen = () => p.evaluate(() => {
+      const pane = document.querySelector('.chat-history')!.getBoundingClientRect().top
+      const rows = [...document.querySelectorAll<HTMLElement>('.steps-list:not([data-gone] *) .step-line, .steps-live .step-line')].map((e) => ({ text: e.innerText.trim(), top: e.getBoundingClientRect().top - pane }))
+      return { rows, line: document.querySelector('button.steps b')!.textContent }
+    })
+    const hold = (t: number) => p.evaluate(async (t) => {
+      const w = window as unknown as { runs?: Animation[] }
+      w.runs ??= document.querySelector('.chat-history')!.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation))
+      for (const r of w.runs) { r.pause(); r.currentTime = t }
+      await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)))
+      return w.runs.length
+    }, t)
+    const go = () => p.evaluate(async () => {
+      const w = window as unknown as { runs?: Animation[] }
+      for (const r of w.runs ?? []) r.play()
+      delete w.runs
+      await new Promise((d) => setTimeout(d, 400))
+    })
+    const was = await seen()
+    expect(was.rows.length).toBe(1)
+    for (const way of ['open', 'folded'] as const) {
+      await head.evaluate((el: HTMLElement) => el.click())
+      expect(await hold(0), way).toBeGreaterThan(1)
+      for (const t of [0, 60, 199.9]) {
+        await hold(t)
+        const now = await seen()
+        // A list has 2 px more under it than one row.
+        expect(Math.abs(now.rows.at(-1)!.top - was.rows[0]!.top), `${way}, ${t} ms: the newest step`).toBeLessThanOrEqual(2.1)
+        expect(now.rows.filter((r) => r.text.includes('mark 3')).length, 'one row').toBe(1)
+        expect(now.line).toBe(was.line)
+      }
+      await go()
+      const { rows } = await seen()
+      expect(rows.length).toBe(way === 'open' ? 4 : 1)
+      expect(Math.abs(rows.at(-1)!.top - was.rows[0]!.top), `${way}: the newest step`).toBeLessThanOrEqual(2.1)
+      const gaps = rows.slice(1).map((r, i) => r.top - rows[i]!.top)
+      for (const gap of gaps) near(gap, gaps[0]!, 'the rows stand evenly')
+    }
+    // Open, the next one goes in under it in the same step of the list.
+    await head.evaluate((el: HTMLElement) => el.click())
+    await go()
+    await thread.sendTyping()
+    await thread.send(step(4))
+    await p.locator('.steps-live').getByText('mark 4').waitFor()
+    await p.waitForTimeout(700)
+    const { rows } = await seen(), gaps = rows.slice(1).map((r, i) => r.top - rows[i]!.top)
+    expect(rows.map((r) => /mark \d/.exec(r.text)?.[0])).toEqual([0, 1, 2, 3, 4].map((i) => `mark ${i}`))
+    for (const gap of gaps) near(gap, gaps[0]!, 'the rows stand evenly')
+  } finally { await p.context().close() }
+}, 60_000)

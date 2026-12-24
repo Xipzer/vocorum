@@ -76,7 +76,8 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'touch',
       const many = await read()
       const out = process.env['STEP_CAPTURE']
       if (out) await live.screenshot({ path: `${out}/${theme}-${mode}-running.png` })
-      await arm('.steps-list .live-tool .step-line', 3)
+      // Opened, what runs stays where it is, under the steps before it.
+      await arm('.unfolds + .steps-live .live-tool .step-line', 3)
       await group.click()
       const expanded = await read()
       await group.click()
@@ -88,7 +89,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'touch',
       expect(await live.locator('.step-tool').allTextContents()).toEqual(['shell'])
       if (out) await live.screenshot({ path: `${out}/${theme}-${mode}-saved.png` })
       await group.click()
-      await arm('.steps-list .step-line', 5)
+      await arm('.steps-list .step-line, .steps-live .step-line', 5)
       const grouped = await read()
       const display = await p.evaluate(() => ({ touch: matchMedia('(pointer: coarse)').matches, message: document.documentElement.dataset.messages, regular: getComputedStyle(document.querySelector('.message-body .paragraph')!).fontSize }))
       if (out) fs.writeFileSync(`${out}/${theme}-${mode}.json`, JSON.stringify({ display, normal, one, many, expanded, done, grouped }))

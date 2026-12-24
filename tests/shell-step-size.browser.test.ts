@@ -46,7 +46,7 @@ for (const theme of ['vocorum', 'dark']) for (const size of ['desktop', 'large',
       const folder = process.env['SHELL_ROWS']
       if (folder) await live.screenshot({ path: `${folder}/${theme}-${size}.png` })
       await p.locator('.steps').last().click()
-      const expanded = await metrics('.steps-list .tool-shell')
+      const expanded = await metrics('.steps-list .tool-shell, .steps-live .tool-shell')
       if (folder) fs.writeFileSync(`${folder}/${theme}-${size}.json`, JSON.stringify({ visible, expanded }))
       expect(visible.map(v => v.value)).toEqual([title, title, command])
       expect(expanded.map(v => v.value)).toEqual([command, title, title, command])

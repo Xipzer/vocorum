@@ -542,12 +542,12 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
 
 // The agent's tools as they run, from its live feed: each with its title and, folded unless
 // this device chose otherwise, its progress so far. They give way to the step lines when the run ends.
-function LiveTools({ threadId, ctx }: { threadId: string; ctx: MarkdownContext }) {
+function LiveTools({ threadId, ctx, listed }: { threadId: string; ctx: MarkdownContext; listed?: boolean }) {
   drawn('live-tools')
   const tools = useLiveRun(threadId)?.tools.filter((t) => t.status === 'running') ?? []
   const [shown, show] = useShown('progress')
   const box = useRef<HTMLDivElement>(null), newest = tools.at(-1)
-  useStepArrives(box, newest && toolStep(newest))
+  useStepArrives(box, newest && toolStep(newest), listed)
   if (!tools.length) return null
   return (
     <div ref={box}>
@@ -569,17 +569,17 @@ function LiveTools({ threadId, ctx }: { threadId: string; ctx: MarkdownContext }
 const toolStep = (t: { name: string; title?: string | null }) => plain(t.title ? `${t.name} ${t.title}` : t.name)
 
 // The live part under the newest steps: the latest step line, unless the feed shows the same
-// tool running, then the feed's running tools.
-function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownContext; threadId: string }) {
+// tool running, then the feed's running tools. `listed`: the steps before it stand open above it, and the chat goes up by each.
+function LiveSteps({ entry, ctx, threadId, listed }: { entry: StepEntry; ctx: MarkdownContext; threadId: string; listed?: boolean }) {
   const text = stepText(entry.line)
   const shadowed = useLiveFact(threadId, (run) => !thoughtStep(entry.line) && Boolean(run?.tools.some((t) => t.status === 'running' && toolStep(t) === text)))
   const box = useRef<HTMLDivElement>(null)
   // A thought's line changes as it is had; it is still the same step.
-  useStepArrives(box, thoughtStep(entry.line) ? entry.id : text)
+  useStepArrives(box, thoughtStep(entry.line) ? entry.id : text, listed)
   return (
     <div ref={box} className="steps-live">
       {!shadowed && <StepRows lines={[entry]} ctx={ctx} live={threadId} />}
-      <LiveTools threadId={threadId} ctx={ctx} />
+      <LiveTools threadId={threadId} ctx={ctx} listed={listed} />
     </div>
   )
 }
@@ -597,7 +597,8 @@ const Steps = memo(function Steps({ messages, after, before, ctx, render, picked
   const working = useWork(tailOf).busy
   const told = useToldSteps(channelId, after, before, open && !working)
   const all = told ? wholeSteps(stepEntries(messages), told) : stepEntries(messages)
-  const live = working && !open && !holdsPick
+  // The newest stands under them, open or folded: they come out between their line and it.
+  const live = working && !holdsPick
   const lines = live && all.length > 1 ? all.slice(0, -1) : all
   if (live && all.length === 1)
     return (
@@ -623,13 +624,12 @@ const Steps = memo(function Steps({ messages, after, before, ctx, render, picked
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="unfolds">
-          <div className="steps-list">
+          <div className={live ? 'steps-list goes-on' : 'steps-list'}>
             <StepRows lines={lines} ctx={ctx} live={working ? tailOf : ''} />
-            {working && <LiveTools threadId={tailOf} ctx={ctx} />}
           </div>
         </div>
       ))}
-      {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} />}
+      {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} listed={open} />}
     </div>
   )
 }, (a, b) => {

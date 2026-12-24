@@ -215,6 +215,13 @@
 .steps-live .subtext {
   line-height: 18px;
 }
+/* Open, the newest step is the last row of the list. */
+.steps-list.goes-on {
+  padding-bottom: 0;
+}
+.unfolds:not([data-gone]) + .steps-live {
+  padding-bottom: 4px;
+}
 /* What a line opens, while it comes out from under it or goes back (unfold.ts): cut at its foot, where what stands below
    it is. Gone, it is a picture of itself, drawn above the place where it was so that the list is no longer for it. */
 .unfolds[data-moving] {

@@ -57,8 +57,9 @@ export function useRowLight(row: RefObject<HTMLElement | null>, waiting: boolean
 
 // A chat's newest step and when it came. The step lines and the live tools show the same step in turn.
 const steps = new WeakMap<Element, { key: string; at: number }>()
-/** The newest step comes up, if he is at the end of the chat. Steps that come faster than that just stand there. */
-export function useStepArrives(box: RefObject<HTMLElement | null>, key: string | undefined) {
+/** The newest step comes up, if he is at the end of the chat. Steps that come faster than that just stand there, and one
+ *  that is `listed` under those before it: the chat goes up by it. */
+export function useStepArrives(box: RefObject<HTMLElement | null>, key: string | undefined, listed = false) {
   useLayoutEffect(() => {
     const rows = box.current?.querySelectorAll<HTMLElement>('.step-line'), row = rows?.[rows.length - 1], pane = row?.closest('.messages')
     const last = pane && steps.get(pane)
@@ -66,9 +67,9 @@ export function useStepArrives(box: RefObject<HTMLElement | null>, key: string |
     const at = performance.now()
     steps.set(pane, { key, at })
     const { ms } = motionAt(row, '--move', '--ease-out')
-    if (!listOf(row) || !followed(pane) || unseen() || (last && at - last.at < ms)) return
+    if (listed || !listOf(row) || !followed(pane) || unseen() || (last && at - last.at < ms)) return
     comesUp(row, 6)
-  }, [box, key])
+  }, [box, key, listed])
 }
 
 /** A waiting message that was taken up goes from the line over the message box, where it waited, to its
