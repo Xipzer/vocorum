@@ -1,3 +1,4 @@
+import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
@@ -103,7 +104,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await f.go(p, `#/c/${kimaki.id}`)
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed')
-      await mark.click()
+      // A failed service opens it on Services.
+      await openDashboardTab(p, 'Stats')
       await expect.poll(() => stats.allInnerTexts()).toEqual(['1 waiting'])
       owner = false
       await p.route('**/client/state', async r => { await confirm.promise; await r.fallback() }, { times: 1 })
