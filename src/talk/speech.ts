@@ -115,10 +115,6 @@ export class Sentences {
     return end
   }
 
-  get rest() {
-    return this.tail
-  }
-
   flush() {
     const rest = this.tail
     const end = (this.at.get(this.tailOf) ?? 0) + rest.length

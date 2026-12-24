@@ -10,6 +10,7 @@ export class LiveReply {
   over = false
   private sentences: Sentences
   private midway: boolean
+  private there = ''
 
   /** `midway`: it was being written before he was there. Whole sentences that come first are not said. */
   constructor(run: string, midway: boolean, say: (sentence: string, heard: () => void) => void) {
@@ -30,12 +31,21 @@ export class LiveReply {
     if (this.midway) block.heard = this.sentences.pass(id, block.text)
     else this.sentences.update(id, block.text)
     this.midway = false
+    this.settle()
   }
 
   /** A part of it stands in the thread, whole: "Let me look:" is said now, and not after the look. */
   posted(text: string) {
-    const rest = bare(this.sentences.rest)
-    if (rest && bare(text).endsWith(rest)) this.flush()
+    this.there = bare(text)
+    this.settle()
+  }
+
+  // Either may come first.
+  private settle() {
+    const written = bare(readable([...this.blocks.values()].at(-1)?.text ?? ''))
+    if (!written || !this.there.endsWith(written)) return
+    this.there = ''
+    this.flush()
   }
 
   flush() {
