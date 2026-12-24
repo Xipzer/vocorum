@@ -13,7 +13,7 @@ export const workers = Number(process.env['VITEST_MAX_WORKERS']) || Math.max(2, 
 // A page's stand-in for a hub's answer that was still reading when its test closed the page. Every test had
 // passed; a step that is awaited in a test still fails there.
 export const onUnhandledError = (error: { message?: string }) =>
-  /(Response has been disposed|Target page, context or browser has been closed)/.test(error.message ?? '') ? false : undefined
+  /(Response has been disposed|Request context disposed|Target page, context or browser has been closed)/.test(error.message ?? '') ? false : undefined
 
 // A poll waits for something to become so and returns the moment it is: its limit is when to
 // give up, not a measure of speed. Vitest's default second is past on a loaded machine before
