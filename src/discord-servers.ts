@@ -1,7 +1,7 @@
 // Which of the owner's Discord servers the hub does not hold, read from his own view of Discord
 // (his server list, through a one-off sign-in with the "identify guilds" scopes), not from a bot's: an
 // import of "all" copies the servers that machine's bot is in, so a server only another
-// machine's bot is in was never offered (20 Dec: one such server was missed).
+// machine's bot is in was never offered.
 // For each missing server it says which bot that reported its own servers is already in it.
 //
 // Kept in the hub's folder: discord-app.json (the Discord app the sign-in uses, 0600) and

@@ -392,7 +392,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     const busy = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)
     if (busy) throw new Error(`Port ${port} is already in use on this machine (another hub?). Run again with --port <free port>.`)
   }
-  // Where new projects go: chosen once here by his rule (machine-projects.ts), kept after.
+  // Where new projects go: chosen once here by the rule in machine-projects.ts, kept after.
   const { projectsRootFor } = await import('./machine-projects.ts')
   const config = initHub(paths, {
     ...(!existing?.projectsRoot && { projectsRoot: projectsRootFor() }),

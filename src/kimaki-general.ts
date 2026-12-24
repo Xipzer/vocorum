@@ -1,4 +1,4 @@
-// "#general is the litterbox" (Xipz): the first machine's Kimaki answers in Home #general, not in
+// The first machine's Kimaki answers in Home #general, not in
 // a channel of its own. Kimaki (any version, from npm or our fork) makes its own default channel on
 // its first start and keeps the mapping in its database, which it reads on every message. This
 // points that row at #general and removes the extra channel when nothing but Kimaki's welcome is in

@@ -97,7 +97,7 @@ and is never sent anywhere else.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
   sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
-- **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (on, since 12 Dec; a stored choice wins).
+- **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (on; a stored choice wins).
 
 ## Routes (the owner only; anyone else gets 403)
 

@@ -76,7 +76,7 @@ async function tellMessages(hub: Hub, id: string, waveform: string, which: (a: {
 }
 
 // Voice notes mirrored from Discord without its levels (mirror-voice.ts kept them only when the
-// delivery carried them, from 2 Dec until they were made on arrival) get them from their audio:
+// delivery carried them, until they were made on arrival) get them from their audio:
 // the row, and the messages that carry the file where it has none. Run once by hand
 // (POST /admin/mirror/voice-waveforms); `dry` counts and changes nothing. Again, it finds nothing
 // left: only a row with no waveform is taken, and only a file entry with none is filled. It answers

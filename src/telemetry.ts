@@ -3,7 +3,7 @@
 // hub only, so the most used features, the gestures that go wrong and the gaps to Discord can be
 // seen instead of guessed.
 //
-// On for the hub's owner until he turns it off (his choice, 12 Dec), and only his devices may send:
+// On for the hub's owner until he turns it off, and only his devices may send:
 // nobody else's device records, sends or is told. The hub is the gate for
 // what is kept, not the page: every event is rebuilt here from a fixed list of kinds and fields, and
 // every word in it must come from a fixed vocabulary. A view is one of VIEWS (or a page of this
@@ -46,7 +46,7 @@ const FELT_SHOWN = 20
 export const KEEP_DAYS = 30
 export const KEEP_BYTES = 500 * 1024 * 1024
 // Whether recording is on for a hub whose owner has not yet set it either way: the one place this
-// default is read (start, below). On, as he asked on 12 Dec (it was off from 11 Dec); a choice he
+// default is read (start, below). It is on; a choice he
 // makes with the switch is stored and always wins over it.
 export const RECORDING_DEFAULT = true
 

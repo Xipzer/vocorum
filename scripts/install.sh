@@ -62,7 +62,7 @@ if [ -z "$NODE" ]; then
   case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) fail "No Node.js build for $(uname -m): install Node.js 22.16 or newer yourself, then run this again." ;; esac
   command -v curl >/dev/null 2>&1 || fail "curl is needed to download Node.js."
   say "Getting Node.js (no Node.js 22.16 or newer on this computer). It goes in $NODE_DIR and changes nothing else."
-  # This one and no other: "the newest" was one nobody had tried, and it broke new hubs (24 Dec 2026). A new
+  # This one and no other: "the newest" was one nobody had tried, and it broke new hubs. A new
   # version goes in here and in install.ps1 with its checksums from nodejs.org, after an install with it.
   version=v24.24.0
   case $os-$arch in

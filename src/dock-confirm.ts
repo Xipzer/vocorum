@@ -1,4 +1,4 @@
-// Who may do a Dock act, and with whose press (dock-protocol.md 6e, Reviewer 22 Dec 15:50):
+// Who may do a Dock act, and with whose press (dock-protocol.md 6e):
 // - the key of a Windows or Linux device's store, which this hub keeps for it;
 // - the mark "may confirm for others", given only by a press on a device that has it, or by a command on the hub's
 //   computer. A device that was just paired never has it: pairing takes no press, and its key may lie in a file;

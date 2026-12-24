@@ -1,5 +1,5 @@
 // The demo hub (demo-hub.ts) for pictures and films of the native apps, which come from the apps
-// themselves (Xipz, 20 Dec): a phone app in the iOS Simulator pairs to it (Max's native-shots-ios.sh,
+// themselves: a phone app in the iOS Simulator pairs to it (native-shots-ios.sh,
 // through an SSH forward to this machine). Nothing here reads your own hub.
 //
 //   node --import tsx scripts/native-shots.ts --serve [--only overview,thread] [--device iPad]

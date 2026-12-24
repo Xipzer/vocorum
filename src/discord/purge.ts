@@ -20,7 +20,7 @@ import { componentFiles, sentId } from '../mirror-files.ts'
 import { isVoice, type MirrorFile } from '../mirror-voice.ts'
 import { DISCORD_API, DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
 
-// Closed on 22 December 2026: 552 voice notes on the owner's hub had no audio, and a plan took them for lost already. No
+// Closed: voice notes on a real hub had no audio, and a plan took them for lost already. No
 // plan is made or run against Discord itself until every file it would delete is proven to be here. Tests have a
 // Discord of their own on this machine.
 export const CLOSED = 'Deleting on Discord is closed for now: Vocorum does not hold every file it would delete there yet. Nothing was deleted.'

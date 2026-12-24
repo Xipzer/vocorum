@@ -25,10 +25,10 @@ const openPurpose = (dock: string, untold: string[]) => `dock-open:${crypto.crea
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('base64url')
 const WINDOW_MS = 5 * 60_000
 
-// One press for a whole action (Reviewer, 22 Dec): adding a device opens a window for this device and these docks, in
+// One press for a whole action: adding a device opens a window for this device and these docks, in
 // which the hub signs each statement by itself; accepting one link opens one for retrying it while the other hub
 // does not answer. Five minutes, in memory: a restart closes them all.
-// An action's window names the docks, the action and exactly the devices it adds or removes (Reviewer, 22 Dec): a
+// An action's window names the docks, the action and exactly the devices it adds or removes: a
 // session held for those five minutes can sign nothing else. Epoch and commit hash stay free, so a refused commit
 // built again needs no new press.
 type Window = { device: string; purpose: string; docks: Set<string> | null; action?: string; devices?: string; until: number }
@@ -65,8 +65,8 @@ const actionOf = (value: unknown) => {
 }
 const actPurpose = (docks: string[], action: string, devices: string[]) => `dock-act:${sha(JSON.stringify([docks, action, devices]))}`
 
-// The safety code between a device in my own group and a new device of mine, before the new one is in it (Reviewer,
-// 22 Dec). In memory, like the windows: a restart means starting the code again. Only between two signed-in devices of
+// The safety code between a device in my own group and a new device of mine, before the new one is in it.
+// In memory, like the windows: a restart means starting the code again. Only between two signed-in devices of
 // one person, one of them in the group; the hub names the sender. One run per new device, 16 steps of 4 KB, gone after
 // 10 minutes. It gives no place in the group, no other mail and no alert.
 // The hub counts no failed runs: it is the one that could stand between the two devices, so the device that starts
@@ -84,7 +84,7 @@ function runsOf(dock: DockStore, members: string[]) {
   return runs
 }
 
-// The first dock may make the group of my own devices with the same press (Reviewer, 22 Dec): `own: 'self-…'`.
+// The first dock may make the group of my own devices with the same press: `own: 'self-…'`.
 const OWN_ID = /^self-[A-Za-z0-9_-]{16,64}$/
 function ownAlong(body: Record<string, unknown>) {
   if (body['own'] === undefined) return null
@@ -94,7 +94,7 @@ function ownAlong(body: Record<string, unknown>) {
 const withOwn = (purpose: string, own: string | null) => (own ? `${purpose}+own:${own}` : purpose)
 
 // What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
-// does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
+// does; undocking and withdrawing never do. A change's purpose names the hash of its statement.
 function purposeOf(body: Record<string, unknown>, dock: DockStore, device: string): Promise<string> | string {
   if (body['for'] === 'invite') return withOwn('dock-invite', ownAlong(body))
   if (body['for'] === 'accept') {
@@ -102,7 +102,7 @@ function purposeOf(body: Record<string, unknown>, dock: DockStore, device: strin
     if (!link) throw new HttpError(400, 'Not a dock link')
     return withOwn(acceptPurpose(link), ownAlong(body))
   }
-  // Opening a restored group of my own devices while some have not told: the purpose names them (Reviewer, 22 Dec).
+  // Opening a restored group of my own devices while some have not told: the purpose names them.
   if (body['for'] === 'open') {
     if (typeof body['dock'] !== 'string') throw new HttpError(400, 'dock is required')
     return dock.untold(body['dock']).then((untold) => openPurpose(body['dock'] as string, untold))

@@ -1,10 +1,10 @@
-// Dock between two hubs (dock-protocol.md section 8, Hub point 2): a small HTTPS listener of its own, apart from the
+// Dock between two hubs (dock-protocol.md section 8): a small HTTPS listener of its own, apart from the
 // hub's port and PrivateListener, and the loop that passes this hub's outbox to the other hub.
 //
 // Each hub has a dock certificate of its own (dock-tls.crt, self-signed, P-256), made once and kept with the hub's
 // files, so it goes into backups like the CA. The other hub pins its SHA-256 fingerprint (`docks.peer_ca`) and checks
 // it both ways: as the server's certificate when this hub sends, as the client's certificate when it receives. TLS
-// 1.3 only. Loopback only until Xipz says yes to a port. Invites and `hello` are not here yet.
+// 1.3 only. Loopback only until a port is approved. Invites and `hello` are not here yet.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -25,7 +25,7 @@ export const DOCK_PEER_LIMIT = 96 * 1024
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 const MAX_CONNECTIONS = 8
 // One deadline over a whole exchange with the other hub, connection to answer: one that drips or stops half-way is
-// cut, so neither the line nor a stop of this hub can wait on it (Hub, 22 Dec).
+// cut, so neither the line nor a stop of this hub can wait on it.
 const TIMEOUT_MS = 10_000
 const ANSWER_LIMIT = 4096
 const LOOP_MS = 1000
@@ -90,7 +90,7 @@ export function parseAddress(address: unknown): { host: string; port: number } |
 
 export type DockLink = { address: string; dock: string; fingerprint: string; token: string }
 
-// vocorum-dock://<host>:<port>/1/<dock>#<fingerprint>.<token> (Hub, 22 Dec): read with new URL, never split at colons. A
+// vocorum-dock://<host>:<port>/1/<dock>#<fingerprint>.<token>: read with new URL, never split at colons. A
 // scheme that is not https, so no chat or link preview opens it.
 export function makeLink(address: string, dock: string, fingerprint: string, token: string) {
   return `vocorum-dock://${address}/1/${dock}#${fingerprintForLink(fingerprint)}.${token}`
@@ -107,7 +107,7 @@ export function readLink(text: unknown): DockLink | null {
   const path = /^\/1\/([A-Za-z0-9_-]{16,64})$/.exec(url.pathname)
   const hash = /^#([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{32,64})$/.exec(url.hash)
   if (url.protocol !== 'vocorum-dock:' || !path || !hash || !url.port || url.username || url.password || url.search) return null
-  // A self- id is the group of one person's own devices, never a friend's dock (Hub, 22 Dec).
+  // A self- id is the group of one person's own devices, never a friend's dock.
   if (path[1]!.startsWith('self-')) return null
   const fingerprint = fingerprintFromLink(hash[1]!)
   const address = `${url.hostname}:${url.port}`
@@ -198,7 +198,7 @@ export class DockListener {
     if (port !== 0) await bind(port)
     else {
       // The first port is kept for good, so it is chosen outside the range every outgoing connection takes its port
-      // from (32768 to 60999 on Linux, 49152 up on Mac and Windows): 20000 to 29999 (Hub, 22 Dec).
+      // from (32768 to 60999 on Linux, 49152 up on Mac and Windows): 20000 to 29999.
       for (let tries = 0; ; tries++) {
         const at = FIRST_PORTS[0] + crypto.randomInt(FIRST_PORTS[1] - FIRST_PORTS[0] + 1)
         try {
@@ -234,7 +234,7 @@ export class DockListener {
   // is unknown and one whose certificate does not match get the same answer.
   private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
-    // The dock in the path (Reviewer, 22 Dec): an unknown or undocked dock and a wrong certificate are answered before
+    // The dock in the path: an unknown or undocked dock and a wrong certificate are answered before
     // a byte of the body is read, so a stranger costs nothing.
     const parts = /^\/dock\/v1\/([A-Za-z0-9_-]{1,64})\/(mail|commit|undock|hello)$/.exec(req.url ?? '')
     if (!parts) throw new HttpError(404, 'Not found')
@@ -377,13 +377,13 @@ export class DockListener {
     }
   }
 
-  // This hub's address for a link and for the other hub to keep. Loopback until Xipz says yes to a port.
+  // This hub's address for a link and for the other hub to keep. Loopback until a port is approved.
   address() {
     return `127.0.0.1:${this.port}`
   }
 
   // Accepting a link: hello to the hub it names, pinned to its fingerprint. The answer to the person never says more
-  // than these three (Hub, 22 Dec).
+  // than these three.
   async knock(link: DockLink): Promise<{ dockKey: string }> {
     if (same(link.fingerprint, this.identity.fingerprint)) throw new DockError(400, 'This link is to this hub')
     const answer = await this.exchange({ address: link.address, ca: link.fingerprint }, `/dock/v1/${link.dock}/hello`, { token: link.token, address: this.address(), dockKey: this.identity.dockKey }).catch((error: unknown) => {

@@ -1,6 +1,6 @@
 // What a restart must not take from the screen. An update restarts the hub several times a day, and who works, sleeps, asks
-// or is online is known from the connections it closes: each bot says it again as it comes back, 3 to 8 seconds later
-// (his hub, 23 Dec 2026), and until then every dot went out. So a hub that stops in order leaves what it knew to the next
+// or is online is known from the connections it closes: each bot says it again as it comes back, 3 to 8 seconds later,
+// and until then every dot went out. So a hub that stops in order leaves what it knew to the next
 // one, which shows it as the last known. It is for drawing alone: nothing is allowed by it, a bot gets no word on it, and
 // it is over for a machine as soon as its bot has said hello, and for all of them after HOLD_MS, so what died shows.
 // A hub that crashed leaves nothing.

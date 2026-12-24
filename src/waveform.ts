@@ -24,10 +24,10 @@ export function waveformBytes(base64: string | undefined): number[] {
 export const barCount = (width: number) => Math.max(0, Math.floor((width + PITCH - BAR) / PITCH))
 
 // A sent note on a phone, as Discord iPhone draws one: about 2.1 bars a second of the note (its own
-// 3.8s note as 8 bars, his 12 Dec film), at least 8 and at most what fits. A bar is the byte at the
+// 3.8s note as 8 bars), at least 8 and at most what fits. A bar is the byte at the
 // start of its share of the waveform, not a mean, drawn on a fixed scale: 2pt and 24pt per 256 of
-// the byte, in whole points, at least 3pt (0 is 3pt, 128 is 14pt, 255 is 26pt). Measured by Devices
-// on 20 Dec from bot notes with made bytes (ramp, steps, constant) on his iPad. The bytes are the
+// the byte, in whole points, at least 3pt (0 is 3pt, 128 is 14pt, 255 is 26pt). Measured
+// from bot notes with made bytes (ramp, steps, constant) on an iPad. The bytes are the
 // same as on a computer, whose player is drawn as Discord's desktop (waveBars, barHeight).
 export const PHONE_BARS_PER_SEC = 2.1
 export const PHONE_MIN_BARS = 8
@@ -58,7 +58,7 @@ export function waveBars(bytes: ArrayLike<number>, count: number): number[] {
 export const barHeight = (value: number) => MIN_HEIGHT + Math.min(1, Math.max(0, value)) * (MAX_HEIGHT - MIN_HEIGHT)
 
 // The live strip while recording (Composer.tsx Wave), as Discord iPhone draws it: a 2pt dot up to
-// -45 dBFS, then 2pt plus 17pt across the 25 dB to -20 dBFS, the rest full. Read from his 12 Dec
+// -45 dBFS, then 2pt plus 17pt across the 25 dB to -20 dBFS, the rest full. Read from a
 // screen film (Discord's speech bars 10 / 17.3 / 18.7pt low / median / high, up to 22pt as one
 // enters, in device-pixel steps): fitted to the shape of the heights, the input level of neither
 // take being known. A stored note's bytes and its player are not drawn by this.

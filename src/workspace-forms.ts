@@ -1,5 +1,5 @@
 // The forms agents put beside their threads (a Briefing with questions, docs/briefing.md) that nobody has sent yet.
-// He missed two of them for a day (Xipz, 22 Dec), so the hub says which ones still wait for him: a form is open from
+// They can be missed, so the hub says which ones still wait for him: a form is open from
 // the version that asks him something new until it is sent, its agent closes it, or he dismisses it for himself.
 import fs from 'node:fs'
 import path from 'node:path'

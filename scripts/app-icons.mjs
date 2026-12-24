@@ -59,7 +59,7 @@ const shadow = (tile, strength) =>
   `<filter id="d" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="${BLUR}"/><feOffset dy="${DROP}" result="b"/><feFlood flood-color="${mix(tile, K, 0.65)}" flood-opacity="${strength}"/><feComposite in2="b" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
 // The same shadow without a filter, for a tile a browser draws as a picture: WebKit paints an SVG
 // filter inside an <img> or a CSS url() at one pixel per CSS pixel, so on a 3x screen the whole
-// mark goes soft (Xipz, 21 Dec: Satin and Mercury blurred beside the flat tiles on his iPhone).
+// mark goes soft (Satin and Mercury blurred beside the flat tiles on an iPhone).
 // Strokes 0.4 apart, widest and faintest first, each with the opacity that brings the stack to
 // the blurred edge's coverage there: the shadow's strength times the normal curve's tail.
 const tail = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2), e = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x / 2); return x >= 0 ? e / 2 : 1 - e / 2 }
