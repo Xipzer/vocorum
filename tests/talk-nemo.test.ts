@@ -52,6 +52,15 @@ test('its pieces begin words with a space, also where it began a new utterance, 
   await waitFor(() => words.at > 0.45)
   expect(await words.read(new Float32Array(1280))).toEqual([' No'])
   await waitFor(() => old.readyState === 3)
+  // A line that takes sound and says nothing for 10 s of it is given up for a new one, once.
+  const mute = program!
+  for (let i = 0; i < 126; i++) await words.read(new Float32Array(1280))
+  await waitFor(() => program !== mute)
+  await waitFor(() => mute.readyState === 3)
+  tell('session.created')
+  const fresh = program
+  for (let i = 0; i < 60; i++) await words.read(new Float32Array(1280))
+  expect(program).toBe(fresh)
   words.close()
   await waitFor(() => program!.readyState === 3)
   const last = program

@@ -18,6 +18,7 @@ import { TalkBot } from './talk/bot.ts'
 import { openHearing } from './talk/hearing.ts'
 import { loadFrom, log } from './talk/libs.ts'
 import { lightVoice } from './talk/mouth.ts'
+import { ownVoice } from './talk/own-voice.ts'
 import { twoStrengths, type Strength } from './talk/strengths.ts'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -100,13 +101,16 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   })
   if (ending) return
 
+  const address = process.env['VOCORUM_TALK_VOICE']
+  const own = address ? ownVoice(address, parts.voice, () => !!bot?.openRooms.length) : null
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({
     hub,
     token,
     hearing: parts.hearing,
-    voice: parts.voice,
+    voice: own?.voice ?? parts.voice,
     beforeJoin: () => {
+      own?.wake()
       const file = path.join(paths.root, 'voice-cert.pem')
       if (fs.existsSync(file)) tls.setDefaultCACertificates([...usual, fs.readFileSync(file, 'utf8')])
     },

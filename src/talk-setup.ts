@@ -298,7 +298,8 @@ export async function makeBot(config: HubConfig, paths: HubPaths, replace: boole
       if (now && !replace) throw new Error(OTHER_BOT)
       if (now) await store.revokeBot(TALK_MACHINE)
       const made = await store.addBot(TALK_MACHINE, guilds)
-      writeWhole(at.env, `# The key of this hub's Talk bot. Keep it to yourself.\nTALK_BOT_TOKEN=${made.clientId}:${made.secret}\n`)
+      const voice = readEnv(at.env)['VOCORUM_TALK_VOICE']
+      writeWhole(at.env, `# The key of this hub's Talk bot. Keep it to yourself.\nTALK_BOT_TOKEN=${made.clientId}:${made.secret}\n${voice ? `VOCORUM_TALK_VOICE=${voice}\n` : ''}`)
       fs.chmodSync(at.env, 0o600)
     }
     await store.setBotUser(TALK_MACHINE, 'Talk', snowflake)

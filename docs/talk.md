@@ -82,6 +82,18 @@ says whether it is ready, and where its log is. The log holds no word that was s
 - **It stops again and again:** most often the memory of the computer runs out. `vocorum talk status` and the log then say so.
 - **Answers come late:** the first sound takes a second or two on an ordinary processor, longer when the computer is busy.
 
+## A voice of your own
+
+If you run a voice server that is asked as OpenAI's is, Talk can speak with it. Put its address, with
+what it wants to be asked for, on a line of its own in `~/.vocorum/talk/talk.env`, and run `vocorum talk setup` again:
+
+```
+VOCORUM_TALK_VOICE=http://127.0.0.1:8000/v1/audio/speech?model=kokoro&voice=af_heart
+```
+
+It must send 24 kHz sound for `response_format: pcm`. A sentence it cannot say within 10 seconds is said by Talk's own
+voice. The text of the answers goes to that address, so use one you trust.
+
 ## Turn it off
 
 ```

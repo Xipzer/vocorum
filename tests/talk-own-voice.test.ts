@@ -1,0 +1,46 @@
+// A voice server of his own (src/talk/own-voice.ts), against a stand-in.
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { ownVoice } from '../src/talk/own-voice.ts'
+import { waitFor } from './helpers.ts'
+
+let server: http.Server
+let address = ''
+let works = true
+const asked: Array<Record<string, string>> = []
+
+beforeAll(async () => {
+  server = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += String(chunk)
+    asked.push({ path: req.url!, ...JSON.parse(body) })
+    res.writeHead(works ? 200 : 500).end(Buffer.from(Int16Array.of(0, 16384, -32768).buffer))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/audio/speech?model=kokoro&voice=af_heart`
+})
+afterAll(() => void server.close())
+
+test("it is asked for what its address says; what it cannot say, Talk's voice says; a sentence called off nobody", async () => {
+  const otherwise: string[] = []
+  const { voice } = ownVoice(address, async (text) => (otherwise.push(text), new Float32Array(1)), () => false)
+  expect([...(await voice('All is well.', new AbortController().signal))]).toEqual([0, 0.5, -1])
+  expect(asked).toEqual([{ path: '/v1/audio/speech', model: 'kokoro', voice: 'af_heart', input: 'All is well.', response_format: 'pcm' }])
+  works = false
+  expect(await voice('And now?', new AbortController().signal)).toHaveLength(1)
+  await expect(voice('Never mind.', AbortSignal.abort())).rejects.toThrow()
+  expect(otherwise).toEqual(['And now?'])
+  works = true
+})
+
+test('it is kept awake while a talk is open, and only then', async () => {
+  let open = false
+  asked.length = 0
+  ownVoice(address, async () => new Float32Array(0), () => open, 100)
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(asked).toEqual([])
+  open = true
+  await waitFor(() => asked.length > 1)
+  open = false
+})
