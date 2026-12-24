@@ -147,6 +147,9 @@ test('one of several goes alone, its Undo brings it back as it was, and after te
 })
 
 test('Undo opens what that one press closed, not what he stopped beside it, and the line stands where it stood', async () => {
+  // Undo holds for ten seconds: here they do not run out on a busy computer.
+  const real = Date.now, at = real()
+  vi.spyOn(Date, 'now').mockImplementation(() => at + Math.floor((real() - at) / 100))
   const ids = [await thread(notes, 'u1'), await thread(notes, 'u2'), await thread(notes, 'u3')]
   const { shares: [id] } = await c('/client/shares', 'POST', { user_id: toni.id, kind: 'thread', ids, from: 'start', files: false })
   const mine = async () => (await reads(his)).filter((name: string) => /^u\d$/.test(name)).sort()
@@ -164,6 +167,7 @@ test('Undo opens what that one press closed, not what he stopped beside it, and 
   await c(`/client/shares/undo/${all.undo}`)
   expect(await mine()).toEqual(['u1', 'u2', 'u3'])
   expect(await lines()).toEqual(before)
+  vi.restoreAllMocks()
   await c(`/client/shares/${id}`, 'DELETE')
 })
 
