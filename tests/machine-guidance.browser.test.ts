@@ -88,7 +88,7 @@ for (const phone of [false, true]) {
       await f.go(p, `#/c/${home}`)
       await box.fill(draft)
       expect.soft(await step.locator('b').innerText()).toBe('Machine setup')
-      expect.soft(await p.locator('.welcome-step', { hasText: 'Add a device' }).innerText()).toContain('Sign in')
+      expect.soft(await p.locator('.welcome-step', { hasText: phone ? 'Add a device' : 'Add your phone' }).innerText()).toContain('another device')
       if (phone) await step.tap()
       else await step.click()
       // Until the live connection is up, the row says it waits for the hub.
