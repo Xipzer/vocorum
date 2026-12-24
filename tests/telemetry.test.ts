@@ -119,6 +119,13 @@ test('a film keeps where it ran and the known numbers of it, and never which', (
   expect(cleanEvent({ k: 'film', t, m: 5, s: 'a.mp4', took: { first: -1, shown: 'many' } })).toEqual({ k: 'film', t, m: 5 })
 })
 
+test('older messages keep how long he waited and how they went in, and never where', () => {
+  const t = Date.now()
+  expect(cleanEvent({ k: 'history-wait', t, m: 5, v: 'thread', s: 'top', ms: 1200, n: 'div.chat-history', x: 0.5, text: 'hello', id: '1400000000000000123' })).toEqual({ k: 'history-wait', t, m: 5, v: 'thread', s: 'top', ms: 1200 })
+  expect(cleanEvent({ k: 'history-landing', t, m: 5, v: 'thread', s: 'edge', ms: 340, c: 100, dy: 4 })).toEqual({ k: 'history-landing', t, m: 5, v: 'thread', s: 'edge', ms: 340, c: 100 })
+  expect(cleanEvent({ k: 'history-landing', t, m: 5, s: 'cold', c: 50 })).toEqual({ k: 'history-landing', t, m: 5, c: 50 })
+})
+
 test('a voice cut off keeps when, what was let go and what the output adds, and nothing else', () => {
   const t = Date.now()
   expect(cleanEvent({ k: 'voice-gap', t, m: 5, v: 'thread', ms: 1200, s: 'late', n: 'button.mic', x: 0.5, text: 'hello', user_id: 'someone' })).toEqual({ k: 'voice-gap', t, m: 5, v: 'thread', ms: 1200, s: 'late' })

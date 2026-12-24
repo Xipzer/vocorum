@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { waitSeen } from './history-record.ts'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
@@ -91,9 +92,15 @@ export function Fetching() {
   useLayoutEffect(() => {
     const el = box.current
     if (!el || typeof IntersectionObserver === 'undefined') return
-    const seen = new IntersectionObserver((all) => { el.toggleAttribute('data-seen', all.at(-1)!.isIntersecting) })
+    let gone: (() => void) | undefined
+    const seen = new IntersectionObserver((all) => {
+      const here = all.at(-1)!.isIntersecting
+      el.toggleAttribute('data-seen', here)
+      if (!here) gone = void gone?.()
+      else if (el.closest('.chat-history')) gone ??= waitSeen(el.closest('[data-gap]') ? 'gap' : 'top')
+    })
     seen.observe(el)
-    return () => seen.disconnect()
+    return () => { seen.disconnect(); gone?.() }
   }, [])
   return <span ref={box} className="fetching" aria-hidden="true"><i className="fetching-mark loading-mark quiet"><V /></i></span>
 }

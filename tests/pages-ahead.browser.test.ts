@@ -7,7 +7,7 @@ import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { coasted, fling } from './fling-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
+beforeAll(async () => { if (behaviour) { f = await startFold({ motion: true }); await f.hub.telemetry.set(true) } }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const list = (p: Page) => p.locator('.app > .chat .chat-history')
@@ -85,6 +85,8 @@ test.skipIf(!behaviour)('phone: a page asked for ahead that fails is no fault he
 // rest that never came: 18 s at the top with the V turning, in the Simulator.
 test.skipIf(!behaviour)('phone, slow net: flicking on at the top without a rest, the pages above go in between two flicks', { timeout: 180_000 }, async () => {
   const { p, sent, asked } = await open('Restless harbour', 700)
+  const kept: Array<{ k: string; s?: string; c?: number; ms?: number }> = []
+  p.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('telemetry')) kept.push(...(r.postDataJSON()?.events ?? [])) })
   try {
     const rows = (await place(p)).rows
     let first = 0
@@ -100,5 +102,8 @@ test.skipIf(!behaviour)('phone, slow net: flicking on at the top without a rest,
     await p.waitForTimeout(2500)
     const there = await list(p).locator('[id^="m-"]').evaluateAll((all) => all.map((el) => el.id.slice(2)))
     expect(there).toEqual(sent.slice(-there.length).map((m) => m.id))
+    // The record of the device says it too.
+    await expect.poll(() => kept.filter((e) => e.k === 'history-landing' && e.s === 'edge').length, { timeout: 40_000 }).toBeGreaterThan(0)
+    console.log('RECORD', JSON.stringify({ engine, kept: kept.filter((e) => e.k.startsWith('history-')).map(({ k, s, c, ms }) => [k, s, c, ms]) }))
   } finally { await p.context().close() }
 })

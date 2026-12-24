@@ -123,6 +123,8 @@ export class Following {
   private his = 0
   private wheel: false | 'armed' | 'moving' = false
   private panEnded = false
+  /** The glide was ended at the list's top for a page that is here (ranOut). */
+  cut = false
   private pending?: { ready: Promise<void>; done: () => void; check: () => void; here: boolean }
   // Until when Jump to present has the list (TAKEN), and the frames for which it has switched the
   // list's own scrolling off to end a fling (toPresent).
@@ -310,7 +312,7 @@ export class Following {
   private ranOut(el: HTMLElement) {
     if (!SYSTEM_GLIDE || this.held || this.finger || this.wheel || el.scrollTop > 0 || !this.fling) return false
     this.still(el)
-    return true
+    return this.cut = true
   }
 
   // A pressed mouse or finger, a fling and a selection keep their own place.

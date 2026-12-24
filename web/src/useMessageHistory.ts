@@ -4,13 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { hubAway } from './writes.ts'
 import { onBack } from './hub-away.ts'
+import { historyLanded, historyMoved } from './history-record.ts'
 import { isEnd, listTop, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { travellingList } from './scroll-anchor.ts'
 
 // `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
 // `ran`: the list has run to its top since (the status bar's tap), away from the rows he saw then.
 // `above`: held for rows the chat has and draws only now, from when that number was this.
-type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; ran?: string; arrived?: true; above?: number }
+type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; ran?: string; arrived?: true; count?: number; above?: number }
 
 // The first row after a page boundary can gain a date or lose its header.
 // Prefer a whole row beyond it. Keep neighbours at their own content offsets
@@ -162,6 +163,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       el.dataset.prepending = 'true'
     }
     anchor.current.arrived = true
+    anchor.current.count = store.data.messages[channel]?.list.length
     // The store asks again after the last moving pane has settled. Save the
     // actual offset here, including movement not yet reported by a scroll event.
     anchor.current.scroll = el.scrollTop
@@ -304,6 +306,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     }
     keepAnchor(a, el, entry.loading, !entry.loading || own || !follow.holding(el))
     if (own ? a.above === above : entry.loading) return
+    if (a.arrived) historyLanded(el, follow.cut ? 'edge' : 'rest', entry.list.length - (a.count ?? entry.list.length))
+    follow.cut = false
     anchor.current = null; delete el.dataset.prepending
     if (!a.gap && !own) setState('ready')
   }, [entry, state, scroller, follow, above])
@@ -537,6 +541,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', ' '].includes(key)) input(['Home', 'PageUp', 'ArrowUp'].includes(key) || key === ' ' && shift)
     },
     scrolled: (el: HTMLElement) => {
+      historyMoved(el)
       if (anchor.current) {
         anchor.current.scroll = el.scrollTop
         if (travellingList(el)) anchor.current.ran = entry?.list[0]?.id
