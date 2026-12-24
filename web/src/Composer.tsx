@@ -54,7 +54,7 @@ import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, likelyKeyboard, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { boxWords, sentWords, tidyNames } from './box-names.ts'
-import { editBox, insertedInput, keepSelection } from './message-box.ts'
+import { editBox, focusBox, insertedInput, keepSelection } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
@@ -637,6 +637,8 @@ function uploadedBatch(draft: string, files: DraftFile[]) {
 
 const sameUpload = (f: TargetDraft['files'][number], u: DraftFile) =>
   f.key === u.key && f.upload === u.attachment?.id && f.name === uploadName(u) && f.description === u.description
+
+const onRim = (target: EventTarget) => target instanceof Element && target.matches('.composer-box, .composer')
 
 // A failed send's words are back in the box; the revision they get there is stamped once it is known.
 const PUT_BACK = -2
@@ -2272,7 +2274,11 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="composer-box">
+      {/* On a phone the box has a rim around its text, where a thumb often lands: that is a press on the text too. */}
+      <div className="composer-box" {...(touchPhone && !recording && {
+        onMouseDown: (e: React.MouseEvent) => { if (onRim(e.target)) e.preventDefault() },
+        onClick: (e: React.MouseEvent) => { if (onRim(e.target) && textarea.current && !textarea.current.disabled) focusBox(textarea.current) },
+      })}>
         {startsHere && !target && (
           <NewThreadModel channelId={channelId} agent={namesAgent(text)} openSheet={setSheet}
             fixed={uploads.length || retained ? 'Attachments start with the channel’s model' : replyTo ? 'Replies start with the channel’s model' : null} />

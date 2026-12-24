@@ -42,6 +42,33 @@ for (const [device, size] of [['phone', 'phone'], ['iPad', { width: 1366, height
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('phone: a thumb on the rim of the message box writes, and beside a button presses it', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await box(p).waitFor()
+    const edge = (await p.locator('.composer-box').boundingBox())!
+    const right = edge.x + edge.width - 3, foot = edge.y + edge.height - 3, middle = edge.x + edge.width / 2
+    const writes = () => box(p).evaluate((el) => el === document.activeElement)
+    // By the mouse: Chromium moves a tap near two targets to the one it takes for meant.
+    for (const y of [edge.y + 3, foot]) {
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      await p.mouse.click(middle, y)
+      await expect.poll(writes).toBe(true)
+    }
+    await box(p).fill('From the corner')
+    await box(p).evaluate((el) => el.addEventListener('blur', () => { document.body.dataset['left'] = 'yes' }, { once: true }))
+    await p.mouse.click(middle, foot)
+    expect(await writes()).toBe(true)
+    expect(await p.evaluate(() => document.body.dataset['left'])).toBeUndefined()
+    const at = (x: number, y: number) => p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.className.split(' ').pop(), [x, y])
+    expect([await at(edge.x + 4, foot), await at(edge.x + 4, edge.y + 8), await at(right, foot - 4)]).toEqual(['attach', 'attach', 'send'])
+    await p.touchscreen.tap(right, foot - 4)
+    await p.locator('.message', { hasText: 'From the corner' }).waitFor()
+    await expect.poll(() => box(p).inputValue()).toBe('')
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const [why, name, says] of [
   ['a page that may not record', null, 'Microphone unavailable: it needs the app, or an https address.'],
   ['access refused', 'NotAllowedError', 'Microphone unavailable: access is off. Allow it for Vocorum in this device’s settings.'],

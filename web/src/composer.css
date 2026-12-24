@@ -564,6 +564,25 @@
   .composer textarea {
     padding: 6px 4px 11px 0;
   }
+  /* To a finger the buttons reach the box's edges; what is left of its rim is the text's (Composer.tsx). */
+  .composer > .icon-button {
+    --past: 0px;
+    position: relative;
+  }
+  .composer > .icon-button::after {
+    content: '';
+    position: absolute;
+    inset: 0 calc(var(--past) * -1) calc(-7px - var(--past));
+  }
+  .composer:first-child > .icon-button::after {
+    top: calc(-7px - var(--past));
+  }
+  .composer > .icon-button:first-child::after {
+    left: calc(-7px - var(--past));
+  }
+  .composer > .icon-button:last-child::after {
+    right: calc(-7px - var(--past));
+  }
   .composer-box > .footer-line {
     padding: 0 12px 4px 16px;
   }
@@ -648,17 +667,12 @@
   height: 18px;
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .composer .send {
-    position: relative;
+  /* The whole slot is Send's to a finger. */
+  .composer > .send {
+    --past: 4px;
     width: 36px;
     height: 36px;
     margin: 4px;
-  }
-  /* The whole slot is Send's to a finger. */
-  .composer .send::before {
-    content: '';
-    position: absolute;
-    inset: -4px;
   }
   .composer .send > svg {
     width: 22px;
