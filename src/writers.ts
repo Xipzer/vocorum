@@ -43,7 +43,7 @@ export const sourceLines = (content: string): Source[] =>
 
 // One prompt written out for another agent, whom Kimaki calls so. A person's has his name there, and the line under it is his own
 // words. Several merged into one have no one writer.
-const WRITTEN_OUT = '-# » **CLI:** '
+const WRITTEN_OUT = '-# » **CLI:**'
 
 export class Writers {
   constructor(private readonly hub: Hub) {}
