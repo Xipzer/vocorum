@@ -19,6 +19,7 @@ async function fixture() {
     api: { postMessage }, userOf: (device: { userId: string }) => device.userId,
     access: { viewable: async () => ({ type: 11 }), can: async () => true },
     twin: { sentBefore: async () => null, prisma: { user: { findMany: async () => [] } } },
+    agentChats: { has: () => true },
   } as unknown as Hub)
   onTestFinished(async () => {
     await setImmediate()
