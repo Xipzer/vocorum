@@ -356,10 +356,11 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     return () => observer.disconnect()
   }, [scroller, filling])
 
+  const holeUp = (el: HTMLElement) => { const gap = gapFrom.current(el); return gap?.fromNewer ? gap : undefined }
   const reserve = useRef(() => {})
   reserve.current = () => {
     const el = scroller.current
-    if (quiet.current || !el || !spare.current || filling || state === 'error' || !entry?.hasMore || !entry.list.length || !nearTop(el)) return
+    if (quiet.current || !el || !spare.current || filling || !entry?.list.length || !(holeUp(el) || (state !== 'error' && entry.hasMore && nearTop(el)))) return
     quiet.current = window.setTimeout(() => {
       quiet.current = undefined
       const el = scroller.current
@@ -372,9 +373,14 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const ready = useRef(() => {})
   ready.current = () => {
     const el = scroller.current
-    if (!el || !spare.current || filling || state === 'error' || !entry?.hasMore || !nearTop(el) || entry.loading || anchor.current) return
+    if (!el || !spare.current || filling || !entry || entry.loading || anchor.current) return
+    // The messages missing on his way up come before the ones above them: away for more than a page, he came to that
+    // hole with his first flick from the newest message, and read an outline with the V in the middle of the chat
+    // (R166).
+    const hole = holeUp(el)
+    if (!hole && (state === 'error' || !entry.hasMore || !nearTop(el))) return
     spare.current--
-    void older()
+    void (hole ? fill(hole.after, hole.fromNewer) : older())
   }
   // As the chat has opened, and as each page lands.
   useEffect(() => reserve.current(), [entry, filling, state, pausing])
@@ -412,13 +418,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       }
     }
   }
-  const nearGap = useRef(() => {})
-  // Installing a distant window can move a gap through the viewport twice
-  // before the destination lands. Resume prefetch on the next reader input.
-  const landing = useRef(false)
-  nearGap.current = () => {
-    const el = scroller.current
-    if (paused() || landing.current || !el?.clientHeight || !entry?.gaps?.length || entry.loading || anchor.current || dragging.current) return
+  // The gap nearest to what he sees, no further than `within` px.
+  const gapFrom = useRef((_: HTMLElement, __?: number): { after: string; distance: number; fromNewer: boolean } | undefined => undefined)
+  gapFrom.current = (el, within = Infinity) => {
+    if (paused() || landing.current || !el.clientHeight || !entry?.gaps?.length || dragging.current) return undefined
     const view = el.getBoundingClientRect()
     let nearest: { after: string; distance: number; fromNewer: boolean } | undefined
     for (const mark of el.querySelectorAll<HTMLElement>('[data-gap]')) {
@@ -426,8 +429,18 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (after === failed || !entry.gaps.some((g) => g.after === after)) continue
       const r = mark.getBoundingClientRect()
       const distance = Math.max(0, r.top - view.bottom, view.top - r.bottom)
-      if (distance <= reach(el) && (!nearest || distance < nearest.distance)) nearest = { after, distance, fromNewer: r.top + r.height / 2 < view.top + view.height / 2 }
+      if (distance <= within && (!nearest || distance < nearest.distance)) nearest = { after, distance, fromNewer: r.top + r.height / 2 < view.top + view.height / 2 }
     }
+    return nearest
+  }
+  const nearGap = useRef(() => {})
+  // Installing a distant window can move a gap through the viewport twice
+  // before the destination lands. Resume prefetch on the next reader input.
+  const landing = useRef(false)
+  nearGap.current = () => {
+    const el = scroller.current
+    if (!el || !entry || entry.loading || anchor.current) return
+    const nearest = gapFrom.current(el, reach(el))
     if (nearest) void fill(nearest.after, nearest.fromNewer)
   }
   // After the chat's own layout effects have put the reader in his place (the anchor is taken from

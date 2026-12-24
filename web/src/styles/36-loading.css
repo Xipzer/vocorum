@@ -35,10 +35,11 @@
   padding: 24px;
 }
 /* Where more of a list is on its way (LoadingRows.tsx Fetching): in the middle of what he sees of that room. It lies
-   over it and takes none: 45% down the list, as far as the room reaches. A list's own edge has one only while a
+   over it and takes none: 45% down the list, as far as the room reaches, and is cut there: an iPhone moves it by itself
+   while the list glides. A list's own edge has one only while a
    page is asked for (data-prepending). */
 .fetching-room { position: relative; }
-.fetching { position: absolute; inset: 0; pointer-events: none; }
+.fetching { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 .fetching > .fetching-mark.quiet { position: sticky; top: calc(45% - 24px); width: 48px; height: 48px; margin: 8px auto; }
 .fetching:not([data-seen]) > .fetching-mark.quiet { display: none; }
 /* No taller than the edge, and not over its words, which a keyboard brings up. */
