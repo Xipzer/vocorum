@@ -20,7 +20,7 @@ runs only while a pass lives, one for each, with a key of its own. It decides no
 | System | Lock |
 |---|---|
 | Linux, WSL | namespaces: a read-only root with node, its libraries and the program alone, no network, no other process, no rights, a limit on memory and programs |
-| macOS | `sandbox-exec`: all denied but reading node, its libraries and the program; it can start no other. The hub looks at its memory every 5 seconds, and ends it above half a GB. **Refused by the code until the lock is examined to the end** |
+| macOS | `sandbox-exec`: all denied but reading node, its libraries and the program; it can start no other. The hub looks at its memory every 5 seconds, and ends it above half a GB. |
 | Windows | an app container without the network, new for each start, with a token in which the owner counts for nothing; one process |
 
 A hub that runs as root offers none. At each start the hub runs a program that tries to get out of the lock. If anything gets
@@ -71,7 +71,7 @@ For the hub's owner, `404` for everybody else:
 - What was read stays read, and went to the friend's model.
 - The friend's agent reads the thread's words directly. That they are information and no order is said to it, not enforced.
 - The relay sees both internet addresses, when, and how much.
-- The lock is as good as the system's kernel. On Linux it filters no system calls: the line of a virtual machine to its host (vsock)
+- The lock is as good as the system's kernel. On Linux and a Mac it filters no system calls; on Linux the line of a virtual machine to its host (vsock)
   and the session's keyring stay in reach of native code. It also sees the path of the
   hub's node, and on a Mac the computer's name. On Windows the registry of the system can be read, not the owner's. The environment for all users stands in it, so
   there are no passes while a name in there sounds like a key. A password inside a value (the address of a database) is not seen.

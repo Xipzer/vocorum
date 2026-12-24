@@ -26,8 +26,8 @@ type Started = { command: string; args: string[]; env?: NodeJS.ProcessEnv; cwd?:
 // Node's own fence, inside the system's. Without the flags for it there are no files, no programs, no add-ons and no workers.
 export const FENCE = (dir: string) => ['--permission', `--allow-fs-read=${path.join(dir, '*')}`, '--disallow-code-generation-from-strings', '--max-old-space-size=128', '--no-warnings']
 
-/** What this computer is taken for (tests set it). `macTried`: the Mac's lock is not examined to the end, so passes are refused there. */
-export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', macTried: false, uid: process.getuid?.() ?? null }
+/** What this computer is taken for (tests set it). */
+export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', uid: process.getuid?.() ?? null }
 
 // --- Linux: a root of its own with node, its libraries and the program, nothing else; no network, no other process, no rights.
 // `$1` an empty folder, `$2` node, `$3` the folder with the program, then node's arguments. Any step that fails ends it.
@@ -242,7 +242,6 @@ async function startOf(inside: Inside, keep: string): Promise<Started> {
     return { command: command!, args }
   }
   if (SYSTEM.platform === 'darwin') {
-    if (!SYSTEM.macTried) throw new Error('Passes don’t work on a Mac yet')
     const node = fs.realpathSync(process.execPath), dir = fs.realpathSync(inside.dir)
     // Homebrew's node ends at once when it cannot read its OpenSSL settings, which stand outside.
     return { command: '/usr/bin/sandbox-exec', args: ['-p', macProfile(node, dir), node, ...flags(dir)], env: { OPENSSL_CONF: '/dev/null' }, cwd: '/' }
@@ -262,10 +261,11 @@ async function startOf(inside: Inside, keep: string): Promise<Started> {
 }
 
 // A Mac has no limit on memory to start it with, so it is looked at. It can start no other program: one number is all of it.
-// Half a GB, for what macOS has compressed is not counted: one of 1.2 GB was seen as 0.9.
+// One whose size cannot be read four times in a row is ended too. Half a GB, for what macOS has compressed is not counted: one of 1.2 GB was seen as 0.9.
 const MOST_KB = 500_000
 function lean(child: ChildProcess) {
-  const look = setInterval(() => void run('/bin/ps', ['-o', 'rss=', '-p', String(child.pid)], { timeout: 5_000 }).then(({ stdout }) => { if (Number(stdout) > MOST_KB) child.kill('SIGKILL') }, () => {}), 5_000)
+  let blind = 0
+  const look = setInterval(() => void run('/bin/ps', ['-o', 'rss=', '-p', String(child.pid)], { timeout: 4_000 }).then(({ stdout }) => { blind = 0; return Number(stdout) > MOST_KB }, () => ++blind > 3).then((end) => { if (end) child.kill('SIGKILL') }), 5_000)
   look.unref()
   child.once('close', () => clearInterval(look))
   child.once('error', () => clearInterval(look))
