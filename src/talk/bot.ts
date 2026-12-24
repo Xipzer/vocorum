@@ -7,7 +7,7 @@ import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import type { Client, Message, PartialMessage, VoiceState } from 'discord.js'
 import { discordLib, log, voiceLib } from './libs.ts'
 import { TalkLoop, type LoopHooks, type LoopParts } from './loop.ts'
-import { runEnded, Sentences } from './speech.ts'
+import { agentText, runBegan, runEnded, Sentences } from './speech.ts'
 
 /** How fast he hears it (the hub's voice-speed.ts): while he holds, the hub says so every 2 s, and a hold
  *  not said again is over, so that a lost release does not leave it fast. */
@@ -42,10 +42,19 @@ type Room = {
   /** His last turn, until its answer is heard: he may only have paused. */
   open: Turn | null
   posting: Promise<void>
+  /** The agent is at work, or may be: a message of a person's came, and no end of a run since. */
+  running: boolean
+  /** When his last turn was posted. */
+  asked: number
+  /** That turn stopped a run, whose last words may still come. Kimaki's messages do not say what they answer, but the
+   *  end of a run says when it began: until then what comes is kept here, not said. */
+  held: Map<string, { at: number; content: string }> | null
 }
 /** `shown`: the agent has put something of its work into the thread. */
 type Turn = { id: string; at: number; shown: boolean }
 
+// How his turns are known when they come back from the hub as his messages.
+const NONCE = 'talk-'
 // The hub makes a turn of his longer for a minute (talk-post.ts); some of it goes by on the way.
 const JOINS_MS = 50_000
 // What Kimaki posts as a run starts is no work yet.
@@ -69,7 +78,7 @@ export class TalkBot {
       rest: { api: `${options.hub}/api`, version: '10' },
     })
     this.client.on('voiceStateUpdate', (before, now) => void this.onVoice(before, now).catch((error: Error) => log('talk: a room could not be opened:', error.message)))
-    this.client.on('messageCreate', (m) => this.onMessage(m))
+    this.client.on('messageCreate', (m) => (this.onAsked(m), this.onMessage(m)))
     this.client.on('messageUpdate', (_, m) => this.onMessage(m))
     this.client.on('raw', (p: { t?: string; d?: unknown }) => {
       if (p.t === 'VOICE_LISTENER_SPEED' && p.d) this.onSpeed(p.d as Record<string, unknown>)
@@ -189,8 +198,9 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve() }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), running: false, asked: 0, held: null }
     this.rooms.set(threadId, room)
+    const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {
       if (s.status === VoiceConnectionStatus.Destroyed) this.close(room)
       // Cut off from the hub's voice while he is still there: a new connection, if this one does not come back.
@@ -203,6 +213,7 @@ export class TalkBot {
     connection.on('error', (error) => log('talk: the connection of a room:', error.message))
     try {
       await entersState(connection, VoiceConnectionStatus.Ready, AbortSignal.any([room.over.signal, AbortSignal.timeout(10_000)]))
+      room.running = (await atWork) || room.running
       loop.start()
       log(`talk: talking in thread ${threadId}`)
     } catch (error) {
@@ -228,12 +239,14 @@ export class TalkBot {
     room.cut = false
     room.since = Date.now()
     room.before = room.newest
+    room.held = new Map()
     const half = room.open
     const turn: Turn = (room.open = { id: '', at: Date.now(), shown: false })
     try {
       await (room.posting = room.posting.catch(() => {}).then(() => this.post(room, turn, text, half)))
     } catch (error) {
       if (room.open === turn) room.open = null
+      room.held = null
       log(`talk: his turn could not be posted in thread ${room.threadId}:`, (error as Error).message)
       if (this.rooms.get(room.threadId) !== room) return
       room.loop.say('I could not send that to the thread.')
@@ -255,16 +268,48 @@ export class TalkBot {
     turn.id = await postTurn(this.options, room, text)
   }
 
+  private async isAtWork(threadId: string) {
+    const thread = await this.client.channels.fetch(threadId)
+    if (!thread?.isThread()) return true
+    const last = (await thread.messages.fetch({ limit: 1 })).first()
+    return last !== undefined && !(last.author.bot && runEnded(last.content))
+  }
+
+  private onAsked(m: Message) {
+    const room = this.rooms.get(m.channelId)
+    if (!room || m.author.bot || m.system) return
+    // His own turn, as postTurn sent it. A typed one may only wait its turn: what is being said goes on.
+    if (String(m.nonce ?? '').startsWith(NONCE)) {
+      room.asked = m.createdTimestamp
+      room.before = m.id
+      room.held = room.running ? new Map() : null
+    }
+    room.running = true
+  }
+
   private onMessage(m: Message | PartialMessage) {
     const room = this.rooms.get(m.channelId)
     if (!room || !m.author?.bot || m.author.id === this.client.user?.id || m.content == null) return
     if (BigInt(m.id) > BigInt(room.newest)) room.newest = m.id
     if (m.createdTimestamp < room.since - 1000 || BigInt(m.id) <= BigInt(room.before)) return
     if (room.open && !STARTS.test(m.content)) room.open.shown = true
+    const ended = runEnded(m.content)
+    const began = ended ? runBegan(m.content, m.createdTimestamp) : null
+    // The end of the run that his turn came into: what is held answers something else, and what comes now is his.
+    if (room.held && began !== null && began < room.asked) return void (room.held = null)
+    if (ended) room.running = false
     if (room.cut) return
     const reply = (room.reply ??= new Sentences((s) => room.loop.say(s)))
+    if (room.held) {
+      room.held.set(m.id, { at: m.createdTimestamp, content: m.content })
+      if (!ended) return
+      const held = [...room.held].filter(([, h]) => agentText(h.content))
+      room.held = null
+      // The last words before the end are the run's own in any case, unless they are older than it.
+      for (const [i, [id, h]] of held.entries()) if (began !== null && h.at >= (i === held.length - 1 ? began - 1000 : began)) reply.update(id, h.content)
+    }
     reply.update(m.id, m.content)
-    if (!runEnded(m.content)) return
+    if (!ended) return
     reply.flush()
     room.open = null
     void room.loop.endReply()
@@ -277,7 +322,7 @@ class Refused extends Error {}
 /** His turn as his own message, or the rest of the one it `joins`. One nonce, so the one retry after a lost answer is the same message; what
  *  the hub refuses (he left the room, or the text looks like a secret) is not tried again. */
 export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, joins?: string): Promise<string> {
-  const nonce = `talk-${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+  const nonce = `${NONCE}${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
   const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, ...(joins && { joins }) })
   for (let last = false; ; last = true) {
     const response = await fetch(`${hub}/hub/talk/messages`, {

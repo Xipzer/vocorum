@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { agentText, runEnded, Sentences, spoken } from '../src/talk/speech.ts'
+import { runBegan, agentText, runEnded, Sentences, spoken } from '../src/talk/speech.ts'
 
 const saying = () => {
   const said: string[] = []
@@ -73,4 +73,12 @@ test('words left at a message\'s end go with the next message, or are said when 
   s.update('m3', '-# ┣ shell _ls_')
   s.flush()
   expect(said).toHaveLength(2)
+})
+
+test('when a run began, by its last line: rounded down as Kimaki does', () => {
+  const at = 10_000_000
+  const took = (time: string) => at - runBegan(`Done.\n-# *main ⋅ ${time} ⋅ 31% ⋅ some-model ⋅ build*`, at)!
+  expect(['<1s', '3s', '59s', '1m 0s', '2m 30s', '1h 5m'].map(took)).toEqual([0, 3000, 59_000, 60_000, 150_000, 3_900_000])
+  expect(runBegan('-# *using some/model ⋅ build*', at)).toBeNull()
+  expect(runBegan('-# ✗ No credit left.', at)).toBeNull()
 })

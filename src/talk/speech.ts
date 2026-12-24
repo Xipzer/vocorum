@@ -23,6 +23,16 @@ export const agentText = (content: string) =>
 /** The footer of a run, or its failure: the agent's turn is over. */
 export const runEnded = (content: string) => content.split('\n').some((line) => FOOTER.test(line.trim()) || FAILED.test(line))
 
+const TOOK = /^-# \*[^*]*?⋅ (?:<1s|(?:(\d+)h )?(?:(\d+)m ?)?(?:(\d+)s)?) ⋅/
+
+/** The latest moment a run can have begun, from its footer and when that was posted: Kimaki rounds down what it took.
+ *  Null for a message without one. */
+export function runBegan(content: string, postedAt: number): number | null {
+  const footer = content.split('\n').map((line) => line.trim()).findLast((line) => FOOTER.test(line))
+  const took = footer === undefined ? null : TOOK.exec(footer)
+  return took && postedAt - (Number(took[1] ?? 0) * 3600 + Number(took[2] ?? 0) * 60 + Number(took[3] ?? 0)) * 1000
+}
+
 // Each closed code block as "Code omitted.", and nothing from a block still being written on.
 function readable(text: string): string {
   const closed = text.replace(/```[\s\S]*?```/g, ' Code omitted. ')

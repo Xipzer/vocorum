@@ -41,6 +41,8 @@ is missing, run `vocorum talk setup` again.
 - **Speak normally.** A short pause to think does not end your turn. If you go on before you hear the
   answer, both parts become one message, unless the agent has already shown some work.
 - **Speak over the answer** to stop it. "Yes" or "mhm" while it speaks does not.
+- **Speak while the agent still works** and it stops for your new message. You hear the answer to that one when it is
+  complete, not piece by piece: only then is it certain that nothing of the old answer is in it.
 - **How fast it speaks** is the button with a number on the call screen: press it for 1× to 2×, or hold it to hear
   this part faster. Your speed is kept for next time, on every device.
 - **Code is not read out.** It says "Code omitted"; the thread has it.

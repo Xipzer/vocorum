@@ -31,6 +31,8 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const messages = async () => (await owner.json(`/client/channels/${thread}/messages`)).messages as Array<{ content: string; talk?: boolean; author: { id: string } }>
 
 async function talk() {
+  // The run before is over.
+  await answers(FOOTER)
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
   const heard = { frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
   ws.on('message', (data, binary) => {
@@ -78,6 +80,8 @@ const answers = async (...texts: string[]) => {
 }
 const posted = (text: string) => waitFor(async () => (await messages()).some((m) => m.content === text))
 const FOOTER = '-# *main ⋅ 3s ⋅ 1% ⋅ some-model ⋅ build*'
+// Of a run that began after his last turn, although a run was going when he took it.
+const HIS_FOOTER = FOOTER.replace('3s', '<1s')
 
 beforeAll(async () => {
   t = await startTestHub()
@@ -228,7 +232,7 @@ test('a loud "mhm" may end the answer, but is not posted', async () => {
   await posted('Yes.')
   // One that says something is posted, also when it ended the reply.
   const before = room.heard.frames
-  await answers('Shall I delete the old ones? They are of no use. Nobody reads them.')
+  await answers('Shall I delete the old ones? They are of no use. Nobody reads them.', HIS_FOOTER)
   await waitFor(() => room.heard.frames > before + 25)
   await room.loud(450)
   says('Yeah.')
@@ -259,7 +263,7 @@ test('he pauses and goes on before the answer is heard: one message, and only th
   await posted('Move the yellow lamps to the second page.')
   await waitFor(async () => !(await mine()).includes('Move the yellow lamps'))
   expect(await mine()).not.toContain('to the second page.')
-  await answers('Moved.', FOOTER)
+  await answers('Moved.', HIS_FOOTER)
   await waitFor(() => said.includes('Moved.'))
 
   // A hub that answers slowly, and a connection that breaks between the halves, after the hub took the words. He
@@ -295,7 +299,7 @@ test('he pauses and goes on before the answer is heard: one message, and only th
     options.hub = real
     between.close()
   }
-  await answers('Painted.', FOOTER)
+  await answers('Painted.', HIS_FOOTER)
   await waitFor(() => said.includes('Painted.'))
 
   // The agent has shown work: that stays under the words that asked for it.
@@ -307,6 +311,52 @@ test('he pauses and goes on before the answer is heard: one message, and only th
   says('but keep the first one.')
   await posted('but keep the first one.')
   expect(await mine()).toEqual(expect.arrayContaining(['Tidy the list', 'but keep the first one.']))
+  await room.leave()
+}, 60_000)
+
+// Kimaki says of no message what it answers: a stopped run's last words can come after his new turn is in the thread.
+test('an answer to a turn that was replaced or stopped is shown, never spoken; the answer to his last one is', async () => {
+  const footer = (since: number) => `-# *main ⋅ ${Math.floor((Date.now() - since) / 1000)}s ⋅ 1% ⋅ some-model ⋅ build*`
+  const room = await talk()
+  // Replaced: he went on, and the answer to the half comes in that moment.
+  says('Book a table for two')
+  await posted('Book a table for two')
+  await wait(1500)
+  says('no, for six.')
+  await posted('Book a table for two no, for six.')
+  let began = Date.now()
+  await answers('A table for two is booked.')
+  await wait(2300)
+  await answers('For six then.', '-# ┣ shell _book 6_', 'A table for six is booked.')
+  expect(said).toEqual([])
+  await answers(footer(began + 1000))
+  await waitFor(() => said.length === 2)
+  await wait(300)
+  expect(said).toEqual(['For six then.', 'A table for six is booked.'])
+  expect((await messages()).some((m) => m.content === 'A table for two is booked.')).toBe(true)
+
+  // The run before ends by itself just after his next turn: what it said is not the answer, what follows is, at once.
+  await waitFor(() => room.heard.frames > 25 && Date.now() - room.heard.last > 400)
+  says('How many chairs are there?')
+  await posted('How many chairs are there?')
+  began = Date.now()
+  await answers('-# ┣ shell _count_')
+  await wait(1500)
+  says('And how many lamps?')
+  await posted('And how many lamps?')
+  await answers('There are ten chairs.', footer(began))
+  await answers('There are four lamps.')
+  await waitFor(() => said.includes('There are four lamps.'))
+  await answers(footer(Date.now()))
+
+  // Nothing was at work: no wait for the end.
+  await wait(2500)
+  says('And tables?')
+  await posted('And tables?')
+  await answers('One table.')
+  await waitFor(() => said.includes('One table.'))
+  expect(said.join(' ')).not.toMatch(/chairs|for two/)
+  await answers(FOOTER)
   await room.leave()
 }, 60_000)
 
