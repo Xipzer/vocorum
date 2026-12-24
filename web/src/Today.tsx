@@ -15,7 +15,7 @@ import { formAsks } from './open-forms.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
-import { LoadingRows, Outlines, type OutlineRow } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { useMessageAge, useRunAge } from './message-age.ts'
 import { isUnopened, OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import type { Jump } from './Panels.tsx'
@@ -162,8 +162,7 @@ const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unrea
   </>
 })
 
-const Head = ({ children, count }: { children: string; count: number }) => <h3 className="db-list-head">{children} <span className="num">{count}</span></h3>
-const LOADING: OutlineRow[] = [{ name: 148, lines: ['62%'] }, { name: 112, lines: ['48%'] }, { name: 172, lines: ['70%'] }]
+const Head = ({ children, count }: { children: string; count?: number }) => <h3 className="db-list-head">{children}{count !== undefined && <> <span className="num">{count}</span></>}</h3>
 const SHOWN = 12
 
 export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; onJump: Jump }) {
@@ -193,7 +192,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
   const shown = all ? done : done.slice(0, SHOWN)
   const loading = !day && !noDay
   const nothing = !waits.length && !broken.length && !working.length && !done.length && !before
-  if (nothing && how === 'not yet' && !noFleet) return <LoadingRows label="Loading agents" rows={LOADING} className="ov-unread" />
+  if (nothing && how === 'not yet' && !noFleet) return <div className="today"><div className="db-card"><Outlines of="entry" label="Loading agents" rows={5} /></div></div>
   if (nothing && noAgents) return <NoAgents icon="robot" />
   return (
     <div className="today" onPointerEnter={(e) => e.pointerType === 'mouse' && setHolding(true)} onPointerLeave={(e) => e.pointerType === 'mouse' && setHolding(false)}>
@@ -207,9 +206,9 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
         {working.length > 0 && <section aria-label="Working now"><Head count={working.length}>Working now</Head><div className="db-card">{working.map((s) => <WorkRow key={s.id} s={s} job={day?.jobs[s.id]} go={go} />)}</div></section>}
       </div>
       {(done.length > 0 || loading || noDay) && <section aria-label="Done today" className={earlier || away ? 'earlier' : undefined}>
-        <Head count={done.length}>Done today</Head>
+        <Head count={done.length || undefined}>Done today</Head>
         {noDay && <PanelError reads={() => void read()} retry={() => void read()}>Couldn&apos;t load what was done.</PanelError>}
-        {loading ? <div className="db-card today-loading"><Outlines of="line" label="Loading what was done" rows={4} /></div> : done.length > 0 && <div className="db-card">{shown.map((t) => <DoneRow key={t.id} t={t} unread={unread(t.id)} go={go} />)}</div>}
+        {loading ? <div className="db-card"><Outlines of="entry" label="Loading what was done" rows={4} /></div> : done.length > 0 && <div className="db-card">{shown.map((t) => <DoneRow key={t.id} t={t} unread={unread(t.id)} go={go} />)}</div>}
         {done.length > SHOWN && <button className="link-button today-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${done.length - SHOWN} more`}</button>}
       </section>}
       <OverviewBody only="done" before={start} onOpen={onOpen} onForm={onForm} />

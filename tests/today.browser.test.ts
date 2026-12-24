@@ -57,6 +57,8 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     // Nothing on a phone's width is wider than the panel.
     expect(await p.locator('.agents-panel .panel-body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     const row = p.locator('.today-row', { hasText: 'Shop checkout' }), more = row.getByRole('button', { name: 'Earlier today in Shop checkout' })
+    // The arrow is a finger's size: 44 by 44, and nothing of the line's own press in it.
+    if (touch) expect(await more.evaluate((e) => { const r = e.getBoundingClientRect(), x = r.right + 4, y = r.top - 4; return [[1, 22], [43, 22], [22, 1], [22, 43]].map(([l, t]) => document.elementFromPoint(x - l!, y + t!) === e) })).toEqual([true, true, true, true])
     await press(p, touch, more)
     await expect.poll(() => p.locator('.today-earlier .today-text').allTextContents()).toContain('The basket keeps its things over night')
     await press(p, touch, more)
@@ -99,6 +101,8 @@ test.skipIf(!behaviour)('the day cannot be read: what waits and works stands, wi
     await p.locator('.agents-button').first().click(); await p.getByRole('tab', { name: 'Today' }).click()
     await p.getByText('Couldn\u2019t load what was done.').or(p.getByText("Couldn't load what was done.")).waitFor()
     expect((await lines(p, 'Waits for you')).length).toBe(1)
+    // How many there are is not known: no number, and not 0.
+    expect(await p.locator('section[aria-label="Done today"] h3').innerText()).toBe('Done today')
     broken = false
     await p.locator('.today').getByRole('button', { name: 'Retry' }).click()
     await p.locator('.today-row', { hasText: 'Site speed' }).waitFor()

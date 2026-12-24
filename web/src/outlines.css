@@ -31,6 +31,18 @@
 .sheet-layer.phone .outlines[data-of='choice'] .outline { min-height: var(--sheet-row-h); padding: 0 16px; gap: 15px; }
 .outlines[data-of='emoji'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); padding-top: 38px; }
 .outlines[data-of='emoji'] .outline { height: 48px; justify-content: center; }
+/* Today's line (14-overview.css): name and words beside each other, on a phone's width one over the other. */
+.outlines[data-of='entry'] .outline { min-height: 40px; padding: 0 12px; }
+.outlines[data-of='entry'] .outline + .outline { box-shadow: inset 0 1px 0 var(--line-raised); }
+.outlines[data-of='entry'] .outline-mark { width: 8px; height: 8px; }
+.outlines[data-of='entry'] .outline > span { display: grid; grid-template-columns: 30cqi minmax(0, 1fr); align-items: center; gap: 12px; }
+@container today (max-width: 480px) {
+  .outlines[data-of='entry'] .outline { min-height: 52px; align-items: flex-start; padding: 11px 12px; }
+  .outlines[data-of='entry'] .outline-mark { margin-top: 2px; }
+  .outlines[data-of='entry'] .outline > span { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .outlines[data-of='entry'] .skeleton-bar.name { max-width: 42%; }
+  .outlines[data-of='entry'] .outline:nth-child(even) .skeleton-bar.name { max-width: 30%; }
+}
 
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
 .panel-body > .outlines:is([data-of='find'], [data-of='card'], [data-of='tile'], [data-of='notice']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }

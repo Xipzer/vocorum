@@ -29,8 +29,9 @@ export function LoadingRows({ rows, label, className = '' }: { rows: readonly Ou
 /** The rows a list will have, by their shape; the sizes are in outlines.css.
  *  person: a picture and a name. find: a square and two lines. card: a name with lines under it.
  *  notice: a phone's notification, a face and what it says. head: a section's title.
- *  choice: a menu's row, an icon and a name. emoji: the picker's grid. tile: a grid of pictures. setting: two lines. page: a document. line: one line. */
-export type OutlineShape = 'person' | 'find' | 'card' | 'tile' | 'setting' | 'page' | 'line' | 'choice' | 'emoji' | 'notice' | 'head'
+ *  choice: a menu's row, an icon and a name. emoji: the picker's grid. tile: a grid of pictures. setting: two lines. page: a document. line: one line.
+ *  entry: a dot, a name and what it did. */
+export type OutlineShape = 'person' | 'find' | 'card' | 'tile' | 'setting' | 'page' | 'line' | 'choice' | 'emoji' | 'notice' | 'head' | 'entry'
 /** Each row's lines, as a share of its room; the first is the brighter one, a name. */
 const LINES: Record<OutlineShape, readonly (readonly number[])[]> = {
   person: [[46], [34], [58], [40]],
@@ -44,8 +45,9 @@ const LINES: Record<OutlineShape, readonly (readonly number[])[]> = {
   emoji: Array.from({ length: 63 }, () => []),
   notice: [[88, 46, 72], [80, 58], [92, 34, 81], [74, 66]],
   head: [[30]],
+  entry: [[78, 84], [56, 62], [90, 74], [64, 90]],
 }
-const MARKED: readonly OutlineShape[] = ['person', 'find', 'tile', 'choice', 'emoji', 'notice']
+const MARKED: readonly OutlineShape[] = ['person', 'find', 'tile', 'choice', 'emoji', 'notice', 'entry']
 
 /** What stands in a list's place while it is read: nothing for a moment, then the outline of its rows, so
  *  that what comes takes its place and nothing moves. An empty list says so only once it was read.
