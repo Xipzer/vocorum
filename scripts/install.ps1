@@ -110,19 +110,32 @@ Set-Location $HomeDir
 $ErrorActionPreference = 'Continue'
 if ($again) {
   Write-Host "`nVocorum is already in ${HomeDir}: getting the newest version and setting it up again (your messages stay)."
+  # A history begun anew has nothing to go forward from: followed where this clone has no work of its own.
+  function Test-Anew {
+    if ("$(git merge-base --fork-point '@{u}' HEAD)" -ne "$(git rev-parse HEAD)") { return $false }
+    git merge-base --is-ancestor HEAD '@{u}'
+    return $LASTEXITCODE -eq 1
+  }
   # A hub that is set up updates as its own Update button does: a backup first, and back if it fails.
   $data = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
   if (Test-Path "$data\config.json") {
     & $Node bin\vocorum.js update --yes 2>&1 | ForEach-Object { "$_" } | Out-Host
-    if ($LASTEXITCODE -ne 0) { Write-Host 'The new version did not go in. Going on with the one you have.' }
+    $got = $LASTEXITCODE -eq 0
+    # An updater from before moveTo refuses such a history for good, and most of them end without a failure then.
+    # What a newer one refuses stays refused.
+    if (-not (Select-String -Quiet -SimpleMatch 'function moveTo' src\updates.ts)) {
+      git fetch --quiet
+      if ($LASTEXITCODE -eq 0 -and (Test-Anew)) {
+        $got = $false
+        & $Node bin\vocorum.js backup 2>&1 | ForEach-Object { "$_" } | Out-Host
+        if ($LASTEXITCODE -eq 0) { git reset --quiet --keep '@{u}'; $got = $LASTEXITCODE -eq 0 }
+      }
+    }
+    if (-not $got) { Write-Host 'The new version did not go in. Going on with the one you have.' }
   } else {
     git pull --quiet --ff-only
     $got = $LASTEXITCODE -eq 0
-    # A history begun anew has nothing to go forward from: followed where this clone has no work of its own.
-    if (-not $got -and "$(git merge-base --fork-point '@{u}' HEAD)" -eq "$(git rev-parse HEAD)") {
-      git merge-base --is-ancestor HEAD '@{u}'
-      if ($LASTEXITCODE -eq 1) { git reset --quiet --keep '@{u}'; $got = $LASTEXITCODE -eq 0 }
-    }
+    if (-not $got -and (Test-Anew)) { git reset --quiet --keep '@{u}'; $got = $LASTEXITCODE -eq 0 }
     if (-not $got) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
   }
 }

@@ -179,6 +179,53 @@ test.skipIf(!unix)('a hub that is set up updates with its own update, which back
   expect(said.indexOf('first ran setup --open')).toBeGreaterThan(said.indexOf('first ran update --yes'))
 })
 
+test.skipIf(!unix)('a hub whose own updater cannot follow a history begun anew is backed up and brought to it; one with work of its own is not', () => {
+  const refuses = (name: string) => {
+    version(name)
+    fs.appendFileSync(path.join(source, 'bin/vocorum.js'), `if (process.argv[2] === 'update') process.exit(1)\n`)
+    git('commit', '-qam', `${name} refuses`)
+  }
+  refuses('first')
+  git('branch', '-M', 'main')
+  install()
+  fs.mkdirSync(path.join(home, '.vocorum'))
+  fs.writeFileSync(path.join(home, '.vocorum/config.json'), '{}')
+  // Nothing new: its failed update changes nothing.
+  expect(install().said).toMatch(/did not go in[^]*first ran setup --open/)
+  const anew = (name: string) => {
+    git('checkout', '-q', '--orphan', name)
+    refuses(name)
+    git('branch', '-M', 'main')
+  }
+  anew('second')
+  const { said } = install()
+  expect(said).toMatch(/first ran update --yes[^]*first ran backup[^]*second ran setup --open/)
+  expect(said).not.toContain('did not go in')
+  const clone = path.join(home, 'vocorum')
+  execFileSync('git', ['-C', clone, '-c', 'user.name=T', '-c', 'user.email=t@example.org', 'commit', '-q', '--allow-empty', '-m', 'mine'])
+  anew('third')
+  expect(install().said).toMatch(/did not go in[^]*second ran setup --open/)
+  // An updater that can follow one, and refused it, is not gone round.
+  execFileSync('git', ['-C', clone, 'reset', '-q', '--hard', 'HEAD~1'])
+  fs.mkdirSync(path.join(clone, 'src'), { recursive: true })
+  fs.writeFileSync(path.join(clone, 'src/updates.ts'), 'export async function moveTo() {}')
+  expect(install().said).toMatch(/did not go in[^]*second ran setup --open/)
+})
+
+test.skipIf(!unix)('a hub from before 23 December says of a history begun anew that it is his own work, and ends without a failure: brought to it too', () => {
+  version('first')
+  git('branch', '-M', 'main')
+  install()
+  fs.mkdirSync(path.join(home, '.vocorum'))
+  fs.writeFileSync(path.join(home, '.vocorum/config.json'), '{}')
+  git('checkout', '-q', '--orphan', 'anew')
+  version('second')
+  git('branch', '-M', 'main')
+  const { said } = install()
+  expect(said).toMatch(/first ran update --yes[^]*first ran backup[^]*second ran setup --open/)
+  expect(said).not.toContain('did not go in')
+})
+
 test.skipIf(!unix)('a download that fails says so and leaves nothing in the way of the next try', () => {
   const failed = install({ VOCORUM_REPO: path.join(root, 'nowhere') })
   expect(failed.code).toBe(1)
