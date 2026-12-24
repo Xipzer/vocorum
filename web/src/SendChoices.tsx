@@ -1,6 +1,6 @@
 // The ways a message reaches a thread's agent, offered from the send button (SendWay.tsx has the
 // ways). Touch: a tap on Send sends the usual way; a hold pops the ways up from it, slide to one and
-// let go to send that way, let go anywhere else to cancel. A hint says so once, and screen readers
+// let go to send that way, let go anywhere else to cancel. A tip says so (tips.tsx), and screen readers
 // get the ways as buttons of their own. A computer with a mouse has no send button: the ways are
 // icons at the box's right end, after the emoji, one click each.
 // Keys: Enter the usual way, Alt+Enter queue, Alt+Shift+Enter add, Ctrl+Shift+Enter (Cmd on a Mac) fork.
@@ -14,6 +14,8 @@ import { waysFor, type Way } from './SendWay.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { longPress, SLOP } from './gesture.ts'
 import { useFades } from './LineParts.tsx'
+import { store } from './store.ts'
+import { Tip } from './tips.tsx'
 
 /** A computer with a mouse: no send button, the ways in the box (as the composer's own rule). */
 export { DESKTOP as DESK } from './viewport.ts'
@@ -34,9 +36,8 @@ export const KEYS: Record<Way, string> = isMac
 /** The way the keys held with Enter ask for. */
 export const wayOf = (e: Pick<KeyboardEvent, 'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey'>): Exclude<Way, 'interrupt'> | undefined =>
   e.altKey ? (e.shiftKey ? 'add' : 'queue') : (e.ctrlKey || e.metaKey) && e.shiftKey ? 'fork' : undefined
-const HINT_KEY = 'vocorum:hint:hold-send'
-const HINT_MS = 4000
-const HINT_AFTER_MS = 600
+const TIP_MS = 4000
+const TIP_AFTER_MS = 600
 
 /** The send button's hold, on touch: the ways pop up from it, the usual one nearest the thumb.
  *  From the press on, the hold listens on the whole page, not only on the button: it ends on the
@@ -105,7 +106,10 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
       const tap = !opened && !moved && Math.hypot(x - x0, y - y0) <= SLOP
       stop()
       consumed.current = !tap
-      if (way) picked.current(way)
+      if (way) {
+        store.countTip('send-slide', true)
+        picked.current(way)
+      }
     }
     const highlight = () => {
       const now = under(x, y)
@@ -169,7 +173,7 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
       opened = consumed.current = true
       heard = performance.now()
       haptic('medium')
-      if (!seen()) learnt()
+      store.countTip('send-ways', true)
       setOpen(button.getBoundingClientRect())
     }, { ms: locked ? LOCKED_HOLD_MS : HOLD_MS, slideFrom: button, lost: stop })
     press.current = {
@@ -210,7 +214,7 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
     <>
       <div className="hold-scrim" data-gone={gone} aria-hidden="true" />
       <div ref={menu} className="hold-ways" data-gone={gone} aria-hidden={gone} role="menu" aria-label="Send as" style={{ right: window.innerWidth - drawn.at.right, bottom: window.innerHeight - drawn.at.top + 10 }}>
-        <span className="hold-hint">{drawn.over ? 'Let go to send' : 'Slide to choose'}</span>
+        <Tip id="send-slide" on={Boolean(open)} className="over-ways">Slide to choose, let go to send</Tip>
         {[...drawn.ways].reverse().map((w) => (
           <div key={w.way} role="menuitem" className="hold-way" data-way={w.way} data-over={drawn.over === w.way || undefined} aria-disabled={w.off || undefined}>
             <span className="hold-way-face">
@@ -229,33 +233,27 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
   return { props, swallow, menu: shown, open: Boolean(open) }
 }
 
-const seen = () => { try { return localStorage.getItem(HINT_KEY) === '1' } catch { return true } }
-const learnt = () => { try { localStorage.setItem(HINT_KEY, '1') } catch { /* private mode: it shows again */ } }
-
-/** "Hold Send for more ways", over the send button the first time it shows where the hold works. */
-export function HoldHint({ on }: { on: boolean }) {
-  // When it showed: it is seen once it has had its time, or the hold was used first.
-  const [since, setSince] = useState(0)
-  const tip = useRef<HTMLSpanElement>(null)
-  // Send has stood there for a moment, and no finger is down: it came up during the very press of Send.
+/** "Hold Send for more ways", on the line over the box, once Send has stood there for a moment and no finger is down: it
+ *  came up during the very press of Send. */
+export function HoldTip({ held }: { held: boolean }) {
+  const [at, setAt] = useState<'before' | 'up' | 'over'>('before')
   useEffect(() => {
-    if (!on || since || seen()) return
-    const wait = () => window.setTimeout(() => setSince(performance.now()), HINT_AFTER_MS)
+    if (at !== 'before') return
+    if (held) return setAt('over')
+    const wait = () => window.setTimeout(() => setAt('up'), TIP_AFTER_MS)
     let id = wait()
     const heard = new AbortController(), options = { capture: true, passive: true, signal: heard.signal }
     const lifted = () => { window.clearTimeout(id); id = wait() }
     window.addEventListener('pointerdown', () => window.clearTimeout(id), options)
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, lifted, options)
     return () => { window.clearTimeout(id); heard.abort() }
-  }, [on, since])
+  }, [at, held])
   useEffect(() => {
-    if (!on || !since) return
-    // On performance.now(): a time sync stepping the wall clock does not cut the hint short or keep it.
-    const id = window.setTimeout(() => { learnt(); setSince(0) }, Math.max(0, since + HINT_MS - performance.now()))
+    if (at !== 'up') return
+    const id = window.setTimeout(() => setAt('over'), held ? 0 : TIP_MS)
     return () => window.clearTimeout(id)
-  }, [on, since])
-  const shown = Boolean(since && on && !seen())
-  return useFades(shown, tip) ? <span ref={tip} className="hold-tip" data-gone={!shown || undefined} aria-hidden="true">Hold Send for more ways</span> : null
+  }, [at, held])
+  return <Tip id="send-ways" on={at === 'up'} className="over-box">Hold Send for more ways</Tip>
 }
 
 /** For screen readers (and a keyboard): the other ways as buttons beside Send, unseen until focused. */

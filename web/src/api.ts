@@ -237,6 +237,8 @@ export type HubState = {
   left_threads?: string[]
   user_aliases?: Record<string, string>
   output?: Record<string, boolean>
+  /** How often each tip was shown to him (src/tips.ts); absent from an older hub, and for a guest. */
+  tips?: TipCounts
   machines: string[]
   // Several people on one hub: who runs it, roles and members per guild, and this person's privacy.
   hub_owner?: boolean
@@ -426,6 +428,7 @@ const UPLOAD_PIECE = 1024 * 1024
 import { currentInput, writer } from './input-owner.ts'
 import { attempted, PRESS_WAIT_MS, repeated, sentOnce, UNSURE } from './writes.ts'
 import { guestOrNothing } from './guests/unclear.ts'
+import type { Tip, TipCounts } from '../../src/tips.ts'
 
 // The hub has just answered a request of this page: who waits for the hub hears it (a file that could
 // not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
@@ -774,6 +777,8 @@ export const api = {
   openDm: (to: { recipient_id: string } | { machine: string }) => repeated<Channel>('/client/dms', { method: 'POST', json: to }),
   markUnread: (channelId: string, messageId: string, viewer?: string) => repeated('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }, { thing: `unread:${channelId}` }),
   setOutput: (channelId: string, output: boolean | null) => repeated(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),
+  setTips: (on: boolean) => repeated('/client/tips', { method: 'PUT', json: { on } }),
+  countTip: (id: Tip, done: boolean) => call(`/client/tips/${id}`, { method: 'POST', json: { done } }),
   notifications: () => call<NotificationState>('/client/notifications'),
   setNotification: (scopeId: string, body: { level?: NotifyLevel | null; muted_until?: number | null }) => repeated(`/client/notifications/${scopeId}`, { method: 'PUT', json: body }),
   setGuildSettings: (guildId: string, body: { hide_muted_channels: boolean }) => repeated(`/client/guilds/${guildId}/settings`, { method: 'PATCH', json: body }),

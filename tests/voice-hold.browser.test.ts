@@ -16,7 +16,7 @@ import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
 import { appKeyboard, behaviour, ready, shots, startFold, type Fold, engine } from './fold-kit.ts'
-import { sharedFile } from './helpers.ts'
+import { sharedFile, tips } from './helpers.ts'
 
 let f: Fold
 // Every case holds the mic with a CDP touch, which only Chromium has: a WebKit run reports them as skipped.
@@ -703,6 +703,7 @@ test.skipIf(!fingers)('phone, as the app (item 109b): a tap only shows how, a ho
       await expect.poll(() => p.evaluate(() => window.mic.live()), { timeout: 10_000 }).toBe(0)
     }
     // A tap: Discord's hint, in the box's own quiet type, and nothing recorded.
+    await tips(p)
     await p.evaluate(() => { const w = window as unknown as { tapAt: number[] }; w.tapAt = []; for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt.push(performance.now()), { capture: true, once: true }) })
     await Promise.all([touch('touchStart'), touch('touchEnd')])
     await p.getByText('Hold to record, release to send', { exact: true }).waitFor()

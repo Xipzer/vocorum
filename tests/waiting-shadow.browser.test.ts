@@ -108,7 +108,7 @@ async function frames(p: Page, opening: boolean, dir?: string) {
 
 for (const theme of ['vocorum', 'dark']) for (const reduced of [false, true]) {
   test.skipIf(!behaviour)(`waiting lift: phone app over chat, ${theme}, ${reduced ? 'reduced' : 'motion'}`, async () => {
-    const p = await f.page('phone', { theme, 'vocorum:hint:hold-send': '1' }, { touch: true, ios: true })
+    const p = await f.page('phone', { theme }, { touch: true, ios: true })
     const id = f.demo.thread.id, actions: string[] = []
     const session = { id, title: 'Harbour', state: 'busy', sendChoice: true, queued: 3, runStartedAt: Date.now() - 65_000, server_time_ms: Date.now() }
     const dir = samples && path.join(samples, `${engine}-${theme}-${reduced ? 'reduced' : 'motion'}`)
@@ -126,7 +126,7 @@ for (const theme of ['vocorum', 'dark']) for (const reduced of [false, true]) {
           }
         }
       })
-      await rewriteState(p, state => ({ ...state, features: ['delivery', 'message-nonce'] }))
+      await rewriteState(p, state => ({ ...state, features: ['delivery', 'message-nonce'], tips: { off: 1 } }))
       await p.route('**/client/overview', r => r.fulfill({ json: { sessions: [session], machines: [], server_time_ms: Date.now() } }))
       await p.route(`**/client/threads/${id}/queue`, r => r.fulfill({ json: queue() }))
       await p.route(`**/client/threads/${id}/queue/actions`, async r => {

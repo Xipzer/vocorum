@@ -19,15 +19,6 @@
   gap: 6px;
   pointer-events: none;
 }
-.hold-hint {
-  margin-bottom: 2px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--sheet);
-  box-shadow: 0 0 0 1px var(--line-raised), 0 4px 12px rgb(0 0 0 / 0.35);
-  font: 500 13px/16px var(--font);
-  color: var(--text-strong);
-}
 .hold-way-face {
   display: flex;
   align-items: center;
@@ -61,7 +52,7 @@
 @keyframes hold-fade { from { opacity: 0; } }
 /* They go as they came, by opacity (useFades), and take no touch meanwhile. (Their coming keeps no fill: an opacity
    still held by an animation does not start a transition.) */
-:is(.hold-scrim, .hold-ways, .hold-tip)[data-gone] { opacity: 0; transition: opacity var(--fast) ease-in; animation: none; }
+:is(.hold-scrim, .hold-ways)[data-gone] { opacity: 0; transition: opacity var(--fast) ease-in; animation: none; }
 :where(html:not([data-motion='reduce'])) .composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
 /* Each springs out of Send in turn, a little past its place, and the one under the thumb swells: the first motion,
    chosen again (R014). On the faces alone: the rows the thumb is read against stand still. */
@@ -74,31 +65,9 @@
 :where(html:not([data-motion='reduce'])) .hold-way:nth-last-child(3) .hold-way-face { animation-delay: 80ms; }
 :where(html:not([data-motion='reduce'])) .hold-way:nth-last-child(4) .hold-way-face { animation-delay: 120ms; }
 :where(html:not([data-motion='reduce'])) .hold-way[data-over] .hold-way-face { scale: 1.04; }
-:where(html:not([data-motion='reduce'])) .hold-hint { animation: hold-fade 160ms 120ms ease-out both; }
 @keyframes hold-pop { from { opacity: 0; transform: translate(0, 24px) scale(0.3); } }
-:where([data-motion='reduce']) .hold-tip, :where([data-motion='reduce']) .hold-scrim { animation: none; }
+:where([data-motion='reduce']) .hold-scrim { animation: none; }
 
-/* Once: "Hold Send for more ways", a label over the send button, its right edge on Send's. */
-.composer .send:has(> .hold-tip) { position: relative; overflow: visible; }
-/* Leave the footer's 24px status row clear of the first-use hint. */
-.footer:has(.status-line > .footer-line) .hold-tip {
-  bottom: calc(100% + 16px + 24px);
-}
-.hold-tip {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 16px);
-  z-index: 5;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--sheet);
-  box-shadow: 0 0 0 1px var(--line-raised), 0 4px 12px rgb(0 0 0 / 0.35);
-  font: 500 13px/16px var(--font);
-  color: var(--text-strong);
-  white-space: nowrap;
-  pointer-events: none;
-}
-:where(html:not([data-motion='reduce'])) .hold-tip:not([data-gone]) { animation: hold-fade 160ms ease-out; }
 /* For screen readers: the other ways beside Send. Unseen until a key brings focus to one. Their
    holder is no item of the box's row: an empty one still took the row's gap after Send. */
 .spoken-ways {

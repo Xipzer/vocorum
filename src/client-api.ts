@@ -80,6 +80,7 @@ import { DM_CALL_FEATURE } from './dm-calls.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
 import { SERVICE_VERBS } from './services.ts'
+import { isTip } from './tips.ts'
 import { DOCK_FEATURE, dockClientRoute } from './dock-routes.ts'
 import { afterStep, readStep, without, withServers, type ServerOrder } from './server-order.ts'
 
@@ -443,6 +444,20 @@ export class ClientApi {
       const output = method === 'PUT' ? (await readJson(req))['output'] === true : null
       await this.hub.store.setOutputView(v.userId, params['id']!, output)
       this.hub.events.send('OUTPUT_VIEW', { id: params['id'], output }, { userId: v.userId })
+      return send(204, undefined)
+    }
+    // His tips (tips.ts), for all his devices: { on } turns them on or off, /:tip counts one shown, or { done: true } once he did it.
+    if ((method === 'PUT' && pathname === '/client/tips') || ((params = match('/client/tips/:tip', pathname)) && method === 'POST')) {
+      const body = await readJson(req)
+      if (method === 'PUT') {
+        if (typeof body['on'] !== 'boolean') throw new HttpError(400, 'on must be true or false')
+        await this.hub.store.setTips(v.userId, body['on'])
+      } else {
+        const tip = params!['tip']
+        if (!isTip(tip)) throw new HttpError(404, 'Unknown tip')
+        await this.hub.store.countTip(v.userId, tip, body['done'] === true)
+      }
+      this.hub.events.send('TIPS', { tips: await this.hub.store.tips(v.userId) }, { userId: v.userId })
       return send(204, undefined)
     }
     // Resolve a single open roster, never a guild-wide membership index.
@@ -1171,6 +1186,7 @@ export class ClientApi {
       talk: this.hub.voice.talkBot,
       notifications: await this.sharedNotifications(userId),
       output: Object.fromEntries(Object.entries(await this.hub.store.outputViews(userId)).filter(([id]) => visible.has(id))),
+      tips: await this.hub.store.tips(userId),
       machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(userId) || categoryMachines.has(name.toLowerCase())),
       privacy: await this.hub.settings.privacy(userId),
       // The status this person chose and their custom status (Discord's user settings).

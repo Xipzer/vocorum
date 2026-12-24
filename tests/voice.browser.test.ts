@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, listedThread, sharedFile, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, sharedFile, startTestHub, tips, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -1048,6 +1048,7 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
       w.tapAt = []
       for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt!.push(performance.now()), { capture: true, once: true })
     })
+    await tips(page)
     await Promise.all([touch('touchStart'), touch('touchEnd')])
     await page.getByText('Hold to record, release to send', { exact: true }).waitFor()
     const [down, up] = await page.evaluate(() => (window as unknown as { tapAt: number[] }).tapAt)
@@ -1079,6 +1080,7 @@ test.skipIf(!ready)('phone: a clock set forward under the finger makes no hold o
     // A tap, the clock set forward 2 s as the finger lifts (before the app hears the lift): the hint,
     // and nothing recorded.
     await page.evaluate(() => addEventListener('pointerup', () => (window as unknown as { setForward: (ms: number) => void }).setForward(2000), { capture: true, once: true }))
+    await tips(page)
     await Promise.all([touch('touchStart'), touch('touchEnd')])
     await page.getByText('Hold to record, release to send', { exact: true }).waitFor({ timeout: 8000 })
     await pageWait(page, 1500)

@@ -294,8 +294,8 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
   await pin.getByRole('button', { name: 'Unpin' }).click()
   await pin.waitFor({ state: 'detached' })
   await page.getByText('No pinned messages').waitFor()
-  // Under it, as Discord's, the protip on how to pin.
-  expect(await page.locator('.pins-protip').innerText()).toBe('Protip:\nUsers with the Pin Messages permission can pin a message from its context menu.')
+  // Under it stood Discord's protip on how to pin: he has pinned one, so it is not drawn for him again.
+  expect(await page.locator('.pins-protip').count()).toBe(0)
   // A popout on desktop: no close button, Esc closes it.
   await page.keyboard.press('Escape')
   await page.locator('.side-panel').waitFor({ state: 'detached' })

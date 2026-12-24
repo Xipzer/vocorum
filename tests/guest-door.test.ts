@@ -187,7 +187,7 @@ test('his start: one thread in a channel that is a name, and nothing of the rest
   expect(state.users.map((u: any) => u.id).sort()).toEqual([id, t.config.ownerUserId, t.config.botUserId].sort())
   // Whatever the state is given for a member and he is not: named here, so that a new one is thought about.
   const all = Object.keys(await owner.json('/client/state'))
-  expect(all.filter((key) => !Object.hasOwn(state, key)).sort()).toEqual(['admin_guild_id', 'full_access', 'local_machine', 'telemetry', 'telemetry_gen'].filter((key) => all.includes(key)))
+  expect(all.filter((key) => !Object.hasOwn(state, key)).sort()).toEqual(['admin_guild_id', 'full_access', 'local_machine', 'telemetry', 'telemetry_gen', 'tips'].filter((key) => all.includes(key)))
   for (const address of [`/client/channels/${shared.channel}`, `/client/channels/${shared.channel}/messages`, `/client/channels/${own.other}/messages`, `/client/channels/${shared.thread}/messages/${own.message}`]) expect([address, (await sam.fetch(address)).status]).toEqual([address, 404])
 })
 

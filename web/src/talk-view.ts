@@ -8,7 +8,7 @@ import { isToolLine } from './steps.ts'
 import { plain } from './text.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 
-export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null }
+export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null; /** `sub` is a tip, not a state. */ teaches?: boolean }
 
 export type TalkInput = {
   messages: Message[]
@@ -83,6 +83,6 @@ export function talkView(i: TalkInput): TalkView {
   if (waiting) return { ...base, phase: steps || said ? 'working' : 'thinking', label: steps || said ? 'Working' : 'Thinking', sub: steps ? `${steps} step${steps === 1 ? '' : 's'}` : null }
   if (i.deaf) return { ...base, phase: 'muted', label: 'Speaker off', sub: 'You will not hear the reply' }
   if (i.listenOnly) return { ...base, phase: 'muted', label: 'No microphone', sub: 'It cannot hear you' }
-  if (i.mute) return { ...base, phase: 'muted', label: 'Muted', sub: 'Hold the mic to talk' }
+  if (i.mute) return { ...base, phase: 'muted', label: 'Muted', sub: 'Hold the mic to talk', teaches: true }
   return { ...base, phase: 'ready', label: 'Listening', sub: null }
 }

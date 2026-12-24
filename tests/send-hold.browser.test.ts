@@ -70,7 +70,7 @@ async function phone(theme: string, voice: boolean | 'mic' = false, reduce = fal
     if (key === '/client/me') return r.fulfill({ json: { user: me, device } })
     if (key === '/client/state') return r.fulfill({ json: {
       me, device, guild, guilds: [guild], bot: { id: '750004' }, users: [me], channels: [room], threads: [thread], read: {},
-      features: ['delivery', 'message-nonce'], favourites: [], machines: [], commands: [], roles: [], members: [],
+      features: ['delivery', 'message-nonce'], favourites: [], machines: [], commands: [], roles: [], members: [], tips: { 'send-ways': 3 },
     } })
     if (key === '/client/overview') return r.fulfill({ json: { sessions: [session], machines: [] } })
     if (req.method() === 'POST' && key === '/client/uploads') {
@@ -84,7 +84,7 @@ async function phone(theme: string, voice: boolean | 'mic' = false, reduce = fal
       posts.push(body)
       return r.fulfill({ json: { ...row(101 + posts.length), ...body, timestamp: new Date().toISOString() } })
     }
-    if (!['GET', 'HEAD'].includes(req.method()) && !['/client/read', '/client/telemetry'].includes(key)) errors.push(key)
+    if (!['GET', 'HEAD'].includes(req.method()) && !['/client/read', '/client/telemetry'].includes(key) && !key.startsWith('/client/tips/')) errors.push(key)
     return r.fulfill({ json: { messages: key.endsWith('/messages') ? Array.from({ length: 40 }, (_, i) => row(i)) : [], hasMore: false, sessions: [], machines: [], requests: [], schedules: [], bookmarks: [], mentions: [], items: [], links: [] } })
   })
   await iosApp(ctx, origin, 'phone')
@@ -367,9 +367,9 @@ for (const theme of ['vocorum', 'dark']) {
       f.incoming()
       await f.p.getByText('A new line', { exact: true }).first().waitFor()
       await f.menu.waitFor()
-      // The hint lies over the chat: on a ground of its own, one the text under it does not show through.
-      const hint = f.menu.locator('.hold-hint')
-      expect(await hint.innerText()).toBe('Slide to choose')
+      // The tip lies over the chat: on a ground of its own, one the text under it does not show through.
+      const hint = f.menu.locator('.tip-line')
+      expect(await hint.innerText()).toBe('Slide to choose, let go to send')
       expect(await hint.evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/)
       await f.move('queue')
       expect(await f.menu.locator('[data-way=queue][data-over]').count()).toBe(1)

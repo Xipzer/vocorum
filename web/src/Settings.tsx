@@ -64,6 +64,7 @@ import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
+import { tipsOn } from './tips.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: 'All messages', note: 'Every new message notifies you.' },
@@ -1354,6 +1355,18 @@ function Preview({ state }: { state: HubState }) {
   )
 }
 
+function TipsSwitch({ state }: { state: HubState }) {
+  const feedback = useFeedback()
+  return (
+    <Group>
+      <Item label="Tips" note="Short lines that show how something is done, three times at most.">
+        <Switch label="Tips" checked={tipsOn(state)} onChange={(on) => void feedback.run(() => store.setTips(on))} />
+      </Item>
+      <Feedback text={feedback.text} />
+    </Group>
+  )
+}
+
 function AccessibilityPage({ state }: { state: HubState }) {
   const [display, setDisplay] = useState(savedDisplay)
   const [underline, setUnderline] = useState(underlinesLinks)
@@ -1376,6 +1389,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
       </Group>
       <ReduceMotion />
       <Haptics />
+      {state.tips && <TipsSwitch state={state} />}
       <Group title="Visual density">
         <Item stack label="Chat message display" note="Compact hides avatars and puts the name on the line of the text.">
           <Radios
@@ -1855,7 +1869,7 @@ const USER_SECTIONS: NavItem[] = [
 ]
 const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink activity colours working waiting dots blurple amber chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
-  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations visual density chat message display default compact cozy avatars space between message groups spacing preview' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations tips hints help visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push notifications this device test custom settings mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds developer mode copy message id' },
   { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'voice calls mute microphone deafen noise suppression input audio output sound speaker headphones play videos when opened playback' },

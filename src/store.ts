@@ -10,6 +10,7 @@ import { outsideWriter } from './switch-fence.ts'
 import type { Share } from './guests.ts'
 import { readItems, without, type ServerItem, type ServerOrder } from './server-order.ts'
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
+import { TIP_TIMES, TIPS_OFF, type Tip, type TipCounts } from './tips.ts'
 
 // How many messages a person can keep saved: the whole list is sent to each of their devices.
 export const BOOKMARKS_MAX = 500
@@ -527,6 +528,11 @@ export class HubStore {
 
   // The single-owner tables of older hubs become the owner's rows, once.
   async migrateOwnerData(ownerUserId: string) {
+    // Tips (tips.ts) begin with this table. Whoever used the hub before them knows its gestures: off, until he turns them on.
+    if (!(await this.rows("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_tips'")).length) await this.db.batch([
+      'CREATE TABLE user_tips (user_id TEXT NOT NULL, tip TEXT NOT NULL, shown INTEGER NOT NULL, PRIMARY KEY (user_id, tip))',
+      { sql: 'INSERT INTO user_tips (user_id, tip, shown) SELECT DISTINCT COALESCE(user_id, ?), ?, 1 FROM devices', args: [ownerUserId, TIPS_OFF] },
+    ], 'write')
     const moves: Array<[string, string]> = [
       ['read_state', 'INSERT OR IGNORE INTO user_read_state (user_id, channel_id, message_id) SELECT ?, channel_id, message_id FROM read_state'],
       ['favourites', 'INSERT OR IGNORE INTO user_favourites (user_id, channel_id, created_at) SELECT ?, channel_id, created_at FROM favourites'],
@@ -747,6 +753,23 @@ export class HubStore {
   async setOutputView(userId: string, channelId: string, output: boolean | null) {
     if (output === null) await this.db.execute({ sql: 'DELETE FROM user_output_views WHERE user_id = ? AND channel_id = ?', args: [userId, channelId] })
     else await this.db.execute({ sql: 'INSERT INTO user_output_views (user_id, channel_id, output) VALUES (?, ?, ?) ON CONFLICT(user_id, channel_id) DO UPDATE SET output = excluded.output', args: [userId, channelId, output ? 1 : 0] })
+  }
+
+  async tips(userId: string): Promise<TipCounts> {
+    return Object.fromEntries((await this.rows('SELECT tip, shown FROM user_tips WHERE user_id = ?', [userId])).map((row) => [String(row['tip']), Number(row['shown'])]))
+  }
+
+  /** Shown once more, or `done`: he did it, so it is not shown again. */
+  async countTip(userId: string, tip: Tip, done: boolean) {
+    await this.db.execute({ sql: 'INSERT INTO user_tips (user_id, tip, shown) VALUES (?, ?, ?) ON CONFLICT(user_id, tip) DO UPDATE SET shown = MIN(?, shown + excluded.shown)', args: [userId, tip, done ? TIP_TIMES : 1, TIP_TIMES] })
+  }
+
+  /** On again begins anew: he asked to see them. */
+  async setTips(userId: string, on: boolean) {
+    await this.db.batch([
+      { sql: 'DELETE FROM user_tips WHERE user_id = ?', args: [userId] },
+      ...(on ? [] : [{ sql: 'INSERT INTO user_tips (user_id, tip, shown) VALUES (?, ?, 1)', args: [userId, TIPS_OFF] }]),
+    ], 'write')
   }
 
   async ballot(message: string, channel: string, user: string, answers: number[]) {

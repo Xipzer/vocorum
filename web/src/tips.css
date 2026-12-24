@@ -1,0 +1,44 @@
+/* Tips (tips.tsx): a quiet line that comes and goes by its opacity alone. Over what is there, so nothing moves for it. */
+.tip-line {
+  font: 400 13px/16px var(--font);
+  color: var(--text);
+  pointer-events: none;
+}
+:where(html:not([data-motion='reduce'])) .tip-line:not([data-gone]) { animation: tip-in var(--move) ease-out; }
+.tip-line[data-gone] { opacity: 0; transition: opacity var(--fast) ease-in; }
+@keyframes tip-in { from { opacity: 0; } }
+
+/* On the line over the message box (in the footer, not in the box's row, which scrolls and cuts on an iPad): what stands there
+   gives way meanwhile, so neither cuts the other. */
+.tip-line.over-box {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 7px);
+  z-index: 5;
+  text-align: center;
+}
+/* A phone's files stand under that line, with room for their remove marks (composer.css). */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .footer:has(> .upload-row:not(.going)) > .tip-line.over-box { bottom: calc(100% - 11px); }
+}
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .tip-line.over-box { bottom: calc(100% + 8px); }
+}
+:where(.footer > .status-line) > * { transition: opacity var(--fast) ease-in; }
+.footer:has(.tip-line.over-box:not([data-gone])) > .status-line > * { opacity: 0; pointer-events: none; }
+
+/* Over the ways to send: a pill as they are, on a ground of its own, as the chat stands behind it. */
+.tip-line.over-ways {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  padding: 8px 16px;
+  border-radius: 16px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--line-raised), 0 8px 24px rgb(0 0 0 / 0.45);
+  white-space: nowrap;
+}
+
+/* Under Talk's state it is one of the lines that stand there. */
+.tip-line.in-line { font: inherit; color: inherit; }

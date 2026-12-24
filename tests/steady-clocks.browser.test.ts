@@ -35,7 +35,7 @@ beforeAll(async () => {
       import { createRoot } from 'react-dom/client'
       import { useState } from 'react'
       import { installPinch, plainListen } from './pinch.ts'
-      import { HoldHint } from './SendChoices.tsx'
+      import { HoldTip } from './SendChoices.tsx'
       import { followFork, forkToOpen } from './queue.ts'
       import { store } from './store.ts'
       import { useWork } from './working.ts'
@@ -84,11 +84,11 @@ beforeAll(async () => {
         createRoot(document.body.appendChild(document.createElement('section'))).render(<RetryIn at={files.list('box')[0].retryAt} />)
       }
       function Host() {
-        const [hint, setHint] = useState(false)
+        const [hint, setHint] = useState(null)
         w.setHint = setHint
         const work = useWork('c1')
         w.work = work
-        return <><div className="hint-host"><HoldHint on={hint} /></div><div className="typers">{[...work.names, ...work.typing].join(',')}</div></>
+        return <><div className="hint-host">{hint !== null && <HoldTip held={!hint} />}</div><div className="typers">{[...work.names, ...work.typing].join(',')}</div></>
       }
       createRoot(document.querySelector('#root')).render(<Host />)
     ` } })
@@ -233,24 +233,25 @@ check('voice history keeps an epoch boundary while both timers survive clock cor
   await expect.poll(read).toMatchObject({ status: 'idle', ...empty })
 })
 
-check('SendChoices.tsx: "Hold Send" keeps its time when the wall clock steps while it is away', async () => {
+// A person to whom no tip was shown yet.
+const untold = () => p.evaluate(() => { (window as unknown as { t: { store: { set(d: unknown): void } } }).t.store.set({ state: { me: { id: 'me' }, bot: { id: 'bot' }, users: [], channels: [], threads: [], tips: {} } }) })
+
+check('SendChoices.tsx: "Hold Send" keeps its time when the wall clock steps', async () => {
   await open()
-  await p.evaluate(() => localStorage.clear())
-  const shown = () => p.locator('.hint-host .hold-tip').count()
+  await untold()
+  const shown = () => p.locator('.hint-host .tip-line').count()
   await p.evaluate(() => (window as unknown as { setHint(on: boolean): void }).setHint(true))
   await expect.poll(shown).toBe(1)
-  await p.evaluate(() => (window as unknown as { setHint(on: boolean): void }).setHint(false))
   await p.evaluate(() => (window as unknown as { step(ms: number): void }).step(5000))
-  await p.evaluate(() => (window as unknown as { setHint(on: boolean): void }).setHint(true))
   await wait(100)
   expect(await shown()).toBe(1)
 })
 
 check('SendChoices.tsx: "Hold Send" does not come up under a finger, and fades as it goes', async () => {
   await open()
-  await p.evaluate(() => localStorage.clear())
+  await untold()
   await p.emulateMedia({ reducedMotion: 'no-preference' })
-  const shown = () => p.locator('.hint-host .hold-tip').count()
+  const shown = () => p.locator('.hint-host .tip-line').count()
   const finger = (type: string) => p.evaluate((type) => void window.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', isPrimary: true })), type)
   await p.evaluate(() => (window as unknown as { setHint(on: boolean): void }).setHint(true))
   await wait(100)

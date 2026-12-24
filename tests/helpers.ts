@@ -365,3 +365,10 @@ export async function sharedFile(p: Page, press: () => Promise<unknown>) {
   await press()
   return Buffer.from(await p.evaluate(() => Reflect.get(globalThis, 'sharedFile') as Promise<number[]>))
 }
+
+/** This person's tips (src/tips.ts) as if none was shown to him yet, or off, on the page that is open as well. */
+export async function tips(p: Page, on = true) {
+  const status = await p.evaluate(async (on) => (await fetch('/client/tips', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) })).status, on)
+  if (status !== 204) throw new Error(`tips: ${status}`)
+  await p.waitForTimeout(300)
+}

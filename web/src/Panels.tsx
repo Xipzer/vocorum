@@ -75,6 +75,7 @@ import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { FormError, PanelError } from './ErrorNote.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
+import { useTip } from './tips.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -588,6 +589,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   const canUnpin = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const body = useRef<HTMLDivElement>(null)
   usePlaceBack('pins', body, Boolean(pins?.length))
+  const noPins = desk && pins?.length === 0, protip = useTip('pin', noPins)
   return (
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
       <div ref={body} className="panel-body" {...liveRows}>
@@ -630,8 +632,8 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           </div>
         })}
       </div>
-      {desk && pins?.length === 0 && (
-        <p className="pins-protip">
+      {noPins && (
+        <p className={protip ? 'pins-protip' : 'visually-hidden'}>
           <b>Protip:</b> Users with the Pin Messages permission can pin a message {touch ? 'by holding it' : 'from its context menu'}.
         </p>
       )}

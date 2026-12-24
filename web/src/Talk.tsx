@@ -27,6 +27,7 @@ import { WaitLine } from './WaitRing.tsx'
 import { SpeedButton } from './VoiceSpeed.tsx'
 import { useGuest } from './guests/frames.ts'
 import { refusesMessage } from './takes-message.ts'
+import { Tip } from './tips.tsx'
 
 const NONE: Message[] = []
 
@@ -66,7 +67,7 @@ const initial = (name: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#2e2e35"/><text x="24" y="31" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#dbdee1">${(name.trim()[0] ?? '?').toUpperCase().replace(/[<&>]/g, '')}</text></svg>`)}`
 
 // Hold to talk while muted (voice.ts holdTalk): on while the mic is held, off again when let go.
-const holdToTalk = { down: () => holdTalk(true), up: () => holdTalk(false) }
+const holdToTalk = { down: () => { store.countTip('talk', true); holdTalk(true) }, up: () => holdTalk(false) }
 
 // The thread's newest message as a talk began: captions are this talk's turns only.
 let began: { id: string; after: string | null } | null = null
@@ -254,7 +255,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         <VoiceFigure phase={view.phase} voiceOf={call.botId} steps={view.steps} face={<img className="voice-figure-face" src={call.face} alt="" onError={call.faceFailed} />} />
         <div className="talk-stage-state">
           <b>{view.label}</b>
-          {view.sub && <span>{view.sub}</span>}
+          {view.teaches ? <Tip id="talk" on className="in-line">{view.sub}</Tip> : view.sub && <span>{view.sub}</span>}
         </div>
         <FormError className="talk-error" busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
         <Words view={view} agent={call.agentName} />

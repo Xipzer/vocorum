@@ -139,7 +139,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/23-metrics-desktop.css: .chat:not(.picking) .message.compact:not(.needs, :where([data-wheeling] *)):hover > .row-time',
     "styles/60-compact-messages.css: :root[data-messages='compact'] .message-head .message-time",
     'styles/53-offline-skeleton-gaps.css: .offline-age',
-    'send-choices.css: .hold-tip',
+    'tips.css: .tip-line.over-ways',
     'settings.css: .settings-slider-mark > span',
   ]],
   ['the app\'s own short words or a number, in a grid track sized to it or alone on its line: no flex row to give way in', [

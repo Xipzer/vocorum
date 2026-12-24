@@ -2093,7 +2093,7 @@ for (const reduced of [false, true]) test.skipIf(!after)(`hold: the ways and the
 
 // A phone: a tap on Send sends the usual way; a hold (420 ms) pops the ways up from it, a slide to
 // one and letting go sends that way, letting go anywhere else sends nothing. The box keeps the caret
-// (and so the keyboard) all the while. Once, "Hold Send for more ways" says so. Where the thread
+// (and so the keyboard) all the while. A tip says so, until he has done it (tips.browser.test.ts). Where the thread
 // does not take the choice, a hold still schedules.
 test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let go to send that way', async () => {
   const { context, page } = await open('phone')
@@ -2103,15 +2103,16 @@ test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let g
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
     const centre = async (l: Locator) => { const b = await box(l); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
     const posts = () => fields.sent.length
+    // Shown to nobody yet, whatever the tests before did.
+    await device.json('/client/tips', { method: 'PUT', json: { on: true } })
     await go(page, 'working')
     await input.fill('Then delete the old JSON loader')
-    // The hint, once: over Send, gone after its time, and not again.
-    const hint = page.locator('.hold-tip')
+    // The tip, on the line over the box, gone after its time.
+    const hint = page.locator('.tip-line.over-box')
     await hint.waitFor()
     expect(await shownText(hint)).toBe('Hold Send for more ways')
     const [tip, send] = [await box(hint), await box(page.locator('.composer .send'))]
-    expect(tip.bottom).toBeLessThanOrEqual(send.y)
-    expect(Math.abs(tip.right - send.right)).toBeLessThanOrEqual(1)
+    expect(tip.bottom).toBeLessThanOrEqual((await box(page.locator('.composer-box'))).y)
     await page.mouse.move(0, 0)
     await still(page, 'hold-hint-phone', WORKING)
     await page.clock.runFor(4500).catch(() => {})
@@ -2139,7 +2140,7 @@ test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let g
     const queue = await centre(menu.locator('.hold-way[data-way=queue]'))
     for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + ((queue.x + 60 - at.x) * i) / 5, at.y + ((queue.y - at.y) * i) / 5)
     await menu.locator('.hold-way[data-way=queue][data-over]').waitFor()
-    expect(await shownText(menu.locator('.hold-hint'))).toBe('Let go to send')
+    expect(await shownText(menu.locator('.tip-line'))).toBe('Slide to choose, let go to send')
     await still(page, 'hold-over-phone', WORKING)
     const before = posts()
     await touch('touchEnd')
@@ -2697,7 +2698,7 @@ for (const theme of ['vocorum', 'dark']) for (const view of ['phone', 'desktop']
   fields.queues.delete(ids.spoken)
   const { context, page } = await open(view)
   try {
-    await page.addInitScript((th) => { localStorage.setItem('theme', th); localStorage.setItem('vocorum:hint:hold-send', '1') }, theme)
+    await page.addInitScript((th) => { localStorage.setItem('theme', th) }, theme)
     await go(page, 'spoken')
     if (theme === 'dark') await page.evaluate(() => { document.documentElement.dataset['theme'] = 'dark' })
     const input = page.locator('.composer textarea')

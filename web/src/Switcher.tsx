@@ -16,6 +16,7 @@ import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
 import { askWords, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
+import { useTip } from './tips.tsx'
 
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
@@ -49,6 +50,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
   const mentions = useStore((d) => d.mentions)
   const sessions = useStore((d) => d.sessions)
   const [query, setQuery] = useState('')
+  const tip = useTip('find')
   // A rename can reorder matches. Never transfer an explicit choice to
   // whoever occupies its old index, especially if access was withdrawn.
   const [selected, select] = useState<string | null>(null)
@@ -160,7 +162,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         <input
           ref={input}
           value={query}
-          onChange={(e) => { setQuery(e.target.value); select(null); setMoved(false) }}
+          onChange={(e) => { if (/^[#!*@]./.test(e.target.value)) store.countTip('find', true); setQuery(e.target.value); select(null); setMoved(false) }}
           placeholder="Where would you like to go?"
           aria-label="Where would you like to go?"
           role="combobox"
@@ -205,7 +207,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         ))}
         {query.trim() && items.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
-      <div className="switcher-tip">
+      <div className={tip ? 'switcher-tip' : 'visually-hidden'}>
         <kbd>#</kbd> text, <kbd>!</kbd> voice, <kbd>*</kbd> servers, <kbd>@</kbd> people. <kbd>Enter</kbd> on empty goes back.
       </div>
     </Dialog>

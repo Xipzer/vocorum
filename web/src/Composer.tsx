@@ -39,7 +39,7 @@ import { SendMark } from './SendMark.tsx'
 import { customName, customTag, emojify, emojiNow, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
 import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
-import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays, wayOf } from './SendChoices.tsx'
+import { DESK, HoldTip, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays, wayOf } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
 import { draftFiles, sendFiles } from './uploads.ts'
@@ -64,6 +64,7 @@ import { listen, mark } from './perf.ts'
 import { liveRows } from './live-rows.ts'
 import { emojiData } from './emoji-data.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { Tip } from './tips.tsx'
 
 const NO_FILES = 'You can’t attach files here'
 
@@ -968,12 +969,12 @@ export function Composer({
   // shows how. A mouse click, the keyboard or the + menu start recording locked on: then
   // Send or Enter sends, the bin or Esc drops it. The lifecycle lives in recorder.ts.
   const trash = useRef<HTMLButtonElement>(null)
-  const [tip, setTip] = useState('')
+  const [tapped, setTapped] = useState(false)
   useEffect(() => {
-    if (!tip) return
-    const id = window.setTimeout(() => setTip(''), 2000)
+    if (!tapped) return
+    const id = window.setTimeout(() => setTapped(false), 2000)
     return () => window.clearTimeout(id)
-  }, [tip])
+  }, [tapped])
   // As he presses Send. With no way of its own the hub may join it to his last message (join.ts);
   // Interrupt picked while the agent works is a way of its own.
   const goingNow = (way?: Way): Going => {
@@ -1005,7 +1006,7 @@ export function Composer({
       setSaid('Nothing recorded.')
     },
     onTap: () => {
-      setTip('Hold to record, release to send')
+      setTapped(true)
       setSaid('Nothing recorded. Hold the button to record.')
     },
     onError: (message) => {
@@ -1020,6 +1021,8 @@ export function Composer({
   })
   // A finger holding counts from the hold itself, before the microphone has opened (recorder.ts).
   const recording = rec.phase === 'starting' || rec.phase === 'holding' || rec.phase === 'locked'
+  const heldNow = rec.held && rec.seconds >= 1
+  useEffect(() => { if (heldNow) store.countTip('record', true) }, [heldNow])
   // The box's parts fade back in once a recording has ended (composer.css .rec-back), and only then.
   const [recorded, setRecorded] = useState(false)
   if (recording && !recorded) setRecorded(true)
@@ -1048,7 +1051,7 @@ export function Composer({
     if (retained && !voiceBusy) onError('Retry or discard the unsent voice note first.')
     if (retained || voiceBusy) return false
     voiceSelection.current = keepSelection(textarea.current)
-    setTip('')
+    setTapped(false)
     return true
   }
   const startRecording = () => {
@@ -2637,7 +2640,6 @@ export function Composer({
                 void send()
               }} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
                 <Icon name="sendKey" size={22} />
-                {sendHold.props && !(sendSlot && inPhotos) && <HoldHint on />}
               </button>
               ))
             ) : !takesVoice ? (
@@ -2665,7 +2667,6 @@ export function Composer({
                 </span>
               </>
             )}
-            {!recording && tip && <span className="rec-tip">{tip}</span>}
             {sendHold.props && ((ready && !recording) || rec.phase === 'locked') && (
               <>
                 <SpokenWays busy={busy} adds={adds} send={sendAs} />
@@ -2673,9 +2674,11 @@ export function Composer({
             )}
             {sendHold.menu}
           </div>
-        {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
+        {/* Always on the page, so a change of text is announced. The tips are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
+      <Tip id="record" on={!recording && tapped} className="over-box">Hold to record, release to send</Tip>
+      {sendHold.props && ready && !recording && !(sendSlot && inPhotos) && <HoldTip held={sendHold.open} />}
       {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(likelyKeyboard())} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} empty={!text} onDelete={() => {
         // The key before the caret (a selection: the selection), a whole emoji at a time.
         const { start, end } = caret

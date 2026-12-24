@@ -27,6 +27,7 @@ import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel, nameWith } from './text.ts'
+import { TIP_TIMES, TIPS_OFF, tipDue, type Tip, type TipCounts } from '../../src/tips.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
 import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
@@ -1238,6 +1239,29 @@ class Store {
     const was = this.data.state?.notifications?.settings[scopeId] ?? { level: null, muted_until: null }
     await this.notificationChoice(scopeId, () => this.notification(scopeId, current => ({ ...current, ...body })),
       () => this.notification(scopeId, () => was), () => api.setNotification(scopeId, body))
+  }
+
+  private showTips(tips: TipCounts) {
+    if (this.data.state) this.set({ state: { ...this.data.state, tips } })
+  }
+
+  /** Counts a tip as shown once more, or as `done`: he did what it teaches. A count that does not arrive is one showing more. */
+  countTip(id: Tip, done = false) {
+    const tips = this.data.state?.tips
+    if (!tips || !tipDue(tips, id)) return
+    this.showTips({ ...tips, [id]: done ? TIP_TIMES : (tips[id] ?? 0) + 1 })
+    void api.countTip(id, done).catch(() => {})
+  }
+
+  /** His tips on or off, on all his devices; on again shows each anew. Rejects with everything as it was. */
+  async setTips(on: boolean) {
+    const was = this.data.state?.tips
+    if (!was) return
+    this.showTips(on ? {} : { [TIPS_OFF]: 1 })
+    try { await api.setTips(on) } catch (error) {
+      this.showTips(was)
+      throw error
+    }
   }
 
   async setPrivacy(key: keyof NonNullable<HubState['privacy']>, value: boolean) {
@@ -3424,6 +3448,9 @@ class Store {
         this.set({ output: output === null ? rest : { ...rest, [id]: output } })
         break
       }
+      case 'TIPS':
+        this.showTips((d as { tips: TipCounts }).tips)
+        break
       case 'FAVOURITES_UPDATE': {
         const { favourites } = d as { favourites: string[] }
         const batch = this.favouriteBatch
@@ -4038,7 +4065,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.
