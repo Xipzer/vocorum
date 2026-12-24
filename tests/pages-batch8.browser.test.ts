@@ -367,7 +367,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     await p.locator('.sheet-item, [role="menuitem"]', { hasText: /^Edit$/ }).click()
     await expect.poll(() => layer.getByRole('textbox', { name: 'Role name' }).inputValue()).toBe('Publishers')
     expect(await layer.getByLabel('Add a member to this role').count()).toBe(0)
-    await layer.locator('.settings-back').click()
+    // On a phone the head leads back.
+    await layer.locator(size === 'phone' ? '.settings-phone-head button' : '.settings-back').first().click()
     await layer.getByRole('button', { name: 'Edit Readers', exact: true }).click()
     const add = layer.getByLabel('Add a member to this role')
     await add.waitFor()
