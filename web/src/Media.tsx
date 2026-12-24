@@ -24,6 +24,7 @@ import { clock, leave, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { playingFile } from './VoiceMini.tsx'
+import { watchFilm } from './film-watch.ts'
 import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
@@ -545,8 +546,12 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
 }
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
-/** Every film with controls: what played before it stops. */
-const alone = (e: React.SyntheticEvent<HTMLVideoElement>) => { if (!e.currentTarget.paused) playingFile(e.currentTarget) }
+/** Every film with controls: what played before it stops, and how it runs is recorded. */
+const alone = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+  if (e.currentTarget.paused) return
+  playingFile(e.currentTarget)
+  watchFilm(e.currentTarget)
+}
 
 function ViewerVideo({ item }: { item: Viewable }) {
   const ref = useRef<HTMLVideoElement>(null)

@@ -1,8 +1,10 @@
 // Interaction telemetry, the page's side (web/src/telemetry.ts): a control is named by what the
 // source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
 // hub keeps of it: tests/telemetry.test.ts.
-import { expect, test } from 'vitest'
-import { cleanEvent, cleanName, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
+import { expect, test, vi } from 'vitest'
+import { cleanEvent, cleanName, FILM_PLACES as HUB_PLACES, FILM_STEPS as HUB_STEPS, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
+import { FILM_PLACES, FILM_STEPS } from '../web/src/film-watch.ts'
+import { join, leave, sinceCall } from '../web/src/voice.ts'
 import { GESTURE_KINDS, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
 import { faultOf, faultText, Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
@@ -65,6 +67,8 @@ test("the gestures the page times are the hub's kinds, one list", () => {
   expect([...RELEASE_KINDS]).toEqual([...RELEASE])
   expect([...RELEASE_OUTCOMES]).toEqual([...RELEASE_STATES])
   expect([...LANDING]).toEqual([...HUB_LANDING])
+  expect([...FILM_PLACES]).toEqual([...HUB_PLACES])
+  expect([...FILM_STEPS]).toEqual([...HUB_STEPS])
   expect([...LANDING_OUTCOMES]).toEqual([...LANDING_STATES])
 })
 
@@ -127,4 +131,23 @@ test('a fault is told by its name and its places in the app, and nothing of its 
   // Anything can be thrown.
   for (const odd of ['the words of Sam', null, undefined, { name: 'Sam' }]) expect(faultOf('app', odd)).toEqual({ s: 'app', e: 'other', at: [], in: [] })
   expect(cleanEvent({ k: 'fault', t: Date.now(), m: 1, ...f }, new Set(), new Set(), () => true)).toMatchObject(f)
+})
+
+test('a film can say how long ago a call ended: none yet, one that goes on, one that is over', () => {
+  const sound = { gain: { value: 1 }, connect() {}, stream: null, state: 'running', close: async () => {}, resume: async () => {}, addEventListener() {}, removeEventListener() {}, createGain: () => sound, createMediaStreamDestination: () => sound }
+  vi.stubGlobal('AudioContext', function () { return sound })
+  vi.stubGlobal('Audio', function () { return { play: async () => {}, pause() {}, srcObject: null } })
+  vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {} })
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} })
+  // The question for the microphone stands: the call has begun.
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise(() => {}) } })
+  try {
+    leave()
+    expect(sinceCall()).toBeNull()
+    void join('room', 'me')
+    expect(sinceCall()).toBe(0)
+    leave()
+    expect(sinceCall()).toBeGreaterThan(0)
+    expect(sinceCall()).toBeLessThan(5000)
+  } finally { vi.unstubAllGlobals() }
 })

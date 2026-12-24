@@ -78,6 +78,14 @@ and is never sent anywhere else.
 - **An agent's voice cut off:** when he speaks over it in a talk, one event `voice-cut` (`web/src/voice.ts`), at the moment
   it fell silent on this device: `ms`, how much of its sound still waited here and was let go, and `c`, the ms the device's
   own output adds. Never a sound, or a word of either.
+- **How a film ran:** each stretch he plays of a film with controls is one event `film` (`web/src/film-watch.ts`), at the
+  press on Play; one that runs longer than 30 s is told in parts. `s` is where (`chat`, `viewer`, or `panel` for the
+  Workspace), and `took` holds numbers: `first`, the ms from Play until it ran (left out where it never did, and in later
+  parts); `clock` and `film`, the ms it ran by the clock and the ms of the film that went by, the same when all is well
+  (a jump to another place is left out, and another speed is taken off); `shown` and `dropped`, the pictures the player
+  counted and those it left out; `waits` and `waited`, how often it stood still for more of the film and for how many ms;
+  `others`, the other films on the page that held an address; `talk`, the ms since a talk or call in this page ended (an
+  hour at most, 0 while one went on, left out where there was none). Never which film, its name or its length.
 - **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
   `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
   thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`

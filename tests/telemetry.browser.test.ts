@@ -3,6 +3,7 @@
 // taps, swipes and counts of keys, never the words he typed or which thread he was in; and turning it
 // off on the hub stops the page at once.
 
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -310,6 +311,59 @@ test.skipIf(!ready)('a scroll is recorded when he scrolls a list, not when the p
     await p.waitForTimeout(500)
     await sendNow(p)
     await waitFor(() => events().some((e) => e.k === 'scroll'))
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+const clip = (() => {
+  try {
+    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-t', '8', '-c:v', 'libvpx', '-b:v', '200k', '-f', 'webm', 'pipe:1'], { timeout: 30_000 })
+  } catch { return null }
+})()
+test.skipIf(!ready || !clip)('a film he plays tells how it ran, a jump left out, and that it stood still where it did', async () => {
+  await hub.telemetry.set(true)
+  await hub.telemetry.erase()
+  const p = await open('desktop', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'garden-party.webm', mimeType: 'video/webm', buffer: clip! })
+    await p.locator('.composer textarea').first().fill('A film')
+    await p.keyboard.press('Enter')
+    const video = p.locator('.video-attachment video').last()
+    await waitFor(() => video.evaluate((v) => (v as HTMLVideoElement).readyState >= 2))
+    const ran = await video.evaluate(async (el) => {
+      const v = el as HTMLVideoElement, on = (e: string) => new Promise((r) => v.addEventListener(e, r, { once: true })), wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+      v.muted = true
+      await v.play()
+      const began = v.currentTime
+      await wait(1500)
+      const before = v.currentTime
+      v.currentTime = 5
+      await on('seeked')
+      await wait(1000)
+      // As the player says it when the film does not come fast enough.
+      v.dispatchEvent(new Event('waiting'))
+      await wait(400)
+      v.dispatchEvent(new Event('playing'))
+      const after = v.currentTime
+      v.pause()
+      await on('pause')
+      return (before - began + after - 5) * 1000
+    })
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'film'))
+    const [film, ...more] = events().filter((e) => e.k === 'film')
+    expect(more).toEqual([])
+    expect(film).toMatchObject({ s: 'chat', took: { waits: 1, others: 0 } })
+    const took = film!.took!
+    expect(took['first']).toBeGreaterThanOrEqual(0)
+    expect(Math.abs(took['film']! - ran)).toBeLessThan(400)
+    expect(Math.abs(took['clock']! - took['film']!)).toBeLessThan(600)
+    expect(took['waited']).toBeGreaterThanOrEqual(390)
+    expect(took['shown']).toBeGreaterThan(15)
+    expect(took).not.toHaveProperty('talk')
+    expect(raw()).not.toContain('garden-party')
   } finally {
     await p.context().close()
   }

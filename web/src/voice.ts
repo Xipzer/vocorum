@@ -282,8 +282,13 @@ export function hubIsBack() {
   again?.()
 }
 
+let over: number | null = null
+/** Ms since a talk or call in this page ended, 0 while one goes on; null: there was none. */
+export const sinceCall = () => (session || pending ? 0 : over === null ? null : performance.now() - over)
+
 export function leave() {
   awaited = null
+  if (session || pending) over = performance.now()
   if (pending) { stopOutput(pending); pending = null }
   const s = session
   session = null
