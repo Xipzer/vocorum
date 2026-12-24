@@ -585,7 +585,9 @@ test("a click on a board reaches only its writer: another machine's connected bo
   const onWriter = (i: import('discord.js').Interaction) => {
     if (!i.isButton() || i.channelId !== id) return
     writerGot.push(i.customId)
-    setTimeout(() => void i.deferUpdate().then(() => { writerAck = 'accepted' }, (e: { code?: number }) => { writerAck = `refused ${e.code}` }), 300)
+    // The first click is the peer's to answer: only what became of the one on the board is looked at.
+    const ack = (end: string) => { if (i.customId !== 'refresh') writerAck = end }
+    setTimeout(() => void i.deferUpdate().then(() => ack('accepted'), (e: { code?: number }) => ack(`refused ${e.code}`)), 300)
   }
   peerBot.on('interactionCreate', onPeer); bot.on('interactionCreate', onWriter)
   try {
