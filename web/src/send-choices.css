@@ -63,8 +63,8 @@
    still held by an animation does not start a transition.) */
 :is(.hold-scrim, .hold-ways, .hold-tip)[data-gone] { opacity: 0; transition: opacity var(--fast) ease-in; animation: none; }
 :where(html:not([data-motion='reduce'])) .composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
-/* Each springs out of Send in turn, a little past its place, and the one under the thumb swells: the first motion
-   (3 Dec), chosen again by Xipz on 22 Dec (R014). On the faces alone: the rows the thumb is read against stand still. */
+/* Each springs out of Send in turn, a little past its place, and the one under the thumb swells: the first motion,
+   chosen again (R014). On the faces alone: the rows the thumb is read against stand still. */
 :where(html:not([data-motion='reduce'])) .hold-way-face {
   transform-origin: calc(100% - 22px) calc(100% + 30px);
   animation: hold-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;

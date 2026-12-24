@@ -1,4 +1,4 @@
-// Swipe to reply, as Discord's iPhone app (Xipz, 19 Dec 00:26): a finger drawn right to left on a
+// Swipe to reply, as Discord's iPhone app: a finger drawn right to left on a
 // message row moves the row with it and uncovers a reply arrow at its end; past the catch point a
 // light haptic, the arrow fills; on the lift the row springs back, and when it was past the point
 // the message box becomes a reply to that message (its bar shown, the box focused). One path for

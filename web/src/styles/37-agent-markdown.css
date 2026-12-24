@@ -149,7 +149,7 @@
     color: var(--mention-hover-text);
   }
 }
-/* The command, measured on Discord's desktop app (7 Dec): 18 tall in the link's colour, its glyph 10 with 2 after
+/* The command, measured on Discord's desktop app: 18 tall in the link's colour, its glyph 10 with 2 after
    it on the text's line, and "used" in the ink of a message. */
 .used-command {
   padding-block: 1.5px;

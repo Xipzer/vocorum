@@ -1,5 +1,5 @@
-// Slash commands in the message box, as Discord's iPhone app has them (measured from his captures
-// of 12 Dec, 33-slash-commands.css). "/" at the start of the box opens the picker over it: the
+// Slash commands in the message box, as Discord's iPhone app has them (measured from captures,
+// 33-slash-commands.css). "/" at the start of the box opens the picker over it: the
 // commands he uses most on this device, then each app's commands under its name, and a tab an app
 // along its foot. A picked command stays in the box as text, "/name" and each option as
 // "name: value", typed inline; a layer under the text draws each option as a chip. The text is the

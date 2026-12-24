@@ -32,7 +32,7 @@
   --threads-popout-hover: rgb(151 151 159 / 0.161);
   --menu-group-bg: #2c2d32;
   --menu-group-hover: #393a3f;
-  /* A file waiting in the message box (2026-12-05 h-03): the card, its rule, its tools and the panel
+  /* A file waiting in the message box (reference h-03): the card, its rule, its tools and the panel
      a tall picture stands on. */
   --upload-tile-fill: #242429;
   --upload-tile-line: #3b3b41;
@@ -200,7 +200,7 @@
 }
 
 /* Discord's iPad app is its iPhone app on a larger screen, and so are its colours (measured from both:
-   vocorum-parity og-colours.md, and its iPad stills of 12 and 22 Dec): the list, full-screen pages,
+   vocorum-parity og-colours.md, and its iPad stills): the list, full-screen pages,
    sheets with their grouped cards (lighter than the sheet, not darker), the box and its words, and the
    grey text one step brighter (names and times #96979e, categories and section heads #abacb2, message
    text #fbfbfb). A phone alone once had them, by its width: an iPad's sheets and pages wore a
@@ -230,7 +230,7 @@
     --category-text: var(--text-muted);
   }
 }
-/* An iPad's own: the line of his panel and the message box (Discord's iPad app, 22 Dec). */
+/* An iPad's own: the line of his panel and the message box (as Discord's iPad app). */
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   :root[data-theme='dark'] {
     --composer-line: #28282d;

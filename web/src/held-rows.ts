@@ -1,5 +1,5 @@
-// He reads further up while an agent writes on below: hour after hour of rows he has never seen (2,601 of them on his
-// computer, 21 Dec, 40,000 elements and half a gigabyte of script). The middle of them is not drawn: one empty box as
+// He reads further up while an agent writes on below: hour after hour of rows he has never seen (on a computer
+// about 2,600 of them were 40,000 elements and half a gigabyte of script). The middle of them is not drawn: one empty box as
 // tall as they were stands there, so the bar and his place stay as they are, and the newest ones stand at the end.
 // Their messages stay in the chat, so they are drawn again from there, a little ahead of him, and nothing is waited for.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'

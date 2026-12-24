@@ -40,8 +40,8 @@ function win(kind: Gesture) {
   }
   // A touch that is a move (a scroll of a list, a drawer drawn, a swipe) presses nothing: the
   // stylesheets light a row under the finger only while this is not on the page (27-states.css).
-  // Lit, a row stayed pressed through the whole scroll or drag it began (his film of 12 Dec,
-  // 495.3 s and 518 to 521 s, rows X109 and X069).
+  // Lit, a row stayed pressed through the whole scroll or drag it began
+  // (X109 and X069).
   if (kind === 'move') document.documentElement.dataset['moving'] = ''
   for (const lost of [...waiting]) lost()
 }
@@ -100,8 +100,8 @@ export function longPress(fire: () => void, options: { ms?: number; when?: () =>
 // A layer on its way out (a sheet sliding down, the + drawer going, a dialog fading) stops taking
 // input at once, and so a finger that came down on what is still drawn of it landed on
 // what is behind it, which the finger could not see: a tap meant for the drawer pressed the chat,
-// and a double tap there reacted to a message (his film of 12 Dec, 17:16:50 to 17:16:54, item
-// 110). What is drawn of such a layer still holds that touch, and does nothing with it: no press,
+// and a double tap there reacted to a message
+// (item 110). What is drawn of such a layer still holds that touch, and does nothing with it: no press,
 // no click, no scroll and no long press behind it. Where it no longer is, the touch is the page's.
 // The same for a press of the mouse.
 const going = new Set<Element>()
@@ -232,7 +232,7 @@ export function dragging(end: (at: { timeStamp: number }) => void): () => void {
  *  (dragging). Heard on the node the touch began on, where its events go to the end of the touch
  *  even once a render has taken that node out of the page: there the document and every box that
  *  held it hear nothing more of it, and a drag heard there stood where the finger had left it, a
- *  fifth of the way across, until another touch (his iPhone, a message row drawn again as a banner
+ *  fifth of the way across, until another touch (on an iPhone, a message row drawn again as a banner
  *  came in, item 128). Returns what lets the touch go with no end (it was another gesture's). */
 export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEvent) => void; end: (at: { timeStamp: number }) => void }): () => void {
   const target = e.target instanceof Node ? e.target : document

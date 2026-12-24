@@ -1,4 +1,4 @@
-// The model a new thread starts on, picked above the box before its first message (Xipz, 19 Dec). In a
+// The model a new thread starts on, picked above the box before its first message. In a
 // project channel each message starts a session; its bot's /model autocomplete lists the models, the
 // channel's own first. A changed choice belongs to that channel's draft for this viewer (kept across
 // reloads like the draft text) and goes with the message as /new-session's model and variant, when the
@@ -21,7 +21,7 @@ export function startsThreads(channel: Channel | null | undefined): boolean {
   return channel?.type === 0 && has(channel.id, 'model', 'model')
 }
 
-/** The bot's /new-session takes a model for that session only (Hub's newsession-model, 19 Dec). */
+/** The bot's /new-session takes a model for that session only. */
 export const takesModel = (channelId: string) => has(channelId, 'new-session', 'model')
 
 // --- The choice, per viewer and channel, in localStorage like the draft text.

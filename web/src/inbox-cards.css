@@ -104,7 +104,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-card .cm-jump { margin-left: auto; padding: 0 8px; height: 26px; min-height: 26px; font-size: 12px; }
 }
 
-/* A phone's Notifications page (Notifications.tsx), measured on Discord's iPhone (his shots, 19 Dec,
+/* A phone's Notifications page (Notifications.tsx), measured on Discord's iPhone (shots
    440pt wide): rows 24 in, a round 48 avatar, the sentence 17 after it in 16/20 with the verb bold,
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
    lines, 30 between rows. Recent Activity heads the list in the muted 15. */

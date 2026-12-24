@@ -53,7 +53,7 @@
   height: 22px;
 }
 /* The box's smiley fills its drawing to the edge: 16 across on a computer, 18 to 19 on a phone and an iPad
-   (Discord's 14a, and its apps on 5 and 12 Dec). */
+   (Discord's 14a, and its apps). */
 .composer .emoji-button > svg {
   width: 17.5px;
   height: 17.5px;
@@ -314,7 +314,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
     opacity: 1;
   }
   /* A tile shown by its initials or a mark fills with the accent
-     under the pointer, as the open one is, as Discord's turns blurple (his capture 2026-11-25
+     under the pointer, as the open one is, as Discord's turns blurple (capture
      05d: the tile reaches #5865F2 in about 170 ms; a server's own icon keeps its picture). */
   .rail-item:hover:not(.active, [data-lifted='pointer']) .rail-guild:not(.has-icon) {
     background: var(--accent);

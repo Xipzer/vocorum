@@ -299,7 +299,7 @@
 .thinking.failed { color: var(--danger-text); }
 
 
-/* Message buttons, as Discord's (measured on his iPhone 17 Pro Max: "Phone ready, go" 120 x 32pt,
+/* Message buttons, as Discord's (measured on an iPhone 17 Pro Max: "Phone ready, go" 120 x 32pt,
    13pt each side of the label, 8pt corners): sized to the label on every screen, in a row that
    wraps. */
 .message .action-row .button {

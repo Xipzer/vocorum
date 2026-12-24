@@ -1,4 +1,4 @@
-/* The sign of a screen with nothing on it (Empty.tsx), lit and with sparks (Xipz, 22 Dec). It comes in once
+/* The sign of a screen with nothing on it (Empty.tsx), lit and with sparks. It comes in once
    and then stands still; with Reduce motion it is simply there. */
 .lit-icon {
   --tone: var(--accent-mark);

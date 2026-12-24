@@ -339,7 +339,7 @@ export function timeLeft(j: Job): string | null {
 export type Progress = Pick<Job, 'label' | 'value' | 'max' | 'unit' | 'state' | 'detail'>
 
 /** A job with a number to reach: it draws its track and says how far, the track empty at 0, on the
- *  card and in the Jobs dock alike (20 Dec: the card drew nothing at 0 of 5 while the dock drew an
+ *  card and in the Jobs dock alike (before, the card drew nothing at 0 of 5 while the dock drew an
  *  empty bar). A job with no max has no track; its card keeps the clock instead. */
 export const measured = (j: Pick<Progress, 'value' | 'max'>) => j.value !== null && j.max !== null && j.max > 0
 /** A running job its bot says waits its turn reads as waiting, not as running. Only the bot's word

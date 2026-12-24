@@ -20,7 +20,7 @@ const vacated = new Map<string, Entry[]>()
 /** A phone card: a sheet or page at the screen's height (a profile, a channel's page, Settings). */
 export type Card = { el: () => HTMLElement | null; /** Close it outright (not one page back). */ dismiss: () => void; /** The next page of the card beneath, pushed in over it, and no card of its own (a channel's settings over its page). */ pushed?: () => boolean }
 
-// Cards stack as iOS's do (his ruling of 18 Dec): one opened over another leaves it in place, dimmed
+// Cards stack as iOS's do: one opened over another leaves it in place, dimmed
 // and stepped back (data-under, styles/13-sheets-menus.css), and closing the top one comes back to
 // it as it was, its scroll and focus. Two deep at most: a third takes the top one's place, and
 // closing it comes back to the first, to what opened the one it replaced.
@@ -43,7 +43,7 @@ const alone = (card?: Card) => {
 
 // The card beneath and the one over it move as one. Under a finger it is as far forward as that one is
 // drawn off (`away`, 0 to 1); let go (null), it goes the rest of the way on that one's own clock. Timed
-// apart, it was still dark and small once the card over it had gone, and then jumped (his film, 21 Dec).
+// apart, it was still dark and small once the card over it had gone, and then jumped.
 function keepStep(el: HTMLElement | null | undefined, away: number | null, clock?: Clock) {
   if (!el) return
   el.toggleAttribute('data-drawn', away !== null)
@@ -381,7 +381,7 @@ const scopeOf = (el: Element) => {
 // Who a control stands for, where its row says so: a member, a chat, a mention. With one, that is what
 // it is: its words and its look are what is live about it (a member's device and where it is, a chat's
 // unread count), and they change while a layer it opened is open, so a row drawn anew with other
-// words is still the same row (20 Dec: a presence change sent focus to the body). Without one, its words.
+// words is still the same row (before, a presence change sent focus to the body). Without one, its words.
 const IDENTITIES = ['data-key', 'data-nav', 'data-channel', 'data-mention'] as const
 const identityOf = (el: Element) => {
   for (const name of IDENTITIES) {

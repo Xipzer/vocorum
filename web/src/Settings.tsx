@@ -105,7 +105,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // profile and its Back entry in place, out of reach until the stack leaves.
   const drawer = phone && !chrome && !sheet
   // A channel's settings opened from its page are the next page of that sheet: pushed in over it from the
-  // right, and off again the same way (Discord's, film of 12 Dec). Anything else on a phone comes up from the
+  // right, and off again the same way (as Discord does). Anything else on a phone comes up from the
   // foot and goes back down.
   const pushes = phone && !chrome && Boolean(sheet && from)
   const rises = phone && !chrome && !pushes
@@ -444,8 +444,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, section, pushes])
-  // A channel's settings go with one pull down, as Discord's Thread Settings in its sheet (his film
-  // of 12 Dec: the whole sheet gone in 217 ms): from anywhere on them, list or section, while what is
+  // A channel's settings go with one pull down, as Discord's Thread Settings in its sheet (the
+  // whole sheet gone in 217 ms): from anywhere on them, list or section, while what is
   // under the finger is at its top, they follow the finger down; let go past a quarter of the screen
   // or flicked they go the rest of the way, the page they were opened from with them, back to the
   // chat in one gesture; a lighter pull springs back.
@@ -1474,7 +1474,7 @@ const feltLine = (e: FeltMark['events'][number]) =>
     ? `${e.k.replace('-', ' ')}: ${e.ms ?? 0} ms, ${e.frames ?? 0} ${e.frames === 1 ? 'frame' : 'frames'}, ${e.late ?? 0} late, longest ${e.longestMs ?? 0} ms at ${e.hz ?? 0} Hz`
     : `${e.k}: ${e.ms === undefined ? 'no change' : `${e.ms} ms to the first change`}, ${e.c ?? 0} ${e.c === 1 ? 'frame' : 'frames'} lost`
 
-// His "felt wrong" marks (a shake of his phone, telemetry.ts), the latest first, each with how the
+// His "felt wrong" marks (a shake of the phone, telemetry.ts), the latest first, each with how the
 // gestures of the seconds before it felt: from the touch to the first change, and the frames lost;
 // and the app's own moves in them, as it timed them. Read once as the page opens; kinds and numbers only, as the hub keeps them.
 function FeltWrong() {
@@ -1922,8 +1922,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   // Channels, roles and permissions only for people who may manage them, like Discord.
   const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter(kept).filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }
   // Desktop splits them as Discord does: user settings in a dialog, server settings full-screen
-  // (opened from the server menu). On a touch screen both are the whole page, as Discord's iPad
-  // app (Xipz, 19 Dec). Phones keep one list with both, or the server's alone from its menu.
+  // (opened from the server menu). On a touch screen both are the whole page, as in Discord's iPad
+  // app. Phones keep one list with both, or the server's alone from its menu.
   const serverSection = SERVER_SECTIONS.some((i) => i.id === section)
   const groups: NavGroup[] = phone ? (serverList ? [server] : [user[0]!, user[1]!, server, ...user.slice(2)]) : serverSection ? [server] : user
   const page =

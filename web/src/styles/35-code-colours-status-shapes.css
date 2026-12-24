@@ -37,7 +37,7 @@
 .sem-key {
   color: var(--text-muted);
 }
-/* In an agent's reply a counted result and a name in code have a colour, and nothing else has (Xipz, 22 Dec).
+/* In an agent's reply a counted result and a name in code have a colour, and nothing else has.
    Quiet lines, links, struck words and a web page's preview keep the colour they have. */
 .message[data-agent] .sem-pass { color: var(--ok-text); }
 .message[data-agent] .sem-fail { color: var(--danger-text); }

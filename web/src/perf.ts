@@ -211,7 +211,7 @@ if (port && typeof window !== 'undefined' && typeof document !== 'undefined') {
 
 // Saved every five minutes, and as the page is hidden or closed. WebKit's apps keep local
 // storage in a write-ahead file they do not fold back while running: saved every 15 s, the log
-// grew it by about 470 MB a day on his Mac.
+// grew it by about 470 MB a day on a Mac.
 if (port && typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.setInterval(save, 300_000)
   window.addEventListener('pagehide', save)
@@ -455,7 +455,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
   }
 }
 
-// Feel, as he gets it on his own phone: for each gesture of the kinds below, from the touch to the
+// Feel, as he gets it on the phone itself: for each gesture of the kinds below, from the touch to the
 // first frame painted after the page changed for it, and the frames lost while it moved (the move
 // above that runs with it, at the screen's real rate). Kinds and numbers only, never what was
 // touched. The last ones are kept here, a short ring, so that a "felt wrong" mark (telemetry.ts)
@@ -484,7 +484,7 @@ export type NativeKind = (typeof NATIVE_KINDS)[number]
  *  more than `ms`; `hz`: the screen's rate. `at` and `m`: when it began, as a gesture's touch. */
 export type NativeRecord = { kind: NativeKind; at: number; m: number; ms: number; frames: number; late: number; longestMs: number; hz: number }
 // A sheet let go of (Sheet.tsx): what the page decided on as the touch ended, so that a sheet that
-// stayed after a flick on his phone is read from the phone's own record and not from a film. Kept
+// stayed after a flick on a phone is read from the phone's own record and not from a film. Kept
 // here beside the gestures and sent the same way: numbers and one word, never what was touched.
 export const RELEASE_KINDS = ['sheet-release'] as const
 export type ReleaseKind = (typeof RELEASE_KINDS)[number]
@@ -498,7 +498,7 @@ export type ReleaseOutcome = (typeof RELEASE_OUTCOMES)[number]
  *  `gap`, the ms from that move to the end of the touch, is under 100. `moves`: the moves of the
  *  finger the page saw. `out`: what the sheet did. `at` and `m`: when the touch ended. */
 export type ReleaseRecord = { kind: ReleaseKind; at: number; m: number; dy: number; v: number; gap: number; moves: number; out: ReleaseOutcome }
-// Jump to present, a second after his press: whether it did what it says, read from his own phone and
+// Jump to present, a second after his press: whether it did what it says, read from the phone itself and
 // not from a film. Kept here beside the gestures and sent the same way.
 export const LANDING = ['jump-landing'] as const
 export const LANDING_OUTCOMES = ['end', 'his', 'moved', 'rows', 'jump'] as const

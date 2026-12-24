@@ -13,7 +13,7 @@
   padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
   transition: border-color var(--fast);
 }
-/* Focus lifts the box's rule a few shades, a quiet grey as Discord's (measured on his captures: the rule
+/* Focus lifts the box's rule a few shades, a quiet grey as Discord's (measured on captures: the rule
    goes from 2% to 6% above the box's fill), never the accent. Desktop box and phone box read it. */
 .footer:focus-within {
   --composer-rule: var(--composer-focus-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 13%));

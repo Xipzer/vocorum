@@ -1160,7 +1160,7 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 .embed-card.has-video {
   width: calc(var(--embed-width, 400px) + 2 * (var(--card-inset) + 1px));
 }
-/* A link or bot card on a computer, as Discord's (MSG-026, its desktop app, 21 Dec): the coloured bar is
+/* A link or bot card on a computer, as Discord's (MSG-026, its desktop app): the coloured bar is
    the card's left edge, 4px with no grey line outside it, a 1px outline on the other three sides and
    corners 4; inside, 10 above the first row (Discord's 2 and the row's 8), 12 after the bar. Callouts
    keep their outline round the bar, as Discord's do. */
@@ -1687,8 +1687,8 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 .new-bar-close {
   display: none;
 }
-/* Touch: Discord's bar on an iPhone and on an iPad alike (a 440pt-wide iPhone capture at 3x; his
-   iPad crop of 25 Nov, read at its own scale from its status bar and header, not as 2x): edge to edge
+/* Touch: Discord's bar on an iPhone and on an iPad alike (a 440pt-wide iPhone capture at 3x; an
+   iPad crop, read at its own scale from its status bar and header, not as 2x): edge to edge
    under the header, 45pt tall, medium 14 starting 16pt in, and a 12pt X of 2.2pt strokes centred 21pt
    from the right. */
 @media (pointer: coarse) {

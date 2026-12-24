@@ -419,7 +419,7 @@ mark {
 
 /* A channel's own page (ChannelPage in Panels.tsx), as Discord's on a phone and an iPad: Back and
    its three actions in the head, then what the channel is, its topic, and its tabs over the list
-   of the tab chosen. Sizes from Discord's iPad page (his screenshots, 11 Dec): a 40pt tile 16pt in,
+   of the tab chosen. Sizes from Discord's iPad page (in screenshots): a 40pt tile 16pt in,
    the name beside it, the topic under them, the tabs' rule across the page. */
 .channel-panel > .panel-head { border-bottom-color: transparent; }
 .channel-panel > .panel-head > .panel-title { flex: 1; }
@@ -439,7 +439,7 @@ mark {
 .channel-page-tabs .tab { padding: 10px 0; }
 /* The phone layout and touch tablets share Discord's channel page. On both, the tab labels
    sit 30pt below the thread kind and 23pt above the rule. The group heading sits 34pt below
-   the rule and 17pt above the first card (centres measured on iPhone and iPad, 12 Dec). The actions
+   the rule and 17pt above the first card (centres measured on iPhone and iPad). The actions
    are 48pt apart, the last one's middle 40pt from the edge. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .channel-page-acts { margin-inline-end: 10px; }
@@ -514,7 +514,7 @@ mark {
 }
 .side-panel > .panel-head { border-top-left-radius: var(--page-r, 0); }
 .side-panel > .panel-body:last-child { border-bottom-left-radius: var(--page-r, 0); }
-/* A phone: the page, or the member list, in its drawer (Panels.tsx PanelDrawer, Discord's from his
+/* A phone: the page, or the member list, in its drawer (Panels.tsx PanelDrawer, Discord's from a
    film): the panel lies in the sheet, which scrolls it whole, its head held at the sheet's top. The
    sheet's top is under the status bar, so the head has no room of its own for it. */
 .sheet-layer.phone .sheet.panel-sheet { padding: 0 0 max(16px, env(safe-area-inset-bottom)); }

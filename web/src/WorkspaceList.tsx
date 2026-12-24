@@ -1,6 +1,6 @@
 // What the thread's Workspace holds, as a list: first the forms that still wait for his answers, then what is new
 // since he looked, then the rest by day. It stands in the shared Sheet: a card hung from the Workspace's title on a
-// computer and an iPad, a sheet on a phone. (He missed two forms for a day in the plain menu this was: 22 Dec.)
+// computer and an iPad, a sheet on a phone. (In the plain menu this was, forms that waited were missed.)
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from './icons.tsx'

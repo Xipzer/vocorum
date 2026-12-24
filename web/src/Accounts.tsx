@@ -1,4 +1,4 @@
-// The logins and keys agents run on (Machines > Usage), by machine, as Xipz chose on 22 Dec:
+// The logins and keys agents run on (Machines > Usage), by machine:
 // each machine by its picture with what it runs on, then what is saved and not in use. One line each: its maker's
 // mark, a short name, how much of its nearest limit is used and when that is back. A press opens the rest of it and
 // what can be done; on a machine's line that begins with what else that machine can run on.

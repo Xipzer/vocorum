@@ -1,4 +1,4 @@
-// The words of a failure (Xipz, 20 Dec 13:14): what failed in a few words, detail only when it changes what he
+// The words of a failure: what failed in a few words, detail only when it changes what he
 // would do. Shared by every error the app shows (ErrorNote.tsx).
 
 // A reason worth his line, in our words: a cause we know (no access, a file too large, no connection) is said

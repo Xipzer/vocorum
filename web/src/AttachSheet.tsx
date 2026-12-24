@@ -30,7 +30,7 @@ const PAGE = 60
 const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs) % 60).padStart(2, '0')}`
 // The library's first page as last listed, and the access it was listed with, kept while the page
 // lives: the grid opens with it, as Discord's does, and is listed again behind it. Listed afresh on
-// each opening, it opened on the camera alone for 300 to 430 ms every time (his recording, item 69).
+// each opening, it opened on the camera alone for 300 to 430 ms every time (item 69).
 let kept: { library: PhotoLibrary; access: PhotoAccess; photos: Photo[] } | null = null
 let warmed: PhotoLibrary | null = null
 /** Reads that page, and the pictures of the rows it opens on, before the sheet is asked for (the
@@ -53,8 +53,8 @@ const same = (a: Photo[], b: Photo[]) => a.length === b.length && a.every((p, i)
 // In his chosen time format (Settings), as every other time.
 const taken = (p: Photo) => (p.created ? dateTime(p.created) : '')
 
-/** A picked photo's disc: a tick alone, and with others its place in the order they are sent (his choice,
- *  2 Dec). Unpicked (null), it goes with what it last showed. */
+/** A picked photo's disc: a tick alone, and with others its place in the order they are sent.
+ *  Unpicked (null), it goes with what it last showed. */
 function PickMark({ order }: { order: number | null }) {
   const [shown, setShown] = useState(0)
   if (order !== null && order !== shown) setShown(order)
@@ -337,8 +337,8 @@ export function AttachSheet({
   // was on its way out to the keyboard opens this same drawer, and the keyboard that came up for
   // the tap before took the stand-in with it (keyboard.ts). Stood in for only once, as it was
   // first drawn, the box then went down with that keyboard to the foot of the screen, the open
-  // drawer under it off the screen, and the next tap aimed at + landed on the chat (his film of
-  // 12 Dec, 17:16:47, item 110).
+  // drawer under it off the screen, and the next tap aimed at + landed on the chat
+  // (item 110).
   useLayoutEffect(() => {
     if (!over || !open || !panel.current) return
     // Its half height: what the box stands over, whatever height the drawer is drawn up to. Less

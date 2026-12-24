@@ -1,5 +1,5 @@
 /* The last message he had read, just above the New messages line, tinted for a moment as the chat opens,
-   as Discord's iPhone app does (film, 12 Dec, 33.2 to 34.65 s at 60 fps): the message's own tint, on at
+   as Discord's iPhone app does (film at 60 fps): the message's own tint, on at
    once over the whole row, held 1.0 s, then gone by a linear fade of 0.42 s. Only a message can mark the
    read position. The row above the line can also be a page of loading history or a folded run. */
 .chat-history .message.last-read {

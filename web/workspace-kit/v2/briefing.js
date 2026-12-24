@@ -1,7 +1,7 @@
 // Generated from src/briefing.ts by scripts/kit-briefing.mjs. Do not edit.
 // Briefing: one page beside the thread that tells the person where things stand and asks them
-// everything an agent needs, answered in place and sent once (docs/briefing.md). Xipz named the
-// format on 9 Dec 2026; its baseline is the `briefing` skill (briefing.py and example.json), and
+// everything an agent needs, answered in place and sent once (docs/briefing.md). The format's
+// baseline is the `briefing` skill (briefing.py and example.json), and
 // this takes the same JSON and gives the same answers.
 //
 // This file is the one model for every side: the hub checks a Briefing with it, the app checks and

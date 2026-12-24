@@ -54,7 +54,7 @@ function useWait(on: boolean, failed: Failed, soon: boolean, after: number, stay
 type Part = { on: boolean; failed: Failed; /** 0 to 1, when that is known. */ part?: number; size?: number }
 const Mark = ({ mark, part, size }: { mark: Wait; part?: number; size: number }) => <SendMark size={size} done={mark === 'done'} failed={mark === 'failed'} progress={mark === 'waiting' ? part : undefined} />
 
-/** What a button says while it works (Xipz, 23 Dec): the ring comes in from the left edge and shoves the words, with
+/** What a button says while it works: the ring comes in from the left edge and shoves the words, with
     their icon, out at the right, until it stands in the middle; there it becomes the tick, or the red cross. Then the words
     come back the opposite way. Where it failed the button flashes red meanwhile, also when that came too soon for a ring.
     One that is an icon alone has the ring in its place. The button never changes width.

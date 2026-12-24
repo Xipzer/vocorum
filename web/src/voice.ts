@@ -42,8 +42,8 @@ export type VoiceUi = {
 
 // Read where there is a page (the store, which ends a call on an account change, is also loaded in Node).
 const saved = (key: string, fallback: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(`voice:${key}`)) ?? fallback
-// Muted until he unmutes, as Discord's bar shows before any call, and so into a voice channel (Xipz,
-// 20 Dec). A talk with an agent opens live instead (join), and leaving it comes back to this.
+// Muted until he unmutes, as Discord's bar shows before any call, and so into a voice
+// channel. A talk with an agent opens live instead (join), and leaving it comes back to this.
 const savedMute = () => saved('mute', '1') === '1'
 let ui: VoiceUi = {
   channelId: null,
@@ -444,7 +444,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   if (ui.channelId === channelId && ui.status !== 'idle') return
   if (!leaveOther && asksToLeaveCall(() => void join(channelId, meId, live, true))) return
   leave()
-  // Talking is the point of a talk: it opens with the mic live (Xipz, 20 Dec), and so does a call to a person.
+  // Talking is the point of a talk: it opens with the mic live, and so does a call to a person.
   set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, ...(live && { mute: false }) })
   if (live) background(live.title)
   // Must start inside the click: iPhone only plays audio started by a tap.

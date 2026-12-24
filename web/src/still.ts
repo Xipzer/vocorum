@@ -3,7 +3,7 @@
 //
 // Left to the browser, each such animation makes the page draw a new frame at the display's full
 // rate for as long as it runs: 360 frames a second on a 360 Hz monitor, each a full trip through the
-// GPU process, for a dot two pixels high. On such a monitor (11 Dec) that was 27% of a core in the
+// GPU process, for a dot two pixels high. On such a monitor that was 27% of a core in the
 // WebView2 GPU process and 32% in the page while a thread was only being read. So on a display
 // faster than FAST_HZ each endless animation is taken over from the browser when it starts (paused)
 // and stepped on by one clock at AMBIENT_HZ: the page draws AMBIENT_HZ frames a second, and the

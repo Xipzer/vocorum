@@ -552,7 +552,7 @@ function Wave({ level }: { level: (() => number) | null }) {
   // A new bar drawn moves the row one pitch left: in the same commit the row is put back one pitch
   // right, and the glide is timed from here. Timed from the reading instead, a frame drawn before
   // React's commit put the old row a pitch right and the next took it back: every bar stepped
-  // right and left, and seemed to swap heights with its neighbour (his iPhone, 20 Dec).
+  // right and left, and seemed to swap heights with its neighbour (on an iPhone).
   useLayoutEffect(() => {
     if (still || !samples.length) return
     lastAt.current = performance.now()
@@ -2436,7 +2436,7 @@ export function Composer({
               // The field stays in the page under the recording (hidden, taking nothing in): a hold must not
               // move what is held. Taken out, it took the focus with it, an iPhone's keyboard went down at
               // the press, the box fell to the foot under the held finger and the bin went 300 pt from it
-              // (Devices, 20 Dec: the mic from y 570 to 893 within 0.35 s), so a slide to it missed.
+              // (the mic from y 570 to 893 within 0.35 s), so a slide to it missed.
               <textarea
                 ref={textarea}
                 data-recording={recording || undefined}

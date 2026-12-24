@@ -1,4 +1,4 @@
-// Every error in the app, drawn one way (Xipz, 20 Dec 13:14): as Kimaki's own errors in the chat, a
+// Every error in the app, drawn one way: as Kimaki's own errors in the chat, a
 // container with a red bar inside its outline (card-edges.css, data-edge="failed") on a faint red tint,
 // one short line saying what failed, and what can be done about it as buttons, Retry first. It stands on
 // the thing that failed (a row, a strip, a page), never as loose red text under it.

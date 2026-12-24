@@ -98,8 +98,8 @@ const roots = new WeakMap<HTMLElement, ShadowRoot>()
 // The copy is still, so it needs only what is on the screen. Of the list's rows (up to about 150)
 // only those in view are copied; the rows above them are one empty block of their height, so the
 // list's own scroll puts the copied rows where they were, and the rows below are left out. A whole
-// copy was styled and laid out again in the push's first frame (Mac performance, 9 Dec: the worst
-// frame of most pushes on his iPhone held this).
+// copy was styled and laid out again in the push's first frame (the worst
+// frame of most pushes on an iPhone held this).
 function stillCopy(chat: HTMLElement): HTMLElement {
   const list = chat.querySelector<HTMLElement>('.messages')
   const rows = list?.firstElementChild instanceof HTMLElement ? list.firstElementChild : null

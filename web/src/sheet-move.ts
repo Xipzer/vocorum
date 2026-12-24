@@ -11,7 +11,7 @@ import type { Clock } from './motion.ts'
 import { motion } from './text.ts'
 
 const SURE = 80
-// The whole of Discord's sheet gone in 217 ms, let go near its top (his film of 12 Dec).
+// The whole of Discord's sheet gone in 217 ms, let go near its top.
 const OUT = 217, SHORTEST = 120, BACK = 250, EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 const RETURN = 'sheet-return', GO = 'sheet-go'
 

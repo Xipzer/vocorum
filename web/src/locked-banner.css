@@ -1,5 +1,5 @@
-/* A locked thread's banner under the header (LockedBanner.tsx), as Discord's iPhone app draws it (film,
-   12 Dec, 350.9 s): one step lighter than the chat, edge to edge, the line in muted text at 16 px from the
+/* A locked thread's banner under the header (LockedBanner.tsx), as Discord's iPhone app draws it:
+   one step lighter than the chat, edge to edge, the line in muted text at 16 px from the
    left, Unlock on the right in a quiet button one step lighter again. */
 .locked-banner {
   flex: none;

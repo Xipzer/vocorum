@@ -207,7 +207,7 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
   const notes = [
     hint(a),
     working ? `${working} running ${working === 1 ? 'thread uses' : 'threads use'} it now` : '',
-    // OpenCode makes the provider's next saved login or key the one in use (Hub, 19 Dec): none left, none is.
+    // OpenCode makes the provider's next saved login or key the one in use: none left, none is.
     a.active ? 'Another one saved for this provider takes over, if there is one' : '',
     a.kind === 'key' && keyPage(a) ? 'The key still works elsewhere until revoked on the provider\u2019s page' : '',
   ].filter(Boolean)

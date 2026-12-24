@@ -1,7 +1,6 @@
 /* A card's state is its left edge, as Discord's accented containers: a 4px bar INSIDE the card, its
-   neutral outline running round the outside of it (Xipz, 12 Dec 21:10: "discord's coloured bar is
-   within the container, you can still see the grey outer border around the coloured bar"; measured on
-   his crop: 1px outline, then the 4px bar, its outer side following the card's corner, its inner face
+   neutral outline running round the outside of it (measured on a
+   crop: 1px outline, then the 4px bar, its outer side following the card's corner, its inner face
    flat). One rule for every card: an element with data-edge="<state>" gets it, its colour from the map
    below. A card with a 1px border lays the bar's layer over its border box (--edge-at: -1px, the
    default); one whose outline is an inset shadow sets --edge-at: 0. A state never colours the outline.

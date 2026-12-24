@@ -23,7 +23,7 @@ function tell() {
 }
 
 /** Reads what the device keeps until it can be read. Just after that process went, storage can give back a row and
- *  still not its bytes (the iOS Simulator, 22 Dec: a waiting note was taken for one that cannot be sent). `read`
+ *  still not its bytes (in the iOS Simulator a waiting note was taken for one that cannot be sent). `read`
  *  answers undefined for "not yet", and so does one that fails; after a quarter of a minute there is nothing. */
 export async function onceRead<T>(read: () => Promise<T | undefined>): Promise<T | undefined> {
   for (const wait of [0, 200, 800, 3_000, 3_000, 3_000, 3_000]) {

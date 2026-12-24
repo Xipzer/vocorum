@@ -1,4 +1,4 @@
-// Phones: the list and a conversation move as Discord's iPhone app does (measured 9 Dec, its films
+// Phones: the list and a conversation move as Discord's iPhone app does (measured on its films
 // of a push, a pop and a swipe): at 0 the conversation fills the screen; at 1 it has gone off to the
 // right. What lies beneath (the list, or the chat before) stays where it is, at full brightness, and is
 // not touched: only the top layer moves, one transform on the compositor. (It once slid 30% and dimmed
@@ -7,7 +7,7 @@ export const navFrame = (p: number) => ({ transform: `translateX(${p * 100}%)` }
 
 // Discord's second kind of page: Notifications, Search and what else has a Back of its own, on an iPhone and
 // over the whole of an iPad. What it was opened from goes with it, from 30% of the screen's width to the left
-// (his iPad film of 22 Dec: 0.299 to 0.302 in every frame, under a finger and by itself), on one clock (--page),
+// (an iPad film: 0.299 to 0.302 in every frame, under a finger and by itself), on one clock (--page),
 // and is a little darker the more of it is covered: an eighth at most, no shadow from the page's edge (both films).
 export const pageFrame = (p: number) => ({
   under: { transform: `translateX(${(p - 1) * 30}vw)`, filter: `brightness(${0.88 + 0.12 * p})` },
@@ -38,8 +38,8 @@ export function edgeFrames(from: number, to: number, width: number): Array<{ off
  *  finger moving at `velocity` (screen widths per ms, positive to the right). Discord's iPhone app
  *  carries the finger's speed into the slide that follows a let-go: it sets off at that speed and
  *  slows into place, one continuous motion. Ours set off from rest on the push's own curve, which
- *  starts slowly: after a flick the chat stood still for a few frames, then left (Xipz, item 40b:
- *  "micro steps"). The curve's first slope is the finger's speed over what is left to go; where
+ *  starts slowly: after a flick the chat stood still for a few frames, then left
+ *  (item 40b). The curve's first slope is the finger's speed over what is left to go; where
  *  that needs more than the curve can start with, the slide is shortened to match it. */
 export function navTiming(navMs: number, ease: string, from: number, to: number, velocity = 0): { duration: number; easing: string } {
   const left = Math.abs(to - from)

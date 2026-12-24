@@ -1,11 +1,11 @@
-/* The channel list on a phone, measured against Discord's iPhone app (his capture of 12 Dec 2026,
+/* The channel list on a phone, measured against Discord's iPhone app (a capture of
    the same server at the same moment, 440pt wide at 3x; the numbers are in the parity ledger's
    size-phone-discord.md and the tokens in 01-tokens-base.css). Our own colours and icons. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* The You bar. Discord's is a card tucked well inside the screen (24pt each side, over the rail
      and the list alike), 56pt tall with 16pt corners; his picture is 60pt, so it stands 2pt over
      the card above and below, and sits on the card's left end, which is rounded to it. Then his
-     name with a chevron and a line under it. What the bar holds is ours (his ruling of 12 Dec):
+     name with a chevron and a line under it. What the bar holds is ours:
      the device's name on that line, and the bell, Scheduled and Services with their counts. Where it stands and its corners
      are the tokens every floating card of the list reads (--float-edge, --float-foot, --float-r). */
   .sidebar > .user-panel {
@@ -54,7 +54,7 @@
     color: var(--text-muted);
   }
 
-  /* The rail beside the list's card (his capture of 12 Dec, item 70). The card is the one edge
+  /* The rail beside the list's card (item 70). The card is the one edge
      between them: a hairline at its top and left, a 24pt corner (--list-panel-r) that starts under
      the status bar, no gap to the rail and no rule on the rail (02-rail-sidebar.css). The rail runs
      to the top of the screen and scrolls under the status bar; at rest its first mark starts 6pt
@@ -172,7 +172,7 @@ html:not([data-desktop]) {
 
   /* The NEW pill: a small pill inside the list, in the middle of it, never wider than the list
      less a page's inset each side, and clear of the You bar by the gap between two controls. It
-     floats over the rows with nothing behind it, as Discord's (his ruling of 12 Dec, items 104 and 106). */
+     floats over the rows with nothing behind it, as Discord's (items 104 and 106). */
   .side-main > .list-pill-dock.bottom {
     left: var(--page-inset);
     right: var(--page-inset);

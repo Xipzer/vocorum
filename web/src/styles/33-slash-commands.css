@@ -1,6 +1,6 @@
 /* Slash commands, as Discord's (SlashCommand.tsx): the picker over the box, a picked command's
    header over the box with its options as pills, and its options as chips in the box's own text.
-   A phone's numbers are Discord's iPhone app's (measured on his 440pt captures of 12 Dec, 3x:
+   A phone's numbers are Discord's iPhone app's (measured on 440pt captures, 3x:
    slash-work/measure.md); a computer keeps Discord's desktop list (measured at 1x). */
 
 /* The picker: a card of a scrolling list over a row of app tabs. On a computer a step lighter than

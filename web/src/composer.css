@@ -2,7 +2,7 @@
    inside the same box, each tile a preview, its name and a floating action bar. Phones
    show them as thumbnails above the box instead (.upload-row, below). */
 
-/* Measured on Discord's desktop app (reference 2026-12-05 h-03): 218px cards 24px apart, the
+/* Measured on Discord's desktop app (reference h-03): 218px cards 24px apart, the
    first 11px from the box's left edge and 21px under its top, 10px above the text. The room at the
    top and the right is also where a card's tools reach past its corner. */
 .upload-tiles {
@@ -244,8 +244,8 @@
   display: flex;
   gap: 8px;
   /* 18pt more above than it shows, given back by the margin: room for the remove mark's full
-     touch target, which the scroller would otherwise cut. 12pt above the box, as Discord's (his
-     iPhone, 20 Dec 14:04). */
+     touch target, which the scroller would otherwise cut. 12pt above the box, as Discord's (on an
+     iPhone). */
   margin: -18px 0 0;
   padding: 24px 4px 12px;
   list-style: none;
@@ -535,7 +535,7 @@
     left: 16px;
     right: 16px;
   }
-  /* With files above the box, Discord's order (his choice, 20 Dec 14:11, over his 2 Dec one of the
+  /* With files above the box, Discord's order (not with the
      line under the row): the line that says what waits or works stays above everything, in the
      fade, on the room the chat keeps for it; the row is 12pt above the box. The chat gives up the
      row's height and no more. The suggestions open above the row. */
@@ -602,9 +602,9 @@
     pointer-events: none;
     visibility: visible;
   }
-  /* The files' row is the box's own strip: the chat never shows behind the pictures (his iPhone,
-     19 Dec: a message's words showed through and round them). It fades out above the strip and its
-     line, as Discord's (his iPhone, 20 Dec 14:04: from whole to gone over about 20pt, the line in
+  /* The files' row is the box's own strip: the chat never shows behind the pictures (on an iPhone
+     a message's words showed through and round them). It fades out above the strip and its
+     line, as Discord's (on an iPhone, from whole to gone over about 20pt, the line in
      it, the ground solid under it), not cut at its edge: the line keeps its full 24pt, empty or
      not, and ends where the remove marks' room does (the row's 18pt above the footer), so the ramp
      ends on the ground before the marks and no chat shows between them. */
@@ -767,7 +767,7 @@
   border-radius: 1px;
   background: var(--text-strong);
 }
-/* A bar coming in rises past its height and settles, as Discord's (12 Dec film: about 115% at
+/* A bar coming in rises past its height and settles, as Discord's (about 115% at
    200ms, its own height by 500ms). */
 .rec-wave:not(.still) i {
   animation: rec-rise 500ms ease-out both;

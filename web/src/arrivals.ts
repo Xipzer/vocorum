@@ -1,5 +1,5 @@
 // What marks a change he is there to see: a message that waits for him, a new step, a waiting message
-// taken up (motion index, ideas 1, 2 and 4; Xipz chose them on 22 Dec 2026). Each plays once and nothing
+// taken up (motion index, ideas 1, 2 and 4). Each plays once and nothing
 // waits for it: never for what a chat opens with, never while the window is hidden, and not at all with
 // motion reduced. They move by transform and opacity, at the app's own speeds.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'

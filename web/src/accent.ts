@@ -56,7 +56,7 @@ export function accentInk(hex: string) {
   const l = luminance(hex)
   return (l + 0.05) / 0.053 > 1.05 / (l + 0.05) ? '#0a0a0d' : '#ffffff'
 }
-/** The send arrow is white on every accent (Xipz) but one so light that white would not be seen. */
+/** The send arrow is white on every accent but one so light that white would not be seen. */
 const accentGlyph = (hex: string) => (1.05 / (luminance(hex) + 0.05) < 1.5 ? '#0a0a0d' : '#ffffff')
 
 function apply() {

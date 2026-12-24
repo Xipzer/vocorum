@@ -4,7 +4,7 @@
 // nav-motion.ts), never a clock of its own. It was worn for the whole slide and taken off only
 // once the page had caught up after it: the last of a chat's way out (the slow end of the curve,
 // and the frames after it) showed a shadow on the screen's right edge with no chat left to cast
-// it (Xipz, item 127).
+// it (item 127).
 
 import { edgeFrames } from './nav-motion.ts'
 

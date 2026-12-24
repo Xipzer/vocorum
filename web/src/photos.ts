@@ -78,8 +78,8 @@ const photos = (list: unknown) => (Array.isArray(list) ? list.map(photo).filter(
 // reason of the hub's: it could not reach the hub, or the connection went with the file on its way (no
 // network, the hub restarting for an update), and the hub answered with a status and no words. Those
 // are said as the page's own uploads say them (ApiError, 0 or the status), so the file waits and goes
-// again by itself where a page's upload would (draft.ts `unreached`), not a failure to retry by hand:
-// his 65 s screen recording, cut by the hub's restart, 19 Dec.
+// again by itself where a page's upload would (draft.ts `unreached`), not a failure to retry by hand
+// (a 65 s screen recording, cut by the hub's restart, was one).
 const UNREACHED = /^(Can't reach the hub\b|The hub closed the connection\b)/i
 // The shell says a status three ways: "The hub answered 503." (photos.rs), "The hub answered 503"
 // (lib.rs) and "The hub answered 503 Service Unavailable" (hub.rs, reached through the upload's

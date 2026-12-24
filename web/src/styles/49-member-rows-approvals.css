@@ -9,7 +9,7 @@ button.member {
   color: inherit;
   cursor: pointer;
 }
-/* A phone and an iPad, as Discord's iOS member lists (his iPad capture of 11 Dec; ledger A20): each
+/* A phone and an iPad, as Discord's iOS member lists (an iPad capture; ledger A20): each
    group of members is a card 16pt from the page's sides with 12pt corners, its rows 56pt with the
    picture 12pt in, and a hairline between rows that starts where the names do. */
 .member-card {

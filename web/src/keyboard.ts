@@ -57,7 +57,7 @@ export const keyboardHeight = () => {
   return kept > 0 ? kept : lastHeight
 }
 /** The keyboard's height where none was seen yet: an iPhone's usual one, and on an iPad the one of its long side, both
- *  ways up, as Discord's + drawer there (498 on a 13-inch iPad, captures of 12 Dec). */
+ *  ways up, as Discord's + drawer there (498 on a 13-inch iPad). */
 export const likelyKeyboard = () => keyboardHeight() || (window.innerWidth >= 768 && window.innerHeight >= 600
   ? Math.min(498, Math.round(Math.max(screen.width, screen.height) * 0.362)) : 336)
 export const settleKeyboard = () => settle()
@@ -130,7 +130,7 @@ export const keyboardLeft = () => fieldLeft > 0 && (Number(document.documentElem
  *  keyboard, composer.css). It opens where it will rest, and is put there at once. `going`: the
  *  keyboard is on its way down or is sent down as the sheet opens (viewport.ts keyboardGoing): it
  *  opens from the screen's edge. Drawn over the leaving keyboard first, it showed high, slid down
- *  with the keyboard and only then rose (his iPhone, 19 Dec, the new thread's model picker). A
+ *  with the keyboard and only then rose (on an iPhone, the new thread's model picker). A
  *  keyboard that stays (a field keeps the focus) has the sheet over it, at the height the keyboard is
  *  going to, and later keyboard moves move it as before. `atOnce` writes with no transition
  *  (motion.ts settleAtOnce). */
@@ -456,8 +456,8 @@ export function installKeyboardOverlay() {
     void Promise.all(runs.map((a) => a.finished)).then(done, () => { if (move === mine) cursor() })
   }
   // iOS draws the text cursor itself and places it once, by where the box stands as it sets off: it hung 25 px under
-  // the box until the keyboard was up (his iPhone, 22 Dec). The field asks for none on the way. A plain style, never
-  // an animation: with one on the field WebKit drew nothing of the box's own move until it was over (film, 22 Dec).
+  // the box until the keyboard was up (on an iPhone). The field asks for none on the way. A plain style, never
+  // an animation: with one on the field WebKit drew nothing of the box's own move until it was over.
   let bare: HTMLElement | null = null
   function cursor(field: Element | null = null) {
     bare?.style.removeProperty('caret-color')
@@ -614,8 +614,8 @@ export function installKeyboardDock() {
 
 // Coming back to the app (another app was in front, the iPad's Smart Keyboard attached or taken
 // off, the screen turned meanwhile): every height and place the keyboard left is measured again.
-// On his iPad the box, the chat's header and the user panel were gone after a switch from
-// Discord: what holds the app's frame had kept a keyboard's height or been scrolled for it.
+// On an iPad the box, the chat's header and the user panel were gone after a switch from
+// another app: what holds the app's frame had kept a keyboard's height or been scrolled for it.
 // The app's frame never scrolls itself (only the lists in it do): the page, its root, the app, a chat and
 // the channel list are put back at their origin, and kept there, and so are the chat's foot and
 // the message box in it.

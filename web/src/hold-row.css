@@ -21,8 +21,8 @@
 }
 .hold-row-a11y > svg { width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
 .hold-row-a11y:not(:focus-visible) > * { display: none; }
-/* The row's most used actions, on touch, at its end. Each follows the row's own text (Xipz, 19 Dec
-   20:08): the glyph is the size of the row's main line (--row-glyph, read from the row by HoldRow: no
+/* The row's most used actions, on touch, at its end. Each follows the row's own text:
+   the glyph is the size of the row's main line (--row-glyph, read from the row by HoldRow: no
    list states a size), and the ground drawn under a press is a small box round it (the button's
    ::before), which stands inside the row with room over and under whatever the row's height. The
    button itself is what a finger has and is not drawn: 44 px wide, and as tall as its row up to 44 px.

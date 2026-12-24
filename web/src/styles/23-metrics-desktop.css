@@ -113,7 +113,7 @@
   }
 }
 /* The same wide layout under a finger (an iPad): the list's rows are the phone app's, as Discord's iPad
-   app draws them (his crawl of 9 Dec, 001-home: a channel and a thread row 38pt tall, 39pt apart). */
+   app draws them (crawl 001-home: a channel and a thread row 38pt tall, 39pt apart). */
 @media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
   .channel {
     height: 38px;

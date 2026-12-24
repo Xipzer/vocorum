@@ -1,5 +1,5 @@
 /* The start of a channel (ChannelStart.tsx) on a computer, as Discord's desktop app draws it,
-   measured at 1:1 from his pair of the same channel (parity walk, 12 Dec 2026): a 68px disc with
+   measured at 1:1 from a pair of captures of the same channel (parity walk): a 68px disc with
    a glyph 38px across, the title at 32/40 bold, the line under it at 16/20, two 32px buttons 8px apart,
    and for a private channel who can see it: 24px pictures overlapping by 6, then role pills.
    A phone and an iPad keep Discord iOS's form (24-metrics-phone.css): Add members or roles and
@@ -11,7 +11,7 @@
 .channel-start .start-who {
   display: none;
 }
-/* Discord's iPhone app (capture 008 of 5 Dec), an iPad as well: a 64 disc 8 under the header and 12 in, its glyph 27 of
+/* Discord's iPhone app (capture 008), an iPad as well: a 64 disc 8 under the header and 12 in, its glyph 27 of
    ink, the line under the title at 16 in the text's own colour. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .channel-start:not(.dm-start, .thread-start) {

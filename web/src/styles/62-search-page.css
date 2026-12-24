@@ -209,7 +209,7 @@
     padding-right: var(--control-pad);
   }
 }
-/* An iPad: a whole page (Panels.tsx panelForm), as Discord's iPad app (Xipz's still of 22 Dec, 1376
+/* An iPad: a whole page (Panels.tsx panelForm), as Discord's iPad app (a still, 1376
    wide, the bar 32): Back's middle 24 from the edge, the field from 42 to 69 from the right and 42 high,
    24 under the bar, the options at its right; the tabs 16 in, their rule 72 under the field's middle;
    a list's head, then its card 16 from both sides, 51 under that rule. */

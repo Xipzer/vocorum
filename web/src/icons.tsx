@@ -1,4 +1,4 @@
-// Every icon of the app, the same drawings on a computer, an iPad and a phone (Xipz, 23 Dec): solid as Discord's apps
+// Every icon of the app, the same drawings on a computer, an iPad and a phone: solid as Discord's apps
 // draw theirs, their cuts showing the surface beneath. Only what has nothing to fill is a line, and the bookmark, which
 // fills once something is saved. No emoji or text glyphs in chrome. One icon, one meaning: a new meaning gets a drawing of
 // its own, never the nearest one here (tests/icon-meaning.test.ts).
@@ -25,7 +25,7 @@ const LINES = {
   tick: 'M5 12.5l4.5 4.5L19 7.5',
   doubleTick: 'm3 12 4.5 4.5M8 12l4.5 4.5L21 8M12 11l3-3',
   link: 'M10.1 7.3l2.3-2.4a4.6 4.6 0 0 1 6.5 6.5l-2.4 2.4M13.9 16.7l-2.3 2.4a4.6 4.6 0 0 1-6.5-6.5l2.4-2.4M10.1 13.9l3.8-3.8',
-  // The channel list's marks (iPhone 5 Dec 001, iPad 12 Dec), 15.4 across at 20.
+  // The channel list's marks (iPhone capture 001, and an iPad's), 15.4 across at 20.
   hash: 'M10.2 3.8L7.5 20.15M16.5 3.8L13.8 20.15M4.85 9.3H20.15M3.9 14.7H19.2',
   bookmark: 'M5.5 20.4V5.4a1.8 1.8 0 0 1 1.8-1.8h9.4a1.8 1.8 0 0 1 1.8 1.8v15l-5.6-5a1.4 1.4 0 0 0-1.8 0z',
   at: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm0 0v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
@@ -56,7 +56,7 @@ const LINES = {
   quote: 'M5 5v14M10 8h9M10 12h9M10 16h6',
 } as const
 
-// Solid, drawn 22 of their 24 as Discord's apps draw theirs (iPhone 5 Dec 007 and 006 of 2130Z, iPad 12 Dec channel press,
+// Solid, drawn 22 of their 24 as Discord's apps draw theirs (iPhone captures 007 and 006, an iPad's channel press,
 // at twelve times). Icon sets them in a little, to the size of the lines beside them.
 const SOLID = {
   // An agent at work; `stop` is its pair.
@@ -85,7 +85,7 @@ const SOLID = {
   image: 'M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3zM10.38 6.62Q12.72 8 10.38 9.38Q10.36 12.09 8 10.75Q5.64 12.09 5.62 9.38Q3.28 8 5.62 6.63Q5.64 3.91 8 5.25Q10.36 3.91 10.38 6.63zM5.6 18.9a.65.65 0 0 1-.5-1l2-2.6a1.35 1.35 0 0 1 2.1 0l.7.8 2.5-3.2a1.7 1.7 0 0 1 2.7 0l3.8 5a.65.65 0 0 1-.5 1z',
   camera: 'M3.75 5.9h1.4a1.5 1.5 0 0 0 1.3-.75l.5-.9A2.5 2.5 0 0 1 9.1 3h5.8a2.5 2.5 0 0 1 2.15 1.25l.5.9a1.5 1.5 0 0 0 1.3.75h1.4A2.75 2.75 0 0 1 23 8.65v9.6A2.75 2.75 0 0 1 20.25 21H3.75A2.75 2.75 0 0 1 1 18.25v-9.6A2.75 2.75 0 0 1 3.75 5.9zM12 7.96a5 5 0 1 0 0 10 5 5 0 1 0 0-10zM12 9.9a3.05 3.05 0 1 1 0 6.1 3.05 3.05 0 1 1 0-6.1z',
   speaker: 'M6.6 7.8L10.3 3.6A1 1 0 0 1 12.05 4.25V20.55A1 1 0 0 1 10.3 21.2L6.6 17H3.95A1 1 0 0 1 2.95 16V8.8A1 1 0 0 1 3.95 7.8zM15.04 8.24A4.82 4.82 0 0 1 15.04 16.56A0.93 0.93 0 0 1 14.1 14.96A2.96 2.96 0 0 0 14.1 9.84A0.93 0.93 0 0 1 15.04 8.24zM14.83 4.4A8.26 8.26 0 0 1 14.83 20.4A0.93 0.93 0 0 1 14.37 18.6A6.4 6.4 0 0 0 14.37 6.2A0.93 0.93 0 0 1 14.83 4.4z',
-  // The box's key for the keyboard and the emoji's delete (iPhone 5 Dec 007); a held server's own (009).
+  // The box's key for the keyboard and the emoji's delete (iPhone capture 007); a held server's own (009).
   keyboard: 'M4 4h16a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-16a3 3 0 0 1-3-3v-10a3 3 0 0 1 3-3zM3.5 6.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM7.5 6.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM11.5 6.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM15.5 6.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM19.5 6.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM3.5 10.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM7.5 10.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM11.5 10.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM15.5 10.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM19.5 10.7h1.2a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-1.2a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5zM7.5 14.7h9a.5 .5 0 0 1 .5 .5v1.2a.5 .5 0 0 1-.5 .5h-9a.5 .5 0 0 1-.5-.5v-1.2a.5 .5 0 0 1 .5-.5z',
   backspace: 'M10 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H10a3 3 0 0 1-2.2-1L1.8 14.1a3 3 0 0 1 0-4.2L7.8 4A3 3 0 0 1 10 3zM15 10.66L17.28 8.38A0.95 0.95 0 0 1 18.62 9.72L16.34 12L18.62 14.28A0.95 0.95 0 0 1 17.28 15.62L15 13.34L12.72 15.62A0.95 0.95 0 0 1 11.38 14.28L13.66 12L11.38 9.72A0.95 0.95 0 0 1 12.72 8.38z',
   mail: 'M4.73 3.82h14.55a2.73 2.73 0 0 1 2.64 2a0.82 0.82 0 0 1 -.36 0.91l-9.09 5.82a0.91 0.91 0 0 1 -.91 0l-9.09 -5.82a0.82 0.82 0 0 1 -.36 -.91A2.73 2.73 0 0 1 4.73 3.82zM2 9.09l9 5.73a1.82 1.82 0 0 0 2 0L22 9.09V17.45a2.73 2.73 0 0 1 -2.73 2.73H4.73a2.73 2.73 0 0 1 -2.73 -2.73z',
@@ -115,7 +115,7 @@ const SOLID = {
   megaphone: 'M20.6 3.7a1 1 0 0 0-1.5-.88L11.9 6.6H5.4A3.4 3.4 0 0 0 2 10v1.9a3.4 3.4 0 0 0 2.95 3.4l.95 4.6a1.7 1.7 0 0 0 1.65 1.35h1.2a1.4 1.4 0 0 0 1.37-1.7l-.88-4.2h2.66l7.2 3.8a1 1 0 0 0 1.5-.9z',
   'megaphone-lock': 'M13.3 5.86L11.9 6.6H5.4A3.4 3.4 0 0 0 2 10v1.9a3.4 3.4 0 0 0 2.95 3.4l.95 4.6a1.7 1.7 0 0 0 1.65 1.35h1.2a1.4 1.4 0 0 0 1.37-1.7l-.88-4.2h2.66l7.2 3.8a1 1 0 0 0 1.5-.9V12.3h-4.2a3.1 3.1 0 0 1-3.1-3.1zM16.4 5.3h4.2a1.2 1.2 0 0 1 1.2 1.2v2.5a1.2 1.2 0 0 1 -1.2 1.2h-4.2a1.2 1.2 0 0 1 -1.2 -1.2v-2.5a1.2 1.2 0 0 1 1.2 -1.2zM16.25 5.3V4.25a2.25 2.25 0 0 1 4.5 0V5.3h-1.45V4.25a.8.8 0 0 0-1.6 0V5.3z',
   stop: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20zM9.9 8.6h4.2a1.3 1.3 0 0 1 1.3 1.3v4.2a1.3 1.3 0 0 1 -1.3 1.3h-4.2a1.3 1.3 0 0 1 -1.3 -1.3v-4.2a1.3 1.3 0 0 1 1.3 -1.3z',
-  // A machine: two bars with two lights each, the one Xipz chose for Machines (23 Dec).
+  // A machine: two bars with two lights each, the one chosen for Machines.
   server: 'M4.2 3.45h15.6a2.9 2.9 0 0 1 2.9 2.9v1.6a2.9 2.9 0 0 1 -2.9 2.9h-15.6a2.9 2.9 0 0 1 -2.9 -2.9v-1.6a2.9 2.9 0 0 1 2.9 -2.9zM4.2 13.15h15.6a2.9 2.9 0 0 1 2.9 2.9v1.6a2.9 2.9 0 0 1 -2.9 2.9h-15.6a2.9 2.9 0 0 1 -2.9 -2.9v-1.6a2.9 2.9 0 0 1 2.9 -2.9zM14.2 5.8a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0 -2.7zM18.3 5.8a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0 -2.7zM14.2 15.5a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0 -2.7zM18.3 15.5a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0 -2.7z',
   monitor: 'M4.5 2.5h15a3 3 0 0 1 3 3v8.5a3 3 0 0 1 -3 3h-15a3 3 0 0 1 -3 -3v-8.5a3 3 0 0 1 3 -3zM10.1 18.6h3.8v1.33h2.2a.93.93 0 0 1 0 1.87H7.9a.93.93 0 0 1 0-1.87h2.2z',
   tablet: 'M6.5 1.5h11a3 3 0 0 1 3 3v15a3 3 0 0 1 -3 3h-11a3 3 0 0 1 -3 -3v-15a3 3 0 0 1 3 -3zM10 18.25L14 18.25A0.85 0.85 0 0 1 14 19.95L10 19.95A0.85 0.85 0 0 1 10 18.25z',
@@ -162,7 +162,7 @@ const SIZED = {
   pin: 'M12 2a1.2 1.2 0 0 1 2-1l9 9a1.2 1.2 0 0 1-1 2h-5l-1 2v5a1.2 1.2 0 0 1-2 1L4 10a1.2 1.2 0 0 1 1-2h5l2-1ZM6.8 14.5l2.7 2.7-6 4.2a.7.7 0 0 1-.9-.9z',
   // The bookmark once saved: its own line, filled.
   bookmarked: 'M4.6 20.5V5.4a2.7 2.7 0 0 1 2.7-2.7h9.4a2.7 2.7 0 0 1 2.7 2.7v15a.9.9 0 0 1-1.5.7l-5.6-5a.46.46 0 0 0-.6 0l-5.6 5a.9.9 0 0 1-1.5-.6z',
-  // Add Friends, as Discord's iPhone app draws it (5 Dec, 2130/010).
+  // Add Friends, as Discord's iPhone app draws it (capture 010).
   addFriend: 'M11.2 2.1a3.65 3.65 0 1 0 0 7.3 3.65 3.65 0 1 0 0-7.3M11 10.3c1.6 0 3 .2 4.4.7a.5.5 0 0 1 .3.75A5.6 5.6 0 0 0 14.8 14.8h-.9a2.75 2.75 0 0 0-1.9 4.75l.8.5a.15.15 0 0 1-.1.25H5.9a.4.4 0 0 1-.4-.4l.15-2.5q0-.4-.35-.1L4.3 19.6a1.2 1.2 0 0 1-2.2-.7V18C2.1 13.6 6.1 10.3 11 10.3zM17.5 13a.95.95 0 0 1 .95.95v2.6h2.6a.95.95 0 0 1 0 1.9h-2.6v2.6a.95.95 0 0 1-1.9 0v-2.6h-2.6a.95.95 0 0 1 0-1.9h2.6v-2.6a.95.95 0 0 1 .95-.95z',
   more: 'M5 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM19 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z',
   // The server owner's mark beside their name in a member list.

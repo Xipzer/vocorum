@@ -1,5 +1,5 @@
 /* Phones keep their own spacing; the avatar and gutter are Discord's on iPhone (40pt at 16, text at 68), and two
-   messages of one author stand 3pt apart (captures of 5 Dec: 45pt from one two-line message to the next). */
+   messages of one author stand 3pt apart (from captures: 45pt from one two-line message to the next). */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     --gutter: 68px;
@@ -15,7 +15,7 @@
   }
 }
 
-/* Discord's iPad app sets its messages as its iPhone app does (captures of 12 Dec: words 68 in, 21pt lines, 24pt from
+/* Discord's iPad app sets its messages as its iPhone app does (from captures: words 68 in, 21pt lines, 24pt from
    one line's message to the next, a face 19 under the words before it). */
 @media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
   :root {
@@ -53,7 +53,7 @@
     padding-left: 4px;
   }
 }
-/* The channel list on a phone and an iPad alike: Discord's iPad app draws its iPhone's (captures of 5 and 12 Dec).
+/* The channel list on a phone and an iPad alike: Discord's iPad app draws its iPhone's (from captures).
    Threads in the channels' type, each branch turning the corner, the glyph 15.4 across and a step under its name's
    ink. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {

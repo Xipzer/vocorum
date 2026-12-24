@@ -2797,8 +2797,8 @@ export function Chat({
   // A chat remounts on navigation. Keep the initial backlog bounded to what was
   // there on entry; later arrivals follow the live read cursor.
   const [onEntry, setOnEntry] = useState(() => ({ after: seen, through: last }))
-  // Entering a chat that moved on since he last read it, as Discord's iPhone app opens one (his recording of
-  // 19 Dec): at the message he read last, its top under the room of the bar that says how many are new, the New
+  // Entering a chat that moved on since he last read it, as Discord's iPhone app opens
+  // one: at the message he read last, its top under the room of the bar that says how many are new, the New
   // messages line after it and what is new below. What is new and fits the view leaves him at the newest.
   // Over with the first frame that draws the line, and with any move of his. A place he had moved to and left is
   // kept instead (place). An output feed opens at its newest: that is what it is read for.
@@ -3624,7 +3624,7 @@ export function Chat({
   // A new footer (another chat, the box back after an archive) takes the value at once.
   // Otherwise on the next frame, not in the render's own commit: read on every render of the
   // chat, the list's height had the page laid out before a panel or sheet that a tap opened could
-  // draw its first frame (on his iPhone 12 to 26 ms of script in a side panel's first gap).
+  // draw its first frame (on an iPhone, 12 to 26 ms of script in a side panel's first gap).
   const underFrame = useRef(0)
   useLayoutEffect(() => {
     const el = scroller.current

@@ -21,7 +21,7 @@
     line-height: 1;
     letter-spacing: calc(0.6em - 1ch);
   }
-  /* A block of code: 15pt on a 20pt line, 4 inside its rule above and below and 5 beside (capture 016 of 5 Dec:
+  /* A block of code: 15pt on a 20pt line, 4 inside its rule above and below and 5 beside (capture 016:
      four lines in 90). Its tools stand 2 inside a block of one line. */
   .message .codeblock pre {
     --code-pad: 5px;
@@ -165,7 +165,7 @@
   }
 }
 
-/* The header, a phone's and an iPad's alike (iPhone 5 Dec 008 and 024, iPad 12 Dec): 56pt under the status bar, the
+/* The header, a phone's and an iPad's alike (iPhone captures 008 and 024, and an iPad's): 56pt under the status bar, the
    name's line 20 down (a thread's 18) and the line under it 40, both from one edge. A channel's and a thread's glyph
    stand in one 20pt box in the name's ink, so their names start at one place; the green dot is centred under it. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {

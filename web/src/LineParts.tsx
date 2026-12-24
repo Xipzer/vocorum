@@ -32,8 +32,8 @@ export function useLineState(now: Now): { says: Says; thing: string | null } {
 }
 
 // A thing comes all the way from behind the box and goes all the way back, on the clock the chat glides by when a message
-// comes: often both go up together. On a curve that is quick at its start it stood there within 60 ms, and he saw no move
-// at all (23 Dec, his iPhone): from its first tenth to its last, what the eye is to follow takes 100 ms or more.
+// comes: often both go up together. On a curve that is quick at its start it stood there within 60 ms, and no move was seen
+// at all (on an iPhone): from its first tenth to its last, what the eye is to follow takes 100 ms or more.
 const MOVE = { duration: TAP_GLIDE.ms, easing: 'ease-in-out' }
 const HOP_PX = 9, HOP_MS = 520
 // The next thing sets out as the one before goes behind the edge, and is not to be seen until that is gone.

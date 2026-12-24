@@ -37,7 +37,7 @@
 }
 /* The whole screen on an iPad (under its status bar, as the app's web view is): the nav, the page and
    the close keep the room they have in a window with no bar, under the bar, as Discord's iPad pages
-   start under it (20 Dec: the search field stood 2 px under the clock). Where there is no bar the
+   start under it (before, the search field stood 2 px under the clock). Where there is no bar the
    room is 0. The phone's layer and the desktop's dialog have heads of their own. */
 .settings-layer:not(.phone, .dialog) {
   --settings-top: var(--screen-top);

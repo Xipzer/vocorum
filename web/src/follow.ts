@@ -20,7 +20,7 @@ const END_MARGIN = 3
 // smooth step, a fling's momentum); each scroll of that run carries it on by as much.
 export const MOMENT = 200
 // On an iPhone or iPad the system runs every glide itself, on past the edge and back, and writes its
-// own offset over any the page sets meanwhile (his iPad's trackpad, 21 Dec: a page put in as the list
+// own offset over any the page sets meanwhile (with an iPad's trackpad, a page put in as the list
 // met its top was drawn for one frame, then the view stood at the top of that page, which asked for the
 // next: one stroke went through the whole chat). Nothing is placed there until the list has stopped.
 export const SYSTEM_GLIDE = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none')
@@ -30,7 +30,7 @@ const atEdge = (el: HTMLElement) => !SYSTEM_GLIDE && el.scrollTop <= 0
 // While such moves keep coming it stays so, for no longer than TAKEN_MOST from the press.
 const TAKEN = 1000
 const TAKEN_MOST = 3000
-// A jump in Discord, film by film (25 Nov on a computer, 20 Dec on an iPhone). From near, it glides all
+// A jump in Discord, film by film (on a computer and on an iPhone). From near, it glides all
 // the way. From further, the view is put a little short of where it is going in one frame and glides the
 // last of the way: on a computer 2020 px in a pane of 842; on a phone 62 pt to the newest message, half
 // the pane to any other.
@@ -169,8 +169,8 @@ export class Following {
   }
   // A finger that stopped the glide to the newest message, or lay on the list as an answer landed, and
   // lifts without having moved the list up or down (a tap, a swipe back to the channels) has not left
-  // the end: the list goes the rest of the way (Xipz, 21 Dec: the arrow was "sometimes landing short
-  // of latest"; his swipe back came down as the glide ended).
+  // the end: the list goes the rest of the way (before, the arrow sometimes landed short
+  // of the latest: a swipe back came down as the glide ended).
   private lifted(el: HTMLElement) {
     if (fromEnd(el) < -1) this.correctAfterLift(el)
     else if (this.state === 'end' && fromEnd(el) > 1 && !this.reading(el)) this.glide(el, 'end', true)
@@ -187,7 +187,7 @@ export class Following {
   }
   // The system runs a fling without the page. While the page stands still (an agent's steps coming in) it is told of
   // none of its scrolls, and that silence was taken for the fling's end: the arrow pressed then stopped nothing, and
-  // the fling went on writing its own offset for three seconds, over three presses (Xipz, 23 Dec 21:48). It is over
+  // the fling went on writing its own offset for three seconds, over three presses. It is over
   // after a moment's silence only if the page has then drawn two frames and the list has not moved.
   private coasts() {
     const fling = this.fling!
@@ -405,7 +405,7 @@ export class Following {
     this.look(el)
   }
 
-  // What comes at the end of the chat glides in (Xipz, 23 Dec). The list is at its end at once, as ever, and he is
+  // What comes at the end of the chat glides in. The list is at its end at once, as ever, and he is
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
   // goes on from where they are, so many are one move, never from further than half the pane.
   private rising?: { by: number; runs: Animation[]; end: () => void }
@@ -481,7 +481,7 @@ export class Following {
     // is put back.
     const taken = !hand && performance.now() < this.taken
     // WebKit on iOS tells nothing of a finger that lands on a list that still glides, nor of the throw it goes on
-    // to (Devices, 23 Dec, in the Simulator). A list that moves with nothing laid out and nothing of ours behind it
+    // to (seen in the Simulator). A list that moves with nothing laid out and nothing of ours behind it
     // is that glide.
     if (SYSTEM_GLIDE && !hand && !taken && !laid && typeof this.state !== 'object' && Math.abs(el.scrollTop - this.at) > 1) {
       this.fling = { quiet: 0 }
@@ -604,7 +604,7 @@ export class Following {
   // on the list does not end it, and its deceleration goes on writing its own offset over whatever
   // the page writes: the place was drawn for one frame and the old offset came back, which in a
   // list just cut to its newest messages is some other place, or past its end with nothing drawn
-  // (Xipz, 19 Dec 21:47: the arrow "did random things each time"). The list's own scrolling is
+  // (the arrow did something different each time). The list's own scrolling is
   // switched off for two frames, which ends a deceleration; the page's own writes still land.
   // Only after a finger's drag: a computer's list is never switched off (its bar would blink). `sent`: the list is
   // sent somewhere by a press or a jump: an iPhone or iPad does not say of every fling, so there it is done each time,

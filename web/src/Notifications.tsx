@@ -1,4 +1,4 @@
-// A phone's Inbox as Discord's iPhone Notifications page (his shots, 19 Dec): Recent Activity, one
+// A phone's Inbox as Discord's iPhone Notifications page: Recent Activity, one
 // row each: a round avatar, one sentence (who, what they did in bold, where), how long ago at the
 // end, and what was said as a quote under it, clamped. No buttons on the row: a tap opens it, and a
 // hold opens its menu (Remove Notification first, then the row's own actions), as every row's (HoldRow).

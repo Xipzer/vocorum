@@ -1,5 +1,5 @@
-// Whether a run's mark ever leaves while the run goes on ("the is working area can also sometimes randomly disappear" and
-// reset, Xipz, 4 and 12 Dec). Every state of a thread the app is given passes here (store.ts): one that stops working and works
+// Whether a run's mark ever leaves while the run goes on (the working area sometimes disappeared and
+// reset). Every state of a thread the app is given passes here (store.ts): one that stops working and works
 // again on the same run's clock was away without cause. How often, for how long and what the hub said meanwhile is kept in the
 // device's own log (perf.ts, `runs`), so weeks of real use tell it, not one test. Counts and times only, no ids.
 

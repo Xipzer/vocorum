@@ -18,7 +18,7 @@ const standing = (list: HTMLElement) => list.isConnected && !list.closest('[iner
 
 // A finger or a mouse has no focus to lose: a control the browser focused because a pointer pressed it
 // gives no focus on when it goes, so no list takes it and no ring shows where there was none (a phone's
-// tap; on the desktop a click on a reaction or a bar's button, 20 Dec: the whole chat took the ring).
+// tap; on the desktop a click on a reaction or a bar's button, where the whole chat took the ring).
 // A focus the keyboard, VoiceOver or the app put there is the keyboard's, even with a pointer down when
 // its item goes, and so is a clicked control once a key is pressed on it.
 let pressed: EventTarget | null = null, by = '', pointerFocus = false, mouseFocus = false

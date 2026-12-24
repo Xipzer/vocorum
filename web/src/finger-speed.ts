@@ -11,7 +11,7 @@ export function fingerSpeed() {
       points.push({ at, t })
       // Keep one move at least 60 ms back: dropping the oldest whenever it is over 60 ms old
       // left, after a pause in the events, two moves a few ms apart, and a let-go far faster than
-      // the finger (on his iPhone the chat then left at twice the finger's speed, 40b).
+      // the finger (on an iPhone the chat then left at twice the finger's speed, 40b).
       while (points.length > 2 && t - points[1]!.t >= 60) points.shift()
     },
     at(t: number) {

@@ -101,8 +101,8 @@
 .run-touch .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 80%, var(--text-strong)); }
 .run-touch .run-tools button { min-width: 44px; min-height: 44px; font-weight: 600; }
 /* On touch a row's time stands straight after its header's words, on the same line, never at the row's
-   far edge or beside its buttons (Xipz, 19 Dec 20:08: the Inbox's age after its title of 6 Dec and a
-   phone's Waiting rows of 13 Dec, now every row of ours with a header and a time): an Agents
+   far edge or beside its buttons (first the Inbox's age after its title and a
+   phone's Waiting rows, now every row of ours with a header and a time): an Agents
    row (Waiting, Failed, Done, Running) here, a queued message in send-way.css. The header
    takes the room its words need, the time its own width, and what is left stays empty after it; the
    place (project, machine) is a line of its own under them, so a short title is not held apart from

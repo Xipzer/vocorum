@@ -11,15 +11,15 @@
 // that holds it. Every way out of a take goes through release(): cancel, send, a quick tap, an
 // error, the microphone ending by itself and the composer leaving the page.
 //
-// The microphone outlives a take by a moment (WARM_MS), as Discord's does: on his iPhone the web
+// The microphone outlives a take by a moment (WARM_MS), as Discord's does: on an iPhone the web
 // view takes a second to open one (getUserMedia) and nearer two when it is asked again right after
-// one closed, so a hold straight after the bin or a send began recording 1.8 to 2.4 s late (film
-// of 12 Dec, item 109). A press while it is still open records at once. It closes when that moment
+// one closed, so a hold straight after the bin or a send began recording 1.8 to 2.4 s late
+// (item 109). A press while it is still open records at once. It closes when that moment
 // is over, when the microphone ends by itself, when the page is hidden and when the composer goes.
 //
-// A closed microphone is opened only once the press has been drawn: on his iPhone the system opens it
+// A closed microphone is opened only once the press has been drawn: on an iPhone the system opens it
 // on the page's main thread, and asked for in the press's own task it held that frame (the bar) for
-// 750 ms, on every first hold after a pause (19 Dec, his device's stall log: one 753 ms frame, no
+// 750 ms, on every first hold after a pause (the device's stall log: one 753 ms frame, no
 // script). The device's log times each opening and each press to recording (mic-open, mic-live-*).
 //
 // The iPhone and iPad app can open it off the page's thread and record by itself (app-mic.ts). Then
@@ -210,7 +210,7 @@ export class Recorder {
     void this.open(hold)
   }
 
-  // The finger is followed at the window, not at the button it holds: on his iPhone (22 Dec) the page heard a
+  // The finger is followed at the window, not at the button it holds: on an iPhone the page heard a
   // finger leave and the button did not, and the padlock stood over a recording nobody held. An end that nobody
   // heard leaves the take going on hands-free: it is neither sent nor dropped by itself.
   private follow(hold: Hold, e: Press) {
@@ -701,7 +701,7 @@ export class Recorder {
 
   // Left past a line measured from where the finger began cancels, at any height: the line is the bin's
   // edge as drawn under this hold (16 px past it), read once and then fixed, so neither a finger that
-  // drifts up or down nor a box that moves under it (a keyboard going) turns a cancel into a send (19 Dec:
+  // drifts up or down nor a box that moves under it (a keyboard going) turns a cancel into a send (before,
   // a slide left lifted beside the bin's new place and sent). Past the line and up too, it cancels.
   // Else up past the lock's middle locks.
   private zone(hold: Hold): HoldZone {

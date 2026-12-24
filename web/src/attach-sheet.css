@@ -197,7 +197,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  /* As Discord's: a white disc, the tick in the theme's accent (his choice, 2 Dec). */
+  /* As Discord's: a white disc, the tick in the theme's accent. */
   background: #fff;
   color: var(--accent-mark);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
@@ -326,7 +326,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   transition: translate var(--attach-move) var(--attach-ease);
   /* A layer of its own from the start, moved in the same frames as the drawer's: when the photos
      arrive the grid becomes a scroller over which WebKit then had to lift the bar, and it was gone
-     for a few frames meanwhile (his recording, item 69). */
+     for a few frames meanwhile (item 69). */
   will-change: translate;
   width: max-content;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
@@ -375,7 +375,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 /* While a finger holds the drawer it follows with no easing, and so do the bar and the shade, which
    stand up by as much as it stands down: eased, they lagged behind it, carried up with the drawer
-   drawn up and pushed off the screen with it drawn down, then sliding back (his recording, item 69).
+   drawn up and pushed off the screen with it drawn down, then sliding back (item 69).
    After their own rules, which would otherwise win. */
 .attach-sheet[data-dragging],
 .attach-sheet[data-dragging] .attach-bar,
@@ -486,7 +486,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 
 
-/* A touch tablet (an iPad), as Discord's (12 Dec captures, both ways up): the drawer runs from the window's
+/* A touch tablet (an iPad), as Discord's (captures, both ways up): the drawer runs from the window's
    left edge to its right, over the channel list and its user panel, with eight photos to a row. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .attach-sheet {
@@ -525,8 +525,8 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   will-change: auto;
 }
 /* With a file picked and the sheet still open the chat above it dims, as Discord's (its text at about 70%, measured on
-   his iPhone: 163 where it is 225, on the same background); the files and the box do not. The sheet alone, and the
-   emoji in its place, leave the chat as it is (captures of 5 Dec, 006 and 007). */
+   an iPhone: 163 where it is 225, on the same background); the files and the box do not. The sheet alone, and the
+   emoji in its place, leave the chat as it is (captures 006 and 007). */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .chat > .messages,
   .chat .messages {

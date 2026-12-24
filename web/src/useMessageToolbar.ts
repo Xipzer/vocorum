@@ -12,7 +12,7 @@ type Owner = { set: (on: boolean) => void; source: Source }
 let owner: Owner | null = null
 
 // While his wheel moves the list under a resting pointer no message has a bar or a light, as in Discord
-// (its computer app, 25 Nov, four turns of the wheel): both go as the list sets off, and the message then
+// (its computer app, four turns of the wheel): both go as the list sets off, and the message then
 // under the pointer has them 200 ms after its last move. Built for every message that passed, they were a
 // good part of what a scroll cost. A list that moves by itself, as an answer is written, takes no bar away.
 const STILL = 200

@@ -96,7 +96,7 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
 }
 
 // What the app is told on every navigation (which chat is in front, the window's title) waits for
-// the page to stand still: on his iPhone the answers to these calls landed inside the move's worst
+// the page to stand still: on an iPhone the answers to these calls landed inside the move's worst
 // frame (the rail's pip, a chat pushed over another). Checked every 100 ms, never more than a second
 // late; only the last word of each kind is sent.
 const waiting = new Map<string, () => void>()

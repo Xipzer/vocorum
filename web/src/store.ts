@@ -3007,7 +3007,7 @@ class Store {
   }
   // A phone's slide between the list and a chat, or one chat over another (App.tsx navSlide): what
   // arrives meanwhile (the new chat's messages, its links and queue, a live update) is applied,
-  // and the parts are told once it is over, not in the middle of the move. On his iPhone every
+  // and the parts are told once it is over, not in the middle of the move. On an iPhone every
   // chat push dropped a frame or two with 85 to 103 ms of drawing inside the 350 ms slide.
   // Never held for more than a second.
   hold(): () => void {
@@ -4215,8 +4215,8 @@ function memberMachines(machines: MachineSummary[], sessions: Data['sessions']):
 
 // Counts over every session and every mention, which the rail, the inbox button and the open chat
 // ask on each change of the store: worked out once for each map (the maps are replaced, never
-// changed in place). Asked from each of them, a pass over his 900 sessions ran several times an
-// event, and on his Mac one of those passes showed in a stall.
+// changed in place). Asked from each of them, a pass over hundreds of sessions ran several times an
+// event, and on a Mac one of those passes showed in a stall.
 // `needs` holds the sessions waiting on him or failed.
 type Counts = { waiting: number; failed: number; busy: number; needs: Set<string> }
 const sessionCounted = new WeakMap<Record<string, SessionSummary>, Counts>()

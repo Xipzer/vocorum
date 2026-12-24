@@ -67,7 +67,7 @@ function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, 
 // opens its actions, all of them, in the shared menu sheet, with a haptic, as a message does
 // (usePress), and a tap still does what the row does. The one or two most used (`quick`) are also
 // buttons at the row's end, sized to the row's own text, each 44 px wide to a finger and as tall as
-// the row up to 44 (his rulings, 19 Dec 12:17 and 20:08; hold-row.css): a tap runs that one
+// the row up to 44 (hold-row.css): a tap runs that one
 // alone, through its question when it asks first, and a hold begun on one is not the row's. A keyboard or VoiceOver
 // opens the same menu from the row's hidden Actions button. On a desktop the actions stand beside
 // the row as buttons, each drawn once, with a question in place when one asks first. A disabled

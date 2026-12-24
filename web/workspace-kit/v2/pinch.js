@@ -2,7 +2,7 @@
 // A picture enlarged on a touch screen owns the pinch: two fingers zoom the picture, not the page
 // under it, and one finger moves it about while it is larger than its fit. As Discord's viewer.
 // The page's own zoom is refused over the viewer (touch-action in media.css, and WebKit's gesture
-// events here): left to it, a pinch on his iPhone zoomed the whole page behind the picture too.
+// events here): left to it, a pinch on an iPhone zoomed the whole page behind the picture too.
 // Only the picture's transform moves (the compositor's work); its layout never changes.
 //
 // The same logic drives the Workspace kit's picture viewer (web/workspace-kit/viewer.ts; the kit

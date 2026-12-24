@@ -1,5 +1,5 @@
 // A file goes to the hub in parts and goes on where it stopped: after a lost line, a reload or a new start of the
-// app. As one request it began at its first byte each time, and on a poor line it never ended (22 Dec: a picture
+// app. As one request it began at its first byte each time, and on a poor line it never ended (a picture
 // took 17 minutes). The app does the same for a photo of its library (apps/desktop/src-tauri/src/parts.rs).
 import { ApiError, type Attachment } from './api.ts'
 import { native } from './native.ts'

@@ -185,7 +185,7 @@ const bezier = (x1: number, y1: number, x2: number, y2: number) => (t: number) =
 }
 // Discord's paging and Jump to present glide on a computer (60 fps captures).
 const PAGE_GLIDE = { ms: 580, ease: bezier(0.23, 0.04, 0.23, 1) }
-// And to where a tap sends the list on a touch screen, near or far (nine jumps on an iPhone, 20 Dec: within 2%).
+// And to where a tap sends the list on a touch screen, near or far (nine jumps on an iPhone: within 2%).
 export const TAP_GLIDE = { ms: 300, ease: bezier(0.42, 0, 0.58, 1) }
 export type Glide = { frame: number; to: number }
 // A numeric destination moves with anchored content. A live destination is

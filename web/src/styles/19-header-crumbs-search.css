@@ -65,7 +65,7 @@
   background: var(--bg-3);
   color: var(--search-text, var(--text-faint));
   font: 400 13px/16px var(--font);
-  /* Discord's field keeps its width when focused (measured 6 Dec); only its fill changes. */
+  /* Discord's field keeps its width when focused (measured); only its fill changes. */
   transition: background var(--fast);
 }
 @media (hover: hover) {

@@ -18,7 +18,7 @@ export function unsentActions(m: Message): UnsentActions | null {
 }
 
 // What could not reach the hub goes again by itself, or, if he chose so in Settings, waits on this
-// device until he sends it (Xipz, 12 Dec: "we can decide whether or not we want to auto retry").
+// device until he sends it.
 // A send is first tried for a few seconds either way: a phone just opened has no connection yet.
 const HOLD = 'send:hold'
 export const HOLD_AFTER = 3

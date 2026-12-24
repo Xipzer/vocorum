@@ -355,7 +355,7 @@ export function Panel({ back, ...rest }: Parameters<typeof PanelFrame>[0] & { ba
   return drawer ? <DrawerPanel {...props} close={drawer} /> : <PanelFrame {...props} />
 }
 
-// A phone's channel page and member list, as Discord's iPhone app (his film, 12 Dec 17:19): a
+// A phone's channel page and member list, as Discord's iPhone app: a
 // drawer that comes up from the foot of the screen at its whole height over the chat, which stays
 // under it, dimmed. It is the shared sheet (Sheet.tsx: its motion, its drag down, Back and Esc);
 // the panel in it keeps its head (Back and its actions) and its lists, as on a page.
@@ -1498,8 +1498,8 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   type Destination = 'bookmarks' | 'reminders' | 'scheduled'
   type InboxTab = 'you' | 'unreads' | 'mentions' | Destination
   // Bookmarks and Reminders are tabs on a computer. A phone's and a touch tablet's Inbox is one page,
-  // Discord's iPhone Notifications (a tablet's in its popover from the bell, Navigation's iPad policy,
-  // 19 Dec): Bookmarks and Reminders open from its head, the rest from More.
+  // Discord's iPhone Notifications (a tablet's in its popover from the bell):
+  // Bookmarks and Reminders open from its head, the rest from More.
   const page = !desktop
   const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you']
   // What waits for him in For you, by id. The bell counts these, so the tab he left gives way to For
@@ -3049,7 +3049,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   // As Discord: a role shown separately heads the online people whose highest such role it is;
   // everyone else online follows under Online. Machines stay with Online.
   // As Discord's: a channel's list crowns the server's owner and, as a page, opens with Invite
-  // Members; a thread's list does neither (his iPad captures, 11 Dec).
+  // Members; a thread's list does neither.
   const owner = thread ? undefined : ownerOf(state, here)
   const invite = page && !thread && here !== undefined && !isDm(here) && canInvite(here.guild_id)
   const groupOf = (r: MemberRow) => (r.machine ? undefined : rolesOf(state, here, r.user.id).find((role) => role.hoist))

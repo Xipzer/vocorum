@@ -1,5 +1,5 @@
 // The emoji groups' glyphs along the foot of a phone's picker, solid and 22 of ink in 24, as Discord's iPhone app draws
-// them (capture 007 of 5 Dec: clock, smiley, leaf, bowl; the others in their hand). A computer's rail keeps its emoji.
+// them (capture 007: clock, smiley, leaf, bowl; the others in their hand). A computer's rail keeps its emoji.
 
 const GLYPHS: Record<string, string> = {
   'Frequently Used': 'M12 1a11 11 0 1 0 0 22 11 11 0 1 0 0-22zM11 5.1a1 1 0 0 1 2 0v6.5l2.7 2.7a1 1 0 0 1-1.4 1.4l-3-3a1 1 0 0 1-.3-.7z',

@@ -41,7 +41,7 @@
   100% { opacity: 0; }
 }
 /* A finger held on a message: its row lights, as Discord's iPhone app does about 270 ms before the
-   message sheet comes up (film 1, 12 Dec, X074: on at once, 1.10:1 against the chat, about half
+   message sheet comes up (film 1, X074: on at once, 1.10:1 against the chat, about half
    its desktop hover band). usePress (Sheet.tsx) marks it from 230 ms of the hold, the sheet coming
    at 500 ms, until the finger lifts. */
 .message[data-pressing]:not(.needs) {

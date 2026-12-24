@@ -8,7 +8,7 @@
 //               device's own pointer is a mouse. On an iPad it does not, and there the trackpad only lights:
 //               nothing comes up, goes or moves under it, and in a message there is no light either. Both are
 //               scrolled under the pointer, and what a row can do is in its sheet, by a hold or a right click
-//               (Xipz, 19 and 22 Dec; Discord's iPad too).
+//               (as on Discord's iPad).
 //   data-keys   he moves with the keyboard, so the focus shows as a ring. On from Tab, the arrows and F6,
 //               off from the next touch, click, scroll or move of the pointer. The browser's own guess
 //               (:focus-visible) is not enough: a focus that code hands on after a tap counts there as the

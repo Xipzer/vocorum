@@ -258,12 +258,12 @@ function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void
 // A route asked for here is taken at once, in the same render as whatever the same tap changes
 // (the list closing): the browser's hashchange comes a task later and then finds it taken. Taken
 // from that event, a row tapped on a phone closed the list a render before its chat came, so the
-// slide set off on the chat being left and the new one, drawn in its place, snapped in (Xipz,
-// item 31). Back, links and the address bar still arrive by the event.
+// slide set off on the chat being left and the new one, drawn in its place, snapped in
+// (item 31). Back, links and the address bar still arrive by the event.
 const takeRoute: { current: (() => void) | null } = { current: null }
-// The longest a tapped chat waits for its first messages before it slides in anyway. On his iPhone
-// a chat not in memory took about 400 ms from the hub (chat-open in Mac performance's push table,
-// 9 Dec), and the finger down on the row has asked for it some 100 ms before the tap; a wait past
+// The longest a tapped chat waits for its first messages before it slides in anyway. On an iPhone
+// a chat not in memory took about 400 ms from the hub (chat-open in the push table),
+// and the finger down on the row has asked for it some 100 ms before the tap; a wait past
 // this reads as the tap not taken.
 const OPEN_WAIT_MS = 250
 function navigate(next: string) {
@@ -287,7 +287,7 @@ function stampEntry() {
   history.replaceState({ ...history.state, vocorumRoute: entries.at }, '')
 }
 
-// The Dashboard was a page of its own at this address (Xipz took it out, 22 Dec: Agents and Machines hold what it had).
+// The Dashboard was a page of its own at this address (taken out: Agents and Machines hold what it had).
 // An old link, a bookmark, a restored window or an entry of before the update leads to his last chat.
 const OLD_DASHBOARD = '#/overview'
 const lastChat: { current: () => string | null } = { current: () => null }
@@ -542,7 +542,7 @@ function UserPanel({ state }: { state: HubState }) {
         // What is his here is all in Settings.
         if (guest) return void sessionActions.settings?.()
         // A phone's own profile, and an iPad's in a form sheet as Discord's iPad app shows it (its stills
-        // of 12 Dec: a card 936pt wide, not a popover on the user bar).
+        // show a card 936pt wide, not a popover on the user bar).
         if ((isPhone() || isTablet()) && me) return setSelf({ ...selfSheet(me, {
           onStatus: () => setStatusOpen(true),
           onCustom: () => setCustomOpen(true),
@@ -663,7 +663,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
 }
 
 // Everything waiting on you across every server. Each waiting thing is counted on one badge, where it
-// belongs (lesser point 2, 19 Dec): an agent waiting on you (a question, an approval, a form) on the robot
+// belongs (lesser point 2): an agent waiting on you (a question, an approval, a form) on the robot
 // (useWaits, as its badge counts it), and on the bell what people sent you, requests, reminders due
 // and failed runs. `all`, the app's icon and the tab's title, is the two badges' sum, from the same
 // counts the badges show, so it says what they say even after the Inbox or Agents lets one go.
@@ -3123,7 +3123,7 @@ function Main() {
   }, [current, drawer])
   // Phones: a finger down on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
   // message) asks for its messages, so the chat is ready to slide in
-  // when the tap ends, not loading as it slides (Xipz, item 40: prepared before the slide starts).
+  // when the tap ends, not loading as it slides (item 40: prepared before the slide starts).
   // A chat already loaded asks for nothing (store.loadMessages).
   useEffect(() => {
     const down = (e: PointerEvent) => {
@@ -3307,8 +3307,8 @@ function Main() {
   sessionActions.members = (channelId) => (isPhone() ? members(channelId) : setPanel({ kind: 'members', channelId }))
   sessionActions.channelPage = (channelId) => setPanel({ kind: 'channel', channelId })
   // Phones, from the list or a thread's card: a chat with no messages here yet slides in once they are (or after
-  // OPEN_WAIT_MS), not as an empty skeleton they then land on mid-slide or after it (Xipz: the
-  // chat not in memory shows its skeleton while it slides in). The finger down on the row has
+  // OPEN_WAIT_MS), not as an empty skeleton they then land on mid-slide or after it.
+  // The finger down on the row has
   // asked for them already. A later tap wins.
   const whenReady = (id: string, go: () => void) => {
     const turn = ++opening.current

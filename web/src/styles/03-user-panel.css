@@ -278,7 +278,7 @@ html[data-desktop] .sidebar.with-rail::before {
   .user-audio button:hover { background: var(--fill-hover); }
   .user-audio-pair.off button:hover { background: var(--danger-tint-hover); }
 }
-/* Settings' cog turns on hover as Discord's (its Lottie, measured 20 Dec: a half turn, clockwise,
+/* Settings' cog turns on hover as Discord's (its Lottie, measured: a half turn, clockwise,
    from 50 ms to 1050 ms of 1100 at 60 fps on cubic-bezier(.504, 0, .299, 1); leaving snaps it back;
    reduced motion keeps it still). */
 @keyframes you-cog {

@@ -39,7 +39,7 @@ const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', mem
 // its channels after its members and no threads. Both open on Recent, as Discord's Search does; with
 // words typed, Messages takes its place (with its count) and is chosen. Recent is only for no words.
 const CHANNEL_TABS: Tab[] = ['recent', ...CHANNEL_ORDER]
-// Discord's iPad opens a channel's Search on its Members, with no Recent (Xipz's still, 22 Dec).
+// Discord's iPad opens a channel's Search on its Members, with no Recent.
 const IPAD_CHANNEL_TABS: Tab[] = [...CHANNEL_ORDER]
 const SERVER_TABS: Tab[] = ['recent', ...CHANNEL_ORDER.flatMap((t): Tab[] => (t === 'threads' ? [] : t === 'members' ? ['members', 'channels'] : [t]))]
 const CHANNEL_TYPED: Tab[] = ['messages', ...CHANNEL_ORDER]
