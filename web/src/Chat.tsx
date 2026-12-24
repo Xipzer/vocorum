@@ -2123,14 +2123,15 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
   const last = useLast(thread?.id)
   const age = useThreadAge(last ? snowflakeTime(last) : undefined)
   const writer = useLastWriter(id)
-  const preview = useDmPreview(id)
+  const preview = useDmPreview(id), tip = preview?.id === last ? preview : undefined
   const state = useStore(d => d.state)
-  const author = last && writer && state && thread && can(P.READ_MESSAGE_HISTORY, thread) ? userById(state.users, state.user_aliases?.[writer] ?? writer) : undefined
-  const machine = author?.bot ? machineOf(state, thread) : null
+  const user = last && writer && state && thread && can(P.READ_MESSAGE_HISTORY, thread) ? userById(state.users, state.user_aliases?.[writer] ?? writer) : undefined
+  const author = user && { ...user, writer: tip?.writer }
+  const machine = writerMachine(author, machineOf(state, thread))
   const label = authorName(state?.machine_bots, author, machine)
   const count = thread?.message_count
   // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
-  const content = (author && preview && preview.id === last && preview.content) || session?.lastStep || ''
+  const content = (author && tip?.content) || session?.lastStep || ''
   // Use the same non-interactive, spoiler-safe text as the DM list.
   const words = plain(content, ctx.userName, ctx.channelName)
   return (

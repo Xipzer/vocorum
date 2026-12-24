@@ -6,7 +6,7 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import { WebSocket } from 'ws'
 import { saveConfig } from '../src/config.ts'
 import { envelopeSource, sourceLines } from '../src/writers.ts'
-import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { LOGIN, memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 type Bot = { token: string; machine: string; project: string }
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, friend: TestDevice
@@ -157,6 +157,48 @@ test('in a channel of nobody, the thread stays with the computer that works in i
   expect(await writer(owner, at, answer.id)).toBeUndefined()
   for (const message of asked) expect(await writer(owner, at, message.id)).toEqual({ machine: 'laptop' })
 })
+
+// One rule for all places that name an author: what a reader may not know of the writer is left out there too.
+test('every list says who wrote it: the thread\'s last line, pins, bookmarks, reminders, Search, the Inbox', async () => {
+  const at = await thread(desk, 'Shelf'), by = { machine: 'laptop', thread: login }
+  await post(desk, at, { content: 'The shelf is up.' })
+  const { id } = await post(laptop, at, { content: `<@${t.config.ownerUserId}> the walnut boards fit`, ...envelope({ threadId: at, sourceThreadId: login }) })
+  const remind = { kind: 'reminder', channel_id: at, message_id: id, at: Date.now() + 3_600_000 }
+  const everywhere = async (device: TestDevice) => {
+    await device.json(`/client/bookmarks/${at}/${id}`, { method: 'PUT' })
+    await device.json('/client/schedules', { method: 'POST', json: remind })
+    return {
+      pins: (await device.json(`/client/channels/${at}/pins`)).messages[0].author.writer,
+      bookmarks: (await device.json('/client/bookmarks')).bookmarks[0].message.author.writer,
+      reminders: (await device.json('/client/schedules')).schedules.find((x: { message_id: string }) => x.message_id === id).message.author.writer,
+      search: (await device.json('/client/search?q=walnut')).results[0].message.author.writer,
+    }
+  }
+  const last = async (device: TestDevice) => (await device.json('/client/state')).threads.find((c: { id: string }) => c.id === at).last_message
+  expect(await last(owner)).toMatchObject({ id, writer: by })
+  expect((await last(friend)).writer).toEqual({})
+  await owner.json(`/client/channels/${at}/pins/${id}`, { method: 'PUT' })
+  expect(await everywhere(owner)).toEqual({ pins: by, bookmarks: by, reminders: by, search: by })
+  expect(await everywhere(friend)).toEqual({ pins: {}, bookmarks: {}, reminders: {}, search: {} })
+  expect((await owner.json('/client/inbox')).mentions.find((m: { message: { id: string } }) => m.message.id === id).message.author.writer).toEqual(by)
+})
+
+test('when a thread\'s last message goes, the one before it comes with its writer, to whoever may know', async () => {
+  const at = await thread(desk, 'Bench')
+  await post(laptop, at, { content: 'Is it level?', ...envelope({ threadId: at, sourceThreadId: login }) })
+  const { id } = await post(desk, at, { content: 'It is.' })
+  const gone = async (device: TestDevice, user: string) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: device.origin, cookie: device.cookie!, 'tailscale-user-login': user } })
+    await once(socket, 'open')
+    const heard = new Promise<any>((resolve) => socket.on('message', (raw) => { const m = JSON.parse(String(raw)); if (m.t === 'MESSAGE_DELETE' && m.d.id === id) { socket.close(); resolve(m.d.last_message) } }))
+    return { heard }
+  }
+  const [his, theirs] = [await gone(owner, LOGIN), await gone(friend, 'friend@example.test')]
+  await new Promise((r) => setTimeout(r, 500))
+  await call(desk, `/api/v10/channels/${at}/messages/${id}`, undefined, 'DELETE')
+  expect(await his.heard).toMatchObject({ content: 'Is it level?', writer: { machine: 'laptop', thread: login } })
+  expect(await theirs.heard).toMatchObject({ content: 'Is it level?', writer: {} })
+}, 20_000)
 
 test('the marks themselves', () => {
   expect(envelopeSource('[]')).toBeNull()

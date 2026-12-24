@@ -232,7 +232,7 @@ export class ClientApi {
   private lastMessages?: KeptRows<{ id: string; channelId: string; authorId: string; preview: ReturnType<typeof messagePreview> }>
   private get tips() {
     return (this.lastMessages ??= this.hub.twin.keep('Message', async (ids) =>
-      (await this.prisma.message.findMany({ where: { id: { in: ids ?? [] } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true, components: true } }))
+      (await this.prisma.message.findMany({ where: { id: { in: ids ?? [] } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true, components: true, extra: true } }))
         .map((row) => ({ id: row.id, channelId: row.channelId, authorId: row.authorId, preview: messagePreview(row) }))))
   }
 
@@ -1162,7 +1162,7 @@ export class ClientApi {
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
       // original_title, title_history, role_line, lifecycle: thread-names.ts.
-      threads: await this.hub.boards.withoutCarriers(threads.map((c) => ({ ...withPerms(c), ...stamp(c.id), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }))),
+      threads: await this.hub.boards.withoutCarriers(await Promise.all(threads.map((c) => asRead(this.hub, userId, { ...withPerms(c), ...stamp(c.id), last_message_id: c.lastMessageId, last_author_id: writers.get(c.id), last_message: tipped.get(c.id), ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })))),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // bio: what they say of themselves, for those who wrote one.
       // pending: never had a device (imported from Discord, or invited and not joined yet).

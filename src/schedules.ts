@@ -20,6 +20,8 @@ import { runWords } from './run-words.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
 import { knownZone, nextCron, parseCron, type ScheduleKind, type Schedule } from './schedule-contract.ts'
+import { writerAsRead } from './thread-marks.ts'
+import { writerIn } from './writers.ts'
 export { knownZone, nextCron, parseCron, type ScheduleKind, type Schedule } from './schedule-contract.ts'
 
 const MAX_PER_PERSON = 100
@@ -408,10 +410,11 @@ export class Schedules {
   private async withMessages(userId: string, rows: Schedule[]) {
     const ids = [...new Set(rows.flatMap((r) => (r.message_id ? [r.message_id] : [])))]
     if (!ids.length) return rows.map((r) => ({ ...r, message: null }))
-    const messages = await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true, content: true, components: true } })
+    const messages = await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true, content: true, components: true, extra: true } })
     const authors = new Map((await this.hub.twin.prisma.user.findMany({ where: { id: { in: [...new Set(messages.map((m) => m.authorId))] } },
       select: { id: true, username: true, globalName: true, bot: true } })).map((u) => [u.id, u]))
     const byId = new Map(messages.map((m) => [m.id, m]))
+    const written = new Map(await Promise.all(messages.map(async (m) => [m.id, await writerAsRead(this.hub, userId, { writer: writerIn(m.extra) })] as const)))
     // Only the message in the reminder's own channel, and only while the person may read its
     // history now: checked after both reads, for reminders saved before this version too.
     const view = await this.hub.access.view(userId)
@@ -420,7 +423,7 @@ export class Schedules {
       if (!m || m.channelId !== r.channel_id || !((view.listed.get(m.channelId) ?? 0n) & P.READ_MESSAGE_HISTORY)) return { ...r, message: null }
       const author = authors.get(m.authorId)
       // A closing spoiler mark can lie beyond the excerpt: hide spoilers on the whole text first.
-      return { ...r, message: { content: hideSpoilers(runWords(m.components, m.content)).replace(/\s+/g, ' ').trim().slice(0, 160), author: author ? { id: author.id, username: author.username, global_name: author.globalName ?? null, bot: author.bot } : null } }
+      return { ...r, message: { content: hideSpoilers(runWords(m.components, m.content)).replace(/\s+/g, ' ').trim().slice(0, 160), author: author ? { id: author.id, username: author.username, global_name: author.globalName ?? null, bot: author.bot, ...written.get(m.id) } : null } }
     })
   }
 

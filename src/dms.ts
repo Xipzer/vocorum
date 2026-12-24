@@ -16,6 +16,7 @@ import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
 import { messagePreview } from './preview-text.ts'
+import { writerAsRead } from './thread-marks.ts'
 
 
 const NO_BOTS: ReadonlySet<string> = new Set()
@@ -77,7 +78,7 @@ export class DirectMessages {
   async toAPI(dm: DirectChannel, viewerId: string) {
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: dm.id } })
     const others = await this.hub.twin.prisma.user.findMany({ where: { id: { in: dm.users.filter((id) => id !== viewerId) } } })
-    return { ...(channel ? channelToAPI(channel) : { id: dm.id, type: ChannelType.DM }), type: ChannelType.DM, recipients: others.map((u) => userToAPI(u)), last_message: await this.lastMessage(dm.id), ...(dm.machine && { machine: dm.machine, note: this.closedNote(dm.id) }) }
+    return { ...(channel ? channelToAPI(channel) : { id: dm.id, type: ChannelType.DM }), type: ChannelType.DM, recipients: others.map((u) => userToAPI(u)), last_message: await this.lastMessage(dm.id).then((last) => last && writerAsRead(this.hub, viewerId, last)), ...(dm.machine && { machine: dm.machine, note: this.closedNote(dm.id) }) }
   }
 
   // The newest message still there, for the Messages list's line under the name (as Discord's iPhone

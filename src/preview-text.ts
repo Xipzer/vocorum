@@ -1,5 +1,6 @@
 import { runWords } from './run-words.ts'
 import { spoilerSpans } from './spoiler-text.ts'
+import { writerIn } from './writers.ts'
 
 // A one-line preview's words (a DM's line in the Messages list): at most PREVIEW_MAX code points
 // (and a closing mark), cut between tokens. The hub cuts what it sends and the app what it hears live, by this one rule.
@@ -29,10 +30,11 @@ export function previewText(content: string) {
   return content.slice(0, at)
 }
 
-// A list line's message (DmPreview): who sent it, its words cut to a line's worth, how many files.
+// A list line's message (DmPreview): who sent it (`writer` as in the message, to be told by asRead alone), its words cut to a line's worth, how many files.
 // The DM list and a thread's card under its starter (client-api.ts state, events.ts) both use it.
-export function messagePreview(row: { id: string; authorId: string; content: string; attachments: string; components: string }) {
+export function messagePreview(row: { id: string; authorId: string; content: string; attachments: string; components: string; extra: string | null }) {
+  const writer = writerIn(row.extra)
   let files = 0
   try { files = (JSON.parse(row.attachments) as unknown[]).length } catch {}
-  return { id: row.id, author_id: row.authorId, content: previewText(runWords(row.components, row.content)), attachments: files }
+  return { id: row.id, author_id: row.authorId, content: previewText(runWords(row.components, row.content)), attachments: files, ...(writer && { writer }) }
 }

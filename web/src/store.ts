@@ -211,7 +211,7 @@ export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.typ
 export const agentTalks = (c: { id: string; type: number } | null | undefined) => Boolean(c && (THREAD_TYPES.has(c.type) || store.data.sessions[c.id]))
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
 const replyPreview = (m: Message): DmPreview => ({
-  id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0, ...(m.call && { call: m.call }),
+  id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0, ...(m.author.writer && { writer: m.author.writer }), ...(m.call && { call: m.call }),
 })
 // The other person in a direct message (yourself for a note to self).
 export function dmUser(c: Channel, me: string) {

@@ -171,3 +171,43 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('a toast has the name and 
   expect(await toast.locator('img').first().getAttribute('src')).toContain('/den/')
   await context.close()
 }, 60_000)
+
+// One place (shownAuthor, writerMachine) for every list outside the chat; each is looked at here once.
+for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(process.env['WR_WEB']))(`${view}: a thread's card, a reply's small head, pins and reminders name it too`, async () => {
+  const { id: starter } = await post(home, home.project, `The brakes, ${view}`)
+  const card = (await call(home, `/api/v10/channels/${home.project}/messages/${starter}/threads`, { name: `Brakes ${view}` })).id as string
+  await post(home, card, 'They squeal.')
+  const { id: asked } = await post(studio, card, 'Shall I record them?', over({ threadId: card, sourceThreadId: login }))
+  const { page, context } = await open(view, home.project, `The brakes, ${view}`)
+  const byline = page.locator('.message', { hasText: `The brakes, ${view}` }).locator('.thread-card-author')
+  await expect.poll(() => byline.textContent()).toContain('Studio PC')
+  expect(await byline.locator('img').first().getAttribute('src')).toContain('/studio/')
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-card.png`) }) }
+  // Live, too: the thread's own agent answers, and is above its own words.
+  const { id: own } = await post(home, card, 'Yes, please.', { message_reference: { message_id: asked } })
+  await expect.poll(() => byline.textContent()).toContain('Home PC')
+  await call(home, `/api/v10/channels/${card}/messages/${own}`, undefined, 'DELETE')
+  await expect.poll(() => byline.textContent()).toContain('Studio PC')
+  await post(home, card, 'Yes, please.', { message_reference: { message_id: asked } })
+  await page.evaluate(async ([channel, message]) => {
+    await fetch(`/client/channels/${channel}/pins/${message}`, { method: 'PUT' })
+    await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reminder', channel_id: channel, message_id: message, at: Date.now() + 3_600_000 }) })
+  }, [card, asked])
+  await visit(page, at(card))
+  const reply = page.locator('.message', { hasText: 'Yes, please.' }).locator('.reply-line')
+  await expect.poll(() => reply.textContent()).toContain('Studio PC')
+  expect(await reply.locator('img').first().getAttribute('src')).toContain('/studio/')
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-reply.png`) }) }
+  if (view === 'desktop') {
+    await page.locator('.icon-button[aria-label^="Pinned"]').first().click()
+    const pin = page.locator('[role=dialog], .panel, .popout', { hasText: 'Shall I record them?' }).last()
+    await expect.poll(() => pin.textContent()).toContain('Studio PC')
+    if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'desktop-pins.png') }) }
+    await page.keyboard.press('Control+i')
+    await page.locator('.inbox-panel').getByRole('tab', { name: 'Reminders' }).click()
+    const reminder = page.locator('.reminder-main', { hasText: 'Shall I record them?' })
+    await expect.poll(() => reminder.textContent()).toContain('Studio PC: ')
+    if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'desktop-reminder.png') }) }
+  }
+  await context.close()
+}, 60_000)

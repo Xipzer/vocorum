@@ -23,6 +23,11 @@ const SNOWFLAKE = /^\d{17,20}$/
 // Under a prompt that came from another thread or computer (Kimaki src/session-links.ts, sourceLine).
 const FROM = /^-# from (.+?)(?: · thread (\d{17,20}))?(?: · session (ses_\w+))?$/gm
 
+/** Who wrote a stored message, when it is not its chat's own agent. Every list that names an author has it from here. */
+export function writerIn(extra: string | null | undefined): Writer | undefined {
+  return extra?.includes('"writer"') ? (JSON.parse(extra) as { writer?: Writer }).writer : undefined
+}
+
 /** Where an envelope says it comes from; null when these embeds are no envelope. */
 export function envelopeSource(embeds: string): Source | null {
   if (!embeds.includes(RELAY_FOOTER)) return null

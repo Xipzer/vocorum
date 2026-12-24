@@ -6,7 +6,7 @@ import type { Access } from './access.ts'
 import type { Hub } from './hub.ts'
 import type { Writer } from './writers.ts'
 
-type Marked = { author?: { id?: string; writer?: Writer }; type?: number; content?: string; flags?: number; thread?: { id: string }; message_reference?: { channel_id?: string } }
+type Marked = { author?: { id?: string; writer?: Writer }; last_message?: { writer?: Writer } | null; type?: number; content?: string; flags?: number; thread?: { id: string }; message_reference?: { channel_id?: string } }
 
 const threadIn = (message: Marked): string | null => message.thread?.id ?? (message.type === MessageType.ThreadCreated ? message.message_reference?.channel_id ?? null : null)
 
@@ -22,12 +22,15 @@ function withoutThread<T extends Marked>(message: T): T {
 }
 
 /** It names something that is not everybody's to know who reads it. */
-export const marked = (message: Marked) => threadIn(message) !== null || message.author?.writer !== undefined
+export const marked = (message: Marked) => threadIn(message) !== null || message.author?.writer !== undefined || message.last_message?.writer !== undefined
 
-/** A message as this person may have it. */
+/** An author, or the last line of a chat, as this person may have it. */
+export const writerAsRead = async <T extends { writer?: Writer }>(hub: Hub, userId: string, it: T): Promise<T> => (it.writer ? { ...it, writer: await hub.writers.known(userId, it.writer) } : it)
+
+/** A message, or a chat with its last one, as this person may have it. */
 export async function asRead<T extends object>(hub: Hub, userId: string, message: T): Promise<T> {
   const thread = threadIn(message)
   const own: T & Marked = thread && !(await mayKnow(hub.access, userId, thread)) ? withoutThread(message) : message
-  const writer = own.author?.writer
-  return writer ? { ...own, author: { ...own.author, writer: await hub.writers.known(userId, writer) } } : own
+  if (!own.author?.writer && !own.last_message?.writer) return own
+  return { ...own, ...(own.author && { author: await writerAsRead(hub, userId, own.author) }), ...(own.last_message && { last_message: await writerAsRead(hub, userId, own.last_message) }) }
 }

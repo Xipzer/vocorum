@@ -20,7 +20,7 @@ import { runWords } from './run-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 import { relativeTimes } from './relative-time.ts'
-import type { Writer } from './writers.ts'
+import { writerIn, type Writer } from './writers.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -500,7 +500,7 @@ export class Notifications {
     const author = await this.hub.twin.prisma.user.findUnique({ where: { id: row.authorId } })
     return {
       id: row.id, channel_id: row.channelId, type: row.type, content: row.content, flags: row.flags, components: JSON.parse(row.components), mentions: JSON.parse(row.mentions),
-      mention_everyone: row.mentionEveryone, mention_roles: JSON.parse(row.mentionRoles), author: { id: row.authorId, username: author?.username, global_name: author?.globalName, writer: row.extra ? (JSON.parse(row.extra) as { writer?: Writer }).writer : undefined },
+      mention_everyone: row.mentionEveryone, mention_roles: JSON.parse(row.mentionRoles), author: { id: row.authorId, username: author?.username, global_name: author?.globalName, writer: writerIn(row.extra) },
       ...(row.type === CALL && { call: callOf(row.extra) }),
     }
   }

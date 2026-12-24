@@ -303,7 +303,8 @@ export class Guests {
       ...pick(m, ['id', 'channel_id', 'guild_id', 'timestamp', 'edited_timestamp']),
       type: answers || m['type'] !== MessageType.Reply ? m['type'] ?? 0 : MessageType.Default,
       flags: (m['flags'] ?? 0) & FLAGS & (snapshots.length ? ~0 : ~MessageFlags.HasSnapshot),
-      author: author(m['author']),
+      // Another agent than the chat's own is told apart; which one is not for a guest.
+      author: { ...author(m['author']), ...(m['author']?.['writer'] && { writer: {} }) },
       ...body(m, rule.files),
       tts: false, pinned: false, mention_everyone: false, mention_roles: [],
       mentions: (m['mentions'] ?? []).filter((u: Json) => known.has(u['id'])).map(author),

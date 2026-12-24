@@ -1943,7 +1943,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
   // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
   const remindSet = (r: Reminder) => {
-    store.upsertReminder({ ...r, message: r.message ?? { content: runWords(b.message.components, b.message.content), author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false } } })
+    store.upsertReminder({ ...r, message: r.message ?? { content: runWords(b.message.components, b.message.content), author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false, writer: b.message.author.writer } } })
     store.notice(`Reminder set for ${remindSaid(r.at)}.`)
   }
   const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(failureText(e)) })

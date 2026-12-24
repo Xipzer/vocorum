@@ -15,7 +15,7 @@ test('a cause in a few words; a retry with its time; everything else as it is', 
   expect(runWords(control('wait'), '-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): sample')).toBe('Trying again in 58h 39m (attempt 2).')
   expect(runWords(control('wait'), '-# retrying <t:1766400000:R>, at <t:1766400000:t> (attempt 2): sample')).toBe('Waiting to try again.')
   for (const c of [undefined, null, [], '[]', '{broken run-resume:', control('later'), [{ type: 1, components: [{ type: 2, custom_id: 'other' }] }]]) expect(runWords(c, raw)).toBe(raw)
-  expect(messagePreview({ id: '1', authorId: '2', content: raw, attachments: '[]', components: JSON.stringify(control('login')) }).content).toBe('The model’s login expired.')
+  expect(messagePreview({ id: '1', authorId: '2', content: raw, attachments: '[]', components: JSON.stringify(control('login')), extra: null }).content).toBe('The model’s login expired.')
 })
 
 let t: Awaited<ReturnType<typeof startTestHub>>, demo: Awaited<ReturnType<typeof startDemoBot>>, owner: TestDevice

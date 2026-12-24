@@ -674,7 +674,7 @@ export class ClientEvents {
     const thread = await db.channel.findUnique({ where: { id: channelId }, select: { type: true, lastMessageId: true } })
     if (!thread || !THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted) return
     // A thread can have one hidden Workspace carrier above its last real reply.
-    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true, components: true } })
+    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true, components: true, extra: true } })
     const carriers = await this.hub.boards.carriers(rows.map(row => row.id))
     const last = rows.find(row => !carriers.has(row.id))
     const id = last?.id ?? null
@@ -762,7 +762,7 @@ export class ClientEvents {
     // Visibility, fixture and receipt lookups may span a revocation, even
     // when the same reader is later allowed back into the channel.
     const message = event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
-    const mark = message && marked(data as Parameters<typeof marked>[0])
+    const mark = event.startsWith('MESSAGE_') && marked({ ...data, ...previous } as Parameters<typeof marked>[0])
     const grants = message ? new Map<string, number>() : undefined
     // A live channel is usable before the next full state read. Its effective
     // permissions belong to the reader, never to the raw gateway payload.
