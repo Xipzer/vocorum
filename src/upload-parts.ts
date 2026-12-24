@@ -9,7 +9,7 @@ import path from 'node:path'
 import type http from 'node:http'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
-import type { AttachmentStore } from './attachments.ts'
+import { toOggOpus, type AttachmentStore } from './attachments.ts'
 
 const KEPT_MS = 24 * 3600_000
 const SWEEP_MS = 3600_000
@@ -18,8 +18,12 @@ const OPEN_MAX = 50
 // Left for the hub's own databases: a disk that is full stops every message. Ten times what comes, within these: on a small
 // disk a photo still goes where a film does not.
 const KEEP_FREE = { least: 100e6, most: 1e9 }
+const CONVERT_MOST = 100e6
 
-type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string }
+/** What a voice note says of itself: such an upload becomes what Discord's are (attachments.ts `toOggOpus`). */
+export type Spoken = { durationSecs: number | null; waveform: string | null }
+// `made`: the file it became, beside the bytes that came (`<id>.made`), until it is in its place.
+type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
 
 export class UploadParts {
   // The last request with bytes for an upload. The next one ends it: a phone that changed networks leaves one behind that
@@ -112,7 +116,8 @@ export class UploadParts {
     throw new HttpError(413, `The hub's computer is short of space: this file needs ${said(more)}, and ${said(free)} can be used. Free some space there, then send it again.`)
   }
 
-  async begin(input: { device: string; key: string; size: number; filename: string; type: string }) {
+  // `attachment`: what a voice note will be. Whoever has its message wait for it can tell that message by it.
+  async begin(input: { device: string; key: string; size: number; filename: string; type: string; voice?: Spoken }) {
     if (!/^[A-Za-z0-9:_-]{8,100}$/.test(input.key)) throw new HttpError(400, 'x-upload-key must be 8 to 100 of A-Z a-z 0-9 : _ -')
     if (!Number.isSafeInteger(input.size) || input.size < 0) throw new HttpError(400, 'x-size must be the size of the file in bytes')
     await this.sweep()
@@ -122,7 +127,7 @@ export class UploadParts {
       const before = await this.about(id, input.device).catch(() => null)
       if (!(before && await this.attachments.known(before.attachment))) await this.room(input.size - await this.have(id))
       let attachment = before?.attachment ?? generateSnowflake()
-      const note = () => this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment })
+      const note = () => this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment, ...(input.voice && { voice: input.voice }) })
       if (!before) {
         const unfinished = await this.unfinished()
         if ([...unfinished.values()].filter((device) => device === input.device).length >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
@@ -135,7 +140,7 @@ export class UploadParts {
           unfinished.delete(id)
           throw error
         }
-        return { id, have: await this.have(id) }
+        return { id, have: await this.have(id), ...(input.voice && { attachment }) }
       }
       // The same file once more, after it was finished: a second attachment, so that a message that is deleted does not
       // take the other one's file along. The bytes are here already.
@@ -143,11 +148,12 @@ export class UploadParts {
       if (finished) {
         attachment = generateSnowflake()
         await fs.promises.rm(this.file(id), { force: true })
-        await fs.promises.link(this.attachments.fileOf(finished), this.file(id)).catch(() => undefined)
+        // Of a voice note only what it became is here.
+        if (finished.size === input.size) await fs.promises.link(this.attachments.fileOf(finished), this.file(id)).catch(() => undefined)
         ;(await this.unfinished()).set(id, input.device)
       }
       await note()
-      return { id, have: await this.have(id) }
+      return { id, have: await this.have(id), ...(input.voice && { attachment }) }
     })
   }
 
@@ -211,14 +217,32 @@ export class UploadParts {
     const about = await this.about(id, device)
     const there = await this.attachments.known(about.attachment)
     if (there) return { saved: there, have: about.size }
-    const input = { id: about.attachment, filename: about.filename, contentType: about.type, uploadedBy: `device:${device}` }
+    const as = ({ made, voice }: About) => ({ id: about.attachment, filename: made?.filename ?? about.filename, contentType: made?.type ?? about.type, uploadedBy: `device:${device}`, ...voice })
     // The hub stopped between the file's last move and its row.
-    const saved = await this.attachments.adopt(input, about.size)
-    if (saved) return { saved, have: about.size }
-    const have = await this.have(id)
+    const saved = await this.attachments.adopt(as(about), about.made?.size ?? about.size)
+    const have = saved ? about.size : await this.have(id)
     if (have !== about.size) return { saved: null, have }
+    if (saved) return this.settled(id, saved, have)
     if (!have) await fs.promises.writeFile(this.file(id), '', { mode: 0o600 })
-    return { saved: await this.attachments.install(this.file(id), input, have), have }
+    const made = about.voice && await this.made(id, about)
+    return this.settled(id, await this.attachments.install(this.file(id) + (made ? '.made' : ''), as({ ...about, made }), made?.size ?? have), have)
+  }
+
+  // What a voice note was made from is still here.
+  private async settled<T>(id: string, saved: T, have: number) {
+    await fs.promises.rm(this.file(id), { force: true })
+    return { saved, have }
+  }
+
+  // None where it stays as it was recorded: no ffmpeg, one that cannot read it, or a note of hours, which would be in memory whole.
+  private async made(id: string, about: About): Promise<About['made']> {
+    if (about.size > CONVERT_MOST) return undefined
+    const file = await toOggOpus(await fs.promises.readFile(this.file(id)), about.type)
+    if (!file) return undefined
+    await fs.promises.writeFile(`${this.file(id)}.made`, file.data, { mode: 0o600 })
+    const made = { size: file.data.length, filename: `voice-message${file.ext}`, type: file.contentType }
+    await this.note(id, { ...about, made })
+    return made
   }
 
   async drop(id: string, device: string) {
@@ -228,8 +252,7 @@ export class UploadParts {
   }
 
   private async remove(id: string) {
-    await fs.promises.rm(this.file(id), { force: true })
-    await fs.promises.rm(`${this.file(id)}.json`, { force: true })
+    for (const rest of ['', '.made', '.json']) await fs.promises.rm(this.file(id) + rest, { force: true })
     ;(await this.unfinished()).delete(id)
   }
 

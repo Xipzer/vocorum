@@ -42,7 +42,7 @@ for (const [name, before] of [['before it was sent', true], ['after it was sent'
     const line = { good: before }, banner = p.locator('.locked-banner', { hasText: 'This session is archived.' })
     let tries = 0
     try {
-      await p.route('**/client/uploads*', async (r) => {
+      await p.route('**/client/uploads/**', async (r) => {
         if (tries++ && line.good) return r.fallback()
         await r.abort()
       })

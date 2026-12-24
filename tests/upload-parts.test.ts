@@ -1,4 +1,5 @@
 // An upload goes on where it stopped: a phone that is there for some seconds at a time gets its file over.
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -100,6 +101,45 @@ test('a stop of the hub between the file and its row is made good, and an empty 
   expect(fs.statSync(path.join(t.paths.attachments, saved.id, 'my photo.jpg')).size).toBe(file.length)
   const empty = await of(begin('draft:empty-1', 0, device, 'empty.txt'))
   expect(await (await done(empty.id)).json()).toMatchObject({ size: 0, filename: 'empty.txt' })
+})
+
+const ffmpeg = (() => { try { return Boolean(execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }) ?? true) } catch { return false } })()
+const speaks = (key: string, size: number) => device.fetch(`/client/uploads/parts?${new URLSearchParams({ key, size: String(size), voice: '1', durationSecs: '3.2', waveform: 'AAEC' })}`, { method: 'POST', headers: { 'content-type': 'audio/mp4', 'x-filename': 'voice-message.m4a' } })
+
+test.skipIf(!ffmpeg)('a voice note in parts becomes the file it becomes in one request, under the id its message was told, also after a stop of the hub', async () => {
+  const recorded = path.join(t.paths.root, 'phone.m4a')
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3.2', '-c:a', 'aac', recorded])
+  const note = fs.readFileSync(recorded), half = Math.floor(note.length / 2)
+  const answer = await (await speaks('draft:note-1', note.length)).json() as { id: string; have: number; attachment: string }
+  await put(answer.id, 0, note.subarray(0, half))
+  expect(await (await speaks('draft:note-1', note.length)).json()).toEqual({ ...answer, have: half })
+  await put(answer.id, half, note.subarray(half))
+  const add = t.hub.store.addAttachment
+  t.hub.store.addAttachment = () => Promise.reject(new Error('stopped'))
+  expect((await done(answer.id)).status).toBe(500)
+  t.hub.store.addAttachment = add
+  const saved = await (await done(answer.id)).json() as { id: string; url: string; size: number }
+  expect(saved).toMatchObject({ id: answer.attachment, filename: 'voice-message.ogg', content_type: 'audio/ogg' })
+  const form = new FormData()
+  for (const [name, value] of Object.entries({ voice: '1', durationSecs: '3.2', waveform: 'AAEC' })) form.set(name, value)
+  form.set('file', new Blob([new Uint8Array(note)], { type: 'audio/mp4' }), 'voice-message.m4a')
+  const usual = await (await device.fetch('/client/uploads', { method: 'POST', body: form })).json() as { id: string; size: number }
+  expect(saved.size).toBe(usual.size)
+  const [one, two] = [await t.hub.attachments.known(saved.id), await t.hub.attachments.known(usual.id)]
+  expect(one).toMatchObject({ durationSecs: 3.2, waveform: 'AAEC', contentType: two!.contentType, filename: two!.filename })
+  // Nothing of what came is left beside it, and the same note once more asks for its bytes.
+  expect(fs.readdirSync(parts()).filter((name) => name.startsWith(answer.id))).toEqual([`${answer.id}.json`])
+  const again = await (await speaks('draft:note-1', note.length)).json() as { have: number; attachment: string }
+  expect(again.have).toBe(0)
+  expect(again.attachment).not.toBe(saved.id)
+})
+
+test('a voice note the hub cannot read stays as it was recorded', async () => {
+  const { id } = await (await speaks('draft:note-2', 1000)).json() as { id: string }
+  await put(id, 0, file.subarray(0, 1000))
+  const saved = await (await done(id)).json() as { id: string }
+  expect(saved).toMatchObject({ size: 1000, filename: 'voice-message.m4a', content_type: 'audio/mp4' })
+  expect(await t.hub.attachments.known(saved.id)).toMatchObject({ durationSecs: 3.2, waveform: 'AAEC' })
 })
 
 test('one without a part for a day is gone, and none is in a backup', async () => {

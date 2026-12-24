@@ -7,6 +7,10 @@
 // says so. When the hub says the file it was given is gone (`file-gone`), this device's copy goes
 // up again.
 //
+// He presses Send and puts the phone away, and the page stands still before the note is up, or between the upload
+// and its message. So the hub has the message first, as for a file (when-uploaded.ts), and sends it by itself with the
+// last byte, which iOS brings where the page cannot (away-files.ts). Both use the one nonce.
+//
 // A note he sent is a message from that moment: it shows in the chat as its own row, played from
 // this device, sending, then waiting (the hub was not reached) or failed (the hub refused it), as a
 // typed message does, until the hub's copy takes its place; a reload shows it again. What he can do
@@ -15,6 +19,7 @@
 // short) or one for an agent's page waits in the message box, one a chat.
 import { useEffect, useSyncExternalStore } from 'react'
 import { appLetGo } from './app-mic.ts'
+import { hubReached, letGoAside, putAside } from './away-files.ts'
 import { inputHub, writer } from './input-owner.ts'
 import { view } from './guests/view.ts'
 import { ApiError, api, within, type Message } from './api.ts'
@@ -25,6 +30,9 @@ import { can, canSend, P } from './perms.ts'
 import { keepPicture } from './sent-files.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
+import { partsKey } from './upload-parts.ts'
+import { DROPPED } from './upload-stop.ts'
+import { letGo as hubLetGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
@@ -186,6 +194,14 @@ function offer(kept: VoiceDraft) {
 }
 // Sends he pressed for show as sending; one going again by itself keeps saying it waits.
 const pressed = new Set<string>()
+// He takes back one the hub was told of: it is not to send it either. Whether it has, which he is told then.
+const LET_GO_WAIT = 1_500
+const sentThere = async (d: VoiceDraft) => {
+  if (!d.handed) return false
+  const said = hubLetGo({ owner: writer()!, nonce: d.nonce!, channelId: voiceChannel(d.key), keys: [], uploads: [d.handed] }).catch(() => undefined)
+  // Without its word it is asked on, and what he deleted goes from here.
+  return await Promise.race([said, new Promise<undefined>((go) => window.setTimeout(go, store.data.online ? LET_GO_WAIT : 0))]) === 'sent'
+}
 // Those going again by themselves, until the message is asked for: Delete, which their rows offer, ends the try and
 // takes the note out.
 const stops = new Map<string, () => void>()
@@ -214,6 +230,7 @@ const isSent = (d: VoiceDraft) => {
   if (d.failed !== undefined && (typeof d.failed !== 'string' || d.wanted)) return false
   if (!goingOk(d)) return false
   if (d.reply !== undefined && !id(d.reply) || d.attachment !== undefined && !id(d.attachment)) return false
+  if (d.handed !== undefined && !(typeof d.handed === 'string' && /^[0-9a-f]{32}$/.test(d.handed))) return false
   if (d.words !== undefined && typeof d.words !== 'string') return false
   if (d.ping !== undefined && typeof d.ping !== 'boolean') return false
   if (d.posted !== undefined && !(Array.isArray(d.posted) && d.posted.every(id))) return false
@@ -265,6 +282,7 @@ let failures = 0
 // note on its way for good. Past this wait it counts as not reached: the note is kept, says it
 // waits, and goes again under the same nonce, which cannot make a second message.
 const POST_WAIT = 90_000
+const LOST_ANSWER = 'The hub did not answer. Recording kept.'
 
 /** Sends the note. `via`: an agent page's own send, from the box. `quiet`: not pressed for (a resend by itself): its row keeps saying it waits. */
 export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: boolean } = {}): Promise<'sent' | 'waiting' | 'unsent' | 'busy'> {
@@ -319,17 +337,19 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     }
   }
   // The upload's own waits end it too: only `takenOut` says that he did.
-  let takenOut = false, uploading: AbortController | undefined
+  let takenOut = false, over = false, uploading: AbortController | undefined
+  // The upload whose message the hub has by this try, and the step that tells it.
+  let told: string | undefined, telling: Promise<void> | undefined
   const takeOut = () => {
     takenOut = true
-    uploading?.abort()
+    uploading?.abort(DROPPED)
     turnsMoved()
   }
   const checkTaken = () => { if (takenOut) throw new ApiError(0, 'Taken out.') }
   // It is up already, or goes up meanwhile; the message itself comes after what he sent before it.
   const turn = () => new Promise<void>((go) => {
     const look = () => {
-      if (current() && !blocked && !takenOut && !seen.has(key) && waitsTurn('note', channelId, nonce)) return
+      if (current() && !blocked && !takenOut && !over && !seen.has(key) && waitsTurn('note', channelId, nonce)) return
       stop()
       leave()
       go()
@@ -358,6 +378,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       await retire()
       // Kept in memory only (a full disk), it is out now all the same: the app need not bring it back.
       appLetGo(nonce, false)
+      if (d.handed) void letGoAside(d.handed).catch(() => {})
       failures = 0
       letGo(d)
       set(key, NONE)
@@ -445,6 +466,36 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // row it finds under the nonce as it is).
       if (!how.via) store.voiceNonce(channelId, d.nonce!, voiceOf(d))
       if (!how.via) mark(d)
+      const message = (attachment: string) => ({ content: d.words ?? '', nonce, enforce_nonce: true, attachmentIds: [attachment], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) })
+      const inParts = bySelf && [WHEN_UPLOADED, VOICE_IN_PARTS].every((word) => store.data.state?.features?.includes(word))
+      const early = async (upload: string, attachment: string) => {
+        d = { ...d, handed: upload, posted: [...new Set([...(d.posted ?? []), attachment])] }
+        set(key, { draft: d, sending: true })
+        // Written down first: a page that ends now knows at its next start that the hub may have sent it, and as what.
+        // Where that cannot be, the note goes when it is up, as to an older hub.
+        if (!await persist().catch(() => false)) return
+        putAside(upload, d.blob)
+        if (told === upload) return
+        // Refused, or not reached: the page's own send says so.
+        void turn().then(() => over || takenOut || blocked || !current() || seen.has(key) ? undefined
+          : within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, message(stillUp(upload)), signal))).catch(() => {})
+      }
+      // It was told in an earlier try: the hub may have sent it since, and then nothing goes up for it.
+      const sentSince = async (): Promise<Message | void> => {
+        if (!bySelf || !d.handed || d.attachment) return
+        await turn()
+        checkDestination()
+        checkTaken()
+        if (seen.has(key)) return
+        try {
+          const said = await within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, message(stillUp(d.handed!)), signal), undefined, LOST_ANSWER, 3_000)
+          if (!('waiting' in said)) return said
+          told = d.handed
+        } catch (e) {
+          // Deleted since, or no word at all. Else it goes up anew: the hub no longer has what came of it, or refuses it again.
+          if (unreached(e) || (e instanceof ApiError && e.status === 410)) throw e
+        }
+      }
       const upload = async () => {
         checkDestination()
         if (seen.has(key)) throw new Accepted()
@@ -453,7 +504,11 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         d = await readable(d)
         const had = unkept.get(key)
         unkept.delete(key)
-        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController())).id
+        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController(), inParts ? partsKey(`note-${nonce}`, d.name) : undefined, (upload, have, attachment) => {
+          hubReached(upload, have)
+          return attachment && (telling = early(upload, attachment))
+        })).id
+        if (d.handed) void letGoAside(d.handed).catch(() => {})
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
         // A receipt can beat the HTTP response. Expose the actual upload to the matcher.
@@ -475,17 +530,17 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (how.via) return how.via('', [d.attachment!], nonce)
         const receipt = new Promise<void>(resolve => awaitingReply.set(key, resolve))
         try {
-          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: d.words ?? '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) }, signal), undefined, 'The hub did not answer. Recording kept.', bySelf ? 3_000 : undefined)
+          const reply = within(POST_WAIT, (signal) => api.send(channelId, message(d.attachment!), signal), undefined, LOST_ANSWER, bySelf ? 3_000 : undefined)
           return await Promise.race([receipt, reply])
         } finally { awaitingReply.delete(key) }
       }
-      // A target's old upload may have expired. On an explicit attempt use
-      // the recording itself and ask for the same receipt exactly once.
-      const ready = how.via || !d.attachment ? await upload() : await persist()
-      if (!ready) return superseded()
-      if (!how.via) await turn()
-      let posted: Message | void
-      try {
+      let posted = await sentSince()
+      if (!posted) try {
+        // A target's old upload may have expired. On an explicit attempt use
+        // the recording itself and ask for the same receipt exactly once.
+        const ready = how.via || !d.attachment ? await upload() : await persist()
+        if (!ready) return superseded()
+        if (!how.via) await turn()
         checkDestination()
         if (seen.has(key)) return done()
         checkTaken()
@@ -531,12 +586,15 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       }
       return await done()
     } catch (e) {
+      // What it writes down would come after what is done here.
+      await telling
       // The hub has it: its own event said so, or it had it under this nonce and it was deleted since.
       if (seen.has(d.key)) return done()
       if (bySelf && e instanceof ApiError && e.status === 410) {
         sendFeedback(nonce, 'cancel')
         return done()
       }
+      if (takenOut && await sentThere(d)) return done()
       if (takenOut && await saveVoice(key, undefined, undefined, undefined, saved && { draft: saved }).catch(notDeleted)) {
         sendFeedback(nonce, 'cancel')
         letGo(d)
@@ -555,7 +613,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // Not written: the row stands for what the device keeps, or his Retry or Delete would find another take there.
       if (kept === undefined && waiting && saved) {
         if (d.attachment && d.attachment !== saved.attachment) unkept.set(key, { revision: saved.revision?.id, attachment: d.attachment })
-        d = { ...d, attachment: saved.attachment, posted: saved.posted }
+        d = { ...d, attachment: saved.attachment, handed: saved.handed, posted: saved.posted }
       }
       if (!waiting) sendFeedback(nonce, 'error')
       if (waiting && store.data.online && inReach === reached) passed.add(key)
@@ -575,6 +633,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     if (outcome === 'waiting') later()
     return outcome
   } finally {
+    over = true
     stopWatching?.()
     if (stops.get(key) === takeOut) stops.delete(key)
   }
@@ -714,7 +773,8 @@ if (typeof window !== 'undefined') {
       return owner() && note?.draft === d && !note.sending && !seen.has(d.key)
     }
     // A newly opened window can see the durable row of a send in progress.
-    const discard = () => discardVoice(d.key, reviewed), shown = urls.get(d.key)
+    // One the hub has sent asks for its message instead.
+    const discard = async () => { if (await sentThere(d)) void deliverVoice(d); else await discardVoice(d.key, reviewed) }, shown = urls.get(d.key)
     return {
       ...(!d.final && { retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) } }),
       discard: () => {

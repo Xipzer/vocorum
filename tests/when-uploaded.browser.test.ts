@@ -7,11 +7,11 @@ import type http from 'node:http'
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice, wholeState, type TestDevice } from './helpers.ts'
 
 let f: Fold, reader: TestDevice
-beforeAll(async () => { if (behaviour) { f = await startFold(); reader = await pairedDevice(f.hub, 'reader') } }, 120_000)
+beforeAll(async () => { if (behaviour) { f = await startFold({ args: engine === 'chromium' ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] : [] }); reader = await pairedDevice(f.hub, 'reader') } }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const box = (p: Page) => p.locator('.composer textarea').first()
@@ -626,3 +626,150 @@ for (const clock of ['goes on', 'stood still, as on a phone that sleeps']) test.
     expect(await row(s.p, 'While I was away').count()).toBe(1)
   } finally { await s.end() }
 }, 90_000)
+
+// A voice note (web/src/voice-outbox.ts) goes the same way: the hub has its message before its bytes.
+const spoken = async (p: Page, ms = 900) => {
+  const mic = p.locator('.composer .mic'), finger = p.viewportSize()!.width < 768 && await p.context().newCDPSession(p)
+  const touch = async (type: 'touchStart' | 'touchEnd') => {
+    const at = (await mic.boundingBox())!
+    if (finger) await finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }] })
+  }
+  if (finger) await touch('touchStart')
+  else await mic.click()
+  await p.locator('.recording-label[aria-busy=false]').waitFor()
+  await p.waitForTimeout(ms)
+  if (finger) await touch('touchEnd')
+  else await p.getByRole('button', { name: 'Send voice message' }).click()
+  await p.locator('.message .voice-message').first().waitFor()
+}
+const NOTE = 'voice-message.ogg'
+const own = (p: Page) => p.locator('.message .voice-message').count()
+const settled = (p: Page) => expect.poll(() => p.locator('.message:is(.uploading, .sending, .waiting, .unsent)').count(), { timeout: 20_000 }).toBe(0)
+const sounds = test.skipIf(!behaviour || engine !== 'chromium')
+
+sounds('a voice note, and the phone is put away before it is up: iOS brings it, the hub sends it, and the page opened again sends nothing more', async () => {
+  const s = await scene('Spoken and away', true)
+  try {
+    await spoken(s.p)
+    await expect.poll(s.waiting).toEqual([''])
+    const [file, { id }] = [...s.up][0]!
+    await expect.poll(() => s.app.kept.get(id)?.bytes.length).toBe(s.app.kept.get(id)?.size)
+    await s.p.close()
+    await s.iosBrings(file)
+    await expect.poll(s.hub).toEqual([['', NOTE]])
+    const [message] = (await reader.json<{ messages: Array<{ flags: number; attachments: Array<{ duration_secs?: number; waveform?: string; content_type: string }> }> }>(`/client/channels/${s.id}/messages`)).messages.filter((m) => m.attachments.length)
+    expect(message!.attachments[0]).toMatchObject({ content_type: 'audio/ogg', duration_secs: expect.any(Number), waveform: expect.stringMatching(/.+/) })
+    const begun = s.begun.length, p = await s.context.newPage()
+    await visit(p, s.id)
+    await expect.poll(() => own(p)).toBe(1)
+    await settled(p)
+    await p.waitForTimeout(1_000)
+    expect(s.begun.length).toBe(begun)
+    expect(await s.hub()).toEqual([['', NOTE]])
+  } finally { await s.end() }
+}, 60_000)
+
+sounds('a voice note is up and the page stands still before it sends the message: the hub has sent it', async () => {
+  const s = await scene('Between the two')
+  try {
+    s.gate.open = true
+    await s.context.route('**/messages', (r) => (r.request().method() === 'POST' ? new Promise<void>(() => {}) : r.fallback()))
+    await spoken(s.p)
+    await expect.poll(s.hub).toEqual([['', NOTE]])
+    await settled(s.p)
+    expect(await own(s.p)).toBe(1)
+  } finally { await s.end() }
+}, 60_000)
+
+sounds('a voice note while the page stays: one message, and the hub is told before the first byte', async () => {
+  const s = await scene('Stays open')
+  try {
+    await spoken(s.p)
+    await expect.poll(s.waiting).toEqual([''])
+    expect([...s.up.values()][0]!.bytes).toEqual([])
+    s.gate.open = true
+    await expect.poll(s.hub).toEqual([['', NOTE]])
+    await settled(s.p)
+    await s.p.waitForTimeout(500)
+    expect(await own(s.p)).toBe(1)
+    expect(await s.hub()).toEqual([['', NOTE]])
+    expect(s.begun.length).toBe(1)
+    await expect.poll(s.waiting).toEqual([])
+  } finally { await s.end() }
+}, 60_000)
+
+sounds('a voice note, loaded again while it goes up: it is there once', async () => {
+  const s = await scene('Loaded again')
+  try {
+    await spoken(s.p)
+    await expect.poll(s.waiting).toEqual([''])
+    await s.p.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(() => s.begun.length, { timeout: 20_000 }).toBe(2)
+    s.gate.open = true
+    await expect.poll(s.hub).toEqual([['', NOTE]])
+    await settled(s.p)
+    expect(await own(s.p)).toBe(1)
+    expect(await s.hub()).toEqual([['', NOTE]])
+  } finally { await s.end() }
+}, 60_000)
+
+for (const late of [false, true]) sounds(`a voice note the line held back, and he deletes it ${late ? 'when the hub has sent it: it stands, and he is told' : 'before the hub has it: iOS brings it all the same, and nothing is sent'}`, async () => {
+  const s = await scene(`Deleted ${late ? 'too late' : 'in time'}`, true)
+  try {
+    let quiet = false
+    await s.context.routeWebSocket((url) => url.pathname.endsWith('/client/events'), (ws) => {
+      const server = ws.connectToServer()
+      ws.onMessage((m) => server.send(m))
+      server.onMessage((m) => { if (!quiet) ws.send(m) })
+    })
+    await s.p.reload({ waitUntil: 'domcontentloaded' })
+    await box(s.p).waitFor()
+    // The hub hears of the message, and no byte of the note leaves the page.
+    let cut = true
+    await s.context.route('**/client/uploads/parts/**', (r) => (cut ? r.abort() : r.fallback()))
+    await spoken(s.p)
+    await expect.poll(s.waiting).toEqual([''])
+    const [file, { id }] = [...s.up][0]!
+    await expect.poll(() => s.app.kept.get(id)?.bytes.length).toBe(s.app.kept.get(id)?.size)
+    await s.p.locator('.message .send-waiting').waitFor({ timeout: 30_000 })
+    if (late) {
+      quiet = true
+      await s.iosBrings(file)
+      await expect.poll(s.hub).toEqual([['', NOTE]])
+    }
+    await s.p.locator('.message.waiting .author').click({ button: 'right' })
+    await s.p.locator('.message-sheet, .menu-sheet, [role=menu], [role=dialog]').getByText('Delete', { exact: true }).click()
+    if (late) {
+      await s.p.getByText('It was already sent.').waitFor()
+      quiet = cut = false
+      await settled(s.p)
+      expect(await own(s.p)).toBe(1)
+    } else {
+      await expect.poll(() => own(s.p)).toBe(0)
+      await expect.poll(s.waiting).toEqual([])
+      expect(s.app.said.at(-1)).toBe('let go')
+      cut = false
+      s.gate.open = true
+    }
+    await s.p.waitForTimeout(3_000)
+    expect(await s.hub()).toEqual(late ? [['', NOTE]] : [])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+  } finally { await s.end() }
+}, 90_000)
+
+sounds('a hub that takes no voice note in parts gets it as before', async () => {
+  const s = await scene('An older hub')
+  try {
+    await s.context.route('**/client/state*', async (r) => {
+      const res = await wholeState(r), state = await res.json() as { features: string[] }
+      await r.fulfill({ response: res, json: { ...state, features: state.features.filter((w) => w !== 'voice-in-parts') } })
+    })
+    await s.p.reload({ waitUntil: 'domcontentloaded' })
+    await box(s.p).waitFor()
+    await spoken(s.p)
+    await expect.poll(s.hub).toEqual([['', NOTE]])
+    await settled(s.p)
+    expect(s.begun).toEqual([])
+    expect(s.asked).toEqual(['POST /'])
+  } finally { await s.end() }
+}, 60_000)

@@ -18,7 +18,7 @@ const aside = new Map<string, { stop: boolean; piece?: Promise<void> }>()
 let line = Promise.resolve()
 
 /** Once for each upload. Where it does not work out the file goes up as long as the page runs, as in a browser. */
-export function putAside(upload: string, file: File) {
+export function putAside(upload: string, file: Blob) {
   if (!appCan(AWAY) || aside.has(upload)) return
   const one: { stop: boolean; piece?: Promise<void> } = { stop: false }
   aside.set(upload, one)

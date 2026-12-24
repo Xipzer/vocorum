@@ -458,7 +458,7 @@ for (const theme of ['vocorum', 'dark']) {
     const { p, touch } = await phone(true, theme)
     try {
       const writes: string[] = []
-      await p.route('**/client/uploads', r => { writes.push('upload'); return r.fulfill({ status: 410 }) })
+      await p.route('**/client/uploads/**', r => { writes.push('upload'); return r.fulfill({ status: 410 }) })
       await observeAudio(p)
       await touch('touchStart')
       await p.locator('.recording-label[aria-busy=false]').waitFor()

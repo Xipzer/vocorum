@@ -31,7 +31,7 @@ test.skipIf(!ready)('notes, files and words sent with the hub away keep their or
   await thread.send('Ready')
   const p = await f.page('desktop')
   let away = true
-  await p.context().route(/\/client\/(uploads|channels\/\d+\/messages)(\?|$)/, (r) => (away && r.request().method() === 'POST' ? r.abort() : r.fallback()))
+  await p.context().route(/\/client\/(uploads(\/parts)?|channels\/\d+\/messages(\/when-uploaded)?)(\?|$)/, (r) => (away && r.request().method() === 'POST' ? r.abort() : r.fallback()))
   const shown = () => p.locator('.chat-history .message').evaluateAll((all) => all.filter((el) => !el.textContent!.includes('Ready')).map((el) => (el.querySelector('.voice-message') ? 'note' : /photo|words/.exec(el.textContent!)?.[0] ?? el.textContent)))
   try {
     await f.go(p, `#/c/${thread.id}`)
@@ -59,7 +59,7 @@ async function scene(name: string) {
   await thread.send('Ready')
   const p = await f.page('desktop'), gate: Record<'voice' | 'file', 'open' | 'shut' | 'lost' | 'refused'> = { voice: 'open', file: 'open' }
   let over = false
-  await p.context().route('**/client/uploads*', async (r) => {
+  await p.context().route('**/client/uploads**', async (r) => {
     const kind = decodeURIComponent(r.request().headers()['x-filename'] ?? '').startsWith('photo') ? 'file' : 'voice'
     while (gate[kind] === 'shut' && !over) await new Promise((go) => setTimeout(go, 50))
     if (over || gate[kind] === 'lost') return r.abort().catch(() => {})
@@ -129,7 +129,7 @@ for (const end of ['refused', 'lost'] as const) test.skipIf(!ready)(`a note that
 // Each upload of a note asks `say` what becomes of it.
 async function notesDoor(p: Page, say: (nth: number) => 'open' | 'lost' | Promise<void>) {
   let nth = 0
-  await p.context().route('**/client/uploads*', async (r) => {
+  await p.context().route('**/client/uploads/parts?*', async (r) => {
     const what = say(nth++)
     if (what === 'lost') return r.abort().catch(() => {})
     if (what !== 'open') await what
@@ -142,7 +142,7 @@ const open = async (p: Page, id: string) => { await f.go(p, `#/c/${id}`); await 
 test.skipIf(!ready)('where he sends what waits himself, Send all keeps the order too', async () => {
   const id = await chat('He sends it all himself'), p = await f.page('desktop', { 'send:hold': '1' })
   let away = true
-  await p.context().route(/\/client\/(uploads|channels\/\d+\/messages)(\?|$)/, (r) => (away && r.request().method() === 'POST' ? r.abort() : r.fallback()))
+  await p.context().route(/\/client\/(uploads(\/parts)?|channels\/\d+\/messages(\/when-uploaded)?)(\?|$)/, (r) => (away && r.request().method() === 'POST' ? r.abort() : r.fallback()))
   try {
     await open(p, id)
     await note(p)
@@ -159,7 +159,7 @@ test.skipIf(!ready)('where he sends what waits himself, Send all keeps the order
 test.skipIf(!ready)('where he sends what waits himself, Send all also sends a note that stands behind words', async () => {
   const id = await chat('Words before the note'), p = await f.page('desktop', { 'send:hold': '1' })
   let away = true
-  await p.context().route(/\/client\/(uploads|channels\/\d+\/messages)(\?|$)/, async (r) => {
+  await p.context().route(/\/client\/(uploads(\/parts)?|channels\/\d+\/messages(\/when-uploaded)?)(\?|$)/, async (r) => {
     if (r.request().method() !== 'POST') return r.fallback()
     if (away) return r.abort()
     if (r.request().url().includes('/messages')) await new Promise((go) => setTimeout(go, 1_500)) // The note comes to its turn while these go.

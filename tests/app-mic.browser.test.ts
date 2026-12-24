@@ -105,9 +105,12 @@ async function scene(way: App['way'] = {}, seed?: Record<string, Take>): Promise
   await p.addInitScript((w) => { window.app.way = w }, way)
   const ups: Buffer[] = [], posts: string[] = []
   p.on('request', (r) => {
+    // A note goes up in parts: one more from the start is one more try.
+    const at = r.method() === 'PUT' && r.url().includes('/client/uploads/parts/') ? Number(new URL(r.url()).searchParams.get('at')) : null
+    if (at !== null) ups.push(Buffer.concat([...(at ? [ups.pop()!] : []), r.postDataBuffer()!]))
     if (r.method() !== 'POST') return
-    if (r.url().endsWith('/client/uploads')) ups.push(r.postDataBuffer()!)
-    if (/\/channels\/\d+\/messages$/.test(r.url())) posts.push(r.postDataJSON().nonce)
+    // The hub is told of its message as it goes up, and sends it if it is the first to have both.
+    if (/\/channels\/\d+\/messages(\/when-uploaded)?$/.test(r.url()) && !posts.includes(r.postDataJSON().nonce)) posts.push(r.postDataJSON().nonce)
   })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   const mic = p.getByRole('button', { name: 'Record a voice message' })
@@ -139,6 +142,7 @@ test.skipIf(!runs)('a hold: the app records, the strip follows its loudness, and
     await s.p.waitForTimeout(800)
     await s.let()
     await expect.poll(() => s.posts.length, { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => s.ups.length).toBe(1)
     expect(whole(s.ups[0]!)).toBeGreaterThanOrEqual(3)
     expect(await s.app((a) => a.asked)).toBe(0)
     // The app lets go of its copy once the note is kept here.

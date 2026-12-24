@@ -18,14 +18,17 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-type Sent = { to: string; content: string; voice?: boolean; attachmentIds?: string[]; delivery?: string }
+type Sent = { to: string; nonce?: string; content: string; voice?: boolean; attachmentIds?: string[]; delivery?: string }
+// Sent by the page, or told to the hub before its files are up; the same note may come both ways.
+const hears = (page: Pick<Page, 'route'>, sent: Sent[]) => page.route(/\/channels\/\d+\/messages(\/when-uploaded)?$/, async (r) => {
+  const said = r.request().method() === 'POST' ? r.request().postDataJSON() : null
+  if (said && !sent.some((s) => s.nonce === said.nonce)) sent.push({ to: new URL(r.request().url()).pathname.split('/channels/')[1]!.split('/')[0]!, ...said })
+  await r.continue()
+})
 async function open(size: 'phone' | 'desktop') {
   const p = await f.page(size, {}, size === 'phone' ? { touch: true, ios: true } : {})
   const sent: Sent[] = []
-  await p.route('**/channels/*/messages', async (r) => {
-    if (r.request().method() === 'POST') sent.push({ to: new URL(r.request().url()).pathname.split('/').at(-2)!, ...r.request().postDataJSON() })
-    await r.continue()
-  })
+  await hears(p, sent)
   await f.go(p, `#/c/${other.id}`)
   if (size === 'phone') await f.go(p, '#/channels')
   const card = p.getByRole('dialog', { name: 'Give to my agent' })
@@ -104,10 +107,7 @@ check('the app is ended before it left: the note comes back in that chat unsent,
   await ended
   const back = await context.newPage()
   const again: Array<{ to: string; voice?: boolean; content: string }> = []
-  await back.route('**/channels/*/messages', async (r) => {
-    if (r.request().method() === 'POST') { const { voice, content } = r.request().postDataJSON(); again.push({ to: new URL(r.request().url()).pathname.split('/').at(-2)!, voice, content }) }
-    await r.continue()
-  })
+  await hears(back, again)
   await f.go(back, `#/c/${other.id}`)
   await back.locator('.voice-recovery').waitFor()
   expect(sent).toEqual([])

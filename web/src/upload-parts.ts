@@ -27,14 +27,17 @@ export const partsKey = (key: string, name: string) => `${key.slice(key.lastInde
 /** `moved`: told how far this one request's body has gone, 0 to 1, where the web view can say. */
 type Ask = <T>(path: string, init: RequestInit, moved?: (part: number) => void) => Promise<T>
 
+/** What a voice note says of itself, for a hub that takes one in parts. */
+export type Spoken = { durationSecs: number; waveform: string }
 /** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. `hub`: told the hub's name for this upload and how much the hub has, as it begins
- *  and after each part; the first time also what makes the hub let go of it. */
-export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void, hub?: (upload: string, have: number, drop?: (ask: Ask) => void) => void): Promise<Attachment> {
+ *  and after each part; the first time also what makes the hub let go of it, and the attachment it will be: no byte goes before that is dealt with. */
+export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void, hub?: (upload: string, have: number, drop?: (ask: Ask) => void, attachment?: string) => unknown, voice?: Spoken): Promise<Attachment> {
   wait(PART_WAIT)
   // In the address, as an app up to 0.2.97 hands on no headers but those it knows; the headers are for an older hub.
-  const known = await ask<{ id: string; have: number }>(`/client/uploads/parts?${new URLSearchParams({ key, size: String(file.size) })}`, { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
+  const said = { key, size: String(file.size), ...(voice && { voice: '1', durationSecs: String(voice.durationSecs), waveform: voice.waveform }) }
+  const known = await ask<{ id: string; have: number; attachment?: string }>(`/client/uploads/parts?${new URLSearchParams(said)}`, { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
   const at = `/client/uploads/parts/${encodeURIComponent(known.id)}`
-  hub?.(known.id, known.have, (ask) => void ask(at, { method: 'DELETE' }).catch(() => {}))
+  await hub?.(known.id, known.have, (ask) => void ask(at, { method: 'DELETE' }).catch(() => {}), known.attachment)
   let have = known.have, size = SMALLEST
   // The hub can say that it has less, or more, than it said before (an answer got lost); not without an end.
   for (let corrected = 0; ;) {

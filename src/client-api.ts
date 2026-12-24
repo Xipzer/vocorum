@@ -32,6 +32,7 @@ import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowf
 import { channelToAPI, deleteRevision, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
+import type { Spoken } from './upload-parts.ts'
 import { ATTEMPTS_FEATURE, attemptOf } from './attempts.ts'
 import { COPY_TYPE, type VideoCopy } from './video-copies.ts'
 import { hasCopy } from './mirror-files.ts'
@@ -149,6 +150,8 @@ const UPLOAD_PARTS_FEATURE = 'upload-parts'
 // A message can come before its files, and the hub sends it when they are here (waiting-sends.ts).
 const SEND_WHEN_UPLOADED_FEATURE = 'send-when-uploaded'
 const SEND_IN_ORDER_FEATURE = 'send-in-order'
+// A voice note can come in parts too, so a message can come before it (upload-parts.ts `voice`).
+const VOICE_IN_PARTS_FEATURE = 'voice-in-parts'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
 // What the headers of a raw upload say of its file.
@@ -160,6 +163,11 @@ const namedFile = (req: http.IncomingMessage) => {
     throw new HttpError(400, 'x-filename is not URI-encoded')
   }
   return { filename, type: String(req.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream' }
+}
+// What an upload says of the voice note it is: its length and its loudness.
+const spokenOf = (voice: unknown, secs: unknown, wave: unknown): Spoken | undefined => voice !== '1' ? undefined : {
+  durationSecs: Number.isFinite(Number(secs)) && Number(secs) > 0 ? Number(secs) : null,
+  waveform: typeof wave === 'string' && /^[A-Za-z0-9+/=]{0,400}$/.test(wave) ? wave : null,
 }
 const uploaded = (saved: AttachmentRow & { url: string }) => ({ id: saved.id, filename: saved.filename, size: saved.size, content_type: saved.contentType, url: saved.url, width: saved.width, height: saved.height })
 
@@ -936,8 +944,8 @@ export class ClientApi {
       return send(200, String(req.headers['content-type'] ?? '').startsWith('multipart/form-data') ? await this.upload(req, device) : await this.uploadStream(req, device))
     if (method === 'POST' && pathname === '/client/uploads/parts') {
       const asked = new URL(req.url ?? '/', 'http://x').searchParams
-      const size = asked.get('size') ?? req.headers['x-size']
-      return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req) }))
+      const size = asked.get('size') ?? req.headers['x-size'], voice = spokenOf(asked.get('voice'), asked.get('durationSecs'), asked.get('waveform'))
+      return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req), ...(voice && { voice, type: String(req.headers['content-type'] || 'application/octet-stream') }) }))
     }
     if ((params = match('/client/uploads/parts/:id', pathname)) && method === 'PUT') {
       const asked = new URL(req.url ?? '/', 'http://x').searchParams, at = asked.get('at') ?? ''
@@ -1135,7 +1143,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, LIAISON_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, KEY_LIMIT_FEATURE, MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, VOICE_IN_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, LIAISON_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, KEY_LIMIT_FEATURE, MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       ...(this.hub.passes.on && this.hub.access.isHubOwner(userId) && { passes: this.hub.passes.names(userId) }),
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
@@ -2112,7 +2120,7 @@ export class ClientApi {
     let data: Buffer = Buffer.from(await file.arrayBuffer())
     let type = file.type || 'application/octet-stream'
     let filename = file.name || 'file'
-    const voice = form.get('voice') === '1'
+    const voice = spokenOf(form.get('voice'), form.get('durationSecs'), form.get('waveform'))
     if (voice) {
       const converted = await toOggOpus(data, type)
       if (converted) {
@@ -2121,16 +2129,13 @@ export class ClientApi {
         filename = 'voice-message.ogg'
       }
     }
-    const duration = Number(form.get('durationSecs'))
-    const waveform = form.get('waveform')
     const saved = await this.hub.attachments.save({
       id: generateSnowflake(),
       filename,
       contentType: type,
       data,
       uploadedBy: `device:${device.id}`,
-      durationSecs: voice && Number.isFinite(duration) && duration > 0 ? duration : null,
-      waveform: voice && typeof waveform === 'string' && /^[A-Za-z0-9+/=]{0,400}$/.test(waveform) ? waveform : null,
+      ...voice,
     })
     return { id: saved.id, filename: saved.filename, size: saved.size, content_type: saved.contentType, url: saved.url, width: saved.width, height: saved.height }
   }

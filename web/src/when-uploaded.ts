@@ -15,6 +15,8 @@ export const WHEN_UPLOADED = 'send-when-uploaded'
 /** And for one that stays behind another he sent before it (`after`). */
 export const IN_ORDER = 'send-in-order'
 const STILL_UP = 'upload:'
+/** And for a voice note, which it takes in parts like any file then. */
+export const VOICE_IN_PARTS = 'voice-in-parts'
 /** How the hub is told of a file that is still on its way there. */
 export const stillUp = (upload: string) => STILL_UP + upload
 /** The uploads among such names. */

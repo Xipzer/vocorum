@@ -113,7 +113,7 @@ async function holdUploads(page: Page, answer: 'pass' | 'fail' = 'pass') {
   let release = () => {}
   const held = new Promise<void>((done) => { release = done })
   const seen: Route[] = []
-  await page.route('**/client/uploads', async (route) => {
+  await page.route('**/client/uploads/parts**', async (route) => {
     seen.push(route)
     await held
     if (answer === 'fail') await route.fulfill({ status: 400, body: 'Bad multipart body' })
@@ -170,7 +170,7 @@ test.skipIf(!ready)('let go: the note shows at once as sending, plays from this 
         expect(await audio.getAttribute('src')).toMatch(/^\/attachments\//)
         expect(await time.innerText()).toBe(length)
       }
-      await page.unroute('**/client/uploads')
+      await page.unroute('**/client/uploads/parts**')
     } finally {
       await context.close()
     }
@@ -193,7 +193,7 @@ test.skipIf(!ready || !checks)('a send that fails: the note stays in the chat, f
       expect([await rows(page).count(), await draft.count()]).toEqual([before + 1, 0])
       if (shots) await page.screenshot({ path: path.join(shots, `${stage}-failed-${view}.png`), animations: 'disabled' })
       // Retry (in the row's sheet on a phone): sending again in the chat.
-      await page.unroute('**/client/uploads')
+      await page.unroute('**/client/uploads/parts**')
       const again = await holdUploads(page)
       if (view === 'phone') {
         await failed.locator('.failed-mark').click()
@@ -205,7 +205,7 @@ test.skipIf(!ready || !checks)('a send that fails: the note stays in the chat, f
       await page.locator('.message:not(.sending) .voice-message').nth(before).waitFor(SLOW)
       await sending(page).waitFor({ state: 'detached', ...SLOW })
       expect(await rows(page).count()).toBe(before + 1)
-      await page.unroute('**/client/uploads')
+      await page.unroute('**/client/uploads/parts**')
     } finally {
       await context.close()
     }
