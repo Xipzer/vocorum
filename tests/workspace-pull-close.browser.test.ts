@@ -2,6 +2,7 @@
 // goes back to the chat it covered, and a link request still open is never answered for the page.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
+import { servesPage } from './made-page.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 
@@ -32,7 +33,7 @@ async function fixture(app: boolean, desktop = false, first = false) {
     errors.push(`${e.name}: ${e.message}`)
   })
   p.on('popup', () => errors.push('popup'))
-  await p.route('**/direct-frame/**', r => r.fulfill({ contentType: 'text/html', body: html }))
+  await p.route('**/direct-frame/**', servesPage(html))
   await p.route('**/attachments/**', r => r.fulfill({ contentType: 'text/html', body: html }))
   await p.route(`**/client/threads/${thread.id}/workspace`, r => r.fulfill({ json: { items: [report], thread_id: thread.id } }))
   await p.route('**/client/**', r => {

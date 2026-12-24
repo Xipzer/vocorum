@@ -412,7 +412,7 @@ test.skipIf(!behaviour || !kit)('inside the app a page loads the app\'s own way 
   // It can: the app is told where the hub serves pages, and the frame takes the app's address for the page.
   let p = await inApp(['workspace'])
   await p.locator('.wsp-frame').waitFor({ state: 'attached' })
-  expect(await p.locator('.wsp-frame').getAttribute('src')).toMatch(/^hubws:\/\/localhost\/w\/\d+\/deploy-dash\.html\?ex=/)
+  expect(await p.locator('.wsp-frame').getAttribute('src')).toMatch(/^hubws:\/\/localhost\/w\/\d+\/deploy-dash\.html\/frame\?ex=/)
   expect(await p.evaluate(() => (window as unknown as { calls: Array<[string, unknown]> }).calls.filter(([cmd]) => cmd === 'workspace_origin'))).toEqual([['workspace_origin', { origin: '' }]])
   // Open in the browser still names the hub, which a browser outside the app can open.
   expect(await pop(p).getByRole('link', { name: 'Open in the browser' }).getAttribute('href')).toMatch(new RegExp(`^${f.origin}/w/\\d+/deploy-dash\\.html`))

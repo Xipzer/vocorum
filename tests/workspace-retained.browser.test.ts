@@ -2,6 +2,7 @@
 // link, and enlarged pictures. Each belongs to what asked for it or showed it.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Frame, Locator, Page } from 'playwright-core'
+import { servesPage } from './made-page.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 import { KEEP_OUTSIDE } from './helpers.ts'
@@ -42,7 +43,7 @@ async function fixture(kind: Kind, phone: boolean, version = 3) {
   const list = `**/client/threads/${thread.id}/workspace`
   let report = page([1, 2, 3]), status = 200, files = pictures([501, 502, 503])
   let message: Record<string, unknown> = {}
-  await p.route('**/direct-frame/**', r => r.fulfill({ contentType: 'text/html', body: html }))
+  await p.route('**/direct-frame/**', servesPage(html))
   await p.route('**/attachments/**', r => r.request().url().includes('.png')
     ? r.fulfill({ contentType: 'image/png', body: png }) : r.fulfill({ contentType: 'text/html', body: html }))
   await p.route(list, r => r.fulfill({ status, json: { items: kind === 'page' ? [report] : [], thread_id: thread.id } }))

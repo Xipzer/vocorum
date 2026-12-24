@@ -1,0 +1,180 @@
+// A page an agent published, on a weak line (R227): it was one file with ten films in it, 33 MB that had to be there to its
+// last byte before the first word showed, and a line busy with it was taken for a page that is not there. Now it is shown
+// from its first words on, its films are asked for when they are played, the chat beside it reads on, a break is waited
+// out, and what was opened once is there at once.
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Frame, Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
+import { slowLine, type SlowLine } from './slow-line.ts'
+
+const IPAD = { width: 1180, height: 820 }
+const WEAK = { rate: 250_000, delay: 300, loss: 0.01 }
+let f: Fold, work: ThreadChannel, photo: string, own: string
+const film = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), crypto.randomBytes(3_000_000)])
+const plays = (() => {
+  try {
+    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=15,noise=alls=60:allf=t', '-t', '6', '-c:v', 'libvpx', '-b:v', '1500k', '-f', 'webm', '-'], { maxBuffer: 1 << 25 })
+  } catch { return null }
+})()
+
+// As agents write them: pictures as text in a script, films as text in blocks of their own at the end, made a Blob of.
+const clips = (title: string) => `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="background:#1b2430;color:#fff"><h1>${title}</h1><div id="covers"></div><video id="v" playsinline></video><p id="told"></p>
+<script type="module">
+const COVERS = { one: "${photo}", two: "${photo}" }
+for (const [n, src] of Object.entries(COVERS)) { const i = new Image(); i.alt = n; i.src = src; i.width = 300; i.onclick = () => play(n); covers.append(i) }
+async function play(n) {
+  const b = atob(document.querySelector('script[data-m="' + n + '"]').textContent), a = new Uint8Array(b.length)
+  for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i)
+  const u = URL.createObjectURL(new Blob([a], { type: 'video/mp4' }))
+  v.src = u
+  told.textContent = u
+}
+</script>
+<script type="text/plain" data-m="one">${film.toString('base64')}</script>
+<script type="text/plain" data-m="two">${Buffer.concat([film, film, film]).toString('base64')}</script></body>`
+
+const put = async (id: string, body: string) => {
+  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': id }, body })
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
+}
+beforeAll(async () => {
+  if (!ready || !behaviour) return
+  f = await startFold()
+  work = await f.demo.kimaki.threads.create({ name: 'Ten clips' })
+  for (let i = 0; i < 200; i++) await work.send(`Take ${i}. ${'Words. '.repeat(20)}`)
+  await waitFor(() => f.hub.sessions.summaryOf(work.id)?.machine)
+  const { default: sharp } = await import('sharp')
+  // Noise, so that it is as large as a photo is.
+  const noise = await sharp(crypto.randomBytes(400 * 300 * 3), { raw: { width: 400, height: 300, channels: 3 } }).jpeg({ quality: 60 }).toBuffer()
+  photo = `data:image/jpeg;base64,${noise.toString('base64')}`
+  await put('clips', clips('Clips'))
+  own = `<!doctype html><title>Long</title><body><h1>Its first words</h1>${`<p>${crypto.randomBytes(3000).toString('hex')}</p>`.repeat(200)}<h2>Its last words</h2>`
+  await put('long', own)
+  if (plays) await put('films', `<!doctype html><title>Films</title><body><h1>Films</h1><button onclick="go()">Play the first</button><video id="a" width="200"></video><video id="b" width="200" controls src="data:video/webm;base64,${plays.toString('base64')}"></video><p id="told"></p>
+<script>async function go() { const u = URL.createObjectURL(new Blob([Uint8Array.from(atob(document.getElementById('f').textContent), (c) => c.charCodeAt(0))], { type: 'video/webm' })); a.src = u; a.play().then(() => { told.textContent = 'plays' }, (e) => { told.textContent = e.name }) }</script>
+<script type="text/plain" id="f">${Buffer.concat([plays, Buffer.from([0xec, 0x81, 0])]).toString('base64')}</script>`)
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+/** An iPad on `line`: everything it asks, also what its frames ask, goes over the one weak line. */
+async function onLine(line: SlowLine, item?: string) {
+  const origin = `http://localhost:${line.port}`
+  f.hub.options.config.publicUrl = origin
+  const p = await f.page(IPAD, {}, { touch: true })
+  await p.goto(`${origin}/#/c/${work.id}`)
+  await p.locator('.message', { hasText: 'Take 199' }).waitFor()
+  line.weak()
+  if (item) await open(p, item)
+  return p
+}
+const open = (p: Page, item: string) => p.evaluate((to) => { location.hash = to }, `#/c/${work.id}?w=${item}`)
+const page = (p: Page) => p.frameLocator('.wsp-frame')
+const inside = async (p: Page) => (await (await p.waitForSelector('.wsp-frame')).contentFrame()) as Frame
+
+test.skipIf(!behaviour)('on a weak line its first words and pictures are there in two seconds, and the chat beside it reads on', async () => {
+  const line = await slowLine(f.hub.port, WEAK)
+  const p = await onLine(line)
+  try {
+    const began = Date.now(), before = line.sent()
+    await open(p, 'clips')
+    await page(p).getByRole('heading', { name: 'Clips' }).waitFor()
+    await expect.poll(async () => (await inside(p)).evaluate(() => [...document.images].filter((i) => i.naturalWidth).length), { interval: 30, timeout: 10_000 }).toBeGreaterThan(0)
+    const took = Date.now() - began
+    console.error('FIRST', took)
+    expect(took, 'first picture').toBeLessThan(2000)
+    // No film came with it.
+    expect(line.sent() - before).toBeLessThan(700_000)
+    // WebKit on this machine ends a page that asks for a film.
+    if (engine === 'webkit') return
+    // A film is asked for when it is played, by the page's own link, and only then.
+    const asked = p.waitForRequest((r) => /\/w\/\d+\/clips\.html\/\d+\?/.test(r.url()) && r.resourceType() === 'media')
+    await page(p).getByAltText('one').click()
+    await asked
+    // Older messages come while the film is on its way.
+    const top = Date.now()
+    await expect.poll(async () => {
+      await p.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop = 0 })
+      return p.locator('.message', { hasText: 'Take 0.' }).count()
+    }, { interval: 100, timeout: 15_000 }).toBe(1)
+    console.error('HIST', Date.now() - top)
+    expect(Date.now() - top, 'the whole history, page by page').toBeLessThan(8000)
+    expect(await p.locator('.wsp-frame').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  } finally { await p.context().close(); await line.stop() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, and goes on after a break where it was', async () => {
+  const line = await slowLine(f.hub.port, WEAK)
+  const p = await onLine(line, 'long')
+  const asked: string[] = []
+  p.on('request', (r) => { if (r.url().includes('page=1')) asked.push(r.headers()['range']!) })
+  const coming = p.locator('.wsp-coming')
+  try {
+    await page(p).getByText('Its first words').waitFor()
+    await coming.getByText(/Loading the page, \d+%/).waitFor()
+    line.cut()
+    await coming.getByText(/Waiting for connection, \d+%/).waitFor()
+    // What is here stays in sight, and nothing is called lost.
+    expect(await page(p).getByText('Its first words').isVisible()).toBe(true)
+    expect(await p.locator('.workspace-pop').getByRole('alert').count()).toBe(0)
+    const here = Number(/(\d+)%/.exec(await coming.innerText())![1])
+    expect(here).toBeGreaterThan(0)
+    asked.length = 0
+    line.mend()
+    await page(p).getByText('Its last words').waitFor({ timeout: 20_000 })
+    await coming.waitFor({ state: 'detached' })
+    const first = Math.min(...asked.map((range) => Number(/bytes=(\d+)/.exec(range)![1])))
+    expect(first / own.length * 100, 'goes on where it was').toBeGreaterThan(here - 1)
+    expect(await (await inside(p)).evaluate(() => document.body.textContent!.length)).toBe(own.replace(/^.*?<body>/s, '').replace(/<[^>]*>/g, '').length)
+  } finally { await p.context().close(); await line.stop() }
+}, 60_000)
+
+// In the iPhone, iPad and Mac app a film cannot be played from its address: the app fetches it and hands it over.
+for (const app of [false, true]) {
+  test.skipIf(!behaviour || !plays || engine === 'webkit')(`${app ? 'in the iPad app' : 'in a browser'} a film of the page plays, by the page's own button and by its address`, async () => {
+    const line = await slowLine(f.hub.port, WEAK)
+    f.hub.options.config.publicUrl = `http://localhost:${line.port}`
+    const p = await f.page(IPAD, {}, { touch: true, ios: app })
+    // The app's own scheme, which this browser does not have, is the hub's address here.
+    if (app) await p.addInitScript(() => {
+      const own = Element.prototype.setAttribute
+      Element.prototype.setAttribute = function (name, value) { own.call(this, name, this instanceof HTMLIFrameElement && name === 'src' ? value.replace('hubws://localhost', location.origin) : value) }
+    })
+    const direct: string[] = []
+    p.on('request', (r) => { if (r.resourceType() === 'media' && !r.url().startsWith('blob:')) direct.push(r.url()) })
+    try {
+      await p.goto(`http://localhost:${line.port}/#/c/${work.id}`)
+      await p.locator('.message', { hasText: 'Take 199' }).waitFor()
+      line.weak()
+      await open(p, 'films')
+      await page(p).getByRole('button', { name: 'Play the first' }).click()
+      if (app) await p.locator('.wsp-coming', { hasText: /Loading the film/ }).waitFor()
+      const state = () => inside(p).then((frame) => frame.evaluate(() => [...document.querySelectorAll('video')].map((v) => [v.currentSrc.startsWith('blob:'), v.videoWidth, v.currentTime > 0])))
+      await expect.poll(state, { timeout: 25_000 }).toEqual([[app, 320, true], [app, 320, false]])
+      expect(await page(p).locator('#told').innerText()).toBe('plays')
+      expect(direct.length > 0).toBe(!app)
+      await p.locator('.wsp-coming').waitFor({ state: 'detached' })
+    } finally { await p.context().close(); await line.stop() }
+  }, 60_000)
+}
+
+test.skipIf(!behaviour)('a page seen once is there at once the next time, also after the app was started anew', async () => {
+  const line = await slowLine(f.hub.port, WEAK)
+  const p = await onLine(line, 'long')
+  try {
+    await page(p).getByText('Its last words').waitFor({ timeout: 20_000 })
+    await p.waitForTimeout(500)
+    let asked = 0
+    p.on('request', (r) => { if (r.url().includes('page=1')) asked++ })
+    // Its own files the app reads anew; the page it does not.
+    line.good()
+    await p.goto('about:blank')
+    await p.goto(`http://localhost:${line.port}/#/c/${work.id}?w=long`)
+    await page(p).getByText('Its last words').waitFor()
+    expect(asked).toBe(0)
+  } finally { await p.context().close(); await line.stop() }
+}, 60_000)
+

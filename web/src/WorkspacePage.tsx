@@ -24,7 +24,9 @@ import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
 import { Outlines } from './LoadingRows.tsx'
-import { TextWait, usePageArrival, useText } from './Workspace.tsx'
+import { usePageArrival } from './page-arrival.ts'
+import { WaitLine } from './WaitRing.tsx'
+import { TextWait, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 import { openOutside } from './outside.ts'
@@ -138,6 +140,18 @@ const BRIEFING_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
 const outside = (value: unknown) => {
   const url = typeof value === 'string' ? URL.parse(value) : null
   return url && /^https?:$/.test(url.protocol) ? url : null
+}
+
+/** Over the page while the rest of it, or a film of it, is still on its way. */
+function Coming({ what, share, away, retry }: { what: 'page' | 'film'; share: number; away: boolean; retry: () => void }) {
+  return (
+    <div className="wsp-coming" role="status">
+      <WaitLine part={share || undefined}>
+        <span className="num">{away ? 'Waiting for connection' : `Loading the ${what}`}{share ? `, ${Math.floor(share * 100)}%` : ''}</span>
+      </WaitLine>
+      {away && <button type="button" className="link-button" onClick={retry}>Try now</button>}
+    </div>
+  )
 }
 
 /** The header tools and the body for one version of a page. `onCompose`: words went into the message box. */
@@ -342,7 +356,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   }, [source, display, identity, item.v, tips])
 
   const again = () => setReloads((r) => r + 1)
-  const arrival = usePageArrival(identity, version.url, again, Boolean(src) && frames && !source)
+  const arrival = usePageArrival(frame, { key: identity, thread, id: attachment ?? version.at, url: version.url, src, on: Boolean(src) && frames && !source })
   const n = item.versions.length
   const target = (at: number) => {
     const file = item.versions[at]
@@ -419,10 +433,11 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         </div>
       ) : src ? (
         <div className="wsp-arriving" data-waiting={arrival.here ? undefined : ''}>
-          {arrival.problem ? <TextWait problem={arrival.problem} retry={again} /> : (
+          {arrival.problem ? <TextWait problem={arrival.problem} retry={arrival.retry} /> : (
             <>
-              <iframe key={identity} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
+              <iframe key={identity} ref={frame} className="wsp-frame" src={arrival.src!} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
               {!arrival.here && <Outlines of="page" label="Loading the page" />}
+              {arrival.coming && <Coming {...arrival.coming} retry={arrival.retry} />}
             </>
           )}
         </div>

@@ -15,6 +15,7 @@ import { keptDb } from './device-db.ts'
 import { KEEP_DAYS, forgetLastOwner, lastOwner, setLastOwner } from './kept-owner.ts'
 import { forgetStart } from './kept-start.ts'
 import { forgetFaces, openFaces } from './kept-faces.ts'
+import { forgetPages, keepPagesOf, openPages } from './kept-pages.ts'
 import { forgetPreviews, openPreviews, previewsChanged, previewsOf } from './kept-previews.ts'
 
 const DB = 'vocorum-messages'
@@ -48,6 +49,7 @@ const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx
 export function openMessages(who: string) {
   if (!available() || owner === who) return ready
   openPreviews(who)
+  openPages(who)
   // Snapshot pending writes under their original owner before switching.
   if (timer) window.clearTimeout(timer)
   timer = 0
@@ -86,6 +88,7 @@ previewsOf(() => {
 
 /** The chats he may read now, by the hub's word: what is kept of any other goes. */
 export function keepOnly(who: string, readable: (channelId: string) => boolean) {
+  keepPagesOf(who, readable)
   void ready.then(async () => {
     if (owner !== who) return
     const gone = [...pages.keys()].filter((id) => !readable(id))
@@ -313,7 +316,7 @@ function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStor
 
 /** Signed out, or no longer allowed in: everything this device kept of the chats goes. */
 export async function forgetMessages() {
-  const start = Promise.all([forgetStart(), forgetFaces(), forgetPreviews()])
+  const start = Promise.all([forgetStart(), forgetFaces(), forgetPreviews(), forgetPages()])
   generation++
   owner = null
   try {

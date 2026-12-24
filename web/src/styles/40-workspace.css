@@ -463,6 +463,27 @@ html:not([data-desktop]) {
   position: absolute;
   inset: 0;
 }
+/* Over the page's foot: how far the rest of it is. */
+.wsp-coming {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  color: var(--text);
+  font-size: var(--fs-small);
+  box-shadow: var(--shadow-float);
+}
+.wsp-coming > * {
+  flex: none;
+  white-space: nowrap;
+}
 /* An earlier version of a page: one line over it saying its buttons cannot answer, and the way
    to the newest. */
 .wsp-older {

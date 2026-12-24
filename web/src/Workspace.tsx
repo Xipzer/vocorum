@@ -139,35 +139,6 @@ export function TextWait({ problem, retry }: Omit<FileText, 'text'>) {
   return <PanelError retry={retry}>{problem}</PanelError>
 }
 
-/** Whether a page in a frame is there. A frame says no more than that it ended loading, also when that is the
- *  browser's own error page, so its file is asked for beside it: once, for a page already seen is kept by the browser. */
-const pagesSeen = new Set<string>()
-export function usePageArrival(key: string, url: string, retry: () => void, on = true) {
-  const file = url.split('?')[0]!
-  const [loaded, setLoaded] = useState(false)
-  const [asked, setAsked] = useState<{ problem: string | null } | null>(null)
-  useEffect(() => {
-    if (!on) return
-    let live = true
-    if (pagesSeen.has(file)) setAsked({ problem: null })
-    else void fetch(url, { method: 'HEAD', credentials: 'same-origin' })
-      .then((r) => (r.ok ? null : originalProblem(r) ?? null), () => "Couldn't load this page.")
-      .then((problem) => live && setAsked({ problem }))
-    return () => {
-      live = false
-      setLoaded(false)
-      setAsked(null)
-    }
-  }, [key, on]) // eslint-disable-line react-hooks/exhaustive-deps
-  const problem = asked?.problem ?? null
-  const here = loaded && asked !== null && !problem
-  useEffect(() => { if (here) pagesSeen.add(file) }, [here, file])
-  const again = useRef(retry)
-  again.current = retry
-  useEffect(() => (problem ? onBack(() => again.current()) : undefined), [problem])
-  return { here, problem, onLoad: () => setLoaded(true) }
-}
-
 /** One picture, in its room from the start. */
 function Picture({ a, url, name, onOpen }: { a: Attachment; url: string; name: string; onOpen: () => void }) {
   const [state, setState] = useState<'waiting' | 'here' | 'failed'>('waiting')

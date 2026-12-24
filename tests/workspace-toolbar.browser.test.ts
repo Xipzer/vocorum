@@ -1,6 +1,7 @@
 // Workspace's live title menu. Only a disposable demo thread, synthetic lists
 // and inert frames. Count the menu's attempted destinations before navigation.
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { servesPage } from './made-page.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 import type { Page } from 'playwright-core'
@@ -42,7 +43,7 @@ async function fixture(size: Size, kind: Kind) {
     await r.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } })
   })
   await p.route(list, r => r.fulfill({ status, json: { items, thread_id: thread.id } }))
-  await p.route('**/toolbar-frame/**', r => r.fulfill({ contentType: 'text/html', body: html }))
+  await p.route('**/toolbar-frame/**', servesPage(html))
   await p.route('**/attachments/*/*.html*', r => r.fulfill({ contentType: 'text/html', body: html }))
   await p.route(`${site}/**`, r => r.fulfill({ contentType: 'text/html', body: html }))
   await p.route('**/client/threads/*/workspace/**', r => { calls.push(r.request().method()); return r.fulfill({ json: {} }) })

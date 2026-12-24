@@ -2,6 +2,7 @@
 // capture (the mobile export boundary), and count route requests at history.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
+import { asksWords, servesPage } from './made-page.ts'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 import { rewriteState } from './helpers.ts'
@@ -62,9 +63,9 @@ async function fixture(kind: Kind, version: number, phone: boolean, more = false
     const policy = response.headers()['content-security-policy']!.replace('frame-src ', `frame-src ${site} `)
     await r.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } })
   })
-  await p.route('**/direct-frame/**', r => r.fulfill({ contentType: 'text/html', body: html }))
+  await p.route('**/direct-frame/**', servesPage(html))
   await p.route(`${site}/**`, r => r.fulfill({ contentType: 'text/html', body: html }))
-  await p.route('**/attachments/**', r => r.fulfill({ contentType: 'text/markdown', body: markdown }))
+  await p.route('**/attachments/**', r => r.fulfill(asksWords(r) ? { contentType: 'text/html', body: html } : { contentType: 'text/markdown', body: markdown }))
   await p.route(list, r => r.fulfill({ status, json: { items: [report, endpoint], thread_id: thread.id } }))
   await p.route(`**/client/channels/${thread.id}/messages?**`, async r => {
     if (new URL(r.request().url()).searchParams.has('before')) {
