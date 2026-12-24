@@ -4053,7 +4053,7 @@ export function App() {
         const sure = !away || gone || Boolean(store.data.state) || refusedOnce.current
         refusedOnce.current = Boolean(away)
         const cleared = gone ? clearDevice() : sure ? forgetMessages() : undefined
-        if (gone) setWhyOut('You no longer have access to this hub.')
+        if (gone) setWhyOut('You no longer have access here.')
         else if (away || store.data.state) setWhyOut('This device was signed out.')
         if (!store.data.state) return setPhase('login')
         // Nor are they left on the screen.

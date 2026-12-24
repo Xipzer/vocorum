@@ -40,7 +40,7 @@ test.skipIf(!ready)('given, seen at once, ended with one press; the friend’s w
   expect(await f.hub.twin.prisma.role.count({ where: { id: extra.id } })).toBe(0)
   await line.waitFor({ state: 'detached' })
   // His open window leaves by itself, and the hub gives a browser that asks for the app one line: no data and no app.
-  await his.getByText("You don't have access to this hub.").waitFor({ timeout: 25_000 })
+  await his.getByText("You don't have access here").waitFor({ timeout: 25_000 })
   expect(await his.locator('.message, .sidebar').count()).toBe(0)
   await still(his, 'friend-out')
   for (const p of [me, his]) { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }

@@ -27,7 +27,7 @@ test('through a proxy: a removed person hears it, a browser gets the line, nobod
   const page = await fetch(`${url()}/`, { headers: { 'tailscale-user-login': login, accept: 'text/html,*/*' } })
   const text = await page.text()
   expect([page.status, page.headers.get('content-type')]).toEqual([403, 'text/html; charset=utf-8'])
-  expect(text).toContain("You don't have access to this hub.")
+  expect(text).toContain("You don't have access here")
   expect(text).not.toMatch(/<script|<link/)
   for (const headers of [{}, { 'tailscale-user-login': '' }, { 'tailscale-user-login': TAGGED }]) {
     const refused = await fetch(`${url()}/client/state`, { headers: headers as Record<string, string> })

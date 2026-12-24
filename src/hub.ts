@@ -150,8 +150,15 @@ const GRACE_MS = 500
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
-// For a browser of someone who is nobody here (any more).
-const NO_ACCESS = '<!doctype html><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Vocorum</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;margin:0 24px;text-align:center">You don\'t have access to this hub.'
+// For a browser of someone who is nobody here (any more): the app's signed-out page in its look, with nothing of the app in it.
+const NO_ACCESS = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#121214"><title>Vocorum</title>
+<style>
+  body { margin: 0; min-height: 100dvh; box-sizing: border-box; padding: 24px; display: grid; place-items: center; background: #121214; color: #a9aab1; font: 16px/20px "gg sans", system-ui, sans-serif; text-align: center }
+  main { width: 100%; max-width: 480px; box-sizing: border-box; padding: 32px; background: #1a1a1e; border: 1px solid #35353b; border-radius: 8px; text-wrap: balance }
+  h1 { margin: 0 0 8px; color: #fbfbfb; font-size: 24px; line-height: 30px }
+  p { margin: 0 }
+</style>
+<main><h1>You don't have access here</h1><p>If this is a mistake, ask the person who invited you.</p></main></html>`
 // What an unknown Tailscale account may call: the sign-in state and pairing.
 const FIRST_PAIRING = new Set(['/client/auth/status', '/client/auth/register/options', '/client/auth/register/verify', '/client/auth/app/register'])
 
