@@ -723,6 +723,43 @@ test('the run is over before its last words are told: they are said from its las
   }
 }, 60_000)
 
+test('a short answer after a look is in no writing, and is said; the next run does not take the last words of the one before it', async () => {
+  const room = await talk()
+  try {
+    says('Is the door shut?')
+    await known('Is the door shut?')
+    await writes('k1', 'a', 0, 'Let me look:')
+    await answers('Let me look:')
+    await stops('k1')
+    await answers('It is.', HIS_FOOTER)
+    await waitFor(() => said.length === 2)
+    expect(said).toEqual(['Let me look,', 'It is.'])
+    says('And the window?')
+    await known('And the window?')
+    await writes('k2', 'a', 0, 'That one is open')
+    await stops('k2')
+    await writes('k3', 'a', 0, 'Now it is shut. ')
+    await waitFor(() => said.length === 4)
+    expect(said.slice(2)).toEqual(['That one is open', 'Now it is shut.'])
+    await stops('k3')
+    await answers('Now it is shut.', FOOTER)
+    // Why it stopped is said once, also where nothing was written yet, whichever is told first.
+    await writes('k4', 'a', 0, '')
+    await stops('k4')
+    await answers('-# ✗ The model is not there. Try again later')
+    await waitFor(() => said.length === 5)
+    await writes('k5', 'a', 0, 'I begin now.')
+    await waitFor(() => said.length === 6)
+    await answers('I begin now.', '-# ✗ The model is not there. Try again later')
+    await stops('k5')
+    await wait(3500)
+    expect(said.slice(4)).toEqual(['The agent could not go on, The model is not there.', 'I begin now.', 'The agent could not go on, The model is not there.'])
+  } finally {
+    await answers(FOOTER)
+    await room.leave()
+  }
+}, 60_000)
+
 test('written on after his turn stopped it: not said; and the agent learns what of it he has not heard', async () => {
   const unheard: Array<string[] | undefined> = []
   const post = t.hub.api.postMessage.bind(t.hub.api)

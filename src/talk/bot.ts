@@ -385,7 +385,6 @@ export class TalkBot {
       }
       lived.over = true
       if (!room.cut) {
-        if (text) room.live?.posted(text)
         room.live?.flush()
         this.endOfLived(room, m.id, m.content)
       }
@@ -437,6 +436,7 @@ export class TalkBot {
     if (room.live?.run !== run) {
       // What he came in on the middle of is not told again.
       const midway = room.running && room.asked === 0 && !room.lived.length
+      if (room.live) this.endLive(room, room.live)
       room.lived.push((room.live = new LiveReply(run, midway, (sentence, heard) => room.loop.say(sentence, heard))))
       room.held = null
     }
@@ -447,7 +447,7 @@ export class TalkBot {
     if (room.live !== live) return
     room.live = null
     if (room.cut) return
-    live.flush()
+    live.end()
     room.open = null
     void room.loop.endReply()
   }

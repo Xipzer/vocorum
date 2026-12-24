@@ -11,6 +11,7 @@ export class LiveReply {
   private sentences: Sentences
   private midway: boolean
   private there = ''
+  private last = ''
 
   /** `midway`: it was being written before he was there. Whole sentences that come first are not said. */
   constructor(run: string, midway: boolean, say: (sentence: string, heard: () => void) => void) {
@@ -38,15 +39,26 @@ export class LiveReply {
    *  often in no writing: the run was over before they were told. They are taken from here. */
   posted(text: string) {
     this.there = bare(text)
+    this.last = text
     const [id, block] = [...this.blocks].at(-1) ?? []
     if (id && block) {
-      const written = bare([...this.blocks.values()].map((b) => readable(b.text)).join(''))
+      const written = this.written()
       const has = overlap(written, this.there)
       if (!written.includes(this.there) && has >= Math.min(SURE, bare(block.text).length)) {
         this.write(id, block.text.replace(/[^\p{L}\p{N}]+$/u, '').length, text.slice(has ? upTo(text, has - 1) + 1 : 0))
       }
     }
     this.settle()
+  }
+
+  /** Nothing more is told of it. A short last part, as the answer after a look, can be in no writing at all. */
+  end() {
+    if (this.there && !this.written().includes(this.there.slice(0, SURE))) this.write('posted', 0, this.last)
+    this.flush()
+  }
+
+  private written() {
+    return bare([...this.blocks.values()].map((b) => readable(b.text)).join(''))
   }
 
   // Either may come first.
