@@ -10,8 +10,12 @@ export type Release = { commit: string; date: string; title: string; notes: stri
 
 // A failed command's whole output, for the update log.
 export class CommandError extends Error {
-  constructor(message: string, readonly output: string, readonly exit: number | null = null) {
+  readonly output: string
+  readonly exit: number | null
+  constructor(message: string, output: string, exit: number | null = null) {
     super(message)
+    this.output = output
+    this.exit = exit
   }
 }
 

@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
-import { projectsRootFor } from '../src/machine-projects.ts'
+import { projectsRootFor } from '../src/projects-root.ts'
 import { startTestHub } from './helpers.ts'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-home-'))

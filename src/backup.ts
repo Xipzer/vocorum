@@ -320,6 +320,19 @@ async function ownTalkBot(paths: HubPaths): Promise<string | null> {
   return readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN']?.split(':')[0] || null
 }
 
+// A code to add a computer that was open when the backup was made (add-computer.ts) opens nothing here.
+async function voidLines(root: string) {
+  const { openSqlite } = await import('./sqlite.ts')
+  const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
+  try {
+    // One that cannot be read is said by the counts.
+    const { rows } = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'computer_lines'").catch(() => ({ rows: [] }))
+    if (rows.length) await db.execute({ sql: 'UPDATE computer_lines SET ended_at = ? WHERE used_at IS NULL AND ended_at IS NULL', args: [Date.now()] })
+  } finally {
+    db.close()
+  }
+}
+
 async function revokeTalkBot(root: string, clientId: string) {
   const { openSqlite } = await import('./sqlite.ts')
   const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
@@ -434,6 +447,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     }
     // The agent of this computer runs from there, and they are in no backup.
     if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
+    await voidLines(root)
     now = await counts(root)
     // Without its key it would pass for one set up by hand, and Talk could not be turned on in the app.
     if (manifest?.talk_bot && !(await ownTalkBot(paths))) await revokeTalkBot(root, manifest.talk_bot).catch((error: unknown) => {

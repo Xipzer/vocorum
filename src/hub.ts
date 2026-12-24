@@ -60,6 +60,7 @@ import { DiscordServers } from './discord-servers.ts'
 import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
+import { AddComputer } from './add-computer.ts'
 import { AgentUpdate } from './agent-update.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
@@ -244,6 +245,7 @@ export class Hub {
   readonly friendApps: FriendReleases
   readonly routines: Routines
   readonly fullAccess: FullAccess
+  readonly addComputer: AddComputer
   extensions: HubExtension[]
   readonly machineIcons: MachineIconStore
   readonly discordServers: DiscordServers
@@ -474,6 +476,7 @@ export class Hub {
     this.apps = new AppReleases(paths.apps)
     this.routines = new Routines(this)
     this.fullAccess = new FullAccess(this)
+    this.addComputer = new AddComputer(this)
     this.machineIcons = new MachineIconStore(this)
     this.discordServers = new DiscordServers(this)
     this.modelCatalogues = new ModelCatalogues(this)
@@ -636,6 +639,7 @@ export class Hub {
       await this.syncBots()
       await this.refreshLogins()
       await this.fullAccess.start()
+      await this.addComputer.start()
       this.store.deviceListeners.add(() => this.settings.elsewhere.devicesChanged())
     })
     this.events.start()
@@ -767,6 +771,7 @@ export class Hub {
     if (this.portWatch) clearInterval(this.portWatch)
     this.presence.stop()
     this.fullAccess.stop()
+    this.addComputer.stop()
     this.sessions.stop()
     this.queues.stop()
     this.voice.stop()
@@ -956,6 +961,11 @@ export class Hub {
     if (this.options.config.tailscaleLogin) logins.set(this.options.config.tailscaleLogin, this.options.config.ownerUserId)
     for (const [userId, profile] of Object.entries(await this.store.profiles())) if (profile.tailscaleLogin && userId !== this.options.config.ownerUserId) logins.set(profile.tailscaleLogin, userId)
     this.logins = logins
+  }
+
+  /** The hub owner's own Tailscale account, and not that of somebody he let in. */
+  isOwnerLogin(login: string) {
+    return this.logins.get(login) === this.options.config.ownerUserId
   }
 
   get tailscaleLogins() {
@@ -1185,6 +1195,7 @@ export class Hub {
         if (device) this.checkIdentity(req, this.userOf(device))
         return sendJson(res, 200, { ...this.charge.standing(), ...(device && { others: this.charge.others() }) })
       }
+      if (pathname === '/hub/join') return await this.addComputer.handleJoin(req, res)
       // Machines' own calls, with their hub bot token.
       if (pathname.startsWith('/hub/')) {
         const machine = this.botMachine(req.headers.authorization)
@@ -1192,6 +1203,7 @@ export class Hub {
         knownSender(req)
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendUnkept(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
+        if (pathname === '/hub/computer') return sendJson(res, 200, await this.addComputer.handleBot(req, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/background/')) return sendJson(res, 200, await this.threadBackground.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/steps/')) return sendJson(res, 200, await this.threadSteps.handleBot(req, pathname, machine))

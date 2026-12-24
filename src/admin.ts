@@ -29,11 +29,12 @@ import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, saveConfig, type HubConfig, type HubPaths } from './config.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
+import { ADMIN_MACHINE } from './machine-names.ts'
 import { readEnv, runningPid } from './platform.ts'
 
 const run = promisify(execFile)
 
-export const ADMIN_MACHINE = 'admin'
+export { ADMIN_MACHINE }
 export const ADMIN_GUILD_NAME = 'Admin'
 
 export function adminPaths(paths: HubPaths) {

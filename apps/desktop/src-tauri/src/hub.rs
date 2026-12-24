@@ -876,6 +876,7 @@ pub fn step_up_route(route: &str, action: &str) -> Result<(reqwest::Method, Stri
     (["", "client", "secrets", name, "confirm"], "change") if named(name) => Ok((reqwest::Method::PUT, format!("/client/secrets/{name}"))),
     (["", "client", "machines", m, "terminal", "confirm"], "switch") if named(m) => Ok((reqwest::Method::PUT, format!("/client/machines/{m}/terminal"))),
     (["", "client", "machines", m, "terminal", "confirm"], "open") if named(m) => Ok((reqwest::Method::POST, format!("/client/machines/{m}/terminal/open"))),
+    (["", "client", "computers", "confirm"], "add") => Ok((reqwest::Method::POST, "/client/computers/line".into())),
     _ => Err(format!("{route} with {action} is not a confirm this app answers")),
   }
 }
@@ -895,6 +896,7 @@ fn step_up_reason(route: &str, action: &str) -> String {
     "reveal" => format!("show the secret {name}"),
     "change" => format!("change the secret {name}"),
     "switch" => format!("turn the terminal of {name} on or off"),
+    "add" => "add a computer, whose agents can run commands on the others".into(),
     _ => format!("open a terminal on {name}"),
   }
 }
@@ -924,6 +926,8 @@ mod step_up_tests {
     assert_eq!(step_up_route("/client/machines/desk-pc/terminal/confirm", "switch").unwrap().0, reqwest::Method::PUT);
     assert!(step_up_route("/client/secrets/../admin/confirm", "reveal").is_err());
     assert!(step_up_route("/client/devices/x/confirm", "open").is_err());
+    assert_eq!(step_up_route("/client/computers/confirm", "add").unwrap(), (reqwest::Method::POST, "/client/computers/line".into()));
+    assert!(step_up_route("/client/computers/confirm", "open").is_err());
     assert!(step_up_route("/client/machines/p/terminal/confirm", "reveal").is_err());
   }
 }

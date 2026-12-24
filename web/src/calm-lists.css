@@ -384,7 +384,7 @@
   margin: 8px 0 4px;
 }
 /* All · Hide routine · Focus: a segmented control, the chosen one raised. */
-.cm-density {
+:is(.cm-density, .add-system) {
   flex: none;
   display: inline-flex;
   padding: 2px;
@@ -392,7 +392,7 @@
   background: var(--bg-0);
   box-shadow: inset 0 0 0 1px var(--line-raised);
 }
-.cm-density .segment {
+:is(.cm-density, .add-system) .segment {
   height: 26px;
   padding: 0 10px;
   border-radius: 6px;
@@ -400,11 +400,11 @@
   color: var(--text-muted);
 }
 @media (hover: hover) {
-  .cm-density .segment:hover {
+  :is(.cm-density, .add-system) .segment:hover {
     color: var(--text-strong);
   }
 }
-.cm-density .segment[aria-checked='true'] {
+:is(.cm-density, .add-system) .segment[aria-checked='true'] {
   background: var(--fill-control-press);
   color: var(--text-strong);
 }

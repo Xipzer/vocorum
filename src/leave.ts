@@ -9,7 +9,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { THREAD_TYPES } from './access.ts'
 import type { HubConfig, HubPaths } from './config.ts'
 import { folderOwner, runningPid } from './folder-owner.ts'
 
@@ -22,6 +21,7 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
   if (path.resolve(dir).startsWith(path.resolve(paths.root) + path.sep)) throw new Error('Put the export outside the hub folder: uninstall may delete that folder.')
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const { openSqlite } = await import('./sqlite.ts')
+  const { THREAD_TYPES } = await import('./access.ts')
   const twin = openSqlite(paths.twinDb)
   const hub = openSqlite(paths.hubDb)
   try {
@@ -195,8 +195,7 @@ export async function stopAll(config: HubConfig | null, paths: HubPaths, repo: s
 
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo, stopOnly = false }: { execute: boolean; deleteData: boolean; repo: string; /** The vocorum command and Talk's folder stay. */ stopOnly?: boolean }) {
-  const { serviceName, backgroundPid } = await import('./setup.ts')
-  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
+  const { backgroundPid, serviceName, launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
@@ -215,8 +214,10 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     steps.push({ step: s, detail, done: execute })
   }
   // Services: the agents first, then the hub.
-  const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
-  if (fs.existsSync(talkPaths(paths).root)) await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await (stopOnly ? talkStop(paths) : talkRemove(config, paths))))
+  if (fs.existsSync(path.join(paths.root, 'talk'))) {
+    const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
+    await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await (stopOnly ? talkStop(paths) : talkRemove(config, paths))))
+  }
   for (const unit of [...units].reverse()) {
     if (process.platform === 'linux') {
       const file = path.join(os.homedir(), `.config/systemd/user/${unit}.service`)
@@ -275,7 +276,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // Windows deletes no program that runs, and these run now: a helper takes them once this command has ended.
   const later: string[] = []
   if (usual && WINDOWS && fs.existsSync(shim) && [repo, cmdPath(repo)].some((at) => fs.readFileSync(shim, 'utf8').includes(at))) await step('command', `remove ${shim}`, () => void later.push(shim))
-  if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (messages, files, keys, backups in it)`, async () => {
+  if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (${fs.existsSync(path.join(paths.root, 'joined.json')) ? 'the agent and its key' : 'messages, files, keys, backups in it'})`, async () => {
     await ended(paths)
     const left = folderOwner(paths)
     if (left) throw new Error(`A ${left.what === 'hub' ? 'hub' : 'restore'} is still running from ${paths.root} (pid ${left.pid}), so its data was not deleted. Stop it, then run this again.`)

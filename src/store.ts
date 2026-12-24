@@ -925,14 +925,16 @@ export class HubStore {
   }
 
   // Returns the secret in clear exactly once, for the bot's env; only its hash is stored.
-  async addBot(machine: string, guildIds?: string[]): Promise<BotRow & { secret: string }> {
+  // `instead`: the live login it replaces. `also`: written in the same step.
+  async addBot(machine: string, guildIds?: string[], { instead, also }: { instead?: string; also?: (clientId: string) => InStatement } = {}): Promise<BotRow & { secret: string }> {
     const secret = crypto.randomBytes(32).toString('hex')
     const row = { machine, clientId: crypto.randomUUID(), secret, secretHash: sha256(secret), createdAt: Date.now(), revokedAt: null }
     // secret stays empty: older hubs' bots table has it NOT NULL without a default.
     await this.writeBot(machine, guildIds, [
       { sql: 'DELETE FROM bots WHERE machine = ?', args: [machine] },
       { sql: "INSERT INTO bots (machine, client_id, secret, secret_hash, created_at) VALUES (?, ?, '', ?, ?)", args: [row.machine, row.clientId, row.secretHash, row.createdAt] },
-    ])
+      ...(also ? [also(row.clientId)] : []),
+    ], instead)
     return row
   }
 
@@ -1086,14 +1088,14 @@ export class HubStore {
 
   // Setup, CLI and mirror share a single check under the write lock, including when a new login
   // would inherit a revoked bot's assignments. A refusal leaves no half-created bot.
-  private async writeBot(machine: string, guildIds: string[] | undefined, mint: InStatement[]) {
+  private async writeBot(machine: string, guildIds: string[] | undefined, mint: InStatement[], instead = '') {
     const writes = [...mint]
     if (guildIds) {
       writes.push({ sql: 'DELETE FROM bot_guilds WHERE machine = ?', args: [machine] })
       for (const id of new Set(guildIds)) writes.push({ sql: 'INSERT INTO bot_guilds (machine, guild_id) VALUES (?, ?)', args: [machine, id] })
     }
     await this.db.batch(writes, 'write', (read) => {
-      if (mint.length && read({ sql: 'SELECT 1 FROM bots WHERE machine = ? COLLATE NOCASE AND revoked_at IS NULL', args: [machine] }).rows.length) {
+      if (mint.length && read({ sql: 'SELECT 1 FROM bots WHERE machine = ? COLLATE NOCASE AND revoked_at IS NULL AND client_id <> ?', args: [machine, instead] }).rows.length) {
         throw new Error(`bot "${machine}" already exists; revoke it first`)
       }
       const config = this.trustConfig?.()
@@ -1593,9 +1595,9 @@ export class HubStore {
   }
 }
 
-const SHORT_CODE_LENGTH = 6
+export const SHORT_CODE_LENGTH = 6
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
-const randomCode = (length: number) => Array.from(crypto.randomBytes(length), (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('')
+export const randomCode = (length: number) => Array.from(crypto.randomBytes(length), (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('')
 /** A typed Add a device code (6 characters), as against a full one. */
 export const isShortCode = (code: string) => normalizeCode(code).length === SHORT_CODE_LENGTH
 const codeColumn = (code: string) => (isShortCode(code) ? 'short_hash' : 'code_hash')

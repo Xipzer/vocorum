@@ -2,6 +2,7 @@
 // (OverviewBody) and what is scheduled; and each machine with its CPU, memory and disk while it is looked at, the
 // services, the Kimaki logs (Logs.tsx, read only) and the accounts and keys agents run on.
 
+import { AddComputer, useAddsComputers } from './AddComputer.tsx'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { SessionSummary } from './api.ts'
@@ -207,6 +208,17 @@ function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
     {(fleet || numbers) && <InboxRead error={fleet ? "Couldn't load the machines." : "Couldn't load the numbers."} retry={() => { if (fleet) readFleetAgain(); if (numbers) readMachinesAgain() }} />}
     {!(fleet && read === 'not yet') && <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>}
     <Machines machines={machines} state={read !== 'not yet' ? 'read' : fleet ? 'failed' : 'unread'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
+    <AddsComputer />
+  </>
+}
+
+function AddsComputer() {
+  const on = useAddsComputers()
+  const [open, setOpen] = useState(false)
+  if (!on) return null
+  return <>
+    <button type="button" className="button small db-add-computer" onClick={() => setOpen(true)}><Icon name="plus" size={16} />Add a computer</button>
+    {open && <AddComputer onClose={() => setOpen(false)} />}
   </>
 }
 

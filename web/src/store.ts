@@ -3653,6 +3653,10 @@ class Store {
         this.set({ state: { ...state, dm_calls: d.people.length ? [...rest, d] : rest } })
         break
       }
+      case 'COMPUTERS': {
+        if (this.data.state) this.set({ state: { ...this.data.state, computers: d.computers } })
+        break
+      }
       case 'FULL_ACCESS': {
         if (this.data.state) this.set({ state: { ...this.data.state, full_access: d.full_access } })
         break

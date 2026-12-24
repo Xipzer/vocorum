@@ -8,11 +8,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
-import { ADMIN_MACHINE } from './admin.ts'
 import { HttpError } from './auth.ts'
 import { restoredFile } from './backup.ts'
 import type { AgentState, Computers } from './computers.ts'
-import { TALK_MACHINE } from './talk-post.ts'
+import { ADMIN_MACHINE, machineName, TALK_MACHINE } from './machine-names.ts'
 import { writeWhole } from './whole-file.ts'
 
 export const MACHINE_SETUP_FEATURE = 'machine-setup'
@@ -81,12 +80,6 @@ export function promised(paths: HubPaths): { ids: string[]; since: Date } {
   return { ids: readPromised(paths), since: new Date((going(progress) && progress?.began ? Date.parse(progress.began) : Date.now()) - JUST_ASKED_MS) }
 }
 export const promisesKept = (paths: HubPaths) => fs.rmSync(promisedFile(paths), { force: true })
-
-/** A machine name from the computer's: lower case letters, digits and dashes. */
-export function machineName(hostname = os.hostname()): string {
-  const name = hostname.replace(/\.(local|lan|home)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '')
-  return !name || name === ADMIN_MACHINE || name === TALK_MACHINE ? 'my-computer' : name
-}
 
 // The machine this computer already is on the hub, if any: its bot's token is in the hub's folder.
 // With its Kimaki command beside it (kimaki-setup.ts) the hub can start it. Without (`vocorum bots

@@ -269,12 +269,19 @@ export type HubState = {
   user_status?: UserStatus
   /** To its owner: who else may give orders to the agents here (friends/FullAccess.tsx). */
   full_access?: FullAccess[]
+  /** To its owner: the computers he added, and the line that still adds one (AddComputer.tsx). */
+  computers?: Computers
   /** Calls in his direct messages (friends/dm-calls.ts). */
   dm_calls?: DmCall[]
 }
 /** `ringing`: for whom it rings, until `until` (hub time). Nobody in it: it is over. */
 export type DmCall = { channel_id: string; by: string; since: number; ringing: string[]; until: number | null; people: { user_id: string; self_mute: boolean; self_deaf: boolean }[] }
 /** `devices`: where that person is signed in; 0: not yet. */
+export type AddedComputer = { name: string; system: string; at: number; connected: boolean; /** Its notice is not put away yet. */ news: boolean }
+export type Computers = { line: { id: string; made_on: string; expires_at: number; /** The computer whose code was right. */ asking: string | null } | null; added: AddedComputer[] }
+/** `reach`: other computers can get to the hub. `again`: names of removed ones. `confirm`: a passkey is asked for. */
+export type ComputersPage = Computers & { reach: boolean; tailscale: boolean; again: string[]; confirm: boolean }
+export type ComputerLine = { id: string; code: string; unix: string; windows: string; expires_at: number; made: number }
 export type FullAccess = { id: string; name: string; devices: number }
 export type EndedAccess = {
   id: string; name: string; already: boolean
@@ -937,6 +944,11 @@ export const api = {
   /** Whether other devices can connect, and the press that lets them (src/reach.ts): only on the hub's own computer. */
   reach: () => call<Reach>('/client/setup/reach'),
   openToDevices: () => call<Reach>('/client/setup/reach', { method: 'POST', json: {} }),
+  computers: () => call<ComputersPage>('/client/computers'),
+  computerLine: (body: { again?: string }) => call<Omit<ComputerLine, 'made'>>('/client/computers/line', { method: 'POST', json: body }),
+  endComputerLine: () => call<void>('/client/computers/line', { method: 'DELETE' }),
+  removeComputer: (name: string) => call<void>('/client/computers/remove', { method: 'POST', json: { name } }),
+  seenComputer: (name: string) => call<void>('/client/computers/seen', { method: 'POST', json: { name } }),
   promiseAnswer: (id: string) => call<{ promised: boolean }>('/client/setup/machine/promised', { method: 'PUT', json: { message_id: id } }),
   cancelConnect: () => call<LocalMachine>('/client/setup/machine', { method: 'DELETE' }),
   // Where to send him to read his Discord server list (the hub's discord-servers.ts).

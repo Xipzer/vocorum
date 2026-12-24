@@ -226,7 +226,7 @@ export function readSecret(file: string): string {
 // Kimaki env for one machine. KIMAKI_GATEWAY_PROXY_URL is the hub base URL:
 // Kimaki derives REST (/api) from it and gets the WebSocket URL from /gateway/bot.
 // `local`: the machine runs next to the hub and uses loopback.
-export function botEnv(config: HubConfig, { clientId, secret }: { clientId: string; secret: string }, { local }: { local: boolean }) {
+export function botEnv(config: Pick<HubConfig, 'publicUrl' | 'botUserId'> & { port?: number }, { clientId, secret }: { clientId: string; secret: string }, { local }: { local: boolean }) {
   const base = local || !config.publicUrl ? `ws://127.0.0.1:${config.port}` : config.publicUrl.replace(/^http/, 'ws')
   return [
     `KIMAKI_BOT_TOKEN=${clientId}:${secret}`,

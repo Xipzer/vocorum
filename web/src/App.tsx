@@ -62,6 +62,7 @@ import { clearDevice, loggingOut, setWhyOut, signOut, whyOut } from './signout.t
 import { forgetMessages } from './message-cache.ts'
 import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
+import { NewComputerLine } from './AddComputer.tsx'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { framesOf, isGuest, useGuest } from './guests/frames.ts'
 import { useArranged } from './arrange.ts'
@@ -2538,6 +2539,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       <ShellMark place="list" current={current} onOpen={onOpen} />
       <VoiceStrip state={state} onOpen={onOpen} />
       <FullAccessLine />
+      <NewComputerLine />
       <UserPanel key={store.settingsViewer()} state={state} />
       <ColumnHandle id="side" label="Channel list" />
       {/* On the body: the sidebar is a containing block (contain: layout), so a backdrop left

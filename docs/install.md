@@ -146,6 +146,21 @@ and only there: on a phone the same place says how far it is. In a terminal it i
 `vocorum kimaki connect`. If it stops half-way, press **Try again** or run the command again: it
 carries on and makes no second bot.
 
+### On another computer of yours
+
+It needs no hub of its own, only a way to this one: the same Tailscale account, or the same home network.
+
+1. In Vocorum open **Machines** and choose **Add a computer**. It shows one line and a code.
+2. Run the line on the other computer. It asks for the code, gets Node.js, git and the agent if they
+   are missing, and starts the agent. It needs no administrator.
+
+The code works once, within 30 minutes, and five wrong ones end it. A new line ends the one before.
+
+- **Only for your own computers.** The agents of every computer you add can run commands on the others.
+- **Newest version, or a new address of the hub:** run the line again there. It needs no code.
+- **Take it away:** `vocorum uninstall` there, or **Remove** under Add a computer. Its channels and
+  messages stay on the hub.
+
 ## Check it works
 
 ```bash

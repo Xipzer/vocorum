@@ -25,9 +25,10 @@ import { HttpError } from './auth.ts'
 import type { Grow } from './client-api.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { TALK_MACHINE } from './machine-names.ts'
 import { checkForSecrets } from './vault.ts'
 
-export const TALK_MACHINE = 'talk'
+export { TALK_MACHINE }
 const MAX_CHARS = 4000
 const JOINS_MS = 60_000
 const MOST_UNHEARD = 8

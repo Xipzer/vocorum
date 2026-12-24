@@ -268,6 +268,16 @@ export async function loadLaunchd(service: string, { changed = false, restart = 
   if (error !== null) throw new Error(`${launchdLabel(service)} could not be started: ${error}`)
 }
 
+// The service for this hub: "vocorum" for ~/.vocorum, its own name for any
+// other state folder, so a second hub (or a trial run) never touches the first.
+export function serviceName(paths: HubPaths) {
+  if (path.resolve(paths.root) === path.join(os.homedir(), '.vocorum')) return 'vocorum'
+  const base = path.basename(paths.root).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'hub'
+  return `vocorum-${base}`
+}
+
+export const backgroundPid = (paths: HubPaths) => runningPid(path.join(paths.root, 'hub.pid'))
+
 // Is there a service manager this user can install into? Containers and WSL often have none.
 // Windows: a Task Scheduler task (a real Windows service needs an administrator).
 export async function serviceManager(): Promise<'systemd' | 'launchd' | 'task' | null> {

@@ -12,7 +12,9 @@
 #   $env:VOCORUM_HOME   clone somewhere else      $env:VOCORUM_REPO   clone from a fork or mirror
 #   -NoBrowser          do not open the browser at the end
 #   -NoAgent            do not set up an agent on this computer
-param([switch]$NoBrowser, [switch]$NoAgent)
+#   -Join <hub>         add this computer to a hub you have (its page Machines, Add a computer, gives the line):
+#                       an agent that answers there, and no hub here
+param([switch]$NoBrowser, [switch]$NoAgent, [string]$Join)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -28,7 +30,11 @@ function Fail($text) { if ($lock) { $lock.Dispose() }; Write-Host "`n$text`nEver
 
 # The megabytes that are free where all of it goes.
 function Room { try { [math]::Floor(([IO.DriveInfo]([IO.Path]::GetPathRoot($env:USERPROFILE))).AvailableFreeSpace / 1MB) } catch { 9999999 } }
-$need = if ($NoAgent) { 1100 } else { 1900 }
+$Data = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
+# One that was added before gets its newest agent, also by the line of the README.
+$adds = $Join -or (Test-Path "$Data\joined.json")
+if ($adds -and (Test-Path "$Data\config.json")) { Fail 'This computer has a Vocorum of its own. It can be a hub or an added computer, not both. To add it, first take its own away: vocorum uninstall' }
+$need = if ($adds) { 1500 } elseif ($NoAgent) { 1100 } else { 1900 }
 # These folders are half done, and go. On a full disk that is the cause, whatever failed.
 function Broke($text, $folders = @()) {
   if ((Room) -lt 100) { $text = "There is no space left on this disk. Vocorum needs $need MB there. Free some, then run this again." }
@@ -45,9 +51,9 @@ trap { $lock.Dispose(); break }
 
 if (-not (Test-Path $HomeDir)) {
   if ((Room) -lt $need) { Fail "There is not enough space for this: Vocorum needs $need MB, and $(Room) MB are free." }
-  $messages = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
   $brings = if ($NoAgent) { '' } else { "`n  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs." }
-  Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $messages`n  - Node.js and git, if this computer has none, in folders of their own$brings`nIt starts when you sign in to this computer, and only this computer can reach it."
+  if ($adds) { Write-Host "`nThis adds this computer to your Vocorum, for you alone, without an administrator:`n  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs.`n  - Vocorum's own code in $HomeDir, and Node.js and git, if this computer has none`nYour messages stay on the hub. In a moment it asks for the code the hub shows." }
+  else { Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $Data`n  - Node.js and git, if this computer has none, in folders of their own$brings`nIt starts when you sign in to this computer, and only this computer can reach it." }
 }
 
 # A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.
@@ -120,7 +126,7 @@ Set-Location $HomeDir
 # Windows PowerShell 5 turns any line a program writes to stderr into an error: not here.
 $ErrorActionPreference = 'Continue'
 if ($again) {
-  Write-Host "`nVocorum is already in ${HomeDir}: getting the newest version and setting it up again (your messages stay)."
+  if (-not $adds) { Write-Host "`nVocorum is already in ${HomeDir}: getting the newest version and setting it up again (your messages stay)." }
   # A history begun anew has nothing to go forward from: followed where this clone has no work of its own.
   function Test-Anew {
     if ("$(git merge-base --fork-point '@{u}' HEAD)" -ne "$(git rev-parse HEAD)") { return $false }
@@ -128,8 +134,7 @@ if ($again) {
     return $LASTEXITCODE -eq 1
   }
   # A hub that is set up updates as its own Update button does: a backup first, and back if it fails.
-  $data = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
-  if (Test-Path "$data\config.json") {
+  if (Test-Path "$Data\config.json") {
     & $Node bin\vocorum.js update --yes 2>&1 | ForEach-Object { "$_" } | Out-Host
     $got = $LASTEXITCODE -eq 0
     # An updater from before moveTo refuses such a history for good, and most of them end without a failure then.
@@ -149,6 +154,15 @@ if ($again) {
     if (-not $got -and (Test-Anew)) { git reset --quiet --keep '@{u}'; $got = $LASTEXITCODE -eq 0 }
     if (-not $got) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
   }
+}
+if ($adds) {
+  # Not through a pipe: it asks for the code here.
+  if ($Join) { & $Node bin\vocorum.js join $Join } else { & $Node bin\vocorum.js join }
+  $done = $LASTEXITCODE -eq 0
+  $lock.Dispose()
+  if (-not $done) { exit 1 }
+  Write-Host 'To take it away again: vocorum uninstall'
+  return
 }
 $agent = if ($NoAgent) { '--no-agent' } else { @() }
 & $Node bin\vocorum.js setup --open --again $agent 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host

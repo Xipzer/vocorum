@@ -13,6 +13,8 @@
 #   VOCORUM_REPO=<url>      clone from a fork or mirror instead
 #   --no-browser            do not open the browser at the end
 #   --no-agent              do not set up an agent on this computer
+#   --join <hub>            add this computer to a hub you have (its page Machines, Add a computer, gives the line):
+#                           an agent that answers there, and no hub here
 set -eu
 
 HOME_DIR=${VOCORUM_HOME:-$HOME/vocorum}
@@ -24,12 +26,15 @@ GIT_HOME=$HOME/.vocorum-git
 REPO=${VOCORUM_REPO:-https://github.com/Xipzer/vocorum}
 BROWSER=yes
 AGENT=
-for arg in "$@"; do
-  case $arg in
+JOIN=
+while [ $# -gt 0 ]; do
+  case $1 in
     --no-browser) BROWSER=no ;;
     --no-agent) AGENT=--no-agent ;;
-    *) echo "Unknown option: $arg" >&2; exit 2 ;;
+    --join) [ $# -gt 1 ] || { echo "--join needs the hub's address. Copy the whole line from the hub." >&2; exit 2; }; shift; JOIN=$1 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 say() { printf '\n%s\n' "$*"; }
@@ -38,7 +43,15 @@ fail() { printf '\n%s\nEvery step by hand: https://github.com/Xipzer/vocorum/blo
 
 # The megabytes that are free here. A df that cannot be read is no reason to stop.
 room() { free=$(df -Pk "$HOME" 2>/dev/null | sed -n '2s/.* \([0-9][0-9]*\)  *[0-9][0-9]*%.*/\1/p'); echo $((${free:-9999999} / 1000)); }
-[ -n "$AGENT" ] && need=900 || need=1700
+DATA=${VOCORUM_DIR:-$HOME/.vocorum}
+# One that was added before gets its newest agent, also by the line of the README.
+if [ -n "$JOIN" ] || [ -f "$DATA/joined.json" ]; then
+  adds=yes need=1300
+  [ ! -f "$DATA/config.json" ] || fail "This computer has a Vocorum of its own. It can be a hub or an added computer, not both. To add it, first take its own away: vocorum uninstall"
+else
+  adds=no
+  [ -n "$AGENT" ] && need=900 || need=1700
+fi
 # broke <why> [folder...]: these are half done, and go. On a full disk that is the cause, whatever failed.
 broke() {
   why=$1
@@ -89,11 +102,18 @@ case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) ar
 if [ ! -e "$HOME_DIR" ]; then
   # Not on a Mac: it makes room by itself where df sees none.
   [ "$os" = darwin ] || [ "$(room)" -ge "$need" ] || fail "There is not enough space in $HOME: Vocorum needs $need MB, and $(room) MB are free."
-  say "This installs Vocorum for you alone, without an administrator:"
-  echo "  - Vocorum in $HOME_DIR, with your messages in ${VOCORUM_DIR:-$HOME/.vocorum}"
-  [ -n "$AGENT" ] || echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
-  echo "  - Node.js and git, if this computer has none, in folders of their own"
-  echo "It starts when you sign in to this computer, and only this computer can reach it."
+  if [ "$adds" = yes ]; then
+    say "This adds this computer to your Vocorum, for you alone, without an administrator:"
+    echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
+    echo "  - Vocorum's own code in $HOME_DIR, and Node.js and git, if this computer has none"
+    echo "Your messages stay on the hub. In a moment it asks for the code the hub shows."
+  else
+    say "This installs Vocorum for you alone, without an administrator:"
+    echo "  - Vocorum in $HOME_DIR, with your messages in $DATA"
+    [ -n "$AGENT" ] || echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
+    echo "  - Node.js and git, if this computer has none, in folders of their own"
+    echo "It starts when you sign in to this computer, and only this computer can reach it."
+  fi
 fi
 
 # A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.
@@ -175,11 +195,11 @@ fi
 
 cd "$HOME_DIR"
 if [ "${again:-}" = yes ]; then
-  say "Vocorum is already in $HOME_DIR: getting the newest version and setting it up again (your messages stay)."
+  [ "$adds" = yes ] || say "Vocorum is already in $HOME_DIR: getting the newest version and setting it up again (your messages stay)."
   # A history begun anew has nothing to go forward from: followed where this clone has no work of its own.
   anew() { [ "$(git merge-base --fork-point '@{u}' HEAD 2>/dev/null)" = "$(git rev-parse HEAD)" ] && ! git merge-base --is-ancestor HEAD '@{u}'; }
   # A hub that is set up updates as its own Update button does: a backup first, and back if it fails.
-  if [ -f "${VOCORUM_DIR:-$HOME/.vocorum}/config.json" ]; then
+  if [ -f "$DATA/config.json" ]; then
     went=yes
     "$NODE" bin/vocorum.js update --yes || went=no
     # An updater from before moveTo refuses such a history for good, and most of them end without a failure then.
@@ -192,6 +212,13 @@ if [ "${again:-}" = yes ]; then
   elif anew && git reset --quiet --keep '@{u}'; then :
   else say "Could not get the newest version. Going on with the one in $HOME_DIR."
   fi
+fi
+if [ "$adds" = yes ]; then
+  "$NODE" bin/vocorum.js join ${JOIN:+"$JOIN"} || exit 1
+  cmd=vocorum
+  command -v vocorum >/dev/null 2>&1 || cmd=$HOME/.local/bin/vocorum
+  echo "To take it away again: $cmd uninstall"
+  exit 0
 fi
 log=$(mktemp)
 # The first run installs the packages (about 290 MB) and builds the app: a minute or two.

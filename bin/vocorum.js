@@ -3,11 +3,20 @@
 // the packages first (setup then builds the app), so the first command is the only one.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pnpmPath } from './pnpm.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
+
+// A computer that is added to a hub, or was: that part needs no packages (src/join-computer.ts).
+if (process.argv[2] === 'join' || fs.existsSync(path.join(process.env.VOCORUM_DIR || path.join(os.homedir(), '.vocorum'), 'joined.json'))) {
+  const strips = process.features.typescript ? [] : ['--experimental-strip-types']
+  const { status } = spawnSync(process.execPath, [...strips, '--disable-warning=ExperimentalWarning', path.join(root, 'src/joined-cli.ts'), ...process.argv.slice(2)], { stdio: 'inherit' })
+  process.exit(status ?? 1)
+}
+
 const loaderFile = path.join(root, 'node_modules/tsx/dist/loader.mjs')
 
 if (!fs.existsSync(loaderFile)) {

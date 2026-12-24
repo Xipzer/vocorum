@@ -10,29 +10,22 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ask } from './ask.ts'
+import { projectsRootFor } from './projects-root.ts'
 import { execFile } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
-import { cmdPath, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
+import { backgroundPid, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
 
-export { serviceManager }
+export { backgroundPid, serviceManager, serviceName }
 
 const run = promisify(execFile)
 
 // Whether no hub runs from this folder: none answers, and none has it (one that starts has its
 // port closed until it knows its bots: restarting it then would only start it again).
 const down = async (config: HubConfig, paths: HubPaths) => (await hubLatency(config, paths)) === null && folderOwner(paths)?.what !== 'hub'
-
-// The service for this hub: "vocorum" for ~/.vocorum, its own name for any
-// other state folder, so a second hub (or a trial run) never touches the first.
-export function serviceName(paths: HubPaths) {
-  if (path.resolve(paths.root) === path.join(os.homedir(), '.vocorum')) return 'vocorum'
-  const base = path.basename(paths.root).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'hub'
-  return `vocorum-${base}`
-}
 
 // Without a service manager the hub runs as a detached process: hub.pid and hub.log
 // in the state folder. It does not come back after a reboot by itself.
@@ -45,8 +38,6 @@ export async function startBackground(paths: HubPaths, repo: string): Promise<nu
   writePid(path.join(paths.root, 'hub.pid'), child.pid!)
   return child.pid!
 }
-
-export const backgroundPid = (paths: HubPaths) => runningPid(path.join(paths.root, 'hub.pid'))
 
 export async function stopBackground(paths: HubPaths) {
   const pid = backgroundPid(paths)
@@ -399,7 +390,6 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     if (busy) throw new Error(`Port ${port} is already in use on this machine (another hub?). Run again with --port <free port>.`)
   }
   // Where new projects go: chosen once here by the rule in machine-projects.ts, kept after.
-  const { projectsRootFor } = await import('./machine-projects.ts')
   const config = initHub(paths, {
     ...(!existing?.projectsRoot && { projectsRoot: projectsRootFor() }),
     ...(!existing && { port: hubPort }), ...(options.open && { localAccess: 'open' as const }), ...(network.login && !existing?.tailscaleLogin && { tailscaleLogin: network.login }), ...(publicUrl && !existing?.publicUrl && { publicUrl }) })
@@ -499,39 +489,8 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   }
 
   // 7. a `vocorum` command on PATH, so people and their agents can just type it
-  // Only for the usual hub folder: a bare `vocorum` always means ~/.vocorum.
-  const usual = path.resolve(paths.root) === path.join(os.homedir(), '.vocorum')
-  const onPath = !usual ? `VOCORUM_DIR=${paths.root} ${process.execPath} ${path.join(options.repo, 'bin', 'vocorum.js')}` : WINDOWS ? (await out('where.exe', ['vocorum']))?.trim().split('\n')[0]?.trim() : (await out('sh', ['-c', 'command -v vocorum']))?.trim()
-  if (!usual) log({ step: 'command', status: 'skipped', detail: `this hub is not in ~/.vocorum, so run it as: ${onPath}` })
-  else if (onPath) log({ step: 'command', status: 'already', detail: onPath })
-  else if (WINDOWS) {
-    // WindowsApps is on every user's PATH; a .cmd there needs no administrator.
-    const dir = path.join(process.env['LOCALAPPDATA'] ?? path.join(os.homedir(), 'AppData', 'Local'), 'Microsoft', 'WindowsApps')
-    const shim = path.join(dir, 'vocorum.cmd')
-    if (fs.existsSync(dir)) {
-      fs.writeFileSync(shim, `@"${cmdPath(process.execPath)}" "${cmdPath(path.join(options.repo, 'bin', 'vocorum.js'))}" %*\r\n`)
-      log({ step: 'command', status: 'done', detail: shim })
-    } else log({ step: 'command', status: 'skipped', detail: `run it as: node ${path.join(options.repo, 'bin', 'vocorum.js')}` })
-  } else {
-    const dir = path.join(os.homedir(), '.local/bin')
-    fs.mkdirSync(dir, { recursive: true })
-    const link = path.join(dir, 'vocorum')
-    // This Node by its path, as on Windows: one the install script fetched is on no PATH.
-    // Ours to replace: an earlier one of these, or the symlink setup used to make.
-    const ours = (() => {
-      try {
-        return fs.lstatSync(link).isSymbolicLink() ? fs.readlinkSync(link).endsWith('vocorum.js') : fs.readFileSync(link, 'utf8').includes('# Written by vocorum setup.')
-      } catch {
-        return true
-      }
-    })()
-    if (ours) {
-      fs.rmSync(link, { force: true })
-      fs.writeFileSync(link, `#!/bin/sh\n# Written by vocorum setup.\nnode='${process.execPath.replaceAll("'", "'\\''")}'\n[ -x "$node" ] || node=node\nexec "$node" '${path.join(options.repo, 'bin/vocorum.js').replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 })
-    }
-    const inPath = (process.env['PATH'] ?? '').split(':').includes(dir)
-    log({ step: 'command', status: ours ? 'done' : 'skipped', detail: ours ? `${link}${inPath ? '' : ', not on your PATH'}` : `${link} is someone else's, left as it is`, ...(ours && !inPath && { fix: `add ${dir} to your PATH` }) })
-  }
+  const { ownCommand } = await import('./own-command.ts')
+  log({ step: 'command', ...(await ownCommand(paths, options.repo)) })
 
   // 8. checks, and a first device when there is none
   // The private listener comes up a moment after loopback answers.

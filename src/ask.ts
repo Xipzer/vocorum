@@ -13,7 +13,10 @@ export async function typed(question: string, { input = process.stdin, output = 
   if (output.isTTY) output.write(PASTE_OFF)
   const rl = readline.createInterface({ input, output })
   try {
-    return (await rl.question(question)).trim()
+    // At the end of what is typed no answer comes any more, and Node would end without a word.
+    const over = new Promise<never>((_, reject) => rl.once('close', () => reject(new Error('Nothing was typed.'))))
+    over.catch(() => {})
+    return (await Promise.race([rl.question(question), over])).trim()
   } finally {
     rl.close()
   }

@@ -278,8 +278,9 @@ const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspac
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
 // "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
+// "add-computer": confirm_step_up answers the one for a new computer too (/client/computers/confirm).
 // "dock-answer": dock_answer gives the confirm another device of his asks for a docked chat (lib.rs).
-const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer"];
+const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "add-computer"];
 // The iPhone and iPad app.
 // "photos": the attach sheet's library (src/photos.rs); "photos-pick": iOS's own picker; "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor.
 // "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
@@ -682,7 +683,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon", "add-computer"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));

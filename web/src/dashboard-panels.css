@@ -67,3 +67,14 @@
 .dashboard-panel .schedule-scope .link-button { flex: none; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .panel-tabs { gap: 0; justify-content: space-evenly; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .tab { flex: 1 0 auto; }
+
+/* Add a computer (AddComputer.tsx). */
+.db-add-computer { align-self: flex-start; margin-top: 12px; gap: 6px; }
+.add-computer .modal-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.add-computer .modal-body > * { max-width: 100%; }
+.add-computer p { margin: 0; font: 400 14px/20px var(--font); color: var(--text); }
+.add-computer .add-computer-note { color: var(--text-muted); }
+.add-computer .access-list, .add-computer .command-line { align-self: stretch; }
+.add-computer .command-line > code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-computer .command-line > svg { flex: none; }
+.add-computer .field { align-self: stretch; }

@@ -11,9 +11,9 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
-import { readEnv, startAgent, WINDOWS } from './platform.ts'
-import { ADMIN_MACHINE } from './admin.ts'
-import { TALK_MACHINE } from './talk-post.ts'
+import { readEnv, serviceName, startAgent, WINDOWS } from './platform.ts'
+import { projectsRootFor } from './projects-root.ts'
+import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
 import { flushNames, flushTree, writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
@@ -24,7 +24,6 @@ const DEFAULT_ARGS = ['--coordinator', 'false']
 const COORDINATOR = /^--coordinator(=|$)/
 
 export async function kimakiService(paths: HubPaths) {
-  const { serviceName } = await import('./setup.ts')
   const hubUnit = serviceName(paths)
   return hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`
 }
@@ -145,9 +144,10 @@ export function opencodeIn(programs: string): string | null {
 
 export const hasPrograms = async (paths: HubPaths) => (await findKimaki(paths)) !== null && (await findOpencode(paths)) !== null
 
-/** `got`: called as it downloads, with the megabytes so far, then with the share that is on the disk (flushTree). `cancelled`: asked meanwhile; it then stops and leaves nothing. */
-export async function installPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<void> {
+/** `got`: called as it downloads, with the megabytes so far, then with the share that is on the disk (flushTree). `cancelled`: asked meanwhile; it then stops and leaves nothing. `ready`: all is there, and takes its place next. */
+export async function installPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false, ready: () => Promise<void> = async () => {}): Promise<void> {
   const dir = await fetchPrograms(paths, got, cancelled)
+  await ready()
   fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
   fs.renameSync(dir, ownPrograms(paths))
   flushNames(paths.root)
@@ -210,7 +210,7 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
 }
 
 // A Kimaki given as its cli.js runs on this node.
-function kimakiCommand(file: string): string[] {
+export function kimakiCommand(file: string): string[] {
   if (!file) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
   if (/\.m?js$/.test(file)) return [process.execPath, file]
   const resolved = resolveKimaki(file)
@@ -238,11 +238,27 @@ async function mendPaths(envFile: string, command: string[], paths: HubPaths, co
   }
   // The folder itself is made with the first project; the one it stands in is there on its own computer.
   if (projects && !fs.existsSync(path.dirname(projects))) {
-    const { projectsRootFor } = await import('./machine-projects.ts')
     next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => `KIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}`)
   }
   if (next !== text) writeWhole(envFile, next)
 }
+
+/** The rest of a machine's env file, after its login: how its Kimaki and OpenCode are run (keptCommand). */
+export async function agentEnv(paths: HubPaths, { command, lockPort, projectsRoot }: { command: string[]; lockPort?: number | undefined; projectsRoot?: string | null | undefined }) {
+  let port = lockPort ?? 29990
+  if (!lockPort) while (!(await portFree(port))) port++
+  const opencode = (await findOpencode(paths))?.own
+  return { lockPort: port, text: `\nKIMAKI_LOCK_PORT=${port}\nKIMAKI_PROJECTS_ROOT=${projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n` }
+}
+
+/** Starts the Kimaki of this folder as the person's own service. */
+export async function startKimaki(paths: HubPaths, { machine, command, args, ca, keep }: { machine: string; command: string[]; args: string[]; ca: string | null; keep: boolean }) {
+  return startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${machine})`, after: serviceName(paths), command: [...command, ...args], envFile: path.join(paths.root, `${machine}.env`), env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(ca && { NODE_EXTRA_CA_CERTS: ca }) }, cwd: os.homedir(), log: path.join(paths.root, 'kimaki.log'), pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep })
+}
+
+// Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
+// machines. The person's own --coordinator after -- wins.
+export const kimakiArgs = (paths: HubPaths, extra: string[] = [], peerDataDir?: string) => ['--data-dir', path.join(paths.root, 'kimaki-data'), ...(peerDataDir ? ['--peer-data-dir', peerDataDir] : []), ...(extra.some((arg) => COORDINATOR.test(arg)) ? [] : DEFAULT_ARGS), ...extra]
 
 export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; extraArgs: string[] }
 
@@ -269,30 +285,23 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
       lockPort = Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) || 29990
       await mendPaths(envFile, command, paths, config)
     } else {
-      lockPort = options.lockPort ?? 29990
-      if (!options.lockPort) while (!(await portFree(lockPort))) lockPort++
       // The command is kept so vocorum projects can run this same Kimaki later.
-      // Where its new projects go: the same folder the hub uses (machine-projects.ts).
-      const { projectsRootFor } = await import('./machine-projects.ts')
-      const opencode = (await findOpencode(paths))?.own
+      const { lockPort: port, text } = await agentEnv(paths, { command, lockPort: options.lockPort, projectsRoot: config.projectsRoot })
+      lockPort = port
       // Last, so its login is written down right after it is made.
       const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
-      writeWhole(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n`)
+      writeWhole(envFile, `${botEnv(config, minted, { local: true })}${text}`)
     }
   } finally {
     store.close()
   }
   await fetch(`http://127.0.0.1:${config.port}/admin/reload`, { method: 'POST', headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).catch(() => null)
 
-  // Coordinator mode off: a message in a project channel starts its own thread, as on the hub's own
-  // machines. The person's own --coordinator after -- wins.
-  const coordinator = options.extraArgs.some((arg) => COORDINATOR.test(arg)) ? [] : DEFAULT_ARGS
-  const args = [`--data-dir`, dataDir, ...(options.peerDataDir ? ['--peer-data-dir', options.peerDataDir] : []), ...coordinator, ...options.extraArgs]
+  const args = kimakiArgs(paths, options.extraArgs, options.peerDataDir)
   const log = path.join(paths.root, 'kimaki.log')
   const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
-  const { serviceName } = await import('./setup.ts')
   const unit = options.service
-    ? await startAgent({ name: await kimakiService(paths), description: `Kimaki on Vocorum (${options.machine})`, after: serviceName(paths), command: [...command, ...args], envFile, env: { PATH: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin', ...(ca && { NODE_EXTRA_CA_CERTS: ca }) }, cwd: os.homedir(), log, pid: path.join(paths.root, 'kimaki.pid') }, paths.root, { keep: resumed })
+    ? await startKimaki(paths, { machine: options.machine, command, args, ca, keep: resumed })
     : null
   const manual = WINDOWS
     ? `Get-Content ${envFile} | ? { $_ -match '^[A-Z_]+=' } | % { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v }; ${ca ? `$env:NODE_EXTRA_CA_CERTS='${ca}'; ` : ''}${command.join(' ')} ${args.join(' ')}`

@@ -2,7 +2,7 @@
 // hub's own ones. The rest of the page runs against the test's real hub.
 import type { Page } from 'playwright-core'
 
-const FRIENDS = new Set(['full-access-v1', 'dm-call-v1'])
+const FRIENDS = new Set(['full-access-v1', 'dm-call-v1', 'add-computer-v1'])
 /** Of the friends' words the hub says exactly `features`. */
 export async function friendly(page: Page, features: string[], state: Record<string, unknown> = {}) {
   const line: { tell?: (t: string, d: unknown) => void } = {}
