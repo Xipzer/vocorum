@@ -30,7 +30,8 @@ for (const pick of [false, true]) for (const mode of pick ? ['unchanged', 'volat
     const requests: string[] = []
     let errors = 0, messages = 0
     const settle = () => p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
-    p.context().on('weberror', () => errors++)
+    // WebKit tells each request a reload cuts off as an error of the page.
+    p.context().on('weberror', (e) => { if (!e.error().message.includes('access control checks')) errors++ })
     try {
       await p.context().route('**/client/channels/*/messages', r => {
         if (r.request().method() !== 'POST') return r.fallback()
