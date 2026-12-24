@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Component, Message } from '../web/src/api.ts'
-import { errorText, rowMore, explain, isFailure, isFreeLimit, isRetryOnly, isWaiting, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine } from '../web/src/resume.ts'
+import { errorText, rowMore, explain, isFailure, isFreeLimit, isKeyRefused, isRetryOnly, isWaiting, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine } from '../web/src/resume.ts'
 
 const button = (custom_id: string, label = 'Resume'): Component => ({ type: 2, style: 1, label, custom_id })
 const select = (custom_id: string): Component => ({ type: 3, custom_id, options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }] })
@@ -112,4 +112,12 @@ test('the free model at its limit is known by OpenCode\'s own words, from a bot,
   expect(said('-# ✗ Usage limit reached. Resets at 14:00.')).toBe(false)
   expect(said('It said "Free usage limit reached" before.')).toBe(false)
   expect(said('-# ✗ Free usage limit reached', false)).toBe(false)
+})
+
+test('a refused key is known by the providers\' own words, from a bot, as a failure', () => {
+  const said = (content: string, bot = true) => isKeyRefused({ content, author: { bot } } as never)
+  for (const words of ['invalid x-api-key', 'Incorrect API key provided: sk-ab**cd. You can find your API key at https://platform.openai.com.', 'API key not valid. Please pass a valid API key.', 'AI_APICallError: Invalid bearer token']) expect(said(`-# ✗ ${words}`), words).toBe(true)
+  expect(said('-# ✗ ECONNREFUSED: connection refused')).toBe(false)
+  expect(said('The server said "invalid x-api-key".')).toBe(false)
+  expect(said('-# ✗ invalid x-api-key', false)).toBe(false)
 })

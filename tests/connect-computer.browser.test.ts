@@ -300,19 +300,21 @@ async function agent(says: () => string) {
     await thread.send(says())
     threads.push(thread.id)
   })
-  let logins = 0
+  let logins = 0, models = 0
   bot.on('interactionCreate', async (i) => {
-    if (!i.isChatInputCommand() || i.commandName !== 'login') return
+    if (!i.isChatInputCommand()) return
+    if (i.commandName === 'model') { models++; await i.reply({ flags: 64, content: 'Set Model Preference' }); return }
+    if (i.commandName !== 'login') return
     logins++
     await i.reply({ flags: 64, content: 'Connect a provider. Credentials are stored by OpenCode, not Kimaki.', components: [{ type: 1, components: [{ type: 3, custom_id: 'login_provider:1', placeholder: 'Provider', options: [{ label: 'Anthropic', value: 'anthropic' }, { label: 'OpenAI', value: 'openai' }] }] }] } as never)
   })
   const online = new Promise((resolve) => bot.once('clientReady', resolve))
   await bot.login(`${minted.clientId}:${minted.secret}`)
   await online
-  await bot.application!.commands.set([{ name: 'login', description: 'Connect an OpenCode provider', defaultMemberPermissions: '8' }], f.hub.options.config.guildId)
+  await bot.application!.commands.set([{ name: 'login', description: 'Connect an OpenCode provider', defaultMemberPermissions: '8' }, { name: 'model', description: 'Set the preferred model for this channel or session' }], f.hub.options.config.guildId)
   initHub(f.hub.options.paths, { generalAgent: { machine: 'studio-pc', channelId: home } })
   await f.hub.reload()
-  return { bot, threads, logins: () => logins }
+  return { bot, threads, logins: () => logins, models: () => models }
 }
 
 test.skipIf(!behaviour)('someone who is not the owner is told who can connect one, until there is one; the free model at its limit offers the sign-in', async () => {
@@ -342,13 +344,26 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await row.getByRole('button', { name: 'Sign in to your AI plan' }).click()
     await expect.poll(() => a!.logins()).toBe(1)
     await mine.getByText('Connect a provider.').first().waitFor()
+    // Signed in, the chat goes on with the free model until it is switched.
+    expect(await row.innerText()).toContain('switch this chat to its model')
+    await mine.keyboard.press('Escape')
+    await row.getByRole('button', { name: 'Switch model' }).click()
+    await expect.poll(() => a!.models()).toBe(1)
+    // A key the provider refuses leads to the same place, in words instead of the provider's.
+    const thread = await a.bot.channels.fetch(a.threads[0]!)
+    if (thread?.isThread()) await thread.send('-# ✗ invalid x-api-key')
+    await expect.poll(() => row.last().innerText()).toContain('The AI provider did not accept your key.')
+    expect(await row.last().innerText()).toContain('Enter the key again, then ask again.')
+    expect(await row.last().innerText()).not.toContain('x-api-key')
+    await row.last().getByRole('button', { name: 'Sign in to your AI plan' }).click()
+    await expect.poll(() => a!.logins()).toBe(2)
     // Only there: the hub cannot tell who is signed in already, so the start of #general does not ask.
     await f.go(mine, `#/c/${home}`)
     await mine.locator('.start-project').waitFor()
     expect(await mine.locator('.channel-start').innerText()).not.toMatch(/sign in|login/i)
     // Someone who may not sign in is told who can.
     await p.goto(`${f.origin}/#/c/${a.threads[0]}`)
-    await expect.poll(() => p.locator('.resume-row').innerText()).toContain('The owner can sign in to an AI plan')
+    await expect.poll(() => p.locator('.resume-row').first().innerText()).toContain('The owner can sign in to an AI plan')
     expect(await p.locator('.resume-row button').count()).toBe(0)
   } finally { await a?.bot.destroy(); await p.context().close(); await mine.context().close() }
 }, 90_000)
@@ -480,6 +495,8 @@ test.skipIf(!stills || stage !== 'after')('stills: someone who is not the owner,
     await q.locator('.composer textarea').press('Enter')
     await expect.poll(() => a.threads.length).toBe(2)
     await q.context().close()
+    const thread = await a.bot.channels.fetch(a.threads[1]!)
+    if (thread?.isThread()) { await thread.send('And now?'); await thread.send('-# ✗ invalid x-api-key') }
     for (const s of SIZES) await shot(await open(s, a.threads[1]!), '8-free-limit', s)
   } finally { await a.bot.destroy() }
 }, 180_000)

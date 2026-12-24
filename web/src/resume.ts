@@ -108,6 +108,10 @@ export const isFailure = (m: Message) => m.author.bot && FAILURE.test(m.content)
 const FREE_LIMIT = /^\s*(?:-#\s+)?[×✗✕❌]\uFE0F?\s*Free usage limit reached\b/iu
 export const isFreeLimit = (m: Message) => m.author.bot && FREE_LIMIT.test(m.content)
 
+// What the providers say to a key that is wrong or was taken back: Anthropic, OpenAI, Google, xAI and OpenRouter.
+const KEY_REFUSED = /^\s*(?:-#\s+)?[×✗✕❌]\uFE0F?\s*(?:\S+: )?(?:invalid (?:x-api-key|bearer token)|incorrect api key provided|api key not valid|no auth credentials found|user not found\.?$)/iu
+export const isKeyRefused = (m: Message) => m.author.bot && KEY_REFUSED.test(m.content)
+
 /** "retrying in 4s (attempt 11): ECONNREFUSED: …" says ECONNREFUSED: …; the old form says what is before " - retrying". */
 export function retryReason(line: string) {
   const l = line.replace(/^-#\s+/, '').trim()
