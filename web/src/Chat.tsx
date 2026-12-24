@@ -3191,7 +3191,7 @@ export function Chat({
     const line = lineAhead.current && el.querySelector('.new-divider')?.getBoundingClientRect()
     if (line) {
       const view = el.getBoundingClientRect()
-      if (line.top >= view.top && line.bottom <= view.bottom) setLineSeen(lineAhead.current)
+      if (line.top >= view.top + (follow.lift?.px ?? 0) && line.bottom <= view.bottom) setLineSeen(lineAhead.current)
     }
     // On the way to the end the reader has already asked for the present: no bar offers it again.
     const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)

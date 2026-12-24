@@ -181,7 +181,88 @@ test.skipIf(!ready)('overlay: the box covers the same fraction of its travel as 
   await page.context().close()
 }, 90_000)
 
-test.skipIf(!ready)('overlay: overlapping chats each keep their own home inset and history trade', async () => {
+// The list's room at its end laid it out and drew it again, in the first frame of the way down: 60 to 130 ms on an iPhone.
+test.skipIf(!ready)('overlay: a chat at its newest message stays as the keyboard lifted it; touched, or sent elsewhere, it stands between the header and the box', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  const list = () => page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('.chat-history')!, header = document.querySelector('.chat-header')!.getBoundingClientRect().bottom, box = document.querySelector('.composer-box')!.getBoundingClientRect().top
+    const seen = [...el.querySelectorAll('.message')].map((m) => ({ id: m.id, r: m.getBoundingClientRect() })).filter(({ r }) => r.bottom > header && r.top < box)
+    return { height: el.clientHeight, top: Math.round(el.getBoundingClientRect().top - header), scroll: Math.round(el.scrollTop), seen: seen.map(({ id, r }) => `${id} ${Math.round(r.top)}`), sizes: (window as unknown as { sizes: number }).sizes }
+  })
+  await page.evaluate(() => { const w = window as unknown as { sizes: number }; w.sizes = -1; new ResizeObserver(() => { w.sizes++ }).observe(document.querySelector('.chat-history')!) })
+  await page.waitForFunction(() => (window as unknown as { sizes: number }).sizes === 0)
+  const move = async (up: boolean) => { await overlay(page, up); await settle(page); await page.waitForTimeout(50) }
+  // A field of its own has the keyboard: with none the page takes it for gone as it settles, and a drag would send the box's away.
+  await page.evaluate(() => { const field = document.createElement('input'); field.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(field); field.focus({ preventScroll: true }) })
+  const rest = await list(), lift = KEYBOARD + 10 - HOME
+  await move(true)
+  const up = await list()
+  expect([up.height, up.scroll, up.top, up.sizes]).toEqual([rest.height, rest.scroll, -lift, 0])
+  await move(false)
+  expect(await list()).toEqual(rest)
+  // A finger alone changes nothing. One that leaves the end with the keyboard still up has the list back between the
+  // header and the box as it lifts, so its first message can be reached; what he reads stays where it is.
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] })
+  await move(true)
+  const before = await list()
+  await touch('touchStart', 200)
+  await page.waitForTimeout(50)
+  expect(await list()).toEqual(before)
+  for (let y = 210; y <= 300; y += 10) { await touch('touchMove', y); await page.waitForTimeout(16) }
+  await expect.poll(async () => (await list()).scroll).toBeLessThan(before.scroll - 40)
+  // Still for a moment, so that nothing of a throw is left as it lifts.
+  await page.waitForTimeout(200)
+  await touch('touchMove', 300)
+  await page.waitForTimeout(100)
+  const held = await list()
+  expect([held.height, held.top]).toEqual([rest.height, -lift])
+  await touch('touchEnd')
+  await expect.poll(async () => { const now = await list(); return [now.height, now.top] }, { timeout: 5000 }).toEqual([rest.height - lift, 0])
+  const after = await list()
+  expect(after.seen).toEqual(held.seen)
+  await move(false)
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await atEnd(page)
+  // Sent to its top.
+  await page.waitForTimeout(250)
+  await move(true)
+  expect((await list()).top).toBe(-lift)
+  await page.evaluate(() => window.dispatchEvent(new Event('vocorum:status-tap')))
+  // Not "at 0": older messages that come in on the way put more above it.
+  await expect.poll(async () => { const now = await list(); return now.scroll < up.scroll / 2 && [now.height, now.top] }, { timeout: 5000 }).toEqual([rest.height - lift, 0])
+  await move(false)
+  // One with less above it than the lift has its room as soon as the keyboard is up.
+  await page.evaluate(() => { const rows = [...document.querySelectorAll<HTMLElement>('.chat-history .message')]; for (const row of rows.slice(0, -6)) row.style.display = 'none' })
+  await page.waitForTimeout(250)
+  await move(true)
+  expect([(await list()).height, (await list()).top]).toEqual([rest.height - lift, 0])
+  await page.context().close()
+}, 90_000)
+
+// An iPad's chat, and its header, begin under the status bar's room.
+test.skipIf(!ready)('overlay: on an iPad the lifted list shows nothing above the chat, among the clock and the battery', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.setViewportSize({ width: 1032, height: 1376 })
+  await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top: 32, bottom: 20 } } as never)
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset && document.querySelector('.chat')!.getBoundingClientRect().top >= 32)
+  await page.locator('.chat-history').evaluate((el) => { for (const row of el.querySelectorAll<HTMLElement>('.message')) row.style.minHeight = '120px'; el.scrollTop = el.scrollHeight })
+  await atEnd(page)
+  await page.waitForTimeout(250)
+  await overlay(page, true)
+  await settle(page)
+  await page.waitForTimeout(50)
+  const seen = await page.evaluate(() => {
+    const list = document.querySelector('.chat-history')!, r = list.getBoundingClientRect(), chat = document.querySelector('.chat')!.getBoundingClientRect()
+    return { lifted: r.top < 0, above: [4, 16, 28].map((y) => list.contains(document.elementFromPoint(r.left + r.width / 2, chat.top - 32 + y))) }
+  })
+  expect(seen).toEqual({ lifted: true, above: [false, false, false] })
+  await page.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('overlay: overlapping chats each keep their own home inset, and one kept at its end its lift', async () => {
   const page = await open(['keyboard', 'keyboard-overlay'])
   try {
     await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
@@ -200,16 +281,16 @@ test.skipIf(!ready)('overlay: overlapping chats each keep their own home inset a
       chat.after(peer)
     })
     const positions = () => page.evaluate(() => [...document.querySelectorAll('.app .chat')].map(chat => [
-      parseFloat(getComputedStyle(chat.querySelector(':scope > .chat-foot')!).translate.split(' ')[1] ?? '0'),
+      ...['.chat-foot', '.chat-history'].map(part => parseFloat(getComputedStyle(chat.querySelector(`:scope > ${part}`)!).translate.split(' ')[1] ?? '0')),
       parseFloat(getComputedStyle(chat.querySelector(':scope > .chat-history')!).marginBottom),
     ]))
     await overlay(page, true)
     await settle(page)
     const lift = KEYBOARD - HOME + 10
-    expect(await positions()).toEqual([[-lift, lift], [-KEYBOARD, KEYBOARD]])
+    expect(await positions()).toEqual([[-lift, -lift, 0], [-KEYBOARD, 0, KEYBOARD]])
     await overlay(page, false)
     await settle(page)
-    expect(await positions()).toEqual([[0, 0], [0, 0]])
+    expect(await positions()).toEqual([[0, 0, 0], [0, 0, 0]])
   } finally { await page.context().close() }
 }, 45_000)
 
@@ -504,7 +585,7 @@ test.skipIf(!ready)('overlay: the + sheet takes the keyboard\'s place with the b
   // it once stood at its full height and slid down to half as it opened.
   const half = rise.at(-1)!.drawer!
   for (const r of rise) if (r.drawer !== null) expect(r.drawer, 'the drawer above its half height').toBeGreaterThanOrEqual(half - 0.5)
-  // The footer and the list keep their sizes all the way: the room at the list's end is traded once, at the end.
+  // The footer and the list keep their sizes all the way.
   expect(new Set(rise.map((r) => r.layout.split(' ').slice(1).join(' '))).size).toBe(1)
   now = await sheetState(page)
   expect(now.sheet).toEqual([SCREEN.height - KEYBOARD, SCREEN.height])

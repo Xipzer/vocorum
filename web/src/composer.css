@@ -992,7 +992,7 @@
 /* The iPhone app's overlay keyboard (keyboard.ts): the window keeps the whole screen and the
    keyboard lies over it. The chat's foot (the box, the line above it and the jump button, in one
    box: Chat.tsx) stands --kb-lift above where it rests, and the chat's list --kb-list above its
-   place, with room --kb-spacer at its end;
+   place or, where he reads further up, in it with room --kb-spacer at its end;
    keyboard.ts moves them on the keyboard's own clock while it moves. A sheet open over the chat
    rises with the keyboard by a transition. Older apps resize the window instead and never get
    data-kb-overlay.
@@ -1036,10 +1036,17 @@ html[data-kb-overlay] .chat > .chat-history {
   padding-bottom: 16px;
   margin-bottom: var(--kb-spacer, 0px);
 }
-/* Rising, the list's top passes under the header, which stays over it. */
+/* Rising, the list's top passes under the header, which stays over it. An iPad's chat begins under the status bar's
+   room: the list is cut there, or its words stood among the clock and the battery. (Not at the sides: the header
+   runs on over a member list.) */
 html[data-kb-overlay] .chat > .chat-header {
   position: relative;
   z-index: 5;
+}
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  html[data-kb-overlay] .chat {
+    overflow-y: clip;
+  }
 }
 /* A sheet open over the chat rises with the keyboard: its whole layer does, on the keyboard's clock
    (what the layer leaves bare at the foot is under the keyboard). The sheet inside keeps its own

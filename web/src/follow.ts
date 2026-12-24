@@ -46,6 +46,20 @@ export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? 
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
 /** The list's top for what measures its rows: while what came glides in, the rows are drawn lower than they stand. */
 export const listTop = (el: HTMLElement) => el.getBoundingClientRect().top + (readers.get(el)?.lowered ?? 0)
+/** The keyboard's way up is over, and the list stands `px` above its place (keyboard.ts). One kept at its end stays there:
+ *  what is above stands under the header, where nobody sees it, and its way down lays nothing out. `room` gives it
+ *  its place between the header and the box: once it has left its end, or before it is sent anywhere else. False: now. */
+export function staysLifted(el: HTMLElement, px: number, room: () => void) {
+  const reader = readers.get(el)
+  if (!reader || reader.state !== 'end' || !isEnd(el) || bottom(el) < px) return false
+  reader.lift = { px, room }
+  return true
+}
+/** The keyboard moves the list again, from where it stands. */
+export function movesAgain(el: HTMLElement) {
+  const reader = readers.get(el)
+  if (reader) reader.lift = undefined
+}
 export const isEnd = (el: HTMLElement) => readers.get(el)?.atEnd(fromEnd(el)) ?? (fromEnd(el) <= END_MARGIN)
 
 // React also delivers wheels from portals and from scrollers inside a row.
@@ -84,6 +98,15 @@ export class Following {
   lost: 'his' | 'moved' | 'rows' | 'jump' = 'his'
   private pane?: HTMLElement
   private correction?: number
+  /** Set while the list stays lifted at its end (staysLifted). */
+  lift?: { px: number; room: () => void }
+  // Not under his finger or its throw: the keyboard goes down with that drag, the list with it, and this has nothing left to do.
+  private takeRoom(now = !this.held && !this.fling) {
+    if (!now) return
+    const lift = this.lift
+    this.lift = undefined
+    lift?.room()
+  }
   bind(el: HTMLElement) {
     this.pane = el
     readers.set(el, this)
@@ -98,6 +121,7 @@ export class Following {
       this.fling = undefined
       this.pressed = undefined
       this.pane = undefined
+      this.lift = undefined
       readers.delete(el)
     }
   }
@@ -165,9 +189,10 @@ export class Following {
     if (this.fling) this.coasts()
     this.held = down
     this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0, from: this.pane?.scrollTop ?? 0 } : null
-    this.nudge()
+    this.touched()
     if (!down) this.pending?.check()
     if (!down && this.pane) this.lifted(this.pane)
+    if (!down && this.state === 'free') this.takeRoom()
   }
   // A finger that stopped the glide to the newest message, or lay on the list as an answer landed, and
   // lifts without having moved the list up or down (a tap, a swipe back to the channels) has not left
@@ -205,6 +230,7 @@ export class Following {
         if (this.pane?.scrollTop !== at) return this.coasts()
         this.fling = undefined
         this.pending?.check()
+        if (this.state === 'free') this.takeRoom()
       }))
     }, MOMENT)
   }
@@ -234,6 +260,10 @@ export class Following {
     return this.held || performance.now() < this.his || Boolean(this.coasting && this.fling)
   }
   nudge(wheel = false) {
+    this.takeRoom()
+    this.touched(wheel)
+  }
+  private touched(wheel = false) {
     if (!this.rising?.waits) this.risen()
     if (wheel) this.coasting = false
     this.panEnded = false
@@ -355,6 +385,7 @@ export class Following {
   // The view is the reader's or the list's by where it is now, or as the caller knows it to be.
   settle(el: HTMLElement, state: 'end' | 'free' = isEnd(el) ? 'end' : 'free') {
     this.risen()
+    if (state === 'free') this.takeRoom()
     this.still(el)
     this.state = state
     this.at = el.scrollTop
@@ -369,6 +400,7 @@ export class Following {
     if (this.state !== 'end') return
     this.state = 'free'
     this.lost = why
+    this.takeRoom()
   }
   // His move toward older messages asked for them. It can be ahead of its scroll event.
   leave(el: HTMLElement) {
@@ -443,12 +475,12 @@ export class Following {
     if (reducedMotion() || document.visibilityState !== 'visible' || el.closest('[aria-hidden="true"], [data-covered]') || unfolding(el)) return
     const left = this.lowered
     this.risen()
-    const most = el.clientHeight / 2, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
+    const over = this.lift?.px ?? 0, most = (el.clientHeight - over) / 2, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
     if (Math.abs(way) < 1) return
     const moves: Element[] = []
     for (let row = rows.lastElementChild; row; row = row.previousElementSibling) {
       const box = row.getBoundingClientRect()
-      if (box.bottom < view.top - Math.max(way, 0)) break
+      if (box.bottom < view.top + over - Math.max(way, 0)) break
       moves.push(row)
     }
     if (!moves.length) return
@@ -555,6 +587,7 @@ export class Following {
   // screen, which on a touch screen has a pace of its own.
   glide(el: HTMLElement, to: 'end' | number | (() => number), tap = false, arrived?: () => void) {
     const end = to === 'end'
+    if (!end) this.takeRoom(true)
     this.runs++
     this.takeOver(el)
     this.still(el, true)
@@ -584,6 +617,7 @@ export class Following {
   // bar that hangs there (`under`). One the end will not let move leaves him at the newest message.
   // `from`: the stretch it is in has just landed between him and it, so what is in view says nothing.
   show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void, from?: 'above' | 'below') {
+    this.takeRoom(true)
     this.takeOver(el)
     let last = 0
     const rest = () => {

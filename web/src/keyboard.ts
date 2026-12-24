@@ -9,7 +9,7 @@ import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen } from './perf.ts'
 import { reducedMotion, sheetMotion } from './motion.ts'
-import { isEnd, readingList } from './follow.ts'
+import { isEnd, movesAgain, readingList, staysLifted } from './follow.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -201,10 +201,12 @@ const KEYBOARD_LEAD = 28
 // --kb-duration, --kb-curve and data-kb on the root. The chat's foot (the box with the line above it
 // and the jump button) and the chat's list move by transforms on the keyboard's own clock and curve, the box
 // covering the same fraction of its travel, from its home inset to 10pt above the keyboard;
-// nothing is laid out while the keyboard moves. The list trades its lift for room at its end (a
-// spacer) when the keyboard has come up, or before it goes down, in one frame with its scroll, so
-// what he was reading stays in view: at the end it stays at the end, scrolled up the same line
-// stays above the box. A move that turns halfway carries on from where the box is. Sheets open
+// nothing is laid out while the keyboard moves. A list kept at its end stays lifted while the
+// keyboard is up (follow.ts staysLifted), its top under the header. One read further up trades its
+// lift for room at its end (a spacer) when the keyboard has come up, or before it goes down, in one
+// frame with its scroll, so the same line stays above the box; so does one kept at its end, as soon
+// as it is touched or sent elsewhere. An iPhone draws that frame in 60 to 130 ms: as the first of
+// the way down, the box stood, then jumped. A move that turns halfway carries on from where the box is. Sheets open
 // over the chat rise with the keyboard by a transition (composer.css).
 //
 // The keyboard has already set off when this page hears of it (the app says when: data-kb-at), so
@@ -322,19 +324,24 @@ export function installKeyboardOverlay() {
     for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${height}px`)
   }
   // Room at the list's end and the list's own lift, set together; the scroll keeps the reader's
-  // place (at the end, at the end).
+  // place (at the end, at the end). Returns the list's own way: how far above its place it then stands, and is to
+  // stand. One he reads back in stays where it is; what its end does not leave it of that goes down with the box
+  // (before, a drag that sent the keyboard away had the list drop by the whole of it, at once).
   const trade = (chat: HTMLElement, list: HTMLElement | null, from: number, to: number, spacer: number) => {
+    if (list) movesAgain(list)
     const was = lifted(list)
     const top = list?.scrollTop ?? 0
     const end = list && isEnd(list)
     for (const x of list?.getAnimations() ?? []) if (x.id === 'kb-move') x.cancel()
-    if (list && readingList(list)) {
+    const his = list && readingList(list)
+    if (his && !was) {
       place(chat, to, to)
-      return false
+      return [Math.max(0, top - (list.scrollHeight - list.clientHeight)), 0]
     }
     place(chat, to, spacer)
-    if (list) list.scrollTop = end ? list.scrollHeight : top + was - (from - spacer)
-    return true
+    const at = end && !his ? list.scrollHeight : top + was - (from - spacer)
+    if (list && at !== top) list.scrollTop = at
+    return [from - spacer, to - spacer]
   }
   // The chat whose box a finger draws down with its sheet, the box's lift over the whole sheet, and where it rests.
   let held: { chat: HTMLElement; list: HTMLElement | null; full: number; rest: number } | null = null
@@ -351,7 +358,8 @@ export function installKeyboardOverlay() {
       for (const a of foot.getAnimations()) if (a.id === 'kb-move') a.cancel()
       // The list's room is traded for its lift once, as it sets off; from there the finger lays nothing out. One
       // he reads back in stays where it is, and has its room under the box already.
-      const moves = trade(chat, list, from, from, Math.min(from, rest))
+      const moves = !list || lifted(list) > 0 || !readingList(list)
+      trade(chat, list, from, from, Math.min(from, rest))
       if (!moves) passDown(chat, '--kb-spacer', `${Math.min(from, rest)}px`)
       held = { chat, list: moves ? list : null, full: liftFor(foot, covered(chat, keyboard)), rest }
       shown = -1
@@ -402,19 +410,20 @@ export function installKeyboardOverlay() {
     const moves = chats().map(chat => {
       const foot = footOf(chat), list = chat.querySelector<HTMLElement>(':scope > .chat-history')
       const from = lifted(foot), to = liftFor(foot, covered(chat, kb))
-      return { chat, foot, list, from, to, spacer: Math.min(from, to) }
+      // The room its end has now, or less: never more of it while the box is on its way.
+      return { chat, foot, list, from, to, spacer: Math.min(Math.max(0, from - lifted(list)), to) }
     })
     const still = reducedMotion()
     const runs: Animation[] = []
     for (const { chat, foot, list, from, to, spacer } of moves) {
       for (const a of foot?.getAnimations() ?? []) if (a.id === 'kb-move') a.cancel()
-      const moveList = trade(chat, list, from, to, spacer)
+      const way = trade(chat, list, from, to, spacer)
       if (still || from === to) continue
       const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
       // The keyboard and the two layers share the fraction of travel, not a
       // constant gap. Their resting insets differ at the two ends.
       if (foot) runs.push(foot.animate([from, to].map(lift => ({ translate: `0 ${-lift}px` })), timing))
-      if (list && moveList) runs.push(list.animate([from, to].map(lift => ({ translate: `0 ${spacer - lift}px` })), timing))
+      if (list && way.some(Boolean)) runs.push(list.animate(way.map(above => ({ translate: `0 ${-above}px` })), timing))
     }
     if (rises && runs.length) cursor(document.activeElement)
     // The keyboard set off when the app announced it, some milliseconds before this page heard:
@@ -447,7 +456,11 @@ export function installKeyboardOverlay() {
     }
     const done = () => {
       if (move !== mine) return
-      for (const { chat, list, to, spacer } of moves) if (to > spacer && chat.isConnected) trade(chat, list, to, to, to)
+      const soft = stand > 0 || keyboard >= THRESHOLD
+      for (const { chat, list, to, spacer } of moves) {
+        const room = () => { trade(chat, list, to, to, to) }
+        if (to > spacer && chat.isConnected && !(soft && list && staysLifted(list, to - spacer, room))) room()
+      }
       cursor()
       rested()
       room(true)

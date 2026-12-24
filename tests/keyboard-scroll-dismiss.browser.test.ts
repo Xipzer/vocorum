@@ -47,7 +47,11 @@ const focusBox = async (p: Page, keyboard: number) => {
 }
 const boxFocused = (p: Page) => p.evaluate(() => document.activeElement === document.querySelector('.app .chat .composer textarea'))
 const dismissals = (p: Page) => p.evaluate(() => (window as unknown as { perfLog(): { feel: Array<{ kind: string }> } }).perfLog().feel.filter((r) => r.kind === 'kb-dismiss-scroll').length)
-const list = async (p: Page) => (await p.locator('.app .chat .chat-history').boundingBox())!
+// What he sees of the list: kept at its end it stays as the keyboard lifted it, its top under the header.
+const list = async (p: Page) => {
+  const box = (await p.locator('.app .chat .chat-history').boundingBox())!, header = (await p.locator('.app .chat .chat-header').boundingBox())!, y = Math.max(box.y, header.y + header.height)
+  return { ...box, y, height: box.y + box.height - y }
+}
 
 // One finger along the points, a frame between moves (none for a flick). After each move: the list's
 // scroll and whether the box still has the focus, all before the finger lifts.
@@ -95,6 +99,29 @@ for (const [name, size] of sizes) {
       const before = await dismissals(p)
       letGoOnFirstScroll(await drag(p, cdp, line(r.x + r.width / 2, r.y + 60, r.y + 260)))
       await expect.poll(() => dismissals(p)).toBe(before + 1)
+    } finally { await p.context().close() }
+  }, 90_000)
+
+  test.skipIf(!behaviour || engine === 'webkit')(`${name} app: at the newest message the list goes down with the box under his finger, never at once`, async () => {
+    const p = await open(size)
+    try {
+      const cdp = await p.context().newCDPSession(p)
+      await focusBox(p, 300)
+      const r = await list(p), x = r.x + r.width / 2, at = () => p.locator('.app .chat .chat-history').evaluate((el) => ({ scroll: el.scrollTop, left: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) }))
+      const before = await at()
+      // Every way the keyboard's move gives a part of the page, as it is given.
+      await p.evaluate(() => { const w = window as unknown as { ways: string[][] }, given = Element.prototype.animate; w.ways = []
+        Element.prototype.animate = function (frames, how) { if (typeof how === 'object' && how.id === 'kb-move') w.ways.push([this.classList.contains('chat-foot') ? 'box' : 'list', (frames as Keyframe[]).map((k) => k['translate']).join(' to ')]); return given.call(this, frames, how) } })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: r.y + 60 }] })
+      for (let y = 70; y <= 100; y += 10) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: r.y + y }] }); await frames(p, 1) }
+      await expect.poll(() => boxFocused(p)).toBe(false)
+      const ways = await p.evaluate(() => (window as unknown as { ways: string[][] }).ways.slice(0, 2))
+      expect(ways.map(([part]) => part)).toEqual(['box', 'list'])
+      expect(ways[0]![1]).toMatch(/^0 -[23]\d\d(\.\d+)?px to 0 -?0px$/)
+      expect(ways[1]![1]).toBe(ways[0]![1])
+      const now = await at()
+      expect(before.scroll - now.scroll).toBeLessThan(60)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     } finally { await p.context().close() }
   }, 90_000)
 
