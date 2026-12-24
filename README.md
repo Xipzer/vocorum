@@ -202,7 +202,4 @@ Vocorum, but not sell it or a service built mainly on it.
 `vendor/discord-digital-twin` is MIT. The Inter font is under the SIL Open Font
 License 1.1. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-Music in our videos: ["Copacabana Phonk Rush"](https://budgetpixel.com/background-music/copacabana-phonk-rush-a5476f0a)
-by BudgetPixel AI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), edited.
-
 Vocorum is not affiliated with or endorsed by Discord Inc.
