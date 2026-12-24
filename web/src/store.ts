@@ -4581,6 +4581,8 @@ export const authorName = (bots: HubState['machine_bots'] | undefined, user: { b
 }
 /** The machine whose agent an author is, in a place that is for `machine`; null for a person. For the picture and the colour beside authorName. */
 export const writerMachine = (user: { bot?: boolean; writer?: Writer } | undefined, machine: string | null | undefined): string | null => (user?.bot ? (user.writer ? user.writer.machine : machine) ?? null : null)
+/** Whether one person, or one agent, wrote both. */
+export const sameWriter = ({ author: a }: Message, { author: b }: Message) => a.id === b.id && !a.writer === !b.writer && a.writer?.machine === b.writer?.machine && a.writer?.thread === b.writer?.thread
 /** The name of the thread an agent wrote from, where it is not the chat's own. */
 export const writerThread = (state: HubState | null | undefined, writer: Writer | undefined) => (writer?.thread && state ? byId(state.threads, writer.thread)?.name ?? null : null)
 /** A message's author as the chat names it, wherever the message is shown or named outside its row

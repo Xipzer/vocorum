@@ -11,7 +11,7 @@ import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
-import { hourCycle, plain } from './text.ts'
+import { agentWords, hourCycle, plain } from './text.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel } from './ModelBadge.tsx'
@@ -846,6 +846,32 @@ function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: 
       <div className="relay-text">
         {open ? <Markdown text={lines.join('\n')} ctx={ctx} /> : <div ref={preview} className="relay-preview">{inline(first, ctx, `${id}-0`)}</div>}
       </div>
+    </div>
+  )
+}
+
+/** What another agent wrote into this chat: its words as any others, and long ones folded. */
+export function AgentWords({ text, ctx }: { text: string; ctx: MarkdownContext }) {
+  const [open, setOpen] = useFold(false)
+  const [long, setLong] = useState(false)
+  const words = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = words.current
+    if (open || !el) return
+    const check = () => setLong(el.scrollHeight > el.clientHeight + 1)
+    check()
+    relayChecks.set(el, check)
+    relayWatch().observe(el)
+    return () => { relaySizes?.unobserve(el); relayChecks.delete(el) }
+  }, [open, text])
+  return (
+    <div className={`agent-words${open ? ' open' : ''}${long ? ' long' : ''}`} onClick={byWords}>
+      <div ref={words} className="agent-words-text"><Markdown text={agentWords(text)} ctx={ctx} runFooter={false} /></div>
+      {(long || open) && (
+        <button className="agent-words-fold" aria-expanded={open} onClick={(e) => refold(e.currentTarget.previousElementSibling as HTMLElement, () => setOpen(!open), open ? 'foot' : 0)}>
+          <Icon name="chevron" size={14} />{open ? 'Show less' : 'Show all'}
+        </button>
+      )}
     </div>
   )
 }

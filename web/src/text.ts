@@ -144,8 +144,8 @@ export function linksOf(message: Pick<Message, 'content' | 'embeds' | 'component
 
 // One line for a message where only text fits (a reply, a mention, a bookmark): its text,
 // else the text inside its components, else what it carries.
-export function summary(message: Pick<Message, 'content' | 'attachments' | 'flags' | 'components'>, userName?: (id: string) => string | null, channelName?: (id: string) => string | null): string {
-  return plain(message.content, userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
+export function summary(message: Pick<Message, 'content' | 'attachments' | 'flags' | 'components'> & { author?: Pick<Message['author'], 'writer'> }, userName?: (id: string) => string | null, channelName?: (id: string) => string | null): string {
+  return plain(message.author?.writer ? agentWords(message.content) : message.content, userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
 }
 
 // A project's wallpaper hue, from a fixed set that keeps clear of the status colours.
@@ -174,8 +174,10 @@ export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + nam
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 
-/** A prompt another agent sent, without the marks that say who: the head above it does (its bot's name for a sender without one, `**CLI:**`, and the line under it). */
-export const relayedWords = (content: string) => content.replace(/^-# » \*\*CLI:\*\* /, '-# » ').replace(/\n+-# from .+?(?: · thread \d+)?(?: · session ses_\w+)?(?=\n|$)/g, (line) => (/ · (thread|session) /.test(line) ? '' : line))
+/** What another agent wrote, as its own words: a prompt the chat's bot wrote out for it (Kimaki's formatEcho) is small print
+ *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. */
+export const agentWords = (content: string) => !content.startsWith('-# » ') ? content : content.split('\n')
+  .filter((line) => !/^-# (Queued at position \d|from .+ · (thread|session) )/.test(line)).map((line) => line.replace(/^-# /, '')).join('\n').replace(/^» (\*\*[^*\n]+:\*\*)?\s*/, '')
 
 // Scrolls glide unless reduced motion is asked for.
 export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')

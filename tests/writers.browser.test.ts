@@ -1,5 +1,6 @@
 // Another computer's agent writes into a chat: its own face and name above it, and the thread it wrote from. The chat's own
-// agent then begins anew under its own. WR_SHOTS=<folder> keeps pictures; WR_WEB takes them of another build of the app.
+// agent then begins anew under its own. WR_SHOTS=<folder> keeps pictures; WR_WEB takes them of
+// another build of the app, WR_THEME in another theme.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,6 +38,7 @@ async function computer(machine: string, name: string, color: string, discord: s
 }
 const thread = async (bot: Bot, name: string) => (await call(bot, `/api/v10/channels/${bot.project}/threads`, { name, type: 11 })).id as string
 const post = (bot: Bot, channel: string, content: string, more: object = {}) => call(bot, `/api/v10/channels/${channel}/messages`, { content, ...more })
+const LONG = Array.from({ length: 9 }, (_, i) => `Point ${i + 1}: the gear change has a sound of its own.`).join('\n\n')
 const over = (options: object) => ({ embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'aa', options })}` } }] })
 
 beforeAll(async () => {
@@ -59,6 +61,9 @@ beforeAll(async () => {
   // Another thread of the same computer.
   await post(studio, login, `-# » **CLI:** I need the same for the gear change.\n-# from studio · thread ${garden}`)
   await post(studio, login, 'You get it in a minute.')
+  await post(studio, garden, 'The gears are cut.')
+  await post(home, garden, LONG, over({ threadId: garden, sourceThreadId: shop }))
+  await post(studio, garden, `-# » **CLI:** The first line.\n${LONG.split('\n\n').map((line) => `-# ${line}`).join('\n')}\n-# Queued at position 1. Remove it with /clear-queue position:1\n-# from studio · thread ${login}`)
   await waitFor(async () => t.hub.sessions.summaryOf(login)?.machine === 'studio')
   online = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } })
   const up = once(online, 'clientReady')
@@ -72,8 +77,9 @@ afterAll(async () => { await browser?.close(); await online?.destroy(); await t?
 
 const at = (id: string) => `http://localhost:${t.hub.port}/#/c/${id}`
 const VIEWS = { desktop: { viewport: { width: 1280, height: 800 } }, phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } } as const
-async function open(view: keyof typeof VIEWS, id: string): Promise<{ page: Page; context: BrowserContext }> {
+async function open(view: keyof typeof VIEWS, id: string, says = 'engine'): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', ...VIEWS[view] })
+  if (process.env['WR_THEME']) await context.addInitScript((name) => localStorage.setItem('theme', name), process.env['WR_THEME'])
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
   const cdp = await context.newCDPSession(page)
@@ -84,7 +90,7 @@ async function open(view: keyof typeof VIEWS, id: string): Promise<{ page: Page;
   await page.getByText('Pair this device', { exact: true }).click()
   await page.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   await visit(page, at(id))
-  await page.locator('.message', { hasText: 'engine' }).first().waitFor()
+  await page.locator('.message', { hasText: says }).first().waitFor()
   return { page, context }
 }
 // Each block of messages: who is above it, and what it says.
@@ -105,8 +111,12 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${view}: 
   if (!process.env['WR_WEB']) {
     const got = await blocks(page)
     expect(got.map((b) => [b.who, b.from])).toEqual([['Studio PC', null], ['Home PC', 'Old rally car'], ['Studio PC', null], ['Studio PC', 'Gearbox'], ['Studio PC', null]])
-    expect(got.map((b) => b.words[0])).toEqual(['I recorded the engine at three speeds.', 'Does the recording at 4,000 turns loop without a gap?', 'It does. I cut it at a zero crossing.', expect.stringContaining('I need the same for the gear change.'), 'You get it in a minute.'])
-    expect(got[3]!.words[0]).not.toMatch(/CLI|from studio/)
+    expect(got.map((b) => b.words[0])).toEqual(['I recorded the engine at three speeds.', 'Does the recording at 4,000 turns loop without a gap?', 'It does. I cut it at a zero crossing.', 'I need the same for the gear change.', 'You get it in a minute.'])
+    expect(got[3]!.words[0]).toBe('I need the same for the gear change.')
+    // Written out by the chat's own bot or come over the hub: the same size, at the same edge.
+    const looks = await page.locator('.agent-words .paragraph').evaluateAll((all) => all.map((e) => [Math.round(e.getBoundingClientRect().left), getComputedStyle(e).fontSize, getComputedStyle(e).color].join()))
+    expect([looks.length, new Set(looks).size]).toEqual([2, 1])
+    expect(await page.locator('.agent-words-fold').count()).toBe(0)
     expect(await face(page, 'loop without a gap')).toContain('/den/')
     expect(await face(page, 'zero crossing')).toContain('/studio/')
     await page.locator('.writer-thread', { hasText: 'Old rally car' }).click()
@@ -114,6 +124,25 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${view}: 
     expect((await blocks(page)).map((b) => [b.who, b.from])).toEqual([['Home PC', null], ['Studio PC', 'Engine sound'], ['Home PC', null]])
   } else await visit(page, at(shop))
   if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-answered.png`) }) }
+  await context.close()
+}, 60_000)
+
+for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(process.env['WR_WEB']))(`${view}: only a long one folds, and opens with its arrow`, async () => {
+  const { page, context } = await open(view, garden, 'The gears are cut')
+  const folds = page.locator('.agent-words-fold'), words = page.locator('.agent-words-text')
+  await expect.poll(() => folds.count()).toBe(2)
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-long.png`) }) }
+  expect(await words.nth(1).textContent()).toMatch(/^The first line\.\s*Point 1.*its own\.$/s)
+  const before = (await words.first().boundingBox())!.height
+  expect(before).toBeLessThanOrEqual(111)
+  // A finger presses its words, a mouse the arrow.
+  if (view === 'phone') await words.first().tap({ position: { x: 60, y: 30 }, force: true })
+  else await folds.first().click()
+  await expect.poll(async () => (await words.first().boundingBox())!.height).toBeGreaterThan(before * 2)
+  expect(await folds.first().textContent()).toBe('Show less')
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-long-open.png`) }) }
+  await folds.first().click()
+  await expect.poll(async () => (await words.first().boundingBox())!.height).toBe(before)
   await context.close()
 }, 60_000)
 

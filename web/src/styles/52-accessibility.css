@@ -262,18 +262,20 @@ html[data-still],
 }
 /* What is folded in a chat opens under a finger by its words (unfold.ts byWords), and what has none beside it gets room.
    Rows of steps are lower than 44px and tile at their edges; an arrow reaches into the margin, open also down beside
-   the words; "Show all" under long code reaches up, over the code's last lines, as the next line is the message's. */
+   the words; "Show all" under long code or words reaches up, over their last lines, as the next line is the message's. */
 @media (pointer: coarse) {
   .steps,
   .run-fold,
   .relay-toggle,
-  .codeblock-fold {
+  .codeblock-fold,
+  .agent-words-fold {
     position: relative;
   }
   .steps::before,
   .run-fold::before,
   .relay-toggle::before,
-  .codeblock-fold::before {
+  .codeblock-fold::before,
+  .agent-words-fold::before {
     content: '';
     position: absolute;
     inset: -2px 0;
@@ -284,7 +286,8 @@ html[data-still],
   .relay.open .relay-toggle::before {
     bottom: -26px;
   }
-  .codeblock-fold::before {
+  .codeblock-fold::before,
+  .agent-words-fold::before {
     inset: -20px -8px -4px;
   }
 }

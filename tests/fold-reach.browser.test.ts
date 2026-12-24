@@ -139,3 +139,36 @@ test.skipIf(!behaviour)('with a mouse the words are words: they are selected, an
     await expect.poll(() => folded(p)).toEqual(['true', 'false'])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a long message of another agent opens by its words too, folds from its foot, and a hold is the message\'s', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Harbour letter' })
+  await thread.send(`-# » **CLI:** The tide tables are drawn.\n${Array.from({ length: 12 }, (_, i) => `\nSheet ${i} lies in the drawer under the window.`).join('')}\n-# from demo · thread ${chat}`)
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const fold = p.locator('.agent-words-fold'), now = () => fold.getAttribute('aria-expanded')
+    await fold.waitFor()
+    await p.waitForTimeout(500)
+    const at = async () => { const b = (await p.locator('.agent-words-text').boundingBox())!; return { x: b.x + b.width * 0.8, y: b.y + 50 } }
+    await holdRow(p.locator('.message', { has: p.locator('.agent-words') }))
+    await p.locator('.sheet-item').first().waitFor()
+    await p.waitForTimeout(300)
+    expect(await now()).toBe('false')
+    await p.goBack()
+    await expect.poll(() => p.locator('.sheet-item').count()).toBe(0)
+    await p.waitForTimeout(500)
+    const words = await at()
+    await p.touchscreen.tap(words.x, words.y)
+    await expect.poll(now).toBe('true')
+    await p.locator('.agent-words-text').scrollIntoViewIfNeeded()
+    await p.waitForTimeout(500)
+    const open = await at()
+    await p.touchscreen.tap(open.x, open.y)
+    await p.waitForTimeout(300)
+    expect(await now()).toBe('true')
+    await fold.scrollIntoViewIfNeeded()
+    const b = (await fold.boundingBox())!
+    await p.touchscreen.tap(b.x + b.width + 5, b.y - 14)
+    await expect.poll(now).toBe('false')
+  } finally { await p.context().close() }
+}, 60_000)

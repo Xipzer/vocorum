@@ -11,6 +11,7 @@ import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } fr
 type Bot = { token: string; machine: string; project: string }
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, friend: TestDevice
 let desk: Bot, laptop: Bot, kiosk: Bot, shop = '', login = '', sign = ''
+let roomId = ''
 
 const call = async ({ token }: Bot, path: string, json?: unknown, method = json === undefined ? 'GET' : 'POST') => {
   const response = await fetch(`${t.hub.localUrl}${path}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, ...(json !== undefined && { body: JSON.stringify(json) }) })
@@ -37,6 +38,7 @@ beforeAll(async () => {
   t = await startTestHub({ extensions: [] })
   owner = await pairedDevice(t.hub)
   const [room, corner] = [await t.hub.store.addGuild('Laptop Room'), await t.hub.store.addGuild('Kiosk Corner')]
+  roomId = room.id
   t.config.semiTrusted = ['kiosk']
   saveConfig(t.paths, t.config)
   desk = await computer('desk', [t.config.guildId, room.id])
@@ -119,6 +121,24 @@ test('what waits in the queue says it too, to whoever may know', async () => {
   // Who may read there and not what the desk has.
   expect((await t.hub.queues.readFor('1300000000000000009', at)).items[0]!.from).toEqual({ kind: 'agent', name: 'CLI', writer: {} })
   await online.destroy()
+})
+
+test('in a channel of nobody, the thread stays with the computer that works in it, whoever writes there', async () => {
+  const feed = t.hub.sessions.activity, seq = { desk: 0, laptop: 0 }, epochs = { desk: feed.hello('desk'), laptop: feed.hello('laptop') }
+  const runs = (machine: 'desk' | 'laptop', ...ids: string[]) => feed.report(machine, { epoch: epochs[machine], seq: ++seq[machine], threads: ids.map((id) => ({ id, running: true, workers: false, waiting: false })) })
+  runs('desk')
+  runs('laptop')
+  const { id: lobby } = await call(desk, `/api/v10/guilds/${roomId}/channels`, { name: 'lobby', type: 0 })
+  // The laptop's agent begins it with a question; the desk's takes it and answers.
+  const { id: at } = await call(laptop, `/api/v10/channels/${lobby}/threads`, { name: 'Till roll', type: 11 })
+  await post(laptop, at, { content: 'How many are left?' })
+  runs('desk', at)
+  const answer = await post(desk, at, { content: 'Four.' })
+  runs('desk')
+  const asked = [await post(laptop, at, { content: 'And at the back?' }), await post(laptop, at, { content: 'Hello?' })]
+  expect((await t.hub.inbox.machineIn(at)).machine).toBe('desk')
+  expect(await writer(owner, at, answer.id)).toBeUndefined()
+  for (const message of asked) expect(await writer(owner, at, message.id)).toEqual({ machine: 'laptop' })
 })
 
 test('the marks themselves', () => {

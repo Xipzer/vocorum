@@ -37,13 +37,13 @@ import { useWork, type Work } from './working.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
-import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
+import { AgentWords, Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -65,7 +65,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, fullStamp, headDay, headTime, pageStep, plain, relayedWords, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { Following, fromEnd, isEnd, listTop, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
@@ -1750,7 +1750,7 @@ const MessageItem = memo(function MessageItem({
         ) : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
-          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.author.writer ? relayedWords(message.content) : message.content} ctx={ctx} runFooter={message.author.bot} />))
+          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
           <EditedMark at={message.edited_timestamp} />
@@ -2231,7 +2231,7 @@ type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Me
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !questionNote(prev) && !questionNote(message) && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && prev.author.writer?.machine === message.author.writer?.machine && prev.author.writer?.thread === message.author.writer?.thread && !prev.author.writer === !message.author.writer && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !questionNote(prev) && !questionNote(message) && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
@@ -2272,7 +2272,7 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
       continue
     }
     if (!message.private_reply && !message.interaction_metadata && isToolOnly(message)) {
-      if (last?.kind === 'steps' && last.messages[0]!.author.id === message.author.id) last.messages.push(message)
+      if (last?.kind === 'steps' && sameWriter(last.messages[0]!, message)) last.messages.push(message)
       else {
         if (fold) fold.before = message.id
         out.push((fold = { kind: 'steps', id: message.id, messages: [message], head: !follows(prev, message), after: above }))
@@ -2285,9 +2285,9 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
     // Two or more retry lines right before the failure they led to fold into one line.
     if (isRetryOnly(message)) {
       let end = at
-      while (end < list.length && list[end]!.id !== reveal && isRetryOnly(list[end]!) && list[end]!.author.id === message.author.id) end++
+      while (end < list.length && list[end]!.id !== reveal && isRetryOnly(list[end]!) && sameWriter(list[end]!, message)) end++
       const next = list[end]
-      if (end - at >= 2 && next && next.author.id === message.author.id && isFailure(next)) {
+      if (end - at >= 2 && next && sameWriter(next, message) && isFailure(next)) {
         out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end), head: !follows(prev, message) })
         prev = before = list[end - 1]
         enter(sentAt(before!))
@@ -2296,7 +2296,7 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
       }
     }
     // Kimaki's "Switched model to …" line right after a /model receipt says the same thing again.
-    if (last?.kind === 'message' && last.message.type !== 23 && !last.switched && message.author.bot && message.author.id === last.message.author.id && (last.message.interaction_metadata ?? last.message.interaction)?.name === 'model' && !last.message.components?.length && isModelReceipt(last.message.content) && switchedLine(message.content)) {
+    if (last?.kind === 'message' && last.message.type !== 23 && !last.switched && message.author.bot && sameWriter(last.message, message) && (last.message.interaction_metadata ?? last.message.interaction)?.name === 'model' && !last.message.components?.length && isModelReceipt(last.message.content) && switchedLine(message.content)) {
       last.switched = message
       prev = message
       continue
