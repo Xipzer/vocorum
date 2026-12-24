@@ -90,6 +90,7 @@ import { AppReleases, sendDownload } from './app-releases.ts'
 import { FriendReleases } from './friend-releases.ts'
 import { Routines } from './routines.ts'
 import { FullAccess, drivesAgents } from './full-access.ts'
+import { Passes } from './passes.ts'
 import { Questions } from './questions.ts'
 import { ThreadNames } from './thread-names.ts'
 import { ThreadReading } from './thread-reading.ts'
@@ -265,6 +266,7 @@ export class Hub {
   readonly agentChats = new AgentChats(this)
   readonly threadNames: ThreadNames
   readonly threadReading: ThreadReading
+  passes: Passes
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
   readonly api: ClientApi
@@ -460,6 +462,7 @@ export class Hub {
     this.vault = new Vault(this)
     this.secretAsks = new SecretAsks(this)
     this.questions = new Questions(this)
+    this.passes = new Passes(this)
     this.discordCopy = new DiscordCopySwitch(this)
     this.fixtures = new Fixtures(this)
     this.linkPreviews = new LinkPreviews(this)
@@ -676,6 +679,8 @@ export class Hub {
     await timed('vault', () => this.vault.start())
     await timed('secret asks', () => this.secretAsks.start())
     await timed('questions', () => this.questions.start())
+    // Beside the rest: trying the lock takes a moment.
+    void this.passes.start().catch((error) => console.error('[passes]', error))
     await timed('discord copy', () => this.discordCopy.start())
     await timed('jobs', () => this.jobs.start())
     await timed('copy alarm', () => this.copyAlarm.start())
@@ -735,6 +740,7 @@ export class Hub {
     this.liveRuns.stop()
     this.jobs.stop()
     this.questions.stop()
+    await this.passes.stop()
     this.workspace.mail.stop()
     this.copyAlarm.stop()
     this.terminal.stop()
@@ -1481,7 +1487,7 @@ export class Hub {
 
   /** What the hub keeps beside a chat that is gone. A channel can be one conversation with an agent too (agent-chats.ts). */
   async chatRemoved(id: string) {
-    for (const kept of [this.boards, this.threadNames, this.workspace, this.jobs, this.secretAsks, this.questions, this.agentChats]) await kept.removed(id)
+    for (const kept of [this.boards, this.threadNames, this.workspace, this.jobs, this.secretAsks, this.questions, this.passes, this.agentChats]) await kept.removed(id)
   }
 
   private async removeGuild(id: string) {

@@ -4294,7 +4294,7 @@ export const nameOfChannel = (id: string) => {
   const state = store.data.state
   return (state && (byId(state.channels, id) ?? byId(state.threads, id))?.name) ?? null
 }
-nameWith({ user: nameOfUser, channel: nameOfChannel })
+nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? store.data.state?.passes?.[id]?.name ?? null })
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)

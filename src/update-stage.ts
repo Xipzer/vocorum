@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { hubAnswers, PARTIAL, snapshot, wholeDatabase } from './backup.ts'
+import { dropPasses, hubAnswers, PARTIAL, snapshot, wholeDatabase } from './backup.ts'
 import { folderOwner, stillRuns, thisProcess } from './folder-owner.ts'
 import { holdRestorer, outsideWriters, portOpened, readWord, recordSeen, seenSwitch, writeDurably } from './switch-fence.ts'
 import { hubPaths, type HubPaths } from './config.ts'
@@ -460,6 +460,8 @@ function putBack(paths: HubPaths, asked: Restore): string {
       undo(paths, stamp)
       return refuse(`${(error as Error).message}. The hub does not start on one of each`)
     }
+    // Before the request goes, not after: a start that dies in between undoes the swap, and no pass lives on beside older databases.
+    dropPasses(paths.root)
     fs.rmSync(claimedMarker(paths), { force: true })
     return `databases put back from ${asked.from} (an update was rolled back); what the hub had is kept beside them as *.failed-${stamp}`
   } finally {

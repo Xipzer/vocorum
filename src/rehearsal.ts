@@ -23,10 +23,10 @@ export const schedulesRun = () => !rehearsal() || said().includes('schedules')
 
 export const REHEARSAL_REFUSES = 'This hub runs on a copy of the data, to try something. Only the real hub does this.'
 
-const QUIETED = ['privateListener', 'copyAlerts', 'sharedServices', 'publicUrl', 'updates']
+const QUIETED = ['privateListener', 'copyAlerts', 'sharedServices', 'publicUrl', 'updates', 'passes']
 
 export function quiet<T extends { publicUrl?: unknown; updates?: unknown }>(config: T): T {
-  const { privateListener: _p, copyAlerts: _c, sharedServices: _s, ...rest } = config as T & Record<string, unknown>
+  const { privateListener: _p, copyAlerts: _c, sharedServices: _s, passes: _q, ...rest } = config as T & Record<string, unknown>
   return { ...rest, publicUrl: null, updates: 'off' } as unknown as T
 }
 

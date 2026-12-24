@@ -136,7 +136,7 @@ const INSTALLED = 'refs/vocorum/installed'
 const noteInstalled = (repo: string, commit: string) => git(repo, ['update-ref', INSTALLED, commit]).catch((error: Error) => void console.error('[updates] the installed version was not noted:', error.message))
 
 // What the hub's process is made of: two checkouts alike in it, both built, differ in the app alone.
-const PROGRAM = ['dist/hub.mjs', 'dist/schema.sql', 'bin', 'src/agent-programs', 'src/talk-programs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
+const PROGRAM = ['dist/hub.mjs', 'dist/schema.sql', 'bin', 'src/agent-programs', 'src/talk-programs', 'src/pass-door', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
 const programIn = (repo: string) => {
   try {
     return crypto.createHash('sha256').update(fs.readFileSync(path.join(repo, PROGRAM[0]!))).digest('hex')

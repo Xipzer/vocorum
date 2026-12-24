@@ -3,7 +3,9 @@
 Start as open as you like and add protection when you need it. Each level keeps
 your messages and adds to the one before. Nothing here is ever reachable from
 the internet: the hub only listens on this computer and, if you ask, on your
-private network.
+private network. One thing you can switch on yourself is different: while a
+[pass](passes.md) is alive, whoever has its link can speak to one small, locked
+program over a relay. It is off until you name a relay.
 
 | Level | Who can get in | What it costs you | How |
 |---|---|---|---|

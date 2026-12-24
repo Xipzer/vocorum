@@ -7,6 +7,7 @@ import { highlight } from './highlight.tsx'
 import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { documentText } from './document-text.ts'
 import { Icon } from './icons.tsx'
+import { FriendThread } from './passes.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
 import { displayText } from '../../src/secret-patterns.ts'
@@ -384,7 +385,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
         ctx.openRole!(role, e.currentTarget)
       } : undefined
       out.push(<span key={k} {...(open && { role: 'button', tabIndex: 0, onClick: open, onKeyDown: open })} className={`mention${rgb ? ' role-mention' : ''}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)
-    } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <span key={k} className="mention muted-mention">#unknown</span>)
+    } else if (channel) out.push(ctx.channelName(channel) ? <ChannelChip key={k} id={channel} name={ctx.channelName(channel)!} url={`${location.origin}/#/c/${channel}`} ctx={ctx} /> : <FriendThread key={k} id={channel} />)
     else if (ts) {
       const date = timestampDate(ts)
       out.push(date ? <TimeMention key={k} date={date} style={tsStyle} /> : m[0])

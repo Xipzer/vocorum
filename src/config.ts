@@ -84,6 +84,8 @@ export type HubConfig = {
   semiTrusted?: string[] | null
   // Guests may be made and let in (guests.ts). Absent: none is, and one made before is shut out.
   guests?: true | null
+  // Passes (passes.ts): the relays they may go over, the first for those made here. Absent: there are none.
+  passes?: { relays: string[] } | null
   // Services on this computer that machines use through the hub (shared-services.ts), by name.
   // kind whisper: an OpenAI speech-to-text server (speaches, whisper.cpp), url its /v1.
   sharedServices?: Record<string, SharedService> | null

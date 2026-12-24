@@ -203,6 +203,8 @@ export type HubState = {
   history?: { instance: string; versions: Record<string, number> }
   // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).
   features?: string[]
+  /** The friends' threads he uses by a pass, by the number they have in his messages (pass-list.ts). */
+  passes?: Record<string, { name: string; owner: string; state: string; ends_at: number }>
   // Where Workspace pages and the kit are served from; empty for the hub's own origin.
   workspace_origin?: string
   /** The forms agents put beside their threads that still wait for his answers, oldest first (open-forms.ts). */

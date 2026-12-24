@@ -461,7 +461,7 @@ export class Schedules {
     const channelId = typeof body['channel_id'] === 'string' && /^\d{1,20}$/.test(body['channel_id']) ? body['channel_id'] : null
     if (!channelId) throw new HttpError(404, 'Unknown channel')
     const channel = await this.hub.access.viewable(v.userId, channelId)
-    const content = kind === 'message' ? messageText(body['content']) : typeof body['content'] === 'string' ? body['content'] : ''
+    const content = messageText(body['content'])
     const flags = kind === 'message' ? Number(body['flags']) & MessageFlags.SuppressNotifications : 0
     const messageId = typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : null
     const delivery = kind === 'message' ? deliveryOf(body['delivery']) : null

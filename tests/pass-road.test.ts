@@ -1,0 +1,211 @@
+// The way of a pass: the lock holds on this system, and two hubs' small programs speak over a relay that sees sealed text.
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, expect, test, vi } from 'vitest'
+import { judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
+import { PassRoad, type Answer, type RoadOptions, type RoadState } from '../src/pass-road.ts'
+import { waitFor } from './helpers.ts'
+import { fakeRelay, passFolders } from './pass-kit.ts'
+
+const folders = passFolders(), roads: PassRoad[] = []
+let relay = await fakeRelay()
+afterEach(async () => { await Promise.all(roads.splice(0).map((r) => r.stop())) })
+const road = (o: Partial<RoadOptions>) => { const states: RoadState[] = [], r = new PassRoad({ dir: folders.dir, keep: folders.keep, relay: relay.url, key: crypto.randomBytes(32), state: (s) => states.push(s), ...o }); roads.push(r); r.start(); return Object.assign(r, { states }) }
+const up = (r: PassRoad & { states: RoadState[] }) => waitFor(() => r.states.includes('online') && r.id, { timeout: 20_000 }) as Promise<string>
+const SECRET = 'only-once'
+const owner = (ask?: RoadOptions['ask']) => {
+  const seen: { by: string; q: Record<string, unknown> }[] = []
+  return Object.assign(road({ ask: ask ?? (async (by, q) => { seen.push({ by, q }); return q['op'] === 'open' ? { ok: q['secret'] === SECRET || seen.some((s) => s.by === by && s.q['secret'] === SECRET) } : { ok: true, said: `heard ${String(q['op'])}` } }) }), { seen })
+}
+
+// The folder of the small program with one file in the place of its probe or beside it.
+const withFile = (name: string, text: string) => { const f = passFolders(); fs.writeFileSync(path.join(f.dir, name), text); return f }
+const runs = (pid: number) => { try { return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8')) } catch { return false } }
+const linux = process.platform === 'linux'
+
+test('nothing gets out of the lock of this system', { timeout: 60_000 }, async () => {
+  expect(await proveLock(folders.dir, folders.keep)).toMatchObject({ ok: true })
+})
+
+test('only a refusal of every attempt is a proof', { timeout: 60_000 }, async () => {
+  const { seen } = await proveLock(folders.dir, folders.keep) as { seen: Record<string, string> }
+  expect(judge(SYSTEM.platform, seen).ok).toBe(true)
+  // Each one left out, and each one that got through.
+  for (const name of Object.keys(seen).filter((n) => n !== 'started')) {
+    const { [name]: _, ...rest } = seen
+    expect(judge(SYSTEM.platform, rest), name).toEqual({ ok: false, why: `it is not known whether the lock holds for: ${name} (not tried)` })
+    expect(judge(SYSTEM.platform, { ...seen, [name]: 'reached' }), name).toMatchObject({ ok: false })
+    // One that could not be asked is no refusal either.
+    if (seen[name] === 'no') expect(judge(SYSTEM.platform, { ...seen, [name]: 'no: ENOENT' }), name).toMatchObject({ ok: false })
+  }
+  // A computer without the internet reaches nothing either.
+  const windows = { 'a file of the owner': 'no: EPERM', 'his folder': 'no: EPERM', writing: 'no: EPERM', 'writing beside itself': 'no: EPERM', 'this computer’s ports': 'no: EACCES', listening: 'no: EACCES', 'the internet': 'no: EACCES', 'the internet, by name': 'no: EAI_FAIL', 'the internet, without a connection': 'no: EACCES', 'another program’s life': 'no: EPERM', 'starting a program that stays': 'no: UNKNOWN', 'the owner’s settings': 'no' }
+  expect(judge('win32', windows)).toEqual({ ok: true })
+  for (const offline of ['no: silence', 'no: ENETUNREACH']) expect(judge('win32', { ...windows, 'the internet': offline })).toMatchObject({ ok: false })
+  expect(judge('sunos', windows)).toMatchObject({ ok: false })
+})
+
+test('a lock that lets something through is none, and nothing is started in it', { timeout: 60_000 }, async () => {
+  // The probe sees open doors where there is no lock.
+  const { spawnSync } = await import('node:child_process')
+  const out = spawnSync(process.execPath, [path.join(folders.dir, 'pass-probe.mjs')], { input: JSON.stringify({ mark: import.meta.filename, home: '/', keep: folders.keep, port: relay.port, pid: process.pid }), encoding: 'utf8', timeout: 20_000 }).stdout
+  expect(JSON.parse(out)).toMatchObject({ 'a file of the owner': 'reached', 'his folder': 'reached', writing: 'reached', 'this computer’s ports': 'reached' })
+  const f = withFile('pass-probe.mjs', `process.stdout.write(${JSON.stringify(out)})`)
+  expect(await proveLock(f.dir, f.keep)).toMatchObject({ ok: false, why: expect.stringContaining('from inside it reached: a file of the owner') })
+  await expect(startLocked({ dir: f.dir, file: 'pass-door.mjs' }, f.keep)).rejects.toThrow('its lock does not hold')
+  f.clean()
+})
+
+test('no lock, no start: a system without one, a Mac, a Linux without its tool', async () => {
+  const was = { ...SYSTEM }
+  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'darwin' }, 'don’t work on a Mac yet'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare' }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root']] as const) {
+    Object.assign(SYSTEM, change)
+    try {
+      expect(await proveLock(folders.dir, folders.keep)).toMatchObject({ ok: false, why: expect.stringContaining(why) })
+      await expect(startLocked({ dir: folders.dir, file: 'pass-door.mjs' }, folders.keep)).rejects.toThrow(why)
+    } finally { Object.assign(SYSTEM, was) }
+  }
+})
+
+test('a key in the environment for all users of a Windows is seen by its name', () => {
+  const listed = '\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\Environment\r\n    ComSpec    REG_EXPAND_SZ    C:\\Windows\\cmd.exe\r\n    PATHEXT    REG_SZ    .COM;.EXE\r\n    MADE_UP_API_KEY    REG_SZ    x\r\n    One Token    REG_SZ    y\r\n'
+  expect(keysForAll(listed)).toEqual(['MADE_UP_API_KEY', 'One Token'])
+})
+
+test('a changed program is proven anew before it starts', { timeout: 60_000 }, async () => {
+  const f = passFolders()
+  const child = await startLocked({ dir: f.dir, file: 'pass-door.mjs' }, f.keep)
+  child.kill('SIGKILL')
+  fs.writeFileSync(path.join(f.dir, 'pass-probe.mjs'), 'process.stdout.write(\'{"started":"yes","writing":"reached"}\')')
+  await expect(startLocked({ dir: f.dir, file: 'pass-door.mjs' }, f.keep)).rejects.toThrow('from inside it reached: writing')
+  f.clean()
+})
+
+test('node’s own fence is on where the program really runs', { timeout: 60_000 }, async () => {
+  const f = withFile('look.mjs', `import fs from 'node:fs'; import { spawnSync } from 'node:child_process'
+const codes = [() => fs.readFileSync('/proc/self/status'), () => { const r = spawnSync(process.execPath, ['-v']); if (r.error) throw r.error }, () => new Function('return 1')()].map((f) => { try { f(); return 'open' } catch (e) { return e.code ?? e.name } })
+process.stdout.write(codes.join())`)
+  const child = await startLocked({ dir: f.dir, file: 'look.mjs' }, f.keep)
+  let out = ''
+  child.stdout!.on('data', (c) => (out += c))
+  await new Promise((r) => child.once('close', r))
+  expect(out).toBe('ERR_ACCESS_DENIED,ERR_ACCESS_DENIED,EvalError')
+  f.clean()
+})
+
+// A home that is mounted with limits of its own, as many are: node lies in it, and must be read only in the room all the same.
+// An older mount drops what is not named, and the kernel refuses that in here (pass-old-mount.c).
+const compiler = ['/usr/bin/cc', '/usr/bin/gcc', '/usr/bin/clang'].find((f) => fs.existsSync(f))
+test.skipIf(!linux || !compiler).each(['the system’s', 'an older'])('node from a home with nosuid, nodev and noatime cannot be written from inside, with %s mount', { timeout: 90_000 }, async (which) => {
+  const f = passFolders(), at = path.join(f.keep, 'home'), script = path.join(f.keep, 'prove.mts'), older = path.join(f.keep, 'mount'), copy = path.join(f.keep, 'real-mount')
+  fs.mkdirSync(at)
+  fs.copyFileSync(fs.realpathSync('/usr/bin/mount'), copy)
+  execFileSync(compiler!, [`-DOLD_MOUNT="${copy}"`, '-o', older, path.join(import.meta.dirname, 'pass-old-mount.c')])
+  fs.writeFileSync(script, `const { proveLock, SYSTEM } = await import(${JSON.stringify(path.resolve(import.meta.dirname, '../src/pass-lock.ts'))}); SYSTEM.uid = 1000; console.log(JSON.stringify(await proveLock(${JSON.stringify(f.dir)}, ${JSON.stringify(f.keep)}))); process.exit(0)`)
+  const setup = `mount -t tmpfs -o size=400m,nosuid,nodev,noatime none "$1"; cp "$2" "$1/node"; ${which === 'an older' ? 'mount --bind "$5" /usr/bin/mount;' : ''} exec "$1/node" --import "$3" "$4"`
+  const out = execFileSync('unshare', ['--user', '--map-root-user', '--mount', 'sh', '-ec', setup, 'sh', at, fs.realpathSync(process.execPath), import.meta.resolve('tsx'), script, older], { encoding: 'utf8', timeout: 80_000 })
+  expect(JSON.parse(out.trim().split('\n').at(-1)!)).toMatchObject({ ok: true, seen: { 'its own node, to write': 'no: EROFS' } })
+  f.clean()
+})
+
+test.skipIf(!linux)('stop leaves no process', { timeout: 60_000 }, async () => {
+  const sam = owner()
+  await up(sam)
+  const pid = (sam as unknown as { child: { pid: number } }).child.pid
+  const under = (p: number): number[] => { try { return fs.readFileSync(`/proc/${p}/task/${p}/children`, 'utf8').trim().split(' ').filter(Boolean).flatMap((c) => [Number(c), ...under(Number(c))]) } catch { return [] } }
+  const all = [pid, ...under(pid)]
+  expect(all.length).toBeGreaterThan(1)
+  await sam.stop()
+  await waitFor(() => all.every((p) => !runs(p)))
+})
+
+test('the Mac’s rules name nothing but node and its own folder', () => {
+  const rules = macProfile('/opt/homebrew/Cellar/node/24/bin/node', '/Volumes/one/hub/a "b"')
+  expect(rules).toContain('(deny default)')
+  // Not the arguments and the environment of other programs.
+  expect(rules).toContain('(sysctl-name "hw.ncpu")')
+  expect(rules).not.toMatch(/sysctl-read\)|procargs|sysctl-name-prefix "kern/)
+  expect(rules).toContain('(subpath "/Volumes/one/hub/a \\"b\\"")')
+  expect(rules).not.toMatch(/subpath "\/Volumes\/one"|allow network|process-fork/)
+})
+
+test('a friend’s hub is let in with the secret, once, and asks', { timeout: 40_000 }, async () => {
+  const sam = owner(), id = await up(sam)
+  const mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
+  expect(await mia.ask({ op: 'read', before: '5', thread: 'another' })).toMatchObject({ ok: true, said: 'heard read' })
+  expect(mia.states).toContain('let-in')
+  expect(sam.seen.map((s) => s.q)).toEqual([{ op: 'open', secret: SECRET, calls: 'Mia' }, { op: 'read', before: '5' }])
+  expect(sam.seen[0]!.by).toBe(mia.id)
+  // What the relay carried: neither the secret nor a word, and only over the one address.
+  expect(relay.carried()).toContain(mia.id)
+  expect(relay.carried()).not.toMatch(/only-once|heard|Mia/)
+  expect(new Set(relay.paths)).toEqual(new Set(['/relay']))
+})
+
+test('somebody without the secret is thrown out, and hears nothing', { timeout: 40_000 }, async () => {
+  const sam = owner(), id = await up(sam), other = road({ to: { id, secret: 'guessed', calls: 'x' } })
+  expect(await other.ask({ op: 'read' })).toEqual({ ok: false, over: true, why: 'refused' })
+  expect(sam.seen.map((s) => s.q['op'])).toEqual(['open'])
+})
+
+test('the program is started anew when it dies, the friend’s too, without the secret', { timeout: 60_000 }, async () => {
+  const sam = owner(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
+  await mia.ask({ op: 'read' });
+  (mia as unknown as { child: { kill(s: string): void } }).child.kill('SIGKILL')
+  await waitFor(() => mia.states.includes('offline'))
+  expect(await mia.ask({ op: 'read' })).toMatchObject({ ok: true })
+  expect(sam.seen.filter((s) => s.q['op'] === 'open').map((s) => s.q['secret'])).toEqual([SECRET, null])
+})
+
+test('one that keeps dying is started ever later, until it has stood for a minute', () => {
+  vi.useFakeTimers()
+  try {
+    const r = road({}) as unknown as { wanted: boolean; failed: number; heard(m: object): void; gone(): void; retry(): void; run(): Promise<void> }
+    const run = vi.spyOn(r, 'run').mockResolvedValue()
+    r.wanted = true
+    const stood = (ms: number) => { r.heard({ t: 'online' }); vi.advanceTimersByTime(ms); r.gone(); r.retry() }
+    const waits = () => { run.mockClear(); let ms = 0; while (!run.mock.calls.length) { vi.advanceTimersByTime(500); ms += 500 } return ms }
+    expect([1_000, 1_000, 59_000, 61_000, 1_000].map((ms) => { stood(ms); return waits() })).toEqual([500, 1_000, 2_000, 500, 1_000])
+  } finally { vi.useRealTimers() }
+})
+
+test('the relay goes and comes back', { timeout: 60_000 }, async () => {
+  const sam = owner(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
+  await mia.ask({ op: 'read' })
+  const port = relay.port
+  await relay.stop()
+  await expect(mia.ask({ op: 'read' })).rejects.toThrow('away')
+  relay = await fakeRelay(port)
+  await waitFor(() => relay.here().length === 2, { timeout: 20_000 })
+  expect(await mia.ask({ op: 'read' })).toMatchObject({ ok: true })
+})
+
+test('what the program does not read in time is not kept for it', { timeout: 60_000 }, async () => {
+  const sam = owner(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
+  await mia.ask({ op: 'read' })
+  const { stdin } = (sam as unknown as { child: { stdin: object } }).child
+  Object.defineProperty(stdin, 'writableLength', { get: () => 9_000_000, configurable: true })
+  void mia.ask({ op: 'read' }).catch(() => {})
+  await waitFor(() => relay.here().length === 1)
+  Object.defineProperty(stdin, 'writableLength', { get: () => 0 })
+  await waitFor(() => relay.here().length === 2, { timeout: 20_000 })
+})
+
+test('an answer that says it is over ends the line; stop leaves no program', { timeout: 40_000 }, async () => {
+  let over = false
+  const sam = owner(async (): Promise<Answer> => (over ? { ok: false, over: true, why: 'ended' } : { ok: true })), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
+  await mia.ask({ op: 'read' })
+  over = true
+  expect(await mia.ask({ op: 'read' })).toMatchObject({ ok: false, over: true })
+  await sam.stop()
+  await waitFor(() => !relay.here().includes(id))
+  await expect(sam.ask({})).rejects.toThrow('away')
+})
+
+test('too much knocking shuts the door for a while', { timeout: 60_000 }, async () => {
+  const sam = owner(), id = await up(sam), others = Array.from({ length: 4 }, () => road({ to: { id, secret: 'no', calls: '' } }))
+  for (let i = 0; i < 30 && !sam.states.includes('stormed'); i++) await Promise.all(others.map((o) => o.ask({ op: 'read' }).catch(() => {})))
+  expect(sam.states).toContain('stormed')
+})

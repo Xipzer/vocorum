@@ -84,7 +84,7 @@ function component(c: Json, files: boolean, next: () => string): Json | null {
     ...(Array.isArray(c['items']) && { items: c['items'].map((i: Json) => ({ ...pick(i, ['description', 'spoiler']), media: pick(i['media'] ?? {}, PICTURE) })) }),
     ...(accessory && { accessory }), ...(Array.isArray(c['components']) && { components: components(c['components'], files, next) }) }
 }
-function components(list: Json[], files: boolean, next: () => string) {
+export function components(list: Json[], files: boolean, next: () => string) {
   return list.flatMap((c) => component(c, files, next) ?? [])
 }
 

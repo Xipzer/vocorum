@@ -1,0 +1,60 @@
+/* A pass in a chat (passes.tsx): its line reads as the line of a question between agents does (questions.css). */
+.pass-says {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--message-text, var(--text));
+  overflow-wrap: anywhere;
+}
+.pass-acts {
+  display: inline-flex;
+  column-gap: 12px;
+  margin-inline-start: 12px;
+}
+.pass-quiet,
+.pass-note {
+  color: var(--text-muted);
+}
+.pass-note {
+  margin: 0;
+  font-size: var(--fs-small, 13px);
+  line-height: 18px;
+}
+.pass-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+  margin: 8px 16px 0 var(--gutter);
+  /* Brought into sight, it stands clear of the fade at the list's foot. */
+  scroll-margin-bottom: 48px;
+  padding: 12px;
+  border: 1px solid var(--line-card);
+  border-radius: 8px;
+  font: var(--fw-regular) var(--fs-body) / 22px var(--font);
+}
+.pass-question p {
+  margin: 0;
+}
+.pass-who {
+  color: var(--text-muted);
+}
+.pass-who strong {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+/* His words, whole: nothing folded away. */
+.pass-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--message-text, var(--text));
+}
+.pass-question textarea {
+  width: 100%;
+  resize: vertical;
+}
+.pass-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -1,0 +1,198 @@
+// "Copy pass" in a thread's menu, and what stands in a chat while a pass lives: whose agent may read here until when, what it
+// asks, and in the friend's chat which thread his agent may use. A friend's question is shown whole, as plain text: nothing in
+// it is drawn, and it reaches the agent here only by a press.
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { Channel } from './api.ts'
+import { call } from './api.ts'
+import { copyText, showCopyResult } from './clipboard.tsx'
+import { because } from './failure.ts'
+import { Icon } from './icons.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { friendName, loadPasses, passNow, passesOn, usePasses, type FriendPass, type Pass, type PassQuestion } from './pass-list.ts'
+import { below, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
+import { store, THREAD_TYPES } from './store.ts'
+import { Switch } from './Switch.tsx'
+import { clock, untilTime } from './text.ts'
+
+export const COPY_PASS = 'Copy pass'
+const PRIVATE_THREAD = 12
+const HOUR = 60 * 60_000, DAY = 24 * HOUR
+type Found = { places: number; friends: number; names: string[] }
+type Made = { pass: Pass; link: string }
+class Finds extends Error { constructor(readonly found: Found) { super('found') } }
+
+const end = (id: string) => call(`/client/passes/${id}`, { method: 'DELETE' }).then(loadPasses)
+const orSay = (what: string) => (e: Error) => void store.fail(because(what, e))
+const change = (id: string, to: object) => call(`/client/passes/${id}`, { method: 'PATCH', body: JSON.stringify(to) }).then(loadPasses, orSay('The pass was not changed.'))
+
+function changeSheet(was: Pass, at: SheetAt): SheetSpec {
+  // As it is now: the notice it may be opened from is as old as the pass.
+  const pass = passNow(was.id) ?? was
+  const row = (field: 'ends_at' | 'unused_until') => (label: string, ms: number): SheetAction =>
+    ({ label, radio: true, checked: Math.abs(pass[field] - pass.made_at - ms) < 60_000, run: () => void change(pass.id, { [field]: pass.made_at + ms }) })
+  const last = row('ends_at'), wait = row('unused_until')
+  const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => pass.made_at + ms > Date.now()).map(([label, ms]) => row(label, ms))
+  return { at, title: 'Change pass', subtitle: pass.name, headings: [pass.used_at ? undefined : 'If nobody uses it', 'Used, it ends'], groups: [
+    ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),
+    still([['After a day', DAY], ['After 3 days', 3 * DAY], ['After 7 days', 7 * DAY], ['After 30 days', 30 * DAY]], last),
+  ] }
+}
+
+// Safari lets a page copy only within the press itself, and the pass is made by the hub first: so the promise of it is copied.
+async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void, how: { sure?: true; from?: 'now' } = {}) {
+  let made: Made | null = null
+  const link = call<Made | { found: Found }>(`/client/channels/${thread.id}/passes`, { method: 'POST', body: JSON.stringify(how) }).then((r) => {
+    if ('found' in r) throw new Finds(r.found)
+    made = r
+    void loadPasses()
+    return r.link
+  })
+  const say = async ({ pass }: Made) => {
+    // Where the chat's own line says the rest, and has Change and End, one word is enough.
+    await loadPasses()
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
+    if (lineInSight(pass.id)) return store.notice('Pass copied.', undefined, { pill: true })
+    store.notice(`Pass copied. Only this thread. Unused, it ends at ${clock(pass.unused_until)}; used, ${untilTime(pass.ends_at)}.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
+  }
+  try {
+    if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((text) => new Blob([text], { type: 'text/plain' })) })])
+    else if (!(await copyText(await link, ''))) throw new Error('not copied')
+    void say(made!)
+  } catch {
+    try {
+      await link
+    } catch (e) {
+      if (!(e instanceof Finds)) return void store.fail(because('No pass was made.', e as Error))
+      const { places, friends, names } = e.found
+      const says = [places && `Addresses, phone numbers or email stand here ${places === 1 ? 'once' : `${places} times`}.`, friends && `${names.slice(0, 3).join(', ')} ${names.length === 1 ? 'is' : 'are'} named.`].filter(Boolean).join(' ')
+      return open({ at, confirm: true, title: 'Your friend’s agent would read this too', subtitle: says, groups: [[
+        { label: 'Copy pass anyway', icon: 'copy', run: () => void copyPass(thread, at, open, { sure: true }) },
+        { label: 'Only what is written from now on', icon: 'clock', run: () => void copyPass(thread, at, open, { from: 'now' }) },
+      ]] })
+    }
+    // Made, and the clipboard did not take it: a press of its own does.
+    const ready = made!
+    open({ at, confirm: true, title: 'Your pass is ready', groups: [[{ label: 'Copy', icon: 'copy', run: () => void copyText(ready.link, '').then((ok) => (ok ? void say(ready) : showCopyResult(false, 'Could not copy. Try again.'))) }]] })
+  }
+}
+
+export const passAction = (thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction[] =>
+  !passesOn() || !THREAD_TYPES.has(thread.type) || thread.type === PRIVATE_THREAD ? [] : [{ label: COPY_PASS, icon: 'key', run: () => void copyPass(thread, at, open) }]
+
+// --- in the chat
+
+/** A pass's line stands on screen, in the chat he looks at. */
+function lineInSight(id: string) {
+  const row = document.getElementById(`pass-${id}`), pane = row?.closest('.messages')
+  if (!row || !pane) return false
+  const a = row.getBoundingClientRect(), b = pane.getBoundingClientRect()
+  return a.height > 0 && a.top >= b.top && a.bottom <= b.bottom && row.checkVisibility()
+}
+
+function Line({ id, icon = 'linked', children, note, acts }: { id?: string; icon?: 'linked' | 'key'; children: ReactNode; note?: ReactNode; acts: ReactNode }) {
+  return <div className="ask-row pass-row" id={id}><Icon name={icon} size={20} /><div className="pass-says"><span className="pass-line">{children}<span className="pass-acts">{acts}</span></span>{note && <span className="pass-note">{note}</span>}</div></div>
+}
+const Act = ({ label, run }: { label: string; run: (el: HTMLElement) => void }) => <button className="line-link" onClick={(e) => run(e.currentTarget)}><strong>{label}</strong></button>
+
+function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spec: SheetSpec) => void }) {
+  const read = pass.log.findLast((l) => l.what === 'read')
+  return <Line id={`pass-${pass.id}`} icon="key" acts={<>
+    <Act label="Change" run={(el) => open(changeSheet(pass, below(el)))} />
+    <Act label="End" run={() => void end(pass.id).catch(orSay('The pass was not ended.'))} />
+  </>} note={first && 'What your friend’s agent reads also goes to their model, and stays in their chats after the end.'}>
+    {pass.used_at
+      ? <><strong>{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {untilTime(read.at)}</span>}</>
+      : <>A pass for this thread is out. Unused, it ends at {clock(pass.unused_until)}</>}
+  </Line>
+}
+
+function Question({ pass, question: q }: { pass: Pass; question: PassQuestion }) {
+  const [text, setText] = useState<string | null>(null), [busy, setBusy] = useState(false)
+  const card = useRef<HTMLElement>(null)
+  const who = pass.calls ?? 'Your friend', draft = text ?? (q.state === 'draft' ? q.answer ?? '' : null)
+  const say = (body: object) => { setBusy(true); void call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { setText(null); return loadPasses() }, orSay('That did not reach the hub.')).finally(() => setBusy(false)) }
+  // His own answer: the box takes the keys, and it and its Send stand whole over the message box.
+  const own = text !== null
+  useLayoutEffect(() => {
+    if (!own) return
+    card.current!.querySelector('textarea')!.focus({ preventScroll: true })
+    card.current!.scrollIntoView({ block: 'nearest' })
+  }, [own])
+  return (
+    <section ref={card} className="pass-question" aria-label={`A question from ${who}`}>
+      <p className="pass-who"><strong>{who}</strong> asks.{q.state === 'waits' && !q.reason && ' Your agents don’t see this until you say so.'}</p>
+      <p className="pass-words" dir="auto">{q.text}</p>
+      {draft !== null && <>
+        <textarea className="settings-input" aria-label={`Your answer to ${who}`} rows={4} value={draft} onChange={(e) => setText(e.target.value)} />
+        <p className="pass-note">{q.state === 'draft' ? 'Your agent wrote this. Nothing has left yet.' : 'Nothing has left yet.'}</p>
+      </>}
+      {q.state === 'working' && draft === null && <p className="pass-note"><span className="working-dots" aria-hidden="true"><i /><i /><i /></span> Your agent is writing an answer. You see it before it leaves.</p>}
+      {q.state === 'waits' && q.reason && draft === null && <p className="pass-note">Your agent did not answer. You can ask it again.</p>}
+      <div className="pass-buttons">
+        {draft !== null
+          ? <button className="button small primary" disabled={busy || !draft.trim()} onClick={() => say({ act: 'send', text: draft })}>Send to {who}</button>
+          : q.state === 'waits' && <button className="button small primary" disabled={busy} onClick={() => say({ act: 'agent' })}>Let my agent answer</button>}
+        {draft === null && <button className="button small" disabled={busy} onClick={() => setText('')}>Answer myself</button>}
+        {text !== null && q.state !== 'draft' && <button className="button small" disabled={busy} onClick={() => setText(null)}>Back</button>}
+        <button className="button small" disabled={busy} onClick={() => say({ act: 'decline' })}>Don’t answer</button>
+      </div>
+    </section>
+  )
+}
+
+const stopUse = (f: FriendPass) => void end(f.id).catch(orSay('The pass was not stopped.'))
+const thread = (f: FriendPass) => <strong>{f.name}{f.owner ? `, at ${f.owner}’s` : ''}</strong>
+function FriendLine({ friend: f, first }: { friend: FriendPass; first: boolean }) {
+  return <Line acts={<Act label="Stop" run={() => stopUse(f)} />} note={first && `Your agent will read what ${f.owner || 'your friend'}’s thread says. Use passes only from people you trust.`}>
+    {f.state === 'reaching' ? <>{f.owner ? `${f.owner}’s` : 'Your friend’s'} Vocorum can’t be reached yet. It is tried again by itself</> : <>Your agent here may read and ask {thread(f)}, until {untilTime(f.ends_at)}</>}
+  </Line>
+}
+
+/** At the chat's end, as what an agent asked elsewhere is. */
+export function PassRows({ chat, open, follow }: { chat: string; open: (spec: SheetSpec) => void; follow: { grew: () => void } }) {
+  const all = usePasses()
+  const mine = all?.passes.filter((p) => p.thread === chat && !p.ended_at) ?? [], friends = all?.friends.filter((f) => f.chats.includes(chat) && f.state !== 'ended') ?? []
+  const asked = mine.flatMap((pass) => pass.questions.filter((q) => !q.ended_at).map((question) => ({ pass, question })))
+  const lines = [...mine.map((p) => p.used_at), ...asked.map(({ question }) => question.state), ...friends.map((f) => f.state)].join()
+  useLayoutEffect(() => { follow.grew() }, [follow, lines])
+  return <>
+    {mine.map((p) => <OwnPass key={p.id} pass={p} first={all!.passes.length === 1} open={open} />)}
+    {asked.map(({ pass, question }) => <Question key={question.id} pass={pass} question={question} />)}
+    {friends.map((f) => <FriendLine key={f.id} friend={f} first={all!.friends.length === 1} />)}
+  </>
+}
+
+/** A thread named in a message that is not here: a friend's, by a pass, or none he may see. */
+export function FriendThread({ id }: { id: string }) {
+  usePasses()
+  const name = useSyncExternalStore(store.subscribe, () => friendName(id))
+  return name ? <span className="mention"><Icon name="linked" size={14} /> {name}</span> : <span className="mention muted-mention">#unknown</span>
+}
+
+// --- Settings
+
+const WHY: Record<string, string> = { time: 'its time was over', you: 'you ended it', two: 'two Vocorums used it', left: 'your friend stopped it', gone: 'the thread is gone', off: 'passes were switched off', away: 'it could not be reached', ended: 'your friend ended it, or its time was over', old: 'it was too old' }
+export function PassesPage() {
+  const all = usePasses(), feedback = useFeedback()
+  if (!all) return <Page title="Passes"><Group><Outlines of="setting" label="Loading your passes" /></Group></Page>
+  if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
+  const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${untilTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? `${p.calls}’s agent, until ${untilTime(p.ends_at)}` : `Not used yet. Ends at ${clock(p.unused_until)}`}>
+    {!p.ended_at && <button className="button small soft-danger" onClick={() => void feedback.run(() => end(p.id), 'Ended.')}>End</button>}
+  </Item>
+  const friend = (f: FriendPass) => <Item key={f.id} label={`${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : `Until ${untilTime(f.ends_at)}`}>
+    {f.state !== 'ended' && <button className="button small soft-danger" onClick={() => void feedback.run(() => end(f.id), 'Stopped.')}>Stop</button>}
+  </Item>
+  return (
+    <Page title="Passes">
+      <Group note="A pass lets one friend’s agent read one thread of yours, and ask about it. You copy it in the thread’s menu.">
+        <Item label="Passes" note={all.on || all.switched ? 'While one is alive, whoever has its link can knock at one small, locked program on this hub. Off ends all of them.' : 'Off. Nobody can use a pass.'}>
+          <Switch label="Passes" checked={all.on} onChange={(on) => void feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
+        </Item>
+        <Feedback text={feedback.text} />
+      </Group>
+      {all.passes.length > 0 && <Group title="Yours">{all.passes.slice(0, 30).map(row)}</Group>}
+      {all.friends.length > 0 && <Group title="From friends">{all.friends.slice(0, 30).map(friend)}</Group>}
+    </Page>
+  )
+}

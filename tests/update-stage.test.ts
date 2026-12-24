@@ -85,7 +85,9 @@ test('the databases come back at the next start from the copy made when the hub 
     for (const taken of failures) {
       for (const db of DATABASES) migrate(path.join(t.paths.root, db), taken)
       await restoreOnStart(t.paths, copy, switching(t.paths))
+      fs.writeFileSync(path.join(t.paths.root, 'passes.db'), 'x')
       expect(await startOnce(t.paths)).toEqual([expect.stringMatching(/^databases put back from .*pre-switch-1 .*kept beside them as \*\.failed-/)])
+      expect(fs.existsSync(path.join(t.paths.root, 'passes.db'))).toBe(false)
       expect(pair(t.paths.root)).toEqual(both('when the hub stopped for the switch'))
       // Once only.
       expect(await startOnce(t.paths)).toEqual([])
@@ -107,6 +109,8 @@ test('putting the databases back is all or nothing: a failure after the first on
     await copyPair(t.paths, copy)
     for (const db of DATABASES) migrate(path.join(t.paths.root, db), 'migrated')
     await restoreOnStart(t.paths, copy, switching(t.paths))
+    const passes = path.join(t.paths.root, 'passes.db')
+    fs.writeFileSync(passes, 'x')
     // The first database is replaced; the second cannot be (the disk gives an error).
     const rename = fs.renameSync
     vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
@@ -118,6 +122,8 @@ test('putting the databases back is all or nothing: a failure after the first on
     vi.restoreAllMocks()
     expect(pair(t.paths.root)).toEqual(both('migrated'))
     expect(setAside(t.paths)).toEqual([])
+    // Nothing was put back, so the passes of these databases are still theirs.
+    expect(fs.existsSync(passes)).toBe(true)
     // The service starts the hub again: on the pair it had, never on half of each.
     expect(await startOnce(t.paths)).toEqual([])
     expect(pair(t.paths.root)).toEqual(both('migrated'))
@@ -155,6 +161,7 @@ test('a hub that dies at any point while the databases are put back leaves, afte
       // place with it can still be read.
       const left = (side: string) => (side.endsWith('-journal') ? `\0${taken}` : taken)
       for (const side of sides) fs.writeFileSync(path.join(t.paths.root, side), left(side))
+      fs.writeFileSync(path.join(t.paths.root, 'passes.db'), 'x')
       await restoreOnStart(t.paths, copy, switching(t.paths))
       const earlier = setAside(t.paths)
       claimFolder(t.paths)
@@ -177,6 +184,8 @@ test('a hub that dies at any point while the databases are put back leaves, afte
       const said = `died at change ${dies}`
       if (pair(t.paths.root).every((value) => value === 'when the hub stopped for the switch')) {
         outcomes.add('put back')
+        // Never a pass beside databases older than it.
+        expect(fs.existsSync(path.join(t.paths.root, 'passes.db')), said).toBe(false)
         // What the hub had is whole, in one place, under a name no earlier try used, with its logs:
         // none is left to be played into a copy.
         expect(added, said).toHaveLength(1)

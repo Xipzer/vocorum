@@ -14,7 +14,7 @@ import { snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { drivesAgents } from './full-access.ts'
-import { covered } from './guests.ts'
+import { components as drawn, covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
 import { bestMatches, namedIn, plain } from './thread-find.ts'
@@ -352,20 +352,39 @@ export class ThreadReading {
   }
 
   private async chat(machine: string, from: string | null, id: string, page: { before: string | null; limit: number }) {
+    if (this.hub.passes.carries(id)) return (await this.hub.passes.read(await this.worksIn(machine, from), id, page)) ?? refused()
     const target = await this.channel(id), asking = await this.asking(machine, from)
     if (!(await this.may(asking, target))) return refused(others(asking))
     const { rows, more } = page.limit ? await this.page(target!, page) : { rows: [], more: false }
-    const authors = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] } } })).map((u) => [u.id, u]))
-    const messages = rows.flatMap((row) => {
-      const author = row.flags & MessageFlags.Ephemeral ? null : authors.get(row.authorId)
-      return author ? (given(messageToAPI(row, author)) ?? []) : []
-    })
+    const messages = await this.written(rows)
     const project = await this.projectOf(target!)
     // Asked again: rights, or the message that pointed, can be gone since.
     const now = await this.channel(id)
     const again = await this.asking(machine, from), how = await this.may(again, now)
     if (!how) return refused(others(again))
     return { thread: this.about(now!, project, how === 'pointed'), messages, more }
+  }
+
+  /** The chat an agent works in, or the no for everybody. */
+  async worksIn(machine: string, from: string | null) {
+    return (await this.asking(machine, from)).chat
+  }
+
+  /** A page of a thread for whoever has a pass to it (passes.ts, which decides that he may). `from`: nothing from before. */
+  async passed(id: string, { before, limit, from }: { before: string | null; limit: number; from: number | null }) {
+    const thread = await this.channel(id)
+    if (!thread) return { messages: [], more: false }
+    const { rows, more } = await this.page(thread, { before, limit })
+    const since = rows.filter((row) => from === null || row.timestamp.getTime() >= from)
+    return { messages: await this.written(since, true), more: more && since.length === rows.length }
+  }
+
+  private async written(rows: Row[], outside = false) {
+    const authors = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] } } })).map((u) => [u.id, u]))
+    return rows.flatMap((row) => {
+      const author = row.flags & MessageFlags.Ephemeral ? null : authors.get(row.authorId)
+      return author ? (given(messageToAPI(row, author), outside) ?? []) : []
+    })
   }
 
   // Oldest first. A thread's start is the message it was made from, as in the app.
@@ -422,13 +441,14 @@ export class ThreadReading {
 
 // Written out field by field, so what is added to a message later is not in it either. Keys are covered, and a link to a
 // file opens to nobody by itself (guests.ts).
-function given(message: ReturnType<typeof messageToAPI>) {
+// `outside`: for another Vocorum. The numbers behind buttons and what only a program reads (a footer) stay here.
+function given(message: ReturnType<typeof messageToAPI>, outside = false) {
   const { id, timestamp, author, content, embeds, components, attachments } = message
   return covered({
     id, timestamp, content,
     author: { username: author.username, global_name: author.global_name ?? null, bot: author.bot ?? false },
-    embeds: (embeds ?? []).map((e) => ({ title: e.title, description: e.description, footer: e.footer && { text: e.footer.text } })),
-    components: components ?? [],
+    embeds: (embeds ?? []).map((e) => ({ title: e.title, description: e.description, ...(!outside && { footer: e.footer && { text: e.footer.text } }) })),
+    components: outside ? drawn((components ?? []) as Parameters<typeof drawn>[0], false, () => '') : (components ?? []),
     attachments: (attachments ?? []).map((a) => ({ filename: a.filename })),
   })
 }

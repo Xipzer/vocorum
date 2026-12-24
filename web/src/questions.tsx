@@ -17,7 +17,7 @@ import { refold } from './unfold.ts'
 
 type State = 'waits' | 'answering' | 'answered' | 'failed' | 'stopped'
 type Question = {
-  id: string; direction: 'asks' | 'is_asked'; other: { id: string; name: string; computer: string } | null; text: string; state: State
+  id: string; direction: 'asks' | 'is_asked'; other: { id: string; name: string; /** None: a friend's thread, by a pass. */ computer: string | null } | null; text: string; state: State
   for_person: boolean; asleep_until: number | null; asked_at: number; ended_at: number | null; reason?: string
 }
 
@@ -26,7 +26,7 @@ const isOpen = (state?: State) => state === 'waits' || state === 'answering'
 
 // --- What a message says of a question: the order beside its words, one computer's to another's.
 
-type Note = { id: string; asks: boolean; /** The other thread. */ thread?: string; /** How it ended; `answering` where it is only a word in between. */ state?: State; reason?: string; /** What was asked, as the message has it: enough where the hub's list no longer goes back so far. */ words: string }
+type Note = { id: string; asks: boolean; /** The other thread. */ thread?: string; /** A friend whose agent asks by a pass: no thread that is here. */ friend?: string; /** How it ended; `answering` where it is only a word in between. */ state?: State; reason?: string; /** What was asked, as the message has it: enough where the hub's list no longer goes back so far. */ words: string }
 const notes = new WeakMap<Message, Note | null>()
 const PREFIX = 'kimaki-send-v2:'
 
@@ -34,8 +34,10 @@ function read(message: Message): Note | null {
   const footer = message.author.bot ? message.embeds?.find((e) => e.footer?.text?.startsWith(PREFIX))?.footer?.text : undefined
   if (!footer) return null
   try {
-    const { question, asker, answers } = (JSON.parse(footer.slice(PREFIX.length)) as { options?: { question?: string; asker?: { thread?: string }; answers?: { id: string; thread?: string; state?: State; reason?: string } } }).options ?? {}
-    if (typeof question === 'string') return { id: question, asks: false, thread: asker?.thread, words: message.content }
+    const { question, asker, answers } = (JSON.parse(footer.slice(PREFIX.length)) as { options?: { question?: string; asker?: { thread?: string; name?: string }; answers?: { id: string; thread?: string; state?: State; reason?: string } } }).options ?? {}
+    if (typeof question === 'string') return asker?.name && !asker.thread
+      ? { id: question, asks: false, friend: asker.name, words: message.content.split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2)).join('\n') }
+      : { id: question, asks: false, thread: asker?.thread, words: message.content }
     if (typeof answers?.id === 'string') return { id: answers.id, asks: true, thread: answers.thread, state: answers.state, reason: answers.reason, words: /"(.*)"/.exec(message.content.split('\n\n')[0]!)?.[1] ?? message.content }
   } catch { /* Words that only begin like it. */ }
   return null
@@ -119,6 +121,7 @@ const WHY: Record<string, [asking: string, asked: string]> = {
   expired: ['nobody answered in time', 'nobody answered in time'],
   gone: ['that thread was deleted', 'this thread was deleted'],
   unshown: ['others read here who may not see it', 'others read there who may not see it'],
+  unsaid: ['your friend did not answer, or the pass has ended', 'your friend did not answer, or the pass has ended'],
 }
 
 type LineProps = { thread: string; asks: boolean; question?: Question; note?: Note; words: string; at: string; ctx: MarkdownContext; onError: (e: unknown) => void }
@@ -144,9 +147,10 @@ function Line({ thread, asks, question, note, words, at, ctx, onError }: LinePro
     return () => size.disconnect()
   }, [all, words])
   const name = plain(other?.name ?? '', ctx.userName, ctx.channelName) || 'another thread'
-  const who = other
+  const friends = other?.computer === null
+  const who = other && !friends
     ? <a className="line-link" href={`#/c/${other.id}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goTo(`#/c/${other.id}`) }}><strong>{name}</strong></a>
-    : <strong>{asks ? name : 'Another thread'}</strong>
+    : <strong>{asks ? name : note?.friend ? plain(note.friend, ctx.userName, ctx.channelName) : 'Another thread'}</strong>
   const stop = () => {
     setStopping(true)
     call(`/client/questions/${question!.id}/stop`, { method: 'POST' }).catch((e: Error) => { setStopping(false); onError(new Error(because('The question was not stopped.', e))) })
@@ -156,7 +160,7 @@ function Line({ thread, asks, question, note, words, at, ctx, onError }: LinePro
   const until = question?.asleep_until
   const why = WHY[note?.reason ?? question?.reason ?? '']
   const says: ReactNode = state === 'waits' ? 'waits'
-    : state === 'answering' ? question?.for_person ? (asks ? 'waits for you there' : 'waits for you') : until && until > Date.now() ? `asleep until ${headTime(new Date(until).toISOString())}` : <><span className="working-dots" aria-hidden="true"><i /><i /><i /></span>answering</>
+    : state === 'answering' ? question?.for_person ? (friends ? 'waits for your friend' : asks ? 'waits for you there' : 'waits for you') : until && until > Date.now() ? `asleep until ${headTime(new Date(until).toISOString())}` : <><span className="working-dots" aria-hidden="true"><i /><i /><i /></span>answering</>
     : state === 'failed' ? `no answer${why ? `: ${why[asks ? 0 : 1]}` : ''}`
     : state
   return <>

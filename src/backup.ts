@@ -27,10 +27,11 @@ import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 // hub that is put back is given it again. Nor the Kimaki and OpenCode the hub installed for itself
 // (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. Nor what
 // talking runs on, and its bot's key (talk-setup.ts): `vocorum talk setup` makes them again. Nor the
-// dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). These are
+// dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). Nor passes and their
+// keys (passes.ts): put back, an ended one would be alive again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|dock\.db(-(wal|shm|journal))?|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -361,6 +362,11 @@ export async function hubAnswers(paths: HubPaths): Promise<boolean> {
 
 // Restores a backup into this machine's hub folder. The folder must be empty, or --replace
 // moves what is there aside first. The hub must not be running.
+/** A hub that is put back has no pass, and no key of one is left lying beside it (passes.ts). */
+export function dropPasses(root: string) {
+  for (const side of ['', '-wal', '-shm', '-journal']) fs.rmSync(path.join(root, `passes.db${side}`), { force: true })
+}
+
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = performance.now()
   let source = path.resolve(dir)
@@ -398,6 +404,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     // space): the hub never writes into one. The rest as copies of its own.
     files = copyTree(source, root, { link: (parts) => LINKED.has(parts[0]!) })
     fs.rmSync(path.join(root, 'manifest.json'), { force: true })
+    dropPasses(root)
     const docks = path.join(root, DOCKS)
     if (fs.existsSync(docks)) {
       // The hub is back without them too: they are made again with the other person.
@@ -413,6 +420,8 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (manifest?.talk_bot && !(await ownTalkBot(paths))) await revokeTalkBot(root, manifest.talk_bot).catch((error: unknown) => {
       problems.push(`the key of the Talk bot could not be taken back, so Talk cannot be turned on in the app (${String((error as Error).message)}). Run: vocorum talk setup --replace`)
     })
+    // Only now: had anything failed, the folder moved aside would be the hub's again, with its passes.
+    if (movedAside) dropPasses(movedAside)
   } finally {
     releaseFolder(paths, 'restore')
   }

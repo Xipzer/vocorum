@@ -21,6 +21,8 @@ export const SECRET_PATTERNS: Record<string, RegExp> = {
   slack_token: /xox[baprs]-[A-Za-z0-9-]{10,}/g,
   telegram_bot_token: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g,
   private_key_block: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
+  // Opens one thread to whoever has it (passes.ts).
+  vocorum_pass: /vocorum-pass:[A-Za-z0-9_-]{40,600}/g,
   // Only the first eyJ of an unbroken run can start a token (a later one would end at the same
   // dot), so the look-behind skips the others: without it a long run is read again from every
   // eyJ in it. It matches exactly what the pattern matches without it.
