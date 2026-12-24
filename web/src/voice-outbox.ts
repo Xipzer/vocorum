@@ -438,7 +438,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         d = await readable(d)
         const had = unkept.get(key)
         unkept.delete(key)
-        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta)).id
+        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta, undefined, new AbortController())).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
         // A receipt can beat the HTTP response. Expose the actual upload to the matcher.
@@ -460,7 +460,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (how.via) return how.via('', [d.attachment!], nonce)
         const receipt = new Promise<void>(resolve => awaitingReply.set(key, resolve))
         try {
-          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) }, signal), undefined, 'The hub did not answer. Recording kept.')
+          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) }, signal), undefined, 'The hub did not answer. Recording kept.', bySelf ? 3_000 : undefined)
           return await Promise.race([receipt, reply])
         } finally { awaitingReply.delete(key) }
       }

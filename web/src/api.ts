@@ -504,11 +504,17 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
 /** Asks the hub something that must come to an end: a request it never answers (the connection died without
  *  a word, a phone's web view was put to sleep with it open) stays open for good, and holds up all that waits
  *  on it. After `ms`, or once `stop` is aborted, it counts as not reached (ApiError 0). `wait`: starts the
- *  limit again, for a transfer that is still moving; with `ms` null there is none until then. */
-export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (ms: number) => void) => Promise<T>, stop = new AbortController(), words = LOST): Promise<T> {
+ *  limit again, for a transfer that is still moving; with `ms` null there is none until then. `stuck`: for what
+ *  goes again by itself, how long it may have stood still once the hub is back (endStuck). */
+export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (ms: number) => void) => Promise<T>, stop = new AbortController(), words = LOST, stuck?: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    let late: number | undefined, over = false
-    const end = () => { over = true; window.clearTimeout(late) }
+    let late: number | undefined, look: number | undefined, over = false, moved = clocks()
+    const back = () => {
+      const at = moved
+      window.clearTimeout(look)
+      look = window.setTimeout(() => { if (moved === at) stop.abort() }, Math.max(0, stuck! - since(at)))
+    }
+    const end = () => { over = true; window.clearTimeout(late); window.clearTimeout(look); onTheirWay.delete(back) }
     const wait = (ms: number, slept = false) => {
       window.clearTimeout(late)
       if (over) return
@@ -517,10 +523,18 @@ export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (m
       late = window.setTimeout(() => (!slept && Date.now() - due > 5_000 ? wait(ms, true) : stop.abort()), ms)
     }
     stop.signal.addEventListener('abort', () => { end(); reject(new ApiError(0, words)) }, { once: true })
+    if (stuck !== undefined) onTheirWay.add(back)
     if (ms !== null) wait(ms)
-    ask(stop.signal, (ms) => wait(ms)).then(resolve, reject).finally(end)
+    ask(stop.signal, (ms) => { moved = clocks(); wait(ms) }).then(resolve, reject).finally(end)
   })
 }
+// By both clocks: the page's own stands still while a phone sleeps, and the device's may be set back.
+const clocks = () => ({ page: performance.now(), device: Date.now() })
+const since = (at: { page: number; device: number }) => Math.max(performance.now() - at.page, Date.now() - at.device)
+const onTheirWay = new Set<() => void>()
+/** The hub is in reach again. What went out on the line that was lost may never be answered, and had its whole limit
+ *  still to wait, with all that he sent after it: one that has stood still ends now, and goes again. */
+export const endStuck = () => { for (const back of [...onTheirWay]) back() }
 
 // A file is waited for as long as it moves, however slow the uplink: a long note on a phone's uplink can take
 // longer to send than to record. It ends only when nothing has gone for STALL_WAIT, or the hub has not answered
@@ -530,6 +544,9 @@ export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (m
 const STALL_WAIT = 60_000
 const STORE_WAIT = 120_000
 const unseen = (bytes: number) => STORE_WAIT + Math.min(bytes / 2, 86_400_000)
+// How long one may stand still with the hub back in reach: the app and a small file say nothing until a request ends,
+// and that is given 10 kB/s.
+const stillMs = (bytes: number) => 3_000 + Math.min(bytes, PARTS_FROM) / 10
 /** How much longer a transfer may take, having got this far (0 to 1). */
 export const movedWait = (part: number) => (part >= 1 ? STORE_WAIT : STALL_WAIT)
 
@@ -671,7 +688,7 @@ export const api = {
     if (body.name) named.set(channelId, [...(named.get(channelId) ?? []), body.name])
     return repeated<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }, was === undefined ? {} : { late: () => ({ if_name: [was, ...(named.get(channelId) ?? [])] }) })
   },
-  /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
+  /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early, for one that is begun again by itself. One that has stopped moving
    *  ends by itself, as a hub not reached: never two uploads of one file at once. `parts`: the name this upload goes
    *  on under where it stopped (upload-parts.ts), for a hub that can; `hub`: told its name
    *  there then, and how much of it is there. */
@@ -718,7 +735,7 @@ export const api = {
     if (native) return call<Attachment>('/client/uploads', { method: 'POST', body: form, signal })
     const { type, bytes } = await bytesOf(form)
     return post<Attachment>('/client/uploads', { 'content-type': type }, bytes, moved, signal)
-  }, stop),
+  }, stop, LOST, stop && stillMs(file.size)),
   search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
   services: () => call<{ available: boolean; services: Service[]; host?: ServicesHost; replicas?: ReplicaReports }>('/client/services'),

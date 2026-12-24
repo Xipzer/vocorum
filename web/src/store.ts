@@ -1720,6 +1720,9 @@ class Store {
     const firstPage = !older && (!current || current.initialPending || current.initialFailed)
     const keep = inPlace && !older && !firstPage && Boolean(current?.list.length)
     this.setMessages(channelId, { ...current, list: current?.list ?? [], hasMore: firstPage ? false : current?.hasMore ?? true, loading: true, initialPending: firstPage, initialFailed: undefined })
+    // Not from the hub's answer: on a line that swallows the question it never comes, and what he had written was
+    // nowhere to be seen after a restart.
+    if (firstPage) this.showWaiting(channelId)
     // A refresh that has not answered in CATCH_UP_MS is given up and counts as failed: the
     // channel can load nothing else meanwhile, the gap of an overdue catch-up included.
     const catchUp = !older && (refresh || current?.staleFrom) ? new AbortController() : undefined
@@ -1878,11 +1881,12 @@ class Store {
    *  failed to get them, or after `ms`, whichever is first. A phone slides a chat in only then
    *  (App.tsx open), so what slides in is the chat and not its loading skeleton. */
   messagesReady(channelId: string, ms: number): Promise<void> {
-    if (this.data.messages[channelId]?.list.length) return Promise.resolve()
+    const shows = (m = this.data.messages[channelId]) => Boolean(m && m.list.length && !(m.initialPending && m.list.every((r) => r.local)))
+    if (shows()) return Promise.resolve()
     void this.loadMessages(channelId).catch(() => {})
     // Rows (the hub's page, or a page this device kept, read from disk first), or a load that
     // ended without any (failed): either way the wait is over.
-    return this.until(() => { const m = this.data.messages[channelId]; return !!m && (m.list.length > 0 || !m.loading) }, ms)
+    return this.until(() => { const m = this.data.messages[channelId]; return !!m && (shows(m) || !m.loading) }, ms)
   }
 
   /** Until no page of this chat is being read any more, `ms` at the longest. */

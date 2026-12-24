@@ -28,7 +28,7 @@ const outcome = (job: Promise<{ id: string }>) => {
   job.then((a) => { state.is = a.id }, (e: { status?: number }) => { state.is = `ended ${e.status}` })
   return state
 }
-let api: typeof import('../web/src/api.ts')['api']
+let api: typeof import('../web/src/api.ts')['api'], endStuck: () => void
 const file = (bytes = 10) => new Blob([new Uint8Array(bytes)])
 
 beforeEach(async () => {
@@ -39,7 +39,7 @@ beforeEach(async () => {
   invoke.mockReset()
   vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout, clearTimeout }))
   vi.stubGlobal('XMLHttpRequest', Request)
-  ;({ api } = await import('../web/src/api.ts'))
+  ;({ api, endStuck } = await import('../web/src/api.ts'))
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -86,6 +86,40 @@ test('a phone that slept through the limit gives what was moving one more', asyn
   expect(is.is).toBe('going')
   await vi.advanceTimersByTimeAsync(61_000)
   expect(is.is).toBe('ended 0')
+})
+
+const up = (bytes = 10, stop: AbortController | undefined = new AbortController()) => outcome(api.upload(file(bytes), 'back.bin', undefined, undefined, stop))
+test('the hub is back: a file that has stood still since before ends at once, and goes again', async () => {
+  const is = up()
+  await vi.advanceTimersByTimeAsync(10_000)
+  endStuck()
+  await vi.advanceTimersByTimeAsync(0)
+  expect([is.is, Request.all[0]!.aborted]).toEqual(['ended 0', true])
+})
+test('the hub is back: one on a slow line has its time, and one that moves goes on', async () => {
+  const still = up(200_000), small = up()
+  await vi.advanceTimersByTimeAsync(5_000)
+  endStuck()
+  await vi.advanceTimersByTimeAsync(0)
+  expect([still.is, small.is]).toEqual(['going', 'ended 0'])
+  const moving = up(200_000)
+  await vi.advanceTimersByTimeAsync(5_000)
+  endStuck()
+  await vi.advanceTimersByTimeAsync(1_000)
+  Request.all[2]!.gone(40)
+  await vi.advanceTimersByTimeAsync(11_000)
+  expect(still.is).toBe('going')
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(still.is).toBe('ended 0')
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(moving.is).toBe('going')
+})
+test('the hub is back: a file nobody would send again is waited for as before', async () => {
+  const is = outcome(api.upload(file(), 'form.bin'))
+  await vi.advanceTimersByTimeAsync(30_000)
+  endStuck()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(is.is).toBe('going')
 })
 
 test('the app: a piece that never leaves ends the upload, and the app is told', async () => {

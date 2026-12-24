@@ -23,7 +23,7 @@
 // them twice. What he sends after it in that chat waits behind it, unless one of its files failed. The hub is told of it
 // before that, and sends it by itself when this page cannot (`handOver`, when-uploaded.ts); what waits behind it goes
 // the same way, in his order.
-import { ApiError, api, within, type Attachment, type Message } from './api.ts'
+import { ApiError, api, endStuck, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
@@ -1270,6 +1270,7 @@ const back = () => {
   // A send left unanswered went out on the connection that has just been lost: it goes again now. One
   // that has only just gone (the page's first connection comes right after it) is on its way.
   if (keepsNonces() && Math.max(performance.now() - asked.page, Date.now() - asked.device) > 3_000) asking?.abort()
+  endStuck()
   for (const l of backs) l()
   remind()
 }
