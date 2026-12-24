@@ -379,8 +379,6 @@ export class DigitalDiscord {
       this.seeded = true
     }
 
-    await this.options.extension?.beforeListen?.()
-
     if (this.options.gatewayProxy && this.botToken.includes(':')) {
       this.authorizeGatewayClient({ token: this.options.gatewayClientKey?.(this.botToken) ?? this.botToken, guildIds: this.guildIds })
     }
@@ -1461,8 +1459,7 @@ export class DigitalDiscord {
         throw error
       }
     }
-    if (audience) this.server.audiences.set(interactionId, audience)
-    setTimeout(() => { this.server?.interactions.delete(interactionId); this.server?.audiences.delete(interactionId) }, 15 * 60_000).unref?.()
+    setTimeout(() => this.server?.interactions.delete(interactionId), 15 * 60_000).unref?.()
 
     // No connected client was given it: nothing can answer it, and it is not kept for one that connects later.
     const delivered = this.server.gateway.broadcast(

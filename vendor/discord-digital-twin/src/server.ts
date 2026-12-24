@@ -203,12 +203,6 @@ export interface HttpExtension {
   beforeChannelDelete?: (channelId: string) => Promise<void>
   // A bot deleted it through the API (not a copy of a deletion on Discord).
   botDeletedChannel?: (channelId: string, guildId: string) => Promise<void>
-  // An interaction's callback or webhook is about to edit or delete an existing message.
-  // `clients` is the audience the interaction was delivered to (null: everyone, or not known
-  // any more). The local application may refuse by throwing a Response.
-  interactionMessageWrite?: <T>(input: { channelId: string; messageId: string; edit: boolean; clients: ReadonlySet<string> | null }, write: () => Promise<T>) => Promise<T>
-  // Runs at start, once the database is ready and before any request is served.
-  beforeListen?: () => Promise<void>
   handle(req: http.IncomingMessage, res: http.ServerResponse): void
   upgrade?: UpgradeFallback
   // Checked before anything else, for every request and upgrade (/api and
@@ -398,7 +392,6 @@ export interface ServerComponents {
   requests: RequestsInFlight
   // Who triggered each recent interaction (and the command name), for interaction_metadata on its responses.
   interactions: Map<string, StoredInteraction>
-  audiences: Map<string, ReadonlySet<string>>
   gateway: DiscordGateway
   app: { handleForNode: Spiceflow['handleForNode'] }
   typingEvents: TypingEventRecord[]
@@ -721,10 +714,6 @@ export function createServer({
   // A message by id, only if it is in this channel (Discord answers Unknown
   // Message otherwise): a route's channel decides what it may reach.
   const interactions = new Map<string, StoredInteraction>()
-  // The gateway clients each interaction was delivered to, when not all (interactionAudience).
-  const audiences = new Map<string, ReadonlySet<string>>()
-  const interactionWrite = <T>(interaction: { interactionId: string }, message: { id: string; channelId: string }, edit: boolean, write: () => Promise<T>) =>
-    extension?.interactionMessageWrite ? extension.interactionMessageWrite({ channelId: message.channelId, messageId: message.id, edit, clients: audiences.get(interaction.interactionId) ?? null }, write) : write()
   const privateReplies = new PrivateReplies(extension?.privateReply)
   const privateReply = async (interaction: { interactionId: string; channelId: string; applicationId: string }, body: Parameters<PrivateReplies['create']>[4]) => {
     const meta = interactions.get(interaction.interactionId)
@@ -2228,7 +2217,7 @@ export function createServer({
           }
           const origMessage = await prisma.message.findUnique({ where: { id: messageId } })
           if (!origMessage) throw unknownMessage()
-          await interactionWrite(existing, origMessage, true, () => editInteractionMessage(origMessage.id, data ?? {}))
+          await editInteractionMessage(origMessage.id, data ?? {})
         }
 
         // Mark interaction as acknowledged and store the response, unless it was acknowledged
@@ -2348,7 +2337,7 @@ export function createServer({
         if (privateMessage) return privateReplies.edit(privateMessage, body)
         if (resolvedId === '@original' && !interaction.messageId) throw unknownMessage()
         const target = await interactionMessage(prisma, interaction, resolvedId === '@original' ? interaction.messageId! : resolvedId)
-        return interactionWrite(interaction, target, true, () => editInteractionMessage(target.id, body))
+        return editInteractionMessage(target.id, body)
       },
     })
     .route({
@@ -2395,11 +2384,9 @@ export function createServer({
         const channel = await prisma.channel.findUnique({
           where: { id: dbMessage.channelId },
         })
-        return interactionWrite(interaction, dbMessage, false, async () => {
-          if (!(await removeCountedMessage(prisma, messageId))) throw unknownMessage()
-          await news.deleted(gateway, messageId, dbMessage.channelId, channel?.guildId)
-          return new Response(null, { status: 204 })
-        })
+        if (!(await removeCountedMessage(prisma, messageId))) throw unknownMessage()
+        await news.deleted(gateway, messageId, dbMessage.channelId, channel?.guildId)
+        return new Response(null, { status: 204 })
       },
     })
 
@@ -2561,7 +2548,6 @@ export function createServer({
 
   return {
     interactions,
-    audiences,
     privateReplies,
     httpServer,
     requests: trackRequests(httpServer),

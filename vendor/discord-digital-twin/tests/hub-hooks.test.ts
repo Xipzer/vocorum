@@ -15,8 +15,6 @@ const stored: string[] = []
 const routed: Array<{ clientKey: string; authorId: string; method: string; pathname: string; body: string }> = []
 
 const owned = new Map<string, Set<string>>()
-const writes: Array<{ messageId: string; edit: boolean; clients: string[] | null }> = []
-let refuse = false
 
 let discord: DigitalDiscord
 let client: Client
@@ -42,11 +40,6 @@ beforeAll(async () => {
         return Response.json({ ok: true }, { status: 201 })
       },
       interactionAudience: async ({ messageId }) => owned.get(messageId) ?? null,
-      interactionMessageWrite: async (input, write) => {
-        writes.push({ messageId: input.messageId, edit: input.edit, clients: input.clients && [...input.clients] })
-        if (refuse) throw Response.json({ message: 'Not yours' }, { status: 403 })
-        return write()
-      },
       handle(req: http.IncomingMessage, res: http.ServerResponse) {
         res.writeHead(200, { 'content-type': 'text/plain' }).end(`hub ${req.url}`)
       },
@@ -123,7 +116,7 @@ test("an extension's own /api route runs after the client's credentials and scop
   expect((await api(`/channels/${CHANNEL}`)).status).toBe(200)
 })
 
-test('a click goes only to the clients the extension names, and edits or deletes through its token ask the extension', async () => {
+test('a click goes only to the clients the extension names, and its token edits and deletes the message', async () => {
   const ONE = 'client-3:secret-3', TWO = 'client-4:secret-4'
   const join = async (token: string) => {
     discord.authorizeGatewayClient({ token, guildIds: [GUILD] })
@@ -150,17 +143,9 @@ test('a click goes only to the clients the extension names, and edits or deletes
     expect(got.map((g) => g.who)).toEqual(['first'])
     const webhook = `${discord.restUrl}/v10/webhooks/${got[0]!.application}/${got[0]!.token}/messages/@original`
     const patch = (content: string) => fetch(webhook, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content }) })
-    refuse = true
-    expect((await fetch(webhook, { method: 'DELETE' })).status).toBe(403)
-    expect((await patch('x')).status).toBe(403)
-    expect((await channel.messages.fetch(kept.id)).content).toBe('kept to one')
-    refuse = false
     expect((await patch('edited')).status).toBe(200)
     expect((await fetch(webhook, { method: 'DELETE' })).status).toBe(204)
-    const mine = { messageId: kept.id, clients: [ONE] }
-    expect(writes.filter((w) => w.messageId === kept.id)).toEqual([{ ...mine, edit: false }, { ...mine, edit: true }, { ...mine, edit: true }, { ...mine, edit: false }])
   } finally {
-    refuse = false
     await first.destroy()
     await second.destroy()
   }
