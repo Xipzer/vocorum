@@ -44,7 +44,7 @@ function Spark({ values }: { values: number[] }) {
   // Its room is there from the first number on; a line needs two.
   const pts = values.length < 2 ? '' : values.map((v, i) => `${(i / (values.length - 1)) * w},${h - (Math.min(100, v) / 100) * h}`).join(' ')
   return (
-    <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+    <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       {pts && <><polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" />
       <polyline points={pts} className="db-spark-line" /></>}
     </svg>

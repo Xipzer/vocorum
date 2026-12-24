@@ -257,3 +257,20 @@ test.skipIf(!ready)('the services and numbers go from the device of a person who
     expect(await kept()).toEqual(['machines', 'sessions'])
   } finally { it.release(); await p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: the line under CPU is as wide as its column, as the bars beside it are`, async () => {
+  const { p, start, show } = await app(size)
+  try {
+    await p.clock.install()
+    await start()
+    await show('Stats')
+    // It is drawn from the second look on; with one load all along it lies flat, which a browser calls hidden.
+    await expect.poll(async () => { await p.clock.runFor(5000); return panel(p).locator('.db-spark-line').count() }).toBe(2)
+    // Its two ends against the column's own.
+    const sides = await panel(p).locator('.db-machine').evaluateAll((all) => all.map((m) => {
+      const line = m.querySelector('.db-spark-line')!.getBoundingClientRect(), [cpu, memory] = [...m.querySelectorAll('.db-meter')].map((el) => el.getBoundingClientRect())
+      return [Math.abs(line.left - cpu!.left), Math.abs(line.right - cpu!.right), Math.abs(line.width - memory!.width)].map((off) => off <= 2)
+    }))
+    expect(sides).toEqual([[true, true, true], [true, true, true]])
+  } finally { await p.context().close() }
+}, 60_000)
