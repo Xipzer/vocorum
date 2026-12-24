@@ -501,9 +501,9 @@ export type ReleaseRecord = { kind: ReleaseKind; at: number; m: number; dy: numb
 // Jump to present, a second after his press: whether it did what it says, read from his own phone and
 // not from a film. Kept here beside the gestures and sent the same way.
 export const LANDING = ['jump-landing'] as const
-export const LANDING_OUTCOMES = ['end', 'his'] as const
-/** `left`: the px the list still is from its end. `out`: the list is kept at its end, or he has moved it
- *  himself since the press. `at` and `m`: when it was read. */
+export const LANDING_OUTCOMES = ['end', 'his', 'moved', 'rows', 'jump'] as const
+/** `left`: the px the list still is from its end. `out`: the list is kept at its end, or what has let go of
+ *  it since the press: his own hand, a move with no hand of his behind it, rows put in or a page on its way, a jump. `at` and `m`: when it was read. */
 export type LandingRecord = { kind: (typeof LANDING)[number]; at: number; m: number; left: number; out: (typeof LANDING_OUTCOMES)[number] }
 export type FeltRecord = GestureRecord | NativeRecord | ReleaseRecord | LandingRecord
 type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll: boolean }
@@ -556,8 +556,8 @@ export function released(r: { dy: number; v: number; gap: number; moves: number;
 }
 
 /** Jump to present, a second on (LandingRecord). */
-export function landed(left: number, atEnd: boolean) {
-  kept({ kind: 'jump-landing', at: Date.now(), m: Math.max(0, Math.round(clock())), left: Math.round(left), out: atEnd ? 'end' : 'his' })
+export function landed(left: number, out: LandingRecord['out']) {
+  kept({ kind: 'jump-landing', at: Date.now(), m: Math.max(0, Math.round(clock())), left: Math.round(left), out })
 }
 
 // The first frame after a change: what was changed is drawn in it.

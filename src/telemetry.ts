@@ -64,10 +64,10 @@ export const NATIVE = ['native-keyboard', 'native-touch'] as const
 export const RELEASE = ['sheet-release'] as const
 export const RELEASE_STATES = new Set(['closed', 'back', 'half', 'full', 'cut'])
 // Jump to present, a second after his press (web/src/perf.ts LANDING): the px the list still is from its
-// end (dy), and whether the list is kept there or he has moved it himself since (s, one of LANDING_STATES).
+// end (dy), and whether the list is kept there or what has let go of it since (s, one of LANDING_STATES).
 // Nothing else is kept of it.
 export const LANDING = ['jump-landing'] as const
-export const LANDING_STATES = new Set(['end', 'his'])
+export const LANDING_STATES = new Set(['end', 'his', 'moved', 'rows', 'jump'])
 // The line "Studio is working · 2m 14s" went or began again while its run went on (web/src/run-line.ts
 // LINE_FAULTS): what it did (s), for how long or by how much (ms), and the seconds it had said (c).
 export const LINE = ['run-line'] as const

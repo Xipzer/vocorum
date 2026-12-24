@@ -3248,7 +3248,7 @@ export function Chat({
     const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
     follow.toPresent(el)
     history.forget()
-    window.setTimeout(() => { if (scroller.current) landed(fromEnd(scroller.current), follow.toEnd) }, 1000)
+    window.setTimeout(() => { if (scroller.current) landed(fromEnd(scroller.current), follow.toEnd ? 'end' : follow.lost) }, 1000)
     follow.arrive(el, store.toPresent(channel.id, top?.id.slice(2)))
   }
   // Discord's Jump To Top: the chat's oldest message, loaded where it is not yet, at the top of the view.

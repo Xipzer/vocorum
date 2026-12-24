@@ -71,12 +71,12 @@ test("the gestures the page times are the hub's kinds, one list", () => {
 test('where a jump to the newest message had come is told as it is read, and is an event the hub keeps whole', () => {
   const told: FeltRecord[] = []
   const off = onFeel((r) => told.push(r))
-  landed(0.4, true)
-  landed(473.6, false)
+  landed(0.4, 'end')
+  landed(473.6, 'moved')
   off()
   expect(told.map((r) => ({ ...r, at: 0, m: 0 }))).toEqual([
     { kind: 'jump-landing', at: 0, m: 0, left: 0, out: 'end' },
-    { kind: 'jump-landing', at: 0, m: 0, left: 474, out: 'his' },
+    { kind: 'jump-landing', at: 0, m: 0, left: 474, out: 'moved' },
   ])
   const last = told[1]
   if (last?.kind !== 'jump-landing') throw new Error('no record')

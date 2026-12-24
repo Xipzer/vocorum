@@ -1469,7 +1469,7 @@ const feltLine = (e: FeltMark['events'][number]) =>
   e.k === 'sheet-release'
     ? `${e.k}: ${e.s ?? 'unknown'} after ${e.dy ?? 0} px, last move ${e.sp ?? 0} px/ms, ${e.gap ?? 0} ms before the touch ended, ${e.moves ?? 0} ${e.moves === 1 ? 'move' : 'moves'}`
     : e.k === 'jump-landing'
-    ? `${e.k}: ${e.dy ?? 0} px from the newest message a second after the press${e.s === 'his' ? ', moved by hand since' : ''}`
+    ? `${e.k}: ${e.dy ?? 0} px from the newest message a second after the press${{ his: ', moved by hand since', moved: ', moved without his hand', rows: ', let go as messages came in', jump: ', sent elsewhere since' }[e.s ?? ''] ?? ''}`
     : e.k.startsWith('native-')
     ? `${e.k.replace('-', ' ')}: ${e.ms ?? 0} ms, ${e.frames ?? 0} ${e.frames === 1 ? 'frame' : 'frames'}, ${e.late ?? 0} late, longest ${e.longestMs ?? 0} ms at ${e.hz ?? 0} Hz`
     : `${e.k}: ${e.ms === undefined ? 'no change' : `${e.ms} ms to the first change`}, ${e.c ?? 0} ${e.c === 1 ? 'frame' : 'frames'} lost`
