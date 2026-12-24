@@ -18,7 +18,9 @@ import { ProviderMark, makerName, modelName } from './providers.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ago } from './SettingsKit.tsx'
 import { askWords, linkless, motion } from './text.ts'
-import { store } from './store.ts'
+import { store, useStore } from './store.ts'
+import { BackgroundSign } from './BackgroundSign.tsx'
+import { backgroundOf, inBackground } from './background.ts'
 import { selectedModel } from './models.ts'
 
 // As the sidebar's tooltips: rows wait, so running the pointer down the list stays quiet, and
@@ -172,9 +174,10 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
     return () => window.clearInterval(t)
   }, [running])
   const age = running ? elapsedRun(session) : null
-  const status = state ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE[state]) : null
+  const beside = useStore((d) => session && state !== 'busy' && state !== 'waiting' && state !== 'failed' && inBackground(d.sessions[session.id]) ? backgroundOf(d.sessions[session.id]) : 0)
+  const status = beside ? 'In the background' : state ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE[state]) : null
   // When: how long it has run, or when it last moved.
-  const when = running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? ago(session.since) : null
+  const when = beside ? `${beside} running` : running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? ago(session.since) : null
   // No address shows here: a link reads as the name of what it points to, or goes.
   const words = (text: string | null | undefined) => (text ? linkless(text, id => store.channel(id)?.name ?? null) || null : null)
   // A continuation URL is an automatic hand-off, not a name. Keep real former
@@ -207,7 +210,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
       {status && (
         <div className="thread-peek-state">
           <span className="thread-peek-chip" data-state={state}>
-            <i aria-hidden />
+            {beside ? <BackgroundSign /> : <i aria-hidden />}
             {status}
           </span>
           {when && <span className="thread-peek-when">{when}</span>}

@@ -214,3 +214,33 @@
 .job-outcome.done .job-track > i { background: var(--ok); }
 .job-outcome.failed .job-track > i { background: var(--danger); }
 .job-outcome .job-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What goes on beside the agent (WorkLine in JobCard.tsx), drawn as a job's row: its name, since when, its latest line. */
+.job-line-title > .job-label { flex: 0 1 auto; }
+.job-line-title > .work-age { margin-inline-start: auto; color: var(--text-muted); }
+.job-line > .work-line { color: var(--text-faint); }
+.job-line > .work-line.code { font-family: var(--mono); }
+.work-output {
+  min-height: 34px;
+  overflow: hidden;
+  border: 1px solid var(--line-card);
+  border-radius: var(--r-inline);
+  background: var(--bg-code, var(--bg-1));
+  font: 400 12px/17px var(--mono);
+  color: var(--text);
+}
+.work-output > pre {
+  margin: 0;
+  max-height: min(204px, 34vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Four lines of it, a longer one scrolls: what it prints keeps the room. */
+.work-output > .work-command { max-height: 84px; color: var(--text-faint); }
+.work-command + pre { border-top: 1px solid var(--line-card); }
+.work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.work-foot > .job-stop { margin-inline-end: calc(var(--control-pad) * -1); }

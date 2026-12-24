@@ -11,6 +11,7 @@ import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, MACHINE_SERVICES_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { BIO_FEATURE } from './bio.ts'
 import { MAKE_SERVER_FEATURE } from './settings.ts'
+import { BACKGROUND_FEATURE } from './thread-background.ts'
 import { STEPS_FEATURE } from './thread-steps.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { threadsTouched } from './thread-touched.ts'
@@ -351,6 +352,16 @@ export class ClientApi {
     if (method === 'GET' && (params = match('/client/threads/:id/steps', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, await this.hub.threadSteps.read(params['id']!, new URL(req.url ?? '/', 'http://x').searchParams))
+    }
+    // What goes on beside it, its background shells and subagents (thread-background.ts), asked of its machine.
+    if (method === 'GET' && (params = match('/client/threads/:id/background', pathname))) {
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
+      return send(200, await this.hub.threadBackground.read(params['id']!, new URL(req.url ?? '/', 'http://x').searchParams.get('open')))
+    }
+    if (method === 'POST' && (params = match('/client/threads/:id/background/:item/stop', pathname))) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner can stop background work')
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
+      return send(200, await this.hub.threadBackground.stop(params['id']!, params['item']!))
     }
     // The thread's long jobs, running and finished (jobs.ts).
     if (method === 'POST' && (params = match('/client/threads/:id/jobs/:job/cancel', pathname))) {
@@ -1102,7 +1113,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

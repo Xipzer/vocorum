@@ -74,6 +74,9 @@ const doors = (): Array<[string, string, unknown]> => [
   ['POST', '/client/autocomplete', { channelId: thread, channel_id: thread, name: 'model', options: [], focused: 'x' }],
   ['POST', `/client/threads/${thread}/abort`, {}],
   ['POST', `/client/sessions/${thread}/stop`, {}],
+  // What goes on beside the agent (thread-background.ts): neither what it prints nor its Stop.
+  ['GET', `/client/threads/${thread}/background?open=sh_1`, undefined],
+  ['POST', `/client/threads/${thread}/background/sh_1/stop`, {}],
 ]
 
 test('by his own device: each is not found, and no bot hears of it', async () => {

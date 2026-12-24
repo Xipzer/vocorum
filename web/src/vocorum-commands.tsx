@@ -3,6 +3,7 @@
 // of a page, except those whose action is a page (Search, a Settings page). The catalogue, with
 // what is still to come, is in the coordination notes (slash-catalogue.md).
 
+import { shownState } from './background.ts'
 import { useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { Outlines } from './LoadingRows.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -399,7 +400,7 @@ function WorkspaceCard({ channelId, close }: Ctx) {
   )
 }
 
-const STATE_WORDS: Record<string, string> = { busy: 'Working', waiting: 'Waiting for you', failed: 'Failed', done: 'Done', idle: 'Idle' }
+const STATE_WORDS: Record<string, string> = { busy: 'Working', background: 'In the background', waiting: 'Waiting for you', failed: 'Failed', done: 'Done', idle: 'Idle' }
 function LinksCard({ channelId, close }: Ctx) {
   const links = useStore((d) => d.linked[channelId])
   const sessions = useLinkedSessions(channelId)
@@ -416,7 +417,7 @@ function LinksCard({ channelId, close }: Ctx) {
       {links.length ? (
         <ul className="vcard-list">
           {links.slice(0, 5).map((l) => {
-            const state = sessions[l.id]?.state
+            const state = sessions[l.id] && shownState(sessions[l.id])
             return (
               <li key={l.id}>
                 <button type="button" className="vcard-row" onClick={() => (close(), goTo(`#/c/${l.id}`))}>

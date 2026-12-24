@@ -4,9 +4,11 @@
 
 import { useEffect, useLayoutEffect, useReducer, useRef, type ReactNode, type RefObject } from 'react'
 import { isMark, nextLine, type LineState, type Now, type Says } from './line-state.ts'
-import { moved, reducedMotion } from './motion.ts'
+import { motionAt, moved, reducedMotion } from './motion.ts'
 import { TAP_GLIDE } from './text.ts'
 
+// What the run's dots stand for: they empty in place when it rests and its work goes on, and fill when it is back.
+const ofRun = (says: Says) => says === 'work' || says === 'ending' || says === 'background'
 /** What the line says now, and which thing on it that is: a run and the mark it ends in are one, two runs are two. */
 export function useLineState(now: Now): { says: Says; thing: string | null } {
   const [, again] = useReducer((n: number) => n + 1, 0)
@@ -17,7 +19,7 @@ export function useLineState(now: Now): { says: Says; thing: string | null } {
   const time = Math.max(performance.now(), over.current)
   const was = state.current, next = nextLine(was, { ...now, hidden: first.current || document.hidden }, time)
   first.current = false
-  state.current = { ...next, run: was.run + (next.says === 'work' && was.says !== 'work' && was.says !== 'ending' ? 1 : 0) }
+  state.current = { ...next, run: was.run + (ofRun(next.says) && !ofRun(was.says) ? 1 : 0) }
   const { says, at, wait } = next
   useEffect(() => {
     if (wait === undefined) return
@@ -26,7 +28,7 @@ export function useLineState(now: Now): { says: Says; thing: string | null } {
     // The wait is counted from `at`: drawn again in between, it is the same moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [says, at, wait === undefined, now.work])
-  return { says, thing: says === 'work' || says === 'ending' || isMark(says) ? `run ${state.current.run}` : says }
+  return { says, thing: ofRun(says) || isMark(says) ? `run ${state.current.run}` : says }
 }
 
 // A thing comes all the way from behind the box and goes all the way back, on the clock the chat glides by when a message
@@ -37,18 +39,39 @@ const HOP_PX = 9, HOP_MS = 520
 // The next thing sets out as the one before goes behind the edge, and is not to be seen until that is gone.
 const EARLY_MS = 80
 
+const dotsOf = (el: Element | null) => [...(el?.querySelectorAll<HTMLElement>('.working-dots i') ?? [])]
 // Dots drawn anew go on where the ones before them were.
 const inStep = (el: Element) => {
-  for (const dot of el.querySelectorAll('.working-dots i')) for (const a of dot.getAnimations()) if (a.playState === 'running') a.startTime = 0
+  for (const dot of dotsOf(el)) for (const a of dot.getAnimations()) if (a instanceof CSSAnimation && a.playState === 'running') a.startTime = 0
 }
 
 /** Moves the line's things as they change. The answer goes on the thing (LinePart). */
 export function useLineMotion(slot: RefObject<HTMLElement | null>, thing: string | null, says: Says) {
   const part = useRef<HTMLSpanElement>(null)
   const last = useRef<{ thing: string | null; says: Says; el: HTMLElement | null; come?: Animation } | null>(null)
+  // Dots that empty or fill in place: each is somewhere in its rise, and what it looks like there is known only until
+  // they change.
+  const looks = useRef<{ dots: Keyframe[]; words: HTMLElement } | null>(null)
+  if (part.current && last.current && last.current.says !== says && last.current.thing === thing && (says === 'background' || last.current.says === 'background')) looks.current = {
+    dots: dotsOf(part.current).map((dot) => { const { opacity, transform } = getComputedStyle(dot); return { opacity, transform } }),
+    words: part.current.cloneNode(true) as HTMLElement,
+  }
   useLayoutEffect(() => {
     const before = last.current, root = slot.current!, el = part.current
     last.current = { thing, says, el, ...(before?.thing === thing && before.come && { come: before.come }) }
+    const was = looks.current
+    looks.current = null
+    if (was && el && !document.hidden && !reducedMotion()) {
+      const { ms: duration, ease: easing } = motionAt(root, '--move', '--ease-out')
+      inStep(el)
+      dotsOf(el).forEach((dot, i) => was.dots[i] && dot.animate([was.dots[i]!, {}], { duration, easing }))
+      // Its words go where they stand and the next come there, a moment behind them.
+      const tail = tailOf(root, was.words), fade = { duration, easing: 'ease-in-out' }
+      was.words.querySelector<HTMLElement>('.run-mark')!.style.visibility = 'hidden'
+      const go = was.words.querySelector('.run-words')!.animate([{ opacity: 1 }, { opacity: 0 }], { ...fade, fill: 'forwards' })
+      go.onfinish = go.oncancel = () => tail.remove()
+      el.querySelector('.run-words')!.animate([{ opacity: 0 }, { opacity: 1 }], { ...fade, delay: duration / 2, fill: 'backwards' })
+    }
     // What stands as the chat opens is there with it.
     if (before?.thing === thing || document.hidden || reducedMotion()) return
     if (el) inStep(el)
@@ -82,16 +105,20 @@ function cut(el: HTMLElement, root: HTMLElement) {
 const behind = (el: HTMLElement, root: HTMLElement) => root.getBoundingClientRect().bottom - el.getBoundingClientRect().top
 
 // Its last look, over the place it had: nothing in it can be pressed or read out, and it takes no room.
-function goes(root: HTMLElement, el: HTMLElement, hops: boolean, shown: number) {
+function tailOf(root: HTMLElement, look: HTMLElement) {
   const tail = document.createElement('div')
   tail.className = 'footer-line activity-out'
   tail.inert = true
   tail.setAttribute('aria-hidden', 'true')
   const count = root.querySelector<HTMLElement>('.strip-count')
   if (count) tail.style.paddingRight = `${count.offsetWidth}px`
-  const look = el.cloneNode(true) as HTMLElement, mover = look.firstElementChild as HTMLElement
   tail.append(look)
   root.append(tail)
+  return tail
+}
+function goes(root: HTMLElement, el: HTMLElement, hops: boolean, shown: number) {
+  const look = el.cloneNode(true) as HTMLElement, mover = look.firstElementChild as HTMLElement
+  const tail = tailOf(root, look)
   inStep(tail)
   cut(look, root)
   const drop = behind(look, root)

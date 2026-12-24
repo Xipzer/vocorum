@@ -43,7 +43,7 @@ async function open(size: Size, app: App, storage: Record<string, string> = {}) 
   const p = await f.page(size, storage, app)
   await f.go(p, `#/c/${thread.id}`)
   await p.locator('.composer textarea').first().waitFor()
-  await p.locator('.status-line .strip-count', { hasText: '2 jobs' }).waitFor()
+  await p.locator('.status-line .strip-count', { hasText: '2 running' }).waitFor()
   return p
 }
 
@@ -83,7 +83,7 @@ const layout = (p: Page) =>
   })
 
 async function checkCount(p: Page, queued: boolean) {
-  const label = queued ? '2 jobs · 1 waiting' : '2 jobs'
+  const label = queued ? '2 running · 1 waiting' : '2 running'
   await expect.poll(async () => (await layout(p)).label).toBe(label)
   const at = await layout(p)
   expect(at.count!.right).toBeCloseTo(at.line.end, 0)
@@ -112,7 +112,7 @@ async function tapGoes(p: Page, touch: boolean) {
   const count = p.locator('.status-line .strip-count')
   const queued = (await count.innerText()).includes('waiting')
   await (touch ? count.tap() : count.click())
-  const jobs = p.getByRole('region', { name: 'Jobs' })
+  const jobs = p.getByRole('region', { name: 'Running' })
   await jobs.waitFor()
   expect(await jobs.locator('.job-line').count()).toBe(2)
   expect(await jobs.innerText()).toContain('Stalled')

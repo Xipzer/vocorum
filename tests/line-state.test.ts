@@ -72,3 +72,9 @@ test('a run whose computer is out of reach is not said to have ended: the line s
   expect(runEnd(summary)).toBe('unmarked')
   expect(nextLine({ says: 'work', at: 0 }, { work: false, end: runEnd(summary), rest: 'lost' }, 5_000).says).toBe('lost')
 })
+
+test('work it leaves running is no end: the dots go straight to it, with no tick and no wait; a failure is still said', () => {
+  expect(play([[0, { work: false, end: 'done', rest: 'background' }], [400, { work: true, end: undefined, rest: 'background' }]])).toEqual([['background', 0], ['work', 400]])
+  expect(play([[0, { work: false, end: undefined, rest: 'background' }]])).toEqual([['background', 0]])
+  expect(play([[0, { work: false, end: 'failed', rest: 'background' }]])).toEqual([['failed', 0], ['background', MARK_MS]])
+})

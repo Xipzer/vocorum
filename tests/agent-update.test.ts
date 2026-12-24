@@ -104,12 +104,12 @@ test.skipIf(!linux)('the hub gets the new versions first, and swaps them when no
   programs(at('kimaki.next'), 'second', { lock: shipped() })
   const list = vi.spyOn(t.hub.sessions, 'list')
   try {
-    for (const state of ['busy', 'waiting']) {
-      list.mockReturnValue([{ machine: 'Desk', state }] as never)
+    for (const session of [{ state: 'busy' }, { state: 'waiting' }, { state: 'done', activity: { working: false, workers: true, background: 1 } }]) {
+      list.mockReturnValue([{ machine: 'Desk', ...session }] as never)
       expect((await look()).begun).toEqual([])
     }
     // Work on another computer does not hold it.
-    list.mockReturnValue([{ machine: 'laptop', state: 'busy' }, { machine: 'desk', state: 'done' }] as never)
+    list.mockReturnValue([{ machine: 'laptop', state: 'busy' }, { machine: 'desk', state: 'done', activity: { working: false, workers: false, background: 9 } }] as never)
     expect((await look()).begun).toEqual([[]])
   } finally { list.mockRestore() }
 })

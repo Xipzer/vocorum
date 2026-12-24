@@ -28,7 +28,7 @@ export const RETRYING_FEATURE = 'session-retrying'
 export type Choice = { customId: string; label: string; style: number }
 // Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; background?: number; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -574,12 +574,14 @@ export class Sessions {
     const waiting = summary.state === 'waiting' || owner?.waiting
     const ended = this.activity.ended(summary.machine, summary.id), quietAt = this.activity.quietAt(summary.machine)
     const workers = owner?.workers ?? false
-    const working = owner ? workers || (owner.running && !owner.waiting) :
+    // Subagents it left in the background are its background work, not the agent at work.
+    const background = owner?.background
+    const working = owner ? (workers && !background) || (owner.running && !owner.waiting) :
       !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
         (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
     return { ...summary, state, runStartedAt: owner ? (owner.running ? owner.startedAt ?? null : null) : summary.runStartedAt,
-      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
+      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
   }
 
   private publish(summary: SessionSummary, quiet = false) {

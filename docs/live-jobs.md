@@ -83,6 +83,11 @@ Times are ms by the hub's clock. `updated_at` is when the last PUT arrived, so n
 says ("No update since 04:12") nor the pace its bar moves at (the time between the last two PUTs)
 depends on the machine's clock. A running card says nothing about how fresh it is.
 
+A running job may also have `ends_at`: when it is through at its pace. The hub works it out from the job's
+own reports of the last ten minutes, once it has seen three different values over at least half a minute.
+It is absent where that is not known: no `max`, a job that waits its turn, one that went back, or an end
+more than twenty times further off than what was seen. A bot sends nothing for it.
+
 ## Stalled
 
 The hub checks for stalled jobs every two seconds while any jobs are open. Checks stop when

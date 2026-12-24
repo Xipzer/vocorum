@@ -2,15 +2,19 @@
 // A job is drawn in three sizes from the same parts: its card, its row in Jobs, and one line once it
 // ended. Name says what it is (whole on a card and an open row, cut with its tip on one line), Bar how
 // far, and lastLine what is known without a number; tests/job-layout holds every state in each.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { duration } from '../../src/duration.ts'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
-import { amount, hasCancelStatus, measured, part, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
+import { amount, hasCancelStatus, measured, part, timeLeft, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
 import { clock, foldEnded } from './text.ts'
 import { historicalJobText, legacyOutcome, readMeter, type Outcome } from './job-outcome.ts'
-import type { Message } from './api.ts'
+import type { BackgroundItem, Message } from './api.ts'
+import { mayStopBackground, stopBackground, useThreadBackground } from './background.ts'
+import { FormError } from './ErrorNote.tsx'
+import { LoadingRows } from './LoadingRows.tsx'
+import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Waits } from './WaitRing.tsx'
 export { legacyOutcome } from './job-outcome.ts'
 
@@ -171,49 +175,111 @@ function JobMeter({ job }: { job: Job }) {
     return <span className="num">{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span>
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
+  const time = timeLeft(job)
   return <span className="job-meter num">
     <span className="job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
-    <span>{value} done · {left} left</span>
+    <span>{time ? `${value.toLocaleString()} of ${max.toLocaleString()} · ${time}` : `${value} done · ${left} left`}</span>
   </span>
 }
 
-// A job can outlive thousands of messages. Only an explicit Jump moves the
-// chat, whether or not its card is loaded. The row only opens and closes in place.
-function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => void }) {
-  useTick(!measured(job) && !job.value)
-  const labelId = useId()
+/** An opened row near the list's foot comes up whole, with what can be done with it. */
+const whole = (el: Element) => el.closest('.job-entry')?.scrollIntoView({ block: 'nearest' })
+/** A row that opens in place: its button, and under it, not in it, its report, whose words can be selected and read on
+ *  their own while the button's name stays what the row is. `open` is where it is going. */
+function OpensInPlace({ state, open, onToggle, labelId, head, children }: { state: string; open: boolean; onToggle: () => void; labelId: string; head: ReactNode; children: ReactNode }) {
   const reportId = useId()
-  const [expanded, setExpanded] = useState(false)
   // The report stays drawn while it folds away, then leaves the tree.
   const [leaving, setLeaving] = useState(false)
   const fold = useRef<HTMLDivElement>(null)
-  const id = job.message_id
-  const toggle = () => {
-    const moving = expanded && fold.current !== null && parseFloat(getComputedStyle(fold.current).transitionDuration) > 0
-    setLeaving(moving)
-    setExpanded(v => !v)
+  const was = useRef(open)
+  if (was.current !== open) {
+    was.current = open
+    const moving = !open && fold.current !== null && parseFloat(getComputedStyle(fold.current).transitionDuration) > 0
+    if (moving !== leaving) setLeaving(moving)
   }
-  const settle = (e: React.TransitionEvent) => { if (!expanded && foldEnded(e)) setLeaving(false) }
-  // The report lies under the row's button, not in it: its words can be selected and read on
-  // their own, and the button's name stays the job and how far it is.
-  const line = (
-    <div className={`job-entry ${job.state}`}>
-      <button type="button" className={`job-line ${job.state}`} aria-expanded={expanded} aria-controls={reportId} onClick={toggle}>
-        <span className="job-line-title"><Name job={job} id={labelId} />{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
-        <JobMeter job={job} />
-      </button>
-      <div ref={fold} id={reportId} className="job-fold" data-open={expanded || undefined} role="group" aria-labelledby={labelId}
+  const settle = (e: React.TransitionEvent) => {
+    if (!foldEnded(e)) return
+    if (open) whole(e.currentTarget)
+    else setLeaving(false)
+  }
+  return (
+    <div className={`job-entry ${state}`}>
+      <button type="button" className={`job-line ${state}`} aria-expanded={open} aria-controls={reportId} onClick={onToggle}>{head}</button>
+      <div ref={fold} id={reportId} className="job-fold" data-open={open || undefined} role="group" aria-labelledby={labelId}
         // A fold cut short (the panel put away mid-way) ends without transitionend.
         onTransitionEnd={settle} onTransitionCancel={settle}>
-        <div className="job-fold-clip">
-          {(expanded || leaving) && <div className="job-report">
-            <span className="num">{measured(job) && `${amount(job)} · `}Updated {at(job.updated_at)}</span>
-            {job.detail && <span className="job-detail">{job.detail}</span>}
-          </div>}
-        </div>
+        <div className="job-fold-clip">{(open || leaving) && children}</div>
       </div>
     </div>
   )
+}
+
+/** The command, whole, and under it the end of what it printed, held at its end as a terminal is, unless he has scrolled up in it. */
+function Output({ opened }: { opened: { command?: string; text: string } | undefined }) {
+  const box = useRef<HTMLPreElement>(null)
+  const atEnd = useRef(true)
+  const told = opened !== undefined
+  useLayoutEffect(() => { if (told && box.current) whole(box.current) }, [told])
+  useLayoutEffect(() => { if (box.current && atEnd.current) box.current.scrollTop = box.current.scrollHeight }, [opened?.text])
+  if (!opened) return <div className="work-output" aria-busy="true" />
+  return <div className="work-output">
+    {opened.command && <pre className="work-command" tabIndex={0} aria-label="Command">$ {opened.command}</pre>}
+    {opened.text && <pre ref={box} tabIndex={0} aria-label="Output" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8 }}>{opened.text}</pre>}
+  </div>
+}
+
+// Nothing came from it for so long: that is said in place of its last line.
+const QUIET_MS = 10 * 60_000
+/** A background shell or subagent (background.ts), drawn as a job is. */
+function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread: string; item: BackgroundItem; open: boolean; opened: { command?: string; text: string } | undefined; onToggle: () => void; onStopped: () => void }) {
+  useTick(true)
+  const labelId = useId()
+  const quiet = item.lineAt !== undefined && Date.now() - item.lineAt > QUIET_MS
+  const [asks, setAsks] = useState<SheetSpec | null>(null)
+  const [stopping, setStopping] = useState<'sent' | 'failed' | null>(null)
+  const stop = async () => {
+    setStopping('sent')
+    try {
+      await stopBackground(thread, item.id)
+      onStopped()
+    } catch { setStopping('failed') }
+  }
+  return <div className="job-row work-row" data-work={item.kind}>
+    <OpensInPlace state="running" open={open} onToggle={onToggle} labelId={labelId} head={<>
+      <span className="job-line-title"><span className="job-label" id={labelId} title={item.title}>{item.title}</span>{item.kind === 'task' && <span className="queue-label">agent</span>}<span className="work-age num">{ageOf(item.startedAt)}</span></span>
+      {/* Its latest line; opened, that is the last of its output. */}
+      {quiet ? <span className="work-line">Nothing new for {duration(Date.now() - item.lineAt!, 'minute')}</span> : !open && item.line && <span className={`work-line${item.kind === 'shell' ? ' code' : ''}`}>{item.line}</span>}
+    </>}>
+      <div className="job-report">
+        <Output opened={opened} />
+        {mayStopBackground() && <div className="work-foot">
+          {stopping === 'failed' && <span role="alert" className="job-error">Not stopped. Try again.</span>}
+          <button type="button" className="job-stop" aria-label={`Stop ${item.title}`} disabled={stopping === 'sent'}
+            onClick={(e) => setAsks({ title: `Stop “${item.title}”?`, confirm: true, at: below(e.currentTarget), groups: [[{ label: 'Stop', icon: 'stop', red: true, costly: true, run: () => void stop() }]] })}><Waits on={stopping === 'sent'} failed={stopping === 'failed'}>Stop</Waits></button>
+        </div>}
+      </div>
+    </OpensInPlace>
+    {asks && <Sheet spec={asks} onClose={() => setAsks(null)} />}
+  </div>
+}
+const ageOf = (at: number) => duration(Date.now() - at, 'minute')
+
+// A job can outlive thousands of messages. Only an explicit Jump moves the
+// chat, whether or not its card is loaded. The row only opens and closes in place.
+function JobLine({ job, onJump, open, opened, onToggle }: { job: Job; onJump?: (messageId: string) => void; open: boolean; /** What the shell it runs in printed, where that is known. */ opened?: { command?: string; text: string } | null; onToggle: () => void }) {
+  useTick(true)
+  const labelId = useId()
+  const id = job.message_id
+  const line = <OpensInPlace state={job.state} open={open} onToggle={onToggle} labelId={labelId} head={<>
+    <span className="job-line-title"><Name job={job} id={labelId} />{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
+    <JobMeter job={job} />
+  </>}>
+    <div className="job-report">
+      <span className="num">{measured(job) && `${amount(job)} · `}Updated {at(job.updated_at)}</span>
+      {job.detail && <span className="job-detail">{job.detail}</span>}
+      {opened !== null && <Output opened={opened} />}
+    </div>
+  </OpensInPlace>
   const target = id && onJump ? <div className="job-target">
     {line}
     <button type="button" className="job-jump" aria-label="Jump to job in chat" aria-describedby={labelId} onClick={() => onJump(id)}>Jump</button>
@@ -221,13 +287,31 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
   return <div className="job-row">{hasCancelStatus(job) ? <CancelJob job={job}>{target}</CancelJob> : target}</div>
 }
 
-export function JobLines({ jobs, onJump }: { jobs: Job[]; onJump?: (messageId: string) => void }) {
+/** What goes on in a thread, in the panel over the message box: its jobs, and the shells and subagents that go on beside
+ *  the agent. A shell that reports to a job is that job's row. */
+export function WorkLines({ thread, jobs, alone, onTotal, onJump }: { thread: string; jobs: Job[]; /** Nothing else is in the panel: its count, just under, says what it is. */ alone: boolean; /** How many they are, once told which shells report to a job. */ onTotal: (total: number) => void; onJump?: (messageId: string) => void }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const { count, items, opened, failed, again } = useThreadBackground(thread, true, shellOf(open))
+  const own = new Map(items?.flatMap((item) => (item.job ? [[item.job, item] as const] : [])))
+  const others = items?.filter((item) => !item.job || !jobs.some((j) => j.id === item.job)) ?? []
+  const toggle = (id: string) => setOpen((was) => (was === id ? null : id))
+  const total = items ? jobs.length + others.length : runningCount(jobs, count)
+  useEffect(() => { if (items) onTotal(total) }, [items, total, onTotal])
   return (
-    <section className="waiting-jobs" aria-label="Jobs">
-      <div className="queue-head"><span className="queue-title">Jobs</span><span className="queue-total num">{jobs.length}</span></div>
+    <section className="waiting-jobs" aria-label="Running">
+      {!alone && <div className="queue-head"><span className="queue-title">Running</span><span className="queue-total num">{total}</span></div>}
       <div className="queue-rows" data-autofocus tabIndex={-1}>
-        {jobs.map(j => <JobLine key={`${j.id}:${j.run_id ?? j.started_at}`} job={j} onJump={onJump} />)}
+        {jobs.map((j) => {
+          const shell = own.get(j.id), key = shell?.id ?? `job ${j.id}`
+          return <JobLine key={`${j.id}:${j.run_id ?? j.started_at}`} job={j} onJump={onJump} open={open === key} opened={shell ? (opened?.id === shell.id ? opened : undefined) : null} onToggle={() => toggle(key)} />
+        })}
+        {others.map((item) => <WorkLine key={item.id} thread={thread} item={item} open={open === item.id} opened={opened?.id === item.id ? opened : undefined} onToggle={() => toggle(item.id)} onStopped={again} />)}
+        {!items && (failed ? <FormError retry={again}>{'The machine did not say what runs.'}</FormError>
+          : <LoadingRows label="Loading what runs" className="work-loading" rows={Array.from({ length: Math.min(8, Math.max(1, total - jobs.length)) }, (_, i) => ({ name: 150 + (i % 3) * 40, lines: ['60%'] }))} />)}
       </div>
     </section>
   )
 }
+const shellOf = (open: string | null) => (open?.startsWith('job ') ? null : open)
+/** How many the count at the panel's foot says before the list was opened. Jobs run in shells of the same thread as a rule, so the two are not added up. */
+export const runningCount = (jobs: Job[], background: number) => Math.max(jobs.length, background)

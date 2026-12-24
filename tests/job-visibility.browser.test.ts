@@ -94,7 +94,7 @@ async function scene(phone?: 'browser' | 'app', history = messages) {
     return r.fulfill({ json: { messages: key === `/client/channels/${tid}/messages` ? history : other, hasMore: false,
       sessions: [], machines: [], requests: [], schedules: [], bookmarks: [], mentions: [], items: [], links: [], services: [] } })
   })
-  const strip = p.locator('.strip-count'), panel = p.getByRole('dialog', { name: 'Jobs' })
+  const strip = p.locator('.strip-count'), panel = p.getByRole('dialog', { name: 'Running' })
   const row = (label: string) => panel.locator('.job-row').filter({ hasText: label })
   const refresh = async (type = 'GUILD_CREATE') => {
     const got = p.waitForResponse('**/client/state')
@@ -128,13 +128,14 @@ async function scene(phone?: 'browser' | 'app', history = messages) {
       return
     }
     expect((await p.locator('.job-card .job-label').allTextContents()).sort()).toEqual([...names].sort())
-    const text = `${names.length} ${names.length === 1 ? 'job' : 'jobs'}`
+    const text = `${names.length} running`
     expect(await p.getByRole('button', { name: text, exact: true }).count()).toBe(1)
     expect((await strip.innerText()).trim()).toBe(text)
     if (expanded) expect(await strip.getAttribute('aria-expanded')).toBe('true')
     else if (await strip.getAttribute('aria-expanded') !== 'true') await strip.click()
     await panel.waitFor()
-    expect(await panel.locator('.queue-total').textContent()).toBe(String(names.length))
+    // Nothing else is in the list: the count at its foot says how many.
+    expect(await panel.locator('.queue-total').count()).toBe(0)
     expect((await panel.locator('.job-label').allTextContents()).sort()).toEqual([...names].sort())
     expect(await panel.getByRole('button', { name: 'Jump to job in chat' }).count()).toBe(phone ? Number(!!expanded) : names.length)
     expect(await panel.getByRole('button', { name: /^Cancel / }).count()).toBe(cancel ? names.length : 0)
@@ -320,7 +321,7 @@ for (const phone of ['browser', 'app'] as const) {
     expect.soft(s.reads() - reads).toBe(1)
     await s.release()
     expect(await s.p.locator('.job-card .job-label').allTextContents()).toEqual(['Lilac'])
-    expect(await s.strip.getAttribute('aria-label')).toBe('1 job')
+    expect(await s.strip.getAttribute('aria-label')).toBe('1 running')
     await s.retired()
   }, 15000)
 
@@ -454,7 +455,7 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     expect(bar.y + bar.height).toBeLessThanOrEqual(strip.y - (phone ? 10 : 0))
     if (phone) await s.strip.tap()
     else await s.strip.click()
-    await s.p.getByRole('dialog', { name: 'Jobs' }).waitFor()
+    await s.p.getByRole('dialog', { name: 'Running' }).waitFor()
     await s.frames()
     expect(await status.isVisible()).toBe(true)
     if (phone) await expect.poll(() => s.p.locator('.chat-foot').evaluate(el => el.style.getPropertyValue('--notice-room'))).toBe('')

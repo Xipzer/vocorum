@@ -595,7 +595,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
     await field.fill(draft)
     await field.blur()
     const count = p.locator('.strip-count')
-    await count.filter({ hasText: '1 job · 19 waiting' }).tap()
+    await count.filter({ hasText: '1 running · 19 waiting' }).tap()
     const panel = p.locator('.wait-panel[data-open]')
     const snapshot = async (step: string) => {
       if (!stage) return

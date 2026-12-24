@@ -8,14 +8,15 @@
 // Offered only where the hub offers it and the thread's bot takes it (busy-contract.ts):
 // elsewhere there is nothing of this and the message box is as it always was.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { LoadingMark } from './LoadingRows.tsx'
 import { useFades } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { JobLines } from './JobCard.tsx'
+import { runningCount, WorkLines } from './JobCard.tsx'
+import { backgroundOf, onOpenBackground } from './background.ts'
 import { live, type Job } from './jobs.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
@@ -130,6 +131,15 @@ export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sle
   </>
 }
 
+// What the count at the line's end opens, for the words at its start.
+const Opens = createContext<() => void>(() => {})
+/** The agent rests, its work goes on: a press opens what that is, as the count at the line's other end does. */
+export function BackgroundWords({ sleep }: { sleep: Sleep | null }) {
+  return <button type="button" className="strip-open strip-status num run-words" onClick={useContext(Opens)}>
+    <strong>In the background</strong>{sleep && <> · wakes at {untilTime(sleep.until)}</>}
+  </button>
+}
+
 export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit }: { channelId: string; busy: boolean; children: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
   const session = useStore((d) => d.sessions[channelId])
   const hub = useStore((d) => d.state)
@@ -139,8 +149,13 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   const isPhone = useMediaQuery(PHONE)
   const count = queue?.total ?? strip?.queued ?? 0
   const running = jobs.filter(live)
-  const n = running.length
-  const label = [n && `${n} ${n === 1 ? 'job' : 'jobs'}`, count && `${count} waiting`].filter(Boolean).join(' · ')
+  const beside = useStore((d) => backgroundOf(d.sessions[channelId]))
+  // What the list itself came to, for as long as nothing began or ended since.
+  const [total, setTotal] = useState<{ n: number; of: string } | null>(null)
+  const of = `${channelId} ${running.map((j) => j.id).join()} ${beside}`
+  const tell = useCallback((n: number) => setTotal((was) => (was?.n === n && was.of === of ? was : { n, of })), [of])
+  const n = total?.of === of ? total.n : runningCount(running, beside)
+  const label = [n && `${n} running`, count && `${count} waiting`].filter(Boolean).join(' · ')
   const said = useRef(label)
   if (label) said.current = label
   // The list opens as one container grown out of the count, upward, with the count inside it
@@ -291,12 +306,13 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, isPhone])
   const toggle = () => { if (open) setOpen(false); else { setOpen(true); setShown(true) } }
+  useEffect(() => onOpenBackground(channelId, () => { setOpen(true); setShown(true) }), [channelId])
   useLayer(open, () => setOpen(false))
   // A press anywhere else puts it away, as a menu.
   useEffect(() => {
     if (!open) return
     // A row's menu (HoldRow) is drawn over the whole screen, out of the panel: a press on it is the panel's.
-    const away = (e: PointerEvent) => { if (e.target instanceof Node && !panel.current?.contains(e.target) && !countButton.current?.contains(e.target) && !onLayer(e.target)) setOpen(false) }
+    const away = (e: PointerEvent) => { if (e.target instanceof Node && !panel.current?.contains(e.target) && !countButton.current?.contains(e.target) && !(e.target as Element).closest?.('.strip-open') && !onLayer(e.target)) setOpen(false) }
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [open])
@@ -309,7 +325,7 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   return (
     <>
       <div ref={root} className={tally || strip?.sleep ? 'footer-line send-strip' : 'footer-line'} data-state={strip?.busy ? 'busy' : strip?.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
-        {children}
+        <Opens.Provider value={toggle}>{children}</Opens.Provider>
         <span className="strip-gap" />
         {tally && (
           <button ref={countButton} type="button" className="strip-count num fades" data-gone={!label || undefined} inert={!label} aria-label={said.current} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
@@ -320,10 +336,10 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
         )}
         {shown && (
           <div className="wait-lift">
-            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Jobs'}>
+            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Running'}>
               <div className="wait-body">
                 <div className="wait-sections">
-                  {n > 0 && <JobLines jobs={running} onJump={jump} />}
+                  {n > 0 && <WorkLines thread={channelId} jobs={running} alone={!count} onTotal={tell} onJump={jump} />}
               {count > 0 && <QueueList channelId={channelId} onJump={jump} phone={isPhone} onEdit={onEdit && (id => { setOpen(false); onEdit(id) })} />}
                 </div>
               </div>

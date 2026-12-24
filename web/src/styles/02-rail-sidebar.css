@@ -528,6 +528,15 @@ button img,
   background: var(--edge-colour, var(--text-strong));
   pointer-events: none;
 }
+/* The agent rests and its work goes on: its ring, whole, where the pip is (BackgroundSign.tsx). */
+.channel[data-thread-activity='background']::after { content: none; }
+.channel > .mark-background {
+  position: absolute;
+  left: calc(1px - var(--list-inset, 12px) - var(--row-indent, 0px));
+  top: 50%;
+  margin: -4px 0 0;
+  pointer-events: none;
+}
 /* A working row's pip wears a soft ring that breathes while the row is in view (BusyHalo); with
    reduced motion it stays still, and it holds with the window (--ambient). Working only. */
 .mark-halo {

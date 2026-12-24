@@ -57,6 +57,8 @@ import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
+import { BackgroundSign } from './BackgroundSign.tsx'
+import { shownState } from './background.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
@@ -2433,7 +2435,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                   <div key={link.id} className="result link-item" data-tone={status.tone || undefined}>
                     <button className="link-open" data-opens={link.id} onClick={() => onOpen(link.id)}>
                       <span className="link-title">
-                        <i className={`st ${session?.state ?? 'idle'}`} />
+                        <i className={`st ${shownState(session)}`} />
                         <b>{name}</b>
                       </span>
                       <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? `${queuedOf(session)} queued` : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${untilTime(sleepOf(session)!.until)}` : null].filter(Boolean).join(' · ')}</span>
@@ -2581,6 +2583,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const first = useStarter(root, thread.id, starter, from)
   const newest = useLast(thread.id)
   const state = session?.state
+  const beside = shownState(session) === 'background'
   const edge = EDGES.find((e) => e === state) ?? (unread ? 'unread' : undefined)
   const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
@@ -2588,10 +2591,11 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const run = useRunAge(state === 'busy' ? session : undefined, sinceMs)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
   const age = useMessageAge(at, (time) => sinceMs(Date.now() - time))
-  const mark = [edge && edge !== 'unread' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), unread && 'Unread messages'].filter(Boolean).join(', ')
+  const mark = [edge && edge !== 'unread' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), beside && 'In the background', unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
+        {beside && <BackgroundSign />}
         <b>{plain(thread.name ?? '')}</b>
         {thread.lifecycle && <span className={`life ${thread.lifecycle}`} title={LIFECYCLE_NOTE[thread.lifecycle]}>{LIFECYCLE_TEXT[thread.lifecycle]}</span>}
       </button>

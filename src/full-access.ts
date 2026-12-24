@@ -293,7 +293,7 @@ export class FullAccess {
         for (const m of [item, ...(item.parts ?? [])]) if (m.messageId) queued.add(m.messageId)
       }
     })))
-    const busy = this.hub.sessions.list().filter((s) => s.state === 'busy' || s.activity?.working)
+    const busy = this.hub.sessions.list().filter((s) => s.state === 'busy' || s.activity?.working || s.activity?.background)
     for (const s of busy) for (const item of this.hub.queues.read(s.id).items) for (const m of [item, ...(item.parts ?? [])]) if (m.messageId) queued.add(m.messageId)
     const bots = new Set((await this.prisma.user.findMany({ where: { bot: true }, select: { id: true } })).map((u) => u.id))
     let runs = 0

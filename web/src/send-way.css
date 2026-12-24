@@ -24,6 +24,11 @@
 .line-part :is(.working-dots, .num) { transition: opacity var(--move) ease-in-out; }
 /* The mark takes the dots and the words at once, or, where no end is told, both go down together. */
 .line-part:is([data-says='done'], [data-says='failed']) :is(.working-dots, .num) { opacity: 0; }
+/* The agent rests, its work goes on: the dots empty where they stand, from their middle, and fill again when it goes on.
+   Their place is the same, a dot being a pixel wider with the hole in it; what they are in the middle of eases to rest (LineParts.tsx). */
+.line-part .working-dots i { transition: box-shadow var(--move); }
+.line-part[data-says='background'] .working-dots { gap: 2px; margin-inline-end: -1px; }
+.line-part[data-says='background'] .working-dots i { width: 6px; height: 6px; background: none; box-shadow: inset 0 0 0 1.5px var(--busy); opacity: 1; animation: none; }
 /* What comes to stand beside something else, and goes again (useFades). */
 .fades { transition: opacity var(--move) ease-in-out; }
 @starting-style { .fades { opacity: 0; } }
@@ -45,6 +50,9 @@
 .line-part [data-tip-wide] { cursor: default; border-radius: var(--r-inline); }
 .strip-gap { flex: 1 1 0; min-width: 0; }
 .strip-moon { flex: none; color: var(--text-muted); }
+/* As tall as the line to press, and in its place. */
+.strip-open { min-width: 0; min-height: 22px; border-radius: var(--r-inline); text-align: start; }
+@media (hover: hover) { .strip-open:hover { color: var(--text); } }
 
 /* "4 waiting": opens the queue. Text only, as the sidebar's category names: hover and open brighten
    the words, with no fill that could reach over the box. The leading chevron turns from left to up.

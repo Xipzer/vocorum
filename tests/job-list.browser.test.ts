@@ -63,7 +63,7 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app'] as 
       const box = p.locator('.composer textarea').first()
       await box.fill('Keep this draft')
       await box.blur()
-      await p.locator('.strip-count', { hasText: '4 jobs' }).click()
+      await p.locator('.strip-count', { hasText: '4 running' }).click()
       const jobs = p.locator('.waiting-jobs')
       const row = jobs.getByRole('button', { name: /Reviewing/ })
       await row.waitFor()

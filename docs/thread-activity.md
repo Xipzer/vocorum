@@ -30,6 +30,9 @@ to start working.
    refers to the root, `workers` to running children, `waiting` to a pending
    interaction. `startedAt` is optional, in epoch milliseconds, only if the
    actual execution start is known. Do not substitute a message timestamp.
+   `background` is optional: how many shells and subagents go on by themselves
+   ([thread-background.md](thread-background.md)). List a thread for it also when
+   nothing else runs there. Only to a hub that answered with `thread-background`.
 4. Use a strictly increasing safe integer `seq` per epoch. A repeated or
    older report is ignored. A malformed report is rejected as a whole. A 409
    requires a fresh hello and a complete report. A lost gateway connection
@@ -68,7 +71,7 @@ a restart of the hub), its last word stands, counted from when it was heard:
 |---|---|
 | up to 35 s | as it said |
 | 35 to 120 s | still as it said; `activity.quietAt` is until when a run's time is sure, and a reader holds the time there |
-| longer | `source: "stale"`, and `outOfReach: true` for a thread that worked: nobody knows, which is not the same as stopped |
+| longer | `source: "stale"`, and `outOfReach: true` for a thread that worked, or whose background work went on: nobody knows, which is not the same as stopped |
 
 A new complete report replaces all of it at once, also one that says nothing
 runs. Nothing else brings old work back, neither cached reasoning nor an old

@@ -31,6 +31,8 @@ export type Job = {
   started_at: number
   updated_at: number
   ended_at: number | null
+  /** When it is through at its pace, by the hub's clock, where that is known. */
+  ends_at?: number
 }
 
 const FEATURE = 'jobs'
@@ -323,6 +325,15 @@ async function cancel(j: Job, access: number | undefined) {
       tell(key)
     }
   }
+}
+
+/** "about 6 min left", the coarser the longer; null where it is not known, or late. */
+export function timeLeft(j: Job): string | null {
+  const ms = j.ends_at === undefined || j.state !== 'running' || waits(j) ? 0 : j.ends_at - Date.now()
+  if (ms <= 0) return null
+  const min = ms / 60_000
+  const said = min < 10 ? `${Math.max(1, Math.round(min))} min` : min < 57 ? `${Math.round(min / 5) * 5} min` : min < 36 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} days`
+  return `about ${said} left`
 }
 
 export type Progress = Pick<Job, 'label' | 'value' | 'max' | 'unit' | 'state' | 'detail'>

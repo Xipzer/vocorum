@@ -27,12 +27,13 @@ import { RunLine } from './run-line.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
 import { duration } from '../../src/duration.ts'
+import { BackgroundThread, shownState, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
-import { AddedState, AsleepPart, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
+import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
 import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
@@ -2133,7 +2134,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
       }}
     >
       <span className="thread-card-name">
-        <i className={`st ${session?.state ?? 'idle'}`} />
+        <i className={`st ${shownState(session)}`} />
         <span>{name}</span>
         {/* Discord's "37 Messages ›"; its iPhone app shows the number alone, and says the word to a reader. */}
         <span className="thread-card-count num" aria-label={count ? `${count} ${count === 1 ? 'Message' : 'Messages'}` : undefined}>
@@ -2454,9 +2455,10 @@ function JobHistory({ channelId, follow }: { channelId: string; follow: Followin
 }
 
 // A run on the line: the agent's dots, his words and its time, and beside them who else types. When it is over the dots
-// draw into a tick or a cross where they stood, and the words go (send-way.css, .line-part).
+// draw into a tick or a cross where they stood, and the words go (send-way.css, .line-part). Where what it left running goes
+// on, they empty in place instead: nothing has come to its end.
 const RUN_END = { done: 'M3.5 7.5 7.3 11.2 14.5 3', failed: 'M4.5 2.5 13.5 11.5M13.5 2.5 4.5 11.5' }
-function RunPart({ work, says, watch }: { work: Work; says: Says; watch: RunLine }) {
+function RunPart({ work, says, watch, sleep }: { work: Work; says: Says; watch: RunLine; sleep: ReturnType<typeof useSleep> }) {
   const going = says === 'work'
   const names = useRef(work.names), also = useRef<HTMLSpanElement>(null), typed = useRef<ReactNode>(null)
   if (going) names.current = work.names
@@ -2465,10 +2467,10 @@ function RunPart({ work, says, watch }: { work: Work; says: Says; watch: RunLine
   const drawn = useFades(typing, also)
   return <>
     <span className="run-mark"><WorkingDots />{isMark(says) && <svg className={`run-end ${says}`} viewBox="0 0 18 14"><path pathLength="1" d={RUN_END[says]} /></svg>}</span>
-    <span className="num">
+    {says === 'background' ? <BackgroundWords sleep={sleep} /> : <span className="num run-words">
       <strong>{together(names.current)}</strong> {are(names.current)} working<WorkingFor work={work} line={watch} going={going} />
       {drawn && <span ref={also} className="fades" data-gone={!typing || undefined}> · {typed.current}</span>}
-    </span>
+    </span>}
   </>
 }
 const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
@@ -2486,6 +2488,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
   const sleep = useSleep(channelId, work.busy)
+  const background = useInBackground(channelId)
   const end = useStore((d) => runEnd(d.sessions[channelId]))
   const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null })
   const machineName = useMachineName()
@@ -2493,7 +2496,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const { says, thing } = useLineState({
     work: work.busy,
     end,
-    rest: work.typing.length ? 'typing' : lost !== null ? 'lost' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
+    rest: work.typing.length ? 'typing' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
   })
   const part = useLineMotion(slot, thing, says)
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
@@ -2507,7 +2510,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
               <Icon name="clock" size={14} />
               {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}{next && ` · ${scheduled > 1 ? 'next ' : ''}${remindTime(next)}`}
             </button>
-          ) : <RunPart work={work} says={says} watch={watch} />}
+          ) : <RunPart work={work} says={says} watch={watch} sleep={sleep} />}
       </LinePart>}
     </SendStrip>
   </div>
@@ -3943,6 +3946,7 @@ export function Chat({
   return (
     <ModelChangeContext.Provider value={modelChange}>
     <LoginContext.Provider value={login}>
+    <BackgroundThread.Provider value={channel.id}>
     <ReplyPickerContext.Provider value={replyPicker}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
       // An open menu or dialog is the top layer and had Escape before this (layers.ts).
@@ -4366,6 +4370,7 @@ export function Chat({
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
     </ReplyPickerContext.Provider>
+    </BackgroundThread.Provider>
     </LoginContext.Provider>
     </ModelChangeContext.Provider>
   )

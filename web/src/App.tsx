@@ -3,6 +3,8 @@ import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
+import { BackgroundSign } from './BackgroundSign.tsx'
+import { useInBackground } from './background.ts'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
 import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
@@ -885,10 +887,10 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
 }
 
 // Activity colours the gutter. Unread still brightens the title and both are announced.
-function threadMark(state: SessionSummary['state'] | undefined, unread: boolean, retrying = false) {
+function threadMark(state: SessionSummary['state'] | undefined, unread: boolean, retrying = false, background = false) {
   const activity = state === 'busy' || state === 'waiting' || state === 'failed' ? state : undefined
-  const description = [activity && (retrying ? 'waiting to retry' : STATE_LABEL[activity]), unread && 'Unread messages'].filter(Boolean).join(', ')
-  return { 'data-thread-row': '', 'data-thread-activity': activity, 'aria-description': description || undefined }
+  const description = [activity && (retrying ? 'waiting to retry' : STATE_LABEL[activity]), !activity && background && STATE_LABEL['background'], unread && 'Unread messages'].filter(Boolean).join(', ')
+  return { 'data-thread-row': '', 'data-thread-activity': activity ?? (background ? 'background' : undefined), 'aria-description': description || undefined }
 }
 
 const DraftMark = memo(function DraftMark({ channelId }: { channelId: string }) {
@@ -908,7 +910,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   // summary's own busy also covers a message still unanswered, which is not an agent at work.
   const state = useRowState(thread.id, session?.state)
   const retrying = waitsToRetry(session)
-  const mark = threadMark(state, unread, retrying)
+  const background = useInBackground(thread.id)
+  const mark = threadMark(state, unread, retrying, background)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -937,8 +940,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       of: thread.id,
       at,
       title,
-      subtitle: [session?.project, session?.machine && machineName(session.machine), state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
-      badge: <><GuildBadge channel={thread} />{(state === 'busy' || state === 'waiting' || state === 'failed') && <i className={`st ${state}`} />}</>,
+      subtitle: [session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? STATE_LABEL['background'] : state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
+      badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
       // A finger's sheet is held at half height: what he does most is in reach there, one card for each
       // purpose, and Stop is with the agent, away from Delete. It has no Ctrl or Shift, so Select starts
       // picking, then taps add and remove.
@@ -971,6 +974,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       onOpen(thread.id)
     }} {...press} {...card.hover} {...pin?.props}>
       {state === 'busy' && <BusyHalo />}
+      {mark['data-thread-activity'] === 'background' && <BackgroundSign className="mark-background" />}
       <span className="channel-name"><E>{title}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
@@ -1148,12 +1152,13 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 // One linked session under the open thread, marked as its own row would be (working as the chat says it).
 function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; summary: SessionState; onOpen: (id: string) => void }) {
   const state = useRowState(link.id, summary)
-  const mark = threadMark(state, unread)
+  const mark = threadMark(state, unread, false, useInBackground(link.id))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
+      {mark['data-thread-activity'] === 'background' && <BackgroundSign className="mark-background" />}
       <Icon name="link" size={14} />
       <span className="channel-name"><E>{name}</E></span>
       <DraftMark channelId={link.id} />
@@ -1167,7 +1172,7 @@ function PressButton({ onPress, ...props }: React.ButtonHTMLAttributes<HTMLButto
   return <button {...usePress(onPress)} {...props} />
 }
 
-const STATE_LABEL: Record<string, string> = { waiting: 'waiting for you', failed: 'failed', busy: 'working', done: 'done', idle: 'idle' }
+const STATE_LABEL: Record<string, string> = { waiting: 'waiting for you', failed: 'failed', busy: 'working', background: 'in the background', done: 'done', idle: 'idle' }
 
 
 // The server's picture (or its initials) at the head of a sheet about one of its channels, as Discord's.
@@ -1272,7 +1277,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   // Only then: a row's state watches its live run, and the hub sends those of so many places only.
   const session = useSession(channel.id)
   const state = useRowState(session ? channel.id : '', session?.state)
-  const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session))
+  const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session), useInBackground(channel.id))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   return (
@@ -1281,6 +1286,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {session && state === 'busy' && <BusyHalo />}
+      {session && mark['data-thread-activity'] === 'background' && <BackgroundSign className="mark-background" />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}

@@ -132,6 +132,18 @@ for (const how of ['silent', 'cut off'] as const) test(`${how} for 40, 100 and 1
   } finally { feed.stop(); vi.useRealTimers() }
 })
 
+test('a thread whose agent rests while its shells go on is out of reach too once its computer is gone', () => {
+  vi.useFakeTimers()
+  const feed = new ThreadActivity(vi.fn())
+  try {
+    feed.report('a', { epoch: feed.hello('a'), seq: 1, threads: [{ id: '10', running: false, workers: false, waiting: false, background: 2 }] })
+    vi.advanceTimersByTime(100_000)
+    expect([feed.get('a', '10')?.background, feed.outOfReach('a', '10')]).toEqual([2, false])
+    vi.advanceTimersByTime(30_000)
+    expect(feed.outOfReach('a', '10')).toBe(true)
+  } finally { feed.stop(); vi.useRealTimers() }
+})
+
 test('back within the silence: only the time goes on, and a word that nothing runs counts at once', () => {
   vi.useFakeTimers()
   const changed = vi.fn(), feed = new ThreadActivity(changed)

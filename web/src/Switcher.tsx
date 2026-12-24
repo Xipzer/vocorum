@@ -3,6 +3,7 @@
 // servers. Prefixes narrow it: # text, ! voice, * servers, @ people and bots.
 // Enter on an empty query goes back to the previous channel, unless Tab or the arrows picked a row.
 
+import { shownState } from './background.ts'
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from './clipboard.tsx'
 import type { Channel, Guild, SessionSummary } from './api.ts'
@@ -16,7 +17,7 @@ import { native } from './native.ts'
 import { askWords, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 
-type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
+type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
 import { navigationViewer } from './navigation-viewer.ts'
 const recentKey = () => `recent-channels:${navigationViewer(store.data.state)}`
@@ -112,7 +113,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const sub = [voice ? 'Voice' : '', parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
         // Navigation opens the room preview. Joining stays a separate action there.
-        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), sub, side: guildName(c.guild_id), why, icon: voice ? 'speaker' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: session?.state, needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
+        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), sub, side: guildName(c.guild_id), why, icon: voice ? 'speaker' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
       }
     }
     if ((prefix === '' && q) || prefix === '*') {
@@ -197,7 +198,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
             {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub">{item.handle ? `@${item.handle}` : item.sub}</span>}
             {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
-            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={item.state === 'busy' ? 'Working' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
+            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={item.state === 'busy' ? 'Working' : item.state === 'background' ? 'In the background' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
             {item.side && <span className="switcher-side">{item.side}</span>}
           </button>
           </Fragment>

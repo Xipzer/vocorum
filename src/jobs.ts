@@ -31,6 +31,8 @@ export type Job = {
   started_at: number
   updated_at: number
   ended_at: number | null
+  /** When it is through at the pace of its last reports, by the hub's clock; absent where that is not known. */
+  ends_at?: number
   run_id?: string
   cancellable?: boolean
   // Its bot says it is queued (for a lock or a slot), not working yet; absent: not waiting.
@@ -67,6 +69,12 @@ const PACE_TIMES = 3
 export const MAX_OPEN_PER_THREAD = 50
 const EVENT_GAP_MS = 1000
 const SWEEP_MS = 2000
+// When a job is through is worked out from its own reports of the last while. It is said once it was watched for a moment,
+// through more than one step, and never far beyond what was watched.
+const WATCHED_MS = 10 * 60_000
+const WATCHED_LEAST_MS = 30_000
+const BEYOND_TIMES = 20
+const STEP_GAP_MS = 2000
 
 const bad = (message: string): never => {
   throw new HttpError(400, message)
@@ -82,8 +90,31 @@ const staleMs = (entry: Open) => {
 // set: the job chose its stale_after_s. gaps: ms between its last few reports. heard: when its last
 // report came, on the monotonic clock, as the gaps are: the wait for a job's next word is a wait,
 // and a wall clock set forward (a time sync) must not read as silence.
-type Open = { job: Job; botAt: number | null; heard: number; set: boolean; gaps: number[] }
+type Open = { job: Job; botAt: number | null; heard: number; set: boolean; gaps: number[]; steps?: Step[] }
+// How far it was, on the monotonic clock.
+type Step = { at: number; value: number; max: number }
 type Pace = { sent: number; state: JobState; timer: NodeJS.Timeout | null }
+
+/** The steps with this one: those of the last while, and none from before it went back or got another end. */
+export function watched(steps: Step[], step: Step): Step[] {
+  const last = steps.at(-1)
+  if (last && (step.value < last.value || step.max !== last.max)) return [step]
+  // A job that reports in quick succession: the first of each pair stands, the newest is always there.
+  const kept = steps.length > 1 && last!.at - steps.at(-2)!.at < STEP_GAP_MS ? steps.slice(0, -1) : steps
+  const all = [...kept, step]
+  // One from before the while stays, so a job of slow steps still has two.
+  const from = all.findIndex((s) => step.at - s.at <= WATCHED_MS)
+  return all.slice(Math.max(0, Math.min(from - 1, all.length - 3)))
+}
+/** How long until it is through, in ms: undefined while too little was seen to know, null where it is too far off to say. */
+export function timeLeft(steps: Step[]): number | null | undefined {
+  const first = steps[0], last = steps.at(-1)
+  if (!first || !last || last.value >= last.max || new Set(steps.map((s) => s.value)).size < 3) return undefined
+  const seen = last.at - first.at
+  if (seen < WATCHED_LEAST_MS) return undefined
+  const left = ((last.max - last.value) / (last.value - first.value)) * seen
+  return left <= seen * BEYOND_TIMES ? Math.round(left) : null
+}
 
 export class Jobs {
   // Unfinished jobs, for the stall watch; finished ones are read from the store.
@@ -432,6 +463,13 @@ export class Jobs {
       updated_at: now,
       ended_at: ended(state) ? now : null,
     }
+    // One that waits its turn makes no way, and its pace is counted from when it goes on.
+    const { value: far, max: end } = entry.job
+    entry.steps = state !== 'running' || waits || far === null || end === null ? [] : watched(entry.steps ?? [], { at: tick, value: far, max: end })
+    const left = timeLeft(entry.steps)
+    if (typeof left === 'number') entry.job.ends_at = now + left
+    // A hub that has just started has seen no pace yet: what was known stands until it has.
+    else if (left === null || entry.steps.length === 0 || (before.value ?? 0) > (far ?? 0) || !(before.ends_at! > now)) delete entry.job.ends_at
     // Each word says whether the job waits: a later one without it means it does not.
     if (waits && !ended(state)) entry.job.waiting = true
     else delete entry.job.waiting

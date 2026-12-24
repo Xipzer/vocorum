@@ -319,7 +319,7 @@ export type AskedOn = { id: string; name: string; how: 'shown' | 'alerted' | 'wa
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; background?: number; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -342,6 +342,9 @@ export type SessionSummary = {
 export type ThreadModel = { id: string; provider?: string; effort?: string; agent?: string; name?: string; next?: true }
 // What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
 // text from `offset` on; the whole state has `offset` 0. `run: null`: no run.
+// What goes on in a thread beside its agent (docs/thread-background.md). Times by the hub's clock.
+export type BackgroundItem = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number; /** The thread's job it reports to. */ job?: string }
+export type ThreadBackground = { items: BackgroundItem[]; opened?: { id: string; command?: string; text: string } }
 // What an agent did in a stretch of a thread (docs/thread-steps.md).
 export type ThreadStep = { id: string; at: number; line: string; text?: string }
 export type ThreadSteps = { steps: ThreadStep[]; next: string | null }
@@ -657,6 +660,8 @@ export const api = {
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
+  threadBackground: (threadId: string, open: string | null) => call<ThreadBackground>(`/client/threads/${threadId}/background${open ? `?${new URLSearchParams({ open })}` : ''}`),
+  stopBackground: (threadId: string, id: string) => call<{ stopped: boolean }>(`/client/threads/${threadId}/background/${id}/stop`, { method: 'POST' }),
   threadSteps: (threadId: string, range: { after: string; before: string; next?: string }) => call<ThreadSteps>(`/client/threads/${threadId}/steps?${new URLSearchParams(range)}`),
   /** Each open thread's newest message that is not a bot's line about its own state. */
   threadsTouched: () => call<Record<string, string | null>>('/client/threads/touched'),

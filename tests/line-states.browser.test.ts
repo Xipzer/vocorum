@@ -16,7 +16,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-type Says = { working?: boolean; state?: string; typing?: boolean; sleep?: boolean; queued?: number; scheduled?: boolean; told?: 'finished' | 'failed' | 'stopped' }
+type Says = { working?: boolean; state?: string; typing?: boolean; sleep?: boolean; queued?: number; background?: number; scheduled?: boolean; told?: 'finished' | 'failed' | 'stopped' }
 const STATES: Record<string, Says> = {
   nothing: {},
   working: { working: true },
@@ -28,6 +28,8 @@ const STATES: Record<string, Says> = {
   cross: { state: 'failed' },
   asleep: { state: 'done', sleep: true },
   asks: { state: 'waiting' },
+  background: { background: 2 },
+  'background, asleep': { background: 2, sleep: true },
   scheduled: { scheduled: true },
   // The machine says how it ended, whatever the last message looks like.
   'told tick': { told: 'finished' },
@@ -39,6 +41,7 @@ const ended = (name: string) => /tick|cross/.test(name)
 const SHOWS: Record<string, string[]> = {
   nothing: [], working: ['dots', 'work'], typing: ['typing'], both: ['dots', 'typing', 'work'], queued: ['count'], 'working, queued': ['count', 'dots', 'work'],
   tick: [], cross: [], asleep: ['sleep'], asks: [], scheduled: ['scheduled'],
+  background: ['count', 'dots', 'rests'], 'background, asleep': ['count', 'dots', 'rests'],
   'told tick': [], 'told cross': [], stopped: [],
 }
 
@@ -63,7 +66,8 @@ const watch = (slow: number) => {
     tick: () => [...slot.querySelectorAll('.run-end')],
     work: () => [...slot.querySelectorAll('.working-for')],
     typing: () => deepest(/typing/),
-    sleep: () => [...slot.querySelectorAll('.strip-status')],
+    sleep: () => [...slot.querySelectorAll('.strip-status:not(.strip-open)')],
+    rests: () => [...slot.querySelectorAll('.strip-open')],
     scheduled: () => [...slot.querySelectorAll('.scheduled-link')],
     count: () => [...slot.querySelectorAll('.strip-count')],
   }
@@ -91,7 +95,7 @@ const watch = (slow: number) => {
   // A move that waits for its first frame stands at its start until that has been drawn, and is then as far as it has got.
   const waits = (el: Element) => { for (let at: Element | null = el; at && at !== slot; at = at.parentElement) if (at.getAnimations().some((a) => a.pending)) return true; return false }
   let waited = new Set<string>()
-  const EYE_MS = 100, MOVES = ['work', 'typing', 'sleep', 'scheduled'], way: Record<string, { up: boolean; out: number }> = {}
+  const EYE_MS = 100, MOVES = ['work', 'typing', 'sleep', 'scheduled', 'rests'], way: Record<string, { up: boolean; out: number }> = {}
   // A frame a very busy computer held back this long says nothing of how a thing moved: by the clock, or by the page's own
   // time, which stands during a long task and makes it up in one step after it.
   const HELD_MS = 120, drawn = () => Number(document.timeline.currentTime)
@@ -150,7 +154,7 @@ async function lineOf(p: Page) {
       if (next.working && !now.working) run = Date.now()
       if ((next.queued ?? 0) !== (now.queued ?? 0)) queue(next.queued ?? 0)
       if (Boolean(next.scheduled) !== Boolean(now.scheduled)) emit('SCHEDULE_UPDATE', { id: '10001', kind: 'message', channel_id: id, status: next.scheduled ? 'pending' : 'cancelled' })
-      emit('SESSION_STATE', { id, state: next.working ? 'busy' : next.state ?? 'idle', sendChoice: true, ...(next.working && { runStartedAt: run }), ...(next.sleep && { sleep: { until, reason: 'the build ends' } }), activity: { source: 'agent', working: Boolean(next.working), workers: false, ...(next.told && { ended: { how: next.told, at: Date.now() } }) } })
+      emit('SESSION_STATE', { id, state: next.working ? 'busy' : next.state ?? 'idle', sendChoice: true, ...(next.working && { runStartedAt: run }), ...(next.sleep && { sleep: { until, reason: 'the build ends' } }), activity: { source: 'agent', working: Boolean(next.working), workers: false, ...(next.background && { background: next.background }), ...(next.told && { ended: { how: next.told, at: Date.now() } }) } })
       now = next
       type()
     },
@@ -164,13 +168,15 @@ async function lineOf(p: Page) {
 // Each state once as what was and what comes, and those a run goes through. LINE_ALL=1 takes every one into every other
 // (a quarter of an hour for each size); LINE_FROM names what was, with semicolons.
 const PAIRS = [
+  ['working', 'background'], ['background', 'working'],
   ['nothing', 'working'], ['working', 'asleep'], ['asleep', 'working'], ['working', 'both'], ['both', 'typing'], ['typing', 'asleep'], ['asleep', 'nothing'],
   ['queued', 'working, queued'], ['working, queued', 'working'], ['tick', 'working'], ['cross', 'typing'], ['working', 'asks'], ['asks', 'scheduled'], ['scheduled', 'queued'], ['typing', 'working'],
+  ['background', 'asleep'], ['asleep', 'background'], ['typing', 'background'], ['background', 'nothing'], ['working', 'background, asleep'],
   ['working', 'stopped'], ['told tick', 'asleep'], ['told cross', 'working'],
 ] as const
 const pairs = (size: string): (readonly [string, string])[] => {
   const all = Object.keys(STATES)
-  if (!process.env['LINE_ALL'] && !process.env['LINE_FROM']) return size === 'phone' ? [...PAIRS] : PAIRS.slice(0, 5)
+  if (!process.env['LINE_ALL'] && !process.env['LINE_FROM']) return size === 'phone' ? [...PAIRS] : PAIRS.slice(0, 7)
   return (process.env['LINE_FROM']?.split(';') ?? all).flatMap((from) => all.map((to) => [from, to] as const))
     // How a run ended comes only after a run.
     .filter(([from, to]) => from !== to && !(ended(to) && !STATES[from]!.working))
@@ -269,6 +275,36 @@ test.skipIf(!behaviour)('an interrupt does not take the line away, and a run sho
     const last = p.locator('.activity-out .strip-step')
     await last.waitFor({ state: 'attached' })
     expect(await last.isVisible()).toBe(false)
+  } finally { line.stop(); await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a run that rests while its work goes on, and goes on itself, is one thing: its dots never leave', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const line = await lineOf(p)
+  try {
+    await p.evaluate(watch, SLOW)
+    const shows = () => line.read().then((r) => (r.gone ? r.shows.join() : 'moving'))
+    line.say({ working: true })
+    await expect.poll(shows, { timeout: 30_000 }).toBe('dots,work')
+    await p.evaluate(() => {
+      const of = () => document.querySelector('.status-line .line-part:not(.activity-out *) .working-dots')!
+      const dots = of(), left = dots.getBoundingClientRect().left, seen = { least: 1, moved: 0, same: true }
+      Object.assign(window, { seen })
+      const frame = () => {
+        seen.least = Math.min(seen.least, (window as unknown as { line: Line }).line.now['dots']!)
+        seen.same &&= of() === dots
+        seen.moved = Math.max(seen.moved, Math.abs(dots.getBoundingClientRect().left - left))
+        requestAnimationFrame(frame)
+      }
+      frame()
+    })
+    for (const [say, is] of [[{ background: 2 }, 'count,dots,rests'], [{ working: true, background: 2 }, 'count,dots,work'], [{ background: 2 }, 'count,dots,rests']] as const) {
+      line.say(say)
+      await expect.poll(shows, { timeout: 30_000 }).toBe(is)
+    }
+    expect(await p.evaluate(() => (window as unknown as { seen: object }).seen)).toEqual({ least: 1, moved: 0, same: true })
+    expect((await line.read()).marks).toEqual([])
   } finally { line.stop(); await p.context().close() }
 }, 120_000)
 

@@ -12,7 +12,7 @@ import { NO_CHAT, pairedDevice, waitFor } from './helpers.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 
 let f: Fold, hub: Hub, seq = 0, epoch = ''
-const t = {} as Record<'works' | 'sleeps' | 'waits' | 'job' | 'types' | 'finished' | 'other', ThreadChannel>
+const t = {} as Record<'works' | 'sleeps' | 'waits' | 'job' | 'types' | 'finished' | 'other' | 'rests', ThreadChannel>
 const FEATURES = ['delivery', 'delivery-add', 'activity-v1', 'live', 'jobs']
 const fromBot = async (route: string, method: string, body: unknown) => {
   const r = await fetch(`${hub.localUrl}${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -31,14 +31,14 @@ const speaks = async (runs = true) => {
 }
 const reports = async (runs = true) => {
   const run = (id: string) => ({ id, running: true, workers: false, waiting: false, startedAt: began })
-  const said = await fromBot('/hub/activity', 'PUT', { epoch, seq: ++seq, threads: runs ? [run(t.works.id), run(t.job.id)] : [], ended: [{ id: t.finished.id, how: 'finished', at: began }] })
+  const said = await fromBot('/hub/activity', 'PUT', { epoch, seq: ++seq, threads: runs ? [run(t.works.id), run(t.job.id), { id: t.rests.id, running: false, workers: true, waiting: false, background: 2 }] : [], ended: [{ id: t.finished.id, how: 'finished', at: began }] })
   expect(said).toMatchObject({ status: 200 })
 }
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold({ motion: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
   hub = f.hub
-  for (const [key, name] of Object.entries({ works: 'Trim the wick', sleeps: 'Wait for the build', waits: 'Pick a lens', job: 'Copy the charts', types: 'Paint the door', finished: 'Oil the hinge', other: 'Sweep the stairs' })) t[key as keyof typeof t] = await f.demo.kimaki.threads.create({ name })
+  for (const [key, name] of Object.entries({ works: 'Trim the wick', sleeps: 'Wait for the build', waits: 'Pick a lens', job: 'Copy the charts', types: 'Paint the door', finished: 'Oil the hinge', other: 'Sweep the stairs', rests: 'Dry the sails' })) t[key as keyof typeof t] = await f.demo.kimaki.threads.create({ name })
   for (const thread of Object.values(t)) await thread.send('On it.')
   await t.works.send('-# ┣ bash _Measure the wick_')
   await t.works.send('-# thinking · 12s · The wick is too long')
@@ -101,11 +101,14 @@ test.skipIf(!behaviour)('the hub restarts, and no dot, line, count or light chan
   await open('sleeps', 'desktop', `#/c/${t.sleeps.id}`)
   await open('waits', 'desktop', `#/c/${t.waits.id}`)
   await open('phone', 'phone', `#/c/${t.job.id}`)
+  // Its agent rests, its work goes on: the ring in the lists, and the words and the count over the box.
+  const rests = await open('rests', 'desktop', `#/c/${t.rests.id}`)
   await openDashboardTab(await open('running', 'desktop', NO_CHAT), 'Running')
   await reports()
   const steps = { run: 'r1', reasoning: { block: 'b1', offset: 0, text: 'The wick is too long by a third.' }, tools: [{ id: 't1', name: 'bash', title: 'Measure the wick', status: 'running' }] }
   expect((await fromBot(`/hub/live/${t.works.id}`, 'PUT', { seq: 1, ...steps })).status).toBe(200)
   await pages[0]![1].getByText('Measure the wick').first().waitFor({ state: 'attached' })
+  await rests.getByText('In the background').first().waitFor()
   await t.types.sendTyping()
   await pages[0]![1].waitForTimeout(3000)
   for (const [, p] of pages) await watch(p)

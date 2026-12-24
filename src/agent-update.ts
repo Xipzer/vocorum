@@ -282,8 +282,9 @@ export class AgentUpdate {
     if (saved?.version === versionIn(PROGRAMS) && (saved.failed === 'switch' || (saved.failed === 'download' && Date.now() - Date.parse(saved.at) < RETRY_DOWNLOAD_MS))) return
     if (!downloaded(this.paths)) return this.run(['--download'])
     const machine = this.machine.toLowerCase()
-    // A question he has not answered is lost with its turn, so it counts as work.
-    if (this.hub.sessions.list().some((s) => s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting'))) return
+    // A question he has not answered is lost with its turn, so it counts as work. So does a subagent that goes on while
+    // its agent rests; a shell left running does not, one can go on for weeks.
+    if (this.hub.sessions.list().some((s) => s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting' || s.activity?.workers))) return
     return this.run([])
   }
 

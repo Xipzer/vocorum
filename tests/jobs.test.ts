@@ -495,3 +495,26 @@ test('a job its bot says waits is marked waiting, read by the apps, until a late
   const done = (await (await put(thread.id, 'build', { state: 'done', waiting: true })).json()) as { job: Job }
   expect(done.job.waiting).toBeUndefined()
 })
+
+test('the readers are told when it is through, by the hub\'s clock; not while it waits, and not once it ended', async () => {
+  const thread = await session('A job with a pace')
+  const clock = vi.spyOn(performance, 'now'), real = performance.timeOrigin
+  let ahead = 0
+  clock.mockImplementation(() => Date.now() - real + ahead)
+  try {
+    const say = async (value: number, more: object = {}) => {
+      expect((await put(thread.id, 'pace', { label: 'Read the photos', value, max: 100, ...more })).status).toBe(200)
+      return (await jobs(thread.id)).find((j) => j.id === 'pace')!
+    }
+    expect((await say(10)).ends_at).toBeUndefined()
+    ahead += 60_000
+    expect((await say(20)).ends_at).toBeUndefined()
+    ahead += 60_000
+    const job = await say(30)
+    expect((job.ends_at! - Date.now()) / 60_000).toBeCloseTo(7, 1)
+    expect((await say(30, { waiting: true })).ends_at).toBeUndefined()
+    for (const value of [40, 50, 60]) { ahead += 60_000; await say(value) }
+    expect((await jobs(thread.id)).find((j) => j.id === 'pace')!.ends_at).toBeDefined()
+    expect((await say(100, { state: 'done' })).ends_at).toBeUndefined()
+  } finally { clock.mockRestore() }
+})

@@ -34,6 +34,11 @@
   vertical-align: -3px;
   color: var(--text-muted);
 }
+/* A ring in the room of the other sections' glyphs. */
+.st.ov-section-icon {
+  margin: 0 12px 0 4px;
+  vertical-align: 1px;
+}
 .ov-section.failed .ov-section-icon {
   color: var(--danger-text);
 }

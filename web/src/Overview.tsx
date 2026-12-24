@@ -2,6 +2,8 @@
 // last looked. Derived on the hub with no model; buttons are mirrored only when it is safe to answer from a summary.
 
 import { Running } from './Running.tsx'
+import { BackgroundSign } from './BackgroundSign.tsx'
+import { backgroundOf, inBackground } from './background.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { runKey } from './run-actions.tsx'
@@ -203,6 +205,22 @@ const FormsRow = memo(function FormsRow({ wait, ...row }: { wait: Wait } & Omit<
   return <Row {...row} session={session} forms={wait.forms} formsOnly />
 })
 
+// An agent at rest whose shells or subagents go on. What they are is in its thread, over the message box.
+const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowProps, 'session' | 'names' | 'onOpen'>) {
+  const machineName = useMachineName()
+  const desktop = useDesktop()
+  const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
+  return <div className="ov-item">
+    <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
+      <BackgroundSign />
+      <span className="ov-title">{names(session.title)}{desktop && where}</span>
+      <span className="ov-age num">{backgroundOf(session)} running</span>
+      {!desktop && where}
+    </button>
+  </div>
+})
+const NO_SESSIONS: SessionSummary[] = []
+
 const AGENT_ROWS: OutlineRow[] = [{ name: 148, lines: ['62%'] }, { name: 112, lines: ['48%'] }, { name: 172, lines: ['70%'] }]
 
 type List = Exclude<SessionSummary['state'], 'idle'>
@@ -257,6 +275,8 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   const now = only === 'waiting' ? [] : Object.values(sessions)
     .filter((s) => s.state === only && visible(s) && (only !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
     .sort((a, b) => b.since.localeCompare(a.since))
+  // Agents that rest while what they left running goes on: under those at work, not one of them.
+  const beside = only === 'busy' ? Object.values(sessions).filter((s) => inBackground(s) && s.state !== 'busy').sort((a, b) => b.since.localeCompare(a.since)) : NO_SESSIONS
   // While the pointer rests on the list it stays as it was: a session that changes state or
   // arrives does not move or grow the row he is about to click. What changed lands when the
   // pointer leaves; meanwhile the button's count and the bell already say it.
@@ -294,12 +314,14 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
     {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
-      {!shown.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
+      {!shown.length && !beside.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read ? '' : ' earlier'}`} inert={!read}>
-          {only === 'busy' ? (
-            <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />
-          ) : <>
+          {only === 'busy' ? <>
+            {items.length > 0 && <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />}
+            {beside.length > 0 && <h3><BackgroundSign className="ov-section-icon" />In the background · <span className="num">{beside.length}</span></h3>}
+            {beside.map((s) => <BesideRow key={s.id} session={s} names={names} onOpen={onOpen} />)}
+          </> : <>
             <h3>
               <Icon name={icon} size={16} className="ov-section-icon" />
               {title} · <span className="num">{shown.length}</span>
