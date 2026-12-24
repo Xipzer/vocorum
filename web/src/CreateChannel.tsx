@@ -22,12 +22,12 @@ import { Waits } from './WaitRing.tsx'
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
 export type Creating = { guildId: string; category: boolean; parent?: Channel; copy?: Channel; /** Opened for a new project on this computer. */ machine?: string }
 
-// Discord's words for each type.
+// Discord's words for each type, each with the sign its row will carry.
 const TYPES = [
-  { id: '0', label: 'Text', note: 'Send messages, images, GIFs, emoji, opinions, and puns' },
-  { id: '2', label: 'Voice', note: 'Hang out together with voice, video, and screen share' },
-  { id: '15', label: 'Forum', note: 'Create a space for organized discussions' },
-  { id: '5', label: 'Announcement', note: 'Important updates for people in and out of the server' },
+  { id: '0', label: 'Text', icon: 'hash', note: 'Send messages, images, GIFs, emoji, opinions, and puns' },
+  { id: '2', label: 'Voice', icon: 'speaker', note: 'Hang out together with voice, video, and screen share' },
+  { id: '15', label: 'Forum', icon: 'threads', note: 'Create a space for organized discussions' },
+  { id: '5', label: 'Announcement', icon: 'megaphone', note: 'Important updates for people in and out of the server' },
 ] as const
 type TypeId = (typeof TYPES)[number]['id']
 

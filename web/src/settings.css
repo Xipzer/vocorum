@@ -870,6 +870,10 @@ select.settings-input {
 .settings-radio.on .settings-radio-text {
   color: var(--text-strong);
 }
+.settings-radio-text > span > svg {
+  margin-right: 4px;
+  vertical-align: top;
+}
 .settings-radio-text small {
   font: 400 14px/18px var(--font);
   color: var(--text-muted);
