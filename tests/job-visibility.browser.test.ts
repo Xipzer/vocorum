@@ -134,8 +134,8 @@ async function scene(phone?: 'browser' | 'app', history = messages) {
     if (expanded) expect(await strip.getAttribute('aria-expanded')).toBe('true')
     else if (await strip.getAttribute('aria-expanded') !== 'true') await strip.click()
     await panel.waitFor()
-    // Nothing else is in the list: the count at its foot says how many.
-    expect(await panel.locator('.queue-total').count()).toBe(0)
+    // Nothing else is in the list: one part, whose heading says how many.
+    expect(await panel.locator('.queue-total').allTextContents()).toEqual([String(names.length)])
     expect((await panel.locator('.job-label').allTextContents()).sort()).toEqual([...names].sort())
     expect(await panel.getByRole('button', { name: 'Jump to job in chat' }).count()).toBe(phone ? Number(!!expanded) : names.length)
     expect(await panel.getByRole('button', { name: /^Cancel / }).count()).toBe(cancel ? names.length : 0)
