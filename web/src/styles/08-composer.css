@@ -340,7 +340,7 @@
 .slash-item {
   display: flex;
   gap: 10px;
-  align-items: baseline;
+  align-items: center;
   width: 100%;
   padding: 8px;
   border-radius: var(--r-control);
@@ -375,7 +375,6 @@
     border-radius: var(--suggest-r);
   }
   .palette:not(.commands) .slash-item {
-    align-items: center;
     min-height: var(--suggest-row-h);
     padding-block: 0;
     border-radius: var(--suggest-row-r);

@@ -48,7 +48,6 @@
   white-space: nowrap;
 }
 .slash-item.command {
-  align-items: center;
   gap: 16px;
   min-height: 56px;
   padding: 10px 15px;
@@ -331,7 +330,6 @@
 @media (pointer: coarse) {
   .slash-item {
     min-height: 44px;
-    align-items: center;
   }
   .slash-pill::after {
     content: '';

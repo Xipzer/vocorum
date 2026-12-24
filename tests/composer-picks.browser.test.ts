@@ -80,3 +80,21 @@ test.skipIf(!behaviour)('a person offered after an @ stands beside their own pic
     expect(crowds.map((row) => row.face)).toEqual(crowds.map(() => 0))
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const [name, size, how] of [['a narrow window', { width: 700, height: 800 }, {}], ['a computer', 'desktop', {}], ['a phone', 'phone', { touch: true, ios: true }]] as const)
+  test.skipIf(!behaviour)(`${name}: an offered row's picture stands on the middle of its name`, async () => {
+    const p = await f.page(size, {}, how)
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      for (const typed of [':smi', '#w', '@']) {
+        await box(p).fill('')
+        await box(p).pressSequentially(typed)
+        await p.locator('.suggest [role=option]').first().waitFor()
+        const off = await p.locator('.suggest [role=option]').evaluateAll((rows) => rows.map((row) => {
+          const middle = (e: Element) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2 }
+          return Math.abs(middle(row.querySelector('.suggest-glyph')!) - middle(row.querySelector('.slash-name')!))
+        }))
+        expect(Math.max(...off), typed).toBeLessThanOrEqual(1)
+      }
+    } finally { await p.context().close() }
+  }, 60_000)
