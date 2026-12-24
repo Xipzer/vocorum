@@ -566,7 +566,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         {search}
         {shown.length === 0 && empty}
         {shown.map((group, i) => (
-          <div key={i} className="settings-nav-group">
+          <div key={i} className="settings-nav-group" role={group.heading ? 'group' : undefined} aria-label={group.heading}>
             {group.heading && <div className="settings-nav-head">{group.heading}</div>}
             {group.items.map((item) => (
               <Fragment key={item.id}>

@@ -580,7 +580,7 @@ function UserPanel({ state }: { state: HubState }) {
           face={<><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /><SystemLight status={status} /></>}
           presence={<StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />}
           colours={accentChoices(accent).map((c) => (
-            <button key={c.id} className={`menu-item${chosen === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
+            <button key={c.id} aria-pressed={chosen === c.id} className={`menu-item${chosen === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
               <i className="swatch" style={{ background: c.hex }} /> {c.name}
             </button>
           ))}>
@@ -2110,6 +2110,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     return { byParent, visible: kept.visible, opened: kept.opened, closed: kept.closed, nextExpiry: listedNow.nextExpiry }
   }, [listedNow, holding, sessionsRead, current])
   const holdHandlers = {
+    // The ground under and between the rows, as Discord's: a short menu of the server's own.
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      if (!desktop || e.defaultPrevented || (e.target as Element).closest('button, a, input')) return
+      e.preventDefault()
+      openMenu(guild, 'side', show => serverMenu(guild, { x: e.clientX, y: e.clientY }, e.currentTarget.getBoundingClientRect(), show, 'list'))
+    },
     onFocusCapture: (e: React.FocusEvent) => watchMatch(e.target),
     onBlurCapture: (e: React.FocusEvent) => { if (e.relatedTarget) focusedMatch.current = null },
     // WebKit can blur the input on press without focusing the button.
@@ -2227,7 +2233,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // A server's menu: from the list's title, and from its icon in the rail (a right click; on a
   // phone "More Options" of what a long press on the icon shows). Settings are the open server's,
   // so for another server it is opened first.
-  const serverMenu = (gid: string, at: SheetAt, r: DOMRect, show: (spec: SheetSpec) => void, fromIcon = false): SheetSpec => {
+  const serverMenu = (gid: string, at: SheetAt, r: DOMRect, show: (spec: SheetSpec) => void, from: 'title' | 'icon' | 'list' = 'title'): SheetSpec => {
     const within = (c: Channel) => (c.guild_id ?? state.guild.id) === gid
     const ids = [...state.channels, ...state.threads].filter(within).map((c) => c.id)
     const cats = state.channels.filter((c) => c.type === 4 && within(c))
@@ -2241,7 +2247,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', leads: true, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', leads: true, run: () => setCreating({ guildId: gid, category: true }) }] : []
     const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
     const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }]
-    const read: SheetAction = { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) }
+    const read: SheetAction = { label: W.markAsRead, icon: 'mail', run: () => store.markAllSeen(ids) }
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
     const collapse: SheetAction = { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
@@ -2253,7 +2259,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       plain: true,
       title: it?.name ?? state.guild.name,
       // Discord has the two in orders of their own: its icon's begins with what one does to a server from outside.
-      groups: fromIcon
+      groups: from === 'list' ? [[hide], create, invite] : from === 'icon'
         ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, ...privacy], [...create, ...many, collapse], leave, copyId]
         : [[...invite, ...settings, ...create], [alerts, ...privacy, read, ...many], ...(byFinger() ? [[collapse, hide, ...copyId]] : [[collapse, ...copyId], [hide]]), leave],
     }
@@ -2263,7 +2269,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const pressServer = (gid: string, el: HTMLElement, at: { x: number; y: number }) => {
     const r = el.getBoundingClientRect()
     // Leave the rail exposed so a second right click can pick another server.
-    if (desktop) return openMenu(gid, 'rail', show => serverMenu(gid, { x: r.right + 4, y: at.y }, r, show, true))
+    if (desktop) return openMenu(gid, 'rail', show => serverMenu(gid, { x: r.right + 4, y: at.y }, r, show, 'icon'))
     const icon = beside(el.querySelector('.rail-guild') ?? el, 'right')
     const ids = [...state.channels, ...state.threads].filter((c) => (c.guild_id ?? state.guild.id) === gid).map((c) => c.id)
     openMenu(gid, 'rail', show => ({

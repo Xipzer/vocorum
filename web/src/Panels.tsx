@@ -384,9 +384,9 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
       <header className="panel-head">
         <PanelBack onClick={close} />
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
-        <div className="panel-title">
+        <div className="panel-title" role="heading" aria-level={2}>
           {title}
-          {count ? <span className="panel-count num">{count}</span> : null}
+          {count ? <> <span className="panel-count num">{count}</span></> : null}
         </div>
         {extra}
       </header>
@@ -568,9 +568,9 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
-        <div className="panel-title">
+        <div className="panel-title" role="heading" aria-level={2}>
           {title}
-          {count ? <span className="panel-count num">{count}</span> : null}
+          {count ? <> <span className="panel-count num">{count}</span></> : null}
         </div>
         {extra}
         {action && (

@@ -69,7 +69,7 @@ function under(el: HTMLElement) {
   const r = el.parentElement!.getBoundingClientRect(), chat = el.closest('.chat')
   return [r.left + 16, r.left + r.width / 2, r.right - 16].some((x) => {
     const over = document.elementFromPoint(x, r.top - 20)
-    return Boolean(over && chat && !chat.contains(over) && !over.contains(chat) && !over.closest('.sheet-layer, [role=menu], [role=tooltip]'))
+    return Boolean(over && chat && !chat.contains(over) && !over.contains(chat) && !over.closest('.sheet-layer, .menu-pop, [role=menu], [role=tooltip]'))
   })
 }
 

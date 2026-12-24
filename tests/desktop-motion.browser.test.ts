@@ -156,7 +156,7 @@ test.skipIf(!ready)('a picture fades in once it has loaded, and a selection tick
 
   // Select messages: the tick scales in over 300 ms.
   await p.locator(`#m-${posted.id}`).click({ button: 'right' })
-  await p.getByRole('menuitem', { name: 'Select messages' }).click()
+  await p.getByRole('menuitem', { name: 'Select Messages' }).click()
   const tick = p.locator('.picked .pick-mark > svg').first()
   await tick.waitFor()
   expect(await tick.evaluate((el) => el.getAnimations().map((a) => [(a as CSSAnimation).animationName, a.effect!.getComputedTiming().duration, [...new Set((a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k)))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k))]))).toEqual([['tick-in', 300, ['transform']]])

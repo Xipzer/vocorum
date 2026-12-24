@@ -199,3 +199,18 @@ test.skipIf(!behaviour)("a computer: a right click on a server icon is the serve
     expect((await menu.locator('.sheet-item').allInnerTexts()).map(t => t.trim())).toEqual(expect.arrayContaining(['Notification Settings', 'Mark As Read', 'Copy Server ID']))
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)("a computer: a right click on the list's own ground is the server's short menu, on a row the row's", async () => {
+  const p = await f.page('desktop')
+  if (engine === 'webkit') await pairedEvents(f, p)
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const rows = p.locator('.sheet .sheet-item'), list = (await p.locator('.channel-list').boundingBox())!, last = (await p.locator('.channel-list .channel').last().boundingBox())!
+    await p.mouse.click(list.x + 60, (last.y + last.height + list.y + list.height) / 2, { button: 'right' })
+    await expect.poll(async () => (await rows.allInnerTexts()).map((t) => t.trim())).toEqual(['Hide Muted Channels', 'Create Channel', 'Create Category', 'Invite to Server'])
+    await p.keyboard.press('Escape')
+    await rows.first().waitFor({ state: 'detached' })
+    await p.locator(`.channel[data-nav="${f.demo.website.id}"]`).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Edit Channel' }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

@@ -170,7 +170,7 @@ test.skipIf(!ready)('every dialog has a role and a name, keeps Tab inside, close
       open: async () => {
         await page.locator('.user-panel-me').click()
         await page.getByRole('button', { name: /^Status:/ }).click()
-        await page.getByRole('button', { name: 'Set Custom Status' }).click()
+        await page.getByRole('menuitem', { name: 'Set Custom Status' }).click()
       },
       back: () => page.locator('.user-panel-me'),
     },

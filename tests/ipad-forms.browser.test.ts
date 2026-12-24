@@ -197,7 +197,7 @@ for (const ipad of [IPADS[1]!, IPADS[2]!]) {
         expect(await visible(p, '.channel-panel.whole-page')).toBe(1)
         // A row about the chat itself leaves the page, so what it does is seen.
         await inner(p, 'More options')
-        await row('Select messages').tap()
+        await row('Select Messages').tap()
         await p.locator('.selection-dock').filter({ visible: true }).first().waitFor()
         await expect.poll(() => visible(p, '.channel-panel')).toBe(0)
       } finally { await p.context().close() }

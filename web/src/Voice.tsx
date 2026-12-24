@@ -346,7 +346,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
           <header className="panel-head">
             <SheetDismiss mode="pushed" className="panel-back" onClick={() => showChat(false)} label="Close panel" />
             <Icon name="speaker" size={20} className="panel-icon" />
-            <div className="panel-title">
+            <div className="panel-title" role="heading" aria-level={2}>
               <E>{name}</E>
             </div>
             <button className="icon-button panel-close" onClick={() => showChat(false)} aria-label="Close">

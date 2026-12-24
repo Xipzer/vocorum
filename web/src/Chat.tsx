@@ -1485,16 +1485,16 @@ const MessageItem = memo(function MessageItem({
       half: { shown: 0.6 },
       lead: !mayReact ? undefined : (finish) => [
         <PhoneReactions key="quick" channelId={channelId} draw={emoji => (
-          <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`}>
+          <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} role="menuitemcheckbox" aria-checked={mineOn(emoji)} aria-label={`React ${emoji}`}>
             <Emoji immediate emoji={emoji} />
           </button>
         )} />,
-        <button key="add" className="sheet-quick add" onClick={() => finish(() => addReaction(at))} aria-label="Add reaction">
+        <button key="add" role="menuitem" className="sheet-quick add" onClick={() => finish(() => addReaction(at))} aria-label="Add reaction">
           <Icon name="smile" size={24} />
         </button>,
         <p key="tap" className="sheet-double-tap">
           Double tap a message to <Emoji immediate emoji={doubleTapEmoji()} />{' '}
-          <button className="sheet-double-tap-edit" onClick={() => finish(() => setTapPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)))}>Edit</button>
+          <button role="menuitem" className="sheet-double-tap-edit" onClick={() => finish(() => setTapPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)))}>Edit</button>
         </p>,
       ],
       groups: [
@@ -1533,7 +1533,7 @@ const MessageItem = memo(function MessageItem({
       at,
       title: name,
       lead: !mayReact ? undefined : (finish) => menuQuick().map((emoji) => (
-        <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
+        <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} role="menuitemcheckbox" aria-checked={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
           <Emoji immediate emoji={emoji} />
         </button>
       )),
@@ -2757,7 +2757,7 @@ export function Chat({
         [
           ...(isThread && !dm ? [...giveAction(channel, at, open), ...passAction(channel, at, open)] : []),
           ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: inChat(() => void toTop()) }] : []),
-          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
+          ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select Messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
         ],
         // Everywhere the header holds only the title and Search: a phone and a touch tablet.
         guest ? (isDesktop() ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()

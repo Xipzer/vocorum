@@ -133,7 +133,7 @@ check('a phone hold opens Select messages; the release chooses nothing and later
   expect(await p.evaluate(({ x,y }) => document.elementFromPoint(x,y)?.closest('.message')?.id, touch)).toBe(`m-${a}`)
   const cdp = await p.context().newCDPSession(p)
   await cdp.send('Input.dispatchTouchEvent',{ type:'touchStart', touchPoints:[touch] })
-  const option = p.getByRole('menuitem',{ name:'Select messages' }); await option.waitFor()
+  const option = p.getByRole('menuitem',{ name:'Select Messages' }); await option.waitFor()
   await cdp.send('Input.dispatchTouchEvent',{ type:'touchEnd',touchPoints:[] }); await p.waitForTimeout(450)
   expect(await option.isVisible()).toBe(true); expect(await dock(p).count()).toBe(0)
   await option.tap(); await count(p,1)

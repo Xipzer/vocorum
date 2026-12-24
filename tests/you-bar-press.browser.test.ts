@@ -129,7 +129,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'tablet'
       if (tablet) await p.locator('.self-sheet .profile-bubble').click()
       else {
         await p.getByRole('button', { name: /^Status:/ }).click()
-        await p.getByRole('button', { name: 'Set Custom Status' }).click()
+        await p.getByRole('menuitem', { name: 'Set Custom Status' }).click()
       }
       const modal = p.getByRole('dialog', { name: 'Set a custom status' })
       const text = modal.getByRole('textbox')

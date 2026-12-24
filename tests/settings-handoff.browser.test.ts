@@ -353,7 +353,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['privacy', 'status'
     const custom = async () => {
       await trigger.click()
       await p.getByRole('button', { name: /^Status:/ }).click()
-      await p.getByRole('button', { name: 'Set Custom Status' }).click()
+      await p.getByRole('menuitem', { name: 'Set Custom Status' }).click()
     }
     const release = async () => {
       const reply = p.waitForResponse(r => r.request().method() === 'PATCH')

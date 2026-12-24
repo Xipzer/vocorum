@@ -284,12 +284,16 @@ export function ShortcutRows({ query = '' }: { query?: string }) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = SHORTCUTS.filter(([keys, what]) => words.every(word => `${keys} ${what}`.toLowerCase().includes(word)))
   if (!matches.length) return <p className="settings-note" role="status">No matching shortcuts</p>
-  return matches.map(([keys, what]) => (
-    <div key={keys} className="shortcut-row">
-      <span>{what}</span>
-      <Keys keys={keys} />
+  return (
+    <div className="shortcut-list" role="list">
+      {matches.map(([keys, what]) => (
+        <div key={keys} className="shortcut-row" role="listitem">
+          <span>{what}</span>
+          <Keys keys={keys} />
+        </div>
+      ))}
     </div>
-  ))
+  )
 }
 
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {

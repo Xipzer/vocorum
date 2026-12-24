@@ -9,7 +9,7 @@ type Props = {
 export function SelfCard({ name, handle, device, status, mark, custom, face, presence, colours, children }: Props) {
   const [section, setSection] = useState<'status' | 'colour' | null>(null)
   return (
-    <div className="menu-pop self-card" role="menu" aria-label="Your profile">
+    <div className="menu-pop self-card" role="dialog" aria-label="Your profile">
       <div className="self-body">
       <div className="self-banner" />
       <div className="self-face member-avatar">{face}</div>
@@ -24,7 +24,7 @@ export function SelfCard({ name, handle, device, status, mark, custom, face, pre
       </div>
       <div className="self-group">{children}</div>
       </div>
-      {section && <div className="self-flyout self-group" role="menu" aria-label={section === 'status' ? 'Set Status' : 'Accent colour'}>
+      {section && <div className="self-flyout self-group" role={section === 'status' ? 'menu' : 'group'} aria-label={section === 'status' ? 'Set Status' : 'Accent colour'}>
         {section === 'status' ? presence : colours}
       </div>}
     </div>

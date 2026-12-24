@@ -132,7 +132,7 @@ test.skipIf(!ready)('every list of choices has one arrow, clear of its edge, wit
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.user-panel-me').click()
     await p.getByRole('button', { name: /^Status:/ }).click()
-    await p.getByRole('button', { name: 'Set Custom Status' }).click()
+    await p.getByRole('menuitem', { name: 'Set Custom Status' }).click()
     expect(await look(p.getByRole('dialog', { name: 'Set a custom status' }).getByRole('combobox'))).toEqual(right)
     await p.keyboard.press('Escape')
     // The role editor's was a flex box by a class it shared with the Add a device card: its words stood at the top.

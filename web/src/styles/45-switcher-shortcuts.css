@@ -190,6 +190,10 @@
     border-bottom: 0;
   }
 }
+/* The rows stand in what holds the list: a dialog's two columns, a page's one. */
+.shortcut-list {
+  display: contents;
+}
 .shortcut-row {
   display: flex;
   align-items: center;

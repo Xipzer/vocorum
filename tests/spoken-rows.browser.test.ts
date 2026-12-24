@@ -37,3 +37,29 @@ test.skipIf(!behaviour)('a phone has no edge of a column to drag, seen or said',
     expect(await p.getByRole('separator', { name: /drag to resize/ }).count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('what opens says what it is: a message\'s menu, a panel\'s title, his own card, the groups of Settings, the list of keys', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.message').last().click({ button: 'right' })
+    const menu = p.getByRole('menu', { name: /./ })
+    await menu.waitFor()
+    // A menu holds its own kind alone: a plain button in it is not counted among its items.
+    expect(await menu.getByRole('menuitemcheckbox', { name: /^React / }).count()).toBeGreaterThan(0)
+    expect(await menu.getByRole('button').count()).toBe(0)
+    await p.keyboard.press('Escape')
+    await p.getByRole('button', { name: /^Inbox/ }).first().click()
+    await p.getByRole('complementary', { name: 'Inbox' }).getByRole('heading', { name: /^Inbox/ }).waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('.user-panel-me').click()
+    await p.getByRole('dialog', { name: 'Your profile' }).getByRole('button', { name: 'Accent colour' }).click()
+    expect(await p.getByRole('group', { name: 'Accent colour' }).getByRole('button', { pressed: true }).count()).toBe(1)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+/')
+    expect(await p.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('listitem').count()).toBeGreaterThan(20)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+,')
+    await p.getByRole('group', { name: 'User Settings' }).getByRole('button', { name: 'My Account' }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

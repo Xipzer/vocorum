@@ -377,7 +377,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
         }),
     )
     await p.locator('.user-panel-me').click()
-    const card = p.getByRole('menu', { name: 'Your profile' })
+    const card = p.getByRole('dialog', { name: 'Your profile' })
     const logout = card.getByRole('button', { name: 'Log Out' })
     await logout.waitFor()
     await card.getByRole('button', { name: 'Accent colour' }).click()

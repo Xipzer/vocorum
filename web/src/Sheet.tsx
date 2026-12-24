@@ -705,7 +705,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
           if (from instanceof Element && from.scrollTop > 0 && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
         className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
-        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card || spec.groups.some((g) => g.some((a) => a.costly)) ? -1 : undefined}
+        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={spec.title || undefined} tabIndex={picker || spec.card || spec.groups.some((g) => g.some((a) => a.costly)) ? -1 : undefined}
         onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {

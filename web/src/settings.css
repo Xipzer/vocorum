@@ -497,7 +497,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-list + .settings-actions {
   margin-top: 16px;
 }
-.settings-input + .shortcut-row {
+.settings-input + .shortcut-list > .shortcut-row:first-child {
   margin-top: 8px;
 }
 .settings-group-head > .settings-actions {

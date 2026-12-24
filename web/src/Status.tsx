@@ -52,7 +52,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
       ))}
       <div className="menu-rule" />
       <div className="status-custom" {...focusHome} data-row-action="">
-        <button className="menu-item" onClick={() => (onDone(), onCustom())}>
+        <button className="menu-item" role="menuitem" onClick={() => (onDone(), onCustom())}>
           <Icon name="smile" size={20} />
           <span className="status-item-text">{custom ? custom.text : 'Set Custom Status'}</span>
         </button>
