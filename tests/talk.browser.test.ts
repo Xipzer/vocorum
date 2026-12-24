@@ -596,7 +596,8 @@ for (const [view, engine] of engines) {
         })
         seen.observe(document.body, { childList: true })
       })
-      await face.click()
+      // As long as a finger lies on it: the circle is at its largest as it is let go.
+      await face.click({ delay: 150 })
       await screen.waitFor()
       return { at, ...(await page.evaluate(() => { const w = window as unknown as { began: string[]; start: { x: number; y: number; width: number } }; return { began: w.began, start: w.start } })) }
     }
@@ -604,7 +605,8 @@ for (const [view, engine] of engines) {
     expect(await screen.locator('.voice-figure-face').getAttribute('src')).toMatch(icon)
     expect(await screen.locator('.figure-words').innerText()).toContain(named)
     expect(began).toContain('from-circle')
-    for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(start[k] - at[k]), k).toBeLessThan(5)
+    // On the circle as it stands at rest, not as large as the press on it makes it.
+    for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(start[k] - at[k]), k).toBeLessThan(0.6)
     // The app's words and the call's never show at once: the ground covers first, and opens last.
     const smear = () => page.evaluate(() => {
       const el = document.querySelector('.talk-screen')!
@@ -618,8 +620,10 @@ for (const [view, engine] of engines) {
         const words = ['.talk-screen-top', '.talk-stage-state', '.talk-stage-words', '.talk-screen-controls'].map((w) => Number(getComputedStyle(el.querySelector(w)!).opacity))
         if (ground < 0.99 && Math.max(...words) > 0.01) both.push(Math.round(t))
       }
+      for (const a of moves) a.currentTime = end - 0.01
+      const { x, y, width } = el.querySelector('.voice-figure-face')!.getBoundingClientRect()
       for (const a of moves) { a.currentTime = 0; a.play() }
-      return { both, end, moves: moves.length }
+      return { both, end, moves: moves.length, last: { x, y, width } }
     })
     // At rest it has no trace of the flight, and what is long still scrolls.
     await expect.poll(() => screen.getAttribute('data-flying')).toBeNull()
@@ -634,11 +638,13 @@ for (const [view, engine] of engines) {
     // Held from its first frame, so that a slow machine cannot miss it.
     const hold = await page.addStyleTag({ content: '.talk-screen, .talk-screen *, .talk-screen::before { animation-play-state: paused !important }' })
     await opened()
-    const comes = await smear()
+    const { last: _there, ...comes } = await smear()
     expect(comes).toEqual({ both: [], end: 370, moves: 6 })
     await screen.getByRole('button', { name: 'Minimise' }).evaluate((b: HTMLElement) => b.click())
-    const goes = await smear()
+    const { last, ...goes } = await smear()
     expect(goes).toEqual({ both: [], end: 200, moves: 6 })
+    // Its last frame lies on the circle that then stands there: nothing jumps.
+    for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(last[k] - at[k]), k).toBeLessThan(0.6)
     await hold.evaluate((s: HTMLElement) => s.remove())
     await face.waitFor()
     // Pressed twice at once, the second press is not the app's behind it (Home, or the list, is under Minimise).

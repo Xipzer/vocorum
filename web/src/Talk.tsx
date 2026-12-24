@@ -163,9 +163,16 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
     ],
   }
   return <CallBubble key={call.id} spec={spec} onOpen={() => {
-    circle.current = document.querySelector('.call-bubble-face img')?.getBoundingClientRect() ?? null
+    circle.current = atRest(document.querySelector<HTMLElement>('.call-bubble-face img'))
     setFull(true)
   }} />
+}
+
+// The circle grows under a press (call-bubble.css), about its middle: the face flies from and to the one that is not pressed.
+function atRest(face: HTMLElement | null) {
+  if (!face) return null
+  const { x, y, width, height } = face.getBoundingClientRect(), w = face.offsetWidth, h = face.offsetHeight
+  return new DOMRect(x + (width - w) / 2, y + (height - h) / 2, w, h)
 }
 
 // Why the talk ended, when the hub or the network ended it: until he dismisses it or calls again.
