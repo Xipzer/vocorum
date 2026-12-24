@@ -80,6 +80,38 @@ export function hear(receiver: VoiceReceiver, userId: string, sink: (sound: Floa
   }
 }
 
+/** The same sound at another rate. */
+export function resample(sound: Float32Array, from: number, to: number): Float32Array {
+  const step = from / to
+  // Above what both rates hold there is nothing to keep.
+  const cut = Math.min(1, to / from) * 0.95
+  const reach = Math.ceil(12 / cut)
+  const out = new Float32Array(Math.round(sound.length / step))
+  const weights = new Map<number, Float32Array>()
+  for (let i = 0; i < out.length; i++) {
+    const at = i * step
+    const near = Math.floor(at)
+    // The same few places between two samples come again and again.
+    const place = Math.round((at - near) * 1000)
+    let w = weights.get(place)
+    if (!w) {
+      w = new Float32Array(2 * reach)
+      let all = 0
+      for (let k = 0; k < w.length; k++) {
+        const x = k - reach + 1 - place / 1000
+        const y = Math.PI * cut * x
+        all += w[k] = Math.abs(x) >= reach ? 0 : (y === 0 ? 1 : Math.sin(y) / y) * (0.5 + 0.5 * Math.cos((Math.PI * x) / reach))
+      }
+      for (let k = 0; k < w.length; k++) w[k]! /= all
+      weights.set(place, w)
+    }
+    let sum = 0
+    for (let k = 0; k < w.length; k++) sum += (sound[near + k - reach + 1] ?? 0) * w[k]!
+    out[i] = sum
+  }
+  return out
+}
+
 const FRAME = VOICE_RATE / 50 // 20 ms, one Opus packet
 
 /** What the player plays, as Opus packets. The sound is held as it came, and sped up and packed only as it is

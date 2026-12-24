@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Ears, type EarsEvents } from '../src/talk/ears.ts'
 import { loadFrom } from '../src/talk/libs.ts'
 import { TalkLoop, type LoopParts } from '../src/talk/loop.ts'
+import { lightVoice } from '../src/talk/mouth.ts'
 import { Recognizer } from '../src/talk/recognizer.ts'
 import { waitFor } from './helpers.ts'
 
@@ -26,7 +27,7 @@ beforeAll(async () => {
   const tone = Buffer.from(Float32Array.from({ length: 48_000 }, (_, i) => 0.3 * Math.sin(i / 10)).buffer)
   voice = http.createServer((req, res) => void req.resume().on('end', () => res.end(tone)))
   await new Promise<void>((resolve) => voice.listen(0, '127.0.0.1', resolve))
-  parts = { voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: 'x' } }
+  parts = { voice: lightVoice({ url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: 'x' }) }
   // The models' library is not among the hub's packages: only its Tensor is needed here.
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-loop-'))
   const put = (name: string) => path.join(dir, 'node_modules', name)

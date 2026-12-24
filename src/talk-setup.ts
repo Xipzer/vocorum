@@ -2,6 +2,7 @@
 // on this computer. Setup says what it costs and under which licences, then fetches the programs and
 // models from their makers, each checked against the hash written here, makes the Talk bot and starts it as
 // a service. Everything is in <hub folder>/talk; remove takes the service, the bot and that folder away.
+// Two strengths: Light on the processor, and Best (talk-best.ts) on an NVIDIA card, with Light beside it.
 
 import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -14,12 +15,14 @@ import { readSecret, snowflake, type HubConfig, type HubPaths } from './config.t
 import { npmCommand } from './kimaki-setup.ts'
 import { machineTrust } from './machine-trust.ts'
 import { agentServiceState, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile } from './platform.ts'
+import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest } from './talk-best.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 const repo = path.resolve(import.meta.dirname, '..')
 
+export type TalkStrength = 'best' | 'light'
 type Fetched = { name: string; url: string; bytes: number; sha256: string }
 const huggingface = (repository: string, revision: string, file: string) => `https://huggingface.co/${repository}/resolve/${revision}/${file}`
 
@@ -39,7 +42,7 @@ const MODELS = {
 } satisfies Record<string, Fetched>
 
 /** Measured on Linux x64. */
-const COST = { downloadGb: 1.1, diskGb: 1.1, memoryGb: 2.5 }
+export const COST = { downloadGb: 1.1, diskGb: 1.1, memoryGb: 2.5 }
 const PACKAGES = path.join(repo, 'src/talk-programs')
 
 const LICENCES = [
@@ -50,6 +53,11 @@ const LICENCES = [
   ['Pauses', 'Silero VAD', 'MIT', 'https://github.com/snakers4/silero-vad/blob/master/LICENSE'],
   ['Runs the models', 'ONNX Runtime', 'MIT', 'https://github.com/microsoft/onnxruntime/blob/main/LICENSE'],
   ['Joins the call', 'discord.js and @discordjs/voice', 'Apache 2.0', 'https://github.com/discordjs/discord.js/blob/main/LICENSE'],
+] as const
+
+const BEST_LICENCES = [
+  ['Runs Best', 'NVIDIA NeMo-Speech.cpp, with parts of NVIDIA CUDA in it', 'Apache 2.0, and the NVIDIA CUDA licence', 'https://github.com/NVIDIA/NeMo-Speech.cpp'],
+  ['Voice of Best', 'NVIDIA MagpieTTS Multilingual 357M and NanoCodec', 'NVIDIA Open Model License', 'https://huggingface.co/nvidia/magpie_tts_multilingual_357m'],
 ] as const
 
 export function talkPaths(paths: HubPaths) {
@@ -64,6 +72,11 @@ export function talkPaths(paths: HubPaths) {
     runs: path.join(root, 'runs'),
     /** How fast this computer speaks (Speed), measured the first time after a setup. */
     speed: path.join(root, 'speed.json'),
+    /** Best was chosen (its name is in it). */
+    strength: path.join(root, 'strength'),
+    /** Light stands in for Best since it started, and why. */
+    standIn: path.join(root, 'stand-in'),
+    best: path.join(root, 'best'),
     models: path.join(root, 'models'),
     programs: path.join(root, 'programs'),
     voiceSource: path.join(PACKAGES, 'voice.mjs'),
@@ -75,6 +88,14 @@ export const files = (at: TalkPaths) => Object.fromEntries(Object.entries(MODELS
 const same = (a: string, b: string) => fs.existsSync(a) && fs.readFileSync(a).equals(fs.readFileSync(b))
 const hasPackages = (at: TalkPaths) => same(path.join(at.programs, 'package-lock.json'), path.join(PACKAGES, 'package-lock.json')) && fs.existsSync(path.join(at.programs, 'node_modules/onnxruntime-node'))
 const hasModel = (at: TalkPaths, m: Fetched) => fs.statSync(path.join(at.models, m.name), { throwIfNoEntry: false })?.size === m.bytes
+
+export const strengthOf = (at: Pick<TalkPaths, 'strength'>): TalkStrength => (fs.existsSync(at.strength) ? 'best' : 'light')
+const PACKAGES_BYTES = 120e6
+/** Bytes that are still to come. */
+export function lacking(at: TalkPaths, strength: TalkStrength): number {
+  const light = Object.values(MODELS).reduce((sum, m) => sum + (hasModel(at, m) ? 0 : m.bytes), hasPackages(at) ? 0 : PACKAGES_BYTES)
+  return strength === 'best' && !hasBest(at.best) ? light + BEST_BYTES : light
+}
 
 /** Why the service cannot run, or null. */
 export function talkReadiness(paths: HubPaths): string | null {
@@ -91,16 +112,23 @@ export function talkKilled(at: Pick<TalkPaths, 'runs'>, booted = Date.now() - os
   return `Talk was stopped from outside while it ran. Most often that is Linux when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off: vocorum talk remove`
 }
 
-/** Making one sentence while it also listens: how long it took, and how long that sentence sounds, in seconds. */
-export type Speed = { made: number; sounds: number }
+/** Making one sentence while it also listens: how long it took, and how long that sentence sounds, in seconds; and how
+ *  long after the end of that sentence it had heard it, null when it did not understand it. */
+export type Speed = { made: number; sounds: number; behind: number | null }
 
 /** What a slow computer means for him, or null. */
-export function talkSlow({ made, sounds }: Speed): string | null {
+export function talkSlow({ made, sounds, behind }: Speed): string | null {
+  if (behind === null) return 'This computer is too slow for Talk: in a trial it did not understand what was said. You can use it all the same, but much will be missing.'
+  if (behind > 2) return `This computer is slow for Talk: it hears you about ${Math.round(behind)} seconds late. You can use it all the same.`
   const late = `the first words of an answer come after about ${Math.max(2, Math.round(made))} seconds`
   if (made > sounds * 0.9) return `This computer is slow for Talk: ${late}, and there are breaks between its sentences. You can use it all the same.`
   if (made > 3) return `This computer is a little slow for Talk: ${late}.`
   return null
 }
+
+export const standsIn = (at: TalkPaths) => (strengthOf(at) === 'best' && fs.existsSync(at.standIn) ? 'Best stopped working on this computer, so Light runs in its place. To try Best again: choose it again.' : null)
+export const runsBest = (at: TalkPaths) => strengthOf(at) === 'best' && fs.existsSync(at.ready) && !fs.existsSync(at.standIn)
+export const roomForBest = (at: TalkPaths, free: number) => (hasBest(at.best) || free > (lacking(at, 'light') ? COST.diskGb : 0) * 1e9 + (BEST_COST.diskGb + 1) * 1e9 ? null : `Best needs ${BEST_COST.diskGb} GB of disk more than Light, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`)
 
 function measured(at: TalkPaths): string | null {
   try {
@@ -132,21 +160,24 @@ function cpuFlags(): string | null {
   }
 }
 
-export const talkTerms = () => `Talk to a thread aloud (preview: Linux, English)
+export const talkTerms = (strength: TalkStrength = 'light') => `Talk to a thread aloud (preview: Linux, English)
 
 You speak, your words are posted to the thread as your own message, and the agent's answer is read to
 you. Hearing and voice run on this computer: no speech service is used. The agent's AI provider gets your
 words, as it gets typed ones.
 
 What it costs
-  Download   about ${COST.downloadGb} GB
+${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e9).toFixed(1)} GB
+  Disk       about ${(COST.diskGb + BEST_DISK_GB).toFixed(1)} GB
+  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card, all the time it is on
+  When the card cannot do it, Light takes over: about ${COST.memoryGb} GB of memory and one core.` : `  Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
   Memory     about ${COST.memoryGb} GB, all the time it is on
   Processor  about one core while you talk, next to nothing otherwise. No graphics card needed.
-  Not tried on small computers: with less than two free cores the answers come late and in pieces.
+  With less than two free cores the answers come late and in pieces; setup tries it and says so.`}
 
 What it fetches, each from its maker. By going on you accept their licences:
-${LICENCES.map(([what, name, licence, link]) => `  ${what}: ${name}\n    ${licence}: ${link}`).join('\n')}
+${[...LICENCES, ...(strength === 'best' ? BEST_LICENCES : [])].map(([what, name, licence, link]) => `  ${what}: ${name}\n    ${licence}: ${link}`).join('\n')}
 
 It makes a bot called Talk, the only one that may post what you say in a talk, and only while you are in it.
 Take it all away again with: vocorum talk remove
@@ -245,11 +276,11 @@ async function withStore<T>(paths: HubPaths, fn: (store: import('./store.ts').Hu
 
 const OTHER_BOT = 'This hub already has a Talk bot that this command did not set up, or a backup brought it back without its key. To put this one in its place: vocorum talk setup --replace'
 
+/** A Talk bot that this program did not set up. */
+export const hasOwnBot = async (paths: HubPaths) => !readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN'] && withStore(paths, async (store) => (await store.listBots()).some((b) => b.machine === TALK_MACHINE && !b.revokedAt))
+
 async function checkBot(paths: HubPaths, replace: boolean) {
-  if (replace || readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN']) return
-  await withStore(paths, async (store) => {
-    if ((await store.listBots()).some((b) => b.machine === TALK_MACHINE && !b.revokedAt)) throw new Error(OTHER_BOT)
-  })
+  if (!replace && (await hasOwnBot(paths))) throw new Error(OTHER_BOT)
 }
 
 export async function makeBot(config: HubConfig, paths: HubPaths, replace: boolean) {
@@ -286,28 +317,44 @@ async function serviceOf(paths: HubPaths) {
 
 // --- the commands
 
-export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, replace = false, service = true, say }: { agree: (terms: string) => Promise<boolean>; replace?: boolean; service?: boolean; say: (line: string) => void }): Promise<{ service: string; slow: string | null } | null> {
+/** `got`: how much of the download is here, 0 to 1. */
+export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, strength = strengthOf(talkPaths(paths)), replace = false, service = true, say, got = () => {} }: { agree: (terms: string) => Promise<boolean>; strength?: TalkStrength; replace?: boolean; service?: boolean; say: (line: string) => void; got?: (share: number) => void }): Promise<{ service: string; slow: string | null } | null> {
   const at = talkPaths(paths)
   // What is there already needs no room.
   const { bavail, bsize } = fs.statfsSync(paths.root)
-  const obstacles = talkObstacles(talkReadiness(paths) ? { free: bavail * bsize } : {})
+  const obstacles = talkObstacles(lacking(at, 'light') ? { free: bavail * bsize } : {})
+  if (strength === 'best') obstacles.push(...[bestObstacle(await card(), runsBest(at)), roomForBest(at, bavail * bsize)].filter((o) => o !== null))
   if (obstacles.length) throw new Error(obstacles.join('\n'))
   await checkBot(paths, replace)
   if (!(await reload(config, paths))) throw new Error('The hub is not running. Start it (vocorum restart), then run this again.')
-  if (!(await agree(talkTerms()))) return null
+  if (!(await agree(talkTerms(strength)))) return null
 
   fs.mkdirSync(at.root, { recursive: true, mode: 0o700 })
+  const all = lacking(at, strength) || 1
+  let here = 0
   if (!hasPackages(at)) {
     say('Getting the programs it runs on (about 120 MB)')
     await fetchPackages(at)
+    got((here += PACKAGES_BYTES) / all)
   }
   for (const m of Object.values(MODELS)) {
     if (hasModel(at, m)) continue
     say(`Getting ${m.name} (${m.bytes < 1e6 ? 'small' : `${Math.round(m.bytes / 1e6)} MB`})`)
     let told = 0
     await fetchFile(m, path.join(at.models, m.name), (bytes) => {
+      got((here + bytes) / all)
       const tenth = Math.floor((bytes / m.bytes) * 10)
       if (m.bytes > 1e8 && tenth > told && tenth < 10) say(`  ${(told = tenth) * 10}%`)
+    })
+    here += m.bytes
+  }
+  if (strength === 'best' && !hasBest(at.best)) {
+    say(`Getting NVIDIA's program and its models (${(BEST_BYTES / 1e9).toFixed(1)} GB)`)
+    let told = 0
+    await fetchBest(at.best, fetchFile, (bytes) => {
+      got((here + bytes) / all)
+      const tenth = Math.floor((bytes / BEST_BYTES) * 10)
+      if (tenth > told && tenth < 10) say(`  ${(told = tenth) * 10}%`)
     })
   }
   // Models of an earlier version.
@@ -319,13 +366,15 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, rep
   await stopAgent(talk)
   fs.rmSync(at.ready, { force: true })
   fs.rmSync(at.speed, { force: true })
+  if (strength === 'best') fs.writeFileSync(at.strength, 'best\n')
+  else for (const gone of [at.strength, at.standIn, at.best]) fs.rmSync(gone, { recursive: true, force: true })
   say('Starting it, and trying how fast this computer speaks')
   const where = await startAgent(talk, at.root, { service })
   for (let i = 0; !fs.existsSync(at.ready); i++) {
     if (i === 360) throw new Error(talkKilled(at) ?? `Talk was started but is not ready after 3 minutes. What it says is in ${at.log}`)
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
-  return { service: where, slow: measured(at) }
+  return { service: where, slow: standsIn(at) ?? measured(at) }
 }
 
 export async function talkRemove(config: HubConfig | null, paths: HubPaths): Promise<string[]> {
@@ -356,11 +405,11 @@ export async function talkRemove(config: HubConfig | null, paths: HubPaths): Pro
   return done
 }
 
-export async function talkStatus(paths: HubPaths): Promise<{ set_up: boolean; running: boolean; ready: boolean; problem: string | null; slow: string | null; log: string }> {
+export async function talkStatus(paths: HubPaths): Promise<{ strength: TalkStrength; set_up: boolean; running: boolean; ready: boolean; problem: string | null; slow: string | null; log: string }> {
   const at = talkPaths(paths)
   const talk = await serviceOf(paths)
-  const missing = talkReadiness(paths)
-  const problem = missing ?? talkKilled(at)
+  const lacks = talkReadiness(paths)
+  const problem = lacks ?? talkKilled(at)
   const running = runningPid(at.pid) !== null || ((await serviceManager()) === 'systemd' ? await run('systemctl', ['--user', 'is-active', talk.name]).then(() => true, () => false) : (await agentServiceState(talk.name)) === 'running')
-  return { set_up: missing === null, running, ready: running && fs.existsSync(at.ready), problem, slow: measured(at), log: at.log }
+  return { strength: strengthOf(at), set_up: lacks === null, running, ready: running && fs.existsSync(at.ready), problem, slow: standsIn(at) ?? measured(at), log: at.log }
 }

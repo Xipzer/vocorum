@@ -35,9 +35,24 @@ test('text is said as a person would say it', () => {
   expect(spoken('Call `store.setOnline(false)` here, then `npm`.')).toBe('Call code omitted here, then npm.')
   expect(spoken('See https://example.com/a?b=1 or [the guide](https://example.com/b).')).toBe('See link or the guide.')
   expect(spoken('## Done\n- **Two** files \u2014 both small\n- One `test`')).toBe('Done. Two files, both small. One test')
-  expect(spoken('At 4:30: ready \u{1F680}')).toBe('At 4:30, ready')
+  expect(spoken('At 4:30: ready \u{1F680}')).toBe('At four thirty, ready')
   expect(spoken('Ask <@123456> in <#987>.')).toBe('Ask in.')
   expect(spoken('It is ||a secret||.')).not.toContain('secret')
+})
+
+test('numbers are written out as they are said', () => {
+  for (const [written, said] of [
+    ['It costs $12.50 a month, about 3% more.', 'It costs twelve dollars fifty a month, about three percent more.'],
+    ['£1, €3.5 and $2.5M', 'one pound, three point five euros and two point five million dollars'],
+    ['Version 2.3.1 needs 4 GB, or 1 GB.', 'Version two point three point one needs four gigabytes, or one gigabyte.'],
+    ['1,204 files in 0.35 s, 007', 'one thousand two hundred and four files in zero point three five seconds, zero zero seven'],
+    ['On 2026-12-24 at 09:05, 15:00 or 9:00', "On December twenty-fourth twenty twenty-six at nine oh five, fifteen hundred or nine o'clock"],
+    ['7th, 21st, 30th and 12th', 'seventh, twenty-first, thirtieth and twelfth'],
+    ['R194, v2 and port 47733', 'R one hundred and ninety-four, v two and port forty-seven thousand seven hundred and thirty-three'],
+    ['3-5 days, -5 degrees', 'three to five days, minus five degrees'],
+    ['Id 15811068', 'Id one five eight one one zero six eight'],
+    ['Call 555-0123-99.', 'Call five five five, zero one two three, nine nine.'],
+  ]) expect(spoken(written!)).toBe(said)
 })
 
 test('code is not read out, and holds back what follows it until it is closed', () => {

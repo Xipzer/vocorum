@@ -758,12 +758,18 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       return true
     }
     if (sub === 'setup') {
+      const strength = flags['best'] === true ? 'best' : flags['light'] === true ? 'light' : undefined
+      if (flags['for-app'] === true) {
+        const { talkSetupJob } = await import('./talk-choice.ts')
+        await talkSetupJob(requireConfig(), paths, strength ?? 'light')
+        return true
+      }
       const { ask } = await import('./ask.ts')
       const agree = async (terms: string) => {
         if (!json) console.log(terms)
         return flags['yes'] === true || (process.stdin.isTTY && !json ? ask('Download it and go on? [y/N] ') : false)
       }
-      const done = await talkSetup(requireConfig(), paths, { agree, replace: flags['replace'] === true, service: flags['no-service'] !== true, say: (line) => { if (!json) console.log(line) } })
+      const done = await talkSetup(requireConfig(), paths, { agree, strength, replace: flags['replace'] === true, service: flags['no-service'] !== true, say: (line) => { if (!json) console.log(line) } })
       await emit(done ?? { cancelled: true }, () => console.log(done
         ? `Talk is on: ${done.service}.\n${done.slow ? `${done.slow}\n` : ''}Open a thread in the app and press the headphones button in its header. The browser or app asks for the microphone the first time.\nAfter you add a server, run this again so that it can be used there too.`
         : 'Nothing was changed. To go on without the question: vocorum talk setup --yes'))
@@ -779,7 +785,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       await emit(status, () => console.log(status.ready ? `Talk is on and ready.${status.slow ? ` ${status.slow}` : ''}` : status.running ? 'Talk is starting.' : (status.problem ?? `Talk is set up but does not run. What it said is in ${status.log}. To start it: vocorum talk setup`)))
       return true
     }
-    throw new Error('usage: talk setup [--yes] [--replace] [--no-service] | talk status | talk remove')
+    throw new Error('usage: talk setup [--best|--light] [--yes] [--replace] [--no-service] | talk status | talk remove')
   }
   if (command === 'kimaki' && sub === 'setup') {
     const machine = rest[0]

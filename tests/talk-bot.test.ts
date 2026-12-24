@@ -12,6 +12,7 @@ import { Client, GatewayIntentBits, type TextBasedChannel } from 'discord.js'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { TalkBot } from '../src/talk/bot.ts'
 import type { EarsEvents } from '../src/talk/ears.ts'
+import { lightVoice } from '../src/talk/mouth.ts'
 import { LOGIN, TestDevice, memberDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -108,7 +109,7 @@ beforeAll(async () => {
   options = {
     hub: `http://127.0.0.1:${t.hub.port}`,
     token: `${talkBot.clientId}:${talkBot.secret}`,
-    voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: VOICE_KEY },
+    voice: lightVoice({ url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: VOICE_KEY }),
     hearing: (on) => {
       ears = on
       let ms = 0

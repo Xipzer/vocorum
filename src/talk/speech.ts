@@ -4,6 +4,7 @@
 // "-# ✗ why" when it could not go on. Only the text and such a failure are said, and code is not read out.
 
 import { hideSpoilers } from '../spoiler-text.ts'
+import { sayNumbers } from './numbers.ts'
 
 const SUBTEXT = /^\s*-#\s/
 const TOOL = /^\s*(┣|◼︎|◼|■|⨯)\s/
@@ -42,7 +43,7 @@ export function readable(text: string): string {
 
 /** Text as a person would say it: no markdown, no links, no long code, dashes and lists as pauses. */
 export function spoken(text: string): string {
-  return hideSpoilers(text)
+  const words = hideSpoilers(text)
     .replace(/`([^`\n]*)`/g, (_, code: string) => (code.length > 40 || /[{}();=<>]/.test(code) ? 'code omitted' : code))
     .replace(/<?https?:\/\/[^\s>)]+>?/g, 'link')
     .replace(/\[([^\]]+)\]\(link\)/g, '$1')
@@ -63,6 +64,7 @@ export function spoken(text: string): string {
     .replace(/([.!?])[.,](?=\s|$)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()
+  return sayNumbers(words)
 }
 
 const END = /([.!?…]+["')\]]*)(\s+|$)/g

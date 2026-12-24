@@ -43,32 +43,6 @@ export async function openHearing(programs: string, files: Files, ended: (error:
   return Object.assign(open, { end: () => void ((closing = true), worker.terminate()) })
 }
 
-/** One hearing for as long as the bot runs, whose maker can change in the middle of a talk. */
-export function changeable(first: Hearing): { hearing: Hearing; change(to: Hearing): void } {
-  let now = first
-  const open = new Set<{ on: EarsEvents; ears: EarsLike }>()
-  return {
-    hearing(on) {
-      const talk = { on, ears: now(on) }
-      open.add(talk)
-      return {
-        push: (sound) => talk.ears.push(sound),
-        close() {
-          open.delete(talk)
-          talk.ears.close()
-        },
-      }
-    },
-    change(to) {
-      now = to
-      for (const talk of open) {
-        talk.ears.close()
-        talk.ears = to(talk.on)
-      }
-    },
-  }
-}
-
 if (!isMainThread && workerData?.talkHearing) {
   const { programs, files, best } = workerData as { programs: string; files: Files; best?: string }
   loadFrom(programs)

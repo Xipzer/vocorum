@@ -37,9 +37,11 @@ test('one that was killed is said, with why that is most often; one that runs, e
 })
 
 test('a slow computer is told what that means for him, and is no obstacle', () => {
-  expect(talkSlow({ made: 1.2, sounds: 4.5 })).toBeNull()
-  expect(talkSlow({ made: 3.4, sounds: 4.5 })).toMatch(/a little slow.*about 3 seconds\.$/)
-  expect(talkSlow({ made: 8.1, sounds: 4.5 })).toMatch(/about 8 seconds, and there are breaks.*use it all the same/)
+  expect(talkSlow({ made: 1.2, sounds: 4.5, behind: 0.8 })).toBeNull()
+  expect(talkSlow({ made: 3.4, sounds: 4.5, behind: 0.8 })).toMatch(/a little slow.*about 3 seconds\.$/)
+  expect(talkSlow({ made: 8.1, sounds: 4.5, behind: 0.8 })).toMatch(/about 8 seconds, and there are breaks.*use it all the same/)
+  expect(talkSlow({ made: 1.2, sounds: 4.5, behind: 3.2 })).toMatch(/hears you about 3 seconds late/)
+  expect(talkSlow({ made: 1.2, sounds: 4.5, behind: null })).toMatch(/did not understand/)
 })
 
 test('what it costs and under which licences is said before the question', () => {

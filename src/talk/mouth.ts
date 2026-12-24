@@ -1,10 +1,17 @@
-// The voice: sentences go to the voice program (talk-programs/voice.mjs) one after another, and come back
-// as 24 kHz sound.
+// The voice: sentences go to it one after another, and come back as 24 kHz sound.
 
 import { VOICE_RATE } from './audio.ts'
 import { log } from './libs.ts'
 
-export type Voice = { url: string; key: string }
+/** A sentence as sound, VOICE_RATE. */
+export type Voice = (text: string, signal: AbortSignal) => Promise<Float32Array>
+
+/** Light's: the voice program (talk-programs/voice.mjs). */
+export const lightVoice = ({ url, key }: { url: string; key: string }): Voice => async (text, signal) => {
+  const response = await fetch(`${url}/speak`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal })
+  if (!response.ok) throw new Error(`it answered ${response.status}`)
+  return new Float32Array(await response.arrayBuffer())
+}
 
 const PIECE = VOICE_RATE * 0.08
 
@@ -30,14 +37,7 @@ export class Mouth {
 
   private async speak(text: string, made?: () => void) {
     if (this.cancelled) return
-    const response = await fetch(`${this.voice.url}/speak`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${this.voice.key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: AbortSignal.any([this.stop.signal, AbortSignal.timeout(60_000)]),
-    })
-    if (!response.ok) throw new Error(`it answered ${response.status}`)
-    const sound = new Float32Array(await response.arrayBuffer())
+    const sound = await this.voice(text, AbortSignal.any([this.stop.signal, AbortSignal.timeout(60_000)]))
     if (this.cancelled) return
     for (let i = 0; i < sound.length; i += PIECE) this.play(sound.subarray(i, i + PIECE))
     made?.()
