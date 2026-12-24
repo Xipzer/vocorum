@@ -107,3 +107,19 @@ test.skipIf(!behaviour)('phone, slow net: flicking on at the top without a rest,
     console.log('RECORD', JSON.stringify({ engine, kept: kept.filter((e) => e.k.startsWith('history-')).map(({ k, s, c, ms }) => [k, s, c, ms]) }))
   } finally { await p.context().close() }
 })
+
+test.skipIf(!behaviour)('phone: after an answer that was long in coming the next page is asked for twice as large, on a quick line it is not', { timeout: 180_000 }, async () => {
+  for (const [wait, most] of [[900, '100'], [50, '50']] as const) {
+    const { p, sent, asked } = await open(`Harbour at ${wait}`, wait)
+    const sizes: string[] = []
+    p.on('request', (r) => { const u = new URL(r.url()); if (u.searchParams.has('before')) sizes.push(u.searchParams.get('limit')!) })
+    try {
+      for (let i = 0; i < 3; i++) { await fling(list(p), -2400, 900); await coasted(list(p)); await p.waitForTimeout(1200) }
+      await p.waitForTimeout(2500)
+      const there = await list(p).locator('[id^="m-"]').evaluateAll((all) => all.map((el) => el.id.slice(2)))
+      console.log('SIZES', JSON.stringify({ engine, wait, sizes, rows: there.length, asked: asked.length }))
+      expect(new Set(sizes.slice(1))).toEqual(new Set([most]))
+      expect(there).toEqual(sent.slice(-there.length).map((m) => m.id))
+    } finally { await p.context().close() }
+  }
+})

@@ -339,6 +339,8 @@ type ThreadRepair = {
 type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPreview; after: DmPreview }
 
 type MessagePage = Awaited<ReturnType<typeof api.messages>>
+// An answer with older messages that took longer came over a slow line.
+const SLOW_MS = 600
 type PageAbove = { before: string; connection: number; gap: number; history: ReturnType<Store['beginHistory']>; answer: Promise<MessagePage>; got?: MessagePage; landing?: boolean }
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
@@ -1984,13 +1986,15 @@ class Store {
   }
 
   // The pages above him, each the one before the next: asked for while he moves up (readAhead) and put in once the list
-  // rests, two at a time (more would hold up the frame he may flick on in). A page is held with what has changed since
-  // it was asked.
+  // rests, a hundred messages at a time (more would hold up the frame he may flick on in). A page is held with what has
+  // changed since it was asked. After an answer that was long in coming the next page is asked for twice as large, the
+  // most the hub gives: the wait is the line's, and is had half as often.
+  private slowHistory = false
   private above = new Map<string, PageAbove[]>()
   private askAbove(channelId: string, before: string) {
-    const history = this.beginHistory(channelId), answer = api.messages(channelId, before)
+    const history = this.beginHistory(channelId), answer = this.slowHistory ? api.messages(channelId, before, undefined, false, 100) : api.messages(channelId, before), asked = performance.now()
     const page: PageAbove = { before, connection: this.connection, gap: this.gaps, history, answer }
-    answer.then((got) => { page.got = got }, () => {})
+    answer.then((got) => { page.got = got; this.slowHistory = performance.now() - asked > SLOW_MS }, () => {})
     return page
   }
   // The pages held from `before` on, if nothing can have been missed since they were asked for.
@@ -2022,20 +2026,26 @@ class Store {
       throw error
     }
     await this.beforePrepend(channelId, epoch, gap)
-    const pages = this.held(channelId, first.before), waiting = pages.findIndex((p) => !p.got), rest = Math.min(waiting < 0 ? pages.length : waiting, 2)
+    const pages = this.held(channelId, first.before), here: PageAbove[] = []
     if (pages[0] !== first) return first.got!
-    const here = pages.slice(0, rest)
+    let rows = 0
+    for (const page of pages) {
+      rows += page.got?.messages.length ?? Infinity
+      if (here.length && rows > 100) break
+      here.push(page)
+    }
+    const rest = here.length
     if (rest === pages.length) this.above.delete(channelId)
     else this.above.set(channelId, pages.slice(rest))
     // The first was asked for first: it knows every change since, for the others too.
     for (const page of here) page.history.finish()
     return { ...first.got!, messages: here.flatMap((_, i) => here[here.length - 1 - i]!.got!.messages), hasMore: here.at(-1)!.got!.hasMore }
   }
-  /** Asks for the page above those held from `before` on, `most` pages at once, and not past `after`. Settles as it is
+  /** Asks for the page above those held from `before` on, up to `most` messages, and not past `after`. Settles as it is
    *  here, undefined when there is none to ask for or one is on its way. */
   readAhead(channelId: string, before: string, most: number, after?: string) {
     const held = this.held(channelId, before), last = held.at(-1), first = last?.got?.messages[0]?.id
-    if (held.length >= most || (last && (!last.got?.hasMore || !first || (after && !snowflakeGt(first, after))))) return
+    if (this.heldAhead(channelId, before) >= most || (last && (!last.got?.hasMore || !first || (after && !snowflakeGt(first, after))))) return
     const page = this.askAbove(channelId, first ?? before)
     this.above.set(channelId, [...held, page])
     return page.answer.then(() => {}, (error) => {

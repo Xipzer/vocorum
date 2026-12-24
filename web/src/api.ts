@@ -650,9 +650,9 @@ export const api = {
   // In the app, whether this device gets alerts is the app's own to say (it shows them from its own
   // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
   state: (resume?: boolean, signal?: AbortSignal) => (native ? Promise.all([readState(resume, signal), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume, signal)),
-  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false) =>
+  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[]; thread_card?: ThreadCardSummary }>(
-      `/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}`,
+      `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200),
   newest: (channelId: string, limit: number) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),

@@ -51,9 +51,9 @@ const FILL_PAGES = 7
 const RESERVE_PAGES = 4
 const QUIET = 300
 // While he moves up, the next pages are asked for already and held (store.readAhead) until the list rests: rows go in
-// only then, and a slow hub's wait is over by that time. As far as one long stroke goes, and no more pages than this.
+// only then, and a slow hub's wait is over by that time. As far as one long stroke goes, and no more messages than this.
 const AHEAD = 10
-const AHEAD_PAGES = 4
+const AHEAD_MOST = 200
 // Not asked for again at once when it failed: the page he comes to says so.
 const AHEAD_AGAIN = 5000
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
@@ -403,7 +403,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const before = gap?.before ?? page.list[0]!.id
     const held = store.heldAhead(channel, before) * el.scrollHeight / page.list.length
     if ((hole?.distance ?? el.scrollTop) + held > el.clientHeight * AHEAD) return
-    void store.readAhead(channel, before, AHEAD_PAGES, gap?.after)?.then(() => ahead.current(), () => { askedNot.current = performance.now() + AHEAD_AGAIN })
+    void store.readAhead(channel, before, AHEAD_MOST, gap?.after)?.then(() => ahead.current(), () => { askedNot.current = performance.now() + AHEAD_AGAIN })
   }
   /** What is held lands once he rests, near or not: his next stroke has it before it. */
   const holds = () => {
