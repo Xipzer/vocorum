@@ -653,6 +653,7 @@ export function createServer({
   storeAttachment,
   tokenKey,
   directAudience,
+  fixedRole,
   unheard,
   clientUser,
   gatewayIdentifyTimeoutMs,
@@ -678,6 +679,7 @@ export function createServer({
   storeAttachment?: AttachmentStore
   tokenKey?: (token: string) => string
   directAudience?: (channelId: string) => ReadonlySet<string> | null
+  fixedRole?: (name: string) => boolean
   unheard?: (userId: string) => boolean
   // gatewayProxy mode: a client token that acts as its own bot user (null: the shared bot).
   clientUser?: (token: string) => string | null
@@ -1963,6 +1965,12 @@ export function createServer({
               errors: {},
             }),
             { status: 404, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        if (fixedRole?.(role.name) || fixedRole?.(body.name ?? '')) {
+          throw new Response(
+            JSON.stringify({ code: 50013, message: 'Missing Permissions', errors: {} }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } },
           )
         }
         await prisma.role.update({

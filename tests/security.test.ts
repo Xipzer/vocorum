@@ -175,6 +175,23 @@ test('roles: no self-made "Kimaki" role, no reaching people ranked above you', a
   // The owner still can.
   const kimaki = await owner.json(`/client/guilds/${t.config.guildId}/roles`, { method: 'POST', json: { name: 'Kimaki' } })
   expect(kimaki.name).toBe('Kimaki')
+  // Nobody else changes, moves or deletes one either, also ranked above it, and no bot changes it or names another so.
+  const roles = `/client/guilds/${t.config.guildId}/roles`, barred = await owner.json(roles, { method: 'POST', json: { name: 'No-Kimaki' } })
+  await owner.json(roles, { method: 'PATCH', json: [{ id: barred.id, position: 1 }] })
+  const names = async () => (await t.hub.twin.prisma.role.findMany({ where: { guildId: t.config.guildId } })).map((r) => r.name)
+  for (const [method, json] of [['DELETE'], ['PATCH', { name: 'Other' }], ['PATCH', { color: 1 }]] as const) expect((await alex.fetch(`${roles}/${barred.id}`, { method, json })).status, method).toBe(403)
+  expect((await alex.fetch(roles, { method: 'PATCH', json: [{ id: barred.id, position: 2 }] })).status).toBe(403)
+  const seen = await (await bot.guilds.fetch(t.config.guildId)).roles.fetch()
+  await expect(seen.get(barred.id)!.setName('Other')).rejects.toMatchObject({ status: 403 })
+  await expect(seen.get(barred.id)!.setPermissions(P.ADMINISTRATOR)).rejects.toMatchObject({ status: 403 })
+  await expect(seen.get(helper.id)!.setName('kimaki')).rejects.toMatchObject({ status: 403 })
+  expect(await names()).toEqual(expect.arrayContaining(['No-Kimaki', 'Helper']))
+  // What a bot does with other roles stays, and it still makes one of these where there is none (Kimaki does).
+  const made = await (await bot.guilds.fetch(t.config.guildId)).roles.create({ name: 'no-kimaki' })
+  expect((await owner.fetch(`${roles}/${made.id}`, { method: 'DELETE' })).status).toBe(200)
+  await seen.get(helper.id)!.setName('Helpers')
+  expect(await names()).toContain('Helpers')
+  expect((await owner.fetch(`${roles}/${barred.id}`, { method: 'DELETE' })).status).toBe(200)
 })
 
 test('pairing lockout is per peer: one guesser does not lock everyone out', async () => {

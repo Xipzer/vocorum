@@ -10,7 +10,7 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { ALL, P, parseBits, THREAD_TYPES } from './access.ts'
+import { ALL, decidesAgents, P, parseBits, THREAD_TYPES } from './access.ts'
 import { channelAudience } from './channel-audience.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
@@ -24,9 +24,6 @@ export class KnownPerson extends HttpError {
   }
 }
 const INVITE_TTL_MS = 24 * 3600_000
-// Kimaki gives agent (shell) access to members with a role of this name, and
-// takes it away with the other: only the hub owner may create or name them.
-const RESERVED_ROLE_NAMES = new Set(['kimaki', 'no-kimaki'])
 
 const bits = (value: unknown, field: string) => {
   try {
@@ -175,10 +172,12 @@ export class Members {
     if (!actor.owner && position >= actor.topRole) throw new HttpError(403, 'You can only manage roles below your highest role')
   }
 
+  private agentRole(v: Viewer, name: string, refusal: string) {
+    if (decidesAgents(name) && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, refusal)
+  }
+
   private reserved(v: Viewer, name: string | undefined) {
-    if (name !== undefined && RESERVED_ROLE_NAMES.has(name.trim().toLowerCase()) && !this.hub.access.isHubOwner(v.userId)) {
-      throw new HttpError(403, `Only the hub owner can create or name a role "${name}": it controls agent access on the machines`)
-    }
+    if (name !== undefined) this.agentRole(v, name, `Only the hub owner can create or name a role "${name}": it controls agent access on the machines`)
   }
 
   // A member ranked at or above the actor is out of reach (their own roles excepted).
@@ -240,7 +239,7 @@ export class Members {
     if (!everyone) this.below(actor, role.position)
     const fields = this.fields(body)
     this.reserved(v, fields.name)
-    if (!this.hub.access.isHubOwner(v.userId) && RESERVED_ROLE_NAMES.has(role.name.toLowerCase()) && Object.keys(fields).length) throw new HttpError(403, 'Only the hub owner can change this role')
+    if (Object.keys(fields).length) this.agentRole(v, role.name, 'Only the hub owner can change this role')
     if (everyone && (fields.name !== undefined || fields.position !== undefined)) throw new HttpError(400, '@everyone can only change permissions')
     if (fields.position !== undefined) this.below(actor, fields.position)
     if (fields.permissions !== undefined) this.checkGrant(actor, BigInt(role.permissions), fields.permissions)
@@ -266,12 +265,11 @@ export class Members {
     })
     if (new Set(moves.map((m) => m.id)).size !== moves.length) throw new HttpError(400, 'A role is listed twice')
     if (moves.some((m) => m.id === guildId)) throw new HttpError(400, '@everyone cannot move')
-    const owner = this.hub.access.isHubOwner(v.userId)
     for (const move of moves) {
       const role = await this.role(guildId, move.id)
       this.below(actor, role.position)
       this.below(actor, move.position)
-      if (!owner && RESERVED_ROLE_NAMES.has(role.name.toLowerCase())) throw new HttpError(403, 'Only the hub owner can change this role')
+      this.agentRole(v, role.name, 'Only the hub owner can change this role')
     }
     // After the rank checks, so a list that reaches too high is still told so.
     if (new Set(moves.map((m) => m.position)).size !== moves.length) throw new HttpError(400, 'Two roles cannot take one position')
@@ -300,6 +298,7 @@ export class Members {
     if (roleId === guildId) throw new HttpError(400, '@everyone cannot be deleted')
     const role = await this.role(guildId, roleId)
     this.below(actor, role.position)
+    this.agentRole(v, role.name, 'Only the hub owner can delete this role')
     await this.hub.twin.deleteRole({ guildId, roleId })
     for (const [channelId] of [...(await this.hub.store.overwrites())].filter(([, list]) => list.some((o) => o.id === roleId))) {
       await this.hub.store.setOverwrite(channelId, { id: roleId, remove: true })
@@ -323,7 +322,7 @@ export class Members {
       const role = roles.get(id)
       if (!role) throw new HttpError(400, `Unknown role ${id}`)
       this.below(actor, role.position)
-      if (RESERVED_ROLE_NAMES.has(role.name.toLowerCase()) && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, `Only the hub owner gives or takes the "${role.name}" role`)
+      this.agentRole(v, role.name, `Only the hub owner gives or takes the "${role.name}" role`)
       if (wanted.has(id)) this.checkGrant(actor, 0n, BigInt(role.permissions))
     }
     await this.hub.twin.setMemberRoles({ guildId, userId, roles: [...wanted] })

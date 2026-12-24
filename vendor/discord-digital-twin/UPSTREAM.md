@@ -157,6 +157,7 @@ order by position then id.
 ## 10. Serializer fixes
 
 - `topic` and `parent_id` are `null` instead of absent, so clients clear old values.
+- Option `fixedRole(name)`: a role of such a name is not a bot's to change, nor may it give another role one (403, 50013).
 - A thread's `archive_timestamp` falls back to its snowflake time, not the row time.
 - HAS_SNAPSHOT, stored mentions, `interaction_metadata` and `extra` fields as above.
 - Tests: covered by the interactions and messages twin tests.

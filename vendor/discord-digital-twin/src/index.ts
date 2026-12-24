@@ -201,6 +201,8 @@ export interface DigitalDiscordOptions {
   // that may see one, or null when the channel is not a direct message.
   // Without it, events of guildless channels go to every client.
   directAudience?: (channelId: string) => ReadonlySet<string> | null
+  // A role of this name is not a bot's to change, nor may a bot give another role such a name (403, 50013). Making one stays open.
+  fixedRole?: (name: string) => boolean
   // People whose doings no gateway client is told.
   unheard?: (userId: string) => boolean
   // How long a gateway connection may take to identify before it is closed
@@ -408,6 +410,7 @@ export class DigitalDiscord {
       storeAttachment: this.options.storeAttachment,
       tokenKey: this.options.gatewayClientKey,
       directAudience: this.options.directAudience,
+      fixedRole: this.options.fixedRole,
       unheard: this.options.unheard,
       clientUser: (token) => this.gatewayClientUsers.get(this.options.gatewayClientKey ? this.options.gatewayClientKey(token) : token) ?? null,
       gatewayIdentifyTimeoutMs: this.options.gatewayIdentifyTimeoutMs,

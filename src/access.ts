@@ -29,6 +29,8 @@ export const ALL = Object.values(P).reduce((a, b) => a | b, 0n)
 
 export const DEFAULT_EVERYONE = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS | P.ADD_REACTIONS | P.ATTACH_FILES | P.READ_MESSAGE_HISTORY | P.USE_APPLICATION_COMMANDS | P.CONNECT | P.SPEAK
 
+export const decidesAgents = (roleName: string) => /^(no-)?kimaki$/i.test(roleName.trim())
+
 export const THREAD_TYPES: ReadonlySet<number> = new Set([10, 11, 12])
 
 export function parseBits(value: unknown): bigint {

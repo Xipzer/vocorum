@@ -49,7 +49,7 @@ import { Presence } from './presence.ts'
 import type { AppleService } from './apple-push.ts'
 import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
-import { Access, P } from './access.ts'
+import { Access, decidesAgents, P } from './access.ts'
 import { Guests } from './guests.ts'
 import { Shares } from './shares.ts'
 import { GuestViews, onlyReads } from './guest-view.ts'
@@ -343,6 +343,7 @@ export class Hub {
       memberPermissions: async (userId, channelId) => String(await this.access.channel(userId, channelId)),
       // Direct messages reach only the bot of the machine they were opened with.
       directAudience: (channelId) => this.dms.audience(channelId),
+      fixedRole: decidesAgents,
       // A guest only reads: nothing of his reaches an agent, whichever way it was done (guests.ts).
       unheard: (userId) => this.guests.is(userId),
       // Never used by a bot: every machine gets its own clientId:secret. A
