@@ -415,3 +415,9 @@ test('setup says at once why the hub did not start', async () => {
   // It waited 15 s for a process that had already ended.
   expect(performance.now() - began).toBeLessThan(12_000)
 })
+
+test('the hub of today is known to the scripts as one whose refusal stands', () => {
+  // Without these words they would go past it, also where it refuses a history that nobody signed.
+  const root = path.resolve(import.meta.dirname, '..'), mark = 'function moveTo'
+  for (const file of ['src/updates.ts', 'scripts/install.sh', 'scripts/install.ps1']) expect(fs.readFileSync(path.join(root, file), 'utf8'), file).toContain(mark)
+})

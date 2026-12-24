@@ -184,6 +184,7 @@ async function stillAt(repo: string, commit: string) {
 
 // The checkout from one version to the next, also to one whose history was written anew. Git moves nothing when a file
 // it would write was changed or put there by hand.
+// The install scripts know an updater that follows such a history by the words "function moveTo" in this file.
 export async function moveTo(repo: string, from: string, to: string) {
   await stillAt(repo, from)
   if (await git(repo, ['merge-base', '--is-ancestor', from, to]).then(() => true, () => false)) await git(repo, ['merge', '--ff-only', '--quiet', to])
