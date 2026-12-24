@@ -277,7 +277,8 @@ const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "open-video": the open_video command opens an attached film in the computer's own player (films.rs).
-const ON_DESKTOP: &[&str] = &["copy-image", "open-video"];
+// "saves": a file of the hub asked for in a new window goes to Downloads, and the window event vocorum:save says how it goes: detail { id, state: "saving" | "saved" | "failed", name }, with `folder` once saved, and `why` when it failed: "gone" (the hub does not give it), "hub" (not reached, or the line broke), "full" (no room), "folder" (Downloads cannot be written) (lib.rs).
+const ON_DESKTOP: &[&str] = &["copy-image", "open-video", "saves"];
 
 /// The feature words of the app built for `os` (std::env::consts::OS).
 fn features_on(os: &str) -> Vec<&'static str> {

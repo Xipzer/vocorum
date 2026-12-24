@@ -146,35 +146,61 @@ fn open_elsewhere(home: &Home, url: Url) {
   }
 }
 
+/// A file of the hub goes to Downloads and is shown there; the page hears how it goes ("saves", protocol.rs).
 async fn download(home: &Home, url: Url) {
-  let app = &home.app;
-  let Some(hub) = home.hub() else { return };
+  static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+  let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+  let name = download_name(url.path_segments().and_then(|mut s| s.next_back()).unwrap_or(""));
+  home.event("vocorum:save", serde_json::json!({ "id": id, "state": "saving", "name": name }));
+  match to_downloads(home, &url, &name).await {
+    Ok(target) => {
+      let text = |part: Option<&std::ffi::OsStr>| part.map(|p| p.to_string_lossy().into_owned());
+      home.event("vocorum:save", serde_json::json!({ "id": id, "state": "saved", "name": text(target.file_name()), "folder": text(target.parent().and_then(|p| p.file_name())) }));
+      use tauri_plugin_opener::OpenerExt;
+      let _ = home.app.opener().reveal_item_in_dir(&target);
+    }
+    Err(why) => home.event("vocorum:save", serde_json::json!({ "id": id, "state": "failed", "name": name, "why": why })),
+  }
+}
+
+/// Why a file was not saved, in one word for the page.
+fn not_saved(error: &std::io::Error) -> &'static str {
+  use std::io::ErrorKind::*;
+  match error.kind() {
+    // `save` hands on a line that broke as "other".
+    Other => "hub",
+    StorageFull | QuotaExceeded => "full",
+    _ => "folder",
+  }
+}
+
+async fn to_downloads(home: &Home, url: &Url, name: &str) -> Result<std::path::PathBuf, &'static str> {
+  let hub = home.hub().ok_or("hub")?;
   let path_and_query = match url.query() {
     Some(q) => format!("{}?{}", url.path(), q),
     None => url.path().to_string(),
   };
-  let Ok(response) = hub.send(reqwest::Method::GET, &path_and_query, Default::default(), Vec::new()).await else { return };
+  let response = hub.send(reqwest::Method::GET, &path_and_query, Default::default(), Vec::new()).await.map_err(|_| "hub")?;
   if !response.status().is_success() {
-    return;
+    return Err(if matches!(response.status().as_u16(), 403 | 404 | 410) { "gone" } else { "hub" });
   }
-  let name = download_name(url.path_segments().and_then(|mut s| s.next_back()).unwrap_or(""));
-  let Ok(dir) = app.path().download_dir() else { return };
-  let mut target = dir.join(&name);
+  let dir = home.app.path().download_dir().map_err(|_| "folder")?;
+  let mut target = dir.join(name);
   let mut n = 1;
   while target.exists() {
-    let (stem, ext) = name.rsplit_once('.').map(|(s, e)| (s.to_string(), format!(".{e}"))).unwrap_or((name.clone(), String::new()));
+    let (stem, ext) = name.rsplit_once('.').map(|(s, e)| (s.to_string(), format!(".{e}"))).unwrap_or((name.to_string(), String::new()));
     target = dir.join(format!("{stem} ({n}){ext}"));
     n += 1;
   }
   // Written to disk as it arrives, so a file of any size never sits whole in memory; it takes its
   // name only once complete.
   let part = target.with_file_name(format!("{}.part", target.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
-  if save(response, &part).await.is_err() || std::fs::rename(&part, &target).is_err() {
+  let saved = save(response, &part).await.and_then(|()| std::fs::rename(&part, &target));
+  saved.map_err(|error| {
     let _ = std::fs::remove_file(&part);
-    return;
-  }
-  use tauri_plugin_opener::OpenerExt;
-  let _ = app.opener().reveal_item_in_dir(&target);
+    not_saved(&error)
+  })?;
+  Ok(target)
 }
 
 pub(crate) async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io::Result<()> {
@@ -1127,7 +1153,7 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
         if let Ok(link) = hub::parse_link(url.as_str()) {
           let home = home.clone();
           let short = link.name.split('.').next().unwrap_or(&link.name).to_string();
-          home.event("vocorum-pairing", &short);
+          home.event("vocorum-pairing", short.as_str());
           if let Ok(mut pairing) = home.pairing.lock() {
             *pairing = Some(short.clone());
           }
@@ -1137,8 +1163,8 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
               *pairing = None;
             }
             match result {
-              Ok(paired) => home.event("vocorum-paired", &paired.hub),
-              Err(error) => home.event("vocorum-pair-failed", &error),
+              Ok(paired) => home.event("vocorum-paired", paired.hub.as_str()),
+              Err(error) => home.event("vocorum-pair-failed", error.as_str()),
             }
           });
           continue;
@@ -1541,6 +1567,15 @@ mod tests {
     for other in ["https://hub.localhost.example/", "hub://elsewhere/", "http://localhost/", "https://example.com/", "file:///etc/passwd"] {
       assert!(!own_origin(&Url::parse(other).unwrap()), "{other}");
     }
+  }
+
+  #[test]
+  fn a_file_that_was_not_saved_says_what_stood_in_the_way() {
+    use std::io::{Error, ErrorKind};
+    assert_eq!(not_saved(&Error::other("the line broke")), "hub");
+    assert_eq!(not_saved(&ErrorKind::StorageFull.into()), "full");
+    assert_eq!(not_saved(&ErrorKind::PermissionDenied.into()), "folder");
+    assert_eq!(not_saved(&ErrorKind::NotFound.into()), "folder");
   }
 
   #[test]

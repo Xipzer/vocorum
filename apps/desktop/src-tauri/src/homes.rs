@@ -250,10 +250,9 @@ impl Home {
     }
   }
 
-  /// A window event with a string detail for this hub's page.
-  pub fn event(&self, name: &str, detail: &str) {
-    let word = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
-    self.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", word(name), word(detail)));
+  /// A window event with its detail for this hub's page.
+  pub fn event(&self, name: &str, detail: impl Into<serde_json::Value>) {
+    self.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", serde_json::Value::from(name), detail.into()));
   }
 
   /// Whether this hub's page is on screen (a phone's one window is, while the app runs).
