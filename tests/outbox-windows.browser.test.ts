@@ -38,6 +38,8 @@ async function pair(answer: (r: Route) => Promise<void> | void) {
     await gate.promise
     return r.fallback()
   })
+  // Whichever window has the turn, the hub's word is the same: `here` can come to it as `there` has just had it.
+  await here.route('**/client/channels/*/messages', r => r.request().method() === 'POST' ? answer(r) : r.fallback())
   await there.goto(here.url().replace(site, thread))
   await box(there).waitFor()
   await write(there, 'zz-busy')
