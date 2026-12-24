@@ -202,8 +202,8 @@ test.skipIf(!ready)('overlay: a chat at its newest message stays as the keyboard
   expect([up.height, up.scroll, up.top, up.sizes]).toEqual([rest.height, rest.scroll, -lift, 0])
   await move(false)
   expect(await list()).toEqual(rest)
-  // A finger alone changes nothing. One that leaves the end with the keyboard still up has the list back between the
-  // header and the box as it lifts, so its first message can be reached; what he reads stays where it is.
+  // Read further up it stays so too, under a finger and after it, and goes down with the box: nothing is laid out, no
+  // offset is written (on an iPhone that ends a throw), and what he reads goes by as much as the box.
   const cdp = await page.context().newCDPSession(page)
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] })
   await move(true)
@@ -220,9 +220,14 @@ test.skipIf(!ready)('overlay: a chat at its newest message stays as the keyboard
   const held = await list()
   expect([held.height, held.top]).toEqual([rest.height, -lift])
   await touch('touchEnd')
-  await expect.poll(async () => { const now = await list(); return [now.height, now.top] }, { timeout: 5000 }).toEqual([rest.height - lift, 0])
+  await page.waitForTimeout(400)
   const after = await list()
-  expect(after.seen).toEqual(held.seen)
+  expect(after).toEqual(held)
+  await move(false)
+  const down = await list()
+  expect([down.height, down.scroll, down.top, down.sizes]).toEqual([held.height, held.scroll, 0, held.sizes])
+  await move(true)
+  expect(await list()).toEqual(held)
   await move(false)
   await page.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight })
   await atEnd(page)
@@ -234,6 +239,17 @@ test.skipIf(!ready)('overlay: a chat at its newest message stays as the keyboard
   // Not "at 0": older messages that come in on the way put more above it.
   await expect.poll(async () => { const now = await list(); return now.scroll < up.scroll / 2 && [now.height, now.top] }, { timeout: 5000 }).toEqual([rest.height - lift, 0])
   await move(false)
+  // Read so far up that the first rows would stay under the header it has its room, and he reads on in place.
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await atEnd(page)
+  await page.waitForTimeout(250)
+  await move(true)
+  await page.locator('.chat-history').evaluate((el, lift) => { el.scrollTop = lift - 40 }, lift)
+  const near = await list()
+  await expect.poll(async () => { const now = await list(); return [now.height, now.top, now.seen.at(-1)] }, { timeout: 5000 }).toEqual([rest.height - lift, 0, near.seen.at(-1)])
+  await move(false)
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await atEnd(page)
   // One with less above it than the lift has its room as soon as the keyboard is up.
   await page.evaluate(() => { const rows = [...document.querySelectorAll<HTMLElement>('.chat-history .message')]; for (const row of rows.slice(0, -6)) row.style.display = 'none' })
   await page.waitForTimeout(250)
@@ -241,6 +257,115 @@ test.skipIf(!ready)('overlay: a chat at its newest message stays as the keyboard
   expect([(await list()).height, (await list()).top]).toEqual([rest.height - lift, 0])
   await page.context().close()
 }, 90_000)
+
+// What stands above the list while the keyboard is up comes down with it. Where nothing does, nothing may be missing there.
+test.skipIf(!ready)('overlay: a reader keeps his row through the keyboard, at the start of a chat, in a short one, and as a message comes in', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.evaluate(() => { const field = document.createElement('input'); field.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(field); field.focus({ preventScroll: true }) })
+  // Every row on the screen, and how far under the header the list's first one stands when it is the chat's first.
+  const list = () => page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('.app .chat-history')!, header = document.querySelector('.chat-header')!.getBoundingClientRect().bottom, box = document.querySelector('.composer-box')!.getBoundingClientRect().top
+    const rows = [...el.querySelectorAll<HTMLElement>('.message')].map((m) => ({ id: m.id, r: m.getBoundingClientRect() }))
+    const content = el.firstElementChild!.getBoundingClientRect()
+    return { scroll: Math.round(el.scrollTop), hole: Math.max(0, Math.round(Math.max(el.getBoundingClientRect().top, content.top) - header)), rows: rows.filter(({ r }) => r.bottom > header && r.top < box).map(({ id, r }) => `${id} ${Math.round(r.top)}`) }
+  })
+  const to = async (top: number) => { await page.locator('.chat-history').evaluate((el, top) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true })); el.scrollTop = top }, top); await page.waitForTimeout(300) }
+  const move = async (up: boolean) => { await overlay(page, up); await settle(page); await page.waitForTimeout(50) }
+  const say = (content: string) => owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content } })
+  const lift = KEYBOARD + 10 - HOME
+  // At the start, near it, and further on: down and up again is where he was, and never a hole under the header.
+  for (const top of [0, 60, lift - 1, lift + 1, lift + 200]) {
+    await to(top)
+    const rest = await list()
+    await move(true)
+    const up = await list()
+    expect([top, up.hole]).toEqual([top, 0])
+    await move(false)
+    expect(await list()).toEqual(rest)
+    await move(true)
+    expect(await list()).toEqual(up)
+    await move(false)
+  }
+  // One comes in while the keyboard moves, either way: the rows he reads go on as if it had not.
+  await to(lift + 200)
+  const rest = await list()
+  for (const up of [true, false]) {
+    await overlay(page, up)
+    await page.waitForTimeout(80)
+    await say(`In the middle of the way ${up ? 'up' : 'down'}.`)
+    await settle(page)
+    await expect.poll(() => page.evaluate(() => document.querySelector('.app .chat-history')!.textContent!.includes('In the middle of the way')), { timeout: 5000 }).toBe(true)
+    await page.waitForTimeout(400)
+    const now = await list()
+    expect([now.scroll, now.hole]).toEqual([rest.scroll, 0])
+    if (!up) expect(now.rows).toEqual(rest.rows)
+    else expect(now.rows.map((row) => row.split(' ')).filter(([id]) => rest.rows.some((r) => r.startsWith(`${id} `))).map(([id, top]) => `${id} ${Number(top) + lift}`)).toEqual(rest.rows.slice(-now.rows.length).filter((r) => now.rows.some((n) => n.startsWith(`${r.split(' ')[0]} `))))
+  }
+  // A chat of one line has nothing to come down: all of it stays between the header and the box, its line as far over the box as before.
+  const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  const starter = (await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'short' } })).id
+  const short = (await owner.json(`/client/channels/${general}/messages/${starter}/threads`, { method: 'POST', json: { name: 'Short' } })).id as string
+  await owner.json(`/client/channels/${short}/messages`, { method: 'POST', json: { content: 'The only line.' } })
+  await page.evaluate((id) => { location.hash = `#/c/${id}` }, short)
+  await page.locator('.app .chat-history .message', { hasText: 'The only line.' }).waitFor()
+  await expect.poll(() => page.locator('.app .chat').count(), { timeout: 5000 }).toBe(1)
+  await page.waitForTimeout(500)
+  const all = () => page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('.app .chat-history')!, header = document.querySelector('.chat-header')!.getBoundingClientRect().bottom, box = document.querySelector('.composer-box')!.getBoundingClientRect().top
+    const line = [...el.querySelectorAll('.message')].at(-1)!.getBoundingClientRect()
+    return { gap: Math.round(box - line.bottom), under: Math.round(line.top - header) > 0, list: Math.round(el.getBoundingClientRect().top - header), scroll: Math.round(el.scrollTop) }
+  })
+  const alone = await all()
+  expect([alone.list, alone.under]).toEqual([0, true])
+  await move(true)
+  expect([(await all()).gap, (await all()).under, (await all()).list]).toEqual([alone.gap, true, 0])
+  await move(false)
+  expect(await all()).toEqual(alone)
+  await page.context().close()
+}, 90_000)
+
+// Older messages come in above what he reads while the list stands lifted, and on its way down.
+test.skipIf(!ready)('overlay: older messages that come in with the keyboard up, or as it goes down, leave the rows he reads where they are', async () => {
+  const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  const starter = (await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'long' } })).id
+  const long = (await owner.json(`/client/channels/${general}/messages/${starter}/threads`, { method: 'POST', json: { name: 'Long' } })).id as string
+  for (let i = 0; i < 180; i++) await owner.json(`/client/channels/${long}/messages`, { method: 'POST', json: { content: `Row ${i}.${i % 3 ? '' : ' With a second sentence, long enough that it breaks onto one more line on a phone.'}` } })
+  const lift = KEYBOARD + 10 - HOME
+  for (const when of ['up', 'on its way down'] as const) {
+    const page = await open(['keyboard', 'keyboard-overlay'])
+    let release = () => {}, asked = 0
+    const held = new Promise<void>((done) => { release = done })
+    await page.route(`**/client/channels/${long}/messages?*before=*`, async (route) => { asked++; await held; await route.continue() })
+    await page.evaluate((id) => { location.hash = `#/c/${id}` }, long)
+    await page.locator('.app .chat-history .message', { hasText: 'Row 179.' }).waitFor()
+    await expect.poll(() => page.locator('.app .chat').count(), { timeout: 5000 }).toBe(1)
+    await atEnd(page)
+    await page.evaluate(() => { const field = document.createElement('input'); field.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(field); field.focus({ preventScroll: true }) })
+    await page.waitForTimeout(300)
+    await overlay(page, true); await settle(page); await page.waitForTimeout(100)
+    await page.locator('.app .chat-history').evaluate((el, top) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true })); el.scrollTop = top }, lift + 150)
+    await expect.poll(() => asked, { timeout: 5000 }).toBeGreaterThan(0)
+    await page.waitForTimeout(500)
+    const seen = () => page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.app .chat-history')!, header = document.querySelector('.chat-header')!.getBoundingClientRect().bottom, box = document.querySelector('.composer-box')!.getBoundingClientRect().top
+      return { height: el.scrollHeight, box: Math.round(box), rows: Object.fromEntries([...el.querySelectorAll<HTMLElement>('.message')].map((m) => [m.id, m.getBoundingClientRect()] as const).filter(([, r]) => r.top > header && r.bottom < box).map(([id, r]) => [id, Math.round(r.top)])) }
+    })
+    const was = await seen()
+    expect(Object.keys(was.rows).length).toBeGreaterThan(2)
+    if (when !== 'up') { await overlay(page, false); await page.waitForTimeout(60) }
+    release()
+    await expect.poll(async () => (await seen()).height, { timeout: 5000 }).toBeGreaterThan(was.height + 500)
+    await settle(page); await page.waitForTimeout(500)
+    if (when === 'up') expect((await seen()).rows).toMatchObject(was.rows)
+    if (when === 'up') { await overlay(page, false); await settle(page); await page.waitForTimeout(100) }
+    const down = await seen(), by = down.box - was.box
+    expect(by).toBe(lift)
+    expect(Object.fromEntries(Object.keys(was.rows).map((id) => [id, (down.rows[id] ?? NaN) - by]))).toEqual(was.rows)
+    await page.context().close()
+  }
+}, 120_000)
 
 // An iPad's chat, and its header, begin under the status bar's room.
 test.skipIf(!ready)('overlay: on an iPad the lifted list shows nothing above the chat, among the clock and the battery', async () => {

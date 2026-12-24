@@ -206,12 +206,12 @@ const LED_GOES = 24
 // --kb-duration, --kb-curve and data-kb on the root. The chat's foot (the box with the line above it
 // and the jump button) and the chat's list move by transforms on the keyboard's own clock and curve, the box
 // covering the same fraction of its travel, from its home inset to 10pt above the keyboard;
-// nothing is laid out while the keyboard moves. A list kept at its end stays lifted while the
-// keyboard is up (follow.ts staysLifted), its top under the header. One read further up trades its
-// lift for room at its end (a spacer) when the keyboard has come up, or before it goes down, in one
-// frame with its scroll, so the same line stays above the box; so does one kept at its end, as soon
-// as it is touched or sent elsewhere. An iPhone draws that frame in 60 to 130 ms: as the first of
-// the way down, the box stood, then jumped. A move that turns halfway carries on from where the box is. Sheets open
+// nothing is laid out while the keyboard moves. The list stays lifted while the keyboard is up
+// (follow.ts staysLifted), its top under the header, and comes down with the box, wherever it is
+// read. It trades its lift for room at its end (a spacer), in one frame with its scroll, so the same
+// line stays above the box, once its first rows would stay under the header, or before it is sent
+// elsewhere. An iPhone draws that frame in 60 to 130 ms: as the first of the way down, the box
+// stood, then jumped. A move that turns halfway carries on from where the box is. Sheets open
 // over the chat rise with the keyboard by a transition (composer.css).
 //
 // The keyboard has already set off when this page hears of it (the app says when: data-kb-at), so

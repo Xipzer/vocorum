@@ -46,12 +46,15 @@ export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? 
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
 /** The list's top for what measures its rows: while what came glides in, the rows are drawn lower than they stand. */
 export const listTop = (el: HTMLElement) => el.getBoundingClientRect().top + (readers.get(el)?.lowered ?? 0)
-/** The keyboard's way up is over, and the list stands `px` above its place (keyboard.ts). One kept at its end stays there:
- *  what is above stands under the header, where nobody sees it, and its way down lays nothing out. `room` gives it
- *  its place between the header and the box: once it has left its end, or before it is sent anywhere else. False: now. */
+/** Where the list begins to be seen: one that stays lifted runs on under the header. */
+export const seenTop = (el: HTMLElement) => listTop(el) + (readers.get(el)?.lift?.px ?? 0)
+/** The keyboard's way up is over, and the list stands `px` above its place (keyboard.ts). It stays there, kept at its end
+ *  or read further up: what is above stands under the header, where nobody sees it, and its way down lays nothing out
+ *  and goes with the box, as Discord's. `room` gives it its place between the header and the box: once he reads so far
+ *  up that its first rows would never come out from under the header, or before it is sent anywhere else. False: now. */
 export function staysLifted(el: HTMLElement, px: number, room: () => void) {
   const reader = readers.get(el)
-  if (!reader || reader.state !== 'end' || !isEnd(el) || bottom(el) < px) return false
+  if (!reader || (reader.state === 'end' ? !isEnd(el) : reader.state !== 'free') || el.scrollTop < px) return false
   reader.lift = { px, room }
   return true
 }
@@ -98,14 +101,14 @@ export class Following {
   lost: 'his' | 'moved' | 'rows' | 'jump' = 'his'
   private pane?: HTMLElement
   private correction?: number
-  /** Set while the list stays lifted at its end (staysLifted). */
+  /** Set while the list stays lifted (staysLifted). */
   lift?: { px: number; room: () => void }
   // Not under his finger or its throw: the keyboard goes down with that drag, the list with it, and this has nothing left to do.
-  private takeRoom(now = !this.held && !this.fling) {
-    if (!now) return
+  private takeRoom(now = false) {
     const lift = this.lift
+    if (!lift || (!now && (this.held || this.fling || !this.pane || this.pane.scrollTop >= lift.px))) return
     this.lift = undefined
-    lift?.room()
+    lift.room()
   }
   bind(el: HTMLElement) {
     this.pane = el
@@ -259,8 +262,9 @@ export class Following {
   handOn() {
     return this.held || performance.now() < this.his || Boolean(this.coasting && this.fling)
   }
-  nudge(wheel = false) {
-    this.takeRoom()
+  /** `sent`: the system runs the list to its top now. A write on the way would stop it there. */
+  nudge(wheel = false, sent = false) {
+    this.takeRoom(sent)
     this.touched(wheel)
   }
   private touched(wheel = false) {
@@ -568,6 +572,7 @@ export class Following {
     if (!end || this.state === 'end') this.leaving = false
     this.at = el.scrollTop
     this.look(el)
+    if (this.state === 'free') this.takeRoom()
     return drag
   }
 
@@ -576,6 +581,7 @@ export class Following {
 
   // Puts the list at a place at once. The end is kept if that is where it leaves him.
   place(el: HTMLElement, top: number) {
+    this.takeRoom(true)
     this.runs++
     this.release('jump')
     this.scroll(el, top)

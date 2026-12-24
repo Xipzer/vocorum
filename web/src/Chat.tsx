@@ -3382,7 +3382,7 @@ export function Chat({
     const tapped = (e: Event) => {
       if (!scroller.current || (e as CustomEvent).detail !== scroller.current) return
       whole.current()
-      follow.nudge()
+      follow.nudge(false, true)
       stopGlide()
     }
     window.addEventListener(TO_TOP, tapped)
