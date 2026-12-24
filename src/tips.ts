@@ -4,8 +4,9 @@
 //   send-ways   Hold Send for more ways            send-slide  how the held menu is used
 //   record      how the microphone is held         talk        how a muted one is
 //   pin         who can pin, under no pins         find        the switcher's signs
+//   viewer-zoom how a picture in a Workspace page is zoomed (the page's kit draws it)
 
-export const TIPS = ['send-ways', 'send-slide', 'record', 'talk', 'pin', 'find'] as const
+export const TIPS = ['send-ways', 'send-slide', 'record', 'talk', 'pin', 'find', 'viewer-zoom'] as const
 export type Tip = (typeof TIPS)[number]
 export const TIP_TIMES = 3
 /** Kept beside the tips' counts: he wants none. */

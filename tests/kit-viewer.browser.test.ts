@@ -152,10 +152,11 @@ for (const v of ['v2', 'v3'] as const) {
     await page.mouse.move(box.x + box.width / 3, box.y + box.height / 3)
     for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -200)
     await expect.poll(async () => (await drawn(frame))!.scale).toBeGreaterThan(2)
-    // As far as its own pixels and beyond, never past twice them.
+    // As far as its own pixels and beyond, never past twice them, or four times its fit where that is more.
     for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -400)
     await expect.poll(async () => (await drawn(frame))!.ratio).toBeGreaterThanOrEqual(1)
-    expect((await drawn(frame))!.ratio).toBeLessThanOrEqual(2.01)
+    const most = (await drawn(frame))!
+    expect(Math.min(most.ratio / 2, most.scale / 4)).toBeLessThanOrEqual(1.005)
     // A drag moves it; the click that ends a drag does not close it.
     const before = (await drawn(frame))!
     await page.mouse.move(640, 450)

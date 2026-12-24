@@ -64,9 +64,10 @@ export function openViewer(pictures: ViewerPicture[], index = 0) {
   img.draggable = false
   stage.append(img)
   const caption = el('div', 'vk-viewer-caption')
-  const hint = el('div', 'vk-viewer-hint', window.matchMedia('(pointer: coarse)').matches ? 'Pinch to zoom, double tap for full size' : 'Scroll to zoom, double click for full size, drag to move')
+  const tip = openViewer.tip
+  const hint = tip?.due ? [el('div', 'vk-viewer-hint', window.matchMedia('(pointer: coarse)').matches ? 'Pinch to zoom, double tap for full size' : 'Scroll to zoom, double click for full size, drag to move')] : []
   const foot = el('div', 'vk-viewer-foot')
-  foot.append(caption, hint)
+  foot.append(caption, ...hint)
   const button = (cls: string, label: string, glyph: string, act: () => void) => {
     const b = el('button', `vk-viewer-btn ${cls}`, glyph)
     b.type = 'button'
@@ -140,9 +141,17 @@ export function openViewer(pictures: ViewerPicture[], index = 0) {
   show()
   document.addEventListener('keydown', keys, true)
   document.body.append(layer)
+  if (hint.length) tip!.tell(false)
+  const zoomed = new MutationObserver(() => { zoomed.disconnect(); openViewer.tip?.tell(true) })
+  zoomed.observe(layer, { attributeFilter: ['data-pinched'] })
   shut.focus({ preventScroll: true })
   return self
 }
+
+/** Whether how to zoom is still to be told, and who hears that it was (`false`) or that he zoomed (`true`). The kit sets
+ *  it from the app's word; without it nothing is told. On the function and no export of its own: a device may hold one of
+ *  the kit's files older than the other for one open, and a missing export would stop the whole page. */
+openViewer.tip = undefined as { due: boolean; tell: (done: boolean) => void } | undefined
 
 // A picture the page draws large enough to have detail worth zooming into; icons and pictures in
 // links or buttons are left alone, and so is anything under data-vk-no-zoom.

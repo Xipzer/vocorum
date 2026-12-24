@@ -64,6 +64,7 @@ function applyContext(next) {
   // sheet for draws as ours.
   if (typeof theme === 'string') document.documentElement.dataset.theme = THEMES.includes(theme) ? theme : 'vocorum'
   if (next.workspace !== undefined) lockOlder()
+  if (Array.isArray(next.tips)) openViewer.tip = { due: next.tips.includes('viewer-zoom'), tell: (done) => void request('vocorum/tip', { id: 'viewer-zoom', done }) }
   for (const listener of contextListeners) {
     try {
       listener(context)

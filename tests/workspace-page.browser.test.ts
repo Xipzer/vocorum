@@ -14,7 +14,7 @@ import type { ThreadChannel } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, engine, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
-import { waitFor } from './helpers.ts'
+import { tips, waitFor } from './helpers.ts'
 
 const kit = fs.existsSync(path.join(webDir, 'workspace-kit/manifest.json'))
 let f: Fold
@@ -120,6 +120,49 @@ test.skipIf(!behaviour || !kit)('a delayed Workspace read cannot roll back an up
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+// How a picture in a page is zoomed is a tip like any other (src/tips.ts): three times at most, never again once he
+// zoomed, and none for who wants none. The kit draws it, the app counts it.
+for (const version of ['v2', 'v3']) {
+  test.skipIf(!behaviour || !kit)(`kit ${version}: the picture viewer tells how to zoom three times at most, never once he zoomed, and not with the tips off`, async () => {
+    const p = await device('desktop')
+    const id = `shot-${version}`
+    await put(id, `<!doctype html><html><head><title>Shot</title><link rel="stylesheet" href="/kit/${version}/kit.css"><script type="module" src="/kit/${version}/kit.js"></script></head><body class="vk"><main class="vk-page">
+<img id="shot" alt="A shot" src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="teal"/></svg>')}" style="width:300px"></main></body></html>`, { 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'Shot' })
+    const hint = inPage(p).locator('.vk-viewer-hint')
+    const kept = () => p.evaluate(async () => ((await (await fetch('/client/state')).json()) as { tips: Record<string, number> }).tips['viewer-zoom'])
+    // Opened, looked at, closed: whether the line was there.
+    const look = async (zoom = false) => {
+      await inPage(p).locator('#shot.vk-zoomable').click()
+      await inPage(p).locator('.vk-viewer').waitFor()
+      const told = await hint.count()
+      if (zoom) await p.keyboard.press('+')
+      await p.keyboard.press('Escape')
+      await inPage(p).locator('.vk-viewer').waitFor({ state: 'detached' })
+      await p.waitForTimeout(400)
+      return told
+    }
+    try {
+      await openThread(p)
+      await f.go(p, `#/c/${work.id}?w=${id}`)
+      await inPage(p).locator('#shot.vk-zoomable').waitFor()
+      await tips(p, false)
+      await p.waitForTimeout(400)
+      expect(await look(), 'tips off').toBe(0)
+      await tips(p)
+      await p.waitForTimeout(400)
+      expect([await look(), await look(), await look(), await look()], 'three times').toEqual([1, 1, 1, 0])
+      expect(await kept()).toBe(3)
+      await tips(p)
+      await p.waitForTimeout(400)
+      expect([await look(true), await look()], 'once he zoomed').toEqual([1, 0])
+      expect(await kept()).toBe(3)
+    } finally {
+      await p.context().close()
+      await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, { method: 'DELETE', headers: { authorization: `Bot ${f.demo.credential}` } })
+    }
+  }, 60_000)
+}
 
 test.skipIf(!behaviour || !kit)('a changed viewer cannot inherit an open workspace after a failed refresh',async()=>{
   const p=await device('desktop')

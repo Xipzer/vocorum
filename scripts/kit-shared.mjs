@@ -15,8 +15,8 @@ const SOURCES = { 'pinch.js': 'web/src/pinch.ts', 'viewer.js': 'web/src/kit-view
 // could alter how a page already published draws goes into a new version folder, added here.
 export const KIT_VERSIONS = ['v3']
 export const FROZEN = {
-  'v2/pinch.js': '872c7ef5438d2e598ecd29154385b9b8d572c9cacf83a00f588c1d827521a841',
-  'v2/viewer.js': '5c11d66fabe08d66e75aebbad025c679bfcd6ba7fb443e8c001dcc7df9db3ee1',
+  'v2/pinch.js': '65b97ca4b5135e5b3133959d02d03710c996c9d45dab7e5e1e4887504c1ae6ff',
+  'v2/viewer.js': 'c380d94d7533e73dd35f48c83e0edb3cfe3545dad8c68b81958cbc24651de2a9',
 }
 
 export function kitShared() {

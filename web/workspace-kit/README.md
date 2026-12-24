@@ -231,6 +231,7 @@ JSON-RPC 2.0 over `postMessage` to `window.parent`, a subset of MCP Apps (protoc
 | `ui/message` (request) | `vk.message` | `{ role: 'user', content: [{ type: 'text', text }] }` |
 | `ui/open-link` (request) | `vk.openLink` | `{ url }` |
 | `vocorum/open-newest` (request, v2 on) | `vk.openNewest` | `{}` |
+| `vocorum/tip` (request, v2 on) | the picture viewer told how to zoom, or he zoomed | `{ id: 'viewer-zoom', done }` |
 | `vocorum/briefing/state` (request, v2 on) | a Briefing loads | `{ id }`; answers `{ draft, sent }` |
 | `vocorum/briefing/draft` (request, v2 on) | an answer changes | `{ id, picks }` |
 | `vocorum/briefing/send` (request, v2 on) | Send | `{ id, briefing, picks }`; answers `{ sent: { v, at, picks } }` |
@@ -238,7 +239,8 @@ JSON-RPC 2.0 over `postMessage` to `window.parent`, a subset of MCP Apps (protoc
 The page reads `hostContext` from the `ui/initialize` answer and from
 `ui/notifications/host-context-changed`; `theme` sets `data-theme` (v2 on: the app's id; v1:
 `og`, or `dark` for any other value). The Workspace tells each page its theme in the words of the
-kit version the page named in `ui/initialize` (`appInfo.version`, `vocorum-kit-v3`). `workspace: { v, newest }` says which version is shown: on an earlier
+kit version the page named in `ui/initialize` (`appInfo.version`, `vocorum-kit-v3`). `tips` lists the tips still to be shown to this person (`viewer-zoom`: the line in the picture viewer; without it the
+viewer says nothing). `workspace: { v, newest }` says which version is shown: on an earlier
 one, v2 and later turn off every `data-vk-action` button and Briefing, titled "Answers go from the
 newest version".
 

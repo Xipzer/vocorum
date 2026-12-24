@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, call } from './api.ts'
 import { store, useStore } from './store.ts'
+import { tipDue, type Tip } from '../../src/tips.ts'
 import { failureText } from './failure.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { can, P } from './perms.ts'
@@ -47,9 +48,12 @@ const appTheme = () => document.documentElement.dataset['theme'] || 'vocorum'
 const V1_THEME: Record<string, string> = { dark: 'og', og: 'og', ash: 'og', onyx: 'og' }
 export const kitTheme = (kit: number, theme = appTheme()) => (kit >= 2 ? (theme === 'og' ? 'dark' : theme) : (V1_THEME[theme] ?? 'dark'))
 const kitOf = (params: unknown) => Number(/^vocorum-kit-v(\d+)$/.exec(String((params as { appInfo?: { version?: unknown } } | null)?.appInfo?.version ?? ''))?.[1] ?? 1)
+// Tips the kit draws itself, as the page cannot know what he was told: those still due go with the theme.
+const PAGE_TIPS: readonly Tip[] = ['viewer-zoom']
 // `workspace`: the version shown and the newest, so a page can say an earlier one cannot answer.
 const hostContext = (frame: HTMLIFrameElement, display: Display, shown: { v: number; newest: number }, kit: number) => ({
   theme: kitTheme(kit),
+  tips: PAGE_TIPS.filter((id) => tipDue(store.data.state?.tips, id)),
   workspace: shown,
   displayMode: display,
   availableDisplayModes: ['inline', 'fullscreen'],
@@ -151,6 +155,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   // of the list (any item's change, an answer kept), and a new address would reload the page and
   // lose what he was doing in it. The first link stays valid for as long as the page is open.
   const viewer = useStore(() => reader(thread))
+  const tips = useStore(() => PAGE_TIPS.filter((id) => tipDue(store.data.state?.tips, id)).join())
   const attachment = fileId(version)
   const identity = `${viewer ?? 'hidden'}:${thread}:${item.id}:${version.v}:${attachment ?? version.at}:${reloads}`
   const src = useMemo(() => pageSrc(version), [identity]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -191,6 +196,13 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         return reply({ protocolVersion: PROTOCOL, hostInfo: { name: 'Vocorum', version: '1' }, hostCapabilities: { openLinks: {}, message: { text: {} } }, hostContext: hostContext(el, state.display, { v: state.v, newest: state.newest }, state.kit) })
       }
       if (m.method === 'ping') return reply({})
+      if (m.method === 'vocorum/tip') {
+        const told = (m.params ?? {}) as { id?: unknown; done?: unknown }
+        const id = PAGE_TIPS.find((one) => one === told.id)
+        if (!id) return refuse('No such tip.')
+        store.countTip(id, told.done === true)
+        return reply({})
+      }
       if (m.method === 'ui/message') {
         const words = messageText(m.params)
         if (!words) return refuse('The message is empty.')
@@ -327,7 +339,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       size.disconnect()
       look.disconnect()
     }
-  }, [source, display, identity, item.v])
+  }, [source, display, identity, item.v, tips])
 
   const again = () => setReloads((r) => r + 1)
   const arrival = usePageArrival(identity, version.url, again, Boolean(src) && frames && !source)
