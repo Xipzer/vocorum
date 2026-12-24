@@ -48,6 +48,27 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 
+test.skipIf(!unix)('a computer without Node.js gets the one that was tried, and never one with another checksum', () => {
+  // The programs the script calls, without node; curl writes down what it is asked for and brings something else.
+  const bin = path.join(root, 'bin'), asked = path.join(root, 'asked')
+  fs.mkdirSync(bin)
+  for (const name of ['sh', 'uname', 'mkdir', 'dirname', 'cat', 'ln', 'rm', 'readlink', 'mktemp', 'cut', 'sha256sum', 'shasum', 'tar', 'git', 'sysctl', 'grep', 'head', 'sed', 'tr']) {
+    const at = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim()
+    if (at) fs.symlinkSync(at, path.join(bin, name))
+  }
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "$*" >> ${asked}\nwhile [ $# -gt 0 ]; do [ "$1" != -o ] || echo other > "$2"; shift; done\n`, { mode: 0o755 })
+  const { code, said } = install({ PATH: bin })
+  expect(code).toBe(1)
+  expect(said).toContain('did not match its checksum. Nothing was installed.')
+  expect(fs.existsSync(path.join(home, '.vocorum-node'))).toBe(false)
+  const lines = fs.readFileSync(asked, 'utf8').trim().split('\n')
+  expect(lines).toHaveLength(1)
+  const tried = /^ {2}version=(v[\d.]+)$/m.exec(fs.readFileSync(script, 'utf8'))![1]!
+  expect(lines[0]).toContain(`https://nodejs.org/dist/${tried}/node-${tried}-`)
+  // Windows gets the same one.
+  expect(fs.readFileSync(path.join(path.dirname(script), 'install.ps1'), 'utf8')).toContain(`$version = '${tried}'`)
+})
+
 test.skipIf(!unix)('run again, it gets the newest version before setting up', () => {
   version('first')
   expect(install()).toMatchObject({ code: 0, said: expect.stringContaining('first ran setup --open') })

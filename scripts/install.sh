@@ -4,7 +4,7 @@
 #   curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 #
 # It gets Node.js into ~/.vocorum-node if this computer has no recent one (the official
-# build, checked against nodejs.org's checksums), clones Vocorum into ~/vocorum (or updates
+# build, checked against the checksum below), clones Vocorum into ~/vocorum (or updates
 # a clone already there) and runs `vocorum setup --open`: the app opens on this computer with
 # no certificate, code or passkey, and no other device can connect yet. Run it again any time.
 #
@@ -62,14 +62,20 @@ if [ -z "$NODE" ]; then
   case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) fail "No Node.js build for $(uname -m): install Node.js 22.16 or newer yourself, then run this again." ;; esac
   command -v curl >/dev/null 2>&1 || fail "curl is needed to download Node.js."
   say "Getting Node.js (no Node.js 22.16 or newer on this computer). It goes in $NODE_DIR and changes nothing else."
-  version=$(curl -fsSL https://nodejs.org/dist/index.json | tr '{' '\n' | grep '"lts":"' | head -1 | sed 's/.*"version":"\([^"]*\)".*/\1/')
-  [ -n "$version" ] || fail "Could not read the Node.js versions from nodejs.org."
+  # This one and no other: "the newest" was one nobody had tried, and it broke new hubs (24 Dec 2026). A new
+  # version goes in here and in install.ps1 with its checksums from nodejs.org, after an install with it.
+  version=v24.24.0
+  case $os-$arch in
+    linux-x64) want=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
+    linux-arm64) want=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
+    darwin-x64) want=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272 ;;
+    darwin-arm64) want=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
+  esac
   file=node-$version-$os-$arch.tar.gz
   tmp=$(mktemp -d)
   curl -fsSL --retry 3 -o "$tmp/$file" "https://nodejs.org/dist/$version/$file"
-  want=$(curl -fsSL "https://nodejs.org/dist/$version/SHASUMS256.txt" | grep " $file\$" | cut -d' ' -f1)
   if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$file" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1); fi
-  [ -n "$want" ] && [ "$want" = "$got" ] || fail "The Node.js download did not match its checksum. Nothing was installed."
+  [ "$want" = "$got" ] || fail "The Node.js download did not match its checksum. Nothing was installed."
   rm -rf "$NODE_DIR" && mkdir -p "$NODE_DIR"
   tar -xzf "$tmp/$file" -C "$NODE_DIR" --strip-components=1
   rm -rf "$tmp"

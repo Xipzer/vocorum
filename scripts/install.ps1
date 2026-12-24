@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
 #
 # It gets Node.js into %LOCALAPPDATA%\vocorum-node if this computer has no recent one (the
-# official build, checked against nodejs.org's checksums), installs git with winget if it is
+# official build, checked against the checksum below), installs git with winget if it is
 # missing (or, where winget is missing or cannot, gets Git's own portable build into
 # %LOCALAPPDATA%\vocorum-git and adds it to your PATH), clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already there) and
 # runs `vocorum setup --open`: the app opens on this computer with no certificate, code or
@@ -44,17 +44,15 @@ elseif ((Test-Path "$NodeDir\node.exe") -and (NodeOk "$NodeDir\node.exe")) { $No
 if (-not $Node) {
   $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
   Write-Host "`nGetting Node.js (no Node.js 22.16 or newer on this computer). It goes in $NodeDir and changes nothing else."
-  # Kept in a variable first: Windows PowerShell 5 passes a JSON list down a pipe as one item.
-  $index = Invoke-RestMethod https://nodejs.org/dist/index.json
-  $version = ($index | Where-Object { $_.lts } | Select-Object -First 1).version
-  if (-not $version) { Fail 'Could not read the Node.js versions from nodejs.org.' }
+  # This one and no other, as in install.sh: a new version goes in with its checksums, after an install with it.
+  $version = 'v24.24.0'
+  $want = if ($arch -eq 'arm64') { 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f' } else { '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc' }
   $file = "node-$version-win-$arch.zip"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid())
   New-Item -ItemType Directory $tmp | Out-Null
   Invoke-WebRequest "https://nodejs.org/dist/$version/$file" -OutFile "$tmp\$file"
-  $want = ((Invoke-RestMethod "https://nodejs.org/dist/$version/SHASUMS256.txt") -split "`n" | Where-Object { $_ -match " $([regex]::Escape($file))$" }) -replace ' .*', ''
   $got = (Get-FileHash "$tmp\$file" -Algorithm SHA256).Hash.ToLower()
-  if (-not $want -or $want.Trim() -ne $got) { Remove-Item -Recurse -Force $tmp; Fail 'The Node.js download did not match its checksum. Nothing was installed.' }
+  if ($want -ne $got) { Remove-Item -Recurse -Force $tmp; Fail 'The Node.js download did not match its checksum. Nothing was installed.' }
   Expand-Archive "$tmp\$file" $tmp
   if (Test-Path $NodeDir) { Remove-Item -Recurse -Force $NodeDir }
   Move-Item "$tmp\node-$version-win-$arch" $NodeDir

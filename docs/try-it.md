@@ -19,7 +19,7 @@ irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -O
 The script:
 
 1. uses the Node.js on this computer if it is 22.16 or newer. Otherwise it downloads the
-   official Node.js, checks it against nodejs.org's checksums and keeps it in its own folder
+   official Node.js 24, checks it against its published checksum and keeps it in its own folder
    (`~/.vocorum-node`, or `%LOCALAPPDATA%\vocorum-node` on Windows), changing nothing else,
 2. needs git. On Windows it installs Git for Windows with winget when git is missing. Without
    winget it gets Git's portable build, checks it against its published checksum, keeps it in
