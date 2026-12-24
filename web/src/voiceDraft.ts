@@ -310,6 +310,7 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
   if (!applied) return false
   if (fragments) {
     recorded.delete(fragments)
+    keepBeside(fragments)
     appLetGo(fragments, !d)
   }
   if (d && next?.revision) d.revision = next.revision
@@ -477,7 +478,6 @@ export async function recoverVoice(box: string) {
       const words = wordsBeside(nonce)
       const d = { key: heldKey(box, nonce), nonce, blob, name: voiceFile(blob), ...(words && { words }), ...(Math.max(...kept.keys()) < kept.size ? { reason: 'Recording was interrupted.' } : damagedAs(kept.has(0))) }
       await saveVoice(d.key, d, undefined, nonce)
-      keepBeside(nonce)
       recovered.push(d)
     }
     if (navigator.locks) await navigator.locks.request(name, { ifAvailable: true }, (lock) => lock ? recover() : undefined)

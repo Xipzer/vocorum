@@ -53,6 +53,7 @@ check('on a phone: the microphone, Send; one note with the thread named in it, a
   await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(1)
   expect(sent[0]).toMatchObject({ to: other.id, voice: true, content: `Look at <#${f.demo.thread.id}>.` })
   await p.getByText('Sent to Website redesign.').waitFor({ timeout: 15_000 })
+  expect(await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('vocorum.voice-words')))).toEqual([])
   const kept = await f.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: other.id }, orderBy: { id: 'desc' } })
   expect(kept.content).toBe(`Look at <#${f.demo.thread.id}>.`)
   await p.locator('.snackbar').getByRole('button', { name: 'Open' }).tap()
