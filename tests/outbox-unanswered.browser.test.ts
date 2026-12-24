@@ -32,13 +32,13 @@ async function begin(features = ['message-nonce']) {
   store.data.messages = { [channelId]: { list: [], hasMore: false, loading: false }, [other]: { list: [], hasMore: false, loading: false } }
   // As the page loads it, with the window's events: a return of the connection is heard.
   vi.resetModules()
-  vi.doMock('../web/src/api.ts', () => ({ api, ApiError, within }))
+  vi.doMock('../web/src/api.ts', () => ({ api, ApiError, endStuck, within }))
   vi.doMock('../web/src/store.ts', () => ({ store }))
   vi.doMock('../web/src/input-owner.ts', () => owner)
   outbox = await import('../web/src/outbox.ts')
   store.senders.splice(0, store.senders.length, { waitingIn: outbox.waitingIn, arrived: outbox.arrived })
 }
-const { within } = await import('../web/src/api.ts')
+const { endStuck, within } = await import('../web/src/api.ts')
 const owner = await import('../web/src/input-owner.ts')
 
 beforeEach(() => {

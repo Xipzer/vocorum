@@ -17,6 +17,16 @@ test.skipIf(!behaviour)('a message sent while its upload is never answered goes 
     await p.clock.install()
     let uploads = 0
     await p.route('**/client/uploads', (r) => (uploads++ ? r.fallback() : undefined))
+    // Its connection stays: on this fast clock the hub's pulse would be missed, and a hub that is back ends the upload sooner.
+    await p.routeWebSocket('**/client/events', (client) => {
+      const hub = client.connectToServer()
+      client.onMessage((m) => hub.send(m))
+      hub.onMessage((m) => {
+        const frame = JSON.parse(String(m)) as { t: string; d: Record<string, unknown> }
+        if (frame.t === 'HELLO') delete frame.d['pulse']
+        if (frame.t !== 'PULSE') client.send(JSON.stringify(frame))
+      })
+    })
     await f.go(p, `#/c/${site}`)
     const box = p.locator('.composer textarea')
     await p.locator('.composer input[type=file]').setInputFiles(text('stuck.txt'))
