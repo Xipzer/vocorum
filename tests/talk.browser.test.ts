@@ -715,7 +715,12 @@ test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the
   let at = 0
   const relay = (hub.voice as unknown as { relay(userId: string, guildId: string, channelId: string, opus: Buffer, by: { fromBot: boolean }): void })
   const frames = (n: number) => { for (let k = 0; k < n; k++) relay.relay(hub.voice.talkBot!, demo.thread.guildId, demo.thread.id, encoder.encode(Buffer.from(Int16Array.from({ length: 960 }, () => 9000 * Math.sin(at++ / 12)).buffer), 960), { fromBot: true }) }
-  const loud = () => page.evaluate(() => (window as unknown as { loud(): number }).loud())
+  // The loudest of 0.3 s: on a busy computer the sound itself drops out for a moment, and that is not what is asked here.
+  const loud = () => page.evaluate(async () => {
+    let most = 0
+    for (const end = performance.now() + 300; performance.now() < end; await new Promise((resolve) => setTimeout(resolve, 15))) most = Math.max(most, (window as unknown as { loud(): number }).loud())
+    return most
+  })
   // A hiccup: 0.8 s at once, and from then on as it is spoken.
   frames(40)
   // A timer that outlives a red test sends for a bot that is gone, in the tests after it.
