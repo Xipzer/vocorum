@@ -45,6 +45,10 @@ A version from before this command does not know it, and `$NEW` holds a sentence
 characters: then `git fetch origin` once and use `NEW=$(git rev-parse origin/main)`. Say that nobody has
 checked that one.
 
+If `git remote get-url origin` is a fork of the person's own and nothing newer is found, look whether the fork
+has a branch `signed`: it is a copy that nobody renews. Tell the person to delete it there, or to put their own
+keys (or `null`) into `src/update-trust.ts`. Change neither without their word.
+
 Nothing in the first and third list: there is nothing to keep, so run `vocorum update` and stop here.
 
 **2. Save the changes that are not in a commit.** Say in the message what they do. Leave out

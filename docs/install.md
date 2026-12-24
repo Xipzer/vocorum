@@ -186,6 +186,7 @@ Good to know:
 
 - An update in which only the app is new goes in while the hub runs on: open windows take it by themselves, and nothing restarts.
 - Updates come from the place you cloned the hub from, on the branch you cloned (usually main). Every check, including `--check`, asks it once with one small request; nothing else is sent.
+- Each version is signed, and the hub installs none that somebody else signed. **If your hub follows a fork of your own on GitHub,** delete the branch `signed` there: a fork copies it and "Sync fork" does not renew it, so the hub would find nothing new. To sign your own versions, put your own keys into `src/update-trust.ts`; `null` there turns the check off.
 - If Settings says that what is published "does not continue from the version this hub runs", the publisher's branch was written over. Nothing is installed, and the hub looks again by itself, so it goes on once the branch is right. If it still says so after a day, ask whoever publishes the version you cloned before you change anything.
 - `vocorum config set updates off` stops the checks; `notify` turns them back on; `auto` is the same as the switch in the app. Restart the hub afterwards.
 - `vocorum config set updatesApart 1` lets automatic updates follow each other after one hour instead of three; `0` installs each as soon as it is ready (0 to 24). Restart the hub afterwards.
