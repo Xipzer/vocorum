@@ -439,12 +439,13 @@ html[data-chrome]:has(.settings-window) .titlebar {
   margin-bottom: var(--set-gap);
   border-bottom: 1px solid var(--settings-rule, var(--line-strong));
 }
-.settings-group:last-child {
+/* The last section, though the place of what a page will say (Feedback, SettingsKit.tsx) stands empty after it. */
+.settings-group:is(:last-child, :has(+ .settings-said:empty:last-child)) {
   border-bottom: 0;
   margin-bottom: 0;
 }
 /* A page's opening words, with nothing under them to set apart: no rule, and what they are about comes next. */
-.settings-title + .settings-group:not(:last-child, :has(> :not(.settings-note, .settings-group-head, .settings-said))) {
+.settings-title + .settings-group:not(:last-child, :has(+ .settings-said:empty:last-child), :has(> :not(.settings-note, .settings-group-head, .settings-said))) {
   margin-bottom: 0;
   padding-bottom: 24px;
   border-bottom: 0;

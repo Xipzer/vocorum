@@ -297,6 +297,14 @@ for (const kind of ['computer', 'phone'] as const) {
         await rows.nth(i).click()
         await p.locator('.settings-group, .settings-item').first().waitFor()
         await look(`Settings, ${name}`)
+        // A rule parts two sections: under the last one, with nothing drawn below it, there is none.
+        const under = await p.locator('.settings-group').evaluateAll((all) => {
+          const drawn = (e: Element) => e.getBoundingClientRect().height > 0, low = Math.max(...all.filter(drawn).map((e) => e.getBoundingClientRect().bottom)), last = all.find((e) => e.getBoundingClientRect().bottom === low)
+          if (!last || parseFloat(getComputedStyle(last).borderBottomWidth) === 0) return false
+          for (let next = last.nextElementSibling; next; next = next.nextElementSibling) if (drawn(next)) return false
+          return true
+        })
+        if (under) (found[`Settings, ${name}`] ??= []).push('a rule under the last section')
         if (phone) { await p.getByRole('button', { name: 'Back' }).last().click(); await rows.first().waitFor() }
       }
       expect(found).toEqual({})
