@@ -6,21 +6,29 @@ import { WaitLine } from './WaitRing.tsx'
 // Words edited where they stand: a message in the chat, or one that is still scheduled. Enter saves,
 // Escape leaves, and Discord's line under the box says so, its two verbs doing what the keys do; a phone
 // has no such keys and is shown the verbs alone.
-export function EditBox({ text, busy, canSave = true, grows = false, before, onText, onCompose, onSave, onCancel }: {
-  text: string; busy: boolean; canSave?: boolean; /** As tall as its words, up to half the window. */ grows?: boolean; before?: ReactNode
+export function EditBox({ text, busy, canSave = true, before, onText, onCompose, onSave, onCancel }: {
+  text: string; busy: boolean; canSave?: boolean; before?: ReactNode
   onText: (text: string) => void; onCompose?: () => void; onSave: () => void; onCancel: () => void
 }) {
   const box = useRef<HTMLTextAreaElement>(null)
+  // As tall as its words, up to the most the style allows.
+  const fit = () => { if (box.current) box.current.style.height = `${textHeight(box.current)}px` }
+  useLayoutEffect(fit, [text])
   useLayoutEffect(() => {
     const el = box.current
-    if (grows && el) el.style.height = `${textHeight(el)}px`
-  }, [grows, text])
+    window.addEventListener('resize', fit)
+    // Written on from its end; a field given its words has its caret before them.
+    if (el) {
+      el.setSelectionRange(el.value.length, el.value.length)
+      el.scrollTop = el.scrollHeight
+    }
+    return () => window.removeEventListener('resize', fit)
+  }, [])
   return (
     <div className="edit-box">
       {before}
       <textarea
         ref={box}
-        data-grows={grows || undefined}
         autoFocus
         value={text}
         readOnly={busy}

@@ -166,7 +166,8 @@
   line-height: 22px;
 }
 /* Chat font scaling (Accessibility): message text and its line keep Discord's 16/22 ratio. */
-.message .markdown {
+.message .markdown,
+.message .edit-box textarea {
   font-size: var(--chat-font, 16px);
   line-height: calc(var(--chat-font, 16px) * 1.375);
 }

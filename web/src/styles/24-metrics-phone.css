@@ -23,7 +23,7 @@
     --row-pad: 1.5px;
     --group-gap: 16px;
   }
-  :root:not([data-messages='compact']) .message .markdown {
+  :root:not([data-messages='compact']) .message :is(.markdown, .edit-box textarea) {
     line-height: calc(var(--chat-font, 16px) * 1.3125);
   }
   :root:not([data-messages='compact']) .message .container .markdown {

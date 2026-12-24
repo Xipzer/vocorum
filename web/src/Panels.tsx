@@ -2047,7 +2047,7 @@ const USUAL_ROUTINE = new Set(['active', 'planned', 'pending'])
 function ScheduledEdit({ edit: { id: _id, channel: _channel, error: _error, ...edit }, canSave }: { edit: ScheduledWords; canSave: boolean }) {
   const [typing, setTyping] = useState(true)
   useLayer(typing, edit.onCancel)
-  return <div onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}><EditBox {...edit} canSave={canSave} grows /></div>
+  return <div onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}><EditBox {...edit} canSave={canSave} /></div>
 }
 
 export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: { channelId?: string; opening?: object; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {

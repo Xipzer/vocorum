@@ -416,10 +416,6 @@
   .edit-box .subtext .link-button { position: relative; text-transform: capitalize; }
   .edit-box .subtext .link-button::before { content: ''; position: absolute; inset: -14px -8px; }
 }
-.edit-box textarea[data-grows] {
-  max-height: 50vh;
-  resize: none;
-}
 .edit-box textarea {
   width: 100%;
   max-width: var(--measure);
@@ -427,9 +423,14 @@
   border: 0;
   border-radius: var(--r-field);
   padding: 8px 10px;
+  max-height: 50vh;
   outline: none;
-  resize: vertical;
+  resize: none;
   box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.55);
+}
+/* Room for the keyboard under it, as the message box leaves. */
+@media (hover: none) and (pointer: coarse) {
+  .edit-box textarea { max-height: 33dvh; }
 }
 .snackbar {
   --said-from: 100%;
