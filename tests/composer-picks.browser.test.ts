@@ -51,6 +51,23 @@ test.skipIf(!behaviour)('a name typed from Discord is its emoji: closed with a c
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('names closed before the list of them is here are their emoji once it is, and the caret stays', async () => {
+  const p = await f.page('desktop')
+  try {
+    const here = Promise.withResolvers<void>()
+    await p.route('**/emoji-*.json', async (r) => { await here.promise; await r.continue() })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await box(p).pressSequentially('Shipped :tada: and :joy: at 12:30:45, now')
+    await box(p).press('ArrowLeft')
+    expect(await box(p).inputValue()).toBe('Shipped :tada: and :joy: at 12:30:45, now')
+    here.resolve()
+    await expect.poll(() => box(p).inputValue()).toBe('Shipped 🎉 and 😂 at 12:30:45, now')
+    await p.keyboard.type('n')
+    expect(await box(p).inputValue()).toBe('Shipped 🎉 and 😂 at 12:30:45, nonw')
+    await box(p).fill('')
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('Shift and a click on + goes straight to the files', async () => {
   const p = await f.page('desktop')
   try {

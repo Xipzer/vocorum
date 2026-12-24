@@ -1547,7 +1547,13 @@ export function Composer({
   // Before the colon is in (`typing`), so that it is one step for Undo; a screen's keyboard keeps its own
   // record of what it typed, and there the finished name is replaced.
   const closeEmoji = (value: string, at: number, typing = false) => {
-    if (command || !emojiIndex) return void loadEmoji().catch(() => {})
+    if (command) return
+    if (!emojiIndex) {
+      // The names are still on their way here: it has its turn when they come, if it still stands there.
+      if (late.current?.key !== draftKey) late.current = { key: draftKey, upTo: [] }
+      late.current.upTo.push(value.slice(0, at))
+      return void loadEmoji().then(() => closeLate.current(), () => {})
+    }
     const closed = closedEmoji(value, at, serverList, emojiIndex)
     if (!closed) return
     const emoji = toned()(closed.emoji)
@@ -1555,6 +1561,25 @@ export function Composer({
     if (typing) replaceRange(closed.start, at - 1, emoji)
     else replaceRange(closed.start, at, emoji, undefined, value)
     return true
+  }
+  const late = useRef<{ key: string; upTo: string[] } | null>(null)
+  const closeLate = useRef(() => {})
+  closeLate.current = () => {
+    const names = late.current?.key === draftKey && !command && !composition.current ? late.current.upTo : []
+    late.current = null
+    let now = text, from = 0, to = 0, { start, end } = caret
+    // From the last to the first, so that the places of those before it stay; what he has typed on since keeps its caret.
+    for (const upTo of names.reverse()) {
+      const closed = now.startsWith(upTo) && closedEmoji(upTo, upTo.length, serverList, emojiIndex!)
+      if (!closed) continue
+      const emoji = toned()(closed.emoji), after = closed.start + emoji.length, less = upTo.length - after
+      const moved = (at: number) => (at <= closed.start ? at : Math.max(after, at - less))
+      rememberEmoji(emoji)
+      now = now.slice(0, closed.start) + emoji + now.slice(upTo.length)
+      start = moved(start); end = moved(end)
+      from = closed.start; to ||= upTo.length
+    }
+    if (now !== text) replaceRange(from, to, now.slice(from, now.length - (text.length - to)), [start, end])
   }
   const closing = useRef(closeEmoji)
   closing.current = closeEmoji
