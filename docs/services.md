@@ -21,6 +21,8 @@ that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (ap
   When the computer answers again the hub has the link tried at once, so its unit may try more and more seldom by itself
   (`RestartSteps=6`, `RestartMaxDelaySec=5min`). A computer that is on and refuses the link is a failure as before. Source:
   `src/service-links.ts`.
+- What runs on the owner's other machines comes after it, as each machine's own bot says it, to look at only. One that is
+  offline is named with that word.
 - **Log**, on a service's page, shows the newest 300 lines of its own log (a timer's: of what it runs), as Kimaki's log is
   shown in Machines. `GET /client/services/<unit>/log` gives `{lines: [{at, level, text}]}`, to the hub's owner and only
   for a listed unit. Keys, tokens, passwords and key blocks of the known kinds are hidden on the hub first

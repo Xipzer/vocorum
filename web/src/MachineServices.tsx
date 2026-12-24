@@ -17,12 +17,13 @@ export const MACHINE_SERVICES_FEATURE = 'machine-services'
 export type ElsewhereServices = { machine: string; services: MachineService[]; earlier: boolean }
 const elsewhereRead = lastRead<Record<string, MachineService[]>>('elsewhere')
 const LOOK_MS = 30_000
+const knows = (d: typeof store.data) => d.state?.hub_owner !== false && d.state?.features?.includes(MACHINE_SERVICES_FEATURE) === true
 // What is broken and a few more; the rest behind one press.
 const FIRST = 5
 
 /** Each other machine that is on and says what it runs. One that does not say is not named here. `here`: the hub's own. */
 export function useOtherServices(here: string | null | undefined): ElsewhereServices[] {
-  const known = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes(MACHINE_SERVICES_FEATURE) === true)
+  const known = useStore(knows)
   const { machines } = useFleet()
   // Until the hub has said which machine it is on, none is another one.
   const names = known && here ? machines.filter((m) => m.online !== false && m.name.toLowerCase() !== here.toLowerCase()).map((m) => m.name) : []
@@ -52,6 +53,13 @@ export function useOtherServices(here: string | null | undefined): ElsewhereServ
     const services = found[machine] ?? before?.[machine]
     return services?.length ? [{ machine, services, earlier: !found[machine] }] : []
   }), [key, found, before])
+}
+
+/** The other machines that are off: nothing is known of what they run until they are back. */
+export function useMachinesOff(here: string | null | undefined): string[] {
+  const known = useStore(knows)
+  const { machines } = useFleet()
+  return known && here ? machines.filter((m) => m.online === false && m.name.toLowerCase() !== here.toLowerCase()).map((m) => m.name) : []
 }
 
 const whenOf = (s: MachineService) => s.status === 'restarting' ? (s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing') : s.status === 'running' && s.since ? since(s.since) : SERVICE_LABEL[s.status].toLowerCase()

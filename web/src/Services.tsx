@@ -12,7 +12,7 @@ import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
 import { Logs } from './Logs.tsx'
-import { askAboutOther, OtherServices, useOtherServices } from './MachineServices.tsx'
+import { askAboutOther, OtherServices, useMachinesOff, useOtherServices } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
@@ -271,7 +271,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()
   // An agent's page offers its own only when that agent owns one; a thread always does.
-  const everywhere = useOtherServices(host?.machine)
+  const everywhere = useOtherServices(host?.machine), off = useMachinesOff(host?.machine)
   const ofAgent = (agent: string) => everywhere.filter((o) => o.machine.toLowerCase() === agent.toLowerCase())
   const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s))) || ofAgent(scope.agent).length > 0) ? scope : undefined
   const narrowed = offered && tab === 'thread' ? offered : undefined
@@ -420,6 +420,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             )}
             {byAgents(started, true)}
             {elsewhere}
+            {!narrowed && off.map((name) => <div key={name} className="service-elsewhere"><h3 className="db-list-head service-head">On {machineName(name)} <span className="db-list-says">Offline</span></h3></div>)}
           </>
         )}
         </div>

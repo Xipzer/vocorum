@@ -56,15 +56,15 @@ const broken = (p: Page, name: string) => panel(p).locator('.service-broken', { 
 const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasText: name })
 const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
 
-type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null; left?: string[]; elsewhere?: MachineService[] }
-async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log, left = [], elsewhere }: Setup = {}) {
+type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null; left?: string[]; /** Machines that are off. */ gone?: string[]; elsewhere?: MachineService[] }
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log, left = [], elsewhere, gone = [] }: Setup = {}) {
   const p = await f.page(size, { theme })
   const asked: string[] = []
   let list = services
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services: list, ...(host && { host }) } }))
-  if (elsewhere) await p.route('**/client/overview', async (r) => {
+  if (elsewhere || gone.length) await p.route('**/client/overview', async (r) => {
     const now = await (await r.fetch()).json() as { machines: object[] }
-    await r.fulfill({ json: { ...now, machines: [...now.machines, ...['studio', 'laptop'].map((name) => ({ name, online: true, waiting: 0, running: 0, failed: 0 }))] } })
+    await r.fulfill({ json: { ...now, machines: [...now.machines, ...[...(elsewhere ? ['studio', 'laptop'] : []), ...gone].map((name) => ({ name, online: !gone.includes(name), waiting: 0, running: 0, failed: 0 }))] } })
   })
   // One other machine says what it runs; the rest do not answer.
   let says = ''
@@ -577,6 +577,20 @@ test.skipIf(!ready)('a link to a computer that is off says for which one it wait
       await panel(p).locator('.service-detail').waitFor()
       expect(await words(panel(p).locator('.service-title'))).toBe('speech-link waits for Studio mac')
       if (stills) await still(p, `link-page-${size}`)
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
+test.skipIf(!ready)('a computer that is off is named, last, and only where the whole list stands', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const { p, asked } = await open({ size, gone: ['studio mac'] })
+    try {
+      const last = panel(p).locator('.service-head').last()
+      await expect.poll(() => words(last)).toBe('On Studio mac Offline')
+      expect(asked.filter((a) => a.includes('studio'))).toEqual([])
+      if (stills) { await last.scrollIntoViewIfNeeded(); await still(p, `off-${size}`) }
+      await panel(p).getByRole('textbox', { name: 'Find a service' }).fill('shop')
+      await expect.poll(() => panel(p).locator('.service-head').count()).toBe(0)
     } finally { await p.context().close() }
   }
 }, 90_000)
