@@ -144,6 +144,18 @@ test('a thread whose agent rests while its shells go on is out of reach too once
   } finally { feed.stop(); vi.useRealTimers() }
 })
 
+test('a run whose subagents go on keeps its start where they are not told as background work, and has none where they are', () => {
+  const feed = new ThreadActivity(vi.fn()), epoch = feed.hello('a')
+  const report = (seq: number, entry: object) => { feed.report('a', { epoch, seq, threads: [{ id: '10', running: false, workers: true, waiting: false, ...entry }] }); return feed.get('a', '10')?.startedAt }
+  try {
+    expect(report(1, { running: true, startedAt: 7 })).toBe(7)
+    expect([report(2, {}), report(3, {})]).toEqual([7, 7])
+    expect(report(4, { running: true, startedAt: 9 })).toBe(9)
+    expect(report(5, { background: 1 })).toBeUndefined()
+    expect(report(6, {})).toBeUndefined()
+  } finally { feed.stop() }
+})
+
 test('back within the silence: only the time goes on, and a word that nothing runs counts at once', () => {
   vi.useFakeTimers()
   const changed = vi.fn(), feed = new ThreadActivity(changed)

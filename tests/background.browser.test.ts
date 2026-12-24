@@ -164,6 +164,38 @@ for (const motion of ['full', 'reduce'] as const) test.skipIf(!ready)(`${motion 
   } finally { await p.context().close() }
 })
 
+// Seen on his iPhone, six times on 23 Dec 2026: "working · 3m" fell to "working · 0s" as the run ended and its subagents went on.
+test.skipIf(!ready)('the time of a run never begins anew as its subagents go on without it', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Compare the maps' })
+  await thread.send('Two of them read along.')
+  at = thread.id
+  items = []
+  const startedAt = ago(3)
+  await report({ running: true, workers: true, startedAt })
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const line = p.locator('.status-line .line-part:not(.activity-out *)')
+    await expect.poll(() => line.innerText()).toMatch(/working · 3m/)
+    await p.evaluate(() => {
+      const w = window as unknown as { said: string[] }
+      w.said = []
+      const look = () => { w.said.push(...[...document.querySelectorAll('.status-line .line-part')].map((e) => e.textContent!)); requestAnimationFrame(look) }
+      look()
+    })
+    // A Kimaki that only says that they go on.
+    await report({ workers: true })
+    await p.waitForTimeout(1500)
+    expect(await line.innerText()).toMatch(/working · 3m/)
+    // One that tells them as background work.
+    await report({ workers: true, background: 2 })
+    await expect.poll(() => line.innerText()).toContain('In the background')
+    await p.waitForTimeout(500)
+    const said = await p.evaluate(() => (window as unknown as { said: string[] }).said)
+    expect(said.filter((s) => /working/.test(s) && !/· 3m/.test(s))).toEqual([])
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!ready)('a job whose pace is known says when it is through', async () => {
   items = fresh()
   at = f.demo.thread.id

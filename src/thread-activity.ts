@@ -126,7 +126,9 @@ export class ThreadActivity {
       const { id, running, workers, waiting, startedAt, background } = item ?? {}
       if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || next.has(id) || typeof running !== 'boolean' || typeof workers !== 'boolean' || typeof waiting !== 'boolean' ||
           (startedAt != null && (!Number.isSafeInteger(startedAt) || startedAt <= 0)) || (background != null && (!Number.isSafeInteger(background) || background < 0))) throw new HttpError(400, 'Invalid activity entry')
-      next.set(id, { running, workers, waiting, ...(startedAt != null && { startedAt }), ...(background && { background }) })
+      // Its subagents go on and its Kimaki does not tell them as background work: to a reader it still works, and since then.
+      const since = startedAt ?? (!running && workers && !background ? source.active.get(id)?.startedAt : undefined)
+      next.set(id, { running, workers, waiting, ...(since != null && { startedAt: since }), ...(background && { background }) })
     }
     const changed = new Set(source.active.keys())
     for (const [id, state] of next) {

@@ -580,7 +580,7 @@ export class Sessions {
       !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
         (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
-    return { ...summary, state, runStartedAt: owner ? (owner.running ? owner.startedAt ?? null : null) : summary.runStartedAt,
+    return { ...summary, state, runStartedAt: owner ? (owner.running || (workers && !background) ? owner.startedAt ?? null : null) : summary.runStartedAt,
       activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
   }
 
