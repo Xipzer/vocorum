@@ -92,6 +92,12 @@ const SCENES: Record<string, Post[]> = {
     ...retries(9, 3),
     `-# ✗ ${REFUSED}`,
   ],
+  // Its hour is long past and the chat went on, but a bot that was stopped left the controls standing.
+  left: [
+    'Writing the release notes from the hub commits.',
+    { content: `${markup(LIMIT).replaceAll(String(AT), String(AT - 14 * 86_400))}\n${EXPLAINED}`, components: waitControls('w4') },
+    'Back on it. The hub has 14 commits since the last tag.',
+  ],
   // Short retries before a failure still fold as before.
   short: [
     'Writing the release notes from the hub commits.',
@@ -244,6 +250,18 @@ check('its thread is marked failed in the channel list, as a failed run is', asy
     if (!other) await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('failed')
     await shoot(p, 'thread', width)
     if (width < 768) await p.keyboard.press('Escape')
+  }
+}, 90_000)
+
+check('a wait of long ago with its controls left standing reads as past, on a computer and a phone', async () => {
+  if (other) return
+  for (const [width, height] of [[1440, 900], [402, 874]] as const) {
+    const p = await view(width, height, 'left')
+    const row = p.locator(`#m-${rooms['left']!.ids[1]}`)
+    await row.locator('.settled-wait').waitFor()
+    expect(await row.locator('.resume-wait, button.button, .select-trigger').count()).toBe(0)
+    expect(await row.innerText()).not.toMatch(/retries by itself|Retrying/)
+    await shoot(p, 'left', width)
   }
 }, 90_000)
 

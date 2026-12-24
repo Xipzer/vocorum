@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Component, Message } from '../web/src/api.ts'
-import { errorText, rowMore, explain, isFailure, isRetryOnly, isWaiting, planCause, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine } from '../web/src/resume.ts'
+import { errorText, rowMore, explain, isFailure, isRetryOnly, isWaiting, planCause, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine, waitOver } from '../web/src/resume.ts'
 
 const button = (custom_id: string, label = 'Resume'): Component => ({ type: 2, style: 1, label, custom_id })
 const select = (custom_id: string): Component => ({ type: 3, custom_id, options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }] })
@@ -78,6 +78,14 @@ test('a long retry line, with its time as markup or as text; a short one is not 
   expect(waitLine('-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): Rate limited')).toEqual({ at: null, relative: 'in 58h 39m', when: '4 Dec 12:05 UTC', attempt: 2, error: 'Rate limited' })
   expect(waitLine('-# retrying in 9s (attempt 10): ECONNREFUSED')).toBeNull()
   expect(waitLine('-# ✗ ECONNREFUSED')).toBeNull()
+})
+
+test('a wait is over an hour after its time, and only a wait', () => {
+  const at = 1796385900000, hour = 60 * 60_000, line = `-# retrying <t:${at / 1000}:R>, at <t:${at / 1000}:f> (attempt 2): Rate limited`
+  const wait = [button('run-resume:a9:wait', 'Retry now')]
+  expect(waitOver(line, wait, at + 2 * hour)).toBe(true)
+  expect(waitOver(line, wait, at + hour / 2)).toBe(false)
+  expect(waitOver(line, [button('run-resume:a9:network')], at + 2 * hour)).toBe(false)
 })
 
 test('the wait reads short and stays honest once due', () => {

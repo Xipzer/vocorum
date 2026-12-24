@@ -106,7 +106,7 @@ import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
-import { errorText, isFailure, isRetryOnly, planCause, resumeParts, waitLine } from './resume.ts'
+import { errorText, isFailure, isRetryOnly, planCause, resumeParts, rowMore, waitLine, waitOver } from './resume.ts'
 import { LoginContext, PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
 import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
@@ -1351,12 +1351,14 @@ const MessageItem = memo(function MessageItem({
   // A file is shown once: where a component places it, or else in the attachments. A
   // Components V2 message shows files only through its components, as on Discord.
   // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
-  const resume = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
+  const parts = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
+  const over = parts !== null && snowflakeGt(store.lasts[channelId], message.id) && waitOver(message.content, parts.controls)
+  const resume = over ? null : parts
   const plan = resume ? null : planCause(message)
   const Answers = resume ? AnswerScope : Fragment
   // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
   const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && hasOpenComponents(message.components) ? message.author.id : null)
-  const components = message.components?.length && !ask ? (resume ? (resume.rest.length ? resume.rest : null) : message.components) : null
+  const components = message.components?.length && !ask ? (parts ? (parts.rest.length ? parts.rest : null) : message.components) : null
   // A buttons message answered: as on Discord, the bot's own edit shows, one grey line
   // `clicked "<label>"` (edited) in place of the buttons.
   const clicked = clickedLabel(message)
@@ -1399,7 +1401,7 @@ const MessageItem = memo(function MessageItem({
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
   // A waiting line whose controls are gone says when the retry was set for.
   const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
-  const settledRest = settled ? message.content.split('\n').slice(1).join('\n').trim() : ''
+  const under = settled ? message.content.split('\n').slice(1).join('\n').trim() : '', settledRest = over ? rowMore(under) : under
   const failed = Boolean(resume) || (message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
   const pressedHere = useRef(false)
   const interact: Interact = async (body, stillCurrent) => {

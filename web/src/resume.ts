@@ -91,6 +91,13 @@ export function waitLine(line: string): WaitLine | null {
   return { at: stamp ? Number(stamp[1]) * 1000 : null, relative: plain && !stamp ? plain[1]! : '', when: plain && !stamp ? plain[2]! : '', attempt: Number(attempt), error: error.trim() }
 }
 
+const OVER = 60 * 60_000
+/** A wait whose hour is long past. In a chat that went on after it, its bot left the controls standing: nothing retries any more. */
+export const waitOver = (content: string, controls: Component[], now = Date.now()) => {
+  const at = isWaiting(controls) ? waitLine(content.split('\n')[0] ?? '')?.at : null
+  return at != null && now - at > OVER
+}
+
 /** How long until a retry, short: "in 39m", "in 2h 39m", "in 2d 10h"; "now" once due. */
 export const waitFor = (ms: number) => ms <= 0 ? 'now' : ms < 30_000 ? 'in under a minute' : `in ${duration(ms, 'minute')}`
 
