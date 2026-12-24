@@ -94,7 +94,8 @@ test('over HTTP/2 an app pairs, signs in and reads its state as over HTTP/1.1', 
   const viaH1 = await h1('/client/state')
   expect(viaH1.alpn).toBe('http/1.1')
   expect(viaH1.status).toBe(200)
-  expect(Object.keys(JSON.parse(viaH2.body)).sort()).toEqual(Object.keys(JSON.parse(viaH1.body)).sort())
+  // Which agents run on this computer is found out beside the first answers: until it is, a later one may name more.
+  await expect.poll(async () => Object.keys(JSON.parse((await h2(session, '/client/state')).body)).sort()).toEqual(Object.keys(JSON.parse(viaH1.body)).sort())
   // The listener's own routes and the bots' API answer over HTTP/2 too.
   expect((await h2(session, '/setup/ok.svg')).headers['content-type']).toBe('image/svg+xml')
   expect((await h2(session, '/api/v10/gateway/bot', { headers: { authorization: 'Bot x:y' } })).status).toBe(401)
