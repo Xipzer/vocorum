@@ -7,7 +7,7 @@ import { Confirm, Feedback, Group, Radios, useFeedback } from './SettingsKit.tsx
 
 type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
-const GOOD = { best: 'Hears you sooner, and its voice begins at once.', light: 'Runs on any computer from about 2013. Its voice begins a little later.' }
+const GOOD = { best: 'Hears you sooner, and its voice begins at once.', light: 'Runs without a graphics card. Its voice begins a little later.' }
 
 export function TalkSetup() {
   const [now, setNow] = useState<Setup | null>(null)
@@ -50,7 +50,7 @@ export function TalkSetup() {
         options={[
           ...(['best', 'light'] as const).map((id) => {
             const { recommended, off, download_gb, memory_gb } = of(id)
-            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${gb(memory_gb)} of memory${id === 'best' ? ' on the graphics card' : ''}.` }
+            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${gb(memory_gb)} of memory${id === 'best' ? ' on the NVIDIA card' : ''}.` }
           }),
           { id: 'none' as const, label: 'Off' },
         ]}

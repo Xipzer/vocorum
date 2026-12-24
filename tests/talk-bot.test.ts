@@ -226,7 +226,7 @@ test('a loud "mhm", "yes" or cough silences the answer, and it goes on; a "yes" 
   await posted('What else did you change?')
   await answers('One thing. Another thing. A third thing. A fourth thing. A fifth thing. A sixth thing. A seventh thing.', FOOTER)
   await waitFor(() => room.heard.frames > 25)
-  for (const word of ['MMHum', 'Yes.', '']) {
+  for (const word of ['MM hum', 'Yes.', '']) {
     const { frames } = room.heard
     await room.loud(450)
     await waitFor(() => Date.now() - room.heard.last > 300)

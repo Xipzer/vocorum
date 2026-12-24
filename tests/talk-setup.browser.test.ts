@@ -9,7 +9,7 @@ afterAll(() => f?.stop())
 
 const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 1.8, memory_gb: 1.6 }
 const light = { id: 'light', recommended: false, off: null as string | null, download_gb: 1.1, memory_gb: 2.5 }
-const NO_CARD = 'Needs a graphics card with 4 GB of memory, or a Mac with an Apple chip. This computer has neither.'
+const NO_CARD = 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none.'
 
 async function health(p: Page, size: 'desktop' | 'phone') {
   if (size === 'phone') {

@@ -116,7 +116,8 @@ export class TalkLoop {
     if (!this.words.length && !/[\p{L}\p{N}]/u.test(word)) return
     this.words.push(word)
     this.unfinishedSince = 0
-    if ((this.sounds || this.silenced) && (this.words.length >= 2 || (!ALONG.test(word) && word.length > 3))) this.cutIn()
+    // "Mm hum" comes as two.
+    if ((this.sounds || this.silenced) && (this.words.length >= 2 || word.length > 3) && !ALONG.test(this.words.join(' '))) this.cutIn()
     this.endIn(this.ending ? SURE_MS : NO_END_MS)
   }
 
