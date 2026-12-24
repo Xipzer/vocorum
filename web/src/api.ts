@@ -463,7 +463,30 @@ const CHANGE_MS = 60_000
 type Asks = RequestInit & { json?: unknown; limit?: number; /** The first of the answer is here. */ began?: () => void }
 export function call<T>(path: string, { limit = CHANGE_MS, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
   const changes = init.method && !['GET', 'HEAD'].includes(init.method)
-  return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
+  return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : changes ? ask<T>(path, init, expectedStatus) : read<T>(path, init, expectedStatus)
+}
+
+// A question on its way as the line is lost (Wi-Fi to 5G) may never be answered, nor fail. Reads that still stand once
+// the hub is back in reach are asked again there, for the same caller and account. Never a change: it can have been done.
+type Standing = { old: boolean; line: AbortController }
+const standing = new Set<Standing>()
+export const lineLost = () => { for (const one of standing) one.old = true }
+export const lineBack = () => { for (const one of [...standing]) if (one.old) one.line.abort() }
+async function read<T>(path: string, { signal, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
+  const asker = writer()
+  for (;;) {
+    const one: Standing = { old: false, line: new AbortController() }, end = () => one.line.abort()
+    if (signal?.aborted) end()
+    signal?.addEventListener('abort', end, { once: true })
+    standing.add(one)
+    try { return await ask<T>(path, { ...init, signal: one.line.signal }, expectedStatus) }
+    catch (error) {
+      if (signal?.aborted || !one.line.signal.aborted) throw error
+      // Somebody else signed in meanwhile, here or in another window: their answer is not for this page.
+      if (writer() !== asker || (asker && !currentInput())) throw error
+    }
+    finally { standing.delete(one); signal?.removeEventListener('abort', end) }
+  }
 }
 
 // A form as its bytes. Its file could be read a moment ago (whole): where it cannot now, storage has just been ended
@@ -764,7 +787,7 @@ export const api = {
   bookmarks: () => call<{ bookmarks: Bookmark[] }>('/client/bookmarks'),
   bookmark: (channelId: string, messageId: string, on: boolean) => repeated<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
   pin: (channelId: string, messageId: string, on: boolean) => repeated(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
-  overview: () => call<{ machines: MachineSummary[]; sessions: SessionSummary[]; server_time_ms?: number }>('/client/overview'),
+  overview: (signal?: AbortSignal) => call<{ machines: MachineSummary[]; sessions: SessionSummary[]; server_time_ms?: number }>('/client/overview', { signal }),
   markRead: (read: Record<string, string>, keepalive = false, viewer?: string) => call('/client/read', { method: 'PUT', json: { read, viewer }, keepalive }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),

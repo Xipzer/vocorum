@@ -5,7 +5,7 @@ import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
-import { ApiError, call, onOutlived, resetWriting, stopWriting } from './api.ts'
+import { ApiError, call, lineBack, lineLost, onOutlived, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
@@ -1506,7 +1506,11 @@ class Store {
 
   setOnline(online: boolean) {
     this.connection++
-    if (online) return this.set({ online, presencePending: true })
+    if (online) {
+      this.set({ online, presencePending: true })
+      return lineBack()
+    }
+    lineLost()
     this.generalRead?.abort()
     this.replicasHeard++ // A pending services read predates this disconnect.
     this.loadingOverview = null
