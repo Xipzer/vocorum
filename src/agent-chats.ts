@@ -40,6 +40,11 @@ export class AgentChats {
     return this.channels.get(channelId) ?? null
   }
 
+  /** A channel that was deleted. */
+  async removed(id: string) {
+    if (this.channels.delete(id)) await this.hub.store.db.execute({ sql: 'DELETE FROM agent_chats WHERE channel = ?', args: [id] })
+  }
+
   /** What a machine's Kimaki said at its hello. One from before this says nothing, and has none. */
   async hello(machine: string, said: unknown) {
     const name = machine.toLowerCase()

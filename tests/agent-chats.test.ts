@@ -1,5 +1,6 @@
 // A channel that is one conversation with its agent (src/agent-chats.ts): the hub shows and allows there what it does in
 // a thread, as long as the computer whose agent works there says so. The whole of it, with a real Kimaki, is in the fork.
+import { readFileSync } from 'node:fs'
 import { ChannelType } from 'discord-api-types/v10'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AgentChats } from '../src/agent-chats.ts'
@@ -67,6 +68,44 @@ test('writing to it takes the right to write in the channel, not in its threads'
   await owner.json(`/client/channels/${app}/permissions/${t.config.guildId}`, { method: 'PUT', json: { type: 0, allow: '0', deny: String(1n << 11n) } })
   expect((await sam.device.fetch(`/client/threads/${app}/queue/actions`, { method: 'POST', json: { action: 'remove', item: 'm1' } })).status).toBe(403)
   expect((await send(app, sam.device)).status).toBe(403)
+})
+
+test('its agent asks for a key there, and whoever may write there answers', async () => {
+  const asked = await desk.call('/hub/secret-asks', 'POST', { thread: app, names: ['SHOP_KEY'] })
+  expect(asked.status).toBe(200)
+  const { id } = (await asked.json()) as { id: string }
+  const answer = (device: TestDevice) => device.fetch(`/client/threads/${app}/secret-asks/${id}/dismiss`, { method: 'POST', json: {} })
+  expect((await answer((await memberDevice(t.hub, 'alex')).device)).status).toBe(403)
+  expect((await answer(owner)).status).toBe(200)
+  expect((await desk.call('/hub/secret-asks', 'POST', { thread: plain, names: ['SHOP_KEY'] })).status).toBe(404)
+})
+
+test('what he sends right after another joins it, as in a thread', async () => {
+  expect((await send(app)).status).toBe(200)
+  expect(await owner.json(`/client/channels/${app}/messages`, { method: 'POST', json: { content: 'and this', join: true } })).toMatchObject({ delivery: 'queue' })
+  expect(await owner.json(`/client/channels/${plain}/messages`, { method: 'POST', json: { content: 'and this', join: true } })).not.toHaveProperty('delivery')
+})
+
+test('deleted, it takes along what its agent put beside it, by itself or with its server', async () => {
+  const { id: guild } = await owner.json('/client/guilds', { method: 'POST', json: { name: 'Second' } })
+  const made = async (guildId: string) => (await t.hub.twin.simulateChannelCreate({ guildId, name: 'shop', type: ChannelType.GuildText })).id
+  const rows = async (chat: string) => (await Promise.all([['workspace_items', 'thread'], ['secret_asks', 'thread'], ['agent_chats', 'channel']].map(async ([table, column]) =>
+    (await t.hub.store.db.execute({ sql: `SELECT 1 FROM ${table} WHERE ${column} = ?`, args: [chat] })).rows.length))).join()
+  const one = await made(t.config.guildId), two = await made(guild)
+  for (const chat of [one, two]) {
+    await t.hub.store.db.batch([
+      { sql: `INSERT INTO secret_asks (id, thread, machine, message, json, state, at) VALUES (?, ?, 'desk', '1', '{}', 'open', 1)`, args: [`a${chat}`, chat] },
+      { sql: 'INSERT INTO agent_chats (channel, machine) VALUES (?, ?)', args: [chat, 'desk'] },
+    ], 'write')
+    await t.hub.agentChats.start()
+    await t.hub.workspace.keep({ thread: chat, id: 'plan', title: 'Plan', machine: 'desk', at: 1, text: 'x', seen: [], after: null, note: () => ({ sql: 'SELECT 1', args: [] }) })
+    expect(await rows(chat)).toBe('1,1,1')
+  }
+  await t.hub.twin.simulateChannelDelete({ channelId: one })
+  await waitFor(async () => (await rows(one)) === '0,0,0')
+  expect((await fetch(`${t.hub.localUrl}/admin/guilds/${guild}`, { method: 'DELETE', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}` } })).status).toBe(200)
+  expect(await rows(two)).toBe('0,0,0')
+  expect(t.hub.agentChats.all()).toEqual([app])
 })
 
 test('turned off, or an older Kimaki that says nothing: a plain channel again', async () => {

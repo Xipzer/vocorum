@@ -1806,7 +1806,7 @@ export class ClientApi {
     // So do those of one who may not read here what was said before: a reply would name its author to him.
     const replied = replyTo && await this.hub.access.can(v.userId, channelId, P.READ_MESSAGE_HISTORY) ? await this.messageIn(v, channelId, replyTo).catch((error) => { if (error instanceof HttpError && error.status === 404) return null; throw error }) : null
     const pinged = replied && replied.authorId !== v.userId && (allowed ? allowed.replied_user === true : true) ? await this.prisma.user.findUnique({ where: { id: replied.authorId } }) : null
-    const delivery = chosen ?? (thread && body['join'] === true ? await this.joined(v, channelId, body['join_after']) : null)
+    const delivery = chosen ?? (this.hub.agentChats.has(channel) && body['join'] === true ? await this.joined(v, channelId, body['join_after']) : null)
     // After every other check: what is refused leaves the thread as he closed it.
     await reopen()
     if (chosen && !(await this.hub.queues.offered(channelId, chosen))) {

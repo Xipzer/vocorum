@@ -9,7 +9,7 @@
 import crypto from 'node:crypto'
 import type http from 'node:http'
 import { MessageType } from 'discord-api-types/v10'
-import { P, THREAD_TYPES } from './access.ts'
+import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import { publicSite } from './ca.ts'
 import type { Viewer } from './client-api.ts'
@@ -98,9 +98,9 @@ export class SecretAsks {
   // A key somebody else puts in could send what the agent makes to an account of his: only whom it works for, or the
   // hub's owner, while they may write here. It goes into the vault of who puts it in.
   private async mayAnswer(v: Viewer, thread: string) {
-    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, locked: true } })
-    if (!channel || !THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, thread, P.READ_MESSAGE_HISTORY))) throw new HttpError(404, 'Unknown thread')
-    if (!(await this.hub.access.can(v.userId, thread, P.SEND_MESSAGES_IN_THREADS)) || (channel.locked && !(await this.hub.access.can(v.userId, thread, P.MANAGE_THREADS)))) throw new HttpError(403, 'You cannot answer in this thread')
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { id: true, type: true, locked: true } })
+    if (!channel || !this.hub.agentChats.has(channel) || !(await this.hub.access.can(v.userId, thread, P.READ_MESSAGE_HISTORY))) throw new HttpError(404, 'Unknown thread')
+    if (!(await this.hub.access.can(v.userId, thread, this.hub.agentChats.right(thread))) || (channel.locked && !(await this.hub.access.can(v.userId, thread, P.MANAGE_THREADS)))) throw new HttpError(403, 'You cannot answer in this thread')
   }
 
   /** `rows`: {asked, name, value}, or {asked, name, kept: true} for one already in his vault that this machine may use. */
@@ -156,8 +156,8 @@ export class SecretAsks {
 
   private async ask(machine: string, body: Record<string, unknown>) {
     const thread = typeof body['thread'] === 'string' ? body['thread'] : bad('thread is required: the thread the agent works in')
-    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, guildId: true } })
-    if (!channel || !THREAD_TYPES.has(channel.type) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { id: true, type: true, guildId: true } })
+    if (!channel || !this.hub.agentChats.has(channel) || !channel.guildId || !(await this.hub.machineInGuild(machine, channel.guildId))) throw new HttpError(404, 'Unknown thread')
     const owner = this.hub.sessions.summaryOf(thread)?.machine
     if (owner && owner.toLowerCase() !== machine.toLowerCase()) throw new HttpError(403, "This thread is another machine's")
     const wanted = Array.isArray(body['names']) ? [...new Set(body['names'] as unknown[])] : []

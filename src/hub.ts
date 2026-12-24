@@ -1491,9 +1491,14 @@ export class Hub {
     return { id, name, channels: all.length, messages, all, threads }
   }
 
+  /** What the hub keeps beside a chat that is gone. A channel can be one conversation with an agent too (agent-chats.ts). */
+  async chatRemoved(id: string) {
+    for (const kept of [this.boards, this.threadNames, this.workspace, this.jobs, this.secretAsks, this.questions, this.agentChats]) await kept.removed(id)
+  }
+
   private async removeGuild(id: string) {
     const { all, threads, messages } = await this.guildRemoval(id)
-    for (const thread of threads) await this.workspace.mail.refuseWhileOnItsWay(thread)
+    for (const chat of all) await this.workspace.mail.refuseWhileOnItsWay(chat)
     const prisma = this.twin.prisma
     const messageIds = (await prisma.message.findMany({ where: { channelId: { in: all } }, select: { id: true } })).map((m) => m.id)
     this.events.send('GUILD_DELETE', { id, unavailable: false }, { guildId: id })
@@ -1501,11 +1506,7 @@ export class Hub {
     await prisma.guild.delete({ where: { id } })
     await this.store.removeGuild(id, all, messageIds)
     // As for a thread deleted by itself: what agents put beside it, and the files of that, go too.
-    for (const thread of threads) {
-      await this.workspace.removed(thread)
-      await this.secretAsks.removed(thread)
-      await this.questions.removed(thread)
-    }
+    for (const chat of all) await this.chatRemoved(chat)
     this.channelAgents.released(...all.filter((c) => !threads.includes(c)))
     await this.reload()
     return { removed: id, channels: all.length, messages }

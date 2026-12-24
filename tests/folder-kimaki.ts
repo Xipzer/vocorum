@@ -30,6 +30,8 @@ export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work'
       const r = await call('/hub/hello', 'POST', { features, chats })
       if (r.status !== 200) throw new Error(`hello: ${r.status}`)
     },
+    /** What it says to the hub, with its own token. */
+    call: (path: string, method: string, body?: unknown) => call(path, method, body),
     stop: () => bot.destroy(),
   }
   const look = (d: Asked) => {
