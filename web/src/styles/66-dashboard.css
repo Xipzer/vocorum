@@ -8,6 +8,7 @@
 .db-machine.warn { --state: var(--warn-text); }
 .db-machine.bad { --state: var(--danger-text); }
 .db-machine.idle { --state: var(--text-faint); }
+.db-machine.unknown .db-machine-icon::after { display: none; }
 
 .db-machine-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .db-machine-icon { position: relative; display: grid; flex: none; }
@@ -92,8 +93,14 @@ button.db-account[data-pressing] { background: var(--fill-press); }
   .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 32px 40px 70px 14px; column-gap: 6px; }
   .db-account-back { display: none; }
 }
+/* On the narrowest phone the name has the bar's room; the number says the same. */
+@container (max-width: 320px) {
+  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 0 auto 70px 14px; }
+  .db-account-track { visibility: hidden; }
+}
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
-.db-side-foot .link-button { display: inline-flex; align-items: center; gap: 2px; padding: 0; }
+.db-side-foot .link-button { position: relative; display: inline-flex; align-items: center; gap: 2px; padding: 0; }
+.db-side-foot .link-button::before { content: ''; position: absolute; inset: -14px -8px; }
 
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .button.db-small { height: 36px; }

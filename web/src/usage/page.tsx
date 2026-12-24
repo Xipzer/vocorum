@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { call } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { Outlines } from '../LoadingRows.tsx'
 import { because, failureText } from '../failure.ts'
 import { Icon } from '../icons.tsx'
 import { ChannelsButton } from '../ChannelsButton.tsx'
@@ -203,6 +204,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                 ))}
               </div>
               <FormError retry={unread ? () => setAgain((n) => n + 1) : undefined}>{error}</FormError>
+              {!report && !error && <Outlines of="line" rows={6} label="Loading the counts" />}
               {report && report.total.rows === 0 && (
                 <p className="ov-empty" role="status">
                   {[report.on ? null : 'Counting is off.', report.since && (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')), report.on ? 'Nothing has been counted yet.' : 'Nothing is stored.'].filter(Boolean).join(' ')}

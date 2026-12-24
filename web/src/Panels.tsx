@@ -54,6 +54,7 @@ import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
 import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
+import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
@@ -1481,7 +1482,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // read never comes in above a row that stands. Once drawn a part stays, also while it is read again.
   const online = useStore(d => d.online)
   const agentsRead = useStore(d => d.sessionsRead)
-  const agentsFailed = useStore(d => !d.sessionsRead && d.sessionsFailed === true) && online
+  const agentsFailed = useFleetFailed()
   const read = (key: typeof lists[number], rows: number) => reads?.[key] !== 'loading' || rows > 0
   const agentsKnown = !alerts.loading && (agentsRead || agentsFailed || !online)
   const parts = { reminders: read('reminders', reminders.length), requests: read('requests', requests.length), agents: agentsKnown, mentions: !!list || !!error }
@@ -1494,7 +1495,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return [part, reached]
   })) as Record<keyof typeof parts, boolean>
   const reading = !drawn.mentions || (!list && !error)
-  const agentsNote = agentsFailed && <PanelError retry={() => void store.loadOverview()}>Couldn't load the agents that wait for you.</PanelError>
+  const agentsNote = agentsFailed && <PanelError retry={readFleetAgain}>Couldn't load the agents that wait for you.</PanelError>
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
   const desktop = useDesktop()
   type Destination = 'bookmarks' | 'reminders' | 'scheduled'

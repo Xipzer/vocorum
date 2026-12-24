@@ -21,7 +21,9 @@ import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from 
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
 import { formAsks, useOpenForms } from './open-forms.ts'
-import { useSessionsRead } from './fleet.ts'
+import { PanelError } from './ErrorNote.tsx'
+import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
+import { useAwaySaid } from './hub-away.ts'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { dismissForm } from './workspace-items.ts'
 import type { OpenForm } from '../../src/form-types.ts'
@@ -96,6 +98,7 @@ type Wait = { id: string; at: string; session?: SessionSummary; forms: OpenForm[
 const NO_FORMS: OpenForm[] = []
 // Every row of Waiting, oldest first; each count of them is `rows.length`, so a thread is never counted twice.
 // `keys` names each wait: the same thread waiting again later, or a form's new version, is a new one.
+const byAge = (rows: Wait[]) => rows.sort((a, b) => a.at.localeCompare(b.at))
 export function useWaits() {
   const sessions = useWaiting(), forms = useOpenForms()
   return useMemo(() => {
@@ -105,7 +108,7 @@ export function useWaits() {
       rows.set(form.thread_id, row ? { ...row, at: row.at < form.at ? row.at : form.at, forms: [...row.forms, form] } : { id: form.thread_id, at: form.at, forms: [form] })
     }
     return {
-      rows: [...rows.values()].sort((a, b) => a.at.localeCompare(b.at)),
+      rows: byAge([...rows.values()]),
       keys: [...sessions.map(s => `${s.id}\n${s.since}`), ...forms.map(f => `${f.thread_id}\n${f.id}@${f.v}`)],
     }
   }, [sessions, forms])
@@ -237,6 +240,7 @@ const DONE_SHOWN = 4
 export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List }) {
   drawn('overview')
   const { sessions, read: how } = useSessionsRead()
+  const failed = useFleetFailed(), away = useAwaySaid()
   const seen = useStore((d) => d.seen)
   const users = useStore((d) => d.state?.users)
   // Mentions in a session's text as names. The same function until a name can have changed (the
@@ -271,7 +275,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   } })
   const { rows: waitsNow } = useWaits()
   // Before the hub's answer the forms are known and his agents' questions are those of earlier.
-  const waits = useMemo(() => how === 'now' ? waitsNow : [...waitsNow, ...Object.values(sessions).filter((s) => s.state === 'waiting' && visible(s) && !waitsNow.some((w) => w.id === s.id)).map((s): Wait => ({ id: s.id, at: s.since, session: s, forms: NO_FORMS }))], [waitsNow, sessions, how])
+  const waits = useMemo(() => how === 'now' ? waitsNow : byAge([...waitsNow, ...Object.values(sessions).filter((s) => s.state === 'waiting' && visible(s) && !waitsNow.some((w) => w.id === s.id)).map((s): Wait => ({ id: s.id, at: s.since, session: s, forms: NO_FORMS }))]), [waitsNow, sessions, how])
   const now = only === 'waiting' ? [] : Object.values(sessions)
     .filter((s) => s.state === only && visible(s) && (only !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
     .sort((a, b) => b.since.localeCompare(a.since))
@@ -314,9 +318,10 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
     {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
-      {!shown.length && !beside.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
+      {failed && <PanelError retry={readFleetAgain}>Couldn't load the agents.</PanelError>}
+      {!shown.length && !beside.length && how === 'not yet' ? !failed && <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
-        <div className={`ov-section ${only}${read ? '' : ' earlier'}`} inert={!read}>
+        <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>
             {items.length > 0 && <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />}
             {beside.length > 0 && <h3><BackgroundSign className="ov-section-icon" />In the background · <span className="num">{beside.length}</span></h3>}

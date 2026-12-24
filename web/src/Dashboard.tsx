@@ -19,7 +19,7 @@ import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
 import { Accounts, AccountsUnread, UsageLink } from './Accounts.tsx'
-import { useFleet } from './fleet.ts'
+import { readFleetAgain, useFleet, useFleetFailed } from './fleet.ts'
 import { Unread } from './LoadingRows.tsx'
 import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
@@ -53,7 +53,16 @@ function Spark({ values }: { values: number[] }) {
 
 // What the hub said within this time is as good as now.
 const NOW_MS = 30_000
-const from = (earlier: number | undefined) => (earlier !== undefined && Date.now() - earlier > NOW_MS ? earlier : undefined)
+function useFrom(earlier: number | undefined) {
+  const [, again] = useState(0)
+  const left = earlier === undefined ? 0 : earlier + NOW_MS - Date.now()
+  useEffect(() => {
+    if (left < 0 || earlier === undefined) return
+    const timer = window.setTimeout(() => again((n) => n + 1), left + 1)
+    return () => window.clearTimeout(timer)
+  }, [earlier])
+  return earlier !== undefined && left < 0 ? earlier : undefined
+}
 
 // `value` null: not known yet, `detail` is then as long as what comes. The row stands as it will, so nothing moves when the number comes.
 function Meter({ label, value, detail, children }: { label: string; value: number | null; detail: string; children?: React.ReactNode }) {
@@ -80,7 +89,7 @@ function Meter({ label, value, detail, children }: { label: string; value: numbe
 }
 
 // ---- machines ----
-function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines: ReturnType<typeof useFleet>['machines']; /** What they do is not known yet. */ unread: boolean; earlier: boolean; live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
+function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { machines: ReturnType<typeof useFleet>['machines']; /** What they do: read, on its way, or not to be had. */ state: 'read' | 'unread' | 'failed'; earlier: boolean; live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
   const logOn = useLogAccess()
   // The hub tells everyone that it has one; the page is its owner's alone (pages.tsx).
@@ -103,7 +112,7 @@ function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines
           // The hub counts every wait and failure on the machine; what he dismissed is his own.
           const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
           const waiting = left('waiting'), failed = left('failed')
-          const cls = off ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
+          const cls = fleet !== 'read' ? 'unknown' : off ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
           const words = off ? ['Offline'] : [m.running && `${m.running} running`, waiting && `${waiting} waiting`].filter((w) => w !== 0)
           if (!words.length) words.push('Idle')
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
@@ -122,7 +131,7 @@ function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines
                     {name}
                   </b>
                   <span className="db-machine-state">
-                    {unread ? <Unread of="2 running" /> : words.map((w, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{w}</span></Fragment>)}
+                    {fleet === 'unread' ? <Unread of="2 running" /> : fleet === 'failed' ? null : words.map((w, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{w}</span></Fragment>)}
                     {failed > 0 && !off && <> · <span className="db-failed">{failed} failed</span></>}
                   </span>
                 </span>
@@ -187,18 +196,19 @@ type Open = (id: string) => void
 
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const { machines, read } = useFleet()
-  const live = useMachineLive(), earlier = from(useMachinesEarlier()), failed = useMachinesFailed()
+  const live = useMachineLive(), earlier = useFrom(useMachinesEarlier()), numbers = useMachinesFailed(), fleet = useFleetFailed()
   if (!machines.length && read !== 'not yet') return <Empty icon="server" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
-    {failed && <InboxRead error="Couldn't load the numbers." retry={readMachinesAgain} />}
-    <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>
-    <Machines machines={machines} unread={read === 'not yet'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
+    {/* One line for both, and its Retry reads both. */}
+    {(fleet || numbers) && <InboxRead error={fleet ? "Couldn't load the machines." : "Couldn't load the numbers."} retry={() => { if (fleet) readFleetAgain(); if (numbers) readMachinesAgain() }} />}
+    {!(fleet && read === 'not yet') && <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>}
+    <Machines machines={machines} state={read !== 'not yet' ? 'read' : fleet ? 'failed' : 'unread'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
   </>
 }
 
 function Usage({ onOpen }: { onOpen: Open }) {
-  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = from(usePlansEarlier())
+  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier())
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -207,7 +217,7 @@ function Usage({ onOpen }: { onOpen: Open }) {
   if (!accounts && failed) return <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
-  return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}><Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
+  return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 
 function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {

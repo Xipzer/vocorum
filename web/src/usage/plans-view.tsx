@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
 import { MachineFace, spendText } from '../Accounts.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { Outlines } from '../LoadingRows.tsx'
 import { because } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
@@ -170,8 +171,9 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
       off()
     }
   }, [again])
-  if (error) return <FormError retry={() => setAgain((n) => n + 1)}>{error}</FormError>
-  if (!accounts) return null
+  // What was read stays while a later look fails: only the line above it says so.
+  const failed = <FormError retry={() => setAgain((n) => n + 1)}>{error}</FormError>
+  if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
   if (accounts.length === 0)
     return (
       <p className="ov-empty" role="status">
@@ -182,6 +184,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const signedOut = ordered.filter((a) => a.status === 'login')
   return (
     <div className="pl">
+      {failed}
       <p className="pl-headline" role="status">
         {headline(accounts, now)}
       </p>

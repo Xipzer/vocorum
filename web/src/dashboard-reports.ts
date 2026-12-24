@@ -23,6 +23,10 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
   // answer came, and there is nothing to show.
   let asking = false
   let failed = false
+  // When the hub last answered, and whether it has been out of reach or silent since: what is shown is then from that moment.
+  let said = 0
+  let behind = false
+  const fallBehind = () => { if (value !== empty && !behind) { behind = true; notify() } }
   let again: (() => void) | undefined
   let disconnect: (() => void) | undefined
   const notify = () => { for (const tell of readers) tell() }
@@ -63,7 +67,8 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
         const reply = await call<Reply>(path, { signal })
         if (!signal.aborted && access() !== undefined) {
           actionable = !!canAct?.()
-          asking = failed = false
+          asking = failed = behind = false
+          said = Date.now()
           const next = merge(shown(), reply)
           kept.set(next)
           publish(next)
@@ -73,6 +78,7 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
         // refusal clears it and waits for a new authorised state snapshot.
         if (!signal.aborted && error instanceof ApiError && [401, 403, 404].includes(error.status)) { kept.drop(); stop() }
         else if (!signal.aborted && value === empty) { failed = true; notify() }
+        else if (!signal.aborted) fallBehind()
       }
     }
     again = () => void read(true)
@@ -80,6 +86,7 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
     const withdrawn = () => { if (access() === undefined && store.data.state && !store.data.pendingAccess && kept.get()) kept.drop() }
     const sync = () => {
       const next = access()
+      if (!store.data.online) fallBehind()
       withdrawn()
       if (next === allowedBy) return
       allowedBy = next
@@ -134,8 +141,8 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
   }
   return {
     useReport() { return useSyncExternalStore(subscribe, () => access() !== undefined ? shown() : empty) },
-    /** When what is shown was said, while it is from earlier; undefined once the hub answered. */
-    useEarlier() { return useSyncExternalStore(subscribe, () => (value === empty && access() !== undefined ? kept.get()?.at : undefined)) },
+    /** When what is shown was said, while it is from earlier or the hub is out of reach; undefined once the hub answers. */
+    useEarlier() { return useSyncExternalStore(subscribe, () => (access() === undefined ? undefined : value === empty ? kept.get()?.at : behind ? said : undefined)) },
     useFailed() { return useSyncExternalStore(subscribe, () => failed && access() !== undefined) },
     again: () => again?.(),
     useAsking() { return useSyncExternalStore(subscribe, () => (asking || !disconnect) && access() !== undefined) },

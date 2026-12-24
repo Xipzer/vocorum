@@ -10,6 +10,7 @@ import { CommandLine } from './CommandLine.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
+import { useFleet } from './fleet.ts'
 import { sessionActions } from './Sheet.tsx'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
@@ -19,7 +20,8 @@ import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellT
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
-import { failureText } from './failure.ts'
+import { Outlines, Unread } from './LoadingRows.tsx'
+import { because, failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string } | null }
@@ -44,11 +46,14 @@ const about = (machine: string, data: unknown) => (data as { machine?: string } 
 function useStatus(machine: string) {
   const [status, setStatus] = useState<Status | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  // Its state could not be read: Retry reads it again. A press that failed is pressed again itself.
+  const [unread, setUnread] = useState(false)
+  const lost = useRef(false)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false)
-  const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s) }, (e) => {
+  const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s); if (lost.current) { lost.current = false; setUnread(false); setProblem(null) } }, (e) => {
     // It has a category here, but no bot of it has ever come.
     if (e instanceof ApiError && e.status === 404) setStatus(ABSENT)
-    else setProblem(said(e))
+    else { lost.current = true; setUnread(true); setProblem((e instanceof ApiError && e.reason && REASON[e.reason]) || because("Couldn't load its state.", e)) }
   }), [machine])
   useEffect(() => {
     void read()
@@ -62,13 +67,13 @@ function useStatus(machine: string) {
     const timer = window.setInterval(() => { if (!document.hidden) void read() }, 4000)
     return () => window.clearInterval(timer)
   }, [waits, read])
-  return { status, problem, setProblem, read }
+  return { status, problem, unread, setProblem, read }
 }
 
 /** One machine and its one next step. */
 function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[] | null) => void }) {
   const name = useMachineName()(machine)
-  const { status, problem, setProblem, read } = useStatus(machine)
+  const { status, problem, unread, setProblem, read } = useStatus(machine)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
   const [busy, setBusy] = useState(false)
   const level = status && status !== ABSENT ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
@@ -94,12 +99,12 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       <MachineFace machine={machine} />
       <span className="tm-machine-words">
         <b>{name}</b>
-        <span>{words}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
+        <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
       </span>
       {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
-      <FormError className="tm-problem">{problem}</FormError>
+      <FormError className="tm-problem" retry={unread ? () => void read() : undefined}>{problem}</FormError>
     </li>
   )
 }
@@ -108,19 +113,33 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
 function Record({ machines }: { machines: string[] }) {
   const machineName = useMachineName()
   const [entries, setEntries] = useState<Array<Entry & { machine: string }> | null>(null)
+  // The machines whose list did not come; "nothing has run" is said only of those that answered.
+  const [silent, setSilent] = useState<string[]>([])
+  const [again, setAgain] = useState(0)
   const key = machines.join('\n')
   useEffect(() => {
     let live = true
-    const read = () => void Promise.all(machines.map((machine) => call<{ entries: Entry[] }>(`${terminalUrl(machine)}/history`).then((r) => r.entries.map((e) => ({ ...e, machine })), () => [])))
-      .then((all) => { if (live) setEntries(all.flat().sort((a, b) => b.at - a.at)) })
+    const read = () => void Promise.all(machines.map((machine) => call<{ entries: Entry[] }>(`${terminalUrl(machine)}/history`).then((r) => r.entries.map((e) => ({ ...e, machine })),
+      // One with a category and no bot has run nothing.
+      (e) => e instanceof ApiError && e.status === 404 ? [] : null)))
+      .then((all) => {
+        if (!live) return
+        const missing = machines.filter((_, i) => !all[i])
+        setSilent(missing)
+        // A list that came before stays for a machine that does not answer now.
+        setEntries((was) => [...all.flatMap((list) => list ?? []), ...(was ?? []).filter((e) => missing.includes(e.machine))].sort((a, b) => b.at - a.at))
+      })
     read()
     const off = store.onEvent((type, data) => { if (type === 'TERMINAL_UPDATE' && machines.some((m) => about(m, data))) read() })
     return () => { live = false; void off() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  if (!entries) return null
+  }, [key, again])
+  if (!entries) return <div className="tm-record"><Outlines of="line" rows={6} label="Loading what ran" /></div>
+  const failed = silent.length > 0 && <div className="tm-unread"><FormError retry={() => setAgain((n) => n + 1)}>{silent.length === machines.length ? "Couldn't load what ran." : `Couldn't load what ran on ${silent.map(machineName).join(', ')}.`}</FormError></div>
+  if (failed && !entries.length) return failed
   if (!entries.length) return <Empty icon="clock" title="Nothing has run yet">Commands from the terminal are kept here, with secrets masked.</Empty>
-  return (
+  return (<>
+    {failed}
     <ol className="tm-record" aria-label="What ran">
       {entries.map((e, i) => (
         <li key={i} className={e.kind}>
@@ -130,7 +149,7 @@ function Record({ machines }: { machines: string[] }) {
         </li>
       ))}
     </ol>
-  )
+  </>)
 }
 
 function Left({ shell }: { shell: Shell }) {
@@ -181,7 +200,8 @@ function Keys({ shell }: { shell: Shell }) {
 
 export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id: string) => void }) {
   const offered = useStore((d) => d.state?.features?.includes(TERMINAL_FEATURE) === true)
-  const machines = useStore((d) => d.machines), noAgents = useStore(agentless)
+  // Not read yet, or not to be had, those the hub's own start named: none is said only of an answer.
+  const { machines } = useFleet(), noAgents = useStore(agentless)
   const machineName = useMachineName()
   const shells = useShells(), picked = usePicked()
   const phone = useMediaQuery(PHONE)

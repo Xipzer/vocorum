@@ -25,6 +25,7 @@ import { clock, clockSeconds, dateTime, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { FormError, PanelError } from './ErrorNote.tsx'
+import { useAwaySaid } from './hub-away.ts'
 import { because } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
@@ -261,7 +262,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const [tab, setTab] = useState(servicesTab)
   const pick = (next: ServicesTab) => { chooseServicesTab(next); setTab(next) }
   const now = useStore((d) => d.services)
-  const owns = useStore((d) => d.state?.hub_owner !== false)
+  const owns = useStore((d) => d.state?.hub_owner !== false), cutOff = useAwaySaid()
   const hostNow = useStore((d) => d.servicesHost)
   // Until the hub says them, those this device read last: to be read only, for what is done here is done to what runs now.
   const before = now || !owns ? undefined : servicesRead.get()?.value
@@ -372,7 +373,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <PanelError retry={load}>{error}</PanelError>}
         {!all && !error && <ServicesUnread />}
-        <div className={`services-read now-or-earlier${before ? ' earlier' : ''}`} inert={Boolean(before)}>
+        <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {list.length + started.length + away.length > 0 && (
           <div className="service-find">
             <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>

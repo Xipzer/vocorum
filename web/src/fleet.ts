@@ -31,6 +31,10 @@ export function useSessionsRead(): { sessions: Record<string, SessionSummary>; r
   return { sessions: kept ?? NONE, read: kept ? 'earlier' : 'not yet' }
 }
 
+/** The agents and what the machines do could not be read; it is asked again by itself, and by `readFleetAgain`. */
+export const useFleetFailed = () => useStore((d) => !d.sessionsRead && d.sessionsFailed === true && d.online)
+export const readFleetAgain = () => void store.loadOverview()
+
 /** The machines; not read yet, those the app's own start named, without what they do. */
 export function useFleet(): { machines: MachineSummary[]; read: Read } {
   const now = useStore((d) => d.sessionsRead)
