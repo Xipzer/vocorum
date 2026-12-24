@@ -146,7 +146,7 @@ test.skipIf(!ready)('an old role acknowledgement cannot restore a former members
     await (await reply).finished()
     await p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     expect(await picture.getAttribute('src')).toContain('v=fresh')
-    expect(await row.locator('.settings-chip').count()).toBe(0)
+    expect(await row.locator('.role-chip').count()).toBe(0)
   } finally { held.resolve(); await p.context().close() }
 }, 30_000)
 

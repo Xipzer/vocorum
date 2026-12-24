@@ -5,7 +5,7 @@ import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { useLayoutEffect, useState, type CSSProperties } from 'react'
-import type { HubState, User } from './api.ts'
+import type { GuildMember, HubState, User } from './api.ts'
 import { Avatar, StatusDot } from './Avatar.tsx'
 import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -16,7 +16,8 @@ import { goTo } from './layers.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { BIO_FEATURE } from '../../src/bio.ts'
 import { WordsWithLinks } from './markdown.tsx'
-import { rolesOf } from './scope.ts'
+import { RoleChips, rolesToChange, useGuild } from './SettingsPeople.tsx'
+import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { TabPages } from './TabPages.tsx'
 import { useDesktop } from './viewport.ts'
 import { messageBox, typeIntoBox } from './message-box.ts'
@@ -126,8 +127,6 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const statusText = pending ? 'Status unavailable' : STATUS_TEXT[status]
   const onDiscord = user.discord ? p?.discord_status : undefined
   const presence = user.discord ? `${onDiscord ? `${STATUS_TEXT[onDiscord]} on` : 'On'} Discord, not yet on Vocorum` : user.pending ? 'Not yet on Vocorum' : user.bot && !pending ? null : statusText
-  // Discord's Roles: what the person holds in the server the card was opened in.
-  const roles = machine ? [] : rolesOf(state, channelId ? store.channel(channelId) : undefined, user.id)
   const guildId = channelId ? store.guildOf(channelId) : state.guild.id
   const joined = !machine && !user.pending && guildId ? state.members?.[guildId]?.find(m => m.user_id === user.id)?.joined_at : undefined
   const member = () => guildId ? store.data.state?.members?.[guildId]?.find(m => m.user_id === user.id) : undefined
@@ -164,16 +163,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       ))}
     </div>
   )
-  const held = roles.length > 0 && (
-    <>
-      <div className="profile-heading">Roles</div>
-      <ul className="profile-chips" aria-label="Roles">
-        {roles.map((r) => (
-          <li key={r.id} className="profile-chip"><i className="chip-dot role" style={r.color ? { background: `#${r.color.toString(16).padStart(6, '0')}` } : undefined} />{r.name}</li>
-        ))}
-      </ul>
-    </>
-  )
+  const held = !machine && channelId && guildId && target && <Roles state={state} guild={guildId} member={target} name={name} />
   return (
     <>
       <div className="profile-banner" style={{ '--person': hue } as CSSProperties} />
@@ -234,6 +224,21 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         </>} />}
       </div>
     </>
+  )
+}
+
+/** Discord's Roles: what the person holds in the server the card was opened in, and what the reader may give and take of it. */
+function Roles({ state, guild, member, name }: { state: HubState; guild: string; member: GuildMember; name: string }) {
+  const ctx = useGuild(state, guild)
+  const feedback = useFeedback({ target: `roles:${guild}:${member.user_id}` })
+  const { held, addable } = rolesToChange(ctx, member)
+  if (!held.length && !addable.length && !feedback.text) return null
+  return (
+    <div className="profile-roles">
+      <div className="profile-heading">Roles</div>
+      <RoleChips ctx={ctx} member={member} name={name} label="Roles" run={feedback.run} />
+      <Feedback text={feedback.text} />
+    </div>
   )
 }
 

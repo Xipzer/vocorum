@@ -79,10 +79,10 @@ test.skipIf(!ready)("a member's roles: a role removed by the keyboard gives the 
     await p.locator('.side-title').click()
     await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     await p.getByRole('dialog', { name: 'Server settings' }).getByRole('button', { name: 'Members', exact: true }).click()
-    const chips = p.locator('.settings-member', { hasText: 'Avery' }).locator('.settings-chip')
+    const chips = p.locator('.settings-member', { hasText: 'Avery' }).locator('.role-chip')
     await expect.poll(() => chips.count()).toBe(2)
-    expect(await goneBy(p, p.getByRole('button', { name: 'Remove Reviewer from Avery' }), chips, 1)).toBe('list settings-chips')
-    expect(await goneBy(p, p.getByRole('button', { name: 'Remove Writer from Avery' }), chips, 0)).toBe('list settings-chips')
+    expect(await goneBy(p, p.getByRole('button', { name: 'Remove Reviewer from Avery' }), chips, 1)).toBe('list role-chips')
+    expect(await goneBy(p, p.getByRole('button', { name: 'Remove Writer from Avery' }), chips, 0)).toBe('list role-chips')
   } finally { await p.context().close() }
 }, 60_000)
 

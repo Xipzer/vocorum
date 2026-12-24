@@ -94,6 +94,7 @@ import './media.css'
 import './composer.css'
 import './attach-sheet.css'
 import './image-editor.css'
+import './role-chips.css'
 import './settings.css'
 import './secret-ask.css'
 // The chat on a phone, measured against Discord's iPhone app: after the surfaces it adjusts.

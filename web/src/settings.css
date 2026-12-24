@@ -1734,60 +1734,9 @@ select.settings-input {
   order: 1;
   margin-left: 44px;
 }
-.settings-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+/* Under the name, past the picture. */
+.settings-member .role-chips {
   padding-left: 44px;
-}
-.settings-chips:empty {
-  display: none;
-}
-.settings-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-inline);
-  background: var(--bg-3);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  font: 500 12px/16px var(--font);
-  color: var(--text);
-}
-.settings-chip .settings-role-dot {
-  width: 10px;
-  height: 10px;
-}
-.settings-chip button {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-right: -4px;
-  border-radius: var(--r-inline);
-  color: var(--text-faint);
-}
-@media (hover: hover) {
-  .settings-chip button:hover {
-    background: var(--bg-4);
-    color: var(--text-strong);
-  }
-}
-.settings-chip-add {
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-inline);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  font: 500 12px/16px var(--font);
-  color: var(--text-muted);
-  appearance: none;
-  cursor: pointer;
-}
-.settings-chip-add:hover {
-  color: var(--text-strong);
 }
 
 /* Channel overrides: who on the left, tri-state per permission on the right. */
@@ -1898,36 +1847,13 @@ select.settings-input {
     position: static;
   }
 }
-.settings-layer.phone .settings-chips {
+.settings-layer.phone .settings-member .role-chips {
   padding-left: 0;
 }
 /* The phone's head has the page's name and leads back. */
 .settings-layer.phone .settings-back {
   display: none;
 }
-/* A finger takes one role off, not the row under it. */
-@media (pointer: coarse) {
-  .settings-chips {
-    gap: 8px;
-  }
-  .settings-chip,
-  .settings-chip-add {
-    height: 32px;
-    border-radius: var(--r-control);
-  }
-  .settings-chip button {
-    position: relative;
-    width: 24px;
-    height: 32px;
-    margin-right: -8px;
-  }
-  .settings-chip button::before {
-    content: '';
-    position: absolute;
-    inset: -4px -6px -4px -8px;
-  }
-}
-
 /* States pass: switch, radios and fields follow the shared specs. */
 .settings-switch:focus-visible {
   outline: 2px solid var(--accent-mark);

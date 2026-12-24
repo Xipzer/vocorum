@@ -72,9 +72,10 @@ async function oneAtATime<T>(key: string, run: () => Promise<T>) {
 // changes, gives, takes, moves or deletes them.
 const hubsOwn = (state: HubState, role: Role) => state.hub_owner === false && /^(no-)?kimaki$/i.test(role.name)
 
-// The open server, its roles and members, and where the viewer stands in it.
-export function useGuild(state: HubState) {
-  const guild: Guild = currentGuild(state)
+// The server open in Settings, or `of`: its roles and members, and where the viewer stands in it.
+export function useGuild(state: HubState, of?: string) {
+  const open = (live: HubState): Guild => (of === undefined ? currentGuild(live) : live.guilds?.find((g) => g.id === of) ?? { id: '', name: '', icon: null, permissions: '0' })
+  const guild = open(state)
   const roles = state.roles?.[guild.id] ?? []
   const members = state.members?.[guild.id] ?? []
   const owner = guild.owner_id ? guild.owner_id === state.me.id : state.hub_owner !== false
@@ -93,7 +94,7 @@ export function useGuild(state: HubState) {
   const canRoles = (owner || (known && !!actor)) && can(P.MANAGE_ROLES, null, guild.id)
   const sameServer = () => {
     const live = store.data.state
-    return viewer() && live && currentGuild(live).id === guild.id && live.me.id === state.me.id && can(P.MANAGE_ROLES, null, guild.id)
+    return viewer() && live && open(live).id === guild.id && live.me.id === state.me.id && can(P.MANAGE_ROLES, null, guild.id)
   }
   const resolving = () => store.data.pendingAccess?.has('*') || store.data.pendingAccess?.has(guild.id)
   const checking = useStore(d => !!(d.pendingAccess?.has('*') || d.pendingAccess?.has(guild.id)))
@@ -859,6 +860,49 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   )
 }
 
+/** What he may give and take of this member's roles: Members in Settings and the person's card ask it alike. */
+export function rolesToChange(ctx: GuildCtx, member: GuildMember) {
+  const may = ctx.canRoles && !ctx.checking && ctx.reachable(member)
+  return {
+    held: ctx.roles.filter((r) => member.roles.includes(r.id)).sort((a, b) => b.position - a.position),
+    takes: (role: Role) => may && ctx.manageable(role),
+    addable: may ? ctx.roles.filter((r) => ctx.manageable(r) && !member.roles.includes(r.id) && ctx.canGrantRole(r)) : [],
+  }
+}
+
+/** A member's roles, with an X on each he may take and "+ Role" for those he may give. */
+export function RoleChips({ ctx, member, name, label, run }: { ctx: GuildCtx; member: GuildMember; name: string; label: string; run: (job: () => Promise<unknown>) => unknown }) {
+  const { held, takes, addable } = rolesToChange(ctx, member)
+  const setRoles = (roles: string[]) => void run(() => ctx.setRoles(member, roles))
+  return (
+    <ul className={`role-chips${addable.length || held.some(takes) ? ' changes' : ''}`} {...focusHome} aria-label={label}>
+      {held.map((r) => (
+        <li key={r.id} className="role-chip" data-row-action="">
+          <i className="role-chip-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
+          <span>{r.name}</span>
+          {takes(r) && (
+            <button type="button" disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${name}`} title="Remove role">
+              <Icon name="close" size={14} />
+            </button>
+          )}
+        </li>
+      ))}
+      {addable.length > 0 && (
+        <li role="none">
+          <select className="role-chip-add" aria-label={`Add a role to ${name}`} disabled={ctx.sendingRoles(member)} value="" onChange={(e) => e.target.value && setRoles([...member.roles, e.target.value])}>
+            <option value="">+ Role</option>
+            {addable.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </li>
+      )}
+    </ul>
+  )
+}
+
 function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; member: GuildMember }) {
   const user = state.users.find((u) => u.id === member.user_id)
   const feedback = useFeedback()
@@ -866,10 +910,6 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const me = member.user_id === state.me.id
   const isOwner = ctx.guild.owner_id === member.user_id
   const status = usePresence(member.user_id)?.status ?? (me ? 'online' : 'offline')
-  const held = ctx.roles.filter((r) => member.roles.includes(r.id)).sort((a, b) => b.position - a.position)
-  const editRoles = ctx.canRoles && !ctx.checking && ctx.reachable(member)
-  const addable = ctx.roles.filter((r) => ctx.manageable(r) && !member.roles.includes(r.id) && ctx.canGrantRole(r))
-  const setRoles = (roles: string[]) => void feedback.run(() => ctx.setRoles(member, roles))
   const canRemove = !ctx.checking && !isOwner && (me || (ctx.canServer && ctx.reachable(member)))
   // The row is keyed by user id, but a confirmation belongs to the
   // membership, roles and authority at the time Remove was first pressed.
@@ -977,29 +1017,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           onConfirm={remove}
         />
       )}
-      <div className="settings-chips" {...focusHome} aria-label={`Roles of ${nameOf(user)}`}>
-        {held.map((r) => (
-          <span key={r.id} className="settings-chip" data-row-action="">
-            <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
-            {r.name}
-            {editRoles && ctx.manageable(r) && (
-              <button disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${nameOf(user)}`} title="Remove role">
-                <Icon name="close" size={14} />
-              </button>
-            )}
-          </span>
-        ))}
-        {editRoles && addable.length > 0 && (
-          <select className="settings-chip-add" aria-label={`Add a role to ${nameOf(user)}`} disabled={ctx.sendingRoles(member)} value="" onChange={(e) => e.target.value && setRoles([...member.roles, e.target.value])}>
-            <option value="">+ Role</option>
-            {addable.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+      <RoleChips ctx={ctx} member={member} name={nameOf(user)} label={`Roles of ${nameOf(user)}`} run={feedback.run} />
       <Feedback text={feedback.text} />
     </div>
   )
