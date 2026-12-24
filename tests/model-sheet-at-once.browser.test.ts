@@ -209,7 +209,7 @@ check('no model came back: the menu keeps the one in use and says it could not l
     await f.go(p, `#/c/${ids[3]!}`)
     await p.locator('.model-badge .model-name').last().click()
     const menu = p.locator('.sheet-layer .sheet').first()
-    await menu.getByRole('alert').getByText('Could not load.').waitFor()
+    await menu.getByRole('alert').getByText("Couldn't load.").waitFor()
     expect(await menu.getByRole('menuitemradio', { checked: true }).count()).toBe(1)
     away = false
     await menu.getByRole('button', { name: 'Retry' }).click()

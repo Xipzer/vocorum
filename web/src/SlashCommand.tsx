@@ -21,6 +21,7 @@ import { RELOAD, store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { CommandUnreadable, commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
@@ -780,7 +781,7 @@ export function useSlashCommand({
           <div className="palette slash-choices" data-asking={asking} onMouseDown={(e) => e.preventDefault()}>
             {asking === 'waiting'
               ? <Outlines of="choice" rows={3} label="Loading options" />
-              : <ErrorNote reads={askAgain}>Couldn’t load the options.</ErrorNote>}
+              : <NotLoaded line reads={askAgain}>Couldn’t load the options.</NotLoaded>}
           </div>
         ) : null
       }

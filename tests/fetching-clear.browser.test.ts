@@ -37,7 +37,7 @@ const watch = (p: Page) => p.evaluate(() => {
     for (const m of drawn) {
       const a = m.getBoundingClientRect()
       const own = m.closest('.chat-history, .reactions-users, .attach-grid') ?? document
-      for (const row of own.querySelectorAll('[id^="m-"], .skeleton-message, .day-divider, .new-divider, .error-note, .reactions-user, .attach-tile')) {
+      for (const row of own.querySelectorAll('[id^="m-"], .skeleton-message, .day-divider, .new-divider, .not-loaded, .reactions-user, .attach-tile')) {
         const b = row.getBoundingClientRect()
         const deep = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top), wide = Math.min(a.right, b.right) - Math.max(a.left, b.left)
         if (deep > 0.5 && wide > 0.5) { w.look.over.push(`${row.id || row.className} by ${Math.round(deep)}`); break }

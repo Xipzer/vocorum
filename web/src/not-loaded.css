@@ -1,0 +1,22 @@
+/* What could not be loaded (NotLoaded.tsx): in an empty place as the empty states stand (.empty), else one quiet line. */
+.not-loaded-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.not-loaded.empty { overflow-wrap: anywhere; }
+.not-loaded.empty > .not-loaded-acts { justify-content: center; margin-top: 12px; }
+.not-loaded.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 0;
+  font: 500 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.not-loaded.line > span { min-width: 0; overflow-wrap: anywhere; }
+.not-loaded.line .link-button { font: inherit; }
+/* Among the rows of a menu or of a list to pick from it starts where their words do. */
+:is(.sheet, .slash-choices) .not-loaded.line { padding-inline: 8px; }
+.sheet-layer.phone .not-loaded.line { padding-inline: 16px; }
+@media (pointer: coarse) {
+  .not-loaded.line { min-height: 44px; padding-block: 0; }
+  .not-loaded.line .link-button { min-height: 44px; }
+}

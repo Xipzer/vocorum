@@ -241,9 +241,9 @@ test.skipIf(!ready)('limits that could not be read say so once, in plain words, 
   try {
     await page.route('**/client/usage/plans', (r) => r.fulfill({ status: 500, json: { error: 'SQLITE_BUSY: database is locked' } }))
     await page.reload()
-    const error = page.locator('.usage .error-note[data-edge="failed"]')
+    const error = page.locator('.usage .not-loaded')
     await error.waitFor()
-    expect(await error.locator('.error-note-text').innerText()).toBe('Couldn’t load the limits.')
+    expect(await error.locator('b').innerText()).toBe('Couldn’t load the limits.')
     if (process.env['ERROR_SHOTS']) await page.screenshot({ path: path.join(process.env['ERROR_SHOTS'], 'usage-limits.png') })
     await page.unroute('**/client/usage/plans')
     await error.getByRole('button', { name: 'Retry' }).click()

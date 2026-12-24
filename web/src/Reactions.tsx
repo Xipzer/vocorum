@@ -3,7 +3,7 @@
 
 import { Fetching, Outlines } from './LoadingRows.tsx'
 import { emojiData } from './emoji-data.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { BotTag } from './BotTag.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -162,7 +162,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           )
         })}
         {failed ? (
-          <li><ErrorNote reads={() => current && load(current.emoji)}>{failed}</ErrorNote></li>
+          <li><NotLoaded line reads={() => current && load(current.emoji)}>{failed}</NotLoaded></li>
         ) : (
           current && !list && (
             <li className="reactions-loading"><Outlines of="person" rows={Math.min(current.count, 8)} label="Loading reactions" /></li>

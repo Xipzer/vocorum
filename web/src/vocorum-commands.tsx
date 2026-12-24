@@ -6,7 +6,7 @@
 import { shownState } from './background.ts'
 import { useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { Outlines } from './LoadingRows.tsx'
-import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { api, type Command, type Message } from './api.ts'
@@ -140,7 +140,7 @@ function PinsCard({ channelId, close }: Ctx) {
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = (m: Message) => authorName(state?.machine_bots, m.author, machineOf(state, store.channel(channelId)))
-  if (error) return <FormError retry={retry}>{error}</FormError>
+  if (error) return <NotLoaded line retry={retry}>{error}</NotLoaded>
   if (!pins) return <Outlines of="line" rows={3} label="Loading pinned messages" />
   if (!pins.length) return <p className="vcard-line">Nothing is pinned here.</p>
   return (
@@ -392,7 +392,7 @@ function WorkspaceCard({ channelId, close }: Ctx) {
           {items.length > 5 && <li className="vcard-line">{`${items.length - 5} more`}</li>}
         </ul>
       ) : (
-        read.retry ? <FormError reads={read.retry}>Couldn't load the Workspace.</FormError> : !read.known ? <Outlines of="line" rows={3} label="Loading the Workspace" />
+        read.retry ? <NotLoaded line reads={read.retry}>Couldn't load the Workspace.</NotLoaded> : !read.known ? <Outlines of="line" rows={3} label="Loading the Workspace" />
           : <p className="vcard-line">Nothing is in this chat’s Workspace yet.</p>
       )}
     </>
@@ -409,7 +409,7 @@ function LinksCard({ channelId, close }: Ctx) {
     void store.loadLinks(channelId).catch(() => setLost(true))
   }, [channelId])
   useEffect(read, [read])
-  if (!links) return lost ? <FormError reads={read}>Couldn't load the linked sessions.</FormError> : <Outlines of="line" rows={3} label="Loading linked sessions" />
+  if (!links) return lost ? <NotLoaded line reads={read}>Couldn't load the linked sessions.</NotLoaded> : <Outlines of="line" rows={3} label="Loading linked sessions" />
   return (
     <>
       {links.length ? (

@@ -51,7 +51,7 @@ import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat }
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
-import { ErrorNote, FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
@@ -934,7 +934,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   return (
     <Page title="Devices">
       <Group note="A device you sign out needs a new pairing code to come back.">
-        {unread && <FormError className="settings-feedback bad" reads={reload}>{unread}</FormError>}
+        {unread && <NotLoaded line reads={reload}>{unread}</NotLoaded>}
         {!devices && !unread && <Outlines of="setting" label="Loading your devices" />}
         {/* As Discord: the one in his hand first, then the rest. */}
         {([['Current device', true], ['Other devices', false]] as const).map(([title, current]) => {
@@ -1501,7 +1501,7 @@ function FeltWrong() {
     api.feltMarks().then((answer) => live.current && setMarks(answer.marks), (e) => live.current && setError(message(e)))
   }
   useEffect(() => { live.current = true; read(); return () => void (live.current = false) }, [])
-  if (error !== null) return <Group title="Felt wrong"><ErrorNote reads={read} detail={error}>Couldn't read the marks.</ErrorNote></Group>
+  if (error !== null) return <Group title="Felt wrong"><NotLoaded line reads={read} detail={error}>Couldn't load the marks.</NotLoaded></Group>
   if (!marks?.length) return null
   return (
     <Group title="Felt wrong" note="The ten seconds before each shake of your phone.">

@@ -98,9 +98,6 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const [fillTurn, setFillTurn] = useState(0)
   // The gap (by the message it follows) whose page could not be loaded: it waits for a retry.
   const [failed, setFailed] = useState<string>()
-  // The page that failed did not reach the hub: the note at the top of the window says that for the whole app, so here
-  // stands one quiet line, not a second note.
-  const [cut, setCut] = useState(false)
   // The note that a page failed is not as high as what stood in its place: what he reads stays where it is as the
   // one takes the other's. Held for the messages as they are then: with others, they hold him themselves.
   const noted = useRef<{ held: Anchor; page?: ChannelMessages } | null>(null)
@@ -221,7 +218,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     catch (e) {
       // The store ends its load before this runs, and the effect below has let go of the
       // anchor by then: the failure belongs to this request as long as no other was made.
-      if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; stay(); setCut(hubAway(e)); setState(hubAway(e) && backs.current !== met ? 'ready' : 'error') }
+      if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; stay(); setState(hubAway(e) && backs.current !== met ? 'ready' : 'error') }
     } finally {
       // In the same render as a failure, so the fill stops at it.
       if (fillRead.current === mine) { fillRead.current = 0; setFillTurn((n) => n + 1) }
@@ -442,7 +439,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (mine === asked.current) {
         stay()
         if (hubAway(e) && backs.current !== met) return nearGap.current()
-        setCut(hubAway(e)); setFailed(after)
+        setFailed(after)
       }
     }
   }
@@ -512,7 +509,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     landing: () => { landing.current = true; forget() },
     forget,
     // A gap whose page failed: its line offers to try again, which clears it, and it loads.
-    failed, cut, retry: () => { landing.current = false; stay(); setFailed(undefined) },
+    failed, retry: () => { landing.current = false; stay(); setFailed(undefined) },
     older: () => older(false, true),
     // The pane is still being filled: no "Load earlier messages" yet.
     filling: filling && Boolean(entry?.hasMore),

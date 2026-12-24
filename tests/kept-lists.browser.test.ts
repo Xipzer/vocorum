@@ -38,7 +38,7 @@ for (const kind of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${kin
     await p.locator('.offline-notice').waitFor()
     await show('Pins')
     await p.locator('.pin').waitFor()
-    expect(await p.locator('.side-panel .error-note').count()).toBe(0)
+    expect(await p.locator('.side-panel .not-loaded').count()).toBe(0)
     const later = await thread.send('And the wind: https://example.com/wind')
     await later.pin()
     if (phone) {
@@ -46,7 +46,7 @@ for (const kind of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${kin
       await p.locator('.find-row').waitFor()
       await show('Members')
       await member.waitFor()
-      expect(await p.locator('.channel-panel .error-note').count()).toBe(0)
+      expect(await p.locator('.channel-panel .not-loaded').count()).toBe(0)
       await show('Pins')
     }
     await hub.back()

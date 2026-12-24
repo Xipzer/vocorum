@@ -62,7 +62,7 @@ for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${kind}-${name}.png` })
     const seen = await p.evaluate(() => {
       const shown = (at: string) => [...document.querySelectorAll<HTMLElement>(at)].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height > 0)
-      return { waits: shown('.outlines, .loading-mark, .history-skeleton, .to-come').map((e) => e.getAttribute('aria-label')), empty: shown('.empty b, .member-empty').map((e) => e.innerText), notes: shown('.error-note').map((e) => e.innerText.replace(/\s+/g, ' ')) }
+      return { waits: shown('.outlines, .loading-mark, .history-skeleton, .to-come').map((e) => e.getAttribute('aria-label')), empty: shown('.empty:not(.not-loaded) b, .member-empty').map((e) => e.innerText), notes: shown('.error-note, .not-loaded').map((e) => e.innerText.replace(/\s+/g, ' ')) }
     })
     expect.soft(seen.waits, `${kind} ${name} still waits`).toEqual([])
     if (seen.notes.length) expect.soft(seen.empty, `${kind} ${name} says it is empty beside what failed`).toEqual([])

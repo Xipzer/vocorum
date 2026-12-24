@@ -63,7 +63,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a pin stays new un
     await expect.poll(marked).toBe(true)
     await p.route(`**/channels/${room.id}/pins`, route => route.fulfill({ status: 500, body: 'Pins unavailable' }), { times: 1 })
     await pins.click()
-    await p.locator('.pins-panel .error-note').waitFor()
+    await p.locator('.pins-panel .not-loaded').waitFor()
     await p.keyboard.press('Escape')
     await p.locator('.pins-panel').waitFor({ state: 'detached' })
     expect(await marked()).toBe(true)

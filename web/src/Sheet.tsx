@@ -2,7 +2,7 @@
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
 import { Outlines } from './LoadingRows.tsx'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -259,7 +259,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
     setPath([...path.slice(0, depth), branch])
     const settle = (spec: SheetSpec | null) => setPath(open => open[depth] !== branch ? open :
       spec ? [...open.slice(0, depth), { ...branch, spec }] : open.slice(0, depth))
-    if (sub instanceof Promise) void sub.then(settle, () => settle(info('Could not load')))
+    if (sub instanceof Promise) void sub.then(settle, () => settle(info("Couldn't load.")))
     // Filled in place, a keyboard in it stays in it: on the first of the rows that came.
     else if (sub.later) void sub.later.then((to) => {
       if (panels.current[depth]?.contains(document.activeElement)) refocus.current = depth
@@ -600,7 +600,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
   const item = (action: SheetAction, depth: number, lined: boolean) => {
     // Rows on their way, or that could not be read: neither is a choice.
     if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
-    if (action.failed) return <PanelError key={action.label} reads={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</PanelError>
+    if (action.failed) return <NotLoaded line key={action.label} reads={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</NotLoaded>
     const toggle = Boolean(action.toggle || action.check)
     const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)

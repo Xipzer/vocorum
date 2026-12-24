@@ -205,7 +205,7 @@ for (const size of ['desktop', 'phone'] as const)
     await menu.getByRole('menuitem', { name: /^Google/ }).waitFor({ timeout: 2000 })
     refuse = true
     go()
-    await menu.getByRole('alert').getByText('Could not load').waitFor()
+    await menu.getByRole('alert').getByText("Couldn't load.").waitFor()
     // Retry reads it again where it stands: the menu does not close.
     refuse = false
     await menu.getByRole('button', { name: 'Retry' }).click()

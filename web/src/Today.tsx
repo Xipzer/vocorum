@@ -9,7 +9,7 @@ import { ApiError, call, type SessionSummary } from './api.ts'
 import { backgroundOf, inBackground } from './background.ts'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { formAsks } from './open-forms.ts'
 import { useAwaySaid } from './hub-away.ts'
@@ -153,7 +153,7 @@ const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unrea
       more={t.runs > 1 ? { open, toggle: () => { if (open) { asked.current?.abort(); setRuns(null) } else void ask() } } : undefined} />
     {open && <div className="today-earlier" role="group" aria-label={`Earlier today in ${go.names(t.title)}`}>
       {runs === 'asked' && <Outlines of="line" label="Loading" rows={2} />}
-      {runs === 'failed' && <PanelError retry={() => void ask()}>Couldn&apos;t load the rest.</PanelError>}
+      {runs === 'failed' && <NotLoaded line retry={() => void ask()}>Couldn&apos;t load the rest.</NotLoaded>}
       {Array.isArray(runs) && !earlier.length && <p className="today-none">Nothing more to show</p>}
       {earlier.map((r) => <button key={`${r.at}${r.message_id ?? ''}`} className="today-main" onClick={() => jump(r)}>
         <span className="today-text">{r.state && <span className={`today-tag ${r.state}`}>{r.state}</span>}{go.names(r.text)}</span><span className="today-time num">{clock(r.at)}</span>
@@ -196,7 +196,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
   if (nothing && noAgents) return <NoAgents icon="robot" />
   return (
     <div className="today" onPointerEnter={(e) => e.pointerType === 'mouse' && setHolding(true)} onPointerLeave={(e) => e.pointerType === 'mouse' && setHolding(false)}>
-      {noFleet && <PanelError reads={readFleetAgain}>Couldn&apos;t load the agents.</PanelError>}
+      {noFleet && <NotLoaded line={!nothing || noDay || loading} reads={readFleetAgain}>Couldn&apos;t load the agents.</NotLoaded>}
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
         {waits.length > 0 && <section aria-label="Waits for you"><Head count={waits.length}>Waits for you</Head><div className="db-card">
@@ -207,7 +207,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
       </div>
       {(done.length > 0 || loading || noDay) && <section aria-label="Done today" className={earlier || away ? 'earlier' : undefined}>
         <Head count={done.length || undefined}>Done today</Head>
-        {noDay && <PanelError reads={() => void read()} retry={() => void read()}>Couldn&apos;t load what was done.</PanelError>}
+        {noDay && <NotLoaded line reads={() => void read()}>Couldn&apos;t load what was done.</NotLoaded>}
         {loading ? <div className="db-card"><Outlines of="entry" label="Loading what was done" rows={4} /></div> : done.length > 0 && <div className="db-card">{shown.map((t) => <DoneRow key={t.id} t={t} unread={unread(t.id)} go={go} />)}</div>}
         {done.length > SHOWN && <button className="link-button today-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${done.length - SHOWN} more`}</button>}
       </section>}

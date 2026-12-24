@@ -6,7 +6,7 @@ import type { Channel } from './api.ts'
 import { call } from './api.ts'
 import { PressButton } from './PressButton.tsx'
 import { copyText, showCopyResult } from './clipboard.tsx'
-import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { Outlines } from './LoadingRows.tsx'
@@ -178,7 +178,7 @@ export function FriendThread({ id }: { id: string }) {
 const WHY: Record<string, string> = { time: 'its time was over', you: 'you ended it', two: 'two Vocorums used it', left: 'your friend stopped it', gone: 'the thread is gone', off: 'passes were switched off', away: 'it could not be reached', ended: 'your friend ended it, or its time was over', old: 'it was too old' }
 export function PassesPage() {
   const all = usePasses(), failed = usePassesFailed(), feedback = useFeedback()
-  if (!all) return <Page title="Passes"><Group>{failed ? <FormError className="settings-feedback bad" reads={() => void loadPasses()}>Couldn't load your passes.</FormError> : <Outlines of="setting" label="Loading your passes" />}</Group></Page>
+  if (!all) return <Page title="Passes"><Group>{failed ? <NotLoaded line reads={() => void loadPasses()}>Couldn't load your passes.</NotLoaded> : <Outlines of="setting" label="Loading your passes" />}</Group></Page>
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? `${p.calls}’s agent, until ${untilTime(p.ends_at)}` : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}

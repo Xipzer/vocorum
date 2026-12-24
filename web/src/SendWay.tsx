@@ -14,7 +14,7 @@ import { useFades } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { runningCount, useWork } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
@@ -382,7 +382,7 @@ function WaitLists({ channelId, jobs, waiting, phone, onTotal, onSections, onJum
         {work.subagents.length > 0 && <WaitSection list="subagents" title="Subagents" total={work.subagents.length} alone={alone} className="waiting-subagents"><div className="queue-rows">{work.subagents}</div></WaitSection>}
         {work.shells.length > 0 && <WaitSection list="shells" title="Background Shells" total={work.shells.length} alone={alone} className="waiting-shells"><div className="queue-rows">{work.shells}</div></WaitSection>}
         {pending && <div className="wait-section wait-pending">
-          {work.failed ? <FormError retry={work.again}>{'The machine did not say what runs.'}</FormError>
+          {work.failed ? <NotLoaded line retry={work.again}>The machine did not say what runs.</NotLoaded>
             : <LoadingRows label="Loading what runs" className="work-loading" rows={Array.from({ length: alone ? Math.min(8, Math.max(1, work.unknown)) : 1 }, (_, i) => ({ name: 150 + (i % 3) * 40, lines: ['60%'] }))} />}
         </div>}
       </div>

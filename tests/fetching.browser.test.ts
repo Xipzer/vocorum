@@ -143,18 +143,16 @@ for (const less of [false, true]) test.skipIf(!behaviour || engine !== 'chromium
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('a page that failed: the note with Retry in its place, no row moved, and Retry reads it', async () => {
+test.skipIf(!behaviour)('a page that failed: one quiet line with Retry in its place, no row moved, and Retry reads it', async () => {
   const t = await open('Failed', true), { p } = t
   try {
     await up(p)
     await pane(p).locator('.history-skeleton').first().waitFor()
     const first = await oldest(p), before = await y(p, first)
     await t.refuse()
-    const note = pane(p).locator('.fetching-room .error-note')
+    const note = pane(p).locator('.fetching-room .not-loaded')
     await note.waitFor()
     expect(await note.innerText()).toContain("Couldn't load earlier messages.")
-    // The gap's own quiet line turns its arrow up: not the note's sign.
-    await expect.poll(() => note.locator('svg').first().evaluate((el) => getComputedStyle(el).transform)).toBe('none')
     expect(await v(p)).toBeNull()
     expect(Math.abs(await y(p, first) - before)).toBeLessThanOrEqual(1)
     t.late(0)
@@ -177,7 +175,7 @@ test.skipIf(!behaviour)('iPad: the hub is back while his wheel moves the list: t
     await f.go(p, `#/c/${thread.id}`)
     await pane(p).locator(`#m-${last}`).waitFor()
     await hub.away()
-    const box = (await pane(p).boundingBox())!, note = pane(p).locator('.fetching-room .history-edge').getByText("Couldn't load earlier messages. Try again")
+    const box = (await pane(p).boundingBox())!, note = pane(p).locator('.fetching-room .history-edge').getByText("Couldn't load earlier messages.")
     await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     for (let i = 0; i < 80 && await pane(p).evaluate((el) => el.scrollTop) > 0; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(40) }
     await note.waitFor()

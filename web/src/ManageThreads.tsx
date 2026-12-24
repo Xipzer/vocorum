@@ -8,7 +8,7 @@ import { api, type Channel } from './api.ts'
 import { SelectMenu } from './components.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { Dialog } from './Dialog.tsx'
-import { ErrorNote } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
 import { goTo } from './layers.ts'
@@ -91,7 +91,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
         </>
       )}
     >
-      {error !== null ? <ErrorNote reads={read} detail={error}>Couldn't read the threads.</ErrorNote> : !touched ? <Outlines of="choice" rows={6} label="Loading the threads" /> : writing ? (
+      {error !== null ? <NotLoaded reads={read} detail={error}>Couldn't load the threads.</NotLoaded> : !touched ? <Outlines of="choice" rows={6} label="Loading the threads" /> : writing ? (
         <label className="field">
           <span className="field-label">Message</span>
           <textarea rows={5} autoFocus value={draft.value.text} onChange={(e) => draft.change({ text: e.target.value })} />

@@ -7,7 +7,7 @@ import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
-import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
@@ -160,7 +160,7 @@ export function SecretsPage() {
   return (
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
-        {unread && <FormError className="settings-feedback bad" reads={load}>{unread}</FormError>}
+        {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
         {!secrets && !unread && <Outlines of="setting" rows={1} label="Loading your secrets" />}
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">

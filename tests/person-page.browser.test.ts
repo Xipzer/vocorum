@@ -232,7 +232,7 @@ check('nothing shared, no code used yet, nobody there, no answer: each says so',
   const silent = await open('desktop', sam(), { fails: [`GET people/${SAM}/shares`] })
   await silent.page.getByText('The hub did not answer.').waitFor()
   silent.say.fails.clear()
-  await silent.page.getByRole('button', { name: 'Try again' }).click()
+  await silent.page.getByRole('button', { name: 'Retry' }).click()
   await row(silent.page, 'Garden').waitFor()
   await silent.p.context().close()
   // Without a press, once he or the hub is back; and what was stopped elsewhere meanwhile is seen then too.

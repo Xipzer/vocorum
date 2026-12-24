@@ -1,4 +1,4 @@
-// Every error in the app, drawn one way: as Kimaki's own errors in the chat, a
+// Every error in the app but one kind (what could not be loaded is NotLoaded.tsx), drawn one way: as Kimaki's own errors in the chat, a
 // container with a red bar inside its outline (card-edges.css, data-edge="failed") on a faint red tint,
 // one short line saying what failed, and what can be done about it as buttons, Retry first. It stands on
 // the thing that failed (a row, a strip, a page), never as loose red text under it.
@@ -8,20 +8,16 @@
 // stays out of the line (it is the note's title, for a pointer resting on it).
 
 import type { MouseEvent, ReactNode } from 'react'
-import { useWhenBack } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { Waits } from './WaitRing.tsx'
-import { errorSeen } from './load-record.ts'
 
 export { reasonFor } from './failure.ts'
 
 export type ErrorAction = { label: string; run: (e: MouseEvent<HTMLElement>) => void; danger?: boolean; href?: string; download?: string; disabled?: boolean }
 
-export function ErrorNote({ children, reads, retry = reads, actions = [], detail, className, role = 'alert', busy, onDismiss }: {
+export function ErrorNote({ children, retry, actions = [], detail, className, role = 'alert', busy, onDismiss }: {
   /** What failed, in a few words. */
   children: ReactNode
-  /** It could not be read: reads it again, by Retry and by itself once the hub or he is back. */
-  reads?: () => void
   /** Tries it again: the note's first button, "Retry". */
   retry?: () => void
   /** What else can be done (Save audio, Delete), after Retry. */
@@ -36,10 +32,9 @@ export function ErrorNote({ children, reads, retry = reads, actions = [], detail
   /** A note he can put away: its X. */
   onDismiss?: () => void
 }) {
-  useWhenBack(Boolean(reads), () => reads?.())
   const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: retry, disabled: busy }] : []), ...actions]
   return (
-    <div className={`error-note${className ? ` ${className}` : ''}`} data-edge="failed" role={role === 'none' ? undefined : role} title={detail} ref={reads || retry ? errorSeen : undefined}>
+    <div className={`error-note${className ? ` ${className}` : ''}`} data-edge="failed" role={role === 'none' ? undefined : role} title={detail}>
       <Icon name="warn" size={16} className="error-note-icon" />
       <span className="error-note-text">{children}</span>
       {all.length > 0 && (
@@ -56,8 +51,3 @@ export function ErrorNote({ children, reads, retry = reads, actions = [], detail
 
 /** Under the fields of a dialog or a form: why it was not done, in full. The form's own button tries it again. */
 export const FormError = ({ children, className = '', ...note }: Omit<Parameters<typeof ErrorNote>[0], 'role'>) => children ? <ErrorNote className={`in-full ${className}`.trim()} {...note}>{children}</ErrorNote> : null
-
-/** In a panel's place: what could not be read. */
-export const PanelError = ({ className = '', ...note }: Parameters<typeof FormError>[0]) => (
-  <div className={`panel-pad ${className}`.trim()} data-row-action=""><FormError {...note} /></div>
-)

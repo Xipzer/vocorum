@@ -205,7 +205,7 @@ function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const online = machines.filter(m => m.online !== false).length
   return <>
     {/* One line for both, and its Retry reads both. */}
-    {(fleet || numbers) && <InboxRead error={fleet ? "Couldn't load the machines." : "Couldn't load the numbers."} retry={() => { if (fleet) readFleetAgain(); if (numbers) readMachinesAgain() }} />}
+    {(fleet || numbers) && <InboxRead line error={fleet ? "Couldn't load the machines." : "Couldn't load the numbers."} retry={() => { if (fleet) readFleetAgain(); if (numbers) readMachinesAgain() }} />}
     {!(fleet && read === 'not yet') && <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>}
     <Machines machines={machines} state={read !== 'not yet' ? 'read' : fleet ? 'failed' : 'unread'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
     <AddsComputer />
@@ -232,7 +232,7 @@ function Usage({ onOpen }: { onOpen: Open }) {
   if (!accounts && failed) return <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
-  return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
+  return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead line error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 
 function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {

@@ -123,7 +123,6 @@ import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { useWorkspaceWaiting } from './workspace-items.ts'
 import { waitsTurn } from './turns.ts'
 import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
-import { errorSeen } from './load-record.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -136,7 +135,8 @@ import { Found, FOLDED, useFold } from './found.ts'
 import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
-import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
+import { ErrorNote, reasonFor } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Fetching, LoadingRows, useWait, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
@@ -411,9 +411,7 @@ const places = new Map<string, ReadingRow[]>()
 store.onViewerChange(() => places.clear())
 
 // Where a page of the chat could not be read.
-const PageFailed = ({ what, cut, retry }: { what: string; cut: boolean; retry: () => void }) => (
-  <div className="history-edge">{cut ? <button ref={errorSeen} onClick={retry}><span>{what} Try again</span></button> : <PanelError retry={retry}>{what}</PanelError>}</div>
-)
+const PageFailed = ({ what, retry }: { what: string; retry: () => void }) => <div className="history-edge"><NotLoaded line retry={retry}>{what}</NotLoaded></div>
 const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} />
 // The same, of messages between or above those he reads.
 const HistoryRoom = ({ page, label }: { page: string; label?: string }) => <div ref={useWait<HTMLDivElement>(page)}><HistorySkeleton label={label} /></div>
@@ -3914,7 +3912,7 @@ export function Chat({
   const gapBar = (gap: Gap) => (
     <div key={`gap-${gap.after}`} className="history-gap" data-gap={gap.after}>
       {history.failed === gap.after
-        ? <PageFailed what="Couldn't load the messages." cut={history.cut} retry={history.retry} />
+        ? <PageFailed what="Couldn't load the messages." retry={history.retry} />
         : <HistoryRoom page={gap.before} label="Loading messages" />}
     </div>
   )
@@ -4257,11 +4255,11 @@ export function Chat({
           history.scrolled(el)
         })}
       >
-        <div ref={content}>
+        <div ref={content} className={entry?.initialFailed ? 'chat-unread' : undefined}>
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
           {placeholder && <HistorySkeleton label="Loading messages" />}
-          {entry?.initialFailed && <div ref={retryFirst}><PanelError retry={readFirst}>Couldn't load the messages.</PanelError></div>}
+          {entry?.initialFailed && <div ref={retryFirst}><NotLoaded retry={readFirst}>Couldn't load the messages.</NotLoaded></div>}
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
@@ -4269,7 +4267,7 @@ export function Chat({
           {entry?.hasMore && entry.list.length > 0 && <div className={earlier ? undefined : 'fetching-room at-edge'}>
             {!earlier && history.state !== 'error' && <Fetching key={entry.list[0]!.id} />}
             {earlier ? <HistoryRoom page={entry.list[0]!.id} />
-              : history.state === 'error' ? <PageFailed what="Couldn't load earlier messages." cut={history.cut} retry={() => void history.older()} />
+              : history.state === 'error' ? <PageFailed what="Couldn't load earlier messages." retry={() => void history.older()} />
               : <div className="history-edge quiet"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
                 <Icon name="back" size={14} /><span>Load earlier messages</span>
               </button></div>}

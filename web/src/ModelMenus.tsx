@@ -16,6 +16,7 @@ import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { accessName } from './model-order.ts'
 import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Waits } from './WaitRing.tsx'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
@@ -96,7 +97,7 @@ function nowRow(model: ThreadModel | undefined): SheetAction[] {
   return model ? [{ label: modelName(model), sub: model.effort && model.effort !== 'default' ? levelName(model.effort) : undefined, art: <ProviderMark model={model} size={18} />, radio: true, checked: true, run: () => {} }] : []
 }
 export const waiting = (label: string): SheetAction[] => [{ label, loading: true, disabled: true, run: () => {} }]
-export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: because('Could not load.', e), failed: true, run: () => {} }]] })
+export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: because("Couldn't load.", e), failed: true, run: () => {} }]] })
 
 /** A thread's Model sheet, open at once on the model the app knows; the bot's list fills it in
  *  place (his bot is on another machine: waiting for it before the sheet, he gave up). */
@@ -297,7 +298,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       )}
     >
       {behind > 0 && <p className="field-description">{behind} {behind === 1 ? 'thread is' : 'threads are'} left out: {behind === 1 ? 'its bot' : 'their bot'} can only change models from its own menu.</p>}
-      <FormError reads={() => setReads(n => n + 1)}>{error}</FormError>
+      {error && <NotLoaded line reads={() => setReads(n => n + 1)}>{error}</NotLoaded>}
       <div className="field">
       <div className="field-label" id="bulk-model-list">Model</div>
       <input type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}
@@ -325,7 +326,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       <div className="bulk-levels" role="radiogroup" aria-labelledby="bulk-model-level">
         {!pick && <span className="field-description">Pick a model first.</span>}
         {pick && !pick.levels && !pick.error && <Outlines of="line" label="Loading reasoning levels" />}
-        {pick?.error && <FormError retry={() => void choose(pick.model)}>{pick.error}</FormError>}
+        {pick?.error && <NotLoaded line retry={() => void choose(pick.model)}>{pick.error}</NotLoaded>}
         {pick?.levels?.map((l) => (
           <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>
             {levelName(l.value)}

@@ -281,7 +281,7 @@ test.skipIf(!behaviour)('Privacy: the felt-wrong marks that could not be read sa
   await layer.getByRole('switch', { name: LABEL }).tap()
   await layer.getByText('Felt wrong', { exact: true }).waitFor({ state: 'detached' })
   await layer.getByRole('switch', { name: LABEL }).tap()
-  const note = layer.getByRole('alert').filter({ hasText: "Couldn't read the marks." })
+  const note = layer.getByRole('alert').filter({ hasText: "Couldn't load the marks." })
   await note.scrollIntoViewIfNeeded()
   if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${shots}/after-felt-unread.png`, animations: 'disabled' })
   const at = Date.now()

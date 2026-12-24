@@ -2,7 +2,8 @@
 // so there is only one next step, even when both updaters have something to install.
 import { Fragment, useEffect, useState } from 'react'
 import { api, type DeviceInfo, type HubUpdate } from './api.ts'
-import { ErrorNote, FormError } from './ErrorNote.tsx'
+import { ErrorNote } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { deviceIcon } from './device-icon.ts'
 import { because } from './failure.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -255,7 +256,7 @@ function Devices({ status }: { status: Status }) {
   if (!error && !apps) return <Group title="Devices"><Outlines of="setting" label="Loading your devices" /></Group>
   if (!error && !apps?.length) return null
   return <Group title="Devices">
-    {error && <FormError className="settings-feedback bad" reads={() => setRetry(n => n + 1)}>{error}</FormError>}
+    {error && <NotLoaded line reads={() => setRetry(n => n + 1)}>{error}</NotLoaded>}
     {!!apps?.length && <div className="update-devices">
       {apps.map(d => {
         const here = d.current ? local : null

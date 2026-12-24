@@ -117,12 +117,12 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       expect(await read()).toBe(ids[49])
     }
     if (mode === 'failed') {
-      await pane.locator('.history-gap').getByRole('button', { name: 'Try again' }).waitFor({ state: 'attached' })
+      await pane.locator('.history-gap').getByRole('button', { name: 'Retry' }).waitFor({ state: 'attached' })
       // His own move: one with no wheel can be taken for the page's layout, and undone.
       await pane.evaluate(el => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true })); el.scrollTop = 0 })
       await pane.hover()
       await p.mouse.wheel(0, -200)
-      await pane.getByRole('button', { name: "Couldn't load earlier messages. Try again" }).waitFor()
+      await pane.getByRole('alert').filter({ hasText: "Couldn't load earlier messages." }).getByRole('button', { name: 'Retry' }).waitFor()
       await jump.waitFor()
     }
     const opened = await position(), before = mode === 'failed' ? requests.length : 0
@@ -149,7 +149,7 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     const waiting = await position()
     older.resolve()
     if (mode === 'retry' && requests.includes('before:100')) {
-      const retry = pane.getByRole('button', { name: "Couldn't load earlier messages. Try again" })
+      const retry = pane.getByRole('alert').filter({ hasText: "Couldn't load earlier messages." }).getByRole('button', { name: 'Retry' })
       await retry.waitFor()
       expect(requests.filter(r => r === 'before:100')).toHaveLength(1)
       await retry.click()

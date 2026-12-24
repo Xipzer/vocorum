@@ -21,7 +21,7 @@ import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from 
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
 import { formAsks, useOpenForms } from './open-forms.ts'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
@@ -321,7 +321,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
     {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
-      {failed && !before && <PanelError reads={readFleetAgain}>Couldn't load the agents.</PanelError>}
+      {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain}>Couldn't load the agents.</NotLoaded>}
       {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>

@@ -108,7 +108,7 @@ test.skipIf(!behaviour)('computer: the Workspace does not say it is empty before
     await outline(p, 'Loading the Workspace').waitFor()
     expect(await pop.locator('.wsp-empty').count()).toBe(0)
     await read.fail()
-    await pop.locator('.error-note').waitFor()
+    await pop.locator('.not-loaded').waitFor()
     await pop.getByRole('button', { name: 'Retry' }).click()
     await pop.locator('.wsp-empty').waitFor()
   } finally { await p.context().close() }

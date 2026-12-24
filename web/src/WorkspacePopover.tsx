@@ -15,7 +15,7 @@ import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.t
 import { drawerPull } from './gesture.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { LitIcon } from './Empty.tsx'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
@@ -619,7 +619,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode} data-dragging={held || pulling ? '' : undefined}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
-        <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><PanelError>This could not be shown.</PanelError></div></>}>
+        <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><NotLoaded>This could not be shown.</NotLoaded></div></>}>
         {item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
@@ -633,7 +633,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ) : (
         <>
           {head(null)}
-          {itemsRead.retry ? <PanelError reads={itemsRead.retry}>Couldn't load the Workspace.</PanelError> : !itemsRead.known || !read ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
+          {itemsRead.retry ? <NotLoaded reads={itemsRead.retry}>Couldn't load the Workspace.</NotLoaded> : !itemsRead.known || !read ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
             <LitIcon icon="file" />
             <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? <WaitLine>Looking for that file in older messages</WaitLine> : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages and files from this chat open here.</p>

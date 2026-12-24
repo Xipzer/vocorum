@@ -16,7 +16,7 @@ import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty } from './Empty.tsx'
 import { when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { failureText } from './failure.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { keepFrom, scrollerOf, usePlaceBack } from './list-place.ts'
@@ -148,7 +148,7 @@ export function ResultPages({ found }: { found: ReturnType<typeof useFinds> }) {
 
 export function SearchPaging({ found }: { found: ReturnType<typeof useFinds> }) {
   const { results, total, busy, error, more, offset } = found
-  if (error) return <PanelError className="search-error" retry={more}>{error}</PanelError>
+  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more}>{error}</NotLoaded>
   if (total === null || offset + results.length >= total) return null
   return <button className="button more" disabled={busy} onClick={more}><Waits on={busy} failed={null}>Load more</Waits></button>
 }

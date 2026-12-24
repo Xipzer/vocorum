@@ -44,8 +44,6 @@
 /* No taller than the edge, and not over its words, which a keyboard brings up. */
 .at-edge > .fetching > .fetching-mark.quiet { width: min(48px, var(--control)); height: min(48px, var(--control)); }
 .chat-history:not([data-prepending]) .at-edge > .fetching, .at-edge:has(button:focus-visible) > .fetching { display: none; }
-/* The page failed: the note in the V's place, no wider than its words need. */
-.history-edge > .panel-pad { width: min(100%, 460px); padding: 8px 16px; }
 /* The foot of a list that reads on by itself. */
 li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
 .mark {

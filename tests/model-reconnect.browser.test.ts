@@ -56,7 +56,7 @@ test.skipIf(!behaviour)('phone: a list on its way as the connection went says th
     await chip(p).tap()
     await sheet(p).locator('.loading-rows').waitFor()
     await hub.away()
-    const note = sheet(p).locator('.error-note')
+    const note = sheet(p).locator('.not-loaded')
     await note.waitFor()
     expect(await note.innerText()).toContain('Couldn’t connect to the hub.')
     hold = false

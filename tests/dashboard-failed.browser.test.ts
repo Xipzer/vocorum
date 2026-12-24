@@ -61,13 +61,13 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(await stats.innerText()).not.toMatch(/online|Idle|Offline/i)
     // The line stands where the cards under it do.
     const left = (sel: string) => stats.locator(sel).first().evaluate((el) => el.getBoundingClientRect().left)
-    expect(await left('.error-note')).toBe(await left('.db-machine'))
+    expect(await left('.not-loaded')).toBe(await left('.db-machine'))
     // The logs too: no machine answered, so there is one line and no box.
     const logs = await show('Logs')
     await expect.poll(() => logs.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining("Couldn't load the log.")])
     expect(await logs.locator('.log-frame').count()).toBe(0)
-    // It stands as high as on the other tabs.
-    expect(await logs.locator('.error-note').evaluate((el) => el.getBoundingClientRect().top - el.closest('.panel-body')!.getBoundingClientRect().top)).toBe(16)
+    // Nothing else is there: it stands in the middle, as an empty tab says that it is empty.
+    expect(await logs.locator('.not-loaded.empty').evaluate((el) => { const own = el.getBoundingClientRect(), of = el.closest('.panel-body')!.getBoundingClientRect(); return Math.abs(own.left + own.right - of.left - of.right) })).toBeLessThanOrEqual(2)
     down.delete('log')
     await press(logs.getByRole('button', { name: 'Retry' }))
     await logs.getByText('A line of studio').waitFor()

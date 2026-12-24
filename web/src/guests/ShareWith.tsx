@@ -7,6 +7,7 @@ import { api } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { NotLoaded } from '../NotLoaded.tsx'
 import { haptic } from '../haptics.ts'
 import { useWhenBack } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
@@ -58,11 +59,8 @@ function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: 
   const title = `Share ${target.kind === 'thread' && target.ids.length > 1 ? target.name : `“${target.name}”`}`
   if (look && look.items.length) return <Choices key={target.ids.join()} target={target} title={title} look={look} userId={userId} onClose={onClose} />
   return (
-    <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <>
-      <button type="button" className="button medium" onClick={close}>Close</button>
-      {look === false && <button type="button" className="button medium primary" onClick={again}>Try again</button>}
-    </>}>
-      {look === null ? <LoadingMark /> : look === false ? <FormError>The hub did not answer.</FormError>
+    <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button medium" onClick={close}>Close</button>}>
+      {look === null ? <LoadingMark /> : look === false ? <NotLoaded retry={again}>The hub did not answer.</NotLoaded>
         : <p>{look.refused.length ? `${look.refused.length > 1 ? 'Private threads' : 'A private thread'} cannot be shared.` : 'There is nothing in it to share.'}</p>}
     </Dialog>
   )

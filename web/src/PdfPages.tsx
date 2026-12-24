@@ -5,7 +5,7 @@
 // browser and in the apps (whose web views show no PDF themselves).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
 import { Coming, Outlines } from './LoadingRows.tsx'
@@ -145,7 +145,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: motion() })
 
   if (failed)
-    return <PanelError retry={retry} actions={[{ label: 'Download', run: () => {}, href: url, download }]}>Couldn't show this PDF.</PanelError>
+    return <NotLoaded retry={retry} actions={[{ label: 'Download', run: () => {}, href: url, download }]}>Couldn't show this PDF.</NotLoaded>
   if (!doc)
     return (
       <div className="look-pdf">

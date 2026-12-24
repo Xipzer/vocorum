@@ -187,7 +187,7 @@ svg.flip {
   rotate: 90deg;
 }
 
-.look-audio:not(:has(.panel-pad)) {
+.look-audio:not(:has(.not-loaded)) {
   width: calc(100% - 32px);
   margin: 16px;
 }
@@ -445,9 +445,9 @@ html:not([data-desktop]) {
   background: var(--bg-1);
   color-scheme: dark;
 }
-/* What could not be read is said across the body, also where the body centres what it shows. */
-.wsp-body .panel-pad {
-  align-self: stretch;
+/* What could not be read stands in the middle of the room it would have filled. */
+.wsp-body .not-loaded, .workspace-pop > .not-loaded {
+  margin: auto;
 }
 /* A page or a site on its way: the panel's ground and the outline of a page, not the frame's white. */
 .wsp-arriving {

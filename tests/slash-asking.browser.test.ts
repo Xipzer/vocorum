@@ -32,7 +32,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     held.resolve()
     const note = list.getByRole('alert')
     await note.waitFor()
-    expect(await note.locator('.error-note-text').innerText()).toBe('Couldn’t load the options.')
+    expect(await note.locator('span').innerText()).toBe('Couldn’t load the options.')
     if (process.env['WALK_OUT']) { fs.mkdirSync(process.env['WALK_OUT'], { recursive: true }); await p.screenshot({ path: `${process.env['WALK_OUT']}/asking-${size}.png` }) }
     answer = { choices: [{ name: 'First', value: '1' }, { name: 'Second', value: '2' }] }
     await note.getByRole('button', { name: 'Retry' }).click()

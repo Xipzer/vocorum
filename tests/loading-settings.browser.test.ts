@@ -101,7 +101,7 @@ test.skipIf(!behaviour)('computer: secrets and devices that could not be read sa
     await p.route(/\/client\/(devices|secrets)$/, (r) => (down && r.request().method() === 'GET' ? r.abort('internetdisconnected') : r.fallback()))
     await settings(p)
     await page(p, 'Secrets')
-    const note = p.locator('.settings-layer .error-note', { hasText: "Couldn't load your secrets." })
+    const note = p.locator('.settings-layer .not-loaded', { hasText: "Couldn't load your secrets." })
     await note.waitFor()
     expect(await p.getByText('No secrets yet.').count()).toBe(0)
     down = false
@@ -109,7 +109,7 @@ test.skipIf(!behaviour)('computer: secrets and devices that could not be read sa
     await p.getByText('No secrets yet.').waitFor()
     down = true
     await page(p, 'Devices')
-    await p.locator('.settings-layer .error-note', { hasText: "Couldn't load your devices." }).waitFor()
+    await p.locator('.settings-layer .not-loaded', { hasText: "Couldn't load your devices." }).waitFor()
     down = false
     await hub.away()
     await hub.back()
@@ -127,7 +127,7 @@ test.skipIf(!behaviour)('computer: unread cards that could not be read say so on
     for (const name of names) await (await f.demo.kimaki.threads.create({ name })).send(`Word from the ${name}.`)
     await p.getByRole('button', { name: /^Inbox/ }).first().click()
     await p.getByRole('tab', { name: /^Unreads/ }).click()
-    const note = p.locator('.error-note', { hasText: "Couldn't load the unread messages." })
+    const note = p.locator('.not-loaded', { hasText: "Couldn't load the unread messages." })
     await note.waitFor()
     expect(await note.count()).toBe(1)
     down = false
@@ -162,7 +162,7 @@ test.skipIf(!behaviour)('computer: the devices under Updates and the mentions of
     await row.waitFor({ state: 'detached' })
     down = true
     await mentions()
-    await p.locator('.error-note', { hasText: "Couldn't load your mentions." }).waitFor()
+    await p.locator('.not-loaded', { hasText: "Couldn't load your mentions." }).waitFor()
     expect(await row.count()).toBe(1)
     down = false
     await p.getByRole('button', { name: 'Open settings' }).click()
@@ -172,7 +172,7 @@ test.skipIf(!behaviour)('computer: the devices under Updates and the mentions of
     await page(p, 'My Account')
     down = true
     await page(p, 'Updates')
-    const note = p.locator('.updates-page .error-note', { hasText: "Couldn't load your devices." })
+    const note = p.locator('.updates-page .not-loaded', { hasText: "Couldn't load your devices." })
     await note.waitFor()
     expect(await device.count()).toBeGreaterThan(0)
     // One left and right edge with the card above it.

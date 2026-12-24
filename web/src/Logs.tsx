@@ -5,7 +5,7 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { copyText } from './clipboard.tsx'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
 import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines.ts'
 import { selectLogs, type MachineLog } from './machine-log.ts'
@@ -210,7 +210,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
         </label>
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
       </div>}
-      {failed ? <PanelError reads={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</PanelError> : quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
+      {failed ? <NotLoaded reads={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</NotLoaded> : quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
           {waiting && <Outline label="Loading the log" className="log-unread">{UNREAD.map((of, i) => <span key={i}><Unread of={of} /></span>)}</Outline>}

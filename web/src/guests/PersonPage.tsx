@@ -7,6 +7,7 @@ import { ApiError, type EndedAccess, type SignInCode } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { NotLoaded } from '../NotLoaded.tsx'
 import { count, Ended, useUndoTime } from '../friends/Ended.tsx'
 import { onBack } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
@@ -89,11 +90,8 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   // It stays until he leaves it: closed, Undo would have no place.
   if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
   if (!person || person === 'gone') return (
-    <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <>
-      <button type="button" className="button medium" onClick={close}>Close</button>
-      {person === false && <button type="button" className="button medium primary" onClick={again}>Try again</button>}
-    </>}>
-      {person === null ? <LoadingMark /> : person === false ? <FormError>The hub did not answer.</FormError> : <p>This person is no longer here.</p>}
+    <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <button type="button" className="button medium" onClick={close}>Close</button>}>
+      {person === null ? <LoadingMark /> : person === false ? <NotLoaded retry={again}>The hub did not answer.</NotLoaded> : <p>This person is no longer here.</p>}
     </Dialog>
   )
   const { name, guest, devices, last_seen, code } = person

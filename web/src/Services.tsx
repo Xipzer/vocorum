@@ -24,7 +24,8 @@ import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
-import { FormError, PanelError } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { useAwaySaid } from './hub-away.ts'
 import { because } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
@@ -392,7 +393,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
-        {error && <PanelError reads={load}>{error}</PanelError>}
+        {error && <NotLoaded line={Boolean(all)} reads={load}>{error}</NotLoaded>}
         {!all && !error && <ServicesUnread />}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {list.length + started.length + away.length > 0 && (

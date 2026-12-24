@@ -20,6 +20,7 @@ import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellT
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Outlines, Unread } from './LoadingRows.tsx'
 import { because } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
@@ -104,7 +105,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={doing === 'on'} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={doing === 'on'} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
-      <FormError className="tm-problem" reads={problem?.unread && (() => void read())}>{problem?.words}</FormError>
+      {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()}>{problem.words}</NotLoaded> : <FormError className="tm-problem">{problem?.words}</FormError>}
     </li>
   )
 }
@@ -135,7 +136,7 @@ function Record({ machines }: { machines: string[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, again])
   if (!entries) return <div className="tm-record"><Outlines of="line" rows={6} label="Loading what ran" /></div>
-  const failed = silent.length > 0 && <div className="tm-unread"><FormError reads={() => setAgain((n) => n + 1)}>{silent.length === machines.length ? "Couldn't load what ran." : `Couldn't load what ran on ${silent.map(machineName).join(', ')}.`}</FormError></div>
+  const failed = silent.length > 0 && <div className="tm-unread"><NotLoaded line={entries.length > 0} reads={() => setAgain((n) => n + 1)}>{silent.length === machines.length ? "Couldn't load what ran." : `Couldn't load what ran on ${silent.map(machineName).join(', ')}.`}</NotLoaded></div>
   if (failed && !entries.length) return failed
   if (!entries.length) return <Empty icon="clock" title="Nothing has run yet">Commands from the terminal are kept here, with secrets masked.</Empty>
   return (<>

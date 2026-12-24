@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
 import { capped, MachineFace, limitMoney, spendText } from '../Accounts.tsx'
-import { FormError } from '../ErrorNote.tsx'
+import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
 import { because } from '../failure.ts'
@@ -195,7 +195,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   }, [again])
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
   // What was read stays while a later look fails: only the line above it says so.
-  const failed = <FormError retry={() => setAgain((n) => n + 1)}>{error}</FormError>
+  const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded>
   if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
   if (accounts.length === 0)
     return (

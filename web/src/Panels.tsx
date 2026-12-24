@@ -75,7 +75,8 @@ import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
-import { FormError, PanelError } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
@@ -610,7 +611,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   return (
     <Panel title={W.pinnedMessages} icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor={`.chat-header [aria-label='${W.pinnedMessages}']`}>
       <div ref={body} className="panel-body" {...liveRows}>
-        {error && <PanelError retry={retry}>{error}</PanelError>}
+        {error && <NotLoaded line={Boolean(pins)} retry={retry}>{error}</NotLoaded>}
         {!error && !pins && <Outlines of="card" label="Loading pinned messages" />}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
@@ -944,7 +945,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error && <PanelError reads={retry}>{error}</PanelError>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error && <NotLoaded line={Boolean(list)} reads={retry}>{error}</NotLoaded>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -1418,7 +1419,7 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
   if (!chats.length) return <Empty done icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
   return (
     <>
-      {failed && <PanelError reads={retry}>Couldn't load the unread messages.</PanelError>}
+      {failed && <NotLoaded line reads={retry}>Couldn't load the unread messages.</NotLoaded>}
       {chats.slice(0, UNREAD_CHATS).map((c) => (
         <UnreadChat key={c.id} channel={c} onJump={onJump} />
       ))}
@@ -1428,8 +1429,8 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 }
 
 /** A list in a panel that is still read, or could not be. */
-export function InboxRead({ error, retry, label = 'Loading inbox' }: { error: string | null; retry: () => void; label?: string }) {
-  if (error) return <PanelError reads={retry}>{error}</PanelError>
+export function InboxRead({ error, retry, line, label = 'Loading inbox' }: { error: string | null; retry: () => void; /** Others stand beside it (NotLoaded.tsx). */ line?: boolean; label?: string }) {
+  if (error) return <NotLoaded line={line} reads={retry}>{error}</NotLoaded>
   return <Outlines of="card" label={label} />
 }
 
@@ -1488,10 +1489,10 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const bookmarks = useStore((d) => d.bookmarks) ?? []
   const reads = useStore(d => d.inboxReads)
   const lists = ['bookmarks', 'reminders', 'requests'] as const
-  const listStatus = (key: typeof lists[number]) => {
+  const listStatus = (key: typeof lists[number], line = false) => {
     const status = reads?.[key]
     if (!status || status === 'ready') return null
-    return <InboxRead error={status === 'failed' ? `Couldn't load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
+    return <InboxRead line={line} error={status === 'failed' ? `Couldn't load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
   }
   const failed = lists.find(key => reads?.[key] === 'failed')
   const pending = lists.some(key => reads?.[key] === 'loading')
@@ -1517,7 +1518,6 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return [part, reached]
   })) as Record<keyof typeof parts, boolean>
   const reading = !drawn.mentions || (!list && !error)
-  const agentsNote = agentsFailed && <PanelError reads={readFleetAgain}>Couldn't load the agents that wait for you.</PanelError>
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
   const desktop = useDesktop()
   type Destination = 'bookmarks' | 'reminders' | 'scheduled'
@@ -1777,9 +1777,15 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const rows = useFirstRows(page, activity.length, kept === undefined ? 0 : kept < 0 ? Infinity : kept + 14)
   const held = rows < activity.length
   if (tab === 'scheduled') return <ScheduledPanel onClose={entry.back} onJump={onJump} onOpen={onOpen} />
+  // Nothing is known of what waits for him: the middle of the panel says it, once for all that failed.
+  const blank = !requests.length && !needs.length && !more && !due.length && !list?.length && (page ? !activity.length : !reminders.length && !bookmarks.length)
+  const allFailed = blank && agentsFailed && Boolean(error || failed)
+  const agentsNote = agentsFailed && !allFailed && <NotLoaded line={!blank} reads={readFleetAgain}>Couldn't load the agents that wait for you.</NotLoaded>
+  const readNote = allFailed ? <InboxRead error="Couldn't load your Inbox." retry={() => { retryAll(); readFleetAgain() }} />
+    : error ? <InboxRead line={!blank} error={error} retry={retryAll} /> : null
   const phoneBody = (
     <StillRows className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
-      {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
+      {alerts.failed && <NotLoaded line>Couldn't check dismissed alerts.</NotLoaded>}
       {drawn.requests && <>
         {requests.map((r) => <RequestCard key={r.id} request={r} />)}
         {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
@@ -1792,9 +1798,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {activity.length === 0 && <div className="panel-section notif-section"><Outlines of="head" /></div>}
         <Outlines of="notice" rows={8} label="Loading inbox" />
       </> : <>
-        {error && <InboxRead error={error} retry={retryAll} />}
+        {readNote}
         {agentsNote}
-        {!error && failed && listStatus(failed)}
+        {!readNote && failed && listStatus(failed, !blank)}
       </>}
       {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
         !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <Outlines of="notice" rows={8} label="Loading inbox" />
@@ -1866,7 +1872,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         </StillRows>
       ) : page ? phoneBody : (
         <StillRows className="panel-body" ref={notificationsBody} {...inboxRows}>
-          {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
+          {alerts.failed && <NotLoaded line>Couldn't check dismissed alerts.</NotLoaded>}
         {drawn.reminders && reminders.length > 0 && (
           <div className="panel-section">
             Reminders {due.length > 0 && <span className="num">{due.length}</span>}
@@ -1921,7 +1927,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           </div>
         )}
           {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
-          {error && <InboxRead error={error} retry={retryAll} />}
+          {readNote}
         {bookmarks.length > 0 && (
           <div className="panel-section">
             Bookmarks <span className="num">{bookmarks.length}</span>
@@ -1930,7 +1936,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {bookmarks.map((b) => (
           <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />
         ))}
-        {!error && failed && listStatus(failed)}
+        {!readNote && failed && listStatus(failed, !blank)}
         {!failed && !error && !agentsNote && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
           !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <InboxRead error={null} retry={source.retry} />
         )}
@@ -2120,7 +2126,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
       <div className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
-        {status === 'failed' ? <InboxRead
+        {status === 'failed' ? <InboxRead line={cached || routineCount > 0}
           error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
         /> : status !== 'ready' && (first || !cached && !routineCount
@@ -2435,7 +2441,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   return (
     <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
       <div className="panel-body links-body">
-        {error && <PanelError reads={load}>{error}</PanelError>}
+        {error && <NotLoaded line={Boolean(links)} reads={load}>{error}</NotLoaded>}
         {!links && !error && <Outlines of="card" label="Loading linked sessions" />}
         {links?.length === 0 && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}
         {LINK_GROUPS.map(({ id, title }) => {
@@ -2859,7 +2865,7 @@ export function withMachines(state: HubState, people: HubState['users'], presenc
 
 /** Where a thread's members would be listed, while they are read or cannot be. */
 export function RosterNote({ read, retry }: { read: boolean; retry?: () => void }) {
-  if (retry) return <PanelError reads={retry}>Couldn't load the members.</PanelError>
+  if (retry) return <NotLoaded reads={retry}>Couldn't load the members.</NotLoaded>
   return read ? <p className="member-empty">Member list unavailable</p> : <Outlines of="person" label="Loading members" />
 }
 const rosters = known<Set<string>>()

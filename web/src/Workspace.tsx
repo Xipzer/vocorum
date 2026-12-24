@@ -11,7 +11,7 @@ import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { useArrival } from './arrival.ts'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Coming, Outlines } from './LoadingRows.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
@@ -120,7 +120,7 @@ export function TextWait({ problem, retry, away = false, share = 0 }: Pick<FileT
       {(away || share > 0) && <Coming what="document" share={share} away={away} />}
     </>
   )
-  return <PanelError retry={retry}>{problem}</PanelError>
+  return <NotLoaded retry={retry}>{problem}</NotLoaded>
 }
 
 /** One picture, in its room from the start. */

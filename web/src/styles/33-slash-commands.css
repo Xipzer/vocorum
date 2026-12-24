@@ -162,13 +162,6 @@
 @keyframes slash-asking {
   from { visibility: hidden; }
 }
-.slash-choices[data-asking='failed'] {
-  padding: 0;
-}
-.slash-choices > .error-note {
-  max-width: none;
-  border-radius: inherit;
-}
 
 /* The header over the box: the app's picture, "/name", a rule, the options as pills ("optional"
    before the optional ones; the one the caret is in filled with the accent), and under them the

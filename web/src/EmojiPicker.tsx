@@ -10,7 +10,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { emojiData } from './emoji-data.ts'
-import { PanelError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import type { Guild } from './api.ts'
 import { GuildMark } from './ServerRail.tsx'
 import { Icon } from './icons.tsx'
@@ -577,7 +577,7 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
           onKeyDown={arrow}
         >
           {!groups && (
-            lost ? <PanelError reads={read}>Couldn't load the emoji.</PanelError> : <Outlines of="emoji" label="Loading the emoji" />
+            lost ? <NotLoaded reads={read}>Couldn't load the emoji.</NotLoaded> : <Outlines of="emoji" label="Loading the emoji" />
           )}
           <CellActions.Provider value={cellActions}>
             {shown.map((g, i) => (

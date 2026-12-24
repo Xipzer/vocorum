@@ -36,7 +36,8 @@ import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onBack, onReconnect, useFailed } from './hub-away.ts'
 import { errorSeen } from './load-record.ts'
-import { FormError, PanelError } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
@@ -675,7 +676,7 @@ export function PlainVideo({ a, url, player }: { a: Attachment; url: string; pla
   const retry = useRef(again)
   retry.current = again
   useEffect(() => (lost ? onBack(() => retry.current()) : undefined), [lost])
-  if (lost) return <PanelError retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</PanelError>
+  if (lost) return <NotLoaded retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</NotLoaded>
   return <div className="plain-video">
     <video ref={player} className="look-media" src={src} controls preload="metadata" onPlay={alone} {...hear} style={still(lack, url)} />
     {lack ? <VideoFallback lack={lack} url={url} making={making} /> : <FilmWaits player={player} />}

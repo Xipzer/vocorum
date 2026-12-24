@@ -44,7 +44,7 @@ for (const size of ['desktop', 'phone'] as const) {
     await line.free()
     await card.getByRole('button', { name: 'Retry' }).click()
     await card.getByText(words).waitFor()
-    expect(await card.locator('.outlines, .error-note').count()).toBe(0)
+    expect(await card.locator('.outlines, .not-loaded').count()).toBe(0)
     await p.context().close()
   }, 60_000)
 }

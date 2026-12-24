@@ -20,7 +20,7 @@ async function fill(p: Page, what: RegExp, status = 502) {
   return { met: () => met, room: () => { full = false } }
 }
 const list = (p: Page) => p.locator('.app > .chat .chat-history')
-const errors = (p: Page) => p.locator('.error-note, .media-cell.failed, .history-edge button').count()
+const errors = (p: Page) => p.locator('.not-loaded, .media-cell.failed, .history-edge button').count()
 
 for (const as of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`older messages wait for room on the line and then come by themselves (${as})`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Tide table ${as}` }), ids: string[] = []

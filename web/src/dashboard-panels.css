@@ -14,7 +14,6 @@
   & .dashboard-tabs .tab { flex: 1; min-width: 0; padding: 0 0 6px; font: 600 14px/20px var(--font); }
   & .dashboard-tabs .tab:has(.count-badge) { flex: 1.25; display: flex; align-items: center; justify-content: center; gap: 4px; }
   & .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: var(--lane-y); padding: 8px calc(16px - var(--lane)) 16px 16px; }
-  & .panel-body > .panel-pad, & .log > .panel-pad, & .ov > .panel-pad, & .now-or-earlier > .panel-pad { padding-inline: 0; }
   & .ov { margin: 0; padding: 0; }
   & .ov-section { margin: 0; }
   & .run-group { margin: 8px 0 4px; }

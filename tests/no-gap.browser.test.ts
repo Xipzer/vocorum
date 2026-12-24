@@ -171,7 +171,7 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     await p.reload()
     await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
-    const retry = p.locator('.history-gap .error-note').getByRole('button', { name: 'Retry' })
+    const retry = p.locator('.history-gap .not-loaded').getByRole('button', { name: 'Retry' })
     await retry.waitFor({ state: 'attached' })
     expect(await button(p).count()).toBe(0)
     // The failed page waits for its line: it is not asked for again and again meanwhile.
@@ -203,7 +203,7 @@ async function failedPage() {
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
-  const retry = p.getByRole('button', { name: "Couldn't load the messages. Try again" })
+  const retry = p.getByRole('alert').filter({ hasText: "Couldn't load the messages." }).getByRole('button', { name: 'Retry' })
   await retry.waitFor({ state: 'attached' })
   // Nothing asks again by itself while nothing has changed: the line stays.
   failing = false
