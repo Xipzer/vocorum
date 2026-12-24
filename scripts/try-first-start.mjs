@@ -55,9 +55,9 @@ http.createServer(async (req, res) => {
   for await (const part of req) body += part
   const { messages = [], tools = [] } = JSON.parse(body || '{}')
   const at = messages.findLastIndex((m) => m.role === 'user' && /Question \d+/.test(JSON.stringify(m.content)))
-  const text = JSON.stringify(messages[at]?.content ?? '')
-  const n = [...text.matchAll(/Question (\d+)/g)].at(-1)?.[1]
-  const does = /do: (\w+)/.exec(text)?.[1]
+  // One message may hold two: the one that was interrupted and the one that did it. The thread's name is a question too.
+  const asked = [...JSON.stringify(messages[at]?.content ?? '').replace(/thread-name=\\"[^"]*"/g, '').matchAll(/Question (\d+)(?: do: (\w+))?/g)].at(-1)
+  const [, n, does] = asked ?? []
   const result = messages.slice(at + 1).find((m) => m.role === 'tool')
   const names = tools.map((tool) => tool.function?.name)
   seen.push({ n, does, result: result && JSON.stringify(result.content).slice(0, 600) })
@@ -184,8 +184,14 @@ if (thread) {
   await line('Interrupt: the second stops the first', async () => {
     const a = await question('slow')
     await until('It works', async () => seen.some((s) => s.n === String(a)), 20_000)
-    await answered(await question('', { delivery: 'interrupt' }))
+    await answered(await question())
     if ((await said(thread)).some((m) => m.content.includes(`Answer ${a}`))) throw new Error('The first went on')
+  })
+  await line('Fork: the answer comes in a thread of its own', async () => {
+    const n = await question('', { delivery: 'fork' })
+    await until(`The answer to question ${n} elsewhere`, async () => {
+      for (const other of (await ask('/client/state')).threads) if (other.id !== thread && (await said(other.id)).some((m) => m.content.includes(`Answer ${n}`))) return true
+    }, 60_000)
   })
   await line('A job card fills and ends', async () => {
     const n = await question('job')
