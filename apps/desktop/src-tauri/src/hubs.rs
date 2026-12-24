@@ -472,7 +472,7 @@ pub async fn one_call(home: &Home, leave_other: bool) -> Result<(), String> {
     if !leave_other {
       return Err(format!("OTHER_CALL: {}", other.called()));
     }
-    other.voice.give_way().await;
+    other.voice.give_way("You joined a call at another hub.").await;
   }
   Ok(())
 }

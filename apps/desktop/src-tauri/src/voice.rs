@@ -111,6 +111,9 @@ struct Inner {
   why: Option<&'static str>,
 }
 
+/// Rung whenever a call begins or ends, however it does (the tray says that one runs, lib.rs).
+pub static CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 #[derive(Clone, Default)]
 pub struct Voice(Arc<Mutex<Inner>>);
 
@@ -130,6 +133,7 @@ impl Voice {
       inner.outbox = Some(tx);
       inner.call
     };
+    CHANGED.notify_one();
     let voice = self.clone();
     tauri::async_runtime::spawn(async move {
       let ended = voice.session(&hub, &query, &page, rx).await;
@@ -140,6 +144,7 @@ impl Voice {
       inner.outbox = None;
       let why = inner.why.take();
       drop(inner);
+      CHANGED.notify_one();
       match ended {
         _ if why.is_some() => closed(&page, 1000, why.unwrap_or_default()),
         Ok((code, reason)) => closed(&page, code, &reason),
@@ -163,12 +168,19 @@ impl Voice {
     self.0.try_lock().map_or(true, |inner| inner.outbox.is_some())
   }
 
-  /// He joins a call at another hub: this one ends, and its page hears why.
-  pub async fn give_way(&self) {
+  /// The same, once a call that is just changing has done so.
+  #[cfg(desktop)]
+  pub async fn runs(&self) -> bool {
+    self.0.lock().await.outbox.is_some()
+  }
+
+  /// The app itself ends the call, and its page hears why: "" when he did it.
+  pub async fn give_way(&self, why: &'static str) {
     let mut inner = self.0.lock().await;
     if let Some(outbox) = inner.outbox.take() {
-      inner.why = Some("You joined a call at another hub.");
+      inner.why = Some(why);
       let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
+      CHANGED.notify_one();
     }
   }
 
@@ -177,6 +189,7 @@ impl Voice {
     inner.call += 1;
     if let Some(outbox) = inner.outbox.take() {
       let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
+      CHANGED.notify_one();
     }
   }
 

@@ -136,7 +136,9 @@ Closed, the window's page ends and the app stays in the tray. The next window
 opens where the last one was left (on Linux: at its size), or in the middle of
 the first screen when that one is gone. While a call runs or a file is still
 going up, a closed window only goes out of sight, and ends once that is over;
-opened before, it is the same page. **Quit** in the tray menu ends everything.
+opened before, it is the same page. In a call the tray icon has a green dot (on
+a Mac the words "In a call"), and its menu has **Leave Call**. **Quit** there
+ends everything, a call too.
 
 `apps/desktop/scripts/release.sh linux|windows|macos [out-dir]` builds the
 installers and writes `SHA256SUMS`. Builds are repeatable: the Rust version is

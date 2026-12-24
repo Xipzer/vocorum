@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null }
 
-export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
+export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -13,7 +13,8 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
   const there = () => state('own').catch(() => null)
   const inCall = () => A.hub.twin.voiceStates().some((v) => v.channel_id === room && v.user_id === ownerUserId)
   const looks = () => A.hub.events.connections().some((c) => c.kind === 'app' && c.visible)
-  const join = () => on('own', `window.__TAURI_INTERNALS__.invoke('voice_open', { query: 'channel=${room}&format=opus', channel: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback(() => {}) }).then(() => 1)`)
+  const join = () => on('own', `window.__TAURI_INTERNALS__.invoke('voice_open', { query: 'channel=${room}&format=opus', channel: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback((m) => { const said = JSON.stringify(m); if (said.includes('__voice')) (window.__calls ??= []).push(said) }) }).then(() => 1)`)
+  const calls = async () => { await until('the call', inCall).catch(async (e) => { throw new Error(`${(e as Error).message}; the app said: ${await on('own', 'window.__calls ?? null')}`) }) }
   const back = async () => { await show(); await signedIn(); await until('the hub to see him look', looks) }
 
   await check('nothing runs: the page ends with its window, and a new one opens', async () => {
@@ -26,7 +27,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
   await check('in a call: out of sight, the call goes on, and the hub takes him to be away', async () => {
     const was = (await state('own'))!.born
     await join()
-    await until('the call', inCall)
+    await calls()
     await close()
     await until('the hub to see him gone', () => !looks())
     await sleep(8000)
@@ -35,6 +36,20 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     await back()
     assert.equal((await state('own'))!.born, was, 'another page')
     assert.ok(inCall(), 'the call ended as he came back')
+  })
+  const rows = async () => (await on('tray', '') as string[] | null) ?? []
+  await check('the tray says that a call runs, and ends it there with the window closed', async () => {
+    assert.ok((await rows()).includes('Leave Call'), String(await rows()))
+    await close()
+    await until('the hub to see him gone', () => !looks())
+    await on('tray', 'leave-call')
+    await until('him out of the call', () => !inCall())
+    await until('the tray to say so', async () => !(await rows()).includes('Leave Call'))
+    await until('the page to end', async () => !(await there()), 15)
+    await back()
+    await join()
+    await calls()
+    await until('the tray to say so', async () => (await rows()).includes('Leave Call'))
   })
   await check('the call over, the window goes too', async () => {
     await close()
@@ -51,7 +66,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     await signedIn()
     const was = (await state('own'))!.born
     await join()
-    await until('the call', inCall)
+    await calls()
     await close()
     await until('the hub to see him gone', () => !looks())
     await on('leave', '0')
@@ -138,8 +153,20 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
   })
   if (linux) await check('the page lost in a call: the hub sees him leave it', async () => {
     await join()
-    await until('the call', inCall)
+    await calls()
     await lose()
     await until('him out of it', () => !inCall())
+  })
+  for (const [how, ends] of [['Quit', () => on('tray', 'quit').catch(() => null)], ['a crash', () => crash()]] as const) await check(`${how} with the window closed in a call ends the call`, async () => {
+    await join()
+    await calls()
+    await close()
+    await until('the hub to see him gone', () => !looks())
+    await ends()
+    await until('him out of the call', () => !inCall(), 10)
+    await until('the app gone from the hub', () => !A.hub.events.connections().some((c) => c.kind === 'app'), 10)
+    await stop()
+    await open(true)
+    await signedIn()
   })
 }

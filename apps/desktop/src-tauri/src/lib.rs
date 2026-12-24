@@ -7,8 +7,6 @@ mod app_list;
 mod approval;
 mod away;
 mod bundles;
-#[cfg(desktop)]
-mod closing;
 #[cfg(feature = "dock")]
 mod dock;
 #[cfg(target_os = "macos")]
@@ -19,6 +17,8 @@ mod elsewhere;
 mod events;
 mod felt;
 mod films;
+#[cfg(desktop)]
+mod closing;
 #[cfg(desktop)]
 mod frame;
 mod ground;
@@ -39,6 +39,8 @@ mod reports;
 mod secrets;
 mod sites;
 #[cfg(desktop)]
+#[cfg(desktop)]
+mod tray_call;
 mod updates;
 mod uploads;
 mod sockets;
@@ -1065,7 +1067,8 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
   let version = MenuItem::with_id(app, "version", format!("{name} {}{built}", app.package_info().version), false, None::<&str>)?;
   let check = MenuItem::with_id(app, "check", "Check for Updates…", true, None::<&str>)?;
   let menu = Menu::with_items(app, &[&version, &open, &check, &login, &separator, &quit])?;
-  app.manage(UpdateMenu { check });
+  app.manage(UpdateMenu { check, #[cfg(debug_assertions)] menu: menu.clone() });
+  tray_call::watch(app, &menu)?;
   Ok(menu)
 }
 
@@ -1073,6 +1076,22 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 struct UpdateMenu {
   // One row: it looks for an update, and once one waits it starts that.
   check: tauri::menu::MenuItem<tauri::Wry>,
+  // For a test (e2e.rs).
+  #[cfg(debug_assertions)]
+  menu: tauri::menu::Menu<tauri::Wry>,
+}
+
+/// A row of the tray's menu was chosen (Open at login: `tray`).
+#[cfg(desktop)]
+fn tray_row(app: &AppHandle, row: &str) {
+  match row {
+    "open" => show_main(app),
+    "check" if shell(app).update.lock().is_ok_and(|u| u.is_some()) => updates::install_in_background(app, true),
+    "check" => open_update_check(app),
+    "leave-call" => tray_call::leave(app),
+    "quit" => app.exit(0),
+    _ => {}
+  }
 }
 
 #[cfg(desktop)]
@@ -1103,16 +1122,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     .menu(&tray_menu(app)?)
     .show_menu_on_left_click(cfg!(target_os = "macos"))
     .on_menu_event(move |app, event| match event.id().as_ref() {
-      "open" => show_main(app),
       "autostart" => {
         let launcher = app.autolaunch();
         let on = !launcher.is_enabled().unwrap_or(false);
         let _ = if on { launcher.enable() } else { launcher.disable() };
       }
-      "check" if shell(app).update.lock().is_ok_and(|u| u.is_some()) => updates::install_in_background(app, true),
-      "check" => open_update_check(app),
-      "quit" => app.exit(0),
-      _ => {}
+      row => tray_row(app, row),
     })
     .on_tray_icon_event(|tray, event| {
       if !cfg!(target_os = "macos") && matches!(event, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {

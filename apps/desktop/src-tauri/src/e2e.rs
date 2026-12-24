@@ -5,7 +5,7 @@
 //! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. More words:
 //! "app" shows the window, "link" gives the app the address in the second line, "rested" says that the pages which only
 //! rest have done so for long enough, "leave" is his leaving the computer (lock.rs), "face" with "yes" or "no" is his
-//! answer to the lock's question from then on (at first "yes"), "keys" asks an iPhone or iPad whether the page in front has the keyboard.
+//! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu, "keys" asks an iPhone or iPad whether the page in front has the keyboard.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -56,6 +56,18 @@ pub fn start(app: &AppHandle) {
         if !told {
           eprintln!("[vocorum] no page is in front");
         }
+        continue;
+      }
+      // The rows of the tray's menu, or one of them chosen.
+      #[cfg(desktop)]
+      if page == "tray" {
+        if !script.trim().is_empty() {
+          let (on, row) = (app.clone(), script.trim().to_string());
+          let _ = app.run_on_main_thread(move || crate::tray_row(&on, &row));
+        }
+        let rows = tauri::Manager::try_state::<crate::UpdateMenu>(&app).and_then(|m| m.menu.items().ok()).unwrap_or_default();
+        let words: Vec<_> = rows.iter().filter_map(|row| row.as_menuitem().and_then(|row| row.text().ok())).collect();
+        answer(n, serde_json::json!({ "v": words }).to_string().as_bytes());
         continue;
       }
       // As the tray, the Dock and an alert do it, and the system with a link he presses.

@@ -120,6 +120,11 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
         await post('frame', { id: null })
       }
     },
+    crash() {
+      const pid = findPid(dataDir)
+      if (!pid) throw new Error('the app process is gone')
+      process.kill(pid, 'SIGKILL')
+    },
     async losePage() {
       const all = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((pid) => {
         try {

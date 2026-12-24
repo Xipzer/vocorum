@@ -72,11 +72,11 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
 let asked = 0
-async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'keys', expression: string): Promise<T | null> {
+async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
-  const answer = await run.ask(n, page === 'link' || page === 'face' ? `${page}\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
+  const answer = await run.ask(n, page === 'link' || page === 'face' || page === 'tray' ? `${page}\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
   if (answer === null) throw new Error(`the ${page} page did not answer: ${expression.slice(0, 120)}`)
   const { v, e, none } = JSON.parse(answer) as { v?: T; e?: string; none?: boolean }
   if (e) throw new Error(e)
@@ -135,7 +135,7 @@ async function check(what: string, does: () => Promise<unknown>) {
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
-const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.(), notified: (text: string) => run.notified(text), press: async (text: string) => { const link = await run.press?.(text); if (typeof link === 'string') await on('link', link); return !!link } }
+const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.(), crash: async () => (run.crash ? run.crash() : run.stop()), notified: (text: string) => run.notified(text), press: async (text: string) => { const link = await run.press?.(text); if (typeof link === 'string') await on('link', link); return !!link } }
 export type Kit = typeof kit
 
 win?.prepareWindows()
