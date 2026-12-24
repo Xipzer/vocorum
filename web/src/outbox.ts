@@ -34,7 +34,7 @@ import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { replyIn, setReply } from './reply.ts'
 import { keepText } from './keep-text.ts'
-import { justSent, nowStands, readJustSent } from './just-sent.ts'
+import { justSent, nowGiven, nowStands, readJustSent, wasGiven } from './just-sent.ts'
 import { snowflakeGt, store } from './store.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
@@ -1291,8 +1291,8 @@ const remind = () => {
 if (typeof window !== 'undefined') {
   store.senders.push({ waitingIn, arrived })
   // What localStorage lost as the page before ended (just-sent.ts) comes as from another window. His words may stand in
-  // the box again, as it lost that they had left it. One it still has left the box in the same step: the same words
-  // there are his next message.
+  // the box again, as it lost that they had left it. Of one it did not lose they left it in the same step: the words
+  // there now are his next message.
   void readJustSent().then((all) => {
     const put = (key: string, now: string) => {
       const was = localStorage.getItem(key)
@@ -1302,9 +1302,14 @@ if (typeof window !== 'undefined') {
     }
     for (const { key, now } of all) {
       if (localStorage.getItem(key) !== null || localStorage.getItem(LEGACY)?.includes(key.slice(PREFIX.length))) continue
+      if (wasGiven(key)) {
+        nowStands(key, null)
+        continue
+      }
       const o = JSON.parse(now) as Outgoing, box = `draft:${o.owner}:${o.channelId}`, words = (o.typed ?? o.content).trim(), typed = localStorage.getItem(box)?.trim()
       if (typed && !o.back && words.startsWith(typed)) put(box, '')
       put(key, now)
+      nowGiven(key)
     }
     if (all.length) void drain()
   }).catch(() => { /* as it was without it */ })

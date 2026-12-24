@@ -115,6 +115,34 @@ test.skipIf(!behaviour)('the same words typed again while the first are on their
   } finally { await here.context().close() }
 }, 60_000)
 
+// The page can end as the message is confirmed, before its second copy (just-sent.ts) is taken away.
+test.skipIf(!behaviour)('a copy that outlived its message takes nothing out of the box at the next start, and is not sent again', async () => {
+  const p = await f.page('desktop')
+  const copies = () => p.evaluate(() => new Promise<number>((done) => {
+    const open = indexedDB.open('vocorum-just-sent')
+    open.onsuccess = () => { const all = open.result.transaction('sent').objectStore('sent').count(); all.onsuccess = () => { open.result.close(); done(all.result) } }
+  }))
+  let posts = 0
+  p.on('request', (r) => { if (r.method() === 'POST' && /\/messages$/.test(r.url())) posts++ })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    for (const next of ['Fix', 'Fix the footer', 'Something else']) {
+      await p.evaluate(() => { IDBObjectStore.prototype.delete = (() => {}) as never })
+      await write(p, 'Fix the footer')
+      await expect.poll(() => kept(p)).toBe(0)
+      await expect.poll(copies).toBe(1)
+      await box(p).fill(next)
+      const before = posts
+      await p.reload()
+      await box(p).waitFor()
+      // The start has looked at it once it is taken away.
+      await expect.poll(copies).toBe(0)
+      expect([await box(p).inputValue(), posts - before]).toEqual([next, 0])
+      await box(p).fill('')
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the window it was written in shows another chat by then: the words and the file come back where the chat is open', async () => {
   const { here, there, site, on } = await pair(secret)
   const file = there.locator('li.upload-tile[aria-label="held.txt"]')

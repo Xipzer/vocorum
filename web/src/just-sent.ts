@@ -2,7 +2,12 @@
 // has it and WebKit writes it to the device half a second later: an app that ended before that had lost the message, out
 // of the box and nowhere else. A database has it within some 30 ms. Each message is here for its first minute, as it then
 // stands, and a start puts back the one localStorage has lost.
+//
+// Lost, not done with: a copy here may also outlive its message, where the page ended before it could be taken away.
+// So localStorage has a list of the last it was given, each written right after its message. One on it that is not
+// there any more was sent or taken back, and what stands in the box since is his next message.
 import { keptDb } from './device-db.ts'
+import { keepText } from './keep-text.ts'
 import { settled } from './kept-start.ts'
 
 const DB = 'vocorum-just-sent', STORE = 'sent'
@@ -23,14 +28,26 @@ const hold = (key: string) => {
   setTimeout(() => { if (held.delete(key)) change((rows) => rows.delete(key)) }, SURE_MS)
 }
 
-/** A message was just written to localStorage. */
-export function justSent(key: string, now: string) {
+const GIVEN = 'outbox:given', MOST = 30
+const given = () => (localStorage.getItem(GIVEN) ?? '').split(' ').filter(Boolean)
+/** localStorage had this one. Not knowing is no harm: it goes under its nonce, so a second time makes no second message. */
+export const wasGiven = (key: string) => given().includes(key)
+export function nowGiven(key: string) {
+  try { keepText(GIVEN, [...given().filter((k) => k !== key), key].slice(-MOST).join(' ')) } catch { /* full: as not known */ }
+}
+
+const write = (key: string, now: string) => {
   hold(key)
   change((rows) => rows.put({ key, now } satisfies Entry, key))
 }
+/** A message was just written to localStorage. */
+export function justSent(key: string, now: string) {
+  nowGiven(key)
+  write(key, now)
+}
 /** It stands otherwise there now, or (null) is done with. */
 export function nowStands(key: string, now: string | null) {
-  if (now) return void (held.has(key) && justSent(key, now))
+  if (now) return void (held.has(key) && write(key, now))
   held.delete(key)
   over.add(key)
   change((rows) => rows.delete(key))
