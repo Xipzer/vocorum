@@ -47,11 +47,13 @@ async function film(p: Page, selector: string, act: () => Promise<void>, ms: num
 const opening = (frames: Frame[], from: number) => {
   const drawn = frames.filter((r) => r.top !== null)
   const rest = drawn.at(-1)!.top!
-  const t0 = drawn[0]!.t
+  // Its clock runs from the last frame it still stood at its start: a busy machine draws the first one or two late,
+  // and that wait is told apart (`began`) from how fast it moves.
+  const t0 = drawn[Math.max(0, drawn.findIndex((r) => from - r.top! > 0.5) - 1)]!.t
   const way = drawn.map((r) => ({ at: Math.round(r.t - t0), done: +((from - r.top!) / (from - rest)).toFixed(3) }))
   const ninety = way.find((w) => w.done >= 0.9)?.at ?? Infinity
   const still = drawn.findIndex((r, i) => drawn.slice(i).every((s) => Math.abs(s.top! - rest) < 0.5))
-  return { way, ninety, rested: Math.round(drawn[still]!.t - t0) }
+  return { way, ninety, began: Math.round(t0 - drawn[0]!.t), rested: Math.round(drawn[still]!.t - t0) }
 }
 
 async function openMessageSheet(p: Page) {
@@ -77,6 +79,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the message
     // frame (Discord: 109 ms; it was 211), and stands still at its place by 400 ms.
     const open = opening(await film(p, '.sheet-layer.phone .sheet', () => openMessageSheet(p), 900), view)
     console.log('open', JSON.stringify(open))
+    expect.soft(open.began, 'opening: it stood at its start for').toBeLessThanOrEqual(150)
     expect.soft(open.ninety, 'opening: 90% of the way up at').toBeLessThanOrEqual(150)
     expect.soft(open.rested, 'opening: at rest at').toBeLessThanOrEqual(400)
     await p.waitForTimeout(300)
