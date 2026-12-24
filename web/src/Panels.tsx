@@ -57,7 +57,6 @@ import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
-import { BackgroundSign } from './BackgroundSign.tsx'
 import { shownState } from './background.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
@@ -2584,18 +2583,17 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const newest = useLast(thread.id)
   const state = session?.state
   const beside = shownState(session) === 'background'
-  const edge = EDGES.find((e) => e === state) ?? (unread ? 'unread' : undefined)
+  const edge = EDGES.find((e) => e === state) ?? (beside ? 'background' : unread ? 'unread' : undefined)
   const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = useRunAge(state === 'busy' ? session : undefined, sinceMs)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
   const age = useMessageAge(at, (time) => sinceMs(Date.now() - time))
-  const mark = [edge && edge !== 'unread' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), beside && 'In the background', unread && 'Unread messages'].filter(Boolean).join(', ')
+  const mark = [edge && edge !== 'unread' && edge !== 'background' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), beside && 'In the background', unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
-        {beside && <BackgroundSign />}
         <b>{plain(thread.name ?? '')}</b>
         {thread.lifecycle && <span className={`life ${thread.lifecycle}`} title={LIFECYCLE_NOTE[thread.lifecycle]}>{LIFECYCLE_TEXT[thread.lifecycle]}</span>}
       </button>

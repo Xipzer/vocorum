@@ -3,7 +3,6 @@ import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
-import { BackgroundSign } from './BackgroundSign.tsx'
 import { useInBackground } from './background.ts'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
@@ -974,7 +973,6 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       onOpen(thread.id)
     }} {...press} {...card.hover} {...pin?.props}>
       {state === 'busy' && <BusyHalo />}
-      {mark['data-thread-activity'] === 'background' && <BackgroundSign className="mark-background" />}
       <span className="channel-name"><E>{title}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
@@ -1158,7 +1156,6 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
-      {mark['data-thread-activity'] === 'background' && <BackgroundSign className="mark-background" />}
       <Icon name="link" size={14} />
       <span className="channel-name"><E>{name}</E></span>
       <DraftMark channelId={link.id} />
@@ -1286,7 +1283,6 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {session && state === 'busy' && <BusyHalo />}
-      {session && mark['data-thread-activity'] === 'background' && <BackgroundSign className="mark-background" />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}

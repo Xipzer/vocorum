@@ -19,7 +19,7 @@
 }
 /* The agent rests, its work goes on: open, where the working dot is full, and still. */
 .st.background {
-  box-shadow: inset 0 0 0 1.5px var(--busy);
+  box-shadow: inset 0 0 0 var(--open-line) var(--busy);
 }
 .st.done {
   background: var(--text-muted);

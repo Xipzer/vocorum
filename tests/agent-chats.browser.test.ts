@@ -30,11 +30,11 @@ for (const size of ['desktop', 'phone'] as const) {
         expect(inThread.length).toBeGreaterThan(2)
         expect(await around(channel, state, more)).toEqual(inThread)
       }
-      // The agent rests and its work goes on: the same ring at the row's edge, the same words over the box.
+      // The agent rests and its work goes on: the same open half at the row's edge, the same words over the box.
       const rests = { activity: { working: false, workers: false, background: 2, source: 'agent' } }
       for (const id of [thread, channel]) {
         await around(id, 'idle', rests, 'background')
-        expect(await p.locator(`[data-nav="${id}"] .mark-background`).count()).toBeGreaterThan(0)
+        expect(await p.locator(`[data-nav="${id}"]`).first().evaluate((el) => getComputedStyle(el, '::after').backgroundImage)).toContain('radial-gradient')
         await p.getByText('In the background').first().waitFor()
       }
     } finally { await f.stop() }

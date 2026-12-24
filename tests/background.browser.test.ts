@@ -196,6 +196,34 @@ test.skipIf(!ready)('the time of a run never begins anew as its subagents go on 
   } finally { await p.context().close() }
 })
 
+test.skipIf(!ready)('a card of the threads list has the working edge, open, and its name does not move', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Print the postcards' })
+  await thread.send('Two sheets are done.')
+  at = thread.id
+  items = fresh()
+  for (const size of ['desktop', 'phone'] as const) {
+    await report()
+    const phone = size === 'phone', p = await f.page(size, {}, { touch: phone, ios: phone })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (phone) {
+        await p.locator('.chat-header .chat-title').first().tap()
+        await p.locator('.channel-panel').getByRole('tab', { name: 'Threads' }).tap()
+      } else await p.locator('.chat-header button[aria-label="Threads"]').click()
+      const card = p.locator(`.panel-thread[data-thread="${thread.id}"]`)
+      const edge = () => card.evaluate((el) => { const s = getComputedStyle(el, '::before'); return { at: [s.left, s.top, s.width, s.height, s.borderRadius], name: el.querySelector('b')!.getBoundingClientRect().left - el.getBoundingClientRect().left, looks: `${s.backgroundImage} ${s.boxShadow}` } })
+      await expect.poll(() => card.getAttribute('data-edge')).toBe('background')
+      expect(await card.locator('.thread-open').getAttribute('aria-description')).toContain('In the background')
+      const open = await edge()
+      await report({ running: true, startedAt: Date.now() })
+      await expect.poll(() => card.getAttribute('data-edge')).toBe('busy')
+      const full = await edge()
+      expect({ ...full, looks: '' }).toEqual({ ...open, looks: '' })
+      expect(full.looks).not.toBe(open.looks)
+    } finally { await p.context().close() }
+  }
+})
+
 test.skipIf(!ready)('a job whose pace is known says when it is through', async () => {
   items = fresh()
   at = f.demo.thread.id
@@ -228,12 +256,14 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     const row = p.locator(`.channel-list [data-nav="${thread.id}"]`).first()
     await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('background')
     expect(await row.getAttribute('aria-description')).toContain('in the background')
-    const ring = row.locator('.st.background')
-    expect(await ring.count()).toBe(1)
-    // Whole: neither the list's edge nor the rail cuts it.
-    const [box, side] = [(await ring.boundingBox())!, (await p.locator('.sidebar').first().boundingBox())!]
-    expect(box.x).toBeGreaterThanOrEqual(side.x + 1)
-    expect([box.width, box.height]).toEqual([8, 8])
+    // The working half, open: the same place and size, cut by the same edge, and still.
+    const half = () => row.evaluate(async (el) => {
+      await Promise.all(el.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition).map((a) => a.finished))
+      const s = getComputedStyle(el, '::after')
+      return { at: [s.left, s.top, s.width, s.height, s.marginTop, s.borderRadius, s.borderWidth], full: s.backgroundColor !== 'rgba(0, 0, 0, 0)', open: s.backgroundImage.includes('radial-gradient'), halo: !!el.querySelector('.mark-halo') }
+    })
+    const open = await half()
+    expect(open).toMatchObject({ full: false, open: true, halo: false })
     const link = p.locator('.meta-beside')
     expect(await link.innerText()).toBe('4 in the background')
     await link.click()
@@ -250,6 +280,7 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     await p.keyboard.press('Escape')
     await report({ running: true })
     await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('busy')
+    expect(await half()).toEqual({ at: open.at, full: true, open: false, halo: true })
     await expect.poll(() => p.locator('.status-line').innerText()).not.toContain('In the background')
     expect(await p.locator('.strip-count').innerText()).toContain('4 running')
   } finally { await p.context().close() }

@@ -175,6 +175,8 @@
      working's pink and, with a pink accent, its cyan). */
   --ok-text: var(--ok);
   --busy-text: var(--busy);
+  /* The line of a working dot that is open, whole or half: the agent rests, its work goes on. */
+  --open-line: 1.5px;
   --info-text: #8c9fff;
   /* A diff's hunk line (@@ -1 +1 @@) is words, not a comment: the comment grey is below 4.5:1 on code. */
   --hunk-text: var(--text-muted);

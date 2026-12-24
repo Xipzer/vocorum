@@ -7,6 +7,8 @@
 :is(.side-panel, .threads-modal) .panel-thread[data-edge='waiting'] { --edge: var(--waiting); }
 :is(.side-panel, .threads-modal) .panel-thread[data-edge='failed'] { --edge: var(--danger); }
 :is(.side-panel, .threads-modal) .panel-thread[data-edge='unread'] { --edge: var(--text-strong); }
+/* The agent rests, its work goes on: the working edge, open inside and still. */
+:is(.side-panel, .threads-modal) .panel-thread[data-edge='background']::before { background: linear-gradient(to right, transparent calc(4px - var(--open-line)), var(--busy) calc(4px - var(--open-line)) 4px, transparent 4px) padding-box; }
 /* Only a working edge breathes. */
 :where(html:not([data-motion='reduce'])) :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation: thread-edge-breathe 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
 [data-lowfps] :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation-timing-function: steps(6); }
@@ -147,6 +149,10 @@
     height: 20px;
     margin-top: -10px;
     border-radius: 0 4px 4px 0;
+  }
+  .side-panel .thread-group > .panel-thread[data-edge='background']::before {
+    background: none;
+    box-shadow: inset calc(-1 * var(--open-line)) 0 var(--busy), inset 0 var(--open-line) var(--busy), inset 0 calc(-1 * var(--open-line)) var(--busy);
   }
 }
 
