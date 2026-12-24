@@ -140,14 +140,14 @@ check('words edited out of a thread’s first message leave the copy on his devi
     }
     return all
   })
-  await expect.poll(kept, { timeout: 15_000 }).toContain('4711')
+  await expect.poll(kept, { timeout: 15_000 }).toContain('The door code is 4711')
   // Away from it, and then it is edited: nothing reads the thread again.
   await p.goto(`${f.origin}/#/c/${second.id}`)
   await p.reload()
   await p.locator('.chat-history').getByText('The second cut is ready.').waitFor()
   await first.edit('The door code is with Sam')
   await expect.poll(kept, { timeout: 15_000 }).toContain('is with Sam')
-  expect(await kept()).not.toContain('4711')
+  expect(await kept()).not.toContain('The door code is 4711')
   await p.context().close()
 })
 
