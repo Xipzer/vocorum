@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
+import { refused, useWhenBack } from './known.ts'
 import { Confirm, Feedback, Group, Radios, useFeedback } from './SettingsKit.tsx'
 
 type Choice = TalkStrength | 'none'
@@ -13,16 +14,18 @@ const GOOD = { best: 'Hears you sooner, and its voice begins at once.', light: '
 export function useTalkSetup() {
   const [now, setNow] = useState<Setup | null>(null)
   const [lost, setLost] = useState(false)
+  const [again, setAgain] = useState<number | null>(0)
   const open = useRef(true)
   const loading = now?.state === 'loading'
   useEffect(() => {
     open.current = true
     // Refused, or a hub without it: no row. Once it was there, no answer is said.
-    const read = () => api.talkSetup().then((said) => { if (open.current) { setNow(said); setLost(false) } }, () => { if (open.current) setLost(true) })
+    const read = () => api.talkSetup().then((said) => { if (open.current) { setNow(said); setLost(false) } }, (e) => { if (open.current) { setLost(true); if (refused(e)) setAgain(null) } })
     void read()
     const timer = loading ? setInterval(read, 2000) : undefined
     return () => { open.current = false; clearInterval(timer) }
-  }, [loading])
+  }, [loading, again])
+  useWhenBack(lost && again !== null, () => setAgain((n) => (n ?? 0) + 1))
   if (!now) return null
   const { strength, state, percent = 0, why } = now
   return {

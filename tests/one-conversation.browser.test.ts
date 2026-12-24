@@ -14,13 +14,13 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await desk?.stop(); await f?.stop() })
 
-async function edit(size: 'desktop' | 'phone' = 'desktop', { offered = true, answer }: { offered?: boolean; answer?: object } = {}) {
+async function edit(size: 'desktop' | 'phone' = 'desktop', { offered = true, answer, status = 200 }: { offered?: boolean; answer?: object; status?: number } = {}) {
   const p = await f.page(size)
   const asked: string[] = []
   p.on('request', (r) => { if (r.url().endsWith('/coordinator')) asked.push(r.method()) })
   // A hub from before the switch does not say it.
   if (!offered) await rewriteState(p, (s) => ({ ...s, features: (s.features ?? []).filter((x: string) => x !== 'channel-coordinator') }))
-  if (answer) await p.route('**/coordinator', (r) => r.fulfill({ json: answer }))
+  if (answer) await p.route('**/coordinator', (r) => r.fulfill({ status, json: answer }))
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   if (size === 'phone') { await p.locator('.chat-header .chat-title').first().tap(); await p.getByRole('button', { name: 'More options' }).tap() }
   else await p.locator('.chat-header button[aria-label="More"]').first().click()
@@ -85,4 +85,21 @@ test.skipIf(!behaviour)('no agent there: no row; and a hub that does not offer i
   await quiet.p.waitForTimeout(500)
   expect([quiet.asked, await quiet.sw.count()]).toEqual([[], 0])
   await quiet.p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('no answer as it opens: the switch comes by itself once the hub is back; where he may not, it is not asked again', async () => {
+  for (const [status, comes] of [[503, true], [403, false]] as const) {
+    const { p, sw, asked } = await edit('desktop', { answer: { error: 'no' }, status })
+    await expect.poll(() => asked.length).toBe(1)
+    await p.waitForTimeout(300)
+    expect(await sw.count()).toBe(0)
+    await p.unroute('**/coordinator')
+    await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+    if (comes) await sw.waitFor()
+    else {
+      await p.waitForTimeout(500)
+      expect(asked).toEqual(['GET'])
+    }
+    await p.context().close()
+  }
 }, 60_000)

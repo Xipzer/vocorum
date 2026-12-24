@@ -86,9 +86,13 @@ test.skipIf(!ready)('what is here already is changed without a question, and a h
     await expect.poll(() => chosen).toEqual(['light'])
     await p.context().close()
     const q = await f.page('desktop')
+    let asked = 0
+    await q.route('**/client/talk/setup', (r) => { asked++; return r.fulfill({ status: 403, json: { error: 'no' } }) })
     await f.go(q, `#/c/${f.demo.kimaki.id}`)
     await health(q, 'desktop')
     await q.locator('.settings-health-row').first().waitFor()
+    await expect.poll(() => asked).toBeGreaterThan(0)
+    await q.waitForTimeout(300)
     expect(await q.getByRole('radiogroup', { name: 'Talk' }).count()).toBe(0)
     await q.context().close()
   } else await p.context().close()
@@ -139,5 +143,21 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`among the
     await p.waitForTimeout(500)
     expect(await row.count()).toBe(0)
   }
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('no answer as the page opens: Talk comes by itself once the hub is back', async () => {
+  const p = await f.page('desktop')
+  let away = true
+  await p.route('**/client/talk/setup', (r) => (away ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fulfill({ json: { state: 'none', strength: null, options: [best, light] } })))
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await health(p, 'desktop')
+  await p.locator('.settings-health-row').last().waitFor()
+  const group = p.getByRole('radiogroup', { name: 'Talk' })
+  await p.waitForTimeout(300)
+  expect(await group.count()).toBe(0)
+  away = false
+  await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+  await group.waitFor()
   await p.context().close()
 }, 60_000)

@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api, type Channel, type ChannelConversation } from './api.ts'
+import { refused, useWhenBack } from './known.ts'
 import { Feedback, Group, Item, useFeedback } from './SettingsKit.tsx'
 import { machineName } from './store.ts'
 import { Switch } from './Switch.tsx'
@@ -12,15 +13,19 @@ const LABEL = 'One conversation'
 
 export function OneConversation({ channel }: { channel: Channel }) {
   const [now, setNow] = useState<ChannelConversation | null>(null)
+  const [unread, setUnread] = useState(false)
   const [saving, setSaving] = useState(false)
   const open = useRef(true)
   const feedback = useFeedback({ latestOnly: true, target: `conversation:${channel.id}` })
+  // Refused (he may not): no row. No answer: none until the hub is back.
+  const read = () => void api.channelConversation(channel.id).then((said) => { if (open.current) { setNow(said); setUnread(false) } }, (e) => { if (open.current) setUnread(!refused(e)) })
   useEffect(() => {
     open.current = true
-    // Refused (he may not), or no answer: no row.
-    void api.channelConversation(channel.id).then((said) => { if (open.current) setNow(said) }, () => {})
+    read()
     return () => { open.current = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id])
+  useWhenBack(unread, read)
   if (!now?.machine) return null
   const name = machineName(now.machine)
   const why = now.state === 'away' ? `${name} is off or not connected.` : now.state === 'old' ? `Update ${name} to use this.` : null
