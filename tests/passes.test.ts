@@ -274,6 +274,7 @@ test('a link in a place that cannot use one is taken out, and a plain message to
   const n = number(edited.body.content)
   expect(edited.body.content).not.toContain('vocorum-pass:')
   const told = await call(mia, '/hub/questions', { key: `key-${++count}-aaaa`, from: chat, to: n, text: 'hello', answer: false })
+  expect((await call(mia, '/hub/questions', { key: `key-${++count}-aaaa`, from: chat, to: n, text: 'hello', answer: false, fyi: true })).status).toBe(409)
   expect(told).toMatchObject({ status: 200, body: { id: expect.any(String), state: 'answering' } })
   expect(messageText(`look: ${link}`)).toBe('look: [a pass was taken out here: paste it in a message to your agent]')
   expect(maskSecrets(`it said ${link} there`)).not.toContain(link.slice(20, 60))

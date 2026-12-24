@@ -25,6 +25,8 @@ import { LONGEST_MS } from './thread-reading.ts'
 
 /** Said by a bot that takes questions, and by a hub that keeps them. */
 export const QUESTIONS_FEATURE = 'questions-v1'
+/** Said by a hub that is asked before an agent writes to another one of its own computer (/hub/questions/may). */
+export const MAY_FEATURE = 'agent-sends-v1'
 /** In /client/state features: the two routes below for the app, and THREAD_QUESTIONS. */
 export const LIAISON_FEATURE = 'liaison-v1'
 const STOP = 'QUESTION_STOP'
@@ -147,9 +149,10 @@ export class Questions {
     if (before) return this.standing(before)
     const again = this.sent.get(`${machine.toLowerCase()} ${key}`)
     if (again) return { message: again.message, computer: again.computer, name: again.name, online: this.hub.inbox.online(again.computer) }
+    if (this.hub.passes.carries(to) && body['fyi'] === true) throw new Declined('A friend’s thread takes only questions, and this needs no answer. Nothing was sent', 'pass')
     if (this.hub.passes.carries(to)) return this.askFriend(machine, { key, from, to, text })
     // First of all, and one no for all: anything else said would say that the thread is there.
-    const threads = (wantsAnswer ? null : await this.hub.threadReading.mayAnswer(machine, from, to)) ?? (await this.hub.threadReading.mayAsk(machine, from, to))
+    const answers = wantsAnswer ? null : await this.hub.threadReading.mayAnswer(machine, from, to), threads = answers ?? (await this.hub.threadReading.mayAsk(machine, from, to))
     if (threads.from.id === threads.to.id) throw new Declined('This is your own thread', 'own-thread')
     const { machine: other } = await this.hub.inbox.machineIn(threads.to.id)
     if (!other) throw new Declined('No agent works in that thread', 'no-agent')
@@ -159,6 +162,7 @@ export class Questions {
     // `name`: how the asking side lists its contact.
     const words = masked(text), message = generateSnowflake(), name = await this.nameOf(threads.to.id)
     if (!wantsAnswer) {
+      await this.hub.threadReading.wrote(threads.from.id, threads.to.id, !answers)
       // As one computer's Kimaki names itself to another's when it sends by itself.
       await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine, ...(body['fyi'] === true && { fyi: true }) } })
       for (const [sent, { at }] of this.sent) if (Date.now() - at > 10 * SWEEP_MS) this.sent.delete(sent)
@@ -367,6 +371,12 @@ export class Questions {
     if (pathname === '/hub/questions' && req.method === 'POST') {
       const body = await readJson(req, 256 * 1024)
       return this.serial(() => this.ask(machine, body))
+    }
+    if (pathname === '/hub/questions/may' && req.method === 'POST') {
+      const body = await readJson(req)
+      const [from, to] = [body['from'], body['to']].map((id) => (typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id) ? id : bad('from and to must be threads')))
+      await this.hub.threadReading.mayWrite(machine, from!, to!)
+      return {}
     }
     if (pathname === '/hub/questions' && req.method === 'GET') {
       await this.sweep()

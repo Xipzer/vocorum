@@ -33,7 +33,7 @@ import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
 import { ACTIVITY_FEATURE } from './thread-activity.ts'
 import { DELIVERY_FEATURE, RELAY_FEATURE } from './inbox.ts'
-import { QUESTIONS_FEATURE } from './questions.ts'
+import { MAY_FEATURE, QUESTIONS_FEATURE } from './questions.ts'
 
 export const FEATURE = 'delivery'
 // A bot that can hand its agent a message without stopping it; a hub that can join messages (client-api.ts joined).
@@ -494,7 +494,7 @@ export class AgentQueues {
     this.hub.carried.spoke(machine)
     this.hub.sessions.checkMachines()
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, SECRET_ASK_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, QUESTIONS_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, SECRET_ASK_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, QUESTIONS_FEATURE, MAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.

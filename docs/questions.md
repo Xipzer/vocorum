@@ -23,7 +23,8 @@ With the machine's hub bot credential. A bot that takes questions says `question
 | Request | |
 |---|---|
 | `POST /hub/questions {key, from, to, text}` | `{id, state, computer, online, round, message}`. The same `key` from the same computer gives the same question. 404 for every no about rights, before anything else is said. Then 409 with a `reason`: `own-thread`, `no-agent`, `cannot-take` (that Kimaki needs an update, or has a bot user of its own), `too-many` (10 open for each thread), `rounds` |
-| the same with `answer: false`, and `session` of the asking agent | to a friend's thread it is a question, as above. To any other only the message in L: `{message, computer, online}`. With `fyi: true` it starts no run there: it is laid down for the next one. How it stands: `GET /hub/relays/{message}` (`delivery.md`) |
+| the same with `answer: false`, and `session` of the asking agent | to a friend's thread it is a question, as above. To any other only the message in L: `{message, computer, online}`. A friend's thread takes no `fyi`. With `fyi: true` it starts no run there: it is laid down for the next one. How it stands: `GET /hub/relays/{message}` (`delivery.md`) |
+| `POST /hub/questions/may {from, to}` | both threads are this computer's own, so its bot writes there itself: `{}` when its agent may, else 404 with why. By rules 1 to 4 below, or as an answer; asked for every send of an agent when the hub says `agent-sends-v1`. A thread this hub does not have, and a computer that is not trusted in full, are not judged |
 | `POST /hub/questions/{id}/state` | the asked computer alone: `{state: 'answering', for_person?, asleep_until?}`, `{state: 'answered', text}`, `{state: 'failed', reason}` with `person`, `halted`, `replaced`, `error`, `restart`, `refused` or `empty`. 409 when it is over: then its run is to be stopped |
 | `POST /hub/questions/{id}/stop` | the asking computer alone takes it back; answers with the state it has now |
 | `GET /hub/questions` | `{owes, asked}`: what this computer still has open, asked for at every hello. `taken`: its bot said that it starts it |
@@ -53,7 +54,13 @@ that a stop of the hub cut off is written into S within a minute of its next sta
    (`thread_behind`). Else somebody in S could have L's agent read a third thread for him.
 
 Without `answer` L answers by a message of its own. Whoever was written to in the last week may do that as long as S may read L, by rule 1
-(`mayAnswer`): what holds the other way round does not matter to an answer. Three times for one message, as whoever gives orders in L may have none to give in S.
+(`mayAnswer`): what holds the other way round does not matter to an answer. Three times for one message, as whoever gives orders in L may have none to give in S;
+and an answer is no asking that could be answered in turn.
+
+Between two threads of one computer the second rule leaves out who writes in S and whose words its agent never gets.
+
+A friend's question ends with the run that answers it. If the asked agent wrote to a third one meanwhile and ended its turn, the friend
+gets what it said until then.
 
 Six rounds between the same two threads, both ways, then neither asks the other and one line in both says so. A person who may read both
 and writes in one of them sets it to 0.

@@ -351,6 +351,47 @@ test('who was written to may answer, as long as the other may read there', async
   expect(JSON.stringify(await rows(from))).not.toContain('the plans')
 })
 
+test('who wrote in the asking thread does not count as new there when the answer comes, somebody from a third one does', async () => {
+  const [from, to] = await pair('back')
+  await withFriend(desk.guild)
+  await write(friend, from, 'I want to know the plans')
+  await write(owner, from, `ask <#${to}>`)
+  const send = (bot: Bot, a: string, b: string) => ask(bot, a, b, 'a line', { answer: false }).then((r) => r.status)
+  expect([await send(desk, from, to), await send(laptop, to, from), await send(desk, from, to), await send(laptop, to, from)]).toEqual([200, 200, 200, 200])
+  // He writes in another thread, whose agent then writes to the one that answers: from there he is new.
+  const third = await thread(laptop, 'Third back')
+  await t.hub.twin.prisma.guildMember.create({ data: { guildId: laptop.guild, userId: friendId, roles: '[]' } })
+  t.hub.access.invalidate()
+  await write(friend, third, 'and the other plans?')
+  await t.hub.threadReading.standBehind(third, to)
+  await t.hub.twin.prisma.guildMember.deleteMany({ where: { userId: friendId, guildId: laptop.guild } })
+  t.hub.access.invalidate()
+  expect(await send(desk, from, to)).toBe(200)
+  await send(laptop, to, from)
+  expect(await send(desk, from, to)).toBe(404)
+})
+
+test('two threads of one computer: its bot asks first, by the same rules, and an answer is one', async () => {
+  const { parent_id } = await api(desk, `/channels/${desk.project}`)
+  const own = { ...desk, project: (await owner.json(`/client/guilds/${desk.guild}/channels`, { method: 'POST', json: { name: 'back-room', type: 0, parent_id, permission_overwrites: [{ id: desk.guild, type: 0, allow: '0', deny: '1024' }] } })).id }
+  const [shop, till, quiet] = [await thread(desk, 'Shop Till'), await thread(desk, 'Till Drawer'), await thread(own, 'Quiet Drawer')]
+  const may = async (from: string, to: string) => (await call(desk, '/hub/questions/may', { from, to })).status
+  // Alone he notices nothing, also with a channel an agent works in.
+  expect([await may(shop, till), await may(till, shop), await may(shop, desk.project), await may(desk.project, shop)]).toEqual([200, 200, 200, 200])
+  // Somebody reads and writes in the first and not in the quiet one.
+  await withFriend(desk.guild)
+  await write(friend, shop, 'have the drawer opened')
+  expect([await may(shop, quiet), await may(quiet, shop)]).toEqual([404, 404])
+  // He gives no orders here, so between two he reads nothing is kept from him, and the agents go on.
+  expect(await may(shop, till)).toBe(200)
+  await write(owner, shop, `ask <#${quiet}>`)
+  expect([await may(shop, quiet), await may(quiet, shop)]).toEqual([200, 200])
+  expect([await may(quiet, shop), await may(quiet, shop), await may(quiet, shop)]).toEqual([200, 200, 404])
+  // A thread this hub does not have is on Discord alone, and another computer has nothing to ask here.
+  expect(await may(shop, '1300000000000000099')).toBe(200)
+  expect((await call(laptop, '/hub/questions/may', { from: shop, to: quiet })).status).toBe(404)
+})
+
 test('in the app: no name of a thread somebody may not see, and only who reads one of them hears of it', async () => {
   const [from, to] = await pair('app')
   await withFriend(desk.guild)
