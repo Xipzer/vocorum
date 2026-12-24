@@ -168,6 +168,13 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     await signedIn()
     await until('the word', () => notified('still on version'))
   })
+  if (linux) await check('Ctrl+Q ends the app: a desktop without a tray has nothing else that does', async () => {
+    await on('own', `(dispatchEvent(new KeyboardEvent('keydown', { key: 'q', ctrlKey: true })), 1)`).catch(() => null)
+    await until('the hub to lose the app', () => !A.hub.events.connections().some((c) => c.kind === 'app'))
+    await stop()
+    await open(true)
+    await signedIn()
+  })
   await check('one that filled the screen does so again, and gets its size back', async () => {
     await invoke('window_control', { action: 'toggle_maximize' })
     await until('it to fill the screen', () => invoke('window_maximized'))

@@ -444,7 +444,7 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
     None => builder,
   };
   #[cfg(target_os = "linux")]
-  let builder = builder.initialization_script(zoom::SCRIPT);
+  let builder = builder.initialization_script(zoom::SCRIPT).initialization_script(closing::SCRIPT);
   #[cfg(desktop)]
   let builder = builder
     .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
@@ -979,6 +979,10 @@ fn window_control(home: Home, action: String) -> Result<(), String> {
     }
     "close" => window.close(),
     "drag" => window.start_dragging(),
+    "quit" => {
+      home.app.exit(0);
+      Ok(())
+    }
     _ => return Err("unknown window action".into()),
   }
   .map_err(|e| e.to_string())

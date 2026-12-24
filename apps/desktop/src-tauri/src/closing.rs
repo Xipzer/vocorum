@@ -9,6 +9,15 @@ use tauri::{AppHandle, CloseRequestApi, Manager};
 use crate::homes::{shell, Home};
 use crate::{hubs, MAIN};
 
+/// Some Linux desktops have no tray, so an app whose window he closed goes on with nothing that could end it: Ctrl+Q does, as
+/// in other programs there. The page hears it, as WebKitGTK has no hook for the app's keys.
+#[cfg(target_os = "linux")]
+pub const SCRIPT: &str = "if (window === window.top) addEventListener('keydown', (e) => {
+  if (e.key !== 'q' || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return
+  e.preventDefault()
+  window.__TAURI_INTERNALS__.invoke('window_control', { action: 'quit' })
+}, true)";
+
 static TUCKED: AtomicBool = AtomicBool::new(false);
 /// How long nothing has run before the window goes: a message leaves right after its last file.
 const QUIET: u8 = 5;
