@@ -34,8 +34,10 @@
   /* The text starts under the page's own: its 8 inset, 20 icon and 8 gap. */
   --settings-sub-indent: 36px;
   --set-beam-ms: calc(var(--fast) * 1.25);
-  /* The page's column: 776px, and from a 1920px window on it grows with it (1077px at 2560, 1678px at 3840). */
-  --set-column: calc(776px + var(--past-1920) * 0.47);
+  /* The page's column: 776px, and from a 1920px window on it grows with it (1077px at 2560), up to where the eye still
+     goes from a name to its switch without losing the line. */
+  --set-column-most: 1200px;
+  --set-column: min(var(--set-column-most), 776px + var(--past-1920) * 0.47);
 }
 /* The whole screen on an iPad (under its status bar, as the app's web view is): the nav, the page and
    the close keep the room they have in a window with no bar, under the bar, as Discord's iPad pages
@@ -422,8 +424,8 @@ html[data-chrome]:has(.settings-window) .titlebar {
 }
 .settings-layer.dialog .settings-content {
   /* As Discord's while the card is as large as its own (the page is 1148px wide), then half of what the page gains:
-     876px in a 2560px window, 1676px at 3840. */
-  max-width: calc(776px + max(0px, 100% - 1148px) * 0.5);
+     876px in a 2560px window, never past --set-column-most. */
+  max-width: min(var(--set-column-most), 776px + max(0px, 100% - 1148px) * 0.5);
   width: 100%;
   margin: 0 auto;
   padding: 64px 40px 80px;

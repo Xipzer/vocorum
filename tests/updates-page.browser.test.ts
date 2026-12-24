@@ -560,7 +560,7 @@ test.skipIf(!ready)('in the app on a very wide window status and devices stay on
   const page = await open({ checked: checked() }, { app: APP, devices })
   await page.locator('.update-devices').waitFor()
   // How wide the column is there: tests/settings-wide.browser.test.ts.
-  for (const size of [{ width: 2560, height: 1300, column: 875 }, { width: 3840, height: 2160, column: 1675 }]) {
+  for (const size of [{ width: 2560, height: 1300, column: 875 }, { width: 3840, height: 2160, column: 1200 }]) {
     await page.setViewportSize(size)
     // After a resize the dialog takes its new size over a frame or two (and its width may ease): read once it has.
     const measure = () => page.evaluate(() => {

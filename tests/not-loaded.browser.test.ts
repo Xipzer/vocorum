@@ -20,7 +20,7 @@ const middle = (p: Page, room: string, says: string) => p.locator(`${room} .not-
   return { across: Math.round(Math.abs(mid(a, 'x') - mid(b, 'x'))), down: Math.round(Math.abs(mid(a, 'y') - mid(b, 'y'))), buttons: [...el.querySelectorAll('button')].map((x) => x.textContent), red: el.matches('[data-edge]') || !!el.querySelector('[data-edge], .error-note') }
 }, room)
 
-for (const [name, size, mode] of [['computer', 'desktop', {}], ['iPad', { width: 1180, height: 820 }, { ios: true }], ['phone', 'phone', { ios: true }]] as Array<[string, Size, { ios?: boolean }]>)
+for (const [name, size, mode] of [['computer', 'desktop', {}], ['iPad', { width: 1180, height: 820 }, { ios: true, touch: true }], ['phone', 'phone', { ios: true }]] as Array<[string, Size, { ios?: boolean; touch?: boolean }]>)
   test.skipIf(!behaviour)(`${name}: a chat and a document say it in the middle of their room, older messages in one line`, async () => {
     const p = await f.page(size, {}, mode)
     try {
@@ -41,7 +41,7 @@ for (const [name, size, mode] of [['computer', 'desktop', {}], ['iPad', { width:
       await expect.poll(async () => { await p.locator('.chat-history').evaluate((el) => { el.scrollTop = 0 }); return p.getByText("Couldn't load earlier messages.").count() }, { timeout: 15_000 }).toBe(1)
       const line = p.locator('.history-edge .not-loaded')
       // A scroll asks once more, and the line is away for that moment.
-      await expect.poll(() => line.evaluateAll((all) => all.map((el) => [el.classList.contains('line'), el.querySelector('svg') === null, el.getBoundingClientRect().height <= 48, [...el.querySelectorAll('button')].map((b) => b.textContent).join()]))).toEqual([[true, true, true, 'Retry']])
+      await expect.poll(() => line.evaluateAll((all) => all.map((el) => [el.classList.contains('line'), el.querySelector('svg') === null, el.getBoundingClientRect().height <= 48, [...el.querySelectorAll('button')].map((b) => `${b.textContent} ${!matchMedia('(pointer: coarse)').matches || b.getBoundingClientRect().height >= 44}`).join()]))).toEqual([[true, true, true, 'Retry true']])
       // The hub says no: a line that only broke goes on by itself (tests/workspace-loading.browser.test.ts).
       down = /\/attachments\//
       await p.evaluate((id) => { window.dispatchEvent(new CustomEvent('vocorum:workspace-open', { detail: { attachment: id } })) }, file)
