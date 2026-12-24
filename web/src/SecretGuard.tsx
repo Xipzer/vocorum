@@ -110,7 +110,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
               Move to vault
             </button>
             <button type="button" className="button small" disabled={busy} onClick={() => void run(() => onSend(text, true))}>
-              {editing ? 'Save anyway' : 'Send anyway'}
+              <Waits on={busy && !form} failed={!!error}>{editing ? 'Save anyway' : 'Send anyway'}</Waits>
             </button>
             <button type="button" className="button small" disabled={busy} onClick={onCancel}>
               Cancel

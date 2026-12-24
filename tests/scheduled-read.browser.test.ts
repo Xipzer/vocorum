@@ -407,7 +407,7 @@ for (const action of ['Cancel', 'Done', 'Later']) for (const change of ['refresh
     else f.refresh()
     await f.answer(++reads, [item])
     expect.soft(await button.isDisabled()).toBe(true)
-    if (action !== 'Cancel') expect.soft(await row.locator('.reminder-actions button:disabled').count()).toBe(2)
+    if (action !== 'Cancel') expect.soft(await row.locator('.reminder-actions button:is(:disabled, [aria-disabled=true])').count()).toBe(2)
     await button.evaluate(el => (el as HTMLButtonElement).click())
     const settled = f.p.waitForResponse(r => r.request().method() !== 'GET')
     f.deletion.resolve()

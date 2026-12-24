@@ -191,3 +191,23 @@ check('in the phone app a hold opens a run\'s menu, Select starts a selection wi
     expect(calls).toHaveLength(2)
   } finally { await p.context().close() }
 }, 60_000)
+
+check('a Stop under way shows its ring on that run alone, also once the pointer has left', async () => {
+  const { p, list, sessions } = await dashboard()
+  try {
+    let answer = () => {}
+    const held = new Promise<void>((go) => { answer = go })
+    await p.route('**/client/commands', async r => { await held; await r.fulfill({ json: { acknowledged: true } }) })
+    const row = (i: number) => list.locator('.run-row', { hasText: sessions[i]!.title }), one = row(0), other = row(1)
+    if (stage) await one.screenshot({ path: `${shots}/run-row.png` })
+    await one.hover()
+    await one.getByRole('button', { name: 'Stop' }).click()
+    await p.mouse.move(2, 2)
+    await one.locator('.run-tools .send-mark').waitFor()
+    expect(await one.locator('.run-tools').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
+    expect(await other.locator('.send-mark').count()).toBe(0)
+    if (stage) await one.screenshot({ path: `${shots}/run-stopping.png` })
+    answer()
+    await one.locator('.run-tools .send-mark').waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 60_000)

@@ -110,7 +110,7 @@ test.skipIf(!ready)('with muted channels hidden: a collapsed category keeps its 
   await p.route('**/client/guilds/*/settings', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The hub is restarting"}' }))
   await p.locator('.side-title').click()
   await p.getByRole('menuitemcheckbox', { name: 'Hide Muted Channels' }).click()
-  await p.getByText('The hub is restarting').waitFor()
+  await p.getByText('Muted channels are still hidden.').waitFor()
   await p.locator('.side-title').click()
   expect(await p.getByRole('menuitemcheckbox', { name: 'Hide Muted Channels' }).getAttribute('aria-checked')).toBe('true')
 }, 60_000)

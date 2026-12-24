@@ -41,8 +41,8 @@
 @media (hover: hover) {
   .run-tools [aria-label="Dismiss"]:hover { color: var(--text-strong); background: var(--fill-hover); }
 }
-.run-row:focus-within .run-tools { opacity: 1; pointer-events: auto; }
-.run-row:focus-within:has(.run-tools) .ov-age { visibility: hidden; }
+.run-row:is(:focus-within, [data-doing='Stop']) .run-tools { opacity: 1; pointer-events: auto; }
+.run-row:is(:focus-within, [data-doing='Stop']):has(.run-tools) .ov-age { visibility: hidden; }
 /* Hovering brings the checkbox and the tools up only where a pointer hovers. On touch a hold opens
    the row's menu (Select, Dismiss), Select in the head shows every checkbox, and a coarse pointer
    has no tools. */
@@ -55,6 +55,7 @@
 .run-model { color: var(--text-muted); font: 500 13px/18px var(--font); }
 .run-model button { min-height: 30px; gap: 6px; padding: 0 6px; border-radius: var(--r-control); overflow-wrap: anywhere; }
 .run-model button:first-child { min-width: 0; }
+.run-model .wait-line { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .run-model .provider-mark { flex: none; }
 .run-model button:not(:first-child) { flex: none; }
 @container runs (width < 560px) {

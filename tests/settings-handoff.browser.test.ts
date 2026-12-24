@@ -249,7 +249,7 @@ test.skipIf(!ready)('two refused notification levels return to the last confirme
     await next
     expect(await selected()).toBe('nothing')
     second.resolve()
-    await p.getByText('Denied: nothing', { exact: true }).waitFor()
+    await p.getByText('The notification setting was not changed. Denied: nothing', { exact: true }).waitFor()
     expect(await selected()).toBe('mentions')
   } finally { first.resolve(); second.resolve(); await p.context().close() }
 }, 30_000)

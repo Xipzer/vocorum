@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, type LocalMachine } from './api.ts'
 import { Confirm } from './Confirm.tsx'
+import { PressButton } from './PressButton.tsx'
 import { Empty } from './Empty.tsx'
 import type { IconName } from './icons.tsx'
 import { machineName, store, useStore } from './store.ts'
@@ -87,7 +88,7 @@ export function useConnectComputer(): Connecting | null {
   const tell = (request: () => Promise<LocalMachine>) => {
     const viewer = store.viewerGuard()
     setFailed(false)
-    void request().then((next) => hear(next, viewer), () => { if (viewer()) setFailed(true) })
+    return request().then((next) => hear(next, viewer), () => { if (viewer()) setFailed(true); return false })
   }
   const named = machineName(local.machine ?? local.computer)
   const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${named} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
@@ -109,14 +110,14 @@ export function useConnectComputer(): Connecting | null {
     bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.saved ?? (local.gotMb ?? 0) / local.ofMb)}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
     button: working && local.here && local.stage === 'install' ? (
-      <button type="button" className="button small" onClick={() => tell(api.cancelConnect)}>Cancel</button>
+      <PressButton className="button small" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
     ) : working || !local.here || theirs ? null : (
       <button type="button" className="button small primary" onClick={() => setAsking(true)}>
         {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
       </button>
     ),
     question: asking && (
-      <Confirm title={`${stopped ? 'Start' : 'Connect'} ${named}?`} action={stopped ? 'Start' : 'Connect'} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); tell(api.connectComputer) }}>
+      <Confirm title={`${stopped ? 'Start' : 'Connect'} ${named}?`} action={stopped ? 'Start' : 'Connect'} onCancel={() => setAsking(false)} onConfirm={() => tell(api.connectComputer).finally(() => setAsking(false))}>
         <p>Your agent runs on this computer and can use its files and programs. It starts with the computer.</p>
         {local.needs && <p>It needs Kimaki, a free program: {local.needs.downloadMb} MB to download, {local.needs.diskMb} MB on disk.</p>}
       </Confirm>

@@ -1829,7 +1829,7 @@ const MessageItem = memo(function MessageItem({
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
         {pressFailed && !away && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
-        {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
+        {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void orNotDone(api.dismissReply(channelId, message.id), 'Not dismissed.').then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>
             {reactionsShown.map((r) => (

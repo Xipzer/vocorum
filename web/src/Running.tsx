@@ -13,6 +13,7 @@ import { useStable } from './stable.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
+import { Waits, WaitsLink } from './WaitRing.tsx'
 
 type Props = {
   items: SessionSummary[]; names: (s: string) => string; onOpen: (id: string) => void; onDismiss: (s: SessionSummary, undo?: boolean) => void
@@ -21,13 +22,13 @@ type Props = {
 type Act = (kind: RunAction, runs: SessionSummary[], anchor: Element) => void
 const info = (label: string): SheetAction => ({ label, disabled: true, run() {} })
 
-function StopButton({ runs, act, busy, icon = false }: { runs: SessionSummary[]; act: Act; busy: boolean; icon?: boolean }) {
+function StopButton({ runs, act, busy, on, icon = false }: { runs: SessionSummary[]; act: Act; busy: boolean; on: boolean; icon?: boolean }) {
   const canStop = useStore(() => runs.every(supportsStop))
-  return <button className={icon ? 'icon-button' : undefined} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)}>{icon ? <Icon name="stop" size={18} /> : 'Stop'}</button>
+  return <button className={icon ? 'icon-button' : undefined} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)}>{icon ? <Waits icon="stop" size={18} on={on} failed={null} /> : <Waits on={on} failed={null}>Stop</Waits>}</button>
 }
 
-const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, selecting, busy, arriving, toggle, act }: Omit<Props, 'known' | 'items'> & {
-  s: SessionSummary; selected: boolean; selecting: boolean; busy: boolean; arriving: boolean; toggle: (runs: SessionSummary[]) => void; act: Act
+const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, selecting, busy, doing, arriving, toggle, act }: Omit<Props, 'known' | 'items'> & {
+  s: SessionSummary; selected: boolean; selecting: boolean; busy: boolean; doing: RunAction | null; arriving: boolean; toggle: (runs: SessionSummary[]) => void; act: Act
 }) {
   const [fade] = useState(arriving)
   const press = usePress(() => toggle([s]))
@@ -52,21 +53,21 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
       </button>
       <div className="run-model">
         <button aria-label={`Change model for ${title}`} title="Change model" disabled={busy} onClick={e => act('Model', [s], e.currentTarget)}>
-          {model && <ProviderMark model={model} size={14} />}<span>{model ? `${model.next ? 'Next: ' : ''}${modelName(model)}` : 'Choose model'}</span>
+          <WaitsLink on={doing === 'Model'} failed={null}>{model && <ProviderMark model={model} size={14} />}<span>{model ? `${model.next ? 'Next: ' : ''}${modelName(model)}` : 'Choose model'}</span></WaitsLink>
         </button>
-        {model && <><span>·</span><button aria-label={`Change reasoning for ${title}`} title="Change reasoning" disabled={busy} onClick={e => act('Reasoning', [s], e.currentTarget)}>{levelName(model.effort)}</button></>}
+        {model && <><span>·</span><button aria-label={`Change reasoning for ${title}`} title="Change reasoning" disabled={busy} onClick={e => act('Reasoning', [s], e.currentTarget)}><WaitsLink on={doing === 'Reasoning'} failed={null}>{levelName(model.effort)}</WaitsLink></button></>}
       </div>
       {desktop && clock}
       {!selecting && <div className="run-tools">
-        <StopButton runs={[s]} act={act} busy={busy} icon={desktop} />
+        <StopButton runs={[s]} act={act} busy={busy} on={doing === 'Stop'} icon={desktop} />
         {desktop && dismiss}
       </div>}
       {extensions.map(e => e.OverviewNote && <e.OverviewNote key={e.id} session={s} />)}
     </>
   )
   const row = `ov-item run-row${fade ? ' arriving' : ''}`
-  if (desktop) return <div className={row} data-row-action="" data-selected={selected}>{body}</div>
-  return <div className={`${row} run-touch`} data-row-action="" data-selected={selected}>
+  if (desktop) return <div className={row} data-row-action="" data-selected={selected} data-doing={doing ?? undefined}>{body}</div>
+  return <div className={`${row} run-touch`} data-row-action="" data-selected={selected} data-doing={doing ?? undefined}>
     {/* A hold opens the run's menu: Select starts a selection with it (Stop and the model stay on the row). */}
     <HoldRow className="ov-hold" label={title} title={title} actions={!selecting && [
       { id: 'select', label: 'Select', icon: 'tick', run: () => toggle([s]) },
@@ -80,7 +81,8 @@ export function Running({ items, known, ...row }: Props) {
   const [picked, setPicked] = useState(new Set<string>())
   const [failed, setFailed] = useState<Array<{ key: string; why: string; retry: () => void }>>([])
   const [mode, setMode] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [doing, setDoing] = useState<{ kind: RunAction; runs: Set<string> } | null>(null)
+  const busy = doing !== null
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const lock = useRef(false)
   const selected = items.filter(s => picked.has(runKey(s)))
@@ -102,9 +104,9 @@ export function Running({ items, known, ...row }: Props) {
   const apply = async (runs: SessionSummary[], kind: RunAction, execute: Apply) => {
     if (lock.current) return
     lock.current = true
-    setBusy(true)
     const failures = new Set<string>()
     const keys = new Set(runs.map(runKey))
+    setDoing({ kind, runs: keys })
     setFailed(all => all.filter(f => !keys.has(f.key)))
     try {
       // Bound concurrent bot commands. On partial success only the failed runs stay selected.
@@ -127,7 +129,7 @@ export function Running({ items, known, ...row }: Props) {
           return next
         })
       }
-    } finally { lock.current = false; setBusy(false) }
+    } finally { lock.current = false; setDoing(null) }
   }
   const { toggle, act } = useStable({
     toggle: (runs: SessionSummary[]) => setPicked(prev => {
@@ -149,9 +151,9 @@ export function Running({ items, known, ...row }: Props) {
     <div className="run-head" data-selecting={selecting}>
       <h3><Icon name="running" size={16} className="ov-section-icon" />{selecting ? `${selected.length} selected` : <>Running · <span className="num">{items.length}</span></>}</h3>
       {selecting && <div className="run-bar">
-        <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}>Model</button>
-        <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}>Reasoning</button>
-        <StopButton runs={selected} act={act} busy={busy || !selected.length} />
+        <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}><Waits on={doing?.kind === 'Model'} failed={null}>Model</Waits></button>
+        <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}><Waits on={doing?.kind === 'Reasoning'} failed={null}>Reasoning</Waits></button>
+        <StopButton runs={selected} act={act} busy={busy || !selected.length} on={doing?.kind === 'Stop'} />
       </div>}
       <button className="link-button run-select" onClick={() => selecting ? clear() : setMode(true)}>{selecting ? 'Cancel' : 'Select'}</button>
     </div>
@@ -165,7 +167,7 @@ export function Running({ items, known, ...row }: Props) {
           <b>{project}</b><span>{runs.length}</span>{first.machine && <span>{machine(first.machine)}</span>}
         </button>
         {runs.map(s => <Fragment key={runKey(s)}>
-          <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />
+          <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} doing={doing?.runs.has(runKey(s)) ? doing.kind : null} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />
           {failed.filter(f => f.key === runKey(s)).map(f => <FormError key={f.key} className="run-failed" retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
         </Fragment>)}
       </Fragment>

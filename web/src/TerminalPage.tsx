@@ -22,7 +22,7 @@ import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { Outlines, Unread } from './LoadingRows.tsx'
 import { because } from './failure.ts'
-import { Waits } from './WaitRing.tsx'
+import { Waits, WaitsLink } from './WaitRing.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
@@ -74,18 +74,19 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const name = useMachineName()(machine)
   const { status, problem, setProblem, read } = useStatus(machine)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
-  const [busy, setBusy] = useState(false)
+  const [doing, setDoing] = useState<'off' | 'on' | null>(null)
+  const busy = doing !== null
   const level = status && status !== ABSENT ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
   useEffect(() => { if (level !== undefined) onLevel(level ? level.split('\n').filter((c) => c.trim()) : null) }, [level, onLevel])
-  const act = async (undone: string, run: () => Promise<unknown>) => {
-    setBusy(true)
+  const act = async (undone: string, run: () => Promise<unknown>, what: 'off' | 'on' = 'on') => {
+    setDoing(what)
     setProblem(null)
-    try { await run() } catch (e) { const words = said(undone, e); setProblem(words ? { words } : null) } finally { setBusy(false); void read() }
+    try { await run() } catch (e) { const words = said(undone, e); setProblem(words ? { words } : null) } finally { setDoing(null); void read() }
   }
   const url = terminalUrl(machine)
   const turn = (on: boolean) => act(on ? 'Not turned on.' : 'Not turned off.', () => on
     ? confirmed(`${url}/confirm`, { action: 'switch' }, { route: url, method: 'PUT', body: { on } })
-    : call(url, { method: 'PUT', json: { on } }))
+    : call(url, { method: 'PUT', json: { on } }), on ? 'on' : 'off')
   const off = !status?.hub_on || (status.switches && !status.machine_on)
   const waits = status?.hub_on && online && !status.machine_on && !status.switches
   const ready = status?.hub_on && online && status.machine_on
@@ -98,10 +99,10 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       <MachineFace machine={machine} />
       <span className="tm-machine-words">
         <b>{name}</b>
-        <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
+        <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}><WaitsLink on={doing === 'off'} failed={!!problem}>Turn off</WaitsLink></button></>}</span>
       </span>
-      {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
-      {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
+      {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={doing === 'on'} failed={!!problem}>Open</Waits></button>}
+      {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={doing === 'on'} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
       <FormError className="tm-problem" reads={problem?.unread && (() => void read())}>{problem?.words}</FormError>
     </li>

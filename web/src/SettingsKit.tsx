@@ -319,8 +319,10 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
       return true
     } catch (e) {
       if (target && (showing.current !== asked || viewer !== store.settingsViewer())) {
-        if (!replaced() && e instanceof ApiError && e.status >= 400 && e.status < 500) {
-          parkedRefusals.set(asked, [...(parkedRefusals.get(asked) ?? []), message(e)])
+        // With what was not done named (writes.ts notDoneFor), the hub's own is the cause.
+        const hub = e instanceof Error && e.cause instanceof ApiError ? e.cause : e
+        if (!replaced() && hub instanceof ApiError && hub.status >= 400 && hub.status < 500) {
+          parkedRefusals.set(asked, [...(parkedRefusals.get(asked) ?? []), message(hub)])
           for (const take of [...parkedWatchers]) take()
         }
       } else if (!latestOnly) say(asked, was => alsoRefused(was, message(e)))

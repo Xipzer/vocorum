@@ -1247,7 +1247,8 @@ class Store {
   async setNotification(scopeId: string, body: { level?: 'all' | 'mentions' | 'nothing' | null; muted_until?: number | null }) {
     const was = this.data.state?.notifications?.settings[scopeId] ?? { level: null, muted_until: null }
     await this.notificationChoice(scopeId, () => this.notification(scopeId, current => ({ ...current, ...body })),
-      () => this.notification(scopeId, () => was), () => api.setNotification(scopeId, body))
+      () => this.notification(scopeId, () => was),
+      () => orNotDone(api.setNotification(scopeId, body), body.muted_until === undefined ? 'The notification setting was not changed.' : body.muted_until === null ? 'Still muted.' : 'Not muted.'))
   }
 
   private showOpenLists(open_lists: OpenLists) {
@@ -1305,7 +1306,7 @@ class Store {
   async setHideMuted(guildId: string, on: boolean) {
     const was = Boolean(this.data.state?.notifications?.hide_muted?.includes(guildId))
     await this.notificationChoice(`hide:${guildId}`, () => this.hideMuted(guildId, on),
-      () => this.hideMuted(guildId, was), () => api.setGuildSettings(guildId, { hide_muted_channels: on }))
+      () => this.hideMuted(guildId, was), () => orNotDone(api.setGuildSettings(guildId, { hide_muted_channels: on }), `Muted channels ${on ? 'still show' : 'are still hidden'}.`))
   }
 
   private hideMuted(guildId: string, on: boolean) {
@@ -1326,7 +1327,7 @@ class Store {
       if (this.data.state?.user_status === pending) show(status)
     }
     await this.choose(() => show(pending), () => settle(was), async () => {
-      const me = await api.patchMe(body)
+      const me = await orNotDone(api.patchMe(body), 'Your status was not changed.')
       if (me.user_status) settle(me.user_status)
     })
   }
@@ -1485,13 +1486,13 @@ class Store {
   async setDmClosed(channelId: string, closed: boolean) {
     const was = this.data.closedDms[channelId]
     const show = (at: number | undefined) => { const next = { ...this.data.closedDms }; if (at !== undefined) next[channelId] = at; else delete next[channelId]; this.set({ closedDms: next }) }
-    await this.notificationChoice(`dm:${channelId}`, () => show(closed ? Date.now() : undefined), () => show(was), () => api.closeDm(channelId, closed))
+    await this.notificationChoice(`dm:${channelId}`, () => show(closed ? Date.now() : undefined), () => show(was), () => orNotDone(api.closeDm(channelId, closed), `The conversation was not ${closed ? 'closed' : 'opened again'}.`))
   }
 
   // Join Thread or Leave Thread.
   async setThreadMember(threadId: string, joined: boolean) {
     const was = !this.data.state?.left_threads?.includes(threadId)
-    await this.notificationChoice(`thread:${threadId}`, () => this.threadMember(threadId, joined), () => this.threadMember(threadId, was), () => api.threadMember(threadId, joined))
+    await this.notificationChoice(`thread:${threadId}`, () => this.threadMember(threadId, joined), () => this.threadMember(threadId, was), () => orNotDone(api.threadMember(threadId, joined), `You have not ${joined ? 'joined' : 'left'} the thread.`))
   }
 
   // Close Thread, or open it again.
