@@ -90,6 +90,8 @@ const openServerSettings = async (p: Page) => {
     await p.keyboard.press('Escape')
     await dialog(p).waitFor({ state: 'detached' })
   }
+  // No hand is as quick as this: a menu opened while the last window fades takes no press yet.
+  await p.locator('.settings-scrim').waitFor({ state: 'detached' })
   await p.locator('.side-title').click()
   await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
   await dialog(p, 'Server settings').waitFor()
