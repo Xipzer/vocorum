@@ -111,7 +111,9 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     await expect.poll(() => page.locator('.search-media-tile').count()).toBe(1)
     // Its tile stays plain until the picture is there: no mark for a missing one, no file name in it.
     const shown = () => page.locator('.search-media-tile img').evaluate((el) => getComputedStyle(el).opacity)
-    expect(await shown()).toBe('0')
+    // (One the chat had shown long enough to keep a copy of is there at once, from the device.)
+    const kept = await page.locator('.search-media-tile img').evaluate((el) => (el.getAttribute('src') ?? '').startsWith('blob:'))
+    if (!kept) expect(await shown()).toBe('0')
     send()
     await expect.poll(shown).toBe('1')
     // A tile is a copy about its own size from the hub, not the original (asked once the tile knows its size); once
