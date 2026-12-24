@@ -78,6 +78,8 @@ class HubFields {
   readonly sent: Array<Record<string, unknown>> = []
   // Threads whose session summaries are held back on the way to the page, as a hub slow to send them.
   readonly held = new Set<string>()
+  // What this hub said itself of a thread it holds back: a page that reads the overview again is told the same.
+  readonly said = new Map<string, Record<string, unknown>>()
   readonly schedules: Array<Record<string, unknown>> = []
   // Keeps what the hub would keep on a message (its delivery, then its outcome) in the hub's own
   // store, so its session state reads the message as it will (a fork never starts a turn here).
@@ -85,6 +87,7 @@ class HubFields {
 
   summary(s: Record<string, unknown>) {
     const id = String(s['id'])
+    if (this.held.has(id) && this.said.has(id)) return this.said.get(id)!
     if (!this.supported.has(id)) return s
     const q = this.queues.get(id), sleep = this.sleeps.get(id)
     return { ...s, sendChoice: true, ...(this.adding.has(id) && { sendAdd: true }), ...(q?.vouched && q.total > 0 && { queued: q.total }), ...(q?.vouched !== false && sleep && { sleep }) }
@@ -185,6 +188,7 @@ class HubFields {
     return { channel_id: threadId, machine: 'studio', items: q.items.slice(0, 50), total: q.total, sleep: this.sleeps.get(threadId) ?? null, reportedAt: q.reportedAt, vouched: q.vouched, ...(q.why && { why: q.why }), merge_auto: this.mergeAuto.get(threadId) ?? null }
   }
   push(t: string, d: unknown) {
+    if (t === 'SESSION_STATE' && this.held.has(String((d as { id: string }).id))) this.said.set(String((d as { id: string }).id), d as Record<string, unknown>)
     for (const send of this.sockets) send(t, d)
   }
   async session(threadId: string) {
@@ -2227,7 +2231,8 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
     await page.reload()
     await page.locator('.composer textarea').waitFor()
     await line().waitFor()
-    expect(await secs()).toBeGreaterThanOrEqual(first)
+    // (The page reckons the hub's clock from each answer's way: a second either side.)
+    expect(await secs()).toBeGreaterThanOrEqual(first - 1)
     // A run known only by typing (no run clock): it stays through the 10 s window and the grace,
     // then ends.
     await go(page, 'calm2')
