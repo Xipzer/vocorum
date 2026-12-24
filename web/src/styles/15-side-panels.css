@@ -433,8 +433,6 @@ mark {
 /* Side by side, 4px apart, each action's reach (04-chat-header.css) takes half the gap and stops at the next
    action, never its px (52-accessibility.css). */
 .channel-page-acts > :where(.icon-button, .button)::before { inset-inline: min(0px, calc(var(--acts-gap) / -2)); }
-/* The Workspace's dot carried on to More: at the glyph's upper right, as after the title. */
-.channel-page-acts .icon-button.with-dot::after { top: calc(50% - 10px); right: calc(50% - 14px); box-shadow: none; }
 .channel-page-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; flex: none; }
 .channel-page-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-float); background: var(--bg-3); color: var(--text-muted); }
 .channel-page-names { min-width: 0; }

@@ -21,7 +21,6 @@ import { parentName } from './guests/frames.ts'
 import { store, useStore } from './store.ts'
 import { plain, topicText } from './text.ts'
 import { isTablet } from './viewport.ts'
-import { useWorkspaceWaiting } from './Workspace.tsx'
 
 const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcement Channel', 15: 'Forum Channel' }
 const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
@@ -43,7 +42,6 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   }
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   // The phone's title carries the Workspace's dot here; More, where the Workspace is listed, takes it on.
-  const { waiting } = useWorkspaceWaiting(channelId, useStore((d) => d.messages[channelId]?.list), state?.me.id)
   const thread = state?.threads.find((t) => t.id === channelId)
   const channel = thread ?? state?.channels.find((c) => c.id === channelId)
   if (!state || !channel) return null
@@ -63,7 +61,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
           <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={24} full /></button>
           <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={24} full /></button>
           {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={26} full className="channel-page-gear" /></button>}
-          <button className={`icon-button${waiting ? ' with-dot' : ''}`} onClick={(e) => (isTablet() ? sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: onClose }) : onMore())} aria-label="More options" aria-description={waiting ? 'Workspace needs you' : undefined}><Icon name="more" size={22} /></button>
+          <button className="icon-button" onClick={(e) => (isTablet() ? sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: onClose }) : onMore())} aria-label="More options"><Icon name="more" size={22} /></button>
         </span>
       }
     >

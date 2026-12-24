@@ -50,10 +50,42 @@ for (const [name, size] of [['an iPhone', 'phone'], ['an iPad', { width: 1180, h
       const own = await seen(p)
       near(own, { glyph: [1, 18], name: [23, 19], line: [2, 40] })
       expect(own).toMatchObject({ ink: 1, said: ['website'] })
-      // The Workspace waits for him: its dot stands after the name (an iPad showed it nowhere).
-      await f.go(p, `#/c/${f.demo.thread.id}`)
-      await p.locator('.chat-header .chat-title.folded-dot').waitFor()
-      expect(await p.locator('.chat-header .chat-title').evaluate((el) => getComputedStyle(el, '::after').width)).toBe('7px')
+    } finally { await p.context().close() }
+  }, 60_000)
+
+// Xipz, 24 Dec: the Workspace in the bar, beside Talk. The name gives way, never a button.
+for (const [size, large] of [[{ width: 320, height: 640 }, false], [{ width: 375, height: 812 }, false], [{ width: 440, height: 956 }, false], [{ width: 375, height: 812 }, true], [{ width: 1024, height: 768 }, false]] as const)
+  test.skipIf(!behaviour)(`${size.width}${large ? ', large text' : ''}: Talk, Workspace and Search stand whole at the right, 44 each, and a long name ends in …`, async () => {
+    const long = await f.demo.website.threads.create({ name: 'A long name that no phone and no tablet has the room to show whole, however wide it may be held in the hand' })
+    await long.send('First note.')
+    const p = await f.page(size, { theme: 'dark', ...(large && { chatFont: '24' }) }, { touch: true, ios: true })
+    try {
+      await p.route('**/client/state', async (r) => { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...(await answer.json()), talk: '1' } }) })
+      const bar = p.locator('.app > .chat .chat-header')
+      const stand = async (names: RegExp[]) => {
+        const buttons = bar.locator('.chat-actions button').filter({ visible: true })
+        await expect.poll(() => buttons.count()).toBe(names.length)
+        const at = []
+        for (const [i, name] of names.entries()) {
+          expect(await buttons.nth(i).getAttribute('aria-label')).toMatch(name)
+          at.push((await buttons.nth(i).evaluate((el) => { const r = el.getBoundingClientRect(), hit = getComputedStyle(el, '::before'); return [r.left, r.right, Math.max(r.width, parseFloat(hit.width) || 0), Math.max(r.height, parseFloat(hit.height) || 0)] })))
+        }
+        for (const [i, [left, right, wide, high]] of at.entries()) {
+          expect([wide! >= 44, high! >= 44], `${names[i]}: ${wide} x ${high}`).toEqual([true, true])
+          expect(right!).toBeLessThanOrEqual(size.width)
+          if (i) expect(left!).toBeGreaterThanOrEqual(at[i - 1]![1]!)
+        }
+        return at[0]![0]!
+      }
+      await f.go(p, `#/c/${long.id}`)
+      const from = await stand([/^Talk to/, /^Workspace/, /^Search/])
+      const name = await bar.locator('.title-text').evaluate((el) => ({ right: el.getBoundingClientRect().right, wide: el.getBoundingClientRect().width, cut: el.scrollWidth > el.clientWidth, how: getComputedStyle(el).textOverflow }))
+      expect(name).toMatchObject({ cut: true, how: 'ellipsis' })
+      expect(name.right).toBeLessThanOrEqual(from)
+      expect(name.wide).toBeGreaterThan(60)
+      // A channel has no Talk, and its Workspace all the same.
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await stand([/^Workspace/, /^Search/])
     } finally { await p.context().close() }
   }, 60_000)
 

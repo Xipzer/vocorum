@@ -1,6 +1,6 @@
 // Row 9 of the fold defaults: the Workspace button's dot (something there waits on him) follows the
-// Workspace when it leaves the toolbar: onto More in a narrow header, and after the title on a
-// phone, whose sheet lists "Workspace · needs you". FOLD_SHOTS takes the pair's stills.
+// Workspace when it leaves the toolbar, onto More in a narrow header; on a phone and an iPad it is on
+// the Workspace's own button in the bar. FOLD_SHOTS takes the pair's stills.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -19,26 +19,35 @@ afterAll(async () => { if (ready) await f.stop() })
 
 const dot = (p: Page, selector: string) => p.locator(selector).first().evaluate((el) => getComputedStyle(el, '::after').content !== 'none' && getComputedStyle(el, '::after').display !== 'none')
 
-test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone after the title', async () => {
+test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone and an iPad on the button itself', async () => {
   const p = await f.page(NARROW)
   await f.go(p, thread())
   await p.locator('.composer textarea').waitFor()
   // A 900px window leaves the chat under 640px: the Workspace button leaves the toolbar.
-  await expect.poll(() => p.locator('.chat-header button[aria-label="Workspace"]').isVisible()).toBe(false)
+  await expect.poll(() => p.locator('.chat-header').getByRole('button', { name: /^Workspace/ }).count()).toBe(0)
   // The question comes with the chat's messages, which may be a moment behind the box.
   await expect.poll(() => dot(p, '.chat-header button[aria-label="More"]')).toBe(true)
   await p.getByRole('button', { name: 'More', exact: true }).click()
   await p.getByRole('menuitem', { name: 'Workspace · needs you' }).waitFor()
   await p.context().close()
 
-  const m = await f.page('phone')
-  await f.go(m, thread())
-  await m.locator('.composer textarea').waitFor()
-  await expect.poll(() => dot(m, '.chat-header .chat-title')).toBe(true)
-  await m.locator('.chat-header .chat-title').tap()
-  await m.getByRole('button', { name: 'More options' }).tap()
-  await m.getByRole('menuitem', { name: 'Workspace · needs you' }).waitFor()
-  await m.context().close()
+  for (const size of ['phone', { width: 1024, height: 768 }] as const) {
+    const m = await f.page(size, {}, { touch: true })
+    await f.go(m, thread())
+    await m.locator('.composer textarea').waitFor()
+    await expect.poll(() => dot(m, '.chat-header .icon-button.with-dot.phone-only-button')).toBe(true)
+    // One press opens it, and it stands nowhere else.
+    await m.locator('.chat-header').getByRole('button', { name: /^Workspace/ }).tap()
+    await m.locator('.workspace-pop').waitFor()
+    await m.goBack()
+    await m.locator('.workspace-pop').waitFor({ state: 'detached' })
+    await m.locator('.composer textarea').waitFor()
+    await m.locator('.chat-header .chat-title').tap()
+    await m.getByRole('button', { name: 'More options' }).tap()
+    await m.getByRole('menuitem', { name: /^Linked sessions/ }).waitFor()
+    expect(await m.getByRole('menuitem', { name: /^Workspace/ }).count()).toBe(0)
+    await m.context().close()
+  }
 }, 60_000)
 
 test.skipIf(!stills)('stills: a thread waiting on him, the Workspace button folded away', async () => {

@@ -73,11 +73,8 @@ async function openThread(p: Page) {
   await p.locator('.app > .chat .composer textarea').waitFor()
   await p.locator('.message', { hasText: 'The dashboard is in the Workspace' }).waitFor()
 }
-// A phone has the Workspace in the sheet under the thread's name.
 async function openOnPhone(p: Page) {
-  await p.locator('.app > .chat .chat-header .chat-title').click()
-  await p.getByRole('button', { name: 'More options' }).click()
-  await p.locator('.sheet-item', { hasText: /^Workspace/ }).click()
+  await p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }).click()
 }
 const workspaceButton = (p: Page) => p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ })
 

@@ -350,12 +350,8 @@ async function workspace(stage: Stage) {
   // The page has no origin, and asks for the kit's script across origins: with the test hub's header on every request the browser asks leave first, which a route lets through.
   await p.route('**/kit/**', (r) => r.continue())
   await chat(stage, stage.s.work.id)
-  if (stage.size.kind === 'desktop') await p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }).click()
-  else {
-    await p.locator('.app > .chat .chat-header .chat-title').tap()
-    await p.getByRole('button', { name: 'More options' }).tap()
-    await p.locator('.sheet-item', { hasText: /^Workspace/ }).tap()
-  }
+  const button = p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ })
+  await (stage.size.kind === 'desktop' ? button.click() : button.tap())
   await p.locator('.workspace-pop .wsp-frame').waitFor()
   await p.frameLocator('.wsp-frame').locator('h1, h2').first().waitFor()
 }

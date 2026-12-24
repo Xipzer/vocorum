@@ -139,13 +139,14 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     expect(await page.locator('.member').count()).toBe((await f.hub.twin.prisma.threadMember.count({ where: { channelId: thread } })))
     expect(await page.locator('.invite-row').count()).toBe(0)
     expect(await page.locator('.owner-crown').count()).toBe(0)
-    // More: the page goes and the chat's options open (Workspace, Linked sessions and the rest).
+    // More: the page goes and the chat's options open (Linked sessions and the rest; the Workspace is in the bar).
     await page.getByRole('button', { name: 'More options' }).tap()
     const sheet = p.locator('.sheet-layer .sheet')
     await sheet.waitFor()
     // (Over an iPad's page, which stays under it, as its bell and Search do.)
     expect(await p.locator('.channel-panel').count()).toBe(at === PAGE.ipad ? 1 : 0)
-    for (const item of ['Workspace', 'Linked sessions']) expect(await sheet.getByRole('menuitem', { name: item }).count(), item).toBe(1)
+    expect(await sheet.getByRole('menuitem', { name: 'Linked sessions' }).count()).toBe(1)
+    expect(await sheet.getByRole('menuitem', { name: 'Workspace' }).count()).toBe(0)
     await p.keyboard.press('Escape')
     // Back leaves the page for the chat.
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)

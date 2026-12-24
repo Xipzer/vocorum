@@ -160,9 +160,7 @@ test.skipIf(!enabled)('access loss clears an open item menu and reopening retrie
     expect(await row.count()).toBe(0)
     await p.keyboard.press('Escape')
     await pop.waitFor({ state: 'hidden' })
-    await p.locator('.app > .chat .chat-header .chat-title').tap()
-    await p.getByRole('button', { name: 'More options' }).tap()
-    await p.locator('.sheet-item', { hasText: /^Workspace/ }).tap()
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).tap()
     await expect.poll(() => pop.locator('iframe').count()).toBe(1)
     await expect.poll(() => note.inputValue()).toBe('Recovered draft')
   } finally { await p.context().close() }

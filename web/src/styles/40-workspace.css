@@ -22,8 +22,7 @@
 .icon-button.with-dot {
   position: relative;
 }
-/* The Workspace's dot follows it when it leaves the toolbar: onto More in a narrow header, and
-   after the title on a phone and an iPad, whose page carries it on to its own More, where the Workspace is listed. */
+/* The Workspace's dot follows it onto More when a narrow header takes it off the toolbar. */
 .icon-button.folded-dot {
   position: relative;
 }
@@ -38,17 +37,6 @@
     border-radius: 50%;
     background: var(--accent-mark);
     box-shadow: 0 0 0 2px var(--bg-2);
-  }
-}
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
-  .chat-title.folded-dot::after {
-    content: '';
-    flex: none;
-    width: 7px;
-    height: 7px;
-    margin-left: 2px;
-    border-radius: 50%;
-    background: var(--accent-mark);
   }
 }
 .icon-button.with-dot::after {

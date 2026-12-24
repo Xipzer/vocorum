@@ -2704,6 +2704,12 @@ export function Chat({
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
   const header = useRef<HTMLElement>(null)
+  // At its place in a computer's toolbar, and beside Talk on a phone and an iPad.
+  const workspaceButton = (where: string) => onWorkspace && !dm && !guest && (
+    <button className={`icon-button ${where}${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label={asked ? 'Workspace: the agent asks you to look' : 'Workspace'} title={asked ? 'Workspace: the agent asks you to look at its board' : 'Workspace: what this thread made and what it waits on'}>
+      <Icon name="sidebar" />
+    </button>
+  )
   // What the stylesheet has taken off the toolbar (`.fold` in a narrow header, everything on a
   // phone) is listed in More. The stylesheet alone decides when: this only reads the result.
   const folded = () => !header.current?.querySelector('.fold')?.getClientRects().length
@@ -2745,7 +2751,7 @@ export function Chat({
         schedulesOn && !guest ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && !guest && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, run: onLinks }])] : []),
+          ...(!dm && !guest && folded() ? [...(onWorkspace && isDesktop() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, run: onLinks }])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
@@ -3998,7 +4004,7 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onContextMenu={(e) => {
+              <button className="chat-title" onContextMenu={(e) => {
                 if (!isDesktop()) return
                 e.preventDefault()
                 threadSheet({ x: e.clientX, y: e.clientY })
@@ -4010,7 +4016,7 @@ export function Chat({
                 // rest of its options are under More there. Beside its channel (split), its menu.
                 if (!split && !dm && sessionActions.channelPage) return sessionActions.channelPage(channel.id)
                 threadSheet(below(e.currentTarget, 'start'))
-              }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} aria-description={waiting && onWorkspace && !dm ? 'Workspace needs you' : undefined} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
+              }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
@@ -4057,6 +4063,7 @@ export function Chat({
         <span className="chat-actions">
             {isThread && <TalkButton channel={channel} />}
             {dm && <CallButton channel={channel} state={state} />}
+            {workspaceButton('phone-only-button')}
             <ReadersMark id={channel.id} onSheet={setSheet} />
             {!guest && <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
               <Icon name="search" />
@@ -4078,11 +4085,7 @@ export function Chat({
                 <Icon name="members" />
               </button>
             )}
-            {onWorkspace && !dm && !guest && (
-              <button className={`icon-button desk-only fold${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label={asked ? 'Workspace: the agent asks you to look' : 'Workspace'} title={asked ? 'Workspace: the agent asks you to look at its board' : 'Workspace: what this thread made and what it waits on'}>
-                <Icon name="sidebar" />
-              </button>
-            )}
+            {workspaceButton('desk-only fold')}
             {!dm && !noAgents && !guest && (
               <button className={`icon-button desk-only fold${linkCount ? ' with-count' : ''}`} onClick={onLinks} aria-pressed={open === 'links'} aria-label={`Linked sessions: ${linkCount}`} title="Linked sessions: agents this one works with">
                 <Icon name="linked" />

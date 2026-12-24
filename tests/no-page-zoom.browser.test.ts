@@ -225,9 +225,7 @@ const PAGES: Array<[name: string, open: (p: Page, mode: Mode) => Promise<unknown
   ["a thread's Workspace", async (p) => {
     await f.go(p, `#/c/${work.id}`)
     await p.locator('.message', { hasText: 'Your Briefing is in the Workspace' }).waitFor()
-    await p.locator('.app > .chat .chat-header .chat-title').click()
-    await p.getByRole('button', { name: 'More options' }).click()
-    await p.locator('.sheet-item', { hasText: /^Workspace/ }).click()
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }).click()
     await p.locator('.workspace-pop').waitFor()
   }, true],
   ['a Workspace page', published('Deploy dashboard', (p) => inFrame(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()), true],

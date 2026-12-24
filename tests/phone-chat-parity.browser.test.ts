@@ -112,7 +112,7 @@ const rows = (page: Page, id: string) => page.evaluate((id) => {
 }, id)
 const header = (page: Page) => page.evaluate(() => {
   const r = (s: string) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, left: b.left, bottom: b.bottom, height: b.height, width: b.width } }
-  const glass = r('.chat-actions .icon-button > svg')
+  const glass = r('.chat-actions .icon-button[aria-label="Search messages"] > svg')
   return { header: r('.chat-header'), title: r('.chat-title'), titleFont: getComputedStyle(document.querySelector('.chat-title')!).fontSize, sub: r('.chat-sub'), glass: glass && [glass.left + glass.width / 2, glass.top + glass.height / 2], placeholder: document.querySelector('.composer textarea')?.getAttribute('placeholder') }
 })
 

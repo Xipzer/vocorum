@@ -62,27 +62,6 @@ test.skipIf(!ready)('phone: the channel page tabs, the Inbox head and the + of D
   } finally { await p.context().close() }
 }, 60_000)
 
-// Lesser point 3: on a phone the Workspace's dot sat after the title with nothing to say what it was;
-// the title opens the channel's page, where nothing carried it on. Now the title says it, and the page's
-// More carries the dot on to the options, where the Workspace is listed as needing him.
-test.skipIf(!ready)('phone: the Workspace dot after the title leads through the page\'s More to the Workspace', async () => {
-  const p = await f.page('phone', { theme: 'dark' }, { ios: true })
-  try {
-    // The demo's session thread has a choice open, waiting on him.
-    await f.go(p, `#/c/${f.demo.thread.id}`)
-    const title = p.locator('.chat-header .chat-title.folded-dot')
-    await title.waitFor()
-    expect(await title.getAttribute('aria-description')).toBe('Workspace needs you')
-    await title.tap()
-    const more = p.locator('.sheet-layer.phone .channel-page-acts').getByRole('button', { name: 'More options' })
-    await more.waitFor()
-    expect(await more.getAttribute('aria-description')).toBe('Workspace needs you')
-    expect(await more.evaluate((el) => getComputedStyle(el, '::after').backgroundColor !== 'rgba(0, 0, 0, 0)' && getComputedStyle(el, '::after').content !== 'none')).toBe(true)
-    await more.tap()
-    await p.getByRole('menuitem', { name: /^Workspace · needs you/ }).or(p.getByRole('button', { name: /^Workspace · needs you/ })).first().waitFor({ timeout: 5000 })
-  } finally { await p.context().close() }
-}, 60_000)
-
 // Lesser point 5: a long thread name in the message box was cut by the field's edge mid-letter, its
 // ellipsis past the edge. The placeholder now ends inside the field, at a word, in an ellipsis.
 for (const width of [390, 320]) {
