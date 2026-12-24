@@ -36,6 +36,18 @@ say() { printf '\n%s\n' "$*"; }
 # Every failure says why and its one fix; every step by hand is in Advanced setup (docs/install.md).
 fail() { printf '\n%s\nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md\n' "$*" >&2; exit 1; }
 
+# The megabytes that are free here. A df that cannot be read is no reason to stop.
+room() { free=$(df -Pk "$HOME" 2>/dev/null | sed -n '2s/.* \([0-9][0-9]*\)  *[0-9][0-9]*%.*/\1/p'); echo $((${free:-9999999} / 1000)); }
+[ -n "$AGENT" ] && need=900 || need=1700
+# broke <why> [folder...]: these are half done, and go. On a full disk that is the cause, whatever failed.
+broke() {
+  why=$1
+  [ "$(room)" -ge 100 ] || why="There is no space left in $HOME. Vocorum needs $need MB there. Free some, then run this again."
+  shift
+  [ $# = 0 ] || rm -rf "$@"
+  fail "$why"
+}
+
 # One install at a time: two would delete each other's download and start the hub twice. The lock names
 # the process that has it, and the start of the computer it belongs to; one whose process is gone is taken over,
 # also when its number went to another program after a power cut. A folder that takes no lock is no reason to stop.
@@ -63,11 +75,11 @@ get() {
 # unpack <what> <address> <checksum> <folder>: nothing is in the folder unless all of it is.
 unpack() {
   tmp=$(mktemp -d)
-  get "$2" "$tmp/it" || { rm -rf "$tmp"; fail "Could not download $1. Check the internet connection, then run this again."; }
+  get "$2" "$tmp/it" || broke "Could not download $1. Check the internet connection, then run this again." "$tmp"
   if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/it" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/it" | cut -d' ' -f1); fi
   [ "$got" = "$3" ] || { rm -rf "$tmp"; fail "The download of $1 did not match its checksum. It was not installed."; }
   rm -rf "$4.part" "$4" && mkdir -p "$4.part"
-  tar -xzf "$tmp/it" -C "$4.part" --strip-components=1 || fail "$1 could not be unpacked. Is the disk full?"
+  tar -xzf "$tmp/it" -C "$4.part" --strip-components=1 || broke "$1 could not be unpacked. Run this again." "$4.part" "$tmp"
   mv "$4.part" "$4"
   rm -rf "$tmp"
 }
@@ -75,6 +87,8 @@ case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) fail "This script
 case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
 
 if [ ! -e "$HOME_DIR" ]; then
+  # Not on a Mac: it makes room by itself where df sees none.
+  [ "$os" = darwin ] || [ "$(room)" -ge "$need" ] || fail "There is not enough space in $HOME: Vocorum needs $need MB, and $(room) MB are free."
   say "This installs Vocorum for you alone, without an administrator:"
   echo "  - Vocorum in $HOME_DIR, with your messages in ${VOCORUM_DIR:-$HOME/.vocorum}"
   [ -n "$AGENT" ] || echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
@@ -155,7 +169,7 @@ else
   say "Getting Vocorum into $HOME_DIR."
   # Beside it first: a download that is cut off never looks like a finished one.
   rm -rf "$HOME_DIR.part"
-  git clone --quiet "$REPO" "$HOME_DIR.part" || fail "Could not download Vocorum from $REPO. Check the internet connection, then run this again."
+  git clone --quiet "$REPO" "$HOME_DIR.part" || broke "Could not download Vocorum from $REPO. Check the internet connection, then run this again." "$HOME_DIR.part"
   mv "$HOME_DIR.part" "$HOME_DIR"
 fi
 
@@ -191,7 +205,7 @@ if [ -z "$url" ] && [ -n "$app" ]; then
   say "Vocorum is running. $app"
   exit 0
 fi
-[ -n "$url" ] || fail "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open --again"
+[ -n "$url" ] || broke "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open --again"
 
 # Opened where there is a screen; over SSH there is none, and he has the address above.
 if [ "$BROWSER" = yes ]; then

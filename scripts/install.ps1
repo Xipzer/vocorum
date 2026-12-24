@@ -26,6 +26,16 @@ $GitDir = Join-Path $env:LOCALAPPDATA 'vocorum-git'
 # Every failure says why and its one fix; every step by hand is in Advanced setup (docs/install.md).
 function Fail($text) { if ($lock) { $lock.Dispose() }; Write-Host "`n$text`nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md" -ForegroundColor Red; exit 1 }
 
+# The megabytes that are free where all of it goes.
+function Room { try { [math]::Floor(([IO.DriveInfo]([IO.Path]::GetPathRoot($env:USERPROFILE))).AvailableFreeSpace / 1MB) } catch { 9999999 } }
+$need = if ($NoAgent) { 1100 } else { 1900 }
+# These folders are half done, and go. On a full disk that is the cause, whatever failed.
+function Broke($text, $folders = @()) {
+  if ((Room) -lt 100) { $text = "There is no space left on this disk. Vocorum needs $need MB there. Free some, then run this again." }
+  foreach ($old in $folders) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+  Fail $text
+}
+
 # One install at a time: two would delete each other's download and start the hub twice. Windows gives
 # the lock back by itself when the process that has it is gone.
 $lock = New-Object Threading.Mutex($false, ('Local\vocorum-install-' + ($HomeDir.ToLower() -replace '[\\/:]', '_')))
@@ -34,6 +44,7 @@ if (-not $mine) { Fail 'Vocorum is already being installed there, in another win
 trap { $lock.Dispose(); break }
 
 if (-not (Test-Path $HomeDir)) {
+  if ((Room) -lt $need) { Fail "There is not enough space for this: Vocorum needs $need MB, and $(Room) MB are free." }
   $messages = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
   $brings = if ($NoAgent) { '' } else { "`n  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs." }
   Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $messages`n  - Node.js and git, if this computer has none, in folders of their own$brings`nIt starts when you sign in to this computer, and only this computer can reach it."
@@ -57,10 +68,10 @@ if (-not $Node) {
   $file = "node-$version-win-$arch.zip"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid())
   New-Item -ItemType Directory $tmp | Out-Null
-  try { Invoke-WebRequest "https://nodejs.org/dist/$version/$file" -OutFile "$tmp\$file" } catch { Remove-Item -Recurse -Force $tmp; Fail 'Could not download Node.js. Check the internet connection, then run this again.' }
+  try { Invoke-WebRequest "https://nodejs.org/dist/$version/$file" -OutFile "$tmp\$file" } catch { Broke 'Could not download Node.js. Check the internet connection, then run this again.' $tmp }
   $got = (Get-FileHash "$tmp\$file" -Algorithm SHA256).Hash.ToLower()
   if ($want -ne $got) { Remove-Item -Recurse -Force $tmp; Fail 'The download of Node.js did not match its checksum. It was not installed.' }
-  Expand-Archive "$tmp\$file" $tmp
+  try { Expand-Archive "$tmp\$file" $tmp } catch { Broke 'Node.js could not be unpacked. Run this again.' $tmp }
   if (Test-Path $NodeDir) { Remove-Item -Recurse -Force $NodeDir }
   Move-Item "$tmp\node-$version-win-$arch" $NodeDir
   Remove-Item -Recurse -Force $tmp
@@ -78,13 +89,13 @@ if (-not (GitHere)) {
   $byHand = 'Install Git for Windows from https://git-scm.com/download/win, then run this again.'
   $kind, $want = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64', '6f417e0941afd7fb2db81ffea2984bb77b8df23e595cb183bc38fb3b6d43e30e' } else { '64-bit', '61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391' }
   $file = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid() + '.exe')
-  try { Invoke-WebRequest "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-$kind.7z.exe" -OutFile $file } catch { Remove-Item -Force $file -ErrorAction SilentlyContinue; Fail 'Could not download git. Check the internet connection, then run this again.' }
+  try { Invoke-WebRequest "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-$kind.7z.exe" -OutFile $file } catch { Broke 'Could not download git. Check the internet connection, then run this again.' $file }
   if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $want) { Remove-Item -Force $file; Fail 'The download of git did not match its checksum. It was not installed.' }
   # Beside it first, as the clone below: one that was cut off never looks like a finished one.
   foreach ($old in "$GitDir.part", $GitDir) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
   Start-Process $file "-y -o`"$GitDir.part`"" -Wait
   Remove-Item -Force $file
-  if (-not (Test-Path "$GitDir.part\cmd\git.exe")) { Fail "git could not be unpacked. $byHand" }
+  if (-not (Test-Path "$GitDir.part\cmd\git.exe")) { Broke "git could not be unpacked. $byHand" "$GitDir.part" }
   Move-Item "$GitDir.part" $GitDir
   $env:PATH = "$GitDir\cmd;$env:PATH"
   if (-not (GitHere)) { Fail "git did not install. $byHand" }
@@ -100,7 +111,7 @@ else {
   # Beside it first: a download that is cut off never looks like a finished one.
   if (Test-Path "$HomeDir.part") { Remove-Item -Recurse -Force "$HomeDir.part" }
   git clone --quiet $Repo "$HomeDir.part"
-  if ($LASTEXITCODE -ne 0) { Fail "Could not download Vocorum from $Repo. Check the internet connection, then run this again." }
+  if ($LASTEXITCODE -ne 0) { Broke "Could not download Vocorum from $Repo. Check the internet connection, then run this again." "$HomeDir.part" }
   Move-Item "$HomeDir.part" $HomeDir
 }
 
@@ -150,7 +161,7 @@ if (-not $url -and $app) {
   $lock.Dispose()
   return
 }
-if (-not $url) { Fail "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
+if (-not $url) { Broke "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
 
 if (-not $NoBrowser) { Write-Host 'Opening it now.'; Start-Process $url }
 Write-Host "To remove Vocorum: vocorum uninstall"
