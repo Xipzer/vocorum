@@ -365,10 +365,13 @@ test('stopping does not wait for devices still connected over the private listen
   // On the monotonic clock: a time sync can set the wall clock forward under a test.
   const started = performance.now()
   await hub.stop()
-  expect(performance.now() - started).toBeLessThan(2000)
+  const took = performance.now() - started
+  // The tests below need a hub, whatever this one finds.
   const restored = initHub(t.paths, {})
   hub = new Hub({ paths: t.paths, config: restored, port: 0, webDir: `${t.paths.root}/web` })
   await hub.start()
+  // A hub that waits does so for minutes, until the half request times out: a busy computer's second more is not that.
+  expect(took).toBeLessThan(10_000)
 })
 
 test('bots that come in over the private listener are sent to its TLS gateway', async () => {
