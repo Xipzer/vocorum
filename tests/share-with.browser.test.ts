@@ -191,6 +191,27 @@ check('someone new, and the hub is back: the next press finds him', async () => 
   await p.context().close()
 })
 
+check('from the open chat too: its own More offers it, on a computer and on a phone, for a thread and a channel', async () => {
+  for (const size of ['desktop', 'phone'] as const) for (const [id, kind] of [[f.demo.thread.id, 'thread'], [benchmarks.id, 'channel']]) {
+    const { p, of } = await open(size)
+    await p.goto(`${f.origin}/#/c/${id}`)
+    if (size === 'phone') {
+      await p.locator('.chat-header .chat-title').tap()
+      await p.getByRole('button', { name: 'More options', exact: true }).tap()
+    } else await p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
+    await share(p).click()
+    await dialog(p).locator('button[type="submit"]').click()
+    await dialog(p).waitFor({ state: 'detached' })
+    expect(of('POST ')).toMatchObject([{ user_id: SAM.id, kind, ids: [id] }])
+    await p.context().close()
+  }
+  const off = await open('desktop', { feature: false })
+  await off.p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
+  await off.p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
+  expect(await share(off.p).count()).toBe(0)
+  await off.p.context().close()
+})
+
 check('a whole category: a private channel in it is not ticked, and only what is ticked is shared', async () => {
   const { p, of } = await open('desktop', { people: [SAM] })
   await p.locator('.sidebar .category-name').filter({ hasText: 'Local LLM' }).click({ button: 'right' })

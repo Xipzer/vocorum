@@ -91,6 +91,7 @@ import { haptic } from './haptics.ts'
 const NO_REQUESTS: HubRequest[] = []
 import { NoticeSlot } from './notices.tsx'
 import { ReadersMark } from './guests/ReadersMark.tsx'
+import { shareAction } from './guests/share-action.ts'
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
@@ -2747,6 +2748,7 @@ export function Chat({
         manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void orNotDone(api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
         [
           ...(guest || (!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel)) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
+          ...(dm ? [] : shareAction(isThread ? 'thread' : 'channel', channel)),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
           ...elsewhereRow(`#/c/${channel.id}`, setSheet, at),
         ],
