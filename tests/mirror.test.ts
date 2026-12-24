@@ -246,6 +246,25 @@ test('naming a copy takes out only Discord\'s row in the server of its hub threa
   expect([await has(echoed), await has(elsewhere), await has(late), await has(moved)]).toEqual([true, true, false, false])
 })
 
+test('a thread moved to another channel here takes no second copy of what Discord shows in the old one', async () => {
+  const [old, made, now, foreign, room] = ['931000000000000031', '931000000000000032', '931000000000000033', '931000000000000034', '931000000000000035'] as const
+  await t.hub.twin.simulateChannelCreate({ id: '931000000000000030', guildId: GUILD, name: 'new home', type: 0 })
+  expect((await put(`/channels/${old}`, { id: old, guild_id: GUILD, parent_id: CHANNEL, name: 'Lamp', type: 11 })).status).toBe(200)
+  const say = (id: string, content: string) => put(`/messages/${id}`, { id, channel_id: old, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content, timestamp: new Date().toISOString() })
+  expect((await say('931000000000000041', 'before the move')).status).toBe(200)
+  for (const [id, parentId] of [[now, '931000000000000030'], [made, CHANNEL]] as const) await t.hub.twin.simulateChannelCreate({ id, guildId: GUILD, name: 'Lamp', type: 11, parentId })
+  const pair = (copy: string) => put('/thread-copies', { copies: [{ copy, thread: now }] })
+  expect((await pair(old)).status).toBe(200)
+  expect(await (await say('931000000000000042', 'after the move')).json()).toEqual({ linked: now })
+  const words = async () => (await t.hub.twin.prisma.message.findMany({ where: { channelId: old } })).map((m) => m.content)
+  expect(await words()).toEqual(['before the move'])
+  // Made here, or in another server: no copy of a thread in another channel.
+  expect((await pair(made)).status).toBe(409)
+  const admin = { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
+  for (const [path, body] of [['guild', { id: '931000000000000036', name: 'Elsewhere too' }], ['channels', [{ id: room, guild_id: '931000000000000036', name: 'room', type: 0 }, { id: foreign, guild_id: '931000000000000036', parent_id: room, name: 'Lamp', type: 11 }]]] as const) expect((await fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: admin, body: JSON.stringify(body) })).status).toBe(200)
+  expect((await pair(foreign)).status).toBe(409)
+})
+
 test('a mirrored thread is a normal thread for the hub bot: it posts there and devices see it', async () => {
   const thread = await waitFor(() => bot.channels.cache.get(THREAD))
   const sent = await (thread as import('discord.js').ThreadChannel).send('rendered natively by the hub bot')

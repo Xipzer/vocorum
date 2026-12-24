@@ -620,6 +620,10 @@ export class HubStore {
     )
   }
 
+  async isFromDiscord(channel: string): Promise<boolean> {
+    return (await this.rows('SELECT 1 FROM mirrored_channels WHERE channel_id = ?', [channel])).length > 0
+  }
+
   async channelDeletedHere(id: string, guildId: string) {
     await this.db.execute({ sql: 'INSERT OR IGNORE INTO deleted_channels (channel_id, guild_id, at) SELECT channel_id, ?, ? FROM mirrored_channels WHERE channel_id = ?', args: [guildId, Date.now(), id] })
   }
