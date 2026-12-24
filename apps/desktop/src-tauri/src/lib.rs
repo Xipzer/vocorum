@@ -979,6 +979,7 @@ fn window_control(home: Home, action: String) -> Result<(), String> {
     }
     "close" => window.close(),
     "drag" => window.start_dragging(),
+    #[cfg(target_os = "linux")]
     "quit" => {
       home.app.exit(0);
       Ok(())
