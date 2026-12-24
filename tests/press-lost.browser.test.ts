@@ -12,7 +12,11 @@ const pressed: string[] = []
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
-  f.demo.bot.on(Events.InteractionCreate, (i) => { if (i.isButton()) pressed.push(i.customId) })
+  f.demo.bot.on(Events.InteractionCreate, (i) => {
+    if (!i.isButton()) return
+    pressed.push(i.customId)
+    void i.deferUpdate().catch(() => {})
+  })
 }, 60_000)
 afterAll(async () => { await f?.stop() })
 
@@ -41,10 +45,10 @@ async function lost(id: string, done?: (message: Message, p: Page) => Promise<un
 const said = async (p: Page) => (await p.locator('[role=alert], .snackbar').allInnerTexts()).filter(Boolean)
 const times = (id: string) => pressed.filter((x) => x === id).length
 
-for (const [name, id] of [['took the button away', 'board:one'], ['switched it off', 'board:two']] as const)
+for (const [name, id] of [['took the button away', 'ask:one'], ['switched it off', 'ask:two']] as const)
   test.skipIf(!behaviour)(`the agent has the press and ${name}: he is not told it was not sent`, async () => {
     const { p, back } = await lost(id, async (message, p) => {
-      await message.edit({ content: `Started ${id}`, components: id === 'board:one' ? [] : row(id, true) })
+      await message.edit({ content: `Started ${id}`, components: id === 'ask:one' ? [] : row(id, true) })
       await p.getByText(`Started ${id}`).waitFor()
     })
     await back()
@@ -54,22 +58,22 @@ for (const [name, id] of [['took the button away', 'board:one'], ['switched it o
   }, 60_000)
 
 test.skipIf(!behaviour)('he leaves the chat after the agent has it: it is asked for again, and nothing says it was not sent', async () => {
-  const { p, back } = await lost('board:leaves')
+  const { p, back } = await lost('ask:leaves')
   await p.locator('.message .send-waiting').waitFor({ timeout: 4000 })
   await p.evaluate((hash) => { location.hash = hash }, `#/c/${f.demo.website.id}`)
   await back()
   await p.waitForTimeout(1500)
-  expect({ times: times('board:leaves'), said: await said(p) }).toEqual({ times: 1, said: [] })
+  expect({ times: times('ask:leaves'), said: await said(p) }).toEqual({ times: 1, said: [] })
   await p.context().close()
 }, 60_000)
 
 test.skipIf(!behaviour)('he calls it off after the agent has it: he is told it may have been done', async () => {
-  const { p, back } = await lost('board:cancels')
+  const { p, back } = await lost('ask:cancels')
   await p.locator('.message .send-waiting').getByRole('button', { name: 'Cancel' }).click({ timeout: 4000 })
   await p.getByRole('alert').filter({ hasText: 'The change may have been made' }).waitFor({ timeout: 3000 })
   await back()
   await p.waitForTimeout(1500)
-  expect(times('board:cancels')).toBe(1)
+  expect(times('ask:cancels')).toBe(1)
   await p.context().close()
 }, 60_000)
 
