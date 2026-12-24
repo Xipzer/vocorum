@@ -64,6 +64,7 @@ import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { framesOf, isGuest, useGuest } from './guests/frames.ts'
+import { giveAction } from './give-to-agent.ts'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
@@ -924,6 +925,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     // A picked row among others: the menu acts on all of them.
     if (isPicked && selection.get().ids.length > 1) return onSheet(bulkSheet('threads', at))
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet) : []
+    const give = giveAction(thread, at, onSheet)
     const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
     const view: SheetAction[] = [...outputActions(thread), ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)]
     const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, leads: true, run: () => renameThread(thread.id, title) }] : []
@@ -945,7 +947,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       // purpose, and Stop is with the agent, away from Delete. It has no Ctrl or Shift, so Select starts
       // picking, then taps add and remove.
       groups: byFinger() ? [
-        [readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), ...(guest ? [] : [{ label: 'Select', icon: 'todo' as const, run: () => selection.start('threads', thread.id) }])],
+        [...give, readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), ...(guest ? [] : [{ label: 'Select', icon: 'todo' as const, run: () => selection.start('threads', thread.id) }])],
         [...models, ...stop],
         alerts ?? [],
         [...rename, ...edit, link, ...view, ...ids],
@@ -953,7 +955,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       ] : [
         [readAction(thread.id)],
         favouriteActions(thread, pin),
-        models,
+        [...give, ...models],
         view,
         alerts ?? [],
         [...rename, ...shareAction('thread', thread), link, ...edit, ...ids, ...close],

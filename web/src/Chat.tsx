@@ -94,6 +94,7 @@ import { NoticeSlot } from './notices.tsx'
 import { ReadersMark } from './guests/ReadersMark.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { bellSheet, effective, threadActions } from './notify.ts'
+import { giveAction } from './give-to-agent.ts'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
@@ -2732,6 +2733,7 @@ export function Chat({
       subtitle: [inName ? `#${inName}` : null, topic].filter(Boolean).join(' · ') || undefined,
       groups: [
         [
+          ...(isThread && !dm ? giveAction(channel, at, open) : []),
           ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: inChat(() => void toTop()) }] : []),
           ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
         ],

@@ -125,7 +125,7 @@ test.skipIf(!behaviour)('on a phone a thread\'s menu has a card for each purpose
     await p.locator('.sheet-item').first().waitFor()
     const cards = await p.locator('.sheet-group').evaluateAll((all) => all.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
     expect(cards.length).toBeLessThanOrEqual(5)
-    expect(cards[0]).toEqual([expect.stringMatching(/^Mark /), 'Add to Favorites', 'Select'])
+    expect(cards[0]).toEqual(['Give to my agent…', expect.stringMatching(/^Mark /), 'Add to Favorites', 'Select'])
     expect(cards.find((c) => c.includes('Stop the run'))).not.toContain('Delete Thread')
     expect(cards[1]).toContain('Stop the run')
     expect(cards.at(-1)!.at(-1)).toBe('Delete Thread')
