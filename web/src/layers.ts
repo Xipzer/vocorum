@@ -602,6 +602,8 @@ let setOff: { entries: number; at: number | undefined; href: string } | null = n
 // that came meanwhile, over a closed layer's entry, past a link's entry). Its page is not drawn: the
 // route waits for where the steps end (passingEntry, afterLanding).
 let passing = false
+// The popstate being heard is the landing of a step of this file's, not a Back or Forward of his.
+let landingOurs = false
 export const passingEntry = () => passing
 let overtaken = false
 // A fragment navigation's new entry has no state until the app stamps it (after this file has looked):
@@ -688,7 +690,7 @@ if (typeof window !== 'undefined') {
     passing = false
     const outside = cameFromOutside()
     if (outside) overtake()
-    const ours = steps > 0 && !outside
+    const ours = landingOurs = steps > 0 && !outside
     if (ours && overtaken) {
       // The step has landed on the entry it set off from, under the address that came meanwhile:
       // forward again, onto it. That landing is this step's.
@@ -752,8 +754,13 @@ export function useBackEntry(open: boolean, onBack: () => void, /** What it is (
     stepped.current = false
     let url = location.href, live = true
     backOpen.add(id)
+    // Once for a Back of his: when the entry under it is left behind and stepped over, that landing is no second
+    // Back (a question over the menu it came from, already on its way down, was taken away at once).
+    let left = false
     const onPop = () => {
-      if (!entryLayers().includes(id)) run.current()
+      const was = left
+      left = !entryLayers().includes(id)
+      if (left && !(was && landingOurs)) run.current()
     }
     afterLanding(() => {
       if (!live) return
