@@ -49,3 +49,24 @@ for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true],
     } finally { await p.context().close() }
   }, 30_000)
 }
+
+test.skipIf(!ready)('phone: a room that turns unread behind the open chat calls the pill once he is back at the list, not before', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.app > .chat .chat-title').waitFor()
+    await p.waitForTimeout(1000)
+    await p.evaluate(() => {
+      const w = window as unknown as { called: number }
+      w.called = 0
+      new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n instanceof Element && (n.matches('.list-pill') || n.querySelector('.list-pill'))) w.called++ }).observe(document.body, { subtree: true, childList: true })
+    })
+    const room = rooms.at(-1 - turn++)!
+    await ((await f.demo.kimaki.client.channels.fetch(room)) as TextChannel).send('new')
+    await p.locator(`.sidebar .channel.unread[data-nav*="${room}"]`).first().waitFor({ state: 'attached' })
+    await p.waitForTimeout(1500)
+    expect(await p.evaluate(() => (window as unknown as { called: number }).called), 'behind the chat').toBe(0)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await expect.poll(() => p.locator('.sidebar .list-pill').count(), { timeout: 3000 }).toBe(1)
+  } finally { await p.context().close() }
+})

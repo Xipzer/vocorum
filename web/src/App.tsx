@@ -1657,6 +1657,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     // The unread rows he has been told of or has seen: a pill is called only for one that is not.
     const known = new Set<string | Element>()
     const key = (row: Element) => (row as HTMLElement).dataset['nav'] ?? row
+    const pane = el.closest('.sidebar')
     const away = (visible = false) => {
       if (scrolling && !visible) return void (heldOut = true)
       heldOut = false
@@ -1674,7 +1675,8 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        if (scrolling && !(dock() && showing)) return
+        // A phone's chat covers the list: he is told of nothing there, so nothing is known to him yet.
+        if ((scrolling && !(dock() && showing)) || pane?.hasAttribute('data-covered')) return
         if (dirty) {
           dirty = false
           mentionedRows = Array.from(el.querySelectorAll<HTMLElement>('.channel:not(.overview-row) .badge'), b => b.closest<HTMLElement>('.channel')!)
@@ -1745,6 +1747,10 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     const watch = new MutationObserver(() => { dirty = true; check() })
     watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
     window.addEventListener('resize', check)
+    // Back at the list, once it stands.
+    let back = 0
+    const uncovered = new MutationObserver(() => { window.clearTimeout(back); back = window.setTimeout(check, PILL_SETTLE_MS) })
+    if (pane) uncovered.observe(pane, { attributeFilter: ['data-covered'] })
     // The list shrinks when the voice strip appears and grows back when it goes.
     const sized = new ResizeObserver(check)
     sized.observe(el)
@@ -1752,8 +1758,10 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
       cancelAnimationFrame(frame)
       window.clearTimeout(hold)
       window.clearTimeout(settle)
+      window.clearTimeout(back)
       offCheck()
       watch.disconnect()
+      uncovered.disconnect()
       sized.disconnect()
       window.removeEventListener('resize', check)
     }
