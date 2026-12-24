@@ -111,8 +111,10 @@ irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -O
 ```
 
 The first run takes a few minutes (about 290 MB of packages). You start on this
-computer only, with nothing to sign in to; the app's welcome page shows what to
-do next. [Try it on this computer](docs/try-it.md) says exactly what the script does
+computer only, with nothing to sign in to. On Linux the app's welcome page then
+connects your first agent with one press. On Windows and macOS it cannot do that
+yet: there it takes [two commands of your own](docs/install.md#3-connect-an-agent).
+[Try it on this computer](docs/try-it.md) says exactly what the script does
 and how to do the same by hand.
 
 **With an AI agent.** Paste this into a coding agent on the computer that should run
@@ -199,5 +201,8 @@ Apache License 2.0 with the Commons Clause: you may use, change and share
 Vocorum, but not sell it or a service built mainly on it.
 `vendor/discord-digital-twin` is MIT. The Inter font is under the SIL Open Font
 License 1.1. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Music in our videos: ["Copacabana Phonk Rush"](https://budgetpixel.com/background-music/copacabana-phonk-rush-a5476f0a)
+by BudgetPixel AI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), edited.
 
 Vocorum is not affiliated with or endorsed by Discord Inc.
