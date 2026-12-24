@@ -18,7 +18,7 @@ beforeAll(async () => {
     res.writeHead(works ? 200 : 500).end(Buffer.from(Int16Array.of(0, 16384, -32768).buffer))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/audio/speech?model=kokoro&voice=af_heart&speed=1.4`
+  address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/audio/speech?model=1&voice=3&speed=1.4`
 })
 afterAll(() => void server.close())
 
@@ -26,7 +26,7 @@ test("it is asked for what its address says; what it cannot say, Talk's voice sa
   const otherwise: string[] = []
   const { voice } = ownVoice(address, async (text) => (otherwise.push(text), new Float32Array(1)), () => false)!
   expect([...(await voice('All is well.', new AbortController().signal))]).toEqual([0, 0.5, -1])
-  expect(asked).toEqual([{ path: '/v1/audio/speech', model: 'kokoro', voice: 'af_heart', speed: 1.4, input: 'All is well.', response_format: 'pcm' }])
+  expect(asked).toEqual([{ path: '/v1/audio/speech', model: '1', voice: '3', speed: 1.4, input: 'All is well.', response_format: 'pcm' }])
   works = false
   expect(await voice('And now?', new AbortController().signal)).toHaveLength(1)
   await expect(voice('Never mind.', AbortSignal.abort())).rejects.toThrow()

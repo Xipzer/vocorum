@@ -124,11 +124,13 @@ export class Ears {
       this.word += piece.trimStart()
     }
     // The words come after the sound: he has not finished before those he said last are in.
-    const whole = recognizer.at >= turn.lastSpeech + LAST_WORD_S || turn.silence > NO_SIGN_S
+    const read = recognizer.at >= turn.lastSpeech + LAST_WORD_S
+    const whole = read || turn.silence > NO_SIGN_S
     if (turn.silence >= LAST_WORD_S && whole) this.endWord()
     // Once the turn is forgotten its 0 says nothing: 0 is for "he speaks".
     if (turn.spoke) this.on.finished(whole ? p : 0)
     if (turn.silence >= NEW_TURN_AFTER_S && whole) {
+      if (!read && !this.spelled) log(`talk: no word came of what was said ${NO_SIGN_S} s ago: the hearing is given up and begins anew, or it was no word`)
       turn.reset()
       recognizer.reset()
       this.spelled = false

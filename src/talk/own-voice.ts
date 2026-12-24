@@ -21,7 +21,7 @@ export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean
     log("talk: VOCORUM_TALK_VOICE is not an address Talk can use (http or https, without a name and password), so Talk's own voice speaks")
     return null
   }
-  const asks = Object.fromEntries([...url.searchParams].map(([name, value]) => [name, /^\d+(\.\d+)?$/.test(value) ? Number(value) : value]))
+  const asks = Object.fromEntries([...url.searchParams].map(([name, value]) => [name, name !== 'model' && name !== 'voice' && /^\d+(\.\d+)?$/.test(value) ? Number(value) : value]))
   url.search = ''
   let last = -Infinity
 
