@@ -72,7 +72,7 @@ test.skipIf(!ready)("a category's chevron turns over 100 ms when it folds, and t
   expect(await angle()).toBe(0)
 
   // The pill: 4px caps that only move and a middle that is scaled, so it is 0, 8, 20 or 40px
-  // tall with round ends at every height, and only transforms change.
+  // tall with round ends at every height, and only transforms change. The middle runs a pixel into each cap.
   // By its label: a hovered item hands its title to the tooltip.
   const pill = (name: string) => p.locator(`.rail-item[aria-label="${name}"] .rail-pip`)
   const shown = async (name: string) => {
@@ -83,22 +83,22 @@ test.skipIf(!ready)("a category's chevron turns over 100 ms when it folds, and t
       const [whole, top, end, middle] = [m(getComputedStyle(e)), m(getComputedStyle(e, '::before')), m(getComputedStyle(e, '::after')), m(getComputedStyle(e.firstElementChild!))]
       // From the top cap's top (16px down, moved) to the bottom cap's end (24px down, moved), if the pill is there at all.
       const tall = whole.d === 0 ? 0 : 24 + end.f - (16 + top.f)
-      return { tall, middle: Math.round(middle.d * 32), caps: [top.a, top.d, end.a, end.d], radius: [getComputedStyle(e, '::before').borderTopRightRadius, getComputedStyle(e, '::after').borderBottomRightRadius] }
+      return { tall, middle: Math.round(middle.d * (e.firstElementChild as HTMLElement).offsetHeight), caps: [top.a, top.d, end.a, end.d], radius: [getComputedStyle(e, '::before').borderTopRightRadius, getComputedStyle(e, '::after').borderBottomRightRadius] }
     })
   }
   const round = { caps: [1, 1, 1, 1], radius: ['4px', '4px'] }
   const home = await p.locator('.rail-item.active').getAttribute('aria-label')
-  expect(await shown(home!)).toEqual({ tall: 40, middle: 32, ...round })
+  expect(await shown(home!)).toEqual({ tall: 40, middle: 34, ...round })
   expect((await shown('Friends')).tall).toBe(0)
   await p.locator('.rail-item[aria-label="Friends"]').hover()
   expect(await pill('Friends').evaluate((e) => [...new Set(e.getAnimations({ subtree: true }).map((a) => `${(a as CSSTransition).transitionProperty} ${a.effect!.getComputedTiming().duration}`))])).toEqual(['transform 200'])
-  expect(await shown('Friends')).toEqual({ tall: 20, middle: 12, ...round })
+  expect(await shown('Friends')).toEqual({ tall: 20, middle: 14, ...round })
   // It goes in half the time it came (Discord's: about 200 ms in, 100 ms out).
   await p.mouse.move(700, 500)
   expect(await pill('Friends').evaluate((e) => [...new Set(e.getAnimations({ subtree: true }).map((a) => `${(a as CSSTransition).transitionProperty} ${a.effect!.getComputedTiming().duration}`))])).toEqual(['transform 100'])
   // An unread server's nub: the two caps alone, 8px, as round as the 40px pill's ends.
   await pill('Friends').evaluate((e) => e.closest('.rail-item')!.classList.add('unread'))
-  expect(await shown('Friends')).toEqual({ tall: 8, middle: 0, ...round })
+  expect(await shown('Friends')).toEqual({ tall: 8, middle: 2, ...round })
   await p.context().close()
 
   // Reduced motion: the same states, with nothing in between.

@@ -2,6 +2,7 @@
 // Read, Notifications and More Options beside the icon, and More Options is the server's menu; on a
 // computer a right click is the server's menu. A tap still opens the server.
 
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
@@ -213,4 +214,19 @@ test.skipIf(!behaviour)("a computer: a right click on the list's own ground is t
     await p.locator(`.channel[data-nav="${f.demo.website.id}"]`).click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Edit Channel' }).waitFor()
   } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)("the open server's mark is one piece at any scale of the screen", async () => {
+  for (const scale of [1, 1.25, 1.5, 2.625, 3]) {
+    const p = await f.page('desktop', {}, { scale })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      const box = (await p.locator('.rail-item.active .rail-pip').boundingBox())!
+      const { data, info } = await sharp(await p.screenshot({ clip: { x: 0, y: box.y, width: 4, height: box.height }, animations: 'disabled' })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      // Down its left half, clear of its round ends: one colour.
+      const seen = new Set<string>()
+      for (let y = Math.ceil(info.height / 10); y < info.height * 0.9; y++) seen.add([...data.subarray((y * info.width + 1) * 3, (y * info.width + 1) * 3 + 3)].join())
+      expect([...seen], `${scale}`).toHaveLength(1)
+    } finally { await p.context().close() }
+  }
 }, 60_000)

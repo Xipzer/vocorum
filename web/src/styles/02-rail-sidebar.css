@@ -226,7 +226,8 @@ button img,
   /* A pill --pill px tall (8 for unread, 20 under the pointer in 27-states.css, 40 for the open
      server), grown and shrunk by transforms alone so nothing is laid out again. Its two ends are
      4px caps that only move, so they stay round at every height; the middle between them is the
-     part that is scaled. With nothing to show the whole pill is scaled away. */
+     part that is scaled. It runs a pixel into each cap: where a pixel of the page is none of the
+     screen (a scale of 1.25), pieces that only meet let the ground through. With nothing to show the whole pill is scaled away. */
   height: 40px;
   --pill: 8;
   /* It grows over one time and goes over a shorter one: the state it is going to says which. */
@@ -245,9 +246,9 @@ button img,
   transition: transform var(--pill-time) var(--ease-out);
 }
 .rail-pip > i {
-  top: 4px;
-  height: 32px;
-  transform: scaleY(calc((var(--pill) - 8) / 32));
+  top: 3px;
+  height: 34px;
+  transform: scaleY(calc((var(--pill) - 6) / 34));
 }
 .rail-pip::before {
   top: 16px;
