@@ -51,7 +51,7 @@ const PLAN: Record<PlanCause, { what: string; way: string }> = {
   free: { what: 'The free model has reached its limit for now.', way: 'Sign in to your own AI plan, switch this chat to its model, then ask again.' },
   key: { what: 'The AI provider did not accept your key.', way: 'Enter the key again, then ask again.' },
   signin: { what: 'The AI provider did not accept your sign-in.', way: 'Sign in once more, then ask again.' },
-  model: { what: 'This model is not available.', way: 'Sign in to its AI plan, or switch this chat to another model, then ask again.' },
+  model: { what: 'This model is not available.', way: 'Sign in or switch to another model, then ask again.' },
 }
 
 /** What of his AI plan ended the run, and the way on. A bot that takes a sign-in goes on with the model this chat had, so that is changed here too. */

@@ -359,7 +359,7 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await expect.poll(() => a!.logins()).toBe(2)
     // Its sign-in is gone, as after a move to another computer.
     if (thread?.isThread()) await thread.send('✗ Model unavailable: anthropic/claude-opus-5-6')
-    await expect.poll(() => row.last().innerText()).toContain('This model is not available.\nSign in to its AI plan, or switch this chat to another model, then ask again.')
+    await expect.poll(() => row.last().innerText()).toContain('This model is not available.\nSign in or switch to another model, then ask again.')
     // Only there: the hub cannot tell who is signed in already, so the start of #general does not ask.
     await f.go(mine, `#/c/${home}`)
     await mine.locator('.start-project').waitFor()
