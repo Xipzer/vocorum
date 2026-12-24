@@ -12,6 +12,8 @@ const pressed: string[] = []
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
+  // The one who answers here: with the demo bot answering the same press, whichever came second failed.
+  f.demo.bot.removeAllListeners(Events.InteractionCreate)
   f.demo.bot.on(Events.InteractionCreate, (i) => {
     if (!i.isButton()) return
     pressed.push(i.customId)
