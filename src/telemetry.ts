@@ -89,7 +89,7 @@ export const MIC_STEPS = ['session', 'node', 'ready', 'engine', 'file', 'first',
 // nothing that was said.
 export const CUT = ['voice-cut'] as const
 // A film as it ran, from Play to its end or stop, a long one in parts (web/src/film-watch.ts, which says what each number
-// is): where (s, one of FILM_PLACES) and how each of FILM_STEPS came out (took). Never which film, or how long it is.
+// is): where (s, one of FILM_PLACES) and how each of FILM_STEPS came out (took). Never which film.
 export const FILM = ['film'] as const
 export const FILM_PLACES = new Set(['chat', 'viewer', 'panel'])
 export const FILM_STEPS = ['first', 'clock', 'film', 'shown', 'dropped', 'waits', 'waited', 'others', 'talk'] as const

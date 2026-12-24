@@ -85,7 +85,8 @@ and is never sent anywhere else.
   (a jump to another place is left out, and another speed is taken off); `shown` and `dropped`, the pictures the player
   counted and those it left out; `waits` and `waited`, how often it stood still for more of the film and for how many ms;
   `others`, the other films on the page that held an address; `talk`, the ms since a talk or call in this page ended (an
-  hour at most, 0 while one went on, left out where there was none). Never which film, its name or its length.
+  hour at most, 0 while one went on, left out where there was none). Never which film or its name; its length is not
+  written down, though the parts of one played whole add up to it.
 - **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
   `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
   thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`
