@@ -27,6 +27,7 @@ mod page;
 mod parts;
 mod pairing;
 mod photos;
+mod pieces;
 mod outside;
 mod place;
 mod protocol;
@@ -93,6 +94,7 @@ pub struct State {
   stay: stay::Stay,
   reports: reports::Reports,
   uploads: uploads::Uploads,
+  pieces: pieces::Pieces,
   voice: voice::Voice,
   sockets: sockets::Sockets,
   // The hub's workspace port, when it is not the hub's own (workspace.rs); the page passes it on.

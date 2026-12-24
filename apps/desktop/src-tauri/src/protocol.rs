@@ -6,7 +6,7 @@
 use std::time::Duration;
 use std::borrow::Cow;
 
-use tauri::http::{header, HeaderValue, Request, Response, StatusCode};
+use tauri::http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode};
 use tauri::{AppHandle, UriSchemeResponder};
 
 use crate::hub::HubError;
@@ -401,6 +401,18 @@ fn capped_range(value: &str) -> Option<String> {
   Some(format!("bytes={}-{}", start, start + RANGE_CAP - 1))
 }
 
+/// The part of an attachment a player asks for. A player says nothing of its own to the hub, so a request that does is none:
+/// one that carries a pass (x-vocorum-view) must be answered by the hub, with the rights of that pass and not with the owner's.
+fn playing<'a>(method: &reqwest::Method, path: &str, headers: &'a HeaderMap) -> Option<&'a str> {
+  let plain = !headers.keys().any(|name| FORWARD_FAMILIES.iter().any(|family| name.as_str().starts_with(family)));
+  (plain && method == reqwest::Method::GET && path.starts_with("/attachments/")).then(|| headers.get(header::RANGE)?.to_str().ok())?
+}
+
+/// The hub's answer, as far as the page may see it.
+fn passed(status: StatusCode, headers: &HeaderMap) -> tauri::http::response::Builder {
+  RETURN.iter().filter_map(|name| Some((*name, headers.get(*name)?))).fold(Response::builder().status(status), |out, (name, value)| out.header(name, value.as_bytes()))
+}
+
 async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
   let path = request.uri().path().to_string();
   let path_and_query = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path.clone());
@@ -442,6 +454,14 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       }
     }
   }
+  // A film or sound as it plays (pieces.rs).
+  if let Some(range) = playing(&method, &path, &headers) {
+    if let Some((said, bytes)) = crate::pieces::part(home, &path_and_query, range).await {
+      return passed(StatusCode::PARTIAL_CONTENT, &said).body(Cow::Owned(bytes)).unwrap();
+    }
+  }
+  // Who waited for a piece may have been let go because the line is a new one.
+  let hub = home.hub().unwrap_or(hub);
   // The launch's own asks (status, then the state) have an overall limit: one that does not answer in
   // 5 s may be on a connection that died with a network change. If the line is dead the connections are
   // renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up; if the hub
@@ -494,12 +514,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
     home.events.in_doubt().await;
   }
-  let mut out = Response::builder().status(response.status().as_u16());
-  for name in RETURN {
-    if let Some(value) = response.headers().get(name) {
-      out = out.header(name, value.as_bytes());
-    }
-  }
+  let out = passed(response.status(), response.headers());
   // No size limit (his rule): the web view takes a response whole, so a large file asked for
   // without a range is held once in memory while it passes. Media asks in ranges, capped above.
   match response.bytes().await {
@@ -510,7 +525,8 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
 
 #[cfg(test)]
 mod tests {
-  use super::{capped_range, csp, features_on, passes, EVERYWHERE};
+  use super::{capped_range, csp, features_on, passes, playing, HeaderMap, HeaderValue, EVERYWHERE};
+  use tauri::http::HeaderName;
 
   #[test]
   fn the_hub_gets_what_the_page_says_to_it_and_nothing_that_names_him() {
@@ -576,6 +592,18 @@ mod tests {
       assert!(directive(name).ends_with("'none'"), "{name}");
     }
     assert!(!CSP.replace("'wasm-unsafe-eval'", "").contains("unsafe-eval") && !CSP.contains("http://*") && !CSP.contains("https://*"));
+  }
+
+  #[test]
+  fn a_request_with_a_pass_is_never_answered_from_what_the_owner_played() {
+    let asks = |more: &[&'static str]| HeaderMap::from_iter(["range"].iter().chain(more).map(|name| (HeaderName::from_static(name), HeaderValue::from_static("bytes=0-0"))));
+    let get = reqwest::Method::GET;
+    assert_eq!(playing(&get, "/attachments/1/a.mp4", &asks(&["accept"])), Some("bytes=0-0"));
+    for own in ["x-vocorum-view", "x-vocorum-not-thought-of-yet"] {
+      assert_eq!(playing(&get, "/attachments/1/a.mp4", &asks(&[own])), None, "{own}");
+    }
+    assert_eq!(playing(&get, "/client/state", &asks(&[])), None);
+    assert_eq!(playing(&reqwest::Method::HEAD, "/attachments/1/a.mp4", &asks(&[])), None);
   }
 
   #[test]

@@ -132,6 +132,7 @@ impl Home {
       stay: crate::stay::Stay::new(&dir),
       reports: Default::default(),
       uploads: Default::default(),
+      pieces: Default::default(),
       voice: Default::default(),
       sockets: Default::default(),
       workspace: Default::default(),
@@ -367,6 +368,7 @@ impl Home {
     drop_keys(&self.dir, &hub.config);
     #[cfg(desktop)]
     crate::films::forget(self);
+    self.pieces.forget();
   }
 }
 
@@ -379,6 +381,7 @@ impl State {
     }
     keep()?;
     *hub = Some(new);
+    self.pieces.renewed();
     Ok(true)
   }
 
