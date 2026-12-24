@@ -3,12 +3,12 @@
 // mark, a short name, how much of its nearest limit is used and when that is back. A press opens the rest of it and
 // what can be done; on a machine's line that begins with what else that machine can run on.
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
-import { activeOn, byUse, CLOSE, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, byUse, capShare, CLOSE, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
@@ -17,18 +17,13 @@ import { explain } from './Tooltip.tsx'
 import { UsageBar } from './UsageBar.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
 
-type Spend = { spend?: { today?: number; month?: number; unit?: string }; spend_limit?: { month: number; unit?: string } }
-type Account = PlanAccount & Spend
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
 /** An amount that was typed: cents only where there are some. */
-const limitMoney = (n: number, unit = 'USD') => (unit === 'USD' && Number.isInteger(n) ? `$${n.toLocaleString('en-US')}` : money(n, unit))
+export const limitMoney = (n: number, unit = 'USD') => (unit === 'USD' && Number.isInteger(n) ? `$${n.toLocaleString('en-US')}` : money(n, unit))
 /** Beside a bar, in the room of a percentage. */
 const shortMoney = (n: number) => (n < 100 ? money(n) : n < 10_000 ? limitMoney(Math.round(n)) : `$${Math.round(n / 1000)}k`)
-/** How much of its monthly limit a key has spent, in per cent; past 100 when it is over. */
-const capShare = (a: Account) => (a.kind === 'key' && a.spend?.month !== undefined && a.spend_limit ? (a.spend.month / a.spend_limit.month) * 100 : null)
-
 /** What a key has spent of its monthly limit, for a bar of the Usage page. */
-export function capped(a: Account): { limit: PlanLimit; used: string; left: string } | null {
+export function capped(a: PlanAccount): { limit: PlanLimit; used: string; left: string } | null {
   if (capShare(a) === null) return null
   const used = a.spend!.month!, most = a.spend_limit!.month
   return { limit: { id: 'spent', label: 'Spent', used, limit: most }, used: `${money(used)} of ${limitMoney(most)}`, left: used > most ? `${money(used - most)} over` : `${money(most - used)} left` }
@@ -36,13 +31,13 @@ export function capped(a: Account): { limit: PlanLimit; used: string; left: stri
 
 const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
 // Its tone: red where something must be done or a key is past its monthly limit, amber while limited or near a limit.
-const toneOf = (a: Account) => (actionNeeded(a) || (capShare(a) ?? 0) >= 100 ? 'stopped' : (capShare(a) ?? 0) >= CLOSE ? 'close' : a.status === 'limited' || stateOf(a) === 'close' ? 'close' : 'ok')
+const toneOf = (a: PlanAccount) => (actionNeeded(a) || (capShare(a) ?? 0) >= 100 ? 'stopped' : (capShare(a) ?? 0) >= CLOSE ? 'close' : a.status === 'limited' || stateOf(a) === 'close' ? 'close' : 'ok')
 
 const measured = (l: PlanLimit | null): l is PlanLimit => !!l && l.last_read === undefined && Number.isFinite(l.used)
 
 /** The end of its line: what is wrong with it, else when its nearest limit starts again. `back` is that moment
  *  for one that cannot be used until then. */
-function whenOf(a: Account, now: number): { text: string; back?: true } {
+function whenOf(a: PlanAccount, now: number): { text: string; back?: true } {
   if (a.status === 'credit') return { text: 'Out of credit' }
   if (a.status === 'login') return { text: actionNeeded(a) ? 'Sign in again' : 'Signed out' }
   if (a.status === 'unreachable') return { text: 'Not reachable' }
@@ -61,16 +56,16 @@ const limitText = (l: PlanLimit, now: number) => {
   return l.last_read !== undefined ? `${l.label}: ${r!.words}` : !Number.isFinite(l.used) ? `${l.label}: unavailable` : [`${l.label} ${usedLeft(l).used.replace(/ used$/, '')}`, r?.words].filter(Boolean).join(', ')
 }
 /** What a key's agents have spent, by each machine's own count of its runs. */
-export const spendText = (a: Account) => (a.spend?.month === undefined ? '' : `${money(a.spend.month)}${a.spend_limit ? ` of ${limitMoney(a.spend_limit.month)}` : ''} this month${a.spend.today === undefined ? '' : `, ${money(a.spend.today)} today`}`)
-const stateWords = (a: Account, now: number) => (a.status === 'ok' ? '' : stateText(a, now))
+export const spendText = (a: PlanAccount) => (a.spend?.month === undefined ? (a.spend_limit ? `Monthly limit ${limitMoney(a.spend_limit.month)}` : '') : `${money(a.spend.month)}${a.spend_limit ? ` of ${limitMoney(a.spend_limit.month)}` : ''} this month${a.spend.today === undefined ? '' : `, ${money(a.spend.today)} today`}`)
+const stateWords = (a: PlanAccount, now: number) => (a.status === 'ok' ? '' : stateText(a, now))
 
 /** For a choice: what it is, its state, and its room or spend. */
-function brief(a: Account, now: number) {
+function brief(a: PlanAccount, now: number) {
   const l = tightest(a)
   return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
 }
 /** In its menu: all there is to know that its line leaves out. */
-function details(a: Account, now: number, machine?: string) {
+function details(a: PlanAccount, now: number, machine?: string) {
   const also = a.machines.filter((m) => m !== machine)
   return [kindLine(a), stateWords(a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.map(machineName).join(', ')}`].filter(Boolean).join(' · ')
 }
@@ -88,7 +83,7 @@ export function MachineFace({ machine, taps }: { machine: string; taps?: boolean
 }
 
 /** One account on one line, the same wherever an account stands in a list. `onOpen` makes it a control. */
-export function AccountLine({ a, name, label, now, open, aside, said, onOpen }: { a: Account; name: string; label: string; now: number; open: 'down' | 'more'; aside?: ReactNode; said?: string; onOpen?: (at: SheetAt) => void }) {
+export function AccountLine({ a, name, label, now, open, aside, said, onOpen }: { a: PlanAccount; name: string; label: string; now: number; open: 'down' | 'more'; aside?: ReactNode; said?: string; onOpen?: (at: SheetAt) => void }) {
   const press = usePress((at) => onOpen?.(at))
   const l = a.kind === 'key' ? null : tightest(a)
   const when = whenOf(a, now)
@@ -157,7 +152,7 @@ export function AccountsUnread() {
   )
 }
 
-function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: number; onOpen: (id: string) => void }) {
+function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: number; onOpen: (id: string) => void }) {
   const { acts, begin, menu, close, said } = useAccountActions(accounts)
   const machines = useMemo(() => slots(accounts).map(({ machine, slots }) => ({ machine, slots: slots.filter((s) => s.active) })).filter((m) => m.slots.length), [accounts])
   const spare = byUse(accounts.filter((a) => !activeOn(a).length))
@@ -165,7 +160,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
   const places = new Set(spare.map((a) => a.machines.join('\n')))
   // An answer about an account in use on two machines stands on the first of its lines.
   const told = new Set<string>()
-  const answer = (row: string, a: Account) => {
+  const answer = (row: string, a: PlanAccount) => {
     if (said[row]) return said[row]
     if (told.has(a.id)) return undefined
     told.add(a.id)
@@ -173,15 +168,17 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
   }
   const limits = useStore(canLimitKeys)
   // The key as it was when asked: what is being typed stays, also when a report leaves the key out for a moment.
-  const [limiting, setLimiting] = useState<{ a: Account; name: string; ask: number } | null>(null)
-  const limit = (a: Account) => (limits && a.kind === 'key' ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting((last) => ({ a, name: named(a, accounts), ask: (last?.ask ?? 0) + 1 })) } : undefined)
-  const act = (a: Account, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a))
+  // Each ask has its own number: one that begins as the last dialog goes is a new dialog, not that one kept.
+  const asks = useRef(0)
+  const [limiting, setLimiting] = useState<{ a: PlanAccount; name: string; ask: number } | null>(null)
+  const limit = (a: PlanAccount) => (limits && a.kind === 'key' ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting({ a, name: named(a, accounts), ask: ++asks.current }) } : undefined)
+  const act = (a: PlanAccount, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a))
   // A key asks first (account-actions.ts activate); a login is made active at once.
-  const use = (row: string, a: Account, machine: string, at?: SheetAt) => {
+  const use = (row: string, a: PlanAccount, machine: string, at?: SheetAt) => {
     const controls = begin(row, slotScope(machine, makerOfAccount(a), a.id))
     if (controls) activate({ ...a, name: title(a) }, [machine], at, controls)
   }
-  const pick = (row: string, machine: string, s: Slot, a: Account, at: SheetAt) => begin(row, pickerScope(machine, s.maker))?.ask({
+  const pick = (row: string, machine: string, s: Slot, a: PlanAccount, at: SheetAt) => begin(row, pickerScope(machine, s.maker))?.ask({
     at,
     title: `${makerTitle(s.maker)} on ${machineName(machine)}`,
     groups: [
@@ -198,7 +195,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
       ...act(a, at),
     ],
   })
-  const more = (a: Account, at: SheetAt) => {
+  const more = (a: PlanAccount, at: SheetAt) => {
     const controls = begin(a.id, accountScope(a.id))
     const name = named(a, accounts)
     controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a)) })

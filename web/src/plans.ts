@@ -42,6 +42,9 @@ export type PlanAccount = {
   /** What a refusal covers: the limit's name, and the one model when it is not the whole account. */
   limited_by?: { limit?: string; model?: string }
   limits: PlanLimit[]
+  /** What a key's agents spent, by each machine's own count of its runs, and the amount set for the month. */
+  spend?: { today?: number; month?: number; unit?: string }
+  spend_limit?: { month: number; unit?: string }
   /** Credit a provider reports for a login. No provider gives an API key's balance or spend. */
   balance?: { amount: number; unit?: string }
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
@@ -105,8 +108,12 @@ export function stateOf(a: PlanAccount): PlanState {
   return t && share(t) >= CLOSE ? 'close' : 'ok'
 }
 
-/** Known to have room: not at a limit when last read, whatever has reset since. */
-export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since
+/** How much of its monthly limit a key has spent, in per cent; past 100 when it is over. Nothing stops there. */
+export const capShare = (a: PlanAccount) => (a.kind === 'key' && a.spend?.month !== undefined && a.spend_limit ? (a.spend.month / a.spend_limit.month) * 100 : null)
+const overCap = (a: PlanAccount) => (capShare(a) ?? 0) >= 100
+
+/** Known to have room: not at a limit when last read, whatever has reset since, nor past the amount set for the month. */
+export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since && !overCap(a)
 
 /** What a share of 100 says by itself. */
 export const stateAt = (used: number): PlanState => (used >= 100 ? 'stopped' : used >= CLOSE ? 'close' : 'ok')
@@ -319,8 +326,8 @@ export function headline(accounts: PlanAccount[], now: number): string {
   const total = accounts.length
   if (!total) return ''
   const room = accounts.filter(hasRoom).length
-  const since = accounts.some((a) => a.reset_since)
-  const first = total === 1 ? (room ? 'Your account has room.' : since ? 'Your account has reset since it was last read.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? (since ? `None of your ${total} accounts is known to have room.` : `None of your ${total} accounts can be used now.`) : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
+  const since = accounts.some((a) => a.reset_since), over = accounts.some((a) => overCap(a) && usable(a))
+  const first = total === 1 ? (room ? 'Your account has room.' : over ? 'Your key is past its monthly limit.' : since ? 'Your account has reset since it was last read.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? (over ? `None of your ${total} accounts has room.` : since ? `None of your ${total} accounts is known to have room.` : `None of your ${total} accounts can be used now.`) : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
   // What is spent or close, and comes back by itself: the soonest of those.
   const waits: Array<{ at: number; what: string; whole?: true }> = []
   for (const a of accounts) {

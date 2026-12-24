@@ -1,6 +1,16 @@
 import { expect, test } from 'vitest'
 import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, shortName, resets, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
 
+test('a key past the amount set for its month has no room, though it can still be used', () => {
+  const key = (name: string, month: number | undefined, limit?: number) => ({ id: name, provider: 'Claude', kind: 'key', name, machines: ['desk'], status: 'ok', limits: [], threads: [], read_at: 0, ...(month !== undefined && { spend: { month } }), ...(limit && { spend_limit: { month: limit } }) }) as PlanAccount
+  const over = key('Film', 1284.5, 1200), at = key('Shop', 25, 25), under = key('Video', 7, 9), unread = key('New', undefined, 50), free = key('Old', 900)
+  expect([over, at, under, unread, free].map(hasRoom)).toEqual([false, false, true, true, true])
+  expect(stateOf(over)).toBe('ok')
+  expect(headline([over, under, unread], 1)).toBe('2 of 3 accounts have room.')
+  expect(headline([over], 1)).toBe('Your key is past its monthly limit.')
+  expect(headline([over, at], 1)).toBe('None of your 2 accounts has room.')
+})
+
 test('already branded plans and provider limit codes read naturally everywhere', () => {
   const a: PlanAccount = { id: 'a', provider: 'Claude', name: 'Claude Pro', account: 'demo@example.org', kind: 'plan', machines: [], status: 'limited', limits: [], threads: [], read_at: 0, limited_by: { limit: 'seven_day' }, last_limited: { at: 1, limit: 'five_hour' } }
   expect(kindLine(a)).toBe('Claude Pro login')

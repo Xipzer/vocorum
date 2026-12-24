@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { capped, MachineFace, spendText } from '../Accounts.tsx'
+import { capped, MachineFace, limitMoney, spendText } from '../Accounts.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
@@ -94,7 +94,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
-  const n = account.threads.length, spent = account.kind === 'key' ? spendText(account) : '', cap = capped(account)
+  const n = account.threads.length, spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
   const on = account.machines.map(machineName).join(', ')
   return (
     <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
@@ -147,7 +147,15 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
             </span>
           </div>
         )}
-        {account.limits.length === 0 && !account.extra && !account.balance && !spent && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits. Its state is from the last request made with it.' : 'No limits reported'}</p>}
+        {account.spend_limit && !cap && (
+          <div className="pl-limit pl-plain" role="listitem">
+            <span className="pl-label">Monthly limit</span>
+            <span className="pl-wide">
+              <b className="num">{limitMoney(account.spend_limit.month)}</b>
+            </span>
+          </div>
+        )}
+        {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits. Its state is from the last request made with it.' : 'No limits reported'}</p>}
       </div>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </li>
