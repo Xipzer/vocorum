@@ -35,15 +35,17 @@ const row = (p: Page, id: string) => p.locator(`#m-${id}`)
 const preview = (p: Page, id: string) => row(p, id).locator('.reply-preview')
 const box = (p: Page) => p.locator('.composer textarea').first()
 const settle = (p: Page) => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+// How far a row is above the foot of the list: a notice over the box is given its room there, and the list goes up with it.
+const above = (p: Page, id: string) => row(p, id).evaluate(el => el.closest('.chat-history')!.getBoundingClientRect().bottom - el.getBoundingClientRect().top)
 async function saved(p: Page, id: string, text = draft) {
   await box(p).fill(text); await box(p).blur(); await settle(p)
   const stamp = row(p, id).locator('.message-time')
-  const title = await stamp.getAttribute('title'), y = (await row(p, id).boundingBox())!.y
+  const title = await stamp.getAttribute('title'), y = await above(p, id)
   expect(title).toBeTruthy()
   return async (checkPosition = true) => {
     expect(await box(p).inputValue()).toBe(text)
     expect(await stamp.getAttribute('title')).toBe(title)
-    if (checkPosition) expect(Math.abs((await row(p, id).boundingBox())!.y - y)).toBeLessThan(1)
+    if (checkPosition) await expect.poll(async () => Math.abs(await above(p, id) - y)).toBeLessThan(1)
   }
 }
 async function bulk(channelId: string, ids: string[]) {

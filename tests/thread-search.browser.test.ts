@@ -83,8 +83,9 @@ test.skipIf(!ready)('an older search response shows the new title, and a newer q
     await thread.setName(current)
     await expect.poll(() => label.innerText()).toBe(current)
     await field.fill('compost')
-    expect(await label.count()).toBe(0)
+    // What the last words found stays until the next is here, then none of it.
     await p.locator('.search-panel .result', { hasText: 'Potting' }).waitFor()
+    expect(await label.allInnerTexts()).toEqual(['website'])
   } finally { release(); await f.stop() }
 }, 40_000)
 
