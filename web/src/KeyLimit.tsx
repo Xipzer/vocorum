@@ -15,7 +15,7 @@ const MOST = 1_000_000
 /** Dollars as a person types them: "25", "$25.50", "1,000", "12,5". Null when it is not an amount. */
 export function dollars(typed: string): number | null {
   const plain = typed.replace(/[\s$]/g, '')
-  const text = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(plain) ? plain.replaceAll(',', '') : plain.replace(',', '.')
+  const text = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(plain) ? plain.replaceAll(',', '') : plain.replace(',', '.')
   if (!/^(\d+\.?\d{0,2}|\.\d{1,2})$/.test(text)) return null
   const n = Number(text)
   return n > 0 && n <= MOST ? n : null

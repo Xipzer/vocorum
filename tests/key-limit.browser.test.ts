@@ -44,7 +44,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await ask(p, touch, 'Shop key')
     const ok = p.locator('.key-limit').getByRole('button', { name: 'Save' })
     expect(await p.locator('.key-limit').getByRole('button', { name: 'Remove limit' }).count()).toBe(0)
-    for (const wrong of ['', '0', 'ten', '-5', '1.234']) { await p.locator('.key-limit input').fill(wrong); expect(await ok.isDisabled(), wrong).toBe(true) }
+    for (const wrong of ['', '0', 'ten', '-5', '1.234', '0,500']) { await p.locator('.key-limit input').fill(wrong); expect(await ok.isDisabled(), wrong).toBe(true) }
     await p.locator('.key-limit input').fill('$25')
     await save(p, touch)
     await p.locator('.key-limit').waitFor({ state: 'detached' })
@@ -76,6 +76,22 @@ test.skipIf(!behaviour)('the hub refuses it: the amount stays in the field, with
     await p.unroute('**/client/usage/plans/**')
     await save(p, false); await p.locator('.key-limit').waitFor({ state: 'detached' })
     await expect.poll(() => line(p, 'Video key')).toBe('$7.60 of $40')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a report without the key while the amount is typed: the words stay', async () => {
+  const p = await f.page('desktop')
+  try {
+    await usage(p, false); await ask(p, false, 'Video key')
+    await p.locator('.key-limit input').fill('33')
+    const all = f.hub.planUsage['reports'], kept = new Map(all)
+    for (const [machine, report] of kept) all.set(machine, { ...report, accounts: report.accounts.filter((x) => x.name !== 'Video key') })
+    f.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
+    await row(p, 'Video key').waitFor({ state: 'detached' })
+    expect(await p.locator('.key-limit input').inputValue()).toBe('33')
+    for (const [machine, report] of kept) all.set(machine, report)
+    await save(p, false); await p.locator('.key-limit').waitFor({ state: 'detached' })
+    await expect.poll(() => line(p, 'Video key')).toBe('$7.60 of $33')
   } finally { await p.context().close() }
 }, 60_000)
 

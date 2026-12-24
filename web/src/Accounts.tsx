@@ -172,9 +172,9 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
     return said[a.id]
   }
   const limits = useStore(canLimitKeys)
-  const [limiting, setLimiting] = useState<string | null>(null)
-  const limited = limits && limiting !== null ? accounts.find((a) => a.id === limiting && a.kind === 'key') : undefined
-  const limit = (a: Account) => (limits && a.kind === 'key' ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting(a.id) } : undefined)
+  // The key as it was when asked: what is being typed stays, also when a report leaves the key out for a moment.
+  const [limiting, setLimiting] = useState<{ a: Account; name: string; ask: number } | null>(null)
+  const limit = (a: Account) => (limits && a.kind === 'key' ? { label: 'Monthly limit', icon: 'pencil' as const, sub: a.spend_limit ? limitMoney(a.spend_limit.month) : undefined, run: () => setLimiting((last) => ({ a, name: named(a, accounts), ask: (last?.ask ?? 0) + 1 })) } : undefined)
   const act = (a: Account, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)), limit(a))
   // A key asks first (account-actions.ts activate); a login is made active at once.
   const use = (row: string, a: Account, machine: string, at?: SheetAt) => {
@@ -239,7 +239,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
       </>}
       <div className="db-side-foot"><UsageLink onOpen={onOpen} /></div>
       {menu && <Sheet spec={menu} onClose={close} />}
-      {limited && <KeyLimit key={limited.id} account={limited} name={named(limited, accounts)} limit={limited.spend_limit?.month} onClose={() => setLimiting(null)} />}
+      {limiting && <KeyLimit key={limiting.ask} account={limiting.a} name={limiting.name} limit={limiting.a.spend_limit?.month} onClose={() => setLimiting((now) => (now === limiting ? null : now))} />}
     </section>
   )
 }
