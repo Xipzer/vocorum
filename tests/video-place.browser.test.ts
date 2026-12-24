@@ -108,3 +108,23 @@ test.skipIf(!ready || !clip || engine === 'webkit')('one film plays at a time: P
     expect(await big.evaluate((el) => (el as HTMLVideoElement).paused)).toBe(false)
   } finally { await f.stop() }
 }, 40_000)
+
+// With a mouse; a finger gets the player's own controls.
+test.skipIf(!ready || !clip || engine === 'webkit')('a press in the middle of a film starts it, and the next one stops it', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page('desktop')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const sent = await f.demo.website.send({ files: [new AttachmentBuilder(clip!, { name: 'sample-middle.webm' })] })
+    const film = p.locator(`#m-${sent.id} video`)
+    await expect.poll(() => film.getAttribute('src')).toBeTruthy()
+    await film.evaluate((el) => { (el as HTMLVideoElement).loop = true })
+    expect(await film.evaluate((el) => (el as HTMLVideoElement).readyState)).toBe(0)
+    const runs = () => film.evaluate((el) => !(el as HTMLVideoElement).paused)
+    await film.click()
+    await expect.poll(runs).toBe(true)
+    await expect.poll(() => film.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2)
+    await film.click()
+    await expect.poll(runs).toBe(false)
+  } finally { await f.stop() }
+}, 40_000)

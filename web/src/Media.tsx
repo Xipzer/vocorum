@@ -844,6 +844,13 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
   return () => { unwatch(); leave() }
 }
 
+/** The browser's own player takes a press on the picture only once it has read the film, and one that waits as a still has
+ *  read nothing: the press starts it, not only the small button in the corner. */
+const startsAt = (e: React.MouseEvent<HTMLVideoElement>) => {
+  const film = e.currentTarget
+  if (film.paused && !film.readyState && !film.error) void film.play().catch(() => {})
+}
+
 export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: VideoHTMLAttributes<HTMLVideoElement> & PlaybackOptions) {
   // Even metadata can allocate an entire hardware decoder. A visible, unplayed recording
   // needs only the hub's cached still; the native controls load the stream on play.
@@ -881,7 +888,7 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
       if (places.size > 100) places.delete(places.keys().next().value!)
     }
   }, [src, poster, autoPlay, firstFrame])
-  return props.controls ? <><video ref={ref} onPlay={alone} {...props} /><FilmWaits player={ref} /></> : <video ref={ref} {...props} />
+  return props.controls ? <><video ref={ref} onPlay={alone} onClick={startsAt} {...props} /><FilmWaits player={ref} /></> : <video ref={ref} {...props} />
 }
 
 // The small copy of a picture for this place: the hub's address of it, and how wide it is. One small enough to be shown
