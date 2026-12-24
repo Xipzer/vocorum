@@ -1679,19 +1679,20 @@ export class ClientApi {
   // spoken: the Talk bot posts what he said in the thread's talk room (talk-post.ts); the message is
   // marked talk: true. Never taken from a body: a client cannot mark a typed message as spoken.
   // grow: the send is the author's last message made longer (talk-post.ts), and takes its place.
-  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false, grow, unheard }: { spoken?: boolean; grow?: Grow; unheard?: string[] } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
-    return (await this.submitMessage(v, channelId, body, spoken, grow, unheard)).message
+  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false, grow, unheard, line }: { spoken?: boolean; grow?: Grow; unheard?: string[]; line?: boolean } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
+    const forItsBot = { ...(unheard?.length && { unheard }), ...(line && { line }) }
+    return (await this.submitMessage(v, channelId, body, spoken, grow, Object.keys(forItsBot).length ? forItsBot : undefined)).message
   }
 
-  private async submitMessage(v: Viewer, channelId: string, body: Body, spoken = false, grow?: Grow, unheard?: string[]) {
+  private async submitMessage(v: Viewer, channelId: string, body: Body, spoken = false, grow?: Grow, forItsBot?: Record<string, unknown>) {
     const nonce = nonceOf(body['nonce'])
-    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false, spoken, grow, unheard), replay: false }
+    if (nonce === null || body['enforce_nonce'] !== true) return { message: await this.post(v, channelId, body, nonce, false, spoken, grow, forItsBot), replay: false }
     const key = { channelId, authorId: v.userId, nonce }
     let replay = true
     const message = await this.hub.twin.joinedSend(key, async () => {
       const earlier = await this.hub.twin.sentBefore(key)
       if (earlier) return this.sentBefore(v, channelId, earlier)
-      const message = await this.post(v, channelId, body, nonce, true, spoken, grow, unheard).then(created => {
+      const message = await this.post(v, channelId, body, nonce, true, spoken, grow, forItsBot).then(created => {
         replay = false
         return created
       }, (error) => {
@@ -1737,7 +1738,7 @@ export class ClientApi {
     return channel
   }
 
-  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false, grow?: Grow, unheard?: string[]) {
+  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false, grow?: Grow, forItsBot?: Record<string, unknown>) {
     const grant = this.hub.access.generation
     const channel = await this.writable(v, channelId)
     const thread = THREAD_TYPES.has(channel.type)
@@ -1807,7 +1808,7 @@ export class ClientApi {
       ...((delivery || spoken) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }) } }),
       ...(nonce !== null && { nonce, once }),
       ...(grown && { inPlaceOf: grown.inPlaceOf }),
-      ...(unheard?.length && { forItsBot: { unheard } }),
+      ...(forItsBot && { forItsBot }),
     })
     return sent(message)
   }

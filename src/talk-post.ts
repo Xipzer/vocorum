@@ -2,7 +2,7 @@
 // thread as his own message, marked talk: true, so the thread's agent answers it like a typed one.
 //
 //   POST /hub/talk/messages  (Bot token of the machine named "talk")
-//     { channel_id, user_id, content, nonce?, joins?, unheard? }
+//     { channel_id, user_id, content, nonce?, joins?, unheard?, line? }
 //     ─▶ he is in that thread's talk room now, from a device of his that is not revoked
 //     ─▶ posted as him, with his permissions there (the same path as his own send), marked talk: true
 //     ─▶ one row in talk_posts (who, from which device, which thread, which message, by which bot)
@@ -17,6 +17,8 @@
 // `unheard`: the agent's answers he has not heard, or not from the quoted words on. What he has read meanwhile is
 // left out (voice.ts hasRead); the rest goes to that thread's bot with this one message (`obligation.with.unheard`,
 // docs/delivery.md), and to nobody who reads the chat.
+//
+// `line`: this Talk reads an answer aloud up to a line with --- alone. The bot is told the same way.
 
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
@@ -49,9 +51,11 @@ export async function postSpoken(hub: Hub, req: http.IncomingMessage, machine: s
   const joins = body['joins']
   if (joins !== undefined && typeof joins !== 'string') throw new HttpError(400, 'joins: a message id')
   const unheard = notHeard(body['unheard']).filter(({ id }) => !hub.voice.hasRead(channelId, id)).slice(-MOST_UNHEARD)
+  const line = body['line']
+  if (line !== undefined && typeof line !== 'boolean') throw new HttpError(400, 'line: true or false')
   checkForSecrets({ content })
   const grow = joins === undefined ? undefined : longer(hub, joins, content, { channelId, userId, deviceId: device.id, machine })
-  const message = await hub.api.postMessage({ userId, device }, channelId, { content, ...(nonce !== undefined && { nonce, enforce_nonce: true }) }, { spoken: true, grow, unheard: unheard.map(({ from }) => from) })
+  const message = await hub.api.postMessage({ userId, device }, channelId, { content, ...(nonce !== undefined && { nonce, enforce_nonce: true }) }, { spoken: true, grow, unheard: unheard.map(({ from }) => from), line })
   await hub.store.db.execute({
     sql: 'INSERT OR IGNORE INTO talk_posts (message_id, channel_id, user_id, device_id, machine, at) VALUES (?, ?, ?, ?, ?, ?)',
     args: [message.id, channelId, userId, device.id, machine, Date.now()],

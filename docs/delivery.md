@@ -44,7 +44,8 @@ in the same transaction as the message: a stop of the hub never leaves one witho
     message, or a malformed body.
 - `obligation.with` is for that bot alone and never stored by the hub (the bot keeps it with the prompt it makes): a message given again after a stop of the hub comes
   without it. `with.unheard` (a message spoken in Talk): up to 8 texts of at most 100 characters, oldest first, the
-  words from which on the person has not heard or read an answer of the agent.
+  words from which on the person has not heard or read an answer of the agent. `with.line: true`: Talk reads the
+  answer aloud up to a line with `---` alone, so what is long can stand under it.
 - Given again: at each hello with `delivery-v1`, the machine's whole backlog of obligations still
   waiting is sent to that connection as `MESSAGE_CREATE`, with the same id and revision, oldest
   message first, as the message is now; one deleted since is dropped. It goes in batches of 100:

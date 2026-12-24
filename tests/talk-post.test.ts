@@ -1,7 +1,7 @@
 // Talk to a thread (src/talk-post.ts): the Talk bot posts what the person said in a thread's talk room
 // to that thread as him, marked talk: true. Only the Talk bot, only while he is in that room, only into
 // that thread; each post is recorded, and a typed message can never carry the mark.
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -162,6 +162,20 @@ test('what the Talk bot says of its voice reaches the device he talks from, in t
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(r.told).toEqual(['low', 'full', 'cut'].map((voice) => ({ op: 'voice', user_id: t.hub.voice.talkBot, voice })))
   } finally {
+    await r.leave()
+  }
+})
+
+test('a Talk that reads up to a line says so to the bot of the thread', async () => {
+  const goes = vi.spyOn(t.hub.twin, 'simulateUserMessage')
+  const r = await room(thread)
+  try {
+    const turn = async (more: object) => (await say(talk, { channel_id: thread, user_id: t.config.ownerUserId, content: 'How far is it?', ...more })).status
+    for (const more of [{}, { line: true }, { line: false }]) expect(await turn(more)).toBe(200)
+    expect(goes.mock.calls.map(([sent]) => sent.forItsBot)).toEqual([undefined, { line: true }, undefined])
+    expect(await turn({ line: 'yes' })).toBe(400)
+  } finally {
+    goes.mockRestore()
     await r.leave()
   }
 })
