@@ -20,7 +20,7 @@ runs only while a pass lives, one for each, with a key of its own. It decides no
 | System | Lock |
 |---|---|
 | Linux, WSL | namespaces: a read-only root with node, its libraries and the program alone, no network, no other process, no rights, a limit on memory and programs |
-| macOS | `sandbox-exec`: all denied but reading node, its libraries and the program. **Not tried on a Mac yet, so passes are refused there** |
+| macOS | `sandbox-exec`: all denied but reading node, its libraries and the program; it can start no other. No limit on memory |
 | Windows | an app container without the network, new for each start, with a token in which the owner counts for nothing; one process, ended with the hub |
 
 A hub that runs as root offers none. At each start the hub runs a program that tries to get out of the lock. If anything gets
@@ -73,7 +73,7 @@ For the hub's owner, `404` for everybody else:
 - The relay sees both internet addresses, when, and how much.
 - The lock is as good as the system's kernel. On Linux it filters no system calls: the line of a virtual machine to its host (vsock)
   and the session's keyring stay in reach of native code. It also sees the path of the
-  hub's node. On Windows the registry of the system can be read, not the owner's. The environment for all users stands in it, so
+  hub's node, and on a Mac the computer's name. On Windows the registry of the system can be read, not the owner's. The environment for all users stands in it, so
   there are no passes while a name in there sounds like a key. A password inside a value (the address of a database) is not seen.
 - On Linux without systemd each program inside has a limit on memory, but not all of them together, and before Linux 5.14
   nothing limits how many there are.

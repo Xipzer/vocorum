@@ -60,7 +60,7 @@ test('a lock that lets something through is none, and nothing is started in it',
 
 test('no lock, no start: a system without one, a Mac, a Linux without its tool', async () => {
   const was = { ...SYSTEM }
-  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'darwin' }, 'don’t work on a Mac yet'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare' }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root']] as const) {
+  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare' }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root'], [{ platform: 'darwin', uid: 0 }, 'runs as root']] as const) {
     Object.assign(SYSTEM, change)
     try {
       expect(await proveLock(folders.dir, folders.keep)).toMatchObject({ ok: false, why: expect.stringContaining(why) })

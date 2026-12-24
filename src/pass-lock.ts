@@ -26,8 +26,8 @@ type Started = { command: string; args: string[]; env?: NodeJS.ProcessEnv; cwd?:
 // Node's own fence, inside the system's. Without the flags for it there are no files, no programs, no add-ons and no workers.
 export const FENCE = (dir: string) => ['--permission', `--allow-fs-read=${path.join(dir, '*')}`, '--disallow-code-generation-from-strings', '--max-old-space-size=128', '--no-warnings']
 
-/** What this computer is taken for (tests set it). `macTried`: the Mac's lock has never run on a Mac, so passes are refused there. */
-export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', macTried: false, uid: process.getuid?.() ?? null }
+/** What this computer is taken for (tests set it). */
+export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', uid: process.getuid?.() ?? null }
 
 // --- Linux: a root of its own with node, its libraries and the program, nothing else; no network, no other process, no rights.
 // `$1` an empty folder, `$2` node, `$3` the folder with the program, then node's arguments. Any step that fails ends it.
@@ -60,9 +60,10 @@ let scoped: Promise<string[]> | null = null
 const scope = () => (scoped ??= run(SCOPE[0]!, [...SCOPE.slice(1), 'true'], { timeout: 10_000 }).then(() => SCOPE, () => []))
 
 // --- macOS: everything is forbidden but reading node, its libraries and the program.
-// The values of the system it may read, by name (Chromium's list, common.sb, without the computer's name): all of them would
+// The values of the system it may read, by name (Chromium's list, common.sb; node does not start
+// without the computer's name): all of them would
 // be the arguments and the environment of the owner's other programs too (kern.procargs2).
-const SYSCTLS = ['hw.activecpu', 'hw.busfrequency_compat', 'hw.byteorder', 'hw.cacheconfig', 'hw.cachelinesize_compat', 'hw.cpufamily', 'hw.cpufrequency_compat', 'hw.cputype', 'hw.l1dcachesize_compat', 'hw.l1icachesize_compat', 'hw.l2cachesize_compat', 'hw.l3cachesize_compat', 'hw.logicalcpu_max', 'hw.machine', 'hw.memsize', 'hw.ncpu', 'hw.nperflevels', 'hw.packages', 'hw.pagesize_compat', 'hw.physicalcpu_max', 'hw.tbfrequency_compat', 'hw.vectorunit', 'hw.optional.', 'hw.perflevel', 'kern.maxfilesperproc', 'kern.osproductversion', 'kern.osrelease', 'kern.ostype', 'kern.osvariant_status', 'kern.osversion', 'kern.secure_kernel', 'kern.usrstack64', 'kern.version', 'sysctl.proc_cputype']
+const SYSCTLS = ['hw.activecpu', 'hw.busfrequency_compat', 'hw.byteorder', 'hw.cacheconfig', 'hw.cachelinesize_compat', 'hw.cpufamily', 'hw.cpufrequency_compat', 'hw.cputype', 'hw.l1dcachesize_compat', 'hw.l1icachesize_compat', 'hw.l2cachesize_compat', 'hw.l3cachesize_compat', 'hw.logicalcpu_max', 'hw.machine', 'hw.memsize', 'hw.ncpu', 'hw.nperflevels', 'hw.packages', 'hw.pagesize_compat', 'hw.physicalcpu_max', 'hw.tbfrequency_compat', 'hw.vectorunit', 'hw.optional.', 'hw.perflevel', 'kern.hostname', 'kern.maxfilesperproc', 'kern.osproductversion', 'kern.osrelease', 'kern.ostype', 'kern.osvariant_status', 'kern.osversion', 'kern.secure_kernel', 'kern.usrstack64', 'kern.version', 'sysctl.proc_cputype']
 const quote = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`
 export function macProfile(node: string, dir: string) {
   // Homebrew's node takes its libraries from beside it.
@@ -211,19 +212,19 @@ export const keysForAll = (listed: string) => [...listed.matchAll(/^\s+(\S.*?)\s
 async function startOf(inside: Inside, keep: string): Promise<Started> {
   // It may not look at the folders above its own, which node would do to follow links.
   const flags = (dir: string) => ['--preserve-symlinks', '--preserve-symlinks-main', ...(inside.flags ?? FENCE(dir)), path.join(dir, inside.file), ...(inside.args ?? [])]
+  // Then the program would be the computer's root by number, and that alone opens settings of the whole system.
+  if (SYSTEM.uid === 0) throw new Error('Passes don’t work while Vocorum runs as root: run it as an ordinary user')
   if (SYSTEM.platform === 'linux') {
     const root = path.join(keep, 'root')
     fs.mkdirSync(root, { recursive: true })
-    // Then the program would be the computer's root by number, and that alone opens settings of the whole system.
-    if (SYSTEM.uid === 0) throw new Error('Passes don’t work while Vocorum runs as root: run it as an ordinary user')
     if (!fs.existsSync(SYSTEM.unshare)) throw new Error('This system has no unshare, which the lock is made with')
     const [command, ...args] = [...(await scope()), '/usr/bin/env', '-i', SYSTEM.unshare, '--user', '--map-root-user', '--net', '--mount', '--pid', '--ipc', '--uts', '--cgroup', '--fork', '--kill-child', '/bin/sh', '-c', LINUX, 'pass-lock', root, fs.realpathSync(process.execPath), fs.realpathSync(inside.dir), ...flags('/app/dir')]
     return { command: command!, args }
   }
   if (SYSTEM.platform === 'darwin') {
-    if (!SYSTEM.macTried) throw new Error('Passes don’t work on a Mac yet')
     const node = fs.realpathSync(process.execPath), dir = fs.realpathSync(inside.dir)
-    return { command: '/usr/bin/sandbox-exec', args: ['-p', macProfile(node, dir), node, ...flags(dir)], env: {}, cwd: '/' }
+    // Homebrew's node ends at once when it cannot read its OpenSSL settings, which stand outside.
+    return { command: '/usr/bin/sandbox-exec', args: ['-p', macProfile(node, dir), node, ...flags(dir)], env: { OPENSSL_CONF: '/dev/null' }, cwd: '/' }
   }
   if (SYSTEM.platform === 'win32') {
     const reg = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'reg.exe')
