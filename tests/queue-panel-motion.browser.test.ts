@@ -293,6 +293,18 @@ async function filmShape(p: Page, act: () => Promise<void>, ms: number): Promise
   })
 }
 
+// A page that is still starting draws what is new on it some frames late, whatever it is.
+const atRest = (p: Page) => p.evaluate(() => new Promise<void>((done) => {
+  let last = performance.now(), even = 0
+  const look = (now: number) => {
+    even = now - last < 20 ? even + 1 : 0
+    last = now
+    if (even === 40) done()
+    else requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+}))
+
 test.skipIf(!behaviour)('phone, as the app: one waiting item goes back into the count as one piece, never resting as a box round the count before it goes', async () => {
   await report(three(Date.now()).slice(0, 1), false)
   const p = await f.page('phone', {}, { touch: true, ios: true })
@@ -300,6 +312,7 @@ test.skipIf(!behaviour)('phone, as the app: one waiting item goes back into the 
   try {
     await openThread(p)
     const chip = p.locator('.send-strip .strip-count')
+    await atRest(p)
     const open = await filmShape(p, () => chip.tap(), 700)
     const opening = open.filter((s) => s.panel)
     // It still answers the tap: its top has moved by the second frame it is drawn in.
