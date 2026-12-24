@@ -77,6 +77,41 @@ test.skipIf(!behaviour)('written in a window that has closed since: the words ar
   } finally { await there.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('the window is closed at once after Send: the message goes, and its words are not in the box too', async () => {
+  const { here, there, site, on } = await pair((r) => r.fallback())
+  try {
+    await write(here, 'zz-closed')
+    await expect.poll(() => kept(here)).toBe(2)
+    await here.close()
+    on()
+    await expect.poll(() => onHub(there, site, 'zz-closed')).toEqual(['zz-closed'])
+    await there.evaluate(id => { location.hash = `#/c/${id}` }, site)
+    await rows(there, 'zz-closed').waitFor()
+    expect(await box(there).inputValue()).toBe('')
+  } finally { await there.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('ended when the device had the message and not yet that its words had left the box: they stand in the chat alone', async () => {
+  const { here, site, on } = await pair((r) => r.fallback())
+  try {
+    await write(here, 'zz-ended')
+    await expect.poll(() => kept(here)).toBe(2)
+    await expect.poll(() => here.evaluate(() => new Promise<number>((done) => {
+      const open = indexedDB.open('vocorum-just-sent')
+      open.onsuccess = () => { const all = open.result.transaction('sent').objectStore('sent').count(); all.onsuccess = () => { open.result.close(); done(all.result) } }
+    }))).toBe(2)
+    await here.evaluate((id) => {
+      const o = Object.entries(localStorage).filter(([k]) => k.startsWith('outbox:send:')).map(([, v]) => JSON.parse(v)).find((o) => o.channelId === id)
+      localStorage.setItem(`draft:${o.owner}:${id}`, o.content)
+    }, site)
+    await here.reload()
+    await rows(here, 'zz-ended').waitFor()
+    await expect.poll(() => box(here).inputValue()).toBe('')
+    on()
+    await expect.poll(() => onHub(here, site, 'zz-ended')).toEqual(['zz-ended'])
+  } finally { await here.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the window it was written in shows another chat by then: the words and the file come back where the chat is open', async () => {
   const { here, there, site, on } = await pair(secret)
   const file = there.locator('li.upload-tile[aria-label="held.txt"]')

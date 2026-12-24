@@ -2075,6 +2075,8 @@ export function Composer({
       // With files too it is the outbox's from here, and in the chat: its box is free, however long they take.
       const result = files.length ? sendFiles(intent, files, draftKey, replyTo ?? undefined) : outbox.send(intent, replyTo ?? undefined)
       if (!result.saved) return onError(result.error)
+      // At once, not with the next drawing: an app that ends in between would have the words in the chat and in the box.
+      writeDraft(draftKey, '')
       setText((t) => (t === content ? '' : t))
       if (replyTo) onCancelReply()
       void result.answer.then((posted) => { if (going.delivery === 'fork') followFork(channelId, posted.id) }, () => {})

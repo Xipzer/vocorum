@@ -34,6 +34,7 @@ import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { replyIn, setReply } from './reply.ts'
 import { keepText } from './keep-text.ts'
+import { justSent, nowStands, readJustSent } from './just-sent.ts'
 import { snowflakeGt, store } from './store.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
@@ -187,6 +188,7 @@ const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefi
       unkept.set(key, { over: raw!, now })
     }
     if (!now || localStorage.getItem(key) === now) unkept.delete(key)
+    nowStands(key, now)
     heldChanged()
     turnsMoved()
     return true
@@ -204,6 +206,7 @@ const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefi
   next.splice(index, 1, ...(replacement ? [JSON.stringify(replacement)] : []))
   if (next.length) localStorage.setItem(LEGACY, `[${next.join(',')}]`)
   else localStorage.removeItem(LEGACY)
+  if (!replacement) nowStands(key, null)
   turnsMoved()
   return true
 }
@@ -619,7 +622,9 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   if (!me) return { saved: false, error: "Can't reach the hub. Check the connection and try again." }
   const entry: Outgoing = { ...o, nonce, author: me, owner: sender()! }
   try {
-    keepText(PREFIX + entry.nonce, JSON.stringify(entry))
+    const key = PREFIX + entry.nonce, now = JSON.stringify(entry)
+    keepText(key, now)
+    justSent(key, now)
   } catch {
     return { saved: false, error: NO_ROOM }
   }
@@ -1285,6 +1290,23 @@ const remind = () => {
 
 if (typeof window !== 'undefined') {
   store.senders.push({ waitingIn, arrived })
+  // What localStorage lost as the page before ended (just-sent.ts) comes as from another window. His words may stand in
+  // the box again, as it lost that they had left it.
+  void readJustSent().then((all) => {
+    const put = (key: string, now: string) => {
+      const was = localStorage.getItem(key)
+      if (now) keepText(key, now)
+      else localStorage.removeItem(key)
+      window.dispatchEvent(new StorageEvent('storage', { key, oldValue: was, newValue: now || null }))
+    }
+    for (const { key, now } of all) {
+      const here = localStorage.getItem(key) !== null || Boolean(localStorage.getItem(LEGACY)?.includes(key.slice(PREFIX.length)))
+      const o = JSON.parse(now) as Outgoing, box = `draft:${o.owner}:${o.channelId}`, words = (o.typed ?? o.content).trim(), typed = localStorage.getItem(box)?.trim()
+      if (typed && !o.back && (here ? words === typed : words.startsWith(typed))) put(box, '')
+      if (!here) put(key, now)
+    }
+    if (all.length) void drain()
+  }).catch(() => { /* as it was without it */ })
   // What a failed row of this list offers (Chat.tsx asks through unsent.ts).
   ownsUnsent(m => {
     if (!m.local || m.local_voice || !m.nonce) return null

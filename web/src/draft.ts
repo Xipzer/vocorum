@@ -105,7 +105,7 @@ export const keptDraft = (key: string) => { try { return localStorage.getItem(ke
 export function writeDraft(key: string, text: string) {
   try {
     if (text) keepText(key, text)
-    else localStorage.removeItem(key)
+    else if (localStorage.getItem(key) !== null) localStorage.removeItem(key)
     volatileText.delete(key)
   } catch { volatileText.set(key, text) }
   notePresence(key, textPresent, Boolean(text.trim()))

@@ -29,6 +29,7 @@ beforeAll(async () => {
       import { voiceKey, sentKey, listVoice, loadVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, recoverVoice, heldKey } from './voiceDraft.ts'
       import { Recorder } from './recorder.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
+      import { forgetJustSent } from './just-sent.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
       bindInput(state); store.data.state = state
       const box = voiceKey(inputHub(state), me.id, '71'), text = (b) => b.text()
@@ -171,7 +172,7 @@ beforeAll(async () => {
           await new Promise((done) => setTimeout(done, 300))
           return { end, kept: (await listVoice()).length, said }
         },
-        out: () => Promise.all([forgetVoice(), forgetMessages()]).then(() => 'gone'),
+        out: () => Promise.all([forgetVoice(), forgetMessages(), forgetJustSent()]).then(() => 'gone'),
       }
     ` },
   })

@@ -10,6 +10,7 @@ import { discardShare } from './Share.tsx'
 import { forgetVoice } from './voiceDraft.ts'
 import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'
+import { forgetJustSent } from './just-sent.ts'
 
 const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
 const WHY_OUT = 'out:why'
@@ -41,7 +42,7 @@ export async function signOut() {
 
 /** What this device kept for the account goes, all of it. */
 export async function clearDevice() {
-  await Promise.allSettled([forgetVoice(), discardShare(), forgetWallpaper(), forgetMessages()])
+  await Promise.allSettled([forgetVoice(), discardShare(), forgetWallpaper(), forgetMessages(), forgetJustSent()])
   // Last and in one go: nothing on the page writes a key back before the reload.
   try {
     for (const key of Object.keys(localStorage)) if (!KEPT.has(key)) localStorage.removeItem(key)
