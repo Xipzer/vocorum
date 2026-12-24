@@ -51,6 +51,12 @@ Var Program
     ; Held by something: under this name it is known to be done with.
     Rename "$Program.old" "$Program.done"
   ${EndIf}
+  ; "Open at login" turned on while the app ran as .old names that file, which is gone now.
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  ${WordReplace} $R0 "${MAINBINARYNAME}.exe.old" "${MAINBINARYNAME}.exe" "+" $R1
+  ${If} $R1 != $R0
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" $R1
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

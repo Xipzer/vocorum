@@ -39,8 +39,8 @@ mod reports;
 mod secrets;
 mod sites;
 #[cfg(desktop)]
-#[cfg(desktop)]
 mod tray_call;
+#[cfg(desktop)]
 mod updates;
 mod uploads;
 mod sockets;
