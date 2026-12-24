@@ -1,5 +1,6 @@
 // Live runs (src/live-runs.ts): a thread's reasoning and tools as they happen, from its machine's
 // hub bot to the thread's readers, kept for the run only; and the hello's message limit.
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
@@ -360,6 +361,38 @@ test('a complete machine report supersedes live detail, fences old connections a
   expect((await put(second.activityEpoch, 1, workers)).status).toBe(200)
   expect((await put(second.activityEpoch, 2, [{ id: thread.id }])).status).toBe(400)
   expect(await state()).toMatchObject({ activity: { working: true } })
+})
+
+test('what an agent does right now is answered while the disk is slow, and a message is not', async () => {
+  const thread = await session('slow disk')
+  const { activityEpoch: epoch } = await activityHello()
+  const real = fs.fdatasync, waiting: Array<() => void> = []
+  let open = false
+  vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => {
+    if (open) real(fd, done)
+    else waiting.push(() => real(fd, done))
+  }) as typeof fs.fdatasync)
+  let said = false
+  const message = hub(`/api/v10/channels/${thread.id}/messages`, 'POST', { content: 'Kept' }).then((r) => { said = true; return r.status })
+  try {
+    await waitFor(async () => waiting.length > 0 && (await t.hub.twin.prisma.message.count({ where: { channelId: thread.id, content: 'Kept' } })) === 1)
+    const quick = await Promise.race([
+      Promise.all([
+        live(thread.id, { run: 'now', seq: 1, tools: [{ id: 'check', name: 'read', status: 'running' }] }),
+        hub('/hub/activity', 'PUT', { epoch, seq: 1, threads: [{ id: thread.id, running: true, workers: false, waiting: false, startedAt: Date.now() }] }),
+        owner.fetch('/client/perf', { method: 'PUT', json: { slow: [] } }),
+        owner.fetch('/client/telemetry', { method: 'POST', json: { gen: 0, events: [] } }),
+      ]).then((all) => all.map((r) => r.status)),
+      new Promise((resolve) => setTimeout(resolve, 5000, 'waits for the disk')),
+    ])
+    expect(quick).toEqual([200, 200, 204, 200])
+    expect(said).toBe(false)
+  } finally {
+    open = true
+    for (const go of waiting.splice(0)) go()
+    vi.mocked(fs.fdatasync).mockRestore()
+  }
+  expect(await message).toBe(200)
 })
 
 test('warming a machine with a complete report skips its old journals, including idle threads', async () => {

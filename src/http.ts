@@ -57,6 +57,12 @@ export function endJson(res: http.ServerResponse, status: number, body: string, 
   )
 }
 
+// For what is in no database (what an agent does this second, a device's own measurements): there is nothing the flush would
+// keep, so the answer does not wait for what others wrote. On a busy disk that is seconds, and the steps of a run stood still.
+export function sendUnkept(res: http.ServerResponse, status: number, value: unknown) {
+  writeJson(res, status, value === undefined ? '' : JSON.stringify(value), {})
+}
+
 function writeJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string>) {
   const base = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
   const accepts = String(res.req?.headers['accept-encoding'] ?? '')

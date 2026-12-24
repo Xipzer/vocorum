@@ -37,7 +37,7 @@ import { handleShared } from './shared-services.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
-import { readJson, sendError, sendJson } from './http.ts'
+import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
 import { tool } from './platform.ts'
@@ -1186,7 +1186,7 @@ export class Hub {
         if (!machine) throw new HttpError(401, 'Bot token required')
         knownSender(req)
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
-        if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/live/')) return sendUnkept(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/background/')) return sendJson(res, 200, await this.threadBackground.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/steps/')) return sendJson(res, 200, await this.threadSteps.handleBot(req, pathname, machine))
@@ -1217,7 +1217,8 @@ export class Hub {
         if (pathname.startsWith('/hub/services/') && machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine starts no services for the hub')
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/delivery/') || pathname.startsWith('/hub/relays/')) return sendJson(res, 200, await this.inbox.handleBot(req, pathname, machine))
-        if (pathname === '/hub/hello' || pathname === '/hub/activity' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
+        if (pathname === '/hub/activity') return sendUnkept(res, 200, await this.queues.handleBot(req, pathname, machine))
+        if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }
       if (pathname.startsWith('/attachments/')) {

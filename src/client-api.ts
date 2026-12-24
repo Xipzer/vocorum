@@ -42,7 +42,7 @@ import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
 import { StillSignedIn } from './community.ts'
 import { KnownPerson } from './members.ts'
-import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http.ts'
+import { endJson, match, readBody, readJson, sendJson, sendUnkept, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type AttachmentRow, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
@@ -394,7 +394,7 @@ export class ClientApi {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       const file = path.join(dir, `${v.device.id.replace(/[^\w-]/g, '')}.json`)
       writeWhole(file, JSON.stringify({ device: v.device.name, at: new Date().toISOString(), agent: String(req.headers['user-agent'] ?? '').slice(0, 200), log }), { made: true })
-      return send(204, undefined)
+      return sendUnkept(res, 204, undefined)
     }
     if (method === 'PUT' && pathname === '/client/read') {
       const body = await readJson(req)
@@ -828,7 +828,7 @@ export class ClientApi {
     const previewing = await this.hub.linkPreviews.handleClient(req, pathname, v)
     if (previewing !== undefined) return send(200, previewing)
     const recorded = await this.hub.telemetry.handleClient(req, pathname, v, new URL(req.url ?? '/', 'http://x').searchParams)
-    if (recorded !== undefined) return send(200, recorded)
+    if (recorded !== undefined) return method === 'POST' && pathname === '/client/telemetry' ? sendUnkept(res, 200, recorded) : send(200, recorded)
     const copying = await this.hub.discordCopy.handleClient(req, pathname, v)
     if (copying !== undefined) return send(200, copying)
     const fixtures = await this.hub.fixtures.handleClient(req, pathname, v)
