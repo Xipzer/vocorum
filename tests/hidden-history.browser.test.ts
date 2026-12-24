@@ -29,7 +29,7 @@ test.each(['success', 'failure', 'reopened', 'second pane'])('leaving during an 
   try {
     s.data.messages['3'] = { list: messages(51, 150), loading: false, hasMore: true }
     const loading = s.loadMessages('3', { older: true })
-    expect(read).toHaveBeenCalledWith('3', '51', undefined)
+    expect(read).toHaveBeenCalledWith('3', '51')
     close()
     if (outcome === 'reopened') other = s.show('3')
     s['receiveMessage'](messages(201, 1)[0]!)

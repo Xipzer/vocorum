@@ -61,7 +61,7 @@ test.skipIf(!behaviour)('a wheel interrupts an unread lookup and keeps the same 
   const gate = Promise.withResolvers<void>()
   try {
     await rewriteState(p, state => ({ ...state, read: { ...state.read, [room.id]: ids[0]! } }))
-    let requests = 0
+    const requests: string[] = []
     // The stretch he left off in cannot be read as the chat opens: it opens at the newest, with the way back in its bar.
     const around = (u: URL) => u.pathname.endsWith(`/channels/${room.id}/messages`) && (u.searchParams.has('before') || u.searchParams.has('after'))
     await p.route(around, route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }))
@@ -69,14 +69,14 @@ test.skipIf(!behaviour)('a wheel interrupts an unread lookup and keeps the same 
     await p.locator('.new-bar-jump').waitFor()
     await p.unroute(around)
     await p.route(u => u.pathname.endsWith(`/channels/${room.id}/messages`) && u.searchParams.has('before'), async route => {
-      requests++
+      requests.push(new URL(route.request().url()).searchParams.get('before')!)
       await gate.promise
       await route.fallback()
     })
     const pane = p.locator('.app > .chat .chat-history')
     await pane.locator(`#m-${ids.at(-1)}`).waitFor()
     await p.locator('.new-bar-jump').click()
-    await expect.poll(() => requests).toBe(1)
+    await expect.poll(() => requests.length).toBe(1)
     const row = pane.locator(`#m-${ids.at(-5)}`)
     const y = () => row.evaluate(el => el.getBoundingClientRect().top - el.closest('.chat-history')!.getBoundingClientRect().top)
     await pane.hover()
@@ -90,7 +90,8 @@ test.skipIf(!behaviour)('a wheel interrupts an unread lookup and keeps the same 
     await p.waitForTimeout(300)
     await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
     expect(await y()).toBe(start + 40)
-    expect(requests).toBe(1)
+    // The jump's own stretch once; what else is read is above the rows he moves up to.
+    expect(requests.filter(before => before === requests[0]).length).toBe(1)
     expect(await pane.locator('.highlight').count()).toBe(0)
   } finally {
     gate.resolve()

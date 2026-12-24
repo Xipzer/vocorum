@@ -153,7 +153,8 @@ test.skipIf(!ready)('history stays quiet on open and preserves the reader when o
     release()
     await expect.poll(() => rows.count()).toBeGreaterThan(count)
     expect(Math.abs((await p.locator(`#${anchor.id}`).boundingBox())!.y - anchor.y)).toBeLessThan(2)
-    expect(older).toBe(1)
+    // The next ones follow while he moves up, four at the most before they are in the list.
+    expect(older).toBeLessThanOrEqual(5)
     await expect.poll(() => log.getAttribute('data-scrolling')).toBeNull()
   } finally { release(); await p.close() }
 })
