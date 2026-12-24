@@ -164,6 +164,13 @@ async function onlyACopy(repo: string): Promise<boolean> {
   }
 }
 
+/** The copies OpenCode's service made of this one program. */
+export function copiesOf(program: string, cache: string): string[] {
+  const { size } = fs.statSync(program)
+  const names = fs.existsSync(cache) ? fs.readdirSync(cache).filter((name) => /^opencode-service-\d+-\w+\.exe$/.test(name)) : []
+  return names.map((name) => path.join(cache, name)).filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.size === size)
+}
+
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo }: { execute: boolean; deleteData: boolean; repo: string }) {
   const { serviceName, backgroundPid } = await import('./setup.ts')
@@ -218,6 +225,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // OpenCode runs on by itself: the hub's own one, where its agent was given that one.
   const { ownOpencode } = await import('./kimaki-setup.ts')
   const opencode = ownOpencode(paths)
+  const copies = WINDOWS && opencode ? copiesOf(opencode, path.join(os.homedir(), '.cache/opencode')) : []
   if (opencode && envs.some((f) => readEnv(f)['OPENCODE_PATH'] === opencode)) await step('process', 'stop OpenCode', () => run(opencode, ['service', 'stop']))
   const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)]]
   // A hub started by hand has the folder too (folder-owner.ts), also while it starts with its port closed.
@@ -259,6 +267,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const all = deleteData && usual
   const gone = (dir: string) => (WINDOWS ? void later.push(dir) : fs.rmSync(dir, { recursive: true, force: true }))
   const code = all && (await onlyACopy(repo))
+  // OpenCode on Windows runs its service from a copy of itself (260 MB), which nobody deletes. Ours are as large as the hub's own.
+  if (all && copies.length) await step('programs', `delete ${copies.length === 1 ? copies[0] : `${copies.length} copies of OpenCode in ${path.dirname(copies[0]!)}`}`, () => void later.push(...copies))
   if (all) for (const dir of fetched) await step('programs', `delete ${dir} (from the install script)`, () => gone(dir))
   if (code) await step('code', `delete ${repo}`, () => gone(repo))
   if (later.length) deleteLater(later)

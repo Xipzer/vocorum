@@ -42,5 +42,5 @@ export function downloads(root, node) {
   const store = path.join(own, 'pnpm-store')
   let from
   try { from = /^storeDir: *['"]?(.*?)['"]?$/m.exec(fs.readFileSync(path.join(root, 'node_modules', '.modules.yaml'), 'utf8'))?.[1] } catch {}
-  return { COREPACK_HOME: path.join(own, 'corepack'), ...((!from || from.startsWith(store)) && { npm_config_store_dir: store }) }
+  return { COREPACK_HOME: path.join(own, 'corepack'), npm_config_cache: path.join(own, 'npm-cache'), ...((!from || from.startsWith(store)) && { npm_config_store_dir: store }) }
 }
