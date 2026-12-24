@@ -22,6 +22,9 @@ What you get from level 2 up, without doing anything:
 - **One account per person.** People you invite see only the servers and channels you give them. See "Invite a friend" in [Daily use](daily-use.md).
 - **Agents ask first.** Your admin agent can look, but changes to people, roles and channels wait for you to approve each one with your passkey.
 
+The app on iPhone, iPad, Mac and Windows can also lock itself: it then asks for Face ID, Touch ID, Windows Hello or
+the device's own code when you come back to it. It is off until you switch it on, on each device (Settings, Privacy).
+
 The Vocorum desktop app on the hub computer itself (or on Windows, for a hub in WSL)
 pairs at level 3 with `vocorum pair <name> --here`.
 
@@ -31,10 +34,10 @@ Every step is a command on the hub computer, so only someone at that computer
 can loosen it. `vocorum config set localAccess open` makes this computer open
 again. To remove the device listener, open this computer first, then run
 `vocorum private off`: it refuses otherwise, because no browser could get in.
-`vocorum doctor` always says which level you are on.
+Settings, Setup and health says which level you are on and how to get to the
+next one; `vocorum doctor` says it in a terminal.
 
 ## What Vocorum does not do yet
 
 - **End-to-end encryption.** The hub can read your messages. Search, notifications and bots depend on that. Keep the hub on a computer you control.
-- **A lock on the app itself** (a PIN or Face ID each time you open it).
 - **Running the hub as its own system user**, so other programs under your account cannot read its files.

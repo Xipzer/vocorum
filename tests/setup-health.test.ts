@@ -59,6 +59,11 @@ test('every row is plain words in its group, with no command to type', () => {
   expect(by['hub']).toMatchObject({ group: 'hub', state: 'done' })
   expect(by['security-level']).toMatchObject({ group: 'security', state: 'done' })
   expect(by['security-level']!.line).toMatch(/^Level 1 of 4/)
+  // It is fine as it is, and leads on: to a page of the app, or to what only that computer can do.
+  const level = (detail: string) => healthRows([{ id: 'security-level', status: 'ok', detail }])[0]!
+  expect(by['security-level']!.open).toEqual({ section: 'devices', label: 'Add a device' })
+  expect(level('level 2 of 4, your paired devices, and this computer with no sign-in (next: vocorum config set localAccess off)').commands).toEqual(['vocorum config set localAccess off', 'vocorum restart'])
+  expect(Object.keys(level('level 4 of 4, paired devices that are also on your Tailscale account'))).toEqual(['id', 'group', 'state', 'title', 'line'])
   expect(by['bots']).toMatchObject({ group: 'machines', state: 'done' })
   expect(by['bots']!.line).toContain('alpha, beta, gamma')
   expect(by['discord-import']).toMatchObject({ group: 'discord', state: 'todo' })

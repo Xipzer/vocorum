@@ -35,7 +35,8 @@ const GROUP: Record<string, HealthGroup> = {
 }
 const QUIET_WHEN_OK = new Set(['node', 'openssl', 'config', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
 
-type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string } }
+// next: also of a check that is fine, for who wants to go on from there.
+type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string }; next?: (c: Check) => Pick<HealthRow, 'open' | 'commands'> | undefined }
 const number = (text: string) => /\d+/.exec(text)?.[0] ?? ''
 const WORDS: Record<string, Words> = {
   node: { title: 'Node.js', line: (c) => `Node.js ${/\d+\.\d+\.\d+/.exec(c.detail)?.[0] ?? ''} is too old for Vocorum.` },
@@ -48,7 +49,7 @@ const WORDS: Record<string, Words> = {
   hub: { title: 'Hub running', line: (c) => (c.status === 'ok' ? `Answers in ${number(c.detail)} ms.` : /^starting/.test(c.detail) ? 'Starting.' : /answers in/.test(c.detail) ? `Answers slowly (${number(c.detail)} ms), often while an import runs.` : /held by something else/.test(c.detail) ? 'Another program holds its port.' : 'The hub does not answer.') },
   disk: { title: 'Disk', line: (c) => `${number(c.detail)} MB free on the hub computer. When its disk is full, no message can be saved.` },
   memory: { title: 'Memory', line: (c) => `Uses ${number(c.detail)} MB, more than usual.` },
-  'security-level': { title: 'Security level', line: (c) => LEVELS[/^level (\d) of 4/.exec(c.detail)?.[1] ?? ''] ?? 'Nobody can get in yet: nothing is open and no device can connect.' },
+  'security-level': { title: 'Security level', line: (c) => LEVELS[level(c)] ?? 'Nobody can get in yet: nothing is open and no device can connect.', next: (c) => NEXT_LEVEL[level(c)] },
   'local-access': { title: 'This computer', line: () => 'Opens the app with no sign-in.' },
   'private-listener': { title: 'Other devices', line: (c) => (c.status === 'ok' ? 'Only this computer can open the hub.' : 'No phone or other computer can connect yet.') },
   'listen-address': { title: 'Private network', line: (c) => (c.status === 'ok' ? 'The hub listens only on your private address.' : 'The hub is not listening on your private address as it should.') },
@@ -68,11 +69,16 @@ const WORDS: Record<string, Words> = {
   'admin-limits': { title: 'Admin limits', line: (c) => (c.status === 'ok' ? "The admin agent's limits are as setup wrote them." : "The admin agent's limits were changed.") },
   'admin-agent': { title: 'Admin agent', line: (c) => (c.status === 'ok' ? 'The admin agent is running.' : 'The admin agent is not running.') },
 }
+const level = (c: Check) => /^level (\d) of 4/.exec(c.detail)?.[1] ?? ''
 const LEVELS: Record<string, string> = {
   '1': 'Level 1 of 4: open on this computer, and no other device can connect.',
-  '2': 'Level 2 of 4: your paired devices, and this computer with no sign-in.',
+  '2': "Level 2 of 4: your paired devices, and the hub's own computer with no sign-in. At level 3 that one has to pair as well.",
   '3': 'Level 3 of 4: every browser pairs.',
   '4': 'Level 4 of 4: paired devices that are also on your Tailscale account.',
+}
+const NEXT_LEVEL: Record<string, Pick<HealthRow, 'open' | 'commands'>> = {
+  '1': { open: { section: 'devices', label: 'Add a device' } },
+  '2': { commands: ['vocorum config set localAccess off', 'vocorum restart'] },
 }
 // Doctor's import line, by its numbers only.
 function importLine(c: Check) {
@@ -104,7 +110,7 @@ export function healthRows(checks: Check[]): HealthRow[] {
     const state = STATE[c.status]
     const words = WORDS[kind]
     const line = sentence(words?.line?.(c) ?? '')
-    rows.push({ id: n ? `${kind} ${n}` : kind, group: GROUP[kind] ?? 'hub', state, title: words?.title ?? 'Check', line: line && !COMMAND.test(line) ? line : FALLBACK[state], ...(state !== 'done' && words?.open && { open: words.open }) })
+    rows.push({ id: n ? `${kind} ${n}` : kind, group: GROUP[kind] ?? 'hub', state, title: words?.title ?? 'Check', line: line && !COMMAND.test(line) ? line : FALLBACK[state], ...(state !== 'done' && words?.open && { open: words.open }), ...words?.next?.(c) })
   }
   return rows
 }
