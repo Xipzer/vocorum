@@ -70,9 +70,9 @@
   color: var(--text-muted);
   transition: color var(--t-fast), opacity var(--fast);
 }
-/* Desktop already insets the status line and its content by 8px each.
-   Let the button's own end padding occupy that space, all the way to the input edge. */
-@media (min-width: 768px) and (min-height: 600px) and (pointer: fine), (min-width: 768px) and (pointer: fine) and (pointer: fine), (min-width: 768px) and (pointer: none) and (pointer: fine) {
+/* The count ends at the message box's edge on every device, its words its own end padding inside it. A wide window, an iPad's
+   too, insets the status line and its content by 8px each: the button takes that back. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .strip-count { margin-right: -16px; }
   /* The cap includes both 9px box edges. Centred already reaches 9px
      further right, including when the box is narrower than the cap. */

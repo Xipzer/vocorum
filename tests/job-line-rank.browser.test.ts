@@ -65,15 +65,15 @@ const layout = (p: Page) =>
     const line = document.querySelector<HTMLElement>('.app .status-line > .footer-line')!
     const box = document.querySelector<HTMLElement>('.app .footer .composer-box') ?? document.querySelector<HTMLElement>('.app .footer')!
     const rect = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height } }
-    const footer = document.querySelector<HTMLElement>('.app .footer')!
-    const innerEdge = rect(footer).right - parseFloat(getComputedStyle(footer).borderRightWidth)
-    const pad = parseFloat(getComputedStyle(line).paddingRight)
+    // The message box as it is seen: a phone's own, a wide window's whole footer.
+    const footer = document.querySelector<HTMLElement>('.app .footer')!, own = footer.querySelector<HTMLElement>('.composer-box')
+    const seen = own?.offsetWidth ? own : footer
+    const innerEdge = rect(seen).right - parseFloat(getComputedStyle(seen).borderRightWidth)
     const words = [...line.querySelectorAll('.line-part .num')].find((el) => /is (working|typing)/.test(el.textContent ?? '')) as HTMLElement | undefined
     const count = line.querySelector('.strip-count')
     return {
-      // On desktop the count's own inset sits inside the input edge. Touch
-      // keeps the original alignment to the footer's content box.
-      line: { ...rect(line), end: matchMedia('(min-width: 768px) and (pointer: fine)').matches ? innerEdge : rect(line).right - pad },
+      // One rule for every device: the count ends at the box's edge (an iPad had it 16pt further in than a phone).
+      line: { ...rect(line), end: innerEdge },
       lineHeight: Math.round(line.closest('.status-line')!.getBoundingClientRect().height),
       boxTop: Math.round(box.getBoundingClientRect().top),
       words: words && { ...rect(words), scroll: words.scrollWidth, client: words.clientWidth, text: words.textContent },
