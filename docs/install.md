@@ -207,3 +207,7 @@ To see every connection that reaches the hub on Linux, add
 `Environment=VOCORUM_DEBUG_PRIVATE=1` to the service and read
 `journalctl --user -u vocorum`. On macOS and Windows, set `VOCORUM_DEBUG_PRIVATE=1` for the
 hub and read `hub.log` in the hub's folder.
+
+On a weak line the hub sends an app no more at once than the line carries, so small answers are not
+stuck behind a large file. If a line does worse with it, set `VOCORUM_PACED=off` in the same way and
+restart the hub.

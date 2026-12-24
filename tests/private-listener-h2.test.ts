@@ -6,10 +6,11 @@ import http2 from 'node:http2'
 import https from 'node:https'
 import type net from 'node:net'
 import type tls from 'node:tls'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
+import { PrivateListener } from '../src/private-listener.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import { startTestHub, waitFor } from './helpers.ts'
 
@@ -171,4 +172,30 @@ test('a stop answers an HTTP/2 request in flight, then closes the connection', a
   expect(await stopped).toBeLessThan(started + 1_500)
   hub = new Hub({ paths: t.paths, config: initHub(t.paths, {}), port: 0, webDir: `${t.paths.root}/web` })
   await hub.start()
+})
+
+test('the pace of a line can be left out with a setting read as the hub starts', async () => {
+  // Pings are how a pace measures: a long answer without one goes out as Node sends it.
+  const pings = async (listener: PrivateListener) => {
+    await listener.start()
+    const client = http2.connect(`https://127.0.0.1:${listener.port}`, { ca, servername: NAME })
+    let seen = 0, bytes = 0
+    client.on('ping', () => seen++)
+    await new Promise((resolve, reject) => client.request({ ':path': '/', ':authority': `${NAME}:${listener.port}` }).on('data', (part: Buffer) => (bytes += part.length)).on('end', resolve).on('error', reject))
+    client.destroy()
+    await listener.stop()
+    expect(bytes).toBe(600_000)
+    return seen
+  }
+  const make = () => new PrivateListener({ address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] }, t.paths.ca, {
+    attach: (server) => void server.on('request', (_req, res) => res.end(Buffer.alloc(600_000))),
+    tailscaleLogins: () => new Map(),
+  })
+  expect(await pings(make())).toBeGreaterThan(0)
+  vi.stubEnv('VOCORUM_PACED', 'off')
+  try {
+    expect(await pings(make())).toBe(0)
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

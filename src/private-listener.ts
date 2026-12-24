@@ -487,7 +487,8 @@ export class PrivateListener {
     // HTTP/2 for the apps that offer it in ALPN, HTTP/1.1 for everything else (WebSockets too).
     // The compatibility request and response stand in for http's, so every handler is the same.
     const tls = http2.createSecureServer({ ...options, allowHTTP1: true })
-    paced(tls)
+    // The way out if a line ever does worse with it: off, and one restart of the hub.
+    if (process.env['VOCORUM_PACED'] !== 'off') paced(tls)
     // An HTTP/1.1 connection is kept for longer than the 30 s an app keeps one, so the hub is never
     // the one to let go first and an app in use does not pay for a TLS handshake again. Node's
     // HTTP/1.1 handling of this server reads it from the server, as for an https one.
