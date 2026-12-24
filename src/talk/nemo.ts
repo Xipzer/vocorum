@@ -7,8 +7,6 @@ import { log } from './libs.ts'
 /** Sound that waits for the program longer than this is not sent any more. */
 const MOST_WAITING = 10 * 16_000 * 2
 const MOST_BEFORE = 10 / 0.08
-/** Seconds of sound without a sign from the program: this line hangs. */
-const HANGS_S = 10
 
 export class NemoWords implements Words {
   at = 0
@@ -22,7 +20,6 @@ export class NemoWords implements Words {
   /** Seconds of sound given to lines before this one, and in all. */
   private from = 0
   private given = 0
-  private since = 0
 
   constructor(url: string) {
     this.url = url
@@ -33,7 +30,6 @@ export class NemoWords implements Words {
   private connect() {
     this.open = false
     this.anew = true
-    this.since = this.given
     const socket = (this.socket = new WebSocket(this.url))
     socket.onmessage = ({ data }) => { if (socket === this.socket) this.news(JSON.parse(String(data)) as { type?: string; delta?: string; audio_processed?: number; error?: { message?: string } }) }
     socket.onclose = () => { if (socket === this.socket && !this.closed) setTimeout(() => this.closed || socket !== this.socket || this.connect(), 200) }
@@ -58,10 +54,6 @@ export class NemoWords implements Words {
 
   async read(sound: Float32Array): Promise<string[]> {
     this.given += sound.length / 16_000
-    if (this.given - Math.max(this.at, this.since) > HANGS_S) {
-      log('talk: the hearing gave no sign for so long that it begins anew')
-      this.renew()
-    }
     const bytes = new Uint8Array(Int16Array.from(sound, (v) => Math.max(-1, Math.min(1, v)) * 32767).buffer)
     if (!this.open) {
       this.before.push(bytes)
@@ -74,10 +66,6 @@ export class NemoWords implements Words {
   // On a line that has heard a turn before, every eighth "no" or "yes" said alone is missed; on a new one most of them are heard.
   reset() {
     this.pieces.length = 0
-    this.renew()
-  }
-
-  private renew() {
     const { socket } = this
     this.connect()
     socket.close()

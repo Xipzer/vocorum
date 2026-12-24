@@ -163,3 +163,16 @@ test('a word spelled again after his turn is forgotten does not begin his next o
   for (; frame < 120; frame++) await step(new Float32Array(1280).fill(frame < 10 || (frame >= 75 && frame < 90) ? 0.5 : 0))
   expect(heard).toEqual(['No', 'Go', 'on'])
 })
+
+test('where the words hang, or a cough has none, his turn is forgotten all the same and the words begin anew', async () => {
+  const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
+  const words = { at: 0, close() {}, reset: () => void anew.push(frame), read: async () => [] }
+  const anew: number[] = []
+  let frame = 0
+  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 1 } }, { word() {}, finished() {}, speaking() {} })
+  ears.close()
+  const step = (ears as unknown as { step(f: Float32Array): Promise<void> }).step.bind(ears)
+  for (; frame < 400; frame++) await step(new Float32Array(1280).fill(frame < 10 ? 0.5 : 0))
+  expect(anew).toHaveLength(1)
+  expect(anew[0]! * 0.08).toBeCloseTo(11, 0)
+})

@@ -25,6 +25,9 @@ export type EarsEvents = {
   speaking(ms: number): void
 }
 
+/** Silent for so long, he has said it all, also where the words are not read that far: they hang, or it was a cough and
+ *  there are none to tell of. */
+const NO_SIGN_S = 10
 const FRAME_MS = (FRAME / RATE) * 1000
 const MOST_PER_TICK = 6
 /** No sound for this many frames: he is silent, or has muted his microphone. */
@@ -121,7 +124,7 @@ export class Ears {
       this.word += piece.trimStart()
     }
     // The words come after the sound: he has not finished before those he said last are in.
-    const whole = recognizer.at >= turn.lastSpeech + LAST_WORD_S
+    const whole = recognizer.at >= turn.lastSpeech + LAST_WORD_S || turn.silence > NO_SIGN_S
     if (turn.silence >= LAST_WORD_S && whole) this.endWord()
     // Once the turn is forgotten its 0 says nothing: 0 is for "he speaks".
     if (turn.spoke) this.on.finished(whole ? p : 0)
