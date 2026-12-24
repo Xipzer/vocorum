@@ -206,6 +206,12 @@ for (const ios of [true, false]) test.skipIf(!fingers)(`phone ${ios ? 'app' : 'b
     const player = p.locator('.voice-message').last()
     const bottom = async () => p.locator('.chat-history .message').last().evaluate(el => el.getBoundingClientRect().bottom)
     expect(await player.isVisible()).toBe(true)
+    // The list has come to rest under the answer.
+    await expect.poll(async () => {
+      const was = await bottom()
+      await frames(p, 8)
+      return await bottom() - was
+    }).toBe(0)
     const before = await bottom()
     await touch('touchStart')
     await p.locator('.rec-lock').waitFor()
