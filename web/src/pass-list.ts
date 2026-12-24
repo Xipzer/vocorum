@@ -14,18 +14,28 @@ export type PassList = { on: boolean; switched: boolean; able: boolean; why: str
 export const passesOn = () => Boolean(store.data.state?.features?.includes('passes-v1'))
 export const passesHere = () => passesOn() || Boolean(store.data.state?.features?.some((f) => f === 'passes-off' || f === 'passes-refused'))
 
-let list: PassList | null = null, wanted = 0, turn = 0
+let list: PassList | null = null, failed = false, wanted = 0, turn = 0
 const listeners = new Set<() => void>()
 const tell = () => { for (const listener of listeners) listener() }
 
 export function loadPasses() {
   const mine = ++turn
-  return call<PassList>('/client/passes').then((now) => { if (mine === turn) { list = now; tell() } }, () => { /* The next word of it, or the next connection, reads it again. */ })
+  return call<PassList>('/client/passes').then((now) => {
+    if (mine !== turn) return
+    list = now
+    failed = false
+    tell()
+  }, () => {
+    // Where nothing says so, the next word of it, or the next connection, reads it again.
+    if (mine !== turn) return
+    failed = true
+    tell()
+  })
 }
 store.onEvent((type) => {
   if ((type === 'PASSES_CHANGED' || type === 'RESYNC') && passesHere() && (wanted || type === 'PASSES_CHANGED')) void loadPasses()
 })
-store.onViewerChange(() => { turn++; list = null; tell() })
+store.onViewerChange(() => { turn++; list = null; failed = false; tell() })
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 export function usePasses(): PassList | null {
@@ -38,6 +48,9 @@ export function usePasses(): PassList | null {
   }, [here])
   return useSyncExternalStore(subscribe, () => (here ? list : null))
 }
+
+/** There is no list, for it could not be read. */
+export const usePassesFailed = () => useSyncExternalStore(subscribe, () => !list && failed)
 
 export const passNow = (id: string) => list?.passes.find((p) => p.id === id)
 

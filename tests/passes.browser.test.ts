@@ -129,6 +129,20 @@ check('on a phone: Change moves its end', async () => {
   await p.context().close()
 }, 90_000)
 
+check('the list that could not be read says so, and comes by itself once the hub is back', async () => {
+  const p = await f.page('desktop')
+  let away = true
+  await p.route('**/client/passes', (r) => (away ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.fallback()))
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.getByRole('button', { name: 'Open settings' }).first().click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Passes', exact: true }).click()
+  await p.getByText("Couldn't load your passes.").waitFor()
+  away = false
+  await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+  await p.getByRole('switch', { name: 'Passes' }).waitFor()
+  await p.context().close()
+}, 60_000)
+
 check('Settings lists it, and switching passes off ends it', async () => {
   const p = await open('desktop', `#/c/${f.demo.thread.id}`)
   await p.getByRole('button', { name: 'Open settings' }).first().click()
