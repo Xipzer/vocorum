@@ -65,3 +65,18 @@ test.skipIf(!behaviour)('Shift and a click on + goes straight to the files', asy
     await expect.poll(() => add.getAttribute('aria-expanded')).toBe('true')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a person offered after an @ stands beside their own picture', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await box(p).pressSequentially('@')
+    const rows = p.locator('.suggest [role=option]')
+    await rows.first().waitFor()
+    const seen = await rows.evaluateAll((all) => all.map((row) => ({ words: (row as HTMLElement).innerText, face: row.querySelectorAll('.suggest-glyph .avatar').length, size: row.querySelector('.suggest-glyph')!.getBoundingClientRect().width })))
+    const crowds = seen.filter((row) => row.words.includes('Everyone')), people = seen.filter((row) => !row.words.includes('Everyone'))
+    expect([crowds.length, people.length].every((n) => n > 0)).toBe(true)
+    expect(people.map((row) => [row.face, row.size])).toEqual(people.map(() => [1, 20]))
+    expect(crowds.map((row) => row.face)).toEqual(crowds.map(() => 0))
+  } finally { await p.context().close() }
+}, 60_000)

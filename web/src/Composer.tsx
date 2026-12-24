@@ -28,6 +28,7 @@ import { ImageEditor, editable } from './ImageEditor.tsx'
 import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
+import { Avatar } from './Avatar.tsx'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindSaid, timesSheet } from './remind.ts'
 import { replyIn, setReply } from './reply.ts'
@@ -1498,7 +1499,7 @@ export function Composer({
       const people = peopleIn(hub, store.channel(channelId))
         .filter((u) => (u.global_name ?? '').toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
         .slice(0, 10 - roles.length - everyone.length)
-        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? u.username : undefined, insert: `<@${u.id}> `, glyph: '@' }))
+        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? u.username : undefined, insert: `<@${u.id}> `, glyph: <Avatar immediate id={u.id} name={u.global_name ?? u.username} size="inline" version={u.avatar} /> }))
       return [...people, ...roles, ...everyone]
     }
     if (token.trigger === '#') {
