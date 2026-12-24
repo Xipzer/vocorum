@@ -376,7 +376,10 @@ test.skipIf(process.platform === 'win32')('uninstall with the data takes all the
     const opencode = path.join(paths.root, 'kimaki/node_modules/@opencode/one/bin/opencode'), told = path.join(home, 'source/told')
     fs.mkdirSync(path.dirname(opencode), { recursive: true })
     fs.writeFileSync(opencode, `#!/bin/sh\necho "$@" >> '${told}'\n`, { mode: 0o755 })
-    await uninstall(null, paths, { execute: true, deleteData: false, repo })
+    const aside = `${paths.root}.before-restore-20261224T120000`
+    fs.mkdirSync(aside)
+    expect((await uninstall(null, paths, { execute: true, deleteData: false, repo })).by_hand.filter((line) => line.includes(aside))).toEqual([expect.stringMatching(/^The hub that a restore moved aside: delete /)])
+    fs.rmdirSync(aside)
     expect(fs.existsSync(told)).toBe(false)
     fs.writeFileSync(path.join(paths.root, 'desk.env'), `OPENCODE_PATH=${opencode}\n`)
     await uninstall(null, paths, { execute: true, deleteData: true, repo: '/nowhere' })

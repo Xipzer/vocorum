@@ -171,6 +171,13 @@ export function copiesOf(program: string, cache: string): string[] {
   return names.map((name) => path.join(cache, name)).filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.size === size)
 }
 
+/** The hubs that `vocorum restore --replace` moved aside (backup.ts). */
+const namesIn = (dir: string) => { try { return fs.readdirSync(dir) } catch { return [] } }
+const asideOf = (paths: HubPaths) => {
+  const root = path.resolve(paths.root), name = `${path.basename(root)}.before-restore-`
+  return namesIn(path.dirname(root)).filter((other) => other.startsWith(name)).map((other) => path.join(path.dirname(root), other))
+}
+
 // One that was stopped takes up to its 5 s to end, and has the folder until then.
 const ended = async (paths: HubPaths) => { for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200)) }
 
@@ -285,6 +292,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     by_hand: [
       `Your devices: remove the hub's certificate (iPhone and iPad: Settings, General, VPN & Device Management; Mac: Keychain Access, System; Android: Settings, Security, Encryption & credentials, User credentials; Windows: certmgr.msc, Trusted Root Certification Authorities) and its passkey (in your password manager, under ${config?.privateListener?.names[0] ?? 'the hub name'}). Uninstall the Vocorum app where you installed it.`,
       'Tailscale: revoke any machine shares you made for friends.',
+      ...asideOf(paths).map((dir) => `The hub that a restore moved aside: delete ${dir}. It holds messages and keys too.`),
       ...(code ? [] : [`This code: delete ${repo} when you no longer need it.`]),
       // The install script's own Node.js (scripts/install.sh, install.ps1), when this hub runs on it.
       ...(!all && /[\\/]\.?vocorum-node[\\/]/.test(process.execPath) ? [`Node.js from the install script: delete ${path.dirname(process.execPath).replace(/[\\/]bin$/, '')} too.`] : []),
