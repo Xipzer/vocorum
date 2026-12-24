@@ -19,6 +19,7 @@ import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-
 import { AgentQueues } from './agent-queues.ts'
 import { PostedBy } from './posted-by.ts'
 import { Inbox } from './inbox.ts'
+import { envelopeSource, Writers } from './writers.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth, NotAMember, TAGGED } from './auth.ts'
@@ -208,6 +209,7 @@ export class Hub {
   readonly queues: AgentQueues
   readonly inbox: Inbox
   readonly postedBy: PostedBy
+  readonly writers: Writers
   readonly files: MessageFiles
   readonly events: ClientEvents
   readonly counts: ThreadCounts
@@ -315,6 +317,7 @@ export class Hub {
     this.queues = new AgentQueues(this)
     this.inbox = new Inbox(this)
     this.postedBy = new PostedBy(this)
+    this.writers = new Writers(this)
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)
@@ -366,9 +369,14 @@ export class Hub {
       extension: {
         channelMessage: async (input, write) => {
           const machine = this.activeBotTokens.get(input.clientKey)
-          await this.sessions.posted(input.channelId, machine)
+          // What another computer's agent sent there does not make the chat that computer's.
+          if (!envelopeSource(input.embeds ?? '')) await this.sessions.posted(input.channelId, machine)
           if (!input.edit) await this.postedBy.note(input.messageId, input.channelId, machine)
           return this.boards.write(machine, input, write)
+        },
+        messageWriter: async ({ clientKey, channelId, content, embeds }) => {
+          const machine = this.activeBotTokens.get(clientKey)
+          return machine ? this.writers.of({ machine, channelId, content, embeds }) : null
         },
         channelMessageDelete: async (input, remove) => {
           const answer = await this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove)

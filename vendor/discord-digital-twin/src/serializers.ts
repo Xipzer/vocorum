@@ -260,7 +260,7 @@ export function messageToAPI(
   guildId?: string,
   member?: GuildMember & { user: User },
 ): APIMessage {
-  const extra = message.extra ? (JSON.parse(message.extra) as Record<string, unknown>) : {}
+  const { writer, ...extra } = message.extra ? (JSON.parse(message.extra) as Record<string, unknown>) : {}
   if (extra['poll'] || extra['message_snapshots']) neutralPolls(extra)
   // Discord sets HAS_SNAPSHOT on every forward. Here it follows from the snapshot the message
   // carries, so forwards stored before this have it too.
@@ -273,7 +273,8 @@ export function messageToAPI(
   const base = {
     id: message.id,
     channel_id: message.channelId,
-    author: userToAPI(author),
+    // `writer`: who speaks, where the author alone does not say it (server.ts messageWriter).
+    author: { ...userToAPI(author), ...(writer ? { writer } : {}) },
     content: message.content,
     timestamp: isoTimestamp(message.timestamp),
     edited_timestamp: message.editedTimestamp ? isoTimestamp(message.editedTimestamp) : null,

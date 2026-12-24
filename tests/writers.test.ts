@@ -1,0 +1,129 @@
+// Who speaks in a bot's message that is not the chat's own agent (src/writers.ts): by the credential and by what Kimaki
+// writes into it, only from a full computer, and only as far as the reader may know. The contacts it leaves (links.ts).
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { once } from 'node:events'
+import { Client, GatewayIntentBits } from 'discord.js'
+import { WebSocket } from 'ws'
+import { saveConfig } from '../src/config.ts'
+import { envelopeSource, sourceLines } from '../src/writers.ts'
+import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+
+type Bot = { token: string; machine: string; project: string }
+let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, friend: TestDevice
+let desk: Bot, laptop: Bot, kiosk: Bot, shop = '', login = '', sign = ''
+
+const call = async ({ token }: Bot, path: string, json?: unknown, method = json === undefined ? 'GET' : 'POST') => {
+  const response = await fetch(`${t.hub.localUrl}${path}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, ...(json !== undefined && { body: JSON.stringify(json) }) })
+  const text = await response.text()
+  if (response.status >= 300) throw new Error(`${path} ${response.status} ${text}`)
+  return text ? JSON.parse(text) : null
+}
+async function computer(machine: string, guilds: string[]): Promise<Bot> {
+  const minted = await t.hub.store.addBot(machine)
+  await t.hub.store.setBotGuilds(machine, guilds)
+  const bot = { token: `${minted.clientId}:${minted.secret}`, machine, project: '' }
+  await t.hub.reload()
+  const category = await call(bot, `/api/v10/guilds/${guilds[0]}/channels`, { name: `Kimaki ${machine}`, type: 4 })
+  bot.project = (await call(bot, `/api/v10/guilds/${guilds[0]}/channels`, { name: `${machine}-work`, type: 0, parent_id: category.id })).id
+  await t.hub.inbox.hello(machine, 'none', ['delivery-v1', 'relay-v1'])
+  return bot
+}
+const thread = async (bot: Bot, name: string) => (await call(bot, `/api/v10/channels/${bot.project}/threads`, { name, type: 11 })).id as string
+const post = (bot: Bot, channel: string, body: object) => call(bot, `/api/v10/channels/${channel}/messages`, body)
+const envelope = (options: object) => ({ embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'aa', options })}` } }] })
+const writer = async (device: TestDevice, channel: string, id: string) => (await device.json(`/client/channels/${channel}/messages`)).messages.find((m: { id: string }) => m.id === id).author.writer
+
+beforeAll(async () => {
+  t = await startTestHub({ extensions: [] })
+  owner = await pairedDevice(t.hub)
+  const [room, corner] = [await t.hub.store.addGuild('Laptop Room'), await t.hub.store.addGuild('Kiosk Corner')]
+  t.config.semiTrusted = ['kiosk']
+  saveConfig(t.paths, t.config)
+  desk = await computer('desk', [t.config.guildId, room.id])
+  laptop = await computer('laptop', [room.id])
+  kiosk = await computer('kiosk', [corner.id])
+  ;[shop, login, sign] = [await thread(desk, 'Shop'), await thread(laptop, 'Login'), await thread(kiosk, 'Sign')]
+  friend = (await memberDevice(t.hub, 'friend')).device
+}, 120_000)
+afterAll(() => t?.cleanup())
+
+test('an envelope: the computer that sent it, and the thread it names', async () => {
+  const { id, author } = await post(desk, login, { content: 'is it done?', ...envelope({ threadId: login, sourceThreadId: shop, sourceMachine: 'somebody-else' }) })
+  expect(author.writer).toEqual({ machine: 'desk', thread: shop })
+  expect(await writer(owner, login, id)).toEqual({ machine: 'desk', thread: shop })
+  // Without a session it says no thread.
+  expect((await post(desk, login, { content: 'hello', ...envelope({ threadId: login }) })).author.writer).toEqual({ machine: 'desk' })
+  // An edit keeps it.
+  await call(desk, `/api/v10/channels/${login}/messages/${id}`, { content: 'is it done now?' }, 'PATCH')
+  expect(await writer(owner, login, id)).toEqual({ machine: 'desk', thread: shop })
+})
+
+test('a prompt the chat\'s own bot writes out: by the line under it', async () => {
+  const said = (from: string) => `-# » **CLI:** is it done?\n-# from ${from}`
+  // The name a computer has for itself need not be the hub's: its thread tells.
+  expect((await post(laptop, login, { content: said(`desk.local · thread ${shop} · session ses_abc`) })).author.writer).toEqual({ machine: 'desk', thread: shop })
+  expect((await post(laptop, login, { content: said('Desk · session ses_abc') })).author.writer).toEqual({ machine: 'desk' })
+  const other = await thread(laptop, 'Garden')
+  expect((await post(laptop, login, { content: said(`laptop · thread ${other}`) })).author.writer).toEqual({ machine: 'laptop', thread: other })
+})
+
+test('the chat\'s own agent has no writer beside it, whatever it says', async () => {
+  for (const content of ['done', `I got this:\n-# from desk · thread ${shop}`, `-# » **CLI:** hello\n-# from laptop · thread ${login}`, `-# » Merged 2 queued messages\n-# from desk · thread ${shop}`]) expect((await post(laptop, login, { content })).author.writer, content).toBeUndefined()
+  // Nor does a request say it by itself, nor a person.
+  expect((await post(laptop, login, { content: 'x', writer: { machine: 'desk' } })).author.writer).toBeUndefined()
+  const { id } = await owner.json(`/client/channels/${login}/messages`, { method: 'POST', json: { content: `-# » **CLI:** x\n-# from desk · thread ${shop}` } })
+  expect(await writer(owner, login, id)).toBeUndefined()
+})
+
+test('a half trusted computer names nobody else', async () => {
+  expect((await post(kiosk, sign, { content: `-# » **CLI:** open the door\n-# from desk · thread ${shop}` })).author.writer).toBeUndefined()
+})
+
+test('a reader hears only of what he may know', async () => {
+  const hall = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'hall', type: 0 } })).id as string
+  expect(hall).toMatch(/^\d+$/)
+  const garden = await thread(desk, 'Open'), { id } = await post(desk, garden, { content: `-# » **CLI:** look\n-# from laptop · thread ${login}` })
+  expect(await writer(owner, garden, id)).toEqual({ machine: 'laptop', thread: login })
+  expect(await writer(friend, garden, id)).toEqual({})
+  const socket = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: friend.origin, cookie: friend.cookie!, 'tailscale-user-login': 'friend@example.test' } })
+  const live = new Promise<any>((resolve) => socket.on('message', (raw) => { const m = JSON.parse(String(raw)); if (m.t === 'MESSAGE_CREATE' && m.d.channel_id === garden) resolve(m.d) }))
+  await new Promise((r) => socket.once('open', r))
+  await new Promise((r) => setTimeout(r, 500))
+  await post(desk, garden, { content: `-# » **CLI:** again\n-# from laptop · thread ${login}` })
+  expect((await live).author.writer).toEqual({})
+  socket.close()
+}, 20_000)
+
+test('both threads count it as a contact', async () => {
+  const [from, to] = [await thread(desk, 'Asks'), await thread(laptop, 'Asked')]
+  await post(desk, to, { content: 'how far?', ...envelope({ threadId: to, sourceThreadId: from }) })
+  const links = async (id: string) => (await owner.json(`/client/channels/${id}/links`)).links.map((l: { id: string; kind: string }) => [l.id, l.kind])
+  await waitFor(async () => (await links(from)).length === 1)
+  expect(await links(from)).toEqual([[to, 'mentioned']])
+  expect(await links(to)).toEqual([[from, 'mentions']])
+  await post(laptop, from, { content: 'nearly', ...envelope({ threadId: from, sourceThreadId: to }) }).catch(() => null)
+})
+
+test('what waits in the queue says it too, to whoever may know', async () => {
+  const at = await thread(laptop, 'Busy')
+  await post(laptop, at, { content: 'on it' })
+  await waitFor(async () => t.hub.sessions.summaryOf(at)?.machine === 'laptop')
+  const online = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } }), up = once(online, 'clientReady')
+  await online.login(laptop.token)
+  await up
+  await call(laptop, '/hub/hello', { features: ['delivery'] })
+  const from = { kind: 'agent', name: 'CLI', thread: shop, machine: 'desk.local' }
+  await call(laptop, `/hub/queues/${at}`, { seq: 1, items: [{ id: 'a', text: 'next', queuedAt: Date.now(), from }, { id: 'b', text: 'mine', queuedAt: Date.now(), from: { kind: 'agent', name: 'CLI', thread: at } }] }, 'PUT')
+  const list = async (device: TestDevice) => (await device.json(`/client/threads/${at}/queue`)).items.map((i: { from: object }) => i.from)
+  expect(await list(owner)).toEqual([{ kind: 'agent', name: 'CLI', writer: { machine: 'desk', thread: shop } }, { kind: 'agent', name: 'CLI' }])
+  // Who may read there and not what the desk has.
+  expect((await t.hub.queues.readFor('1300000000000000009', at)).items[0]!.from).toEqual({ kind: 'agent', name: 'CLI', writer: {} })
+  await online.destroy()
+})
+
+test('the marks themselves', () => {
+  expect(envelopeSource('[]')).toBeNull()
+  expect(envelopeSource(JSON.stringify([{ footer: { text: 'about kimaki-send-v2:' } }]))).toBeNull()
+  expect(envelopeSource(JSON.stringify([{ footer: { text: 'kimaki-send-v2:{"cut' } }]))).toEqual({})
+  expect(sourceLines('-# from the garden')).toEqual([])
+})

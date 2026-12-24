@@ -1,0 +1,75 @@
+// Who speaks in a bot's message when it is not the chat's own agent: another computer's, or the agent of another thread.
+//
+// The computers share the hub's bot, so a message's author cannot say it. It is decided once, when the message is taken in,
+// and kept with it (`author.writer`): the computer by the credential it was sent with, the thread by what Kimaki writes
+// into the message, which counts only from a fully trusted computer. In one of these ways an agent's words come into another chat:
+//
+//   its own bot, over the hub     an envelope: the words, and {sourceThreadId} in the footer of the first embed
+//   that chat's bot, for it       the words written out, `-# » **CLI:** …`, and under them `-# from laptop · thread 123 · session ses_…`
+//
+// links.ts reads the same marks for the contacts between threads.
+
+import { machineTrust } from './machine-trust.ts'
+import type { Hub } from './hub.ts'
+
+/** `machine`: the computer whose agent wrote it; left out for a reader who does not know that computer. `thread`: its thread. */
+export type Writer = { machine?: string; thread?: string }
+export type Source = { machine?: string; thread?: string; session?: string }
+
+// What an envelope has in the footer of its first embed (Kimaki src/remote-send.ts).
+export const RELAY_FOOTER = 'kimaki-send-v2:'
+const SNOWFLAKE = /^\d{17,20}$/
+// Under a prompt that came from another thread or computer (Kimaki src/session-links.ts, sourceLine).
+const FROM = /^-# from (.+?)(?: · thread (\d{17,20}))?(?: · session (ses_\w+))?$/gm
+
+/** Where an envelope says it comes from; null when these embeds are no envelope. */
+export function envelopeSource(embeds: string): Source | null {
+  if (!embeds.includes(RELAY_FOOTER)) return null
+  try {
+    const text = (JSON.parse(embeds) as Array<{ footer?: { text?: unknown } }>)[0]?.footer?.text
+    if (typeof text !== 'string' || !text.startsWith(RELAY_FOOTER)) return null
+    // A footer that was cut is still an envelope's.
+    const options = ((): Record<string, unknown> => { try { return (JSON.parse(text.slice(RELAY_FOOTER.length)) as { options?: Record<string, unknown> }).options ?? {} } catch { return {} } })()
+    const { sourceThreadId: thread, sourceMachine: machine, sourceSessionId: session } = options
+    return { ...(typeof machine === 'string' && { machine }), ...(typeof thread === 'string' && SNOWFLAKE.test(thread) && { thread }), ...(typeof session === 'string' && { session }) }
+  } catch {
+    return null
+  }
+}
+
+/** The lines that say where a prompt comes from. */
+export const sourceLines = (content: string): Source[] =>
+  [...content.matchAll(FROM)].flatMap(([, machine, thread, session]) => (thread || session ? [{ machine: machine!, ...(thread && { thread }), ...(session && { session }) }] : []))
+
+// One prompt written out for whoever gave it. Several merged into one have no one writer.
+const WRITTEN_OUT = '-# » **'
+
+export class Writers {
+  constructor(private readonly hub: Hub) {}
+
+  /** Asked before a bot's message is stored. `machine`: whose credential it came with. */
+  async of({ machine, channelId, content, embeds }: { machine: string; channelId: string; content: string; embeds: string }): Promise<Writer | null> {
+    const envelope = envelopeSource(embeds)
+    // The computer of an envelope is the one that sent it.
+    if (envelope) return this.from(machine, channelId, { ...(envelope.thread && { thread: envelope.thread }) }, machine)
+    return this.from(machine, channelId, content.startsWith(WRITTEN_OUT) ? (sourceLines(content).at(-1) ?? {}) : {})
+  }
+
+  /** Who a source is, as `machine` said it of something in this chat; null for the chat's own agent. */
+  async from(machine: string, channelId: string, said: Source, sender?: string): Promise<Writer | null> {
+    const source = machineTrust(this.hub.options.config, machine) === 'full' ? said : {}
+    const home = (await this.hub.inbox.machineIn(channelId)).machine
+    const thread = source.thread && source.thread !== channelId ? source.thread : undefined
+    // By its thread first: Kimaki says the name the computer has for itself, which may not be the hub's.
+    const by = sender ?? ((thread && (await this.hub.inbox.machineIn(thread)).machine) || this.hub.sessions.registered(source.machine) || machine)
+    // In a chat that is no computer's, whoever writes there is its agent.
+    const other = Boolean(home) && by.toLowerCase() !== home!.toLowerCase()
+    return other || thread ? { machine: by, ...(thread && { thread }) } : null
+  }
+
+  /** As this person may have it: the thread and the computer only if he may know of them. */
+  async known(userId: string, writer: Writer): Promise<Writer> {
+    if (this.hub.access.isHubOwner(userId) || (writer.thread && (await this.hub.access.can(userId, writer.thread, 0n)))) return writer
+    return writer.machine && (await this.hub.visibleMachines(userId)).has(writer.machine.toLowerCase()) ? { machine: writer.machine } : {}
+  }
+}

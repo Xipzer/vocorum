@@ -21,7 +21,7 @@ import { PLATFORMS } from './telemetry.ts'
 import { messagePreview } from './preview-text.ts'
 import { Writing } from './writing.ts'
 import { AccessNews } from './access-news.ts'
-import { mayKnow, threadIn, withoutThread } from './thread-marks.ts'
+import { asRead, marked } from './thread-marks.ts'
 import { ChannelType } from 'discord-api-types/v10'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
@@ -652,12 +652,9 @@ export class ClientEvents {
     if (id && /^\d{15,20}$/.test(id)) traceInteraction(edited || m.edited_timestamp ? 'edited' : 'published', id, { message: m.id, channel: m.channel_id, recipients, private: privateReply, elapsedMs: Math.max(0, Date.now() - Number(BigInt(id) >> 22n) - 1420070400000) })
   }
 
-  // A message as this person may have it: without a thread it names that is not his to see (thread-marks.ts).
+  // A message as this person may have it: without what it names that is not his to see (thread-marks.ts).
   private async forReader(userId: string, event: string, payload: unknown) {
-    if (event !== 'MESSAGE_UPDATE' || !payload) return payload
-    const message = payload as Parameters<typeof withoutThread>[0]
-    const thread = threadIn(message)
-    return thread && !(await mayKnow(this.hub.access, userId, thread)) ? withoutThread(message) : payload
+    return event === 'MESSAGE_UPDATE' && payload ? asRead(this.hub, userId, payload) : payload
   }
 
   private async allowed(userId: string, audience: Audience) {
@@ -765,7 +762,7 @@ export class ClientEvents {
     // Visibility, fixture and receipt lookups may span a revocation, even
     // when the same reader is later allowed back into the channel.
     const message = event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
-    const mark = message ? threadIn(data as Parameters<typeof threadIn>[0]) : null
+    const mark = message && marked(data as Parameters<typeof marked>[0])
     const grants = message ? new Map<string, number>() : undefined
     // A live channel is usable before the next full state read. Its effective
     // permissions belong to the reader, never to the raw gateway payload.
@@ -818,7 +815,7 @@ export class ClientEvents {
           if (connection.channelId !== where && await this.hub.access.fixture(connection.userId, where)) continue
           if (next !== this.hub.access.generation) continue
         }
-        if (mark && !(await mayKnow(this.hub.access, connection.userId, mark))) outgoing = this.hub.relativize(JSON.stringify({ t: event, d: withoutThread((JSON.parse(outgoing) as { d: Data }).d as Parameters<typeof withoutThread>[0]) }))
+        if (mark && !this.hub.access.isHubOwner(connection.userId)) outgoing = this.hub.relativize(JSON.stringify({ t: event, d: await asRead(this.hub, connection.userId, (JSON.parse(outgoing) as { d: Data }).d as Parameters<typeof marked>[0]) }))
         this.large(event, outgoing.length)
         this.write(socket, outgoing)
         sent++

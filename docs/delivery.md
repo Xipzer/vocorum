@@ -91,3 +91,18 @@ hub's bot whose first embed's footer starts with `kimaki-send-v2:`) waits in the
 - `POST /hub/relays/{messageId}/withdraw`: takes it back if nobody answered for it yet (`failed`, reason `withdrawn`). It
   answers with the state as above, so a sender knows by that whether it was taken back.
 - Never for a semi-trusted machine, in either direction, nor for a bot with an identity of its own.
+
+## Who a message shows
+
+The owner's machines share the hub's bot, so the author of a message does not say which machine wrote it. The hub does
+(`src/writers.ts`), decided once when it takes the message in and kept with it: `author.writer: {machine, thread?}`, only where
+that is not the chat's own agent. The machine comes from the credential the message was sent with, the thread from the envelope
+or from the line `-# from laptop · thread …` under a prompt the chat's own bot wrote out, and that only from a fully trusted
+machine. Nothing a request says about it counts.
+
+- A reader gets of it what he may know: without the thread he cannot open, and `{}` where he does not know the machine either.
+- The app names and pictures each message by it (`authorName`, `writerMachine` in `web/src/store.ts`), begins a new block for a
+  new writer, and links the thread it came from. The queue (`from.writer`), alerts and Search have it too. Talk does not say it aloud:
+  it is no answer to the person.
+- Messages from before this keep the chat's own machine.
+- `src/links.ts` reads the same marks, so an envelope counts as a contact of both threads.

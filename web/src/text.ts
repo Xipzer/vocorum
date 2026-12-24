@@ -174,6 +174,9 @@ export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + nam
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 
+/** A prompt another agent sent, without the marks that say who: the head above it does (its bot's name for a sender without one, `**CLI:**`, and the line under it). */
+export const relayedWords = (content: string) => content.replace(/^-# » \*\*CLI:\*\* /, '-# » ').replace(/\n+-# from .+?(?: · thread \d+)?(?: · session ses_\w+)?(?=\n|$)/g, (line) => (/ · (thread|session) /.test(line) ? '' : line))
+
 // Scrolls glide unless reduced motion is asked for.
 export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')
 

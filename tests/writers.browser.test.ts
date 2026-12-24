@@ -1,0 +1,134 @@
+// Another computer's agent writes into a chat: its own face and name above it, and the thread it wrote from. The chat's own
+// agent then begins anew under its own. WR_SHOTS=<folder> keeps pictures; WR_WEB takes them of another build of the app.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import sharp from 'sharp'
+import { once } from 'node:events'
+import { Client, GatewayIntentBits } from 'discord.js'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, startTestHub, visit, waitFor } from './helpers.ts'
+
+const webDir = process.env['WR_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist'), shots = process.env['WR_SHOTS']
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
+const ready = Boolean(executablePath && fs.existsSync(path.join(webDir, 'index.html')))
+const FOOTER = '-# *main ⋅ 12s ⋅ 9% ⋅ studio-large*'
+type Bot = { token: string; machine: string; project: string }
+
+let t: Awaited<ReturnType<typeof startTestHub>>, browser: Browser, shop = '', login = '', garden = ''
+let studio: Bot, home: Bot, online: Client
+const call = async ({ token }: { token: string }, url: string, json?: unknown, method = 'POST') => {
+  const response = await fetch(`${t.hub.localUrl}${url}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': json instanceof Buffer ? 'application/octet-stream' : 'application/json' }, body: json instanceof Buffer ? new Uint8Array(json) : JSON.stringify(json) })
+  const text = await response.text()
+  if (response.status >= 300) throw new Error(`${url} ${response.status} ${text}`)
+  return text ? JSON.parse(text) : null
+}
+async function computer(machine: string, name: string, color: string, discord: string): Promise<Bot> {
+  const minted = await t.hub.store.addBot(machine), bot = { token: `${minted.clientId}:${minted.secret}`, machine, project: '' }
+  await t.hub.reload()
+  await t.hub.mirror.machineBot(machine, { discord_user_id: discord, name })
+  await call(bot, '/hub/machine-icons/avatar', await sharp({ create: { width: 128, height: 128, channels: 3, background: color } }).composite([{ input: Buffer.from(`<svg width="128" height="128"><text x="64" y="88" font-size="72" font-family="sans-serif" font-weight="700" fill="white" text-anchor="middle">${name[0]}</text></svg>`) }]).png().toBuffer(), 'PUT')
+  const category = await call(bot, `/api/v10/guilds/${t.config.guildId}/channels`, { name: `Kimaki ${machine}`, type: 4 })
+  bot.project = (await call(bot, `/api/v10/guilds/${t.config.guildId}/channels`, { name: `${machine}-game`, type: 0, parent_id: category.id })).id
+  return bot
+}
+const thread = async (bot: Bot, name: string) => (await call(bot, `/api/v10/channels/${bot.project}/threads`, { name, type: 11 })).id as string
+const post = (bot: Bot, channel: string, content: string, more: object = {}) => call(bot, `/api/v10/channels/${channel}/messages`, { content, ...more })
+const over = (options: object) => ({ embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'aa', options })}` } }] })
+
+beforeAll(async () => {
+  if (!ready) return
+  t = await startTestHub({ extensions: [] })
+  await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  studio = await computer('studio', 'Studio PC', '#7c4dff', '960000000000000011')
+  home = await computer('den', 'Home PC', '#00897b', '960000000000000012')
+  ;[shop, login, garden] = [await thread(home, 'Old rally car'), await thread(studio, 'Engine sound'), await thread(studio, 'Gearbox')]
+  await post(home, shop, 'The car drives. It has no engine sound yet, so I ask the one at the studio.')
+  await post(studio, login, 'I recorded the engine at three speeds.')
+  await post(studio, login, FOOTER)
+  // Its own bot, over the hub.
+  await post(home, login, 'Does the recording at 4,000 turns loop without a gap?', over({ threadId: login, sourceThreadId: shop }))
+  await post(studio, login, 'It does. I cut it at a zero crossing.')
+  await post(studio, login, FOOTER)
+  // By the chat's own bot, for it.
+  await post(home, shop, `-# » **CLI:** It loops without a gap: \`engine-4000.wav\`, 2.1 seconds.\n-# from studio · thread ${login} · session ses_aaaaaaaaaaaaaaaaaaaaaaaaaa`)
+  await post(home, shop, 'Good. I put it into the car.')
+  // Another thread of the same computer.
+  await post(studio, login, `-# » **CLI:** I need the same for the gear change.\n-# from studio · thread ${garden}`)
+  await post(studio, login, 'You get it in a minute.')
+  await waitFor(async () => t.hub.sessions.summaryOf(login)?.machine === 'studio')
+  online = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } })
+  const up = once(online, 'clientReady')
+  await online.login(studio.token)
+  await up
+  await call(studio, '/hub/hello', { features: ['delivery'] })
+  await call(studio, `/hub/queues/${login}`, { seq: 1, items: [{ id: 'a', text: 'And one for idling, please.', queuedAt: Date.now(), from: { kind: 'agent', name: 'CLI', thread: shop, machine: 'den' } }] }, 'PUT')
+  browser = await chromium.launch({ executablePath })
+}, 90_000)
+afterAll(async () => { await browser?.close(); await online?.destroy(); await t?.cleanup() })
+
+const at = (id: string) => `http://localhost:${t.hub.port}/#/c/${id}`
+const VIEWS = { desktop: { viewport: { width: 1280, height: 800 } }, phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } } as const
+async function open(view: keyof typeof VIEWS, id: string): Promise<{ page: Page; context: BrowserContext }> {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', ...VIEWS[view] })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15_000)
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  await page.goto(`http://localhost:${t.hub.port}`)
+  await page.getByLabel('Pairing code').fill(await t.hub.store.createPairing(`${view} writers`))
+  await page.getByText('Pair this device', { exact: true }).click()
+  await page.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+  await visit(page, at(id))
+  await page.locator('.message', { hasText: 'engine' }).first().waitFor()
+  return { page, context }
+}
+// Each block of messages: who is above it, and what it says.
+const blocks = (page: Page) => page.evaluate(() => {
+  const out: Array<{ who: string; from: string | null; words: string[] }> = []
+  for (const row of document.querySelectorAll('.message')) {
+    const head = row.querySelector('.message-head')
+    if (head) out.push({ who: head.querySelector('.author')!.textContent!, from: head.querySelector('.writer-thread')?.textContent ?? null, words: [] })
+    out.at(-1)?.words.push([...row.querySelectorAll('.markdown')].map((m) => m.textContent).join(' ').trim())
+  }
+  return out
+})
+const face = (page: Page, words: string) => page.locator('.message', { hasText: words }).locator('.message-head img').first().getAttribute('src')
+
+for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${view}: each message under the face of the computer that wrote it`, async () => {
+  const { page, context } = await open(view, login)
+  if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-asked.png`) }) }
+  if (!process.env['WR_WEB']) {
+    const got = await blocks(page)
+    expect(got.map((b) => [b.who, b.from])).toEqual([['Studio PC', null], ['Home PC', 'Old rally car'], ['Studio PC', null], ['Studio PC', 'Gearbox'], ['Studio PC', null]])
+    expect(got.map((b) => b.words[0])).toEqual(['I recorded the engine at three speeds.', 'Does the recording at 4,000 turns loop without a gap?', 'It does. I cut it at a zero crossing.', expect.stringContaining('I need the same for the gear change.'), 'You get it in a minute.'])
+    expect(got[3]!.words[0]).not.toMatch(/CLI|from studio/)
+    expect(await face(page, 'loop without a gap')).toContain('/den/')
+    expect(await face(page, 'zero crossing')).toContain('/studio/')
+    await page.locator('.writer-thread', { hasText: 'Old rally car' }).click()
+    await page.locator('.message', { hasText: 'I put it into the car' }).waitFor()
+    expect((await blocks(page)).map((b) => [b.who, b.from])).toEqual([['Home PC', null], ['Studio PC', 'Engine sound'], ['Home PC', null]])
+  } else await visit(page, at(shop))
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-answered.png`) }) }
+  await context.close()
+}, 60_000)
+
+test.skipIf(!ready || Boolean(process.env['WR_WEB']))('the queue and Search name it too', async () => {
+  const { page, context } = await open('desktop', login)
+  await page.locator('.strip-count').click()
+  await page.locator('.queue-who').first().waitFor()
+  expect(await page.locator('.queue-who').first().textContent()).toBe('Home PC · Old rally car')
+  if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'desktop-queue.png') }) }
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.type('turns loop')
+  const found = page.locator('.result', { hasText: 'without a gap' }).first()
+  await found.waitFor()
+  expect(await found.textContent()).toContain('Home PC')
+  expect(await found.locator('img').first().getAttribute('src')).toContain('/den/')
+  await context.close()
+}, 60_000)

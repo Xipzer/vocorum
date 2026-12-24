@@ -20,6 +20,7 @@ import { runWords } from './run-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 import { relativeTimes } from './relative-time.ts'
+import type { Writer } from './writers.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -358,6 +359,16 @@ export class Notifications {
     }
   }
 
+  // Another agent than the chat's own (writers.ts), by its computer's name for whoever knows that computer.
+  private async speaks(writer: Writer | undefined): Promise<(userId: string) => Promise<string | null>> {
+    if (!writer) return async () => null
+    const bots = await this.hub.mirror.machineBots()
+    return async (userId) => {
+      const { machine } = await this.hub.writers.known(userId, writer)
+      return machine ? (Object.entries(bots).find(([m]) => m.toLowerCase() === machine.toLowerCase())?.[1].name ?? machine) : 'Another agent'
+    }
+  }
+
   // What a message is to a person, if it is news to them at all.
   private async news(message: MessageData, where: Where): Promise<(userId: string) => Promise<News | null>> {
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
@@ -365,6 +376,7 @@ export class Notifications {
     const words = runWords(message.components, getMessageVisibleText({ content: message.content ?? '', components: coverBoxes(message.components ?? []) }))
     const worded = await this.worded(words)
     const author = message.author?.global_name ?? message.author?.username ?? 'someone'
+    const speaks = await this.speaks(message.author?.writer)
     const direct = this.hub.dms.get(message.channel_id) !== null
     const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))
     return async (userId) => {
@@ -375,7 +387,7 @@ export class Notifications {
       const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
       const body = clip((await worded(userId)) || '(attachment)', 180)
-      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${author} in #${where.name}`, body, message_id: message.id }
+      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${(await speaks(userId)) ?? author} in #${where.name}`, body, message_id: message.id }
     }
   }
 
@@ -488,7 +500,7 @@ export class Notifications {
     const author = await this.hub.twin.prisma.user.findUnique({ where: { id: row.authorId } })
     return {
       id: row.id, channel_id: row.channelId, type: row.type, content: row.content, flags: row.flags, components: JSON.parse(row.components), mentions: JSON.parse(row.mentions),
-      mention_everyone: row.mentionEveryone, mention_roles: JSON.parse(row.mentionRoles), author: { id: row.authorId, username: author?.username, global_name: author?.globalName },
+      mention_everyone: row.mentionEveryone, mention_roles: JSON.parse(row.mentionRoles), author: { id: row.authorId, username: author?.username, global_name: author?.globalName, writer: row.extra ? (JSON.parse(row.extra) as { writer?: Writer }).writer : undefined },
       ...(row.type === CALL && { call: callOf(row.extra) }),
     }
   }
@@ -691,7 +703,7 @@ type MessageData = {
   mention_roles?: string[]
   flags?: number
   mentions?: Array<{ id: string }>
-  author?: { id: string; username?: string; global_name?: string | null; bot?: boolean }
+  author?: { id: string; username?: string; global_name?: string | null; bot?: boolean; writer?: Writer }
   origin?: string
   attachments?: Array<{ filename?: string }>
   call?: CallLine

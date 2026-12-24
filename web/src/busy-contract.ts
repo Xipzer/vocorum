@@ -4,7 +4,7 @@
 // a change in this file only. Where the hub sends none of it, every reader answers "nothing",
 // and the app is as it was without it.
 
-import { ApiError, call, type HubState, type Message, type SessionSummary } from './api.ts'
+import { ApiError, call, type HubState, type Message, type SessionSummary, type Writer } from './api.ts'
 
 // --- the hub's names
 
@@ -40,7 +40,7 @@ export type Going = { delivery?: Delivery; join?: true; joinAfter?: number }
 export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
 /** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
-export type QueueFrom = { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string }
+export type QueueFrom = { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string; writer?: Writer }
 /** One of the messages a merged item holds, in order: the same fields as an item's. */
 export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
 /** parts: a merged item's messages, in order. add: read after the current step, before what is queued. */
@@ -114,6 +114,13 @@ export const deliveryFields = ({ delivery, join, joinAfter }: Going): Record<str
 /** A kept send's own, read back from the device. */
 export const goingOk = (o: Going) => (o.delivery === undefined || isDelivery(o.delivery)) && (o.join === undefined || o.join === true) && (o.joinAfter === undefined || Number.isSafeInteger(o.joinAfter))
 
+// Another agent than the thread's own; what is missing in it is not this reader's to know.
+function readWriter(v: unknown): { writer?: Writer } {
+  if (!v || typeof v !== 'object') return {}
+  const o = raw(v), machine = text(o['machine'], 80), thread = text(o['thread'], 32)
+  return { writer: { ...(machine && { machine }), ...(thread && { thread }) } }
+}
+
 function readItem(v: unknown): QueueItem | null {
   const o = raw(v)
   const id = text(o['id'], 64)
@@ -129,7 +136,7 @@ function readItem(v: unknown): QueueItem | null {
     ...(messageId
       ? { messageId }
       : {
-          ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '' } }),
+          ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '', ...readWriter(from['writer']) } }),
           text: text(o['text'], 160) ?? '',
         }),
     ...(undelivered && { undelivered }),
@@ -151,7 +158,7 @@ function readPart(v: unknown): QueuePart | null {
     id,
     queuedAt,
     ...(messageId && { messageId }),
-    ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '', ...(userId && { userId }) } }),
+    ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '', ...(userId && { userId }), ...readWriter(from['writer']) } }),
     text: text(o['text'], 160) ?? '',
   }
 }

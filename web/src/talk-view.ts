@@ -66,7 +66,8 @@ export function talkView(i: TalkInput): TalkView {
   // Before his first turn there is nothing to caption. The answer is the first agent's to reply: another
   // bot in the thread is not its voice.
   for (const m of at < 0 ? [] : i.messages.slice(at + 1)) {
-    if (!m.author.bot || m.author.id === i.botId || (agentId && m.author.id !== agentId)) continue
+    // Nor is what another agent wrote to this one.
+    if (!m.author.bot || m.author.writer || m.author.id === i.botId || (agentId && m.author.id !== agentId)) continue
     agentId = m.author.id
     const w = agentWords(m.content)
     steps += w.steps

@@ -19,7 +19,7 @@ import { runningCount, WorkLines } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
-import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
+import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { liveRows } from './live-rows.ts'
@@ -413,12 +413,12 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
     const message = item.messageId ? messages?.find((m) => m.id === item.messageId) : undefined
     if (item.messageId) {
       // Not loaded on this device: the hub sends the message's author and text with the item.
-      if (!message) return item.text !== undefined ? { who: item.from?.userId === me ? 'You' : item.from?.name ?? 'Message', label: item.from?.kind === 'agent' ? 'agent' : undefined, text: plain(item.text) || 'Attachment', person: item.from?.kind !== 'agent', fork: false } : { who: 'Message', text: null, person: true, fork: false }
+      if (!message) return item.text !== undefined ? { who: item.from?.userId === me ? 'You' : queueName(item.from) ?? 'Message', label: item.from?.kind === 'agent' ? 'agent' : undefined, text: plain(item.text) || 'Attachment', person: item.from?.kind !== 'agent', fork: false } : { who: 'Message', text: null, person: true, fork: false }
       const mine = message.author.id === me
-      return { who: mine ? 'You' : authorName(bots, message.author, message.author.bot ? machine : null), label: message.author.bot ? 'agent' : undefined, text: plain(message.content) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork' }
+      return { who: mine ? 'You' : message.author.writer ? queueName({ kind: 'agent', name: '', writer: message.author.writer })! : authorName(bots, message.author, machine), label: message.author.bot ? 'agent' : undefined, text: plain(message.content) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork' }
     }
     const from = item.from
-    const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : from.name
+    const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : queueName(from)
     // A merged item says what it holds; its parts are listed under it.
     if (item.parts?.length) return { who, label: 'merged', text: `${item.parts.length} messages as one`, person: from?.kind === 'person', fork: false }
     return { who, label: from?.kind === 'agent' ? 'agent' : from?.kind === 'button' ? 'button' : undefined, text: plain(item.text ?? ''), person: from?.kind === 'person', fork: false }
@@ -596,7 +596,7 @@ function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined 
       <ol className="queue-parts" aria-label="Merged from">
         {shown.map((part) => (
           <li key={part.id} className="queue-part">
-            <span className="queue-who">{part.from?.userId === me ? 'You' : (part.from?.name ?? 'Message')}</span>
+            <span className="queue-who">{part.from?.userId === me ? 'You' : (queueName(part.from) ?? 'Message')}</span>
             <span className="queue-ago num">{clock(new Date(part.queuedAt).toISOString())}</span>
             <span className="queue-text">{plain(part.text ?? '') || 'Attachment'}</span>
           </li>

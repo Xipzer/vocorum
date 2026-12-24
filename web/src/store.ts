@@ -33,7 +33,7 @@ import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './session-actions.ts'
-import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
@@ -4574,7 +4574,15 @@ const asNamed = (machine: string) => {
 export const agentName = (bots: HubState['machine_bots'], machine: string) => { const own = asNamed(machine); return bots?.[own]?.name ?? machineLabel(own) }
 // Who wrote something, as shown: a bot by the name of the machine it posts for, anyone else by their own.
 // The caller knows the machine: a message row has its chat's, a list resolves it from the channel (machineOf).
-export const authorName = (bots: HubState['machine_bots'] | undefined, user: { bot?: boolean; username: string; global_name?: string | null } | undefined, machine: string | null | undefined) => (user?.bot && machine ? agentName(bots, machine) : displayName(user))
+// `writer` on the author goes before it: another agent wrote that message.
+export const authorName = (bots: HubState['machine_bots'] | undefined, user: { bot?: boolean; username: string; global_name?: string | null; writer?: Writer } | undefined, machine: string | null | undefined) => {
+  const by = writerMachine(user, machine)
+  return by ? agentName(bots, by) : user?.writer ? 'Another agent' : displayName(user)
+}
+/** The machine whose agent an author is, in a place that is for `machine`; null for a person. For the picture and the colour beside authorName. */
+export const writerMachine = (user: { bot?: boolean; writer?: Writer } | undefined, machine: string | null | undefined): string | null => (user?.bot ? (user.writer ? user.writer.machine : machine) ?? null : null)
+/** The name of the thread an agent wrote from, where it is not the chat's own. */
+export const writerThread = (state: HubState | null | undefined, writer: Writer | undefined) => (writer?.thread && state ? byId(state.threads, writer.thread)?.name ?? null : null)
 /** A message's author as the chat names it, wherever the message is shown or named outside its row
  *  (search, pins, the inbox, the reply bar): a machine's bot by the machine's name. */
 export const shownAuthor = (state: HubState | null | undefined, channelId: string, author: Message['author']) => authorName(state?.machine_bots, author, machineOf(state, store.channel(channelId)))

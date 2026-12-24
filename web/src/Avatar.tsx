@@ -7,7 +7,7 @@
 // user changed (their picture arrived) asks again.
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { dmName, dmUser, givenBack, machineOf, sameButCounts, store, usePresence, userById, useStore, useTyping } from './store.ts'
+import { dmName, dmUser, givenBack, machineOf, sameButCounts, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
@@ -214,10 +214,10 @@ export function machineIcon(icons: Record<string, { avatar: string | null; guild
 }
 
 /** Who wrote a message, as a picture: a machine's bot by the machine whose channel it posted in, as the
- *  chat shows it and as shownAuthor names it, anyone else by their own. Every list of messages outside
+ *  chat shows it and as shownAuthor names it (another machine's agent by its own), anyone else by their own. Every list of messages outside
  *  the chat (notifications, pins, unreads, search, forum posts) takes it from here. */
-export function AuthorAvatar({ author, channel, name, size }: { author: Pick<User, 'id' | 'bot' | 'avatar'>; channel: Channel | null | undefined; name: string; size: 'inline' | 'panel' }) {
-  const machine = useStore((d) => (author.bot ? machineOf(d.state, channel) : null))
+export function AuthorAvatar({ author, channel, name, size }: { author: Pick<User, 'id' | 'bot' | 'avatar' | 'writer'>; channel: Channel | null | undefined; name: string; size: 'inline' | 'panel' }) {
+  const machine = useStore((d) => writerMachine(author, machineOf(d.state, channel)))
   return <Avatar id={author.id} name={name} size={size} version={author.avatar} machine={machine} />
 }
 

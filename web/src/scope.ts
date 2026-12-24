@@ -1,8 +1,8 @@
 // Who and what belongs where a channel is. In a server: that server's members and roles,
 // never another server's. In a direct message: its two people, and no roles.
 
-import type { Channel, HubState, Role, User } from './api.ts'
-import { isDm, machineOf } from './store.ts'
+import type { Writer, Channel, HubState, Role, User } from './api.ts'
+import { isDm, machineOf, writerMachine } from './store.ts'
 
 const guildOf = (state: HubState, channel: Channel) => channel.guild_id ?? state.guild.id
 
@@ -61,8 +61,8 @@ export function authorColor(state: HubState, channel: Channel | undefined, userI
 
 /** A message author's name colour outside the chat (search, pins, the inbox), as the chat colours it:
  *  a bot's message takes the colour of the machine the channel is for. */
-export const messageAuthorColor = (state: HubState | null | undefined, channel: Channel | undefined, author: { id: string; bot?: boolean }) =>
-  state ? authorColor(state, channel, author.id, author.bot ? machineOf(state, channel) : null) : undefined
+export const messageAuthorColor = (state: HubState | null | undefined, channel: Channel | undefined, author: { id: string; bot?: boolean; writer?: Writer }) =>
+  state ? authorColor(state, channel, author.id, writerMachine(author, machineOf(state, channel))) : undefined
 
 /** Who owns the server a channel is in (Discord's crown in its member list); no one in a direct message. */
 export function ownerOf(state: HubState, channel: Channel | undefined): string | undefined {

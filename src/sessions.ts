@@ -417,7 +417,7 @@ export class Sessions {
   }
 
   // A machine name as registered (its case), when it is still a registered machine.
-  private registered(name: string | null | undefined) {
+  registered(name: string | null | undefined) {
     return name ? (this.botMachines.find((m) => m.toLowerCase() === name.toLowerCase()) ?? null) : null
   }
 

@@ -28,23 +28,14 @@ import { JSON_LIMIT, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
 import { maskSecrets } from './mask-secrets.ts'
+import { envelopeSource } from './writers.ts'
 
 // Said by a bot in its hello.
 export const DELIVERY_FEATURE = 'delivery-v1'
 // Said by a bot that answers for a message from another machine's Kimaki too.
 export const RELAY_FEATURE = 'relay-v1'
-// What such a message has in the footer of its first embed (Kimaki src/remote-send.ts).
-const RELAY_FOOTER = 'kimaki-send-v2:'
 // An order that old may do harm: it goes back to the machine that sent it.
 export const RELAY_WAITS_MS = 24 * 60 * 60_000
-const isRelay = (embeds: string) => {
-  if (!embeds.includes(RELAY_FOOTER)) return false
-  try {
-    return String((JSON.parse(embeds) as Array<{ footer?: { text?: unknown } }>)[0]?.footer?.text).startsWith(RELAY_FOOTER)
-  } catch {
-    return false
-  }
-}
 // Told to the app in /client/state.
 export const DELIVERY_STATE_FEATURE = 'delivery-state'
 export const OUTCOMES = ['accepted', 'undelivered'] as const
@@ -89,7 +80,7 @@ export class Inbox {
     const author = await prisma.user.findUnique({ where: { id: message.authorId }, select: { bot: true } })
     if (!author) return null
     // The machines of the owner share the hub's bot; one with an identity of its own sends and gets none.
-    const relay = author.bot && message.authorId === this.hub.options.config.botUserId && isRelay(message.embeds)
+    const relay = author.bot && message.authorId === this.hub.options.config.botUserId && envelopeSource(message.embeds) !== null
     if (author.bot && !relay) return null
     const { machine, guildId } = await this.machineIn(message.channelId)
     if (!machine || !guildId || !this.machines.has(machine.toLowerCase()) || !(await this.hub.machineInGuild(machine, guildId))) return null

@@ -8,6 +8,7 @@ import type { Client, Message, PartialMessage, VoiceState } from 'discord.js'
 import { discordLib, log, voiceLib } from './libs.ts'
 import { TalkLoop, type LoopHooks, type LoopParts } from './loop.ts'
 import { agentText, readable, runBegan, runEnded, Sentences } from './speech.ts'
+import { envelopeSource } from '../writers.ts'
 
 /** How fast he hears it (the hub's voice-speed.ts): while he holds, the hub says so every 2 s, and a hold
  *  not said again is over, so that a lost release does not leave it fast. */
@@ -330,6 +331,8 @@ export class TalkBot {
   private onMessage(m: Message | PartialMessage) {
     const room = this.rooms.get(m.channelId)
     if (!room || !m.author?.bot || m.author.id === this.client.user?.id || m.content == null) return
+    // Another computer's agent wrote it to this one: it is no answer to him.
+    if (envelopeSource(JSON.stringify(m.embeds ?? []))) return
     if (BigInt(m.id) > BigInt(room.newest)) room.newest = m.id
     const text = readable(agentText(m.content))
     if (text && m.createdTimestamp >= room.opened) room.words.set(m.id, { text, heard: room.words.get(m.id)?.heard ?? 0 })

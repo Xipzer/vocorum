@@ -43,7 +43,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -65,7 +65,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, fullStamp, headDay, headTime, pageStep, plain, relayedWords, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { Following, fromEnd, isEnd, listTop, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
@@ -591,7 +591,7 @@ function LiveSteps({ entry, ctx, threadId, listed }: { entry: StepEntry; ctx: Ma
 // a window left on one). `render` draws the rows only while messages are being picked.
 const Steps = memo(function Steps({ messages, after, before, ctx, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; after?: string; before?: string; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
   drawn('steps')
-  const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? authorColor(store.data.state, store.channel(channelId), messages[0]!.author.id, messages[0]!.author.bot ? botName : null) : undefined} /> : undefined
+  const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? authorColor(store.data.state, store.channel(channelId), messages[0]!.author.id, writerMachine(messages[0]!.author, botName)) : undefined} /> : undefined
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
   // Working: the thread's one live state (working.ts).
@@ -923,13 +923,19 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
 
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
+// Beside the name of an agent from another thread: that thread, and the way to it.
+function WriterThread({ id }: { id: string }) {
+  const name = useStore((d) => writerThread(d.state, { thread: id }))
+  return name ? <a className="writer-thread" href={`#/c/${id}`} title={`From ${name}`}><Icon name="thread" size={14} /><span>{emojify(name)}</span></a> : null
+}
+
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
   const users = useStore((d) => d.state!.users)
   const bots = useStore((d) => d.state!.machine_bots)
   const profile = users.find((u) => u.id === message.author.id)
-  const name = authorName(bots, message.author, message.author.bot ? botName : null)
+  const name = authorName(bots, message.author, writerMachine(message.author, botName))
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
-  const author = profile && { user: profile, machine: message.author.bot ? botName : null }
+  const author = profile && { user: profile, machine: writerMachine(message.author, botName) }
   const openProfile = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
     if (!author || ('altKey' in e && e.altKey) || ('key' in e && e.key !== 'Enter' && e.key !== ' ')) return
     e.preventDefault()
@@ -940,12 +946,13 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
   return (
     <div className="message-head">
       <span className="author-avatar" onClick={author ? openProfile : undefined} onContextMenu={openMenu}>
-        <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} machine={message.author.bot ? botName : null} />
+        <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} machine={writerMachine(message.author, botName)} />
       </span>
-      <span className="author" onContextMenu={openMenu} {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
+      <span className="author" onContextMenu={openMenu} {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={writerMachine(message.author, botName) ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
       </span>
       {message.author.bot && <BotTag />}
+      {message.author.writer?.thread && <WriterThread id={message.author.writer.thread} />}
       <span className="message-time" title={edited ?? fullStamp(message.timestamp)}><span className="head-day">{headDay(message.timestamp)}</span>{clock(message.timestamp)}</span>
       {silent && <SilentMark />}
       {message.talk && <TalkMark />}
@@ -1303,7 +1310,7 @@ const MessageItem = memo(function MessageItem({
   const pinOk = !reads && (can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId))
   const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch(onError)
-  const name = authorName(bots, message.author, message.author.bot ? botName : null)
+  const name = authorName(bots, message.author, writerMachine(message.author, botName))
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
   // type 1 references are forwards; the original rides along as a snapshot.
   const forward = message.message_reference?.type === 1 ? message.message_snapshots?.[0]?.message : undefined
@@ -1322,7 +1329,7 @@ const MessageItem = memo(function MessageItem({
     const color = facts.nameColor(id, machine)
     return <strong style={color ? { color } : undefined}>{text}</strong>
   }
-  const who = named(message.author.id, name, message.author.bot ? botName : null)
+  const who = named(message.author.id, name, writerMachine(message.author, botName))
   // The reply to a command a control ran for him: its picker opens by itself, once.
   const replyPicker = useContext(ReplyPickerContext)
   const usedId = used?.id
@@ -1375,8 +1382,8 @@ const MessageItem = memo(function MessageItem({
   asIs.current = message
   const posted = useMemo(
     () => (privateReply || message.local ? undefined : {
-      name: authorName(bots, message.author, message.author.bot ? botName : null),
-      avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, message.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={message.author.bot ? botName : null} />,
+      name: authorName(bots, message.author, writerMachine(message.author, botName)),
+      avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, writerMachine(message.author, botName))} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={writerMachine(message.author, botName)} />,
       at: message.timestamp,
       forward: () => setDialog('forward'),
       react: setPicker,
@@ -1700,9 +1707,9 @@ const MessageItem = memo(function MessageItem({
             {/* One run of text: a desktop lays its parts out in a row, a phone wraps them to two lines. */}
             <span className="reply-line">
               <span className="reply-avatar">
-                <Avatar id={reference.author.id} name={authorName(bots, reference.author, reference.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={reference.author.bot ? botName : null} />
+                <Avatar id={reference.author.id} name={authorName(bots, reference.author, writerMachine(reference.author, botName))} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={writerMachine(reference.author, botName)} />
               </span>
-              {named(reference.author.id, <>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</>, reference.author.bot ? botName : null)}
+              {named(reference.author.id, <>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, writerMachine(reference.author, botName))}</>, writerMachine(reference.author, botName))}
               <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
               {isVoiceNote(reference) ? <Icon name="mic" size={16} className="reply-media" /> : !reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
             </span>
@@ -1726,7 +1733,7 @@ const MessageItem = memo(function MessageItem({
       )}
       {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
-        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, message.author.bot ? botName : null)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
+        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
         <NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
@@ -1743,7 +1750,7 @@ const MessageItem = memo(function MessageItem({
         ) : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
-          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
+          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.author.writer ? relayedWords(message.content) : message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
           <EditedMark at={message.edited_timestamp} />
@@ -2224,7 +2231,7 @@ type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Me
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !questionNote(prev) && !questionNote(message) && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !questionNote(prev) && !questionNote(message) && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && prev.author.writer?.machine === message.author.writer?.machine && prev.author.writer?.thread === message.author.writer?.thread && !prev.author.writer === !message.author.writer && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
@@ -3957,7 +3964,7 @@ export function Chat({
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
     const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={answerAlone(m)} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
-    const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
+    const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, writerMachine(m.author, botName))} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
@@ -4258,7 +4265,7 @@ export function Chat({
             if (at < from || (unseen.on && at > unseen.start && at < unseen.end)) return []
             if (unseen.on && at === unseen.start) return <div key="held" ref={unseen.box} aria-hidden="true" style={{ height: unseen.height }} />
             const render = () => {
-              const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, item.messages[0]!.author.bot ? botName : null)} /> : undefined
+              const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, writerMachine(item.messages[0]!.author, botName))} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
               if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} after={item.after} before={item.before} ctx={ctx} render={selection.picked ? message : NO_ROWS} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={Boolean(item.head)} botName={botName} onSheet={setSheet} channelId={channel.id} />
               if (item.kind === 'day')

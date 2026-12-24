@@ -24,7 +24,7 @@ import path from 'node:path'
 import { readReplicaStatus } from './replica-status.ts'
 import type http from 'node:http'
 import { isDeepStrictEqual } from 'node:util'
-import { mayKnow, threadIn, withoutThread } from './thread-marks.ts'
+import { asRead } from './thread-marks.ts'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent, type InPlaceOf } from 'discord-digital-twin/src'
@@ -379,7 +379,7 @@ export class ClientApi {
     // What the thread's agent holds back, as its machine's bot last reported it (agent-queues.ts).
     if (method === 'GET' && (params = match('/client/threads/:id/queue', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
-      return send(200, this.hub.queues.read(params['id']!))
+      return send(200, await this.hub.queues.readFor(v.userId, params['id']!))
     }
     // Remove, move first or retry an item: a click to that bot alone, and what it answered.
     if (method === 'POST' && (params = match('/client/threads/:id/queue/actions', pathname))) {
@@ -1517,10 +1517,7 @@ export class ClientApi {
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
       return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id), ...posters.get(row.id) }
     })))
-    return Promise.all(messages.map(async (message) => {
-      const thread = threadIn(message)
-      return thread && !(await mayKnow(this.hub.access, v.userId, thread)) ? withoutThread(message) : message
-    }))
+    return Promise.all(messages.map((message) => asRead(this.hub, v.userId, message)))
   }
 
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's. Nor by the id

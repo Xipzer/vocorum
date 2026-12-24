@@ -176,6 +176,8 @@ export type AttachmentStore = (file: { id: string; filename: string; contentType
 
 export type ChannelMessageWrite = {
   clientKey: string; authorId: string; channelId: string; messageId: string; edit: boolean
+  // A new message's embeds, as JSON.
+  embeds?: string
   uploaded: APIAttachment[]; previous: APIAttachment[]; attachments: APIAttachment[]
 }
 
@@ -185,6 +187,9 @@ export interface HttpExtension {
   // A local application may consume uploads on authenticated channel posts. The client
   // key is the registered lookup key; no credential or client-supplied author is passed.
   channelMessage?: (input: ChannelMessageWrite, write: () => Promise<APIMessage>) => Promise<APIMessage>
+  // Who speaks in a new message of a bot, when the author alone does not say it (several programs share one bot): kept with
+  // the message and given as `author.writer`. Never taken from the request's body.
+  messageWriter?: (input: { clientKey: string; authorId: string; channelId: string; content: string; embeds: string }) => Promise<object | null>
   channelMessageDelete?: (input: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId' | 'messageId'>, remove: () => Promise<Response>) => Promise<Response>
   // A local application's own bot routes under /api, asked after the client's credentials and
   // route scope pass and before the twin's routes. null hands the request on to the twin. The
@@ -781,8 +786,11 @@ export function createServer({
   // A forward copies only from the same guild as the channel it is sent to,
   // never from a direct message: a client must not read, by id, a message in a
   // channel it cannot see.
-  async function messageExtras(body: RESTPostAPIChannelMessageJSONBody, channelId: string): Promise<string | null> {
+  async function messageExtras(body: RESTPostAPIChannelMessageJSONBody, channelId: string, request: Request): Promise<string | null> {
     const extra: Record<string, unknown> = {}
+    const by = writer(request)
+    const speaks = by && (await extension?.messageWriter?.({ ...by, channelId, content: body.content ?? '', embeds: JSON.stringify(body.embeds ?? []) }))
+    if (speaks) extra['writer'] = speaks
     if (body.poll) {
       const hours = body.poll.duration ?? 24
       extra['poll'] = {
@@ -1118,7 +1126,7 @@ export function createServer({
           if (earlier) return madeBefore(earlier)
           const body = await storeMessageFiles(draft, storeAttachment, uploadTo(request, channel.id))
           const messageId = generateSnowflake()
-          return channelWrite(request, { channelId: channel.id, messageId, edit: false, uploaded: body.uploadedAttachments, previous: [], attachments: body.uploadedAttachments }, async () => {
+          return channelWrite(request, { channelId: channel.id, messageId, edit: false, embeds: JSON.stringify(body.embeds ?? []), uploaded: body.uploadedAttachments, previous: [], attachments: body.uploadedAttachments }, async () => {
             const row = await once.commit(
               {
                 id: messageId,
@@ -1134,7 +1142,7 @@ export function createServer({
                 messageReference: body.message_reference
                   ? JSON.stringify(body.message_reference)
                   : null,
-                extra: await messageExtras(body, params.channel_id),
+                extra: await messageExtras(body, params.channel_id, request),
               },
               key,
             )

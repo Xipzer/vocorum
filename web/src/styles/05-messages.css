@@ -70,6 +70,29 @@
 .message-time {
   color: var(--time-text, var(--text-faint));
 }
+/* The thread another agent wrote from, beside its name. */
+.writer-thread {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-meta);
+}
+.writer-thread span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.writer-thread svg {
+  flex: none;
+}
+@media (hover: hover) {
+  .writer-thread:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+}
 .silent-mark {
   display: inline-flex;
   color: var(--time-text, var(--text-faint));

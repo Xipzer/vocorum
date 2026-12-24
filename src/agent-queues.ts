@@ -16,6 +16,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type http from 'node:http'
 import { THREAD_TYPES } from './access.ts'
+import type { Source, Writer } from './writers.ts'
 import { HttpError } from './auth.ts'
 import { discordAliases } from './config.ts'
 import { JSON_LIMIT, readBody } from './http.ts'
@@ -59,7 +60,8 @@ export const ACTION_RESULTS = ['done', 'started', 'gone'] as const
 export const QUEUE_CAPS = { items: 50, parts: 200, id: 64, text: 160, name: 80, undelivered: 80, sleepReason: 300, left: 200, threads: 200 } as const
 const SWEEP_LIMIT = 4 * JSON_LIMIT
 
-export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userId?: string }
+// `writer`: another agent than the thread's own, as with a message (writers.ts).
+export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userId?: string; writer?: Writer }
 // A part of a merged item: one of the messages that went into it, in order.
 export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
 export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[]; add?: true }
@@ -326,10 +328,19 @@ export class AgentQueues {
     }
   }
 
+  /** The same, as this person may have it. */
+  async readFor(userId: string, thread: string, list = this.read(thread)) {
+    const own = async <T extends QueuePart>(part: T): Promise<T> => part.from?.writer ? { ...part, from: { ...part.from, writer: await this.hub.writers.known(userId, part.from.writer) } } : part
+    return { ...list, items: await Promise.all(list.items.map(async (item) => ({ ...(await own(item)), ...(item.parts && { parts: await Promise.all(item.parts.map(own)) }) }))) }
+  }
+
   // Readers of the threads get their lists; the summaries' fields follow.
   private changed(threads: Iterable<string>, read: (id: string) => boolean = () => true) {
     const ids = [...new Set(threads)]
-    for (const id of ids) if (read(id)) this.hub.events.send('THREAD_QUEUE', this.read(id), { channelId: id, history: true })
+    for (const id of ids) if (read(id)) {
+      const list = this.read(id), named = list.items.some((item) => [item, ...(item.parts ?? [])].some((part) => part.from?.writer))
+      this.hub.events.send('THREAD_QUEUE', list, { channelId: id, history: true, ...(named && { shape: (userId: string) => this.readFor(userId, id, list) }) })
+    }
     this.hub.sessions.queueChanged(ids)
   }
 
@@ -569,10 +580,10 @@ export class AgentQueues {
     // The messages named by items, and by the kept parts of a merged item.
     const messageIdsOf = (v: Record<string, unknown>) => [v, ...(partsOf.get(v) ?? [])].flatMap((x) => (typeof x['messageId'] === 'string' && SNOWFLAKE.test(x['messageId']) ? [x['messageId']] : []))
     const named = [...new Set(raw.flatMap(messageIdsOf))]
-    const found = named.length ? await prisma.message.findMany({ where: { channelId: thread, id: { in: named } }, select: { id: true, content: true, authorId: true } }) : []
+    const found = named.length ? await prisma.message.findMany({ where: { channelId: thread, id: { in: named } }, select: { id: true, content: true, authorId: true, extra: true } }) : []
     const authors = new Map(found.length ? (await prisma.user.findMany({ where: { id: { in: [...new Set(found.map((r) => r.authorId))] } }, select: { id: true, username: true, globalName: true, bot: true } })).map((u) => [u.id, u]) : [])
     const inThread = new Map(found.map((r) => [r.id, r]))
-    const ids = new Set<string>()
+    const ids = new Set<string>(), sources = new Map<QueueFrom, Source>()
     // An item, or a part of a merged one: a hub message speaks for itself (its author and text come
     // from it, never from the bot), riding on the entry so the list reads right even when the device
     // has not loaded that message; otherwise the bot's `from` and `text`.
@@ -584,9 +595,14 @@ export class AgentQueues {
         out.messageId = linked.id
         const author = authors.get(linked.authorId)
         if (author) out.from = { kind: author.bot ? 'agent' : 'person', name: shown(author.globalName || author.username, QUEUE_CAPS.name, 'from.name'), ...(!author.bot && { userId: author.id }) }
+        const writer = author?.bot && linked.extra ? (JSON.parse(linked.extra) as { writer?: Writer }).writer : undefined
+        if (writer) out.from!.writer = writer
         out.text = shown(linked.content, QUEUE_CAPS.text, `${what}text`)
       } else if (!messageId) {
-        if (v['from'] !== undefined) out.from = fromOf(v['from'])
+        if (v['from'] !== undefined) {
+          out.from = fromOf(v['from'])
+          if (out.from.kind === 'agent') sources.set(out.from, sourceOf(v['from']))
+        }
         if (v['text'] !== undefined) out.text = shown(v['text'], QUEUE_CAPS.text, `${what}text`)
       }
       return out
@@ -606,6 +622,10 @@ export class AgentQueues {
       }
       return item
     })
+    for (const [from, source] of sources) {
+      const writer = await this.hub.writers.from(this.hub.sessions.registered(machine) ?? machine, thread, source)
+      if (writer) from.writer = writer
+    }
     // Ids beyond the cap still count, and must still differ.
     for (const v of raw.slice(QUEUE_CAPS.items)) {
       const id = itemId(v['id'])
@@ -790,6 +810,12 @@ function reportOf(body: Record<string, unknown>): Report {
   const mergeAuto: unknown = body['merge_auto']
   if (mergeAuto !== undefined && typeof mergeAuto !== 'boolean') bad('merge_auto must be true or false')
   return { seq: seq as number, items: items as unknown[], left: left as unknown[], sleep: body['sleep'], ...(typeof mergeAuto === 'boolean' && { mergeAuto }) }
+}
+
+// The thread and the computer that a prompt of another agent came from.
+function sourceOf(v: unknown): Source {
+  const { thread, machine } = v as Record<string, unknown>
+  return { ...(typeof thread === 'string' && SNOWFLAKE.test(thread) && { thread }), ...(typeof machine === 'string' && { machine }) }
 }
 
 function fromOf(v: unknown): QueueFrom {

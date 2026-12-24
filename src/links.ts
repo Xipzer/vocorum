@@ -12,6 +12,7 @@ import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import { plainText } from './sessions.ts'
+import { envelopeSource, RELAY_FOOTER, sourceLines } from './writers.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
@@ -24,8 +25,6 @@ export type Ref = { thread?: string; session?: string; parent?: boolean }
 const SESSION = /\bses_[A-Za-z0-9]{24,28}\b/g
 const THREAD_REFS = [/discord\.com\/channels\/\d+\/(\d{17,20})/g, /<#(\d{17,20})>/g, /--(?:thread|session)[= ]['"]?(\d{17,20})/g, /kimaki session (?:read|wait|url|archive) ['"]?(\d{17,20})/g]
 const PARENT = /parentSessionId: ['"]?(ses_[A-Za-z0-9]{24,28})/g
-// Kimaki's marker on a prompt sent from another machine: "-# from desktop · thread 123 · session ses_…".
-const FROM = /^-# from .+?(?: · thread (\d{17,20}))?(?: · session (ses_\w+))?$/gm
 
 function when(value: unknown): string {
   const n = typeof value === 'number' ? value : Number(value)
@@ -38,7 +37,11 @@ type Candidate = { channelId: string; text: Ref[]; embeds: Ref[]; at: string }
 export function extractRefs(content: string, embeds: string): Ref[] {
   const refs: Ref[] = []
   for (const re of THREAD_REFS) for (const m of content.matchAll(re)) refs.push({ thread: m[1]! })
-  for (const m of content.matchAll(FROM)) if (m[1]) refs.push({ thread: m[1] })
+  // Where a prompt from another thread or computer comes from, under it or in its envelope (writers.ts).
+  for (const { thread } of sourceLines(content)) if (thread) refs.push({ thread })
+  const envelope = envelopeSource(embeds)
+  if (envelope?.thread) refs.push({ thread: envelope.thread })
+  else if (envelope?.session) refs.push({ session: envelope.session })
   for (const m of content.matchAll(SESSION)) refs.push({ session: m[0] })
   if (embeds.includes('parentSessionId')) for (const m of embeds.matchAll(PARENT)) refs.push({ session: m[1]!, parent: true })
   return refs
@@ -56,7 +59,7 @@ function kimakiDatabases(root: string): string[] {
 
 // Every message that can hold a reference, in pages.
 const NAMING = `SELECT id, channelId, content, embeds, timestamp FROM Message WHERE id > ? AND (content LIKE '%ses!_%' ESCAPE '!' OR content LIKE '%/channels/%' OR content LIKE '%<#%'
-  OR content LIKE '%--thread%' OR content LIKE '%kimaki session%' OR embeds LIKE '%parentSessionId%') ORDER BY id LIMIT 1000`
+  OR content LIKE '%--thread%' OR content LIKE '%kimaki session%' OR embeds LIKE '%parentSessionId%' OR embeds LIKE '%${RELAY_FOOTER}%') ORDER BY id LIMIT 1000`
 
 type Row = { from: string; to: string; parent: boolean; messageId: string; at: string }
 
