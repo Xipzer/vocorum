@@ -405,7 +405,7 @@ export type CommandRevision = { key: string; raw: string; generation: number; ow
 export type RecoveredCommand = CommandForm & { saved: CommandRevision }
 /** Review or Run of a saved command whose files cannot be read on this device now. */
 export class CommandUnreadable extends Error {
-  constructor() { super('Could not read this saved command\'s files on this device. Close other Vocorum tabs, reload and try again.') }
+  constructor() { super('Couldn’t read this command’s files on this device.') }
 }
 export function commandDrafts(channel: string) {
   const generation = inputGeneration()

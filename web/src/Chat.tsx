@@ -1438,7 +1438,12 @@ const MessageItem = memo(function MessageItem({
         const remove = async () => {
           if (!valid()) return
           try { await api.suppressEmbeds(channelId, message) }
-          catch (e) { if (valid()) onError(because('The previews were not removed.', e)) }
+          catch (e) {
+            if (!valid()) return
+            onError(because('The previews were not removed.', e))
+            // It is another message by now: read again, so that the next try is for that one.
+            if (e instanceof ApiError && e.status === 409) void store.loadMessages(channelId, { refresh: true }).catch(() => {})
+          }
         }
         onSheet({
           at: below(button), title: 'Remove link previews?', confirm: true,

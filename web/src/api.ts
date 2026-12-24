@@ -428,6 +428,16 @@ import { guestOrNothing } from './guests/unclear.ts'
 // not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
 // socket); this is for a hub that never left the socket and now answers again.
 const answered = new Set<() => void>()
+
+// This page belongs to an account that is no longer the one signed in here (another tab took its place): the hub takes
+// nothing from it any more. Said where he pressed, and once for the page, with the way on (store.ts).
+const OTHER_ACCOUNT = 'Another account is signed in here now.'
+const outlived = new Set<(words: string) => void>()
+export const onOutlived = (listener: (words: string) => void) => void outlived.add(listener)
+function otherAccount() {
+  for (const heard of outlived) heard(OTHER_ACCOUNT)
+  return new ApiError(409, OTHER_ACCOUNT, 'other-account')
+}
 export function onAnswered(listener: () => void) {
   answered.add(listener)
   return () => void answered.delete(listener)
@@ -469,7 +479,9 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
   // A dropped connection surfaces as the browser's own words ("Load failed" in Safari,
   // "Failed to fetch" in Chrome); say what it means instead.
   if (writer() && path.startsWith('/client/') && !path.startsWith('/client/auth/') && init.method && !['GET','HEAD'].includes(init.method)) {
-    if (owner !== writer() || !currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
+    if (!currentInput()) throw otherAccount()
+    // Asked for by the account this page had before.
+    if (owner !== writer()) throw new ApiError(409, OTHER_ACCOUNT)
     headers.set('x-vocorum-input', writer()!)
   }
   const lost = () => { throw new ApiError(0, LOST) }
@@ -531,6 +543,7 @@ function answer<T>(status: number, ok: boolean, text: string): T {
       // it restarts, and its bare code or page of HTML says nothing to a person.
       message = [502, 503, 504].includes(status) ? LOST : ''
     }
+    if (reason === 'other-account') throw otherAccount()
     throw new ApiError(status, message || `HTTP ${status}`, reason, parsed)
   }
   return (text ? JSON.parse(text) : undefined) as T
@@ -544,7 +557,7 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob | Arr
     signal?.addEventListener('abort', () => x.abort(), { once: true })
     x.open(method, path)
     if (writer()) {
-      if (!currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
+      if (!currentInput()) throw otherAccount()
       x.setRequestHeader('x-vocorum-input', writer()!)
     }
     x.withCredentials = true

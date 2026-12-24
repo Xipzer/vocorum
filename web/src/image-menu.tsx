@@ -21,6 +21,10 @@ export function mediaLink(url: string): string {
   return at.origin === location.origin ? `${shareOrigin()}${at.pathname}${at.search}` : at.href
 }
 
+/** Whether the page can read this picture itself, which copying, saving and drawing on it need: the hub's own, or one
+ *  made here. One from elsewhere the browser shows and does not hand over; that is opened. */
+export const readable = (url: string) => /^(blob|data):/.test(url) || new URL(url, location.href).origin === location.origin
+
 // The clipboard takes PNG: other formats are drawn onto a canvas first.
 async function png(url: string): Promise<Blob> {
   const response = await fetch(url)
@@ -114,16 +118,18 @@ export async function pictureFile(url: string, name: string): Promise<File> {
 export function imageMenu(url: string, name: string, at: { x: number; y: number }, source?: HTMLElement, { forward, show, draw }: PictureActions = {}, next?: (spec: SheetSpec) => void): SheetSpec {
   const copy = () => copyPicture(url, name, source)
   // Discord marks only Open, with an arrow at its end; a phone's and an iPad's sheet line their rows up on icons, so each has one there.
-  const phone = isMobile()
+  const phone = isMobile(), ours = readable(url)
   return {
     at,
     title: name,
     groups: [
       [
-        { label: W.copyImage, duringTap: true, ...(phone ? { icon: 'image' as const } : {}), run: () => void copy() },
-        { label: 'Save Image', duringTap: true, ...(phone ? { icon: 'download' as const } : {}), run: () => saveImage(url, name, source) },
+        ...(ours ? [
+          { label: W.copyImage, duringTap: true, ...(phone ? { icon: 'image' as const } : {}), run: () => void copy() },
+          { label: 'Save Image', duringTap: true, ...(phone ? { icon: 'download' as const } : {}), run: () => saveImage(url, name, source) },
+        ] : []),
         ...(forward ? [{ label: 'Forward', icon: 'forward' as const, run: forward }] : []),
-        ...(draw && DRAWABLE.test(name) ? [{ label: 'Draw and Send Back', ...(phone ? { icon: 'pencil' as const } : {}), run: draw }] : []),
+        ...(draw && ours && DRAWABLE.test(name) ? [{ label: 'Draw and Send Back', ...(phone ? { icon: 'pencil' as const } : {}), run: draw }] : []),
         // A computer has it as a button on the picture under the pointer.
         ...(phone && show ? [{ label: 'Open in Workspace', icon: 'sidebar' as const, run: show }] : []),
         ...(show && next ? fileElsewhere(url, next, at).map(({ icon, ...row }) => (phone ? { ...row, icon } : row)) : []),

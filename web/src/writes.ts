@@ -100,7 +100,7 @@ function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, 
   const unwanted = gone && (() => (unsure ? undefined : gone()))
   const send = async () => {
     if (press.off.signal.aborted) throw calledOff()
-    if (writer() !== owner) throw calledOff('This window belongs to a previous account. Reload to continue.')
+    if (writer() !== owner) throw calledOff('Not sent. Another account is signed in here now.')
     const why = unwanted?.()
     if (why !== undefined) throw calledOff(why)
     press.sending = true

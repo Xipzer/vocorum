@@ -1,7 +1,8 @@
 // A draft belongs to one chat pane. Ranges follow its rendered rows, not the
 // backing history: one folded group can stand for many different messages.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { api, type Message } from './api.ts'
+import { api, ApiError, type Message } from './api.ts'
+import { store } from './store.ts'
 import { useDeleteState } from './deferred-delete.ts'
 import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
@@ -81,11 +82,13 @@ export function useMessageSelection(channelId: string, onDeleted: (ids: readonly
     sending.current = true; setBusy(true); setReview(null)
     try {
       const result = await api.bulkDelete(channelId, ids)
-      if (!Array.isArray(result?.deleted_ids) || result.deleted_ids.length !== ids.length || !ids.every((id) => result.deleted_ids.includes(id))) throw new Error('Refresh this chat to check its history.')
+      if (!Array.isArray(result?.deleted_ids) || result.deleted_ids.length !== ids.length || !ids.every((id) => result.deleted_ids.includes(id))) throw new ApiError(409, 'Look at what is still here.')
       onDeleted(result.deleted_ids)
       exit()
     } catch (e) {
       setError(because('Deletion not confirmed.', e))
+      // The hub has the chat otherwise than it stands here: read again, what is gone leaves the selection.
+      if (e instanceof ApiError && e.status === 409) void store.loadMessages(channelId, { refresh: true }).catch(() => {})
     } finally { sending.current = false; setBusy(false) }
   }
   return { pane, picked, review, error, busy, start, toggle, ask, submit, invalidate, back: () => setReview(null), cancel: () => { if (!sending.current) exit() } }

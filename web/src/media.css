@@ -867,7 +867,7 @@ button.file-link {
   .lightbox-bar {
     padding-inline: 8px;
   }
-  .lightbox-bar a[download] {
+  .lightbox-bar a.viewer-action {
     width: 44px;
     justify-content: center;
   }

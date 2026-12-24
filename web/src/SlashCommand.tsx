@@ -17,7 +17,7 @@ import { Icon, VocorumGlyph } from './icons.tsx'
 import { highlight } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { Outlines } from './LoadingRows.tsx'
-import { store, useStore } from './store.ts'
+import { RELOAD, store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
@@ -804,7 +804,7 @@ export function useSlashCommand({
     const before = revision.current, mine = turn.current
     try { await commandDrafts(channelId).check(form.saved) } catch (e) {
       // Unreadable files are not a change: the row and its warning stay.
-      if (e instanceof CommandUnreadable) return onError(e)
+      if (e instanceof CommandUnreadable) return void store.fail(e, { chat: channelId, action: RELOAD })
       void refresh()
       return onError('This command changed. Check the thread first.')
     }

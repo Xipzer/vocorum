@@ -23,7 +23,7 @@ import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
-import { copyPicture, mediaLink, useFileMenu, useImageMenu } from './image-menu.tsx'
+import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
 import { reducedMotion } from './motion.ts'
@@ -205,6 +205,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   const step = (by: number) => setIndex((i) => (i + by + items.length) % items.length)
   // An iPad's is Discord's iPad app's: X, the picture's menu, and who posted it at the foot.
   const tablet = useTablet()
+  const ours = readable(item.file?.url ?? item.url)
   const forward = posted?.forward && (() => { closed(current.current); posted.forward!() })
   const image = useImageMenu(item.video ? null : item, {
     forward: tablet ? forward : undefined,
@@ -447,7 +448,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         <span className="lightbox-count num">{items.length > 1 && `${index + 1} of ${items.length}`}</span>
         {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
         {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
-        {(item.video || item.file) && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
+        {!ours && item.video && <a className="icon-button" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
+          <Icon name="external" size={24} />
+        </a>}
+        {ours && (item.video || item.file) && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
           <Icon name="download" size={24} />
         </a>}
         {image.open && <button type="button" className="icon-button" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={24} /></button>}
@@ -468,7 +472,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
         {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
         {!item.video && <button className="viewer-action" onClick={() => magnify()}>{zoom || pinchZoomed ? 'Fit' : 'Zoom in'}</button>}
-        {posted && !item.video && !item.file && (
+        {posted && ours && !item.video && !item.file && (
           <button type="button" className="viewer-action desk-only" aria-label="Copy Image" title="Copy Image"
             onClick={() => { if (picture.current) void copyPicture(item.url, item.name, picture.current) }}>
             <Icon name="copy" size={20} />
@@ -479,12 +483,12 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
             <Icon name="forward" size={22} /> Forward
           </button>
         )}
-        <a className="viewer-action" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
+        {ours && <a className="viewer-action" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
           <Icon name="download" size={22} /> <span className="viewer-download-label">Download</span>
-        </a>
-        {posted && (
-          <a className="viewer-action desk-only" href={mediaLink(item.url)} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
-            <Icon name="external" size={22} /> Open in browser
+        </a>}
+        {(posted || !ours) && (
+          <a className={ours ? 'viewer-action desk-only' : 'viewer-action'} href={mediaLink(item.url)} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
+            <Icon name="external" size={22} /> <span className="viewer-download-label">Open in browser</span>
           </a>
         )}
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">

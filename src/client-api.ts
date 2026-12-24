@@ -256,7 +256,7 @@ export class ClientApi {
     if (mutating && input !== undefined) {
       const { botUserId, guildId } = this.hub.options.config
       if (input !== `${botUserId}.${guildId}:${v.userId}`) {
-        throw new HttpError(409, 'The signed-in account or hub changed. Reload to continue.')
+        return endJson(res, 409, JSON.stringify({ error: 'Another account is signed in here now.', reason: 'other-account' }))
       }
     }
     // The one door for a guest: his short list, and nothing below is ever asked for him.
@@ -550,7 +550,7 @@ export class ClientApi {
           if (grant !== this.hub.access.generation || before.instance !== after.instance || before.versions[channelId] !== after.versions[channelId]) continue
           return send(200, { ...messageToAPI(row, author, channel.guildId ?? undefined), ...(inbox && { inbox }) })
         }
-        throw new HttpError(409, 'Message or access changed. Refresh this chat.')
+        throw new HttpError(409, 'The chat changed meanwhile. Try again.')
       }
     }
     if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/threads', pathname))) return send(200, await this.startThread(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
@@ -1875,7 +1875,7 @@ export class ClientApi {
     const access = this.hub.access
     const view = await access.view(v.userId)
     const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
-    const stale = () => new HttpError(409, 'Message or access changed. Refresh this chat.')
+    const stale = () => new HttpError(409, 'The message changed meanwhile. Try again.')
     const local = async () => {
       if ((await this.hub.mirror.origins([id])).has(id)) throw new HttpError(403, 'This message is read-only')
     }
@@ -1989,7 +1989,7 @@ export class ClientApi {
     const access = this.hub.access
     const view = await access.view(v.userId)
     const permissions = view.channels.get(channelId) ?? 0n
-    const stale = () => new HttpError(409, 'Selection changed. Refresh this chat and select again.')
+    const stale = () => new HttpError(409, 'The messages changed meanwhile. Look at what is selected and try again.')
     const guildId = await this.prisma.$transaction(async (tx) => {
       const channel = await tx.channel.findUnique({ where: { id: channelId }, select: { guildId: true, lastMessageId: true, messageCount: true } })
       const where = { channelId, id: { in: ids } }

@@ -5,7 +5,7 @@ import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
-import { ApiError, call, resetWriting, stopWriting } from './api.ts'
+import { ApiError, call, onOutlived, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
@@ -107,6 +107,8 @@ function retained(page: ChannelMessages, keep: number, cut?: string) {
 }
 
 export type NoticeAction = { label: string; run: () => void }
+/** Where only a fresh page helps: an app has no reload of its own. */
+export const RELOAD: NoticeAction = { label: 'Reload', run: () => location.reload() }
 /** `chat`: whose box it stands over, when that chat is on screen. `here`: it goes when he leaves that chat.
  *  `pill`: a word at the head of the window (Copied), with nothing to press. `going`: it is under way, so nothing is ticked. */
 type NoticeMore = { chat?: string; here?: boolean; pill?: boolean; going?: boolean }
@@ -3668,6 +3670,9 @@ class Store {
     if (!text) return () => {}
     return this.tell({ text, bad: true, ...(action && { action }), ...more })
   }
+  private outlived = onOutlived((words) => {
+    if (![this.covered, this.data.notice].some((n) => n?.action === RELOAD)) this.fail(words, { action: RELOAD })
+  })
   /** For a .catch(), with nothing to add. */
   readonly failed = (why: unknown) => void this.fail(why)
   private tell(notice: Notice) {
