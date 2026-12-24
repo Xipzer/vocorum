@@ -1354,10 +1354,11 @@ const MessageItem = memo(function MessageItem({
   const parts = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
   const over = parts !== null && snowflakeGt(store.lasts[channelId], message.id) && waitOver(message.content, parts.controls)
   const resume = over ? null : parts
+  const open = hasOpenComponents(over ? parts.rest : message.components)
   const plan = resume ? null : planCause(message)
   const Answers = resume ? AnswerScope : Fragment
   // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
-  const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && hasOpenComponents(message.components) ? message.author.id : null)
+  const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && open ? message.author.id : null)
   const components = message.components?.length && !ask ? (parts ? (parts.rest.length ? parts.rest : null) : message.components) : null
   // A buttons message answered: as on Discord, the bot's own edit shows, one grey line
   // `clicked "<label>"` (edited) in place of the buttons.
@@ -1379,7 +1380,7 @@ const MessageItem = memo(function MessageItem({
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && message.voice_note && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
-  const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
+  const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (open || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.

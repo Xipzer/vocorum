@@ -260,6 +260,7 @@ check('a wait of long ago with its controls left standing reads as past, on a co
     const row = p.locator(`#m-${rooms['left']!.ids[1]}`)
     await row.locator('.settled-wait').waitFor()
     expect(await row.locator('.resume-wait, button.button, .select-trigger').count()).toBe(0)
+    expect(await row.getAttribute('class')).not.toMatch(/needs|failed/)
     expect(await row.innerText()).not.toMatch(/retries by itself|Retrying/)
     await shoot(p, 'left', width)
   }
