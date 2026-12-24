@@ -706,6 +706,10 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   const confirmed = result && result.sameMembers() && !ctx.checking && (result.access === access || (
     result.access + 1 === access && ctx.members.some(m => m.user_id === result.id) &&
     state.users.some(u => u.id === result.id && u.username === result.username && !u.bot)))
+  // Its code is used once who waited for it has a device.
+  const waited = useRef<string>(undefined)
+  if (result && state.users.some((u) => u.id === result.id && u.pending)) waited.current = result.id
+  const joined = result && waited.current === result.id && state.users.some((u) => u.id === result.id && !u.pending)
   useLayoutEffect(() => {
     if (result && !ctx.checking && !confirmed) setResult(null)
   }, [result, confirmed, ctx.checking])
@@ -798,7 +802,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
         </button>
       )}
     >
-      {result && confirmed && <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} />}
+      {result && confirmed && (joined ? <p className="settings-added" role="status">{result.name} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} />)}
       {open ? (
         <form
           className="settings-create"

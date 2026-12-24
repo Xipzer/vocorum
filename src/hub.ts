@@ -1344,8 +1344,8 @@ export class Hub {
   async bindFirstPairing(req: http.IncomingMessage, device: { id: string; userId: string | null }) {
     if (device.userId && this.guests.is(device.userId)) this.guests.told(device.userId)
     const login = this.firstPairings.get(req)
-    if (!login) return
     const userId = device.userId
+    if (!login) return this.community.arrived(userId)
     if (!(await this.firstPairingAllowed(req, userId)) || !userId) {
       await this.store.revokeDevice(device.id)
       await this.leaveDocks(device.id)
@@ -1353,6 +1353,7 @@ export class Hub {
     }
     await this.store.setProfile(userId, { tailscaleLogin: login })
     await this.refreshLogins()
+    await this.community.arrived(userId)
   }
 
   // The Tailscale login the network gate verified for this request, if any.
