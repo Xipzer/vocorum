@@ -117,7 +117,10 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
           <Choice label="Its system" all={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
           <p>Run this in {system === 'windows' ? 'PowerShell' : 'the terminal'} on the other computer.</p>
           <CommandLine text={command!} />
-          {isMobile() && typeof navigator.share === 'function' && <button type="button" className="button add-computer-share" onClick={() => share(command!)}><Icon name="share" size={16} /> Share</button>}
+          {isMobile() && typeof navigator.share === 'function' && <>
+            <p>Send it only to yourself.</p>
+            <button type="button" className="button add-computer-share" onClick={() => share(command!)}><Icon name="share" size={16} /> Share</button>
+          </>}
           <p>It asks for this code, which works once.</p>
           <p className="settings-add-code"><code aria-label="Code">{line.code.slice(0, 3)} {line.code.slice(3)}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left</p>
           {!page.tailscale && <p className="add-computer-note">This line holds the address of the hub in your home network. If that ever changes, make a new line and paste it there: it needs no code then. With Tailscale the address stays.</p>}

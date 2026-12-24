@@ -59,6 +59,7 @@ for (const size of ['desktop', 'phone'] as const) {
       expect(await dialog(p).locator('.command-line code').evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).whiteSpace !== 'nowrap')).toBe(true)
       expect(await dialog(p).getByRole('button', { name: 'Share' }).count()).toBe(size === 'phone' ? 1 : 0)
       if (size === 'phone') {
+        await dialog(p).getByText('Send it only to yourself.').waitFor()
         await dialog(p).getByRole('button', { name: 'Share' }).click()
         expect(await p.evaluate(() => (window as unknown as { shared: string[] }).shared)).toEqual([await text()])
       }
