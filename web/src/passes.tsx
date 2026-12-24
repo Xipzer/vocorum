@@ -13,7 +13,7 @@ import { below, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.t
 import { Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { store, THREAD_TYPES } from './store.ts'
 import { Switch } from './Switch.tsx'
-import { clock, untilTime } from './text.ts'
+import { fromTime, untilTime } from './text.ts'
 
 export const COPY_PASS = 'Copy pass'
 const PRIVATE_THREAD = 12
@@ -53,7 +53,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     await loadPasses()
     await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
     if (lineInSight(pass.id)) return store.notice('Pass copied.', undefined, { pill: true })
-    store.notice(`Pass copied. Only this thread. Unused, it ends at ${clock(pass.unused_until)}; used, ${untilTime(pass.ends_at)}.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
+    store.notice(`Pass copied. Only this thread. Unused, it lasts until ${untilTime(pass.unused_until)}; used, until ${untilTime(pass.ends_at)}.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
   }
   try {
     if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((text) => new Blob([text], { type: 'text/plain' })) })])
@@ -102,8 +102,8 @@ function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spe
     <Act label="End" run={() => void end(pass.id).catch(orSay('The pass was not ended.'))} />
   </>} note={first && 'What your friend’s agent reads also goes to their model, and stays in their chats after the end.'}>
     {pass.used_at
-      ? <><strong>{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {untilTime(read.at)}</span>}</>
-      : <>A pass for this thread is out. Unused, it ends at {clock(pass.unused_until)}</>}
+      ? <><strong>{pass.calls}</strong>’s agent may read this thread until {untilTime(pass.ends_at)}{read && <span className="pass-quiet"> · read {fromTime(read.at)}</span>}</>
+      : <>A pass for this thread is out. Unused, it lasts until {untilTime(pass.unused_until)}</>}
   </Line>
 }
 
@@ -177,7 +177,7 @@ export function PassesPage() {
   const all = usePasses(), feedback = useFeedback()
   if (!all) return <Page title="Passes"><Group><Outlines of="setting" label="Loading your passes" /></Group></Page>
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
-  const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${untilTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? `${p.calls}’s agent, until ${untilTime(p.ends_at)}` : `Not used yet. Ends at ${clock(p.unused_until)}`}>
+  const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? `${p.calls}’s agent, until ${untilTime(p.ends_at)}` : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <button className="button small soft-danger" onClick={() => void feedback.run(() => end(p.id), 'Ended.')}>End</button>}
   </Item>
   const friend = (f: FriendPass) => <Item key={f.id} label={`${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : `Until ${untilTime(f.ends_at)}`}>

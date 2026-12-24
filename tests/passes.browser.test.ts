@@ -119,6 +119,13 @@ check('on a phone: Change moves its end', async () => {
   await p.getByRole('menuitemradio', { name: 'After 7 days' }).click()
   await waitFor(async () => { const [pass] = [...(f.hub.passes as unknown as { passes: Map<string, { madeAt: number; endsAt: number; endedAt: number | null }> }).passes.values()].filter((x) => !x.endedAt); return pass!.endsAt - pass!.madeAt === 7 * 24 * 60 * 60_000 })
   await still(p, 'pass-line-phone')
+  // Unused for a day: the line names the day too. Taken back with one tap, where it was copied.
+  await line.getByRole('button', { name: 'Change' }).click()
+  await p.getByRole('menuitemradio', { name: 'After a day' }).first().click()
+  await p.locator('.pass-row', { hasText: /lasts until (Mon|Tue|Wed|Thu|Fri|Sat|Sun)/ }).waitFor()
+  await line.getByRole('button', { name: 'End' }).click()
+  await line.waitFor({ state: 'detached' })
+  expect([...(f.hub.passes as unknown as { passes: Map<string, { endedAt: number | null }> }).passes.values()].every((x) => x.endedAt)).toBe(true)
   await p.context().close()
 }, 90_000)
 
