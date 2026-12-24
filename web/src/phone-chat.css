@@ -73,6 +73,15 @@
   .author {
     font-weight: var(--fw-semibold);
   }
+  .message-head > .writer-thread {
+    position: relative;
+  }
+  /* As tall as a finger, also when only its icon is left. */
+  .message-head > .writer-thread::after {
+    content: '';
+    position: absolute;
+    inset: -12px -8px;
+  }
   .message-head > :not(.author, .writer-thread, .message-time) {
     align-self: center;
   }
@@ -142,8 +151,15 @@
     height: 18px;
     font-size: 10px;
   }
+  /* Its two lines are for the words: a long name ends in an ellipsis on the first. */
   .message .reply-line > strong {
+    display: inline-block;
+    max-width: calc(100% - 27px);
     margin-right: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
   .message .reply-line > .reply-text {
     display: inline;

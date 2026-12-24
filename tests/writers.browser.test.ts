@@ -40,6 +40,7 @@ async function computer(machine: string, name: string, color: string, discord: s
 }
 const thread = async (bot: Bot, name: string) => (await call(bot, `/api/v10/channels/${bot.project}/threads`, { name, type: 11 })).id as string
 const post = (bot: Bot, channel: string, content: string, more: object = {}) => call(bot, `/api/v10/channels/${channel}/messages`, { content, ...more })
+const rowOf = async (channel: string, words: string) => ((await call(studio, `/api/v10/channels/${channel}/messages?limit=50`, undefined, 'GET')) as { id: string; content: string }[]).find((row) => row.content === words)!
 const LONG = Array.from({ length: 9 }, (_, i) => `Point ${i + 1}: the gear change has a sound of its own.`).join('\n\n')
 const over = (options: object) => ({ embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'aa', options })}` } }] })
 
@@ -160,7 +161,7 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
   const far = await thread(home, 'The rally car that needs an engine sound'), said = 'Is the exhaust done as well?'
   await call(home, `/api/v10/channels/${login}/messages`, { content: said, flags: 4096, ...over({ threadId: login, sourceThreadId: far }) })
   const { page, context } = await open('phone', login)
-  const head = page.locator('.message', { hasText: said }).locator('.message-head')
+  const head = page.locator('.message', { hasText: said }).locator('.message-head').first()
   await head.waitFor()
   for (const [width, big] of [[320, false], [375, true], [390, false], [440, false], [768, false], [1280, false]] as const) {
     await page.setViewportSize({ width, height: 800 })
@@ -176,6 +177,26 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
       }
     }, width)).toEqual({ width, inside: true, cut: false, line: true, apart: true, feet: 0 })
   }
+  // A name that takes the whole line: the thread keeps its icon, which a finger still hits, clear of the time.
+  await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Second PC in the garden workshop' })
+  try {
+    const { id: asked } = await rowOf(login, said)
+    await post(studio, login, 'It is done.', { message_reference: { message_id: asked } })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.reload()
+    const reply = page.locator('.message', { hasText: 'It is done.' }).locator('.reply-line > strong')
+    await expect.poll(() => reply.textContent()).toContain('garden workshop')
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect.poll(() => head.evaluate((e) => {
+        const [name, from, time] = ['.author', '.writer-thread', '.message-time'].map((one) => e.querySelector(one)!.getBoundingClientRect()), icon = e.querySelector('.writer-thread svg')!.getBoundingClientRect()
+        const hit = (y: number) => document.elementFromPoint(icon.left + icon.width / 2, y)?.closest('.writer-thread') !== null
+        return { line: name!.height < 30, icon: icon.width, clear: icon.right <= time!.left && time!.right <= e.getBoundingClientRect().right + 0.5, finger: hit(from!.top - 8) && hit(from!.bottom + 8) }
+      })).toEqual({ line: true, icon: 14, clear: true, finger: true })
+      expect(await reply.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(24)
+      if (shots) await page.screenshot({ path: path.join(shots, `long-name-${width}.png`) })
+    }
+  } finally { await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Home PC' }) }
   await context.close()
 }, 60_000)
 

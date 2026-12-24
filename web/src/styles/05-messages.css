@@ -80,6 +80,8 @@
 }
 .message-head > .writer-thread {
   flex: 0 9999 auto;
+  /* Its icon stays, also beside a name that takes all the room. */
+  min-width: 14px;
 }
 .message-time {
   color: var(--time-text, var(--text-faint));
