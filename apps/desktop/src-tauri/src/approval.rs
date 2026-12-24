@@ -235,6 +235,15 @@ mod imp {
     }
   }
 
+  /// Windows found no such key. Over Remote Desktop it can ask the Hello of the computer he sits at, which never had it: only
+  /// at this computer itself is the key gone.
+  fn not_here() -> No {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    if unsafe { GetSystemMetrics(SM_REMOTESESSION) } == 0 { No::Gone } else {
+      "This device's approval key can't be used over Remote Desktop. Approve in a browser instead.".to_string().into()
+    }
+  }
+
   // Windows Hello asks for the PIN, face or finger, in its own words.
   pub fn sign(tag: &str, message: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, No> {
     let Some((_, id)) = tag.split_once('.') else {
@@ -253,7 +262,7 @@ mod imp {
       options.CredentialList = WEBAUTHN_CREDENTIALS { cCredentials: 1, pCredentials: &mut credential };
       options.dwAuthenticatorAttachment = WEBAUTHN_AUTHENTICATOR_ATTACHMENT_PLATFORM;
       options.dwUserVerificationRequirement = WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED;
-      let got = WebAuthNAuthenticatorGetAssertion(GetForegroundWindow(), &rp_id, &client_data, Some(&options)).map_err(|e| if e.code() == NTE_NOT_FOUND { No::Gone } else { "Not confirmed with Windows Hello.".to_string().into() })?;
+      let got = WebAuthNAuthenticatorGetAssertion(GetForegroundWindow(), &rp_id, &client_data, Some(&options)).map_err(|e| if e.code() == NTE_NOT_FOUND { not_here() } else { "Not confirmed with Windows Hello.".to_string().into() })?;
       let assertion = &*got;
       let auth = std::slice::from_raw_parts(assertion.pbAuthenticatorData, assertion.cbAuthenticatorData as usize).to_vec();
       let signature = std::slice::from_raw_parts(assertion.pbSignature, assertion.cbSignature as usize).to_vec();
@@ -300,7 +309,7 @@ mod imp {
       let opened = KeyCredentialManager::OpenAsync(&name(tag)).and_then(|op| op.join()).map_err(|e| e.to_string())?;
       match opened.Status().map_err(|e| e.to_string())? {
         KeyCredentialStatus::Success => {}
-        KeyCredentialStatus::NotFound => return Err(No::Gone),
+        KeyCredentialStatus::NotFound => return Err(super::not_here()),
         _ => return Err("Windows Hello can't use this device's approval key now. Approve in a browser instead.".to_string().into()),
       }
       let data = CryptographicBuffer::CreateFromByteArray(message).map_err(|e| e.to_string())?;
