@@ -78,6 +78,8 @@ test.skipIf(!behaviour)('a popout opened with the keyboard takes the next Tab; w
       await panel.waitFor()
       await expect.poll(inside, { message: button }).toBe(true)
       expect(await panel.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none')
+      // The pins come from the hub: until they are here there is nothing in the panel for Tab to go to.
+      await panel.locator('button:visible, [tabindex="0"]:visible').first().waitFor()
       await p.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab')
       expect(await inside(), button).toBe(true)
       expect(await panel.evaluate((el) => el !== document.activeElement && !el.hasAttribute('tabindex')), button).toBe(true)
