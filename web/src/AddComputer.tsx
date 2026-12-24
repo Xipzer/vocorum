@@ -12,8 +12,9 @@ import { appCan, native } from './native.ts'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
-import { useStore } from './store.ts'
-import { clock, dateTime, shortDate } from './text.ts'
+import { store, useStore } from './store.ts'
+import { clock, dateTime } from './text.ts'
+import { isMobile } from './viewport.ts'
 import { Waits, WaitLine } from './WaitRing.tsx'
 
 export const ADD_COMPUTER_FEATURE = 'add-computer-v1'
@@ -92,34 +93,40 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   }
   // Closed, the line stays: the other computer may be at its download, and the line above his card has the way back.
   const [ending, setEnding] = useState(false)
-  const takeBack = () => {
+  const cancel = (leave: () => void) => {
     setEnding(true)
-    void feedback.run(async () => { await api.endComputerLine(); setLine(null) }).finally(() => setEnding(false))
+    void feedback.run(async () => { await api.endComputerLine(); leave() }).finally(() => setEnding(false))
   }
+  const share = (text: string) => void navigator.share({ text }).catch((error) => {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) store.fail('Could not share the line. Copy it instead.')
+  })
   const left = line ? Math.max(0, line.expires_at - time) : 0
   const can = !page?.confirm || !native || appCan('add-computer')
+  const command = line && (system === 'windows' ? line.windows : line.unix)
+  const open = line !== null && !came && !over && left > 0
+  const foot = came ? came.connected && ((leave: () => void) => <button type="button" className="button primary" onClick={leave}>Done</button>)
+    : open ? (leave: () => void) => <button type="button" className="button" disabled={ending} onClick={() => cancel(leave)}><Waits on={ending} failed={!!feedback.text}>Cancel</Waits></button>
+      : page && !page.reach ? <a className="button primary" href="#/settings/add-device" onClick={onClose}>Let my devices connect</a>
+        : page && can && <button type="button" className="button primary" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
   return (
-    <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={came?.connected ? (leave) => <button type="button" className="button primary" onClick={leave}>Done</button> : undefined}>
+    <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
       {!page ? (loading.text ? <><Feedback text={loading.text} /><button type="button" className="button small" onClick={read}>Try again</button></> : <p><WaitLine>Loading</WaitLine></p>)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{came.name} is connected.</WaitLine> : <WaitLine>{came.name} was added. Its agent is starting</WaitLine>}</p>
-        ) : line && !over && left > 0 ? <>
+        ) : open ? <>
           <Choice label="Its system" all={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
-          <p>Copy this yourself to the other computer, and run it there in {system === 'windows' ? 'PowerShell' : 'the terminal'}.</p>
-          <CommandLine text={system === 'windows' ? line.windows : line.unix} />
+          <p>Run this in {system === 'windows' ? 'PowerShell' : 'the terminal'} on the other computer.</p>
+          <CommandLine text={command!} />
+          {isMobile() && typeof navigator.share === 'function' && <button type="button" className="button add-computer-share" onClick={() => share(command!)}><Icon name="share" size={16} /> Share</button>}
           <p>It asks for this code, which works once.</p>
           <p className="settings-add-code"><code aria-label="Code">{line.code.slice(0, 3)} {line.code.slice(3)}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left</p>
           {!page.tailscale && <p className="add-computer-note">This line holds the address of the hub in your home network. If that ever changes, make a new line and paste it there: it needs no code then. With Tailscale the address stays.</p>}
           <p role="status"><WaitLine>{now.line?.asking ? `${now.line.asking} is getting its agent` : 'Waiting for the computer'}</WaitLine></p>
           <Feedback text={feedback.text} />
-          <div className="settings-add-actions"><button type="button" className="button small" disabled={ending} onClick={takeBack}><Waits on={ending} failed={!!feedback.text}>Take back</Waits></button></div>
         </> : <>
           <p>{WARNING}</p>
           {line && <p role="status">{left > 0 ? 'That line does not work any more.' : 'The code expired.'}</p>}
-          {!page.reach ? <>
-            <p>Your other computers cannot reach this hub yet.</p>
-            <div className="settings-add-actions"><a className="button small success" href="#/settings/add-device" onClick={onClose}>Let my devices connect</a></div>
-          </> : !can ? <p>Update the app to do this here, or open Vocorum in a browser.</p> : <>
+          {!page.reach ? <p>Your other computers cannot reach this hub yet.</p> : !can ? <p>Update the app to do this here, or open Vocorum in a browser.</p> : <>
             {page.again.length > 0 && (
               <label className="field"><span className="field-label">Which computer</span>
                 <select value={again} onChange={(e) => setAgain(e.target.value)}>
@@ -128,7 +135,6 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
                 </select>
               </label>
             )}
-            <div className="settings-add-actions"><button type="button" className="button small success" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'New line' : 'Add a computer'}</Waits></button></div>
             {now.line && !line && <p className="add-computer-note">A line made on {now.line.made_on} is open until {clock(now.line.expires_at)}. A new one ends it.</p>}
           </>}
           <Feedback text={feedback.text} />
@@ -136,7 +142,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
             <ul className="access-list" aria-label="Added computers">
               {now.added.map((c) => (
                 <li key={c.name}>
-                  <span><b>{c.name}</b><small>{[c.system, `added ${shortDate(new Date(c.at))}`].filter(Boolean).join(', ')}</small></span>
+                  <span><b>{c.name}</b><small>{[c.system, `added ${dateTime(c.at)}`].filter(Boolean).join(', ')}</small></span>
                   <button type="button" className="button small" onClick={() => setRemoving(c.name)}>Remove</button>
                 </li>
               ))}
@@ -176,7 +182,7 @@ export function NewComputerLine() {
       </>}
       {there && open && <>
         <span className="access-line-who" title="A computer can be added"><Icon name="monitor" size={20} /><span>A computer can be added until {clock(open.expires_at)}, from <b>{open.made_on}</b></span></span>
-        <button type="button" className="button small" disabled={busy} onClick={takeBack}><Waits on={busy} failed={failed}>{failed ? 'Try again' : 'Take back'}</Waits></button>
+        <button type="button" className="button small" disabled={busy} onClick={takeBack}><Waits on={busy} failed={failed}>{failed ? 'Try again' : 'Cancel'}</Waits></button>
       </>}
     </div>
     {shown && <News computer={shown} onClose={() => setShown(null)} />}
@@ -189,7 +195,7 @@ function News({ computer, onClose }: { computer: AddedComputer; onClose: () => v
   return (
     <Dialog title="New computer" className="access-sheet" onClose={onClose} footer={<>
       <button type="button" className="button danger" disabled={busy} onClick={() => remove(computer.name, onClose)}><Waits on={busy} failed={!!failed}>Remove</Waits></button>
-      <button type="button" className="button primary" disabled={busy} onClick={keep}>It is mine</button>
+      <button type="button" className="button primary" disabled={busy} onClick={keep}>Yes, that was me</button>
     </>}>
       <p><b>{computer.name}</b>{computer.system && ` (${computer.system})`} was added, {dateTime(computer.at)}. Its agents can run commands on your other computers.</p>
       <p>If this was not you, remove it now, and look through your devices in Settings.</p>

@@ -18,6 +18,7 @@ const open = (over: Partial<NonNullable<Computers['line']>> = {}): Computers['li
 async function page(size: Size, at: Computers = none, more: Partial<ComputersPage> = {}, owner = true) {
   const p = await f.page(size, process.env['FOLD_LIGHT'] ? { theme: 'light' } : {})
   const hub = await friendly(p, ['full-access-v1', 'add-computer-v1'], { full_access: [], computers: at, hub_owner: owner })
+  await p.addInitScript(() => { const w = window as unknown as { shared: string[] }; w.shared = []; Object.defineProperty(navigator, 'share', { configurable: true, value: async (d: ShareData) => { w.shared.push(d.text ?? '') } }) })
   const asked: string[] = [], now = { list: at }
   await p.route('**/client/computers**', (r) => {
     const { pathname } = new URL(r.request().url()), method = r.request().method()
@@ -44,7 +45,7 @@ for (const size of ['desktop', 'phone'] as const) {
       await p.getByRole('button', { name: 'Add a computer' }).click()
       await dialog(p).getByText('can run commands on the others').waitFor()
       await still(p, `add-${size}-first`)
-      await dialog(p).getByRole('button', { name: 'Add a computer' }).click()
+      await dialog(p).getByRole('button', { name: 'Get a code' }).click()
       await dialog(p).getByLabel('Code', { exact: true }).waitFor()
       say({ line: open(), added: [] })
       expect(await dialog(p).getByLabel('Code', { exact: true }).innerText()).toBe('K7M PQ4')
@@ -54,6 +55,13 @@ for (const size of ['desktop', 'phone'] as const) {
       await dialog(p).getByRole('radio', { name: 'Windows' }).click()
       expect(await text()).toContain(`-Join ${to}`)
       expect(await text()).not.toContain('K7MPQ4')
+      // Whole, for who is about to run it; a phone hands it on by its own Share.
+      expect(await dialog(p).locator('.command-line code').evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).whiteSpace !== 'nowrap')).toBe(true)
+      expect(await dialog(p).getByRole('button', { name: 'Share' }).count()).toBe(size === 'phone' ? 1 : 0)
+      if (size === 'phone') {
+        await dialog(p).getByRole('button', { name: 'Share' }).click()
+        expect(await p.evaluate(() => (window as unknown as { shared: string[] }).shared)).toEqual([await text()])
+      }
       await still(p, `add-${size}-line`)
       expect(await dialog(p).evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
       say({ line: open({ asking: 'laptop' }), added: [] })
@@ -69,21 +77,21 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { await p.context().close() }
   }, 60_000)
 
-  test.skipIf(!ready)(`${size}: closed, the line stays, since the other computer may be at its download; Take back ends it`, async () => {
+  test.skipIf(!ready)(`${size}: closed, the line stays, since the other computer may be at its download; Cancel ends it`, async () => {
     const { p, asked } = await page(size)
     try {
       await machines(p)
       await p.getByRole('button', { name: 'Add a computer' }).click()
-      await dialog(p).getByRole('button', { name: 'Add a computer' }).click()
+      await dialog(p).getByRole('button', { name: 'Get a code' }).click()
       await dialog(p).getByLabel('Code', { exact: true }).waitFor()
       await p.keyboard.press('Escape')
       await dialog(p).waitFor({ state: 'detached' })
       await p.getByRole('button', { name: 'Add a computer' }).click()
-      await dialog(p).getByRole('button', { name: 'Add a computer' }).click()
+      await dialog(p).getByRole('button', { name: 'Get a code' }).click()
       await dialog(p).getByLabel('Code', { exact: true }).waitFor()
       expect(asked.filter((a) => a.startsWith('DELETE'))).toEqual([])
-      await dialog(p).getByRole('button', { name: 'Take back' }).click()
-      await dialog(p).getByText('can run commands on the others').waitFor()
+      await dialog(p).getByRole('button', { name: 'Cancel' }).click()
+      await dialog(p).waitFor({ state: 'detached' })
       expect(asked).toContain('DELETE /client/computers/line')
     } finally { await p.context().close() }
   }, 60_000)
@@ -95,7 +103,7 @@ for (const size of ['desktop', 'phone'] as const) {
       say({ line: open(), added: [] })
       await line(p).getByText(/A computer can be added until/).waitFor()
       await still(p, `told-${size}-open`)
-      await line(p).getByRole('button', { name: 'Take back' }).click()
+      await line(p).getByRole('button', { name: 'Cancel' }).click()
       await expect.poll(() => asked).toContain('DELETE /client/computers/line')
       say({ line: null, added: [laptop()] })
       await line(p).getByText('laptop was added to your computers').waitFor()
@@ -104,7 +112,7 @@ for (const size of ['desktop', 'phone'] as const) {
       const told = p.getByRole('dialog', { name: 'New computer' })
       await told.getByRole('button', { name: 'Remove' }).waitFor()
       await still(p, `told-${size}-asked`)
-      await told.getByRole('button', { name: 'It is mine' }).click()
+      await told.getByRole('button', { name: 'Yes, that was me' }).click()
       await expect.poll(() => asked).toContain('POST /client/computers/seen{"name":"laptop"}')
       say({ line: null, added: [laptop({ news: false })] })
       await line(p).waitFor({ state: 'detached' })
@@ -123,7 +131,7 @@ test.skipIf(!ready)('the added ones are listed, one is removed after a question,
     await p.getByRole('dialog', { name: 'Remove laptop?' }).getByRole('button', { name: 'Remove' }).click()
     await expect.poll(() => asked).toContain('POST /client/computers/remove{"name":"laptop"}')
     await dialog(p).getByLabel('Which computer').selectOption('tower')
-    await dialog(p).getByRole('button', { name: 'Add a computer' }).click()
+    await dialog(p).getByRole('button', { name: 'Get a code' }).click()
     await expect.poll(() => asked).toContain('POST /client/computers/line{"again":"tower"}')
     await dialog(p).getByText('the address of the hub in your home network').waitFor()
     await still(p, 'add-desktop-home')
