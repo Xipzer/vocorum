@@ -346,7 +346,10 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await mine.getByText('Connect a provider.').first().waitFor()
     // Signed in, the chat goes on with the free model until it is switched.
     expect(await row.innerText()).toContain('switch this chat to its model')
+    // The list of providers opens by itself, a moment after the words.
+    await mine.getByRole('dialog', { name: 'Provider' }).waitFor()
     await mine.keyboard.press('Escape')
+    await mine.getByRole('dialog', { name: 'Provider' }).waitFor({ state: 'detached' })
     await row.getByRole('button', { name: 'Switch model' }).click()
     await expect.poll(() => a!.models()).toBe(1)
     // A key the provider refuses leads to the same place, in words instead of the provider's.
