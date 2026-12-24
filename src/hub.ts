@@ -17,6 +17,7 @@ import { ChannelType } from 'discord-api-types/v10'
 import { closeAside } from 'discord-digital-twin/src/aside'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
+import { PostedBy } from './posted-by.ts'
 import { Inbox } from './inbox.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
@@ -206,6 +207,7 @@ export class Hub {
   readonly boards: WorkspaceBoards
   readonly queues: AgentQueues
   readonly inbox: Inbox
+  readonly postedBy: PostedBy
   readonly files: MessageFiles
   readonly events: ClientEvents
   readonly counts: ThreadCounts
@@ -312,6 +314,7 @@ export class Hub {
     this.boards = new WorkspaceBoards(this)
     this.queues = new AgentQueues(this)
     this.inbox = new Inbox(this)
+    this.postedBy = new PostedBy(this)
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)
@@ -362,6 +365,7 @@ export class Hub {
       extension: {
         channelMessage: async (input, write) => {
           const machine = this.activeBotTokens.get(input.clientKey)
+          if (!input.edit) await this.postedBy.note(input.messageId, input.channelId, machine)
           await this.sessions.posted(input.channelId, machine)
           return this.boards.write(machine, input, write)
         },
@@ -604,6 +608,7 @@ export class Hub {
       await this.boards.init()
       await this.queues.init()
       await this.inbox.init()
+      await this.postedBy.init()
       await this.threadNames.start()
       await this.workspace.init()
       await this.planUsage.init()

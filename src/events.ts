@@ -756,6 +756,7 @@ export class ClientEvents {
     // The shared payload never carries a receipt. Look it up only for an
     // authorised author and reuse that version across their devices.
     let authorPayload: string | undefined
+    let ownerPayload: string | undefined
     const users = new Map<string, boolean>()
     // A test fixture's events (fixtures.ts) reach only a window that has it open: no unread mark,
     // count or new row anywhere else, and a rig in it still sees its messages come.
@@ -802,6 +803,14 @@ export class ClientEvents {
             authorPayload = receipt ? this.hub.relativize(JSON.stringify({ t: event, d: { ...data, ...receipt } })) : payload
           }
           outgoing = authorPayload
+        }
+        // A bot's message, so its author has no window here.
+        else if (message && data.id && data.author?.bot && this.hub.access.isHubOwner(connection.userId)) {
+          if (ownerPayload === undefined) {
+            const posted = (await this.hub.postedBy.of(connection.userId, [data.id])).get(data.id)
+            ownerPayload = posted ? this.hub.relativize(JSON.stringify({ t: event, d: { ...data, ...posted } })) : ''
+          }
+          if (ownerPayload) outgoing = ownerPayload
         }
         if (grants && grants.get(connection.userId) !== this.hub.access.generation) {
           const next = this.hub.access.generation

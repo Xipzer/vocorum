@@ -95,7 +95,7 @@ const mentionText = (content: string) => content.replace(/\\[\\@<`]|```[\s\S]*?(
 const MAX_SELECTED_MESSAGES = 100
 
 export type ClientReaction = { emoji: string; count: number; me: boolean }
-export type ClientMessage = APIMessage & { reactions_summary?: ClientReaction[]; board_carrier?: true }
+export type ClientMessage = APIMessage & { reactions_summary?: ClientReaction[]; board_carrier?: true; posted_by?: string }
 
 type Body = Record<string, unknown>
 type View = Awaited<ReturnType<Hub['access']['view']>>
@@ -1487,6 +1487,7 @@ export class ClientApi {
     const carriers = await this.hub.boards.carriers(rows.map((row) => row.id))
     // Where the viewer's own messages to an agent stand (inbox.ts); nobody else's.
     const inboxes = await this.hub.inbox.forAuthor(v.userId, rows)
+    const posters = await this.hub.postedBy.of(v.userId, rows.map((row) => row.id))
     // The thread started from a message rides on it, as on Discord.
     const messages: ClientMessage[] = await withThreads(this.prisma, await this.tinted(rows.map((row) => {
       const author = authors.get(row.authorId)
@@ -1512,7 +1513,7 @@ export class ClientApi {
       }
       const listed = new Set(api.mentions.map((u) => u.id))
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
-      return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
+      return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id), ...posters.get(row.id) }
     })))
     return Promise.all(messages.map(async (message) => {
       const thread = threadIn(message)
