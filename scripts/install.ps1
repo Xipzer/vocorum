@@ -2,16 +2,16 @@
 #
 #   irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
 #
-# It gets Node.js into %LOCALAPPDATA%\vocorum-node if this computer has no recent one (the
-# official build, checked against the checksum below), installs git with winget if it is
-# missing (or, where winget is missing or cannot, gets Git's own portable build into
-# %LOCALAPPDATA%\vocorum-git and adds it to your PATH), clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already there) and
-# runs `vocorum setup --open`: the app opens on this computer with no certificate, code or
-# passkey, and no other device can connect yet. Run it again any time.
+# It asks for no administrator. Where this computer has no Node.js or no git that Vocorum can use, it gets one
+# into a folder of its own (%LOCALAPPDATA%\vocorum-node, %LOCALAPPDATA%\vocorum-git, which is added to your PATH),
+# checked against the checksum below. It clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already
+# there) and runs `vocorum setup --open`: the app opens on this computer with no certificate, code or passkey, and
+# no other device can connect yet. Run it again any time.
 #
 #   $env:VOCORUM_HOME   clone somewhere else      $env:VOCORUM_REPO   clone from a fork or mirror
 #   -NoBrowser          do not open the browser at the end
-param([switch]$NoBrowser)
+#   -NoAgent            do not set up an agent on this computer
+param([switch]$NoBrowser, [switch]$NoAgent)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -32,9 +32,15 @@ try { $mine = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mi
 if (-not $mine) { Fail 'Vocorum is already being installed there, in another window. Wait until it is done, then open the address it names.' }
 trap { $lock.Dispose(); break }
 
-# Node 22.16 or newer, from the PATH or from an earlier run of this script.
+if (-not (Test-Path $HomeDir)) {
+  $messages = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
+  # An agent is named here once the hub sets one up by itself on Windows (WORKED in src/connect-machine.ts).
+  Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $messages`n  - Node.js and git, if this computer has none, in folders of their own`nIt starts when you sign in to this computer, and only this computer can reach it."
+}
+
+# A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.
 function NodeOk($exe) {
-  try { return [version](& $exe -p 'process.versions.node' 2>$null) -ge [version]'22.16.0' } catch { return $false }
+  try { $v = [version](& $exe -p 'process.versions.node' 2>$null); return $v -ge [version]'22.16.0' -and $v.Major -le 26 } catch { return $false }
 }
 $Node = $null
 $found = Get-Command node -ErrorAction SilentlyContinue
@@ -43,44 +49,35 @@ elseif ((Test-Path "$NodeDir\node.exe") -and (NodeOk "$NodeDir\node.exe")) { $No
 
 if (-not $Node) {
   $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-  Write-Host "`nGetting Node.js (no Node.js 22.16 or newer on this computer). It goes in $NodeDir and changes nothing else."
+  Write-Host "`nGetting Node.js into $NodeDir."
   # This one and no other, as in install.sh: a new version goes in with its checksums, after an install with it.
   $version = 'v24.24.0'
   $want = if ($arch -eq 'arm64') { 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f' } else { '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc' }
   $file = "node-$version-win-$arch.zip"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid())
   New-Item -ItemType Directory $tmp | Out-Null
-  Invoke-WebRequest "https://nodejs.org/dist/$version/$file" -OutFile "$tmp\$file"
+  try { Invoke-WebRequest "https://nodejs.org/dist/$version/$file" -OutFile "$tmp\$file" } catch { Remove-Item -Recurse -Force $tmp; Fail 'Could not download Node.js. Check the internet connection, then run this again.' }
   $got = (Get-FileHash "$tmp\$file" -Algorithm SHA256).Hash.ToLower()
-  if ($want -ne $got) { Remove-Item -Recurse -Force $tmp; Fail 'The Node.js download did not match its checksum. Nothing was installed.' }
+  if ($want -ne $got) { Remove-Item -Recurse -Force $tmp; Fail 'The download of Node.js did not match its checksum. It was not installed.' }
   Expand-Archive "$tmp\$file" $tmp
   if (Test-Path $NodeDir) { Remove-Item -Recurse -Force $NodeDir }
   Move-Item "$tmp\node-$version-win-$arch" $NodeDir
   Remove-Item -Recurse -Force $tmp
   $Node = "$NodeDir\node.exe"
-  Write-Host "Node.js $version is in $NodeDir."
 }
 # Package scripts start npx and node by name: this Node goes first on the PATH for them.
 $env:PATH = "$(Split-Path $Node);$env:PATH"
 
 function GitHere { [bool](Get-Command git -ErrorAction SilentlyContinue) }
 if (-not (GitHere) -and (Test-Path "$GitDir\cmd\git.exe")) { $env:PATH = "$GitDir\cmd;$env:PATH" }
-if (-not (GitHere) -and (Get-Command winget -ErrorAction SilentlyContinue)) {
-  Write-Host "`nInstalling git (Git for Windows) with winget."
-  try { winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements --silent } catch { Write-Host "$_" }
-  $env:PATH = "$env:PATH;$env:ProgramFiles\Git\cmd;$env:LOCALAPPDATA\Programs\Git\cmd"
-}
 if (-not (GitHere)) {
-  # No winget (Windows Server, an older Windows 10, Windows Sandbox), or it could not.
-  Write-Host "`nGetting Git for Windows. It goes in $GitDir and is added to your PATH; nothing else is changed."
+  # Git's own portable build and not winget, whose Git for Windows asks for an administrator. As with Node.js: this one, tried.
+  Write-Host "Getting git into $GitDir."
   $byHand = 'Install Git for Windows from https://git-scm.com/download/win, then run this again.'
-  $kind = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { '64-bit' }
-  $asset = $null
-  try { $asset = (Invoke-RestMethod https://api.github.com/repos/git-for-windows/git/releases/latest).assets | Where-Object { $_.name -match "^PortableGit-[\d.]+-$kind\.7z\.exe$" } | Select-Object -First 1 } catch { Write-Host "$_" }
-  if (-not $asset -or "$($asset.digest)" -notmatch '^sha256:[0-9a-f]{64}$') { Fail "git is needed, and its download could not be found. $byHand" }
+  $kind, $want = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64', '6f417e0941afd7fb2db81ffea2984bb77b8df23e595cb183bc38fb3b6d43e30e' } else { '64-bit', '61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391' }
   $file = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid() + '.exe')
-  try { Invoke-WebRequest $asset.browser_download_url -OutFile $file } catch { Remove-Item -Force $file -ErrorAction SilentlyContinue; Fail "git is needed, and its download was cut off. Check the internet connection, then run this again." }
-  if ("sha256:$((Get-FileHash $file -Algorithm SHA256).Hash.ToLower())" -ne $asset.digest) { Remove-Item -Force $file; Fail 'The Git download did not match its checksum. It was not installed.' }
+  try { Invoke-WebRequest "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-$kind.7z.exe" -OutFile $file } catch { Remove-Item -Force $file -ErrorAction SilentlyContinue; Fail 'Could not download git. Check the internet connection, then run this again.' }
+  if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $want) { Remove-Item -Force $file; Fail 'The download of git did not match its checksum. It was not installed.' }
   # Beside it first, as the clone below: one that was cut off never looks like a finished one.
   foreach ($old in "$GitDir.part", $GitDir) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
   Start-Process $file "-y -o`"$GitDir.part`"" -Wait
@@ -139,7 +136,8 @@ if ($again) {
     if (-not $got) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
   }
 }
-& $Node bin\vocorum.js setup --open --again 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
+$agent = if ($NoAgent) { '--no-agent' } else { @() }
+& $Node bin\vocorum.js setup --open --again $agent 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
 $ErrorActionPreference = 'Stop'
 $url = ($out | Select-String '^Open (http\S+) in a browser' | Select-Object -Last 1).Matches.Groups[1].Value
 # Or it is reached by its app alone, and no browser has an address to open.
@@ -152,5 +150,5 @@ if (-not $url -and $app) {
 if (-not $url) { Fail "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
 
 if (-not $NoBrowser) { Start-Process $url }
-Write-Host "`nVocorum is running at $url`nIts welcome page has the next steps. To add your phone or another computer: vocorum setup"
+Write-Host "To remove Vocorum: vocorum uninstall"
 $lock.Dispose()
