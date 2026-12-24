@@ -1,9 +1,10 @@
 // What pnpm fetches for the install script's own Node.js goes with it when Vocorum is removed.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, expect, test } from 'vitest'
-import { downloads } from '../bin/pnpm.mjs'
+import { downloads, launcher } from '../bin/pnpm.mjs'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-pnpm-'))
 afterAll(() => fs.rmSync(root, { recursive: true }))
@@ -23,4 +24,12 @@ test('packages already there keep the store they came from', () => {
   expect(downloads(root, node)).toHaveProperty('npm_config_store_dir')
   packagesFrom('/opt/sam/.local/share/pnpm/store/v3')
   expect(downloads(root, node)).toEqual({ COREPACK_HOME: `${own}/corepack` })
+})
+
+test('only the launcher knows of it, for any name of a home folder', () => {
+  const file = path.join(root, 'pnpm')
+  fs.writeFileSync(file, launcher(['env'], { npm_config_store_dir: "/opt/O'Neil/store" }, false), { mode: 0o755 })
+  expect(execFileSync(file, { encoding: 'utf8' })).toContain("npm_config_store_dir=/opt/O'Neil/store\n")
+  expect(launcher(['corepack', 'pnpm'], { npm_config_store_dir: 'C:\\Local\\Zoë\\vocorum-node\\pnpm-store' }, true, 'C:\\Local\\Zoë'))
+    .toBe('@set "npm_config_store_dir=%LOCALAPPDATA%\\vocorum-node\\pnpm-store"\r\n@corepack pnpm %*\r\n')
 })

@@ -75,6 +75,9 @@ export async function listeningSockets(): Promise<string[] | null> {
   return null
 }
 
+/** Whether a folder stands in the PATH this person has on Windows. */
+export const inUserPath = async (dir: string) => WINDOWS && ((await out('reg', ['query', 'HKCU\\Environment', '/v', 'Path'])) ?? '').toLowerCase().includes(dir.toLowerCase())
+
 // The process listening on a loopback port (Windows: to stop a hub the task started).
 export async function pidOnPort(port: number): Promise<number | null> {
   if (!WINDOWS) return null

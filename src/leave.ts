@@ -167,7 +167,7 @@ async function onlyACopy(repo: string): Promise<boolean> {
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo }: { execute: boolean; deleteData: boolean; repo: string }) {
   const { serviceName, backgroundPid } = await import('./setup.ts')
-  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, WINDOWS } = await import('./platform.ts')
+  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
@@ -271,6 +271,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       // The install script's own Node.js (scripts/install.sh, install.ps1), when this hub runs on it.
       ...(!all && /[\\/]\.?vocorum-node[\\/]/.test(process.execPath) ? [`Node.js from the install script: delete ${path.dirname(process.execPath).replace(/[\\/]bin$/, '')} too.`] : []),
       ...(!all && WINDOWS && fs.existsSync(ownGit) ? [`Git from the install script: delete ${ownGit} too.`] : []),
+      // An install script before 24 December 2026 put it there.
+      ...((await inUserPath('vocorum-git')) ? [`Your PATH still names ${path.join(ownGit, 'cmd')}: take it out under Settings, System, About, Advanced system settings, Environment Variables.`] : []),
       'Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.',
     ],
   }

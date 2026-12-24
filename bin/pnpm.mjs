@@ -9,21 +9,29 @@ import path from 'node:path'
 // again by name), or null when this machine has no way to run it.
 export function pnpmPath(root) {
   const win = process.platform === 'win32'
-  Object.assign(process.env, downloads(root, process.execPath))
   const base = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`
-  const runs = (cmd, args, PATH) => spawnSync([cmd, ...args, '--version'].join(' '), { cwd: root, shell: true, stdio: 'ignore', timeout: 300_000, env: { ...process.env, PATH, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).status === 0
+  const own = downloads(root, process.execPath)
+  const runs = (cmd, args, PATH, env = {}) => spawnSync([cmd, ...args, '--version'].join(' '), { cwd: root, shell: true, stdio: 'ignore', timeout: 300_000, env: { ...process.env, ...env, PATH, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).status === 0
   if (runs('pnpm', [], base)) return base
   const wanted = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).packageManager ?? 'pnpm'
   for (const via of [['corepack', 'pnpm'], ['npx', '--yes', wanted]]) {
-    if (!runs(via[0], via.slice(1), base)) continue
+    if (!runs(via[0], via.slice(1), base, own)) continue
     // A launcher called pnpm, first on the PATH. Inside node_modules: git ignores it.
     const dir = path.join(root, 'node_modules', '.cache', 'vocorum-bin')
     fs.mkdirSync(dir, { recursive: true })
-    if (win) fs.writeFileSync(path.join(dir, 'pnpm.cmd'), `@${via.join(' ')} %*\r\n`)
-    else fs.writeFileSync(path.join(dir, 'pnpm'), `#!/bin/sh\nexec ${via.join(' ')} "$@"\n`, { mode: 0o755 })
+    fs.writeFileSync(path.join(dir, win ? 'pnpm.cmd' : 'pnpm'), launcher(via, own, win, process.env.LOCALAPPDATA), { mode: 0o755 })
     return `${dir}${path.delimiter}${base}`
   }
   return null
+}
+
+/** What is set is set in here: any other pnpm or npm started from the hub must know nothing of it. Windows reads a .cmd in the
+ *  old code page, so a name with an é in it is not written out. */
+export function launcher(command, own, win, local) {
+  const set = Object.entries(own)
+  return win
+    ? `${set.map(([name, value]) => `@set "${name}=${local ? value.replace(local, () => '%LOCALAPPDATA%') : value}"\r\n`).join('')}@${command.join(' ')} %*\r\n`
+    : `#!/bin/sh\n${set.map(([name, value]) => `export ${name}='${value.replaceAll("'", `'\\''`)}'\n`).join('')}exec ${command.join(' ')} "$@"\n`
 }
 
 /** On the install script's own Node.js all that pnpm fetches (290 MB) stays in that folder, which uninstall deletes. Packages
