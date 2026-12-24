@@ -104,8 +104,16 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     expect(face).toBe(28)
     expect(await page.locator('.member', { has: p.locator('.owner-crown') }).getByRole('img', { name: 'Server Owner' }).count()).toBe(1)
     // Media, Links and Files: what this channel holds, as Search's tabs of those names list it.
+    let send = () => {}
+    const asked = new Promise<void>((r) => { send = r })
+    await p.route(/\/attachments\/.*[?&]width=/, async (route) => { await asked; await route.fallback() })
     await page.getByRole('tab', { name: 'Media' }).tap()
     await expect.poll(() => page.locator('.search-media-tile').count()).toBe(1)
+    // Its tile stays plain until the picture is there: no mark for a missing one, no file name in it.
+    const shown = () => page.locator('.search-media-tile img').evaluate((el) => getComputedStyle(el).opacity)
+    expect(await shown()).toBe('0')
+    send()
+    await expect.poll(shown).toBe('1')
     // A tile is a copy about its own size from the hub, not the original (asked once the tile knows its size); once
     // the device keeps that copy, it is drawn from there and says whose it is behind the #.
     await expect.poll(() => page.locator('.search-media-tile img').getAttribute('src')).toMatch(/^(?:blob:[^#]+#)?\/attachments\/.*[?&]width=\d+$/)

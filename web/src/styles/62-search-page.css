@@ -204,6 +204,14 @@
   object-fit: cover;
   display: block;
 }
+/* Until it has loaded a picture shows nothing: its mark for a missing one and its name stood in the tile for a frame. */
+.search-media-tile img {
+  transition: opacity var(--image-in) linear;
+}
+.search-media-tile img[data-loading] {
+  transition: none;
+  opacity: 0;
+}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .search-panel .panel-head {
     padding-right: var(--control-pad);
