@@ -188,6 +188,8 @@
   gap: var(--r-inline);
   padding: var(--r-inline) var(--r-control);
 }
+/* With no picture in it yet it takes no room: the outlines and the error stand where the pictures will. */
+.search-media:empty { padding: 0; }
 .search-media-tile {
   aspect-ratio: 1;
   padding: 0;

@@ -1,5 +1,8 @@
 // In-flight search pages belong to the words and sort order that requested them.
 // Changing the query must never leave a result for the previous one tappable.
+import fs from 'node:fs'
+import path from 'node:path'
+import { AttachmentBuilder } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
@@ -105,4 +108,23 @@ for (const [name, size, flags] of [
       expect(await p.getByRole('status', { name: 'Searching' }).count()).toBe(0)
     } finally { release(); await p.context().close() }
   }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: pictures come where their outlines stood`, async () => {
+  const png = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
+  await f.demo.kimaki.send({ content: 'The harbour', files: [new AttachmentBuilder(png, { name: 'harbour.png' })] })
+  await f.hub.search.flush()
+  const p = await f.page(size)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  try {
+    await p.route('**/client/search?*', async (r) => { if (new URL(r.request().url()).searchParams.get('q')?.includes('has:')) await held; await r.continue().catch(() => {}) })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-header [aria-label="Search messages"]:visible, .search-bar:visible').first().click()
+    await p.locator('.search-tab', { hasText: 'Media' }).click()
+    const top = (first: string) => p.locator(first).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    const outline = await top('.search-panel .outlines .outline-mark')
+    release()
+    expect(await top('.search-media-tile')).toBe(outline)
+  } finally { release(); await p.context().close() }
 }, 60_000)
