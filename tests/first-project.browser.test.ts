@@ -137,7 +137,7 @@ for (const phone of [false, true]) {
       expect(state.machines).toContain(machine)
       expect(await field.inputValue()).toBe(name)
       await press(submit)
-      await dialog.getByRole('alert').filter({ hasText: /desk is offline/ }).waitFor()
+      await dialog.getByRole('alert').filter({ hasText: /Desk is offline/ }).waitFor()
       expect(responses).toEqual([503])
       expect(dispatches).toBe(0)
       expect(fs.existsSync(root)).toBe(false)
