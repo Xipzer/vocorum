@@ -103,7 +103,7 @@ test.skipIf(!behaviour)('computer: the Workspace does not say it is empty before
   try {
     const read = await held(p, new RegExp(`/threads/${thread.id}/workspace$`))
     await f.go(p, `#/c/${thread.id}`)
-    await p.locator('.chat-header [aria-label^="Workspace"]').first().click()
+    await p.locator('.chat-header [aria-label^="Workspace"]:visible').click()
     const pop = p.locator('.workspace-pop')
     await outline(p, 'Loading the Workspace').waitFor()
     expect(await pop.locator('.wsp-empty').count()).toBe(0)
