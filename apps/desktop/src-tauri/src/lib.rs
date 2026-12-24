@@ -1128,7 +1128,8 @@ pub(crate) fn go_to(home: &Home, channel: String, message: Option<String>) {
 }
 
 fn go_hash(home: &Home, hash: &str) {
-  home.eval(format!("location.hash = {}", serde_json::to_string(hash).unwrap_or_default()));
+  // In a look at what a guest sees (public/view.js) the chat would open as they see it: his own page takes it.
+  home.eval(format!("((to) => {{ if (window.vocorumView) location.replace('/' + to); else location.hash = to }})({})", serde_json::to_string(hash).unwrap_or_default()));
 }
 
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
