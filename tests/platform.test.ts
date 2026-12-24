@@ -1,9 +1,13 @@
 // Host-side differences between Linux, macOS and Windows that can be checked anywhere.
 
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { expect, test } from 'vitest'
 import { DiscordVoiceServer } from '../vendor/discord-digital-twin/src/voice.ts'
 import { hubPaths } from '../src/config.ts'
-import { agentLauncher, cmdPath, deleter, launcher, nodeSupported, tool } from '../src/platform.ts'
+import { startApart } from '../src/discord/local.ts'
+import { agentLauncher, cmdPath, deleter, launcher, nodeSupported, taskAgain, tool } from '../src/platform.ts'
 
 test('Node 22.16 or newer (node:sqlite with statement.columns)', () => {
   expect(nodeSupported('22.14.0')).toBe(false)
@@ -23,6 +27,7 @@ test('Windows reads what starts the hub and its agent also where the person is c
   const files = [
     launcher(hubPaths(`${home}\\.vocorum`), `${home}\\vocorum`),
     deleter([`${home}\\vocorum`], [4, 8]),
+    taskAgain('vocorum', 12, `${home}\\vocorum`),
     agentLauncher({ command: ['node.exe', `${home}\\cli.js`], cwd: `${home}\\vocorum`, description: 'Kimaki', env: { PATH: `${home}\\bin` }, envFile: `${home}\\desk.env`, log: `${home}\\kimaki.log` }),
   ]
   for (const file of files) {
@@ -32,11 +37,24 @@ test('Windows reads what starts the hub and its agent also where the person is c
     expect(text).toContain(`"${home}\\vocorum"`)
   }
   // The agent's own file is UTF-8.
-  expect(files[2]!.toString('utf16le')).toContain('file.Charset = "utf-8"')
+  expect(files[3]!.toString('utf16le')).toContain('file.Charset = "utf-8"')
   const env = { USERPROFILE: home, LOCALAPPDATA: `${home}\\AppData\\Local` }
   expect(cmdPath(`${home}\\vocorum\\bin\\vocorum.js`, env)).toBe('%USERPROFILE%\\vocorum\\bin\\vocorum.js')
   expect(cmdPath(`${home}\\AppData\\Local\\vocorum-node\\node.exe`, env)).toBe('%LOCALAPPDATA%\\vocorum-node\\node.exe')
   expect(cmdPath(`${home}by\\node.exe`, env)).toBe(`${home}by\\node.exe`)
+})
+
+test('a job that restarts the hub is no child of it: Windows ends the hub with all of its children', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-apart-')), log = path.join(dir, 'job.log')
+  try {
+    const pid = await startApart(process.execPath, ['-e', "setTimeout(() => console.log(JSON.stringify([process.pid, process.ppid, process.env.SAID, process.argv[1]])), 500)", 'two words'], log, { ...process.env, SAID: 'Zoë' })
+    await expect.poll(() => fs.readFileSync(log, 'utf8'), { timeout: 10_000 }).toContain(']')
+    const [own, parent, said, word] = JSON.parse(fs.readFileSync(log, 'utf8'))
+    expect([own, said, word]).toEqual([pid, 'Zoë', 'two words'])
+    expect(parent).not.toBe(process.pid)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('bots join voice with the openssl the hub found, not only with one on the PATH', async () => {

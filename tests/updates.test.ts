@@ -889,7 +889,17 @@ test('a hub installed with git takes a version in which only the app is new and 
     release('Fourth app', 'app')
     git(source, 'push', '-q', 'origin', 'main')
     startedFrom('The hub before')
-    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
+    // One that was ended half-way left its build, and Windows keeps this one's from being removed at the end.
+    const ended = path.join(t.paths.root, 'updates/build-000000000000')
+    fs.mkdirSync(ended, { recursive: true })
+    const { rmSync } = fs
+    const held = vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+      if (String(file).endsWith(path.join('updates', 'previous')) && options?.maxRetries) throw new Error('EPERM: operation not permitted')
+      rmSync(file, options)
+    })
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart', error: null })
+    held.mockRestore()
+    expect(fs.existsSync(ended)).toBe(false)
     expect(machine.asked).toHaveLength(3)
 
     startedFrom('First hub')

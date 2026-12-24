@@ -262,7 +262,12 @@ const gitCheckout: UpdateSource = {
     const stopped = path.join(paths.root, 'backups', `pre-switch-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
     const id = crypto.randomUUID()
     await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => {})
-    fs.rmSync(stage, { recursive: true, force: true })
+    // Others are left from an update that was ended before it could clear up.
+    for (const name of fs.readdirSync(stageRoot(paths)).filter((name) => name.startsWith('build-'))) {
+      const left = path.join(stageRoot(paths), name)
+      if (left === stage) fs.rmSync(left, { recursive: true, force: true })
+      else clear(left)
+    }
     await git(repo, ['worktree', 'prune']).catch(() => {})
     await git(repo, ['worktree', 'add', '--detach', '--quiet', stage, found.target])
     let switched = false
@@ -346,8 +351,8 @@ const gitCheckout: UpdateSource = {
       restoreNotWanted(paths)
       endSwitch(paths)
       if (pairOf(paths, stopped)) dropEarlierCopies(paths, stopped)
-      await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => fs.rmSync(stage, { recursive: true, force: true }))
-      fs.rmSync(kept, { recursive: true, force: true })
+      await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => clear(stage))
+      clear(kept)
     }
   },
 }
@@ -456,6 +461,16 @@ async function newApp(paths: HubPaths, repo: string, stage: string, found: Found
 }
 
 // The packages the checkout's lockfile names.
+// Windows removes nothing that a program still has open, as a virus scanner does with new files. What stays is cleared by the
+// next update; the one that is in place has not failed for it.
+const clear = (dir: string) => {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch (error) {
+    console.error(`Could not remove ${dir} yet: ${(error as Error).message}`)
+  }
+}
+
 async function install(repo: string) {
   ownPackages(repo)
   // A service's PATH is often bare: bin/pnpm.mjs finds pnpm the way the first run did.

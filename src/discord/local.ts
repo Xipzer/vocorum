@@ -209,11 +209,29 @@ export async function detach(paths: HubPaths, name: string, argv: string[], { cl
       return `Running as ${unit}. Follow it with: vocorum discord status (log: ${log})`
     }
   }
-  const out = fs.openSync(log, 'a', 0o600)
-  const child = spawn(node, args, { detached: true, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, VOCORUM_DIR: paths.root } })
-  child.unref()
-  recordJob(paths, { name, unit: null, pid: child.pid ?? null, log, started: new Date().toISOString() })
-  return `Running in the background (pid ${child.pid}). Follow it with: vocorum discord status (log: ${log})`
+  const env = { ...process.env, VOCORUM_DIR: paths.root }
+  let pid: number | null
+  if (process.platform === 'win32') pid = await startApart(node, args, log, env)
+  else {
+    const out = fs.openSync(log, 'a', 0o600)
+    const child = spawn(node, args, { detached: true, stdio: ['ignore', out, out], env })
+    child.unref()
+    pid = child.pid ?? null
+  }
+  recordJob(paths, { name, unit: null, pid, log, started: new Date().toISOString() })
+  return `Running in the background (pid ${pid}). Follow it with: vocorum discord status (log: ${log})`
+}
+
+// Windows ends the hub with everything it started, and a detached process still counts as its child: an update from the
+// app ended together with the hub it was to start again. One whose parent has gone does not.
+const APART = `const [log, file, ...args] = process.argv.slice(1), out = require('fs').openSync(log, 'a')
+const child = require('child_process').spawn(file, args, { detached: true, windowsHide: true, stdio: ['ignore', out, out] })
+child.on('error', (error) => { console.error(error.message); process.exit(1) })
+child.on('spawn', () => { child.unref(); console.log(child.pid) })`
+export async function startApart(file: string, args: string[], log: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  return Number((await promisify(execFile)(process.execPath, ['-e', APART, log, file, ...args], { env, windowsHide: true, timeout: 30_000 })).stdout)
 }
 
 export type Job = { name: string; unit: string | null; pid: number | null; log: string; started: string }

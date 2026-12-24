@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { dropPasses, hubAnswers, PARTIAL, snapshot, wholeDatabase } from './backup.ts'
@@ -38,6 +39,19 @@ const freePort = () =>
       server.close(() => resolve(port))
     })
   })
+
+/** On Windows, in the trial start below: what brings the hub back should the updater end with it (platform.ts taskAgain). */
+export async function leaveHelper(paths: HubPaths): Promise<void> {
+  const updates = path.dirname(path.resolve(paths.root))
+  if (process.platform !== 'win32' || !path.basename(paths.root).startsWith('rehearse-') || path.basename(updates) !== 'updates') return
+  const real = hubPaths(path.dirname(updates))
+  const { serviceName } = await import('./setup.ts')
+  const { taskAgain } = await import('./platform.ts')
+  const file = path.join(updates, 'start-again.vbs')
+  fs.writeFileSync(file, taskAgain(serviceName(real), process.ppid, path.join(real.root, 'update.json')))
+  // In the folder it starts in, nothing can be removed until it ends.
+  spawn('wscript.exe', [file], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref()
+}
 
 // Starts the built version in `tree` on a copy of the databases in `data` (a backup folder), on
 // another loopback port, and waits until it answers. It reaches nothing outside: no private

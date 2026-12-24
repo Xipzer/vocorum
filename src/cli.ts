@@ -334,7 +334,8 @@ async function main() {
       holdFolder(paths)
       // What an update left for this start: copy the databases before a new version opens them,
       // or put them back after one failed. When that cannot be done whole, the hub does not start.
-      const { beforeStart } = await import('./update-stage.ts')
+      const { beforeStart, leaveHelper } = await import('./update-stage.ts')
+      await leaveHelper(paths).catch((error: Error) => console.error(`vocorum: ${error.message}`))
       for (const line of await beforeStart(paths)) console.log(`vocorum: ${line}`)
       const { Hub } = await import('./hub.ts')
       const hub = new Hub({ paths, config })

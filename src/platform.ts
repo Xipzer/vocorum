@@ -170,6 +170,29 @@ export async function restartTask(service: string, port: number) {
   if ((await out('schtasks', ['/Run', '/TN', name])) === null) throw new Error(`schtasks could not start ${name}. Is it installed? vocorum setup`)
 }
 
+/** Starts the hub's task again when the updater ended in the middle of its restart: in earlier versions an update from
+ *  the app ended with the hub. The new version's trial start leaves this beside it (update-stage.ts). */
+export function taskAgain(service: string, updater: number, run: string): Buffer {
+  const name = taskName(service), cut = name.lastIndexOf('\\')
+  return vbsFile(`On Error Resume Next
+Set files = CreateObject("Scripting.FileSystemObject")
+files.DeleteFile WScript.ScriptFullName
+Set processes = GetObject("winmgmts:")
+For i = 1 To 3600
+  If processes.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = ${updater}").Count = 0 Then Exit For
+  WScript.Sleep 1000
+Next
+WScript.Sleep 3000
+said = files.OpenTextFile("${run}").ReadAll
+If InStr(said, """step"": ""restart""") > 0 And InStr(said, """status"": ""running""") > 0 Then
+  Set tasks = CreateObject("Schedule.Service")
+  tasks.Connect
+  Set task = tasks.GetFolder("${name.slice(0, cut)}").GetTask("${name.slice(cut + 1)}")
+  If task.State <> 4 Then task.Run Null
+End If
+`)
+}
+
 /** The helper that deletes these once this command and the one that started it have ended. */
 export function deleter(files: string[], pids: number[]): Buffer {
   // rd, and the longest form of the path: the other ways stop at the long names in node_modules.
