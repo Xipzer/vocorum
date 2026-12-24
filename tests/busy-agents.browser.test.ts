@@ -1875,6 +1875,10 @@ for (const way of ['Queue','Interrupt','Fork']) test.skipIf(!after)(`recover wai
     await page.waitForTimeout(2000)
     await inline(page).getByRole('button',{name:way,exact:true}).click()
     await page.locator('.message.waiting').first().waitFor()
+    // The waiting note has its reply with it. The next message answers the same one again, without the mention.
+    await page.locator('.footer .reply-bar').waitFor({ state: 'detached' })
+    await page.locator(`#m-${question.id} .markdown`).first().click({button:'right'})
+    await page.getByRole('menuitem',{name:'Reply',exact:true}).click()
     await page.locator('.reply-ping').click()
     await page.locator('.composer textarea').fill('next voice draft')
     // A second hub has the very same user and thread ids. Its startup and

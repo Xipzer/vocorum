@@ -113,6 +113,26 @@ test.skipIf(!ready)('a note sent while the files before it go up waits for them'
   } finally { await s.end() }
 }, 60_000)
 
+test.skipIf(!ready)('a note that answers a message takes the reply with it as it is sent: what is typed while it goes up answers nothing', async () => {
+  const s = await scene('A note that answers'), { p, gate } = s
+  try {
+    gate.voice = 'shut'
+    const asked = p.locator('.messages .message').filter({ hasText: 'Ready' }).first()
+    await asked.click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Reply', exact: true }).click()
+    const bar = p.locator('.footer .reply-bar')
+    await bar.waitFor()
+    await note(p)
+    await bar.waitFor({ state: 'detached' })
+    await type(p, 'the words')
+    expect(await hub(p, s.id)).toEqual([])
+    gate.voice = 'open'
+    await expect.poll(() => hub(p, s.id), { timeout: 20_000 }).toEqual(['note', 'words'])
+    const id = (await asked.getAttribute('id'))!.slice(2)
+    expect((await f.hub.twin.prisma.message.findMany({ where: { channelId: s.id }, orderBy: { id: 'asc' } })).slice(-2).map((m) => m.messageReference && JSON.parse(m.messageReference).message_id)).toEqual([id, null])
+  } finally { await s.end() }
+}, 60_000)
+
 for (const end of ['refused', 'lost'] as const) test.skipIf(!ready)(`a note that is ${end === 'refused' ? 'refused' : 'not taken by a hub in reach'} holds nothing back`, async () => {
   const s = await scene(`A note ${end}`), { p, gate } = s
   try {

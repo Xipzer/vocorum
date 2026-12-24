@@ -931,7 +931,6 @@ export function Composer({
   // the time an upload settles. Only the revision sent may clear the box.
   const textRevision = useRef(0)
   const replyRevision = useRef(0)
-  const voiceReply = useRef<{ nonce: string; revision: number } | null>(null)
   useLayoutEffect(() => { textRevision.current++ }, [draftKey, text, entry.revision])
   // A press can call back into the render that saw its pointerdown. Only
   // that render's words may be paired with the live revision refs.
@@ -960,9 +959,6 @@ export function Composer({
   useEffect(() => onVoiceOutcome(channelId, (o) => {
     if (o.kind === 'sent') {
       setSaid('Voice message sent.')
-      // The reply it answered is done; one chosen since belongs to the next message.
-      const sent = voiceReply.current
-      if (o.draft.reply && sent && sent.nonce === o.draft.nonce && sent.revision === replyRevision.current) onCancelReply()
       return
     }
     setSaid(o.waiting ? 'Voice message waiting to send.' : 'Voice message not sent.')
@@ -992,7 +988,12 @@ export function Composer({
   const [recorder, rec] = useRecorder({
     journal: () => recordVoice(voiceKey, outbox.nonceNow(), () => onError('Could not save this recording on this device. Keep this window open.')),
     // The reply and its @, and the way it goes, are whatever the box shows now, as the note is sent.
-    onNote: (audio, nonce, going) => deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...going }),
+    onNote: (audio, nonce, going) => {
+      const sent = deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...going })
+      // As with words: the note has its reply with it, however long it waits, and what he sends next is no answer to the same.
+      if (replyTo) onCancelReply()
+      return sent
+    },
     // Not a send: kept as the unsent note, for the person to send, save or discard.
     onLost: (audio, reason, nonce) => {
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
@@ -1003,7 +1004,6 @@ export function Composer({
     // Through the hub's own send the note is a row in the chat from the moment it is sent, as
     // Discord's "Sending" one; an agent's page posts its own way, and shows none.
     onSending: (nonce, { delivery }, seconds) => {
-      voiceReply.current = { nonce, revision: replyRevision.current }
       if (!target?.send) showSending({ key: heldKey(voiceKey, nonce), nonce, reply: replyTo?.id, ping: replyPing, delivery, durationSecs: seconds })
     },
     onEmpty: (nonce) => {
