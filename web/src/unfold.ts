@@ -3,6 +3,7 @@
 // what he sees go from where it was to where it is, by transform: what stands above the opened part with its line, what
 // stands below it by itself, and the opened part between the two. In a card (.fold-frame around the line and what it
 // opens) the outline goes with them.
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { motionAt } from './motion.ts'
 
@@ -117,6 +118,16 @@ export function unfold(head: HTMLElement, change: () => void) {
     if (now) delete now.dataset['moving']
     ghost?.remove()
   })
+}
+
+/** A click on a line that folds something: under a finger its words open it, as a line of steps does, not only the small
+ *  button in it. What opens something of its own among them keeps its press, and once a message stands open in its line the
+ *  words are for reading. No layer over the words: a hold on them is still the message's. */
+export function byWords(e: ReactMouseEvent<HTMLElement>) {
+  const own = e.currentTarget.querySelector<HTMLElement>(':scope > button[aria-expanded="false"], :scope > .step-toggle')
+  if (!own || !window.matchMedia('(pointer: coarse)').matches || (e.target as Element).closest('a, button, [role=button], .spoiler')) return
+  e.stopPropagation()
+  own.click()
 }
 
 /** Makes `change`, which gives `words`, there before and after, another height, and shows the way there: what it gains comes

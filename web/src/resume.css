@@ -32,6 +32,10 @@
   font-size: 12px;
   line-height: 20px;
 }
+@media (pointer: coarse) {
+  .resume-more { position: relative; }
+  .resume-more::before { content: ''; position: absolute; inset: -12px -8px; }
+}
 .resume-act {
   padding-left: 22px;
 }

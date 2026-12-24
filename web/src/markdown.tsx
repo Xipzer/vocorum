@@ -21,7 +21,7 @@ import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
-import { refold } from './unfold.ts'
+import { byWords, refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
 
 export type MarkdownContext = {
@@ -837,7 +837,7 @@ function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: 
     return () => { relaySizes?.unobserve(el); relayChecks.delete(el) }
   }, [open, moreLines, first])
   return (
-    <div className={`relay${open ? ' open' : ''}`}>
+    <div className={`relay${open ? ' open' : ''}`} onClick={byWords}>
       {(moreLines || clipped || open) && (
         <button className="relay-toggle" aria-expanded={open} aria-label={open ? 'Show less' : 'Show all'} onClick={(e) => refold(e.currentTarget.nextElementSibling as HTMLElement, () => setOpen(!open))}>
           <Icon name="chevron" size={14} />

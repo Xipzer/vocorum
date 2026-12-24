@@ -131,7 +131,7 @@ import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
 import { Found, FOLDED } from './found.ts'
-import { foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
+import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
@@ -439,7 +439,7 @@ function StepRows({ lines, ctx, live = '' }: { lines: StepEntry[]; ctx: Markdown
 function ThoughtLine({ thought, children }: { thought: ThoughtStep; children?: ReactNode }) {
   const time = thought.seconds === null ? '' : duration(thought.seconds * 1000)
   return (
-    <div className={`subtext step-line step-thought${thought.live ? ' live' : ''}`}>
+    <div className={`subtext step-line step-thought${thought.live ? ' live' : ''}`} onClick={byWords}>
       <span className="step-glyph"><Icon name="bulb" size={14} />{' '}</span>
       {time && <><span className="step-tool">{time}</span>{' '}</>}
       <em>{thought.headline || (thought.live ? 'Thinking' : 'Thought')}</em>
@@ -554,7 +554,7 @@ function LiveTools({ threadId, ctx, listed }: { threadId: string; ctx: MarkdownC
     <div ref={box}>
       {tools.map((t) => (
         <div key={t.id} className="live-tool markdown">
-          <div className={`subtext step-line tool-${toolKind(t.name)}`}>
+          <div className={`subtext step-line tool-${toolKind(t.name)}`} onClick={byWords}>
             <span className="step-glyph">┣ </span>
             <span className="step-tool">{t.name}</span>{t.title && <StepTitle tool={t.name} text={t.title} ctx={ctx} live />}
             {t.progress && <StepToggle shown={shown} label="Show progress" onClick={() => show(!shown)} />}
