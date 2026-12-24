@@ -3,7 +3,9 @@
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
+import { engine, ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
+import { snowflake } from '../src/config.ts'
 
 const check = test.skipIf(!ready)
 let f: Fold, other: { id: string }, twin: { id: string }, talk: { id: string }
@@ -106,6 +108,74 @@ check('words he typed and did not send are there again; an app put away sends wh
   await go.click()
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) })
   await expect.poll(() => sent.at(-1)?.content, { timeout: 4000 }).toBe(`Look at <#${f.demo.thread.id}>.\nCompare the two.`)
+  await p.context().close()
+}, 60_000)
+
+check('a second window that opens within the five seconds sends nothing of it: one message, and Undo is the last word', async () => {
+  const { p, sent, card, words, go } = await open('desktop', `#/c/${other.id}`)
+  await wrote(p, sent)
+  const posts: string[] = []
+  await p.context().route('**/channels/*/messages', async (r) => { if (r.request().method() === 'POST') posts.push(r.request().postDataJSON().content); await r.fallback() })
+  const start = async () => { await row(p, f.demo.thread.id).click({ button: 'right' }); await p.getByRole('menuitem', { name: GIVE }).click(); await card.waitFor() }
+  const second = async () => { const q = await p.context().newPage(); await f.go(q, `#/c/${f.demo.thread.id}`); await q.locator('.composer textarea').waitFor(); return q }
+  const there = async (line: string) => (await f.hub.twin.prisma.message.findMany({ where: { channelId: other.id } })).filter((m) => m.content.includes(line)).length
+  await start()
+  await words.fill('Only once, please.')
+  await go.click()
+  await p.locator('.snackbar').getByRole('button', { name: 'Undo' }).waitFor()
+  const q = await second()
+  expect(await there('Only once, please.')).toBe(0)
+  await expect.poll(() => there('Only once, please.'), { timeout: 15_000 }).toBe(1)
+  await q.waitForTimeout(3000)
+  expect(await there('Only once, please.')).toBe(1)
+  await q.close()
+  await start()
+  await words.fill('Taken back.')
+  await go.click()
+  const r = await second()
+  await p.locator('.snackbar').getByRole('button', { name: 'Undo' }).click()
+  await p.getByText('Not sent.').waitFor()
+  await r.waitForTimeout(7000)
+  expect(await there('Taken back.')).toBe(0)
+  expect(posts.some((c) => c.includes('Taken back.'))).toBe(false)
+  await p.context().close()
+}, 60_000)
+
+check('the window ended before it went: the next one sends it, once its time is over', async () => {
+  const { p, sent, card, words, go } = await open('desktop', `#/c/${other.id}`)
+  await wrote(p, sent)
+  await row(p, f.demo.thread.id).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: GIVE }).click()
+  await card.waitFor()
+  await words.fill('Goes all the same.')
+  const context = p.context(), cdp = engine === 'chromium' ? await context.newCDPSession(p) : null
+  await go.click()
+  await p.locator('.snackbar').getByRole('button', { name: 'Undo' }).waitFor()
+  if (cdp) { const ended = p.waitForEvent('crash'); void cdp.send('Page.crash').catch(() => {}); await ended }
+  else { await p.evaluate(() => window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), { capture: true })); await p.close() }
+  const q = await context.newPage()
+  await f.go(q, `#/c/${other.id}`)
+  await q.locator('.message', { hasText: 'Goes all the same.' }).waitFor({ timeout: 20_000 })
+  await q.waitForTimeout(1500)
+  expect((await f.hub.twin.prisma.message.findMany({ where: { channelId: other.id } })).filter((m) => m.content.includes('Goes all the same.')).length).toBe(1)
+  await context.close()
+}, 60_000)
+
+check('another account signed in within the five seconds: nothing goes in its name', async () => {
+  const { p, sent, card, words, go } = await open('desktop', `#/c/${other.id}`)
+  await wrote(p, sent)
+  let replaced = false
+  await rewriteState(p, (s) => { if (replaced) s.me.id = snowflake(); return s })
+  await row(p, f.demo.thread.id).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: GIVE }).click()
+  await card.waitFor()
+  await words.fill('In whose name?')
+  await go.click()
+  await p.locator('.snackbar').getByRole('button', { name: 'Undo' }).waitFor()
+  replaced = true
+  f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.thread.guildId })
+  await p.waitForTimeout(8000)
+  expect(sent.filter((s) => s.content.includes('In whose name?'))).toEqual([])
   await p.context().close()
 }, 60_000)
 

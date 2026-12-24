@@ -88,18 +88,20 @@ const dropNote = (about: string) => {
 }
 const boxOf = (to: string) => { const { state } = store.data; return state && voiceKey(inputHub(state), state.me.id, to) }
 
-type Giving = { to: string; about: string; words: string; queue: boolean; note?: Note; /** The recorder may let go of its copy. */ done?: () => void }
-let giving: { it: Giving; timer: number } | null = null
+type Giving = { to: string; about: string; words: string; queue: boolean; /** Made as he presses Send: whichever window sends it, and however often, it is one message. */ nonce: string; note?: Note; /** The recorder may let go of its copy. */ done?: () => void }
+/** As it is kept on this device: until when the window he pressed Send in holds it. */
+type Held = Giving & { until: number }
+let giving: { it: Giving; timer: number; viewer: () => boolean } | null = null
 const show = (id: string) => ({ label: 'Open', run: () => { leave(); sessionActions.openThread?.(id) } })
 const called = (id: string) => { const c = placeOf(id); return c ? isThread(c) ? c.name ?? 'the thread' : `a new chat in #${c.name}` : 'the thread' }
-function post({ to, about, words, queue, note, done }: Giving): string | null {
+function post({ to, about, words, queue, nonce, note, done }: Giving): string | null {
   const name = called(to), said = () => { store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, show(to)) }
   if (note) {
     // Whatever becomes of it stands in that chat, as with any voice note.
     void deliverVoice({ ...note.draft, words: `Look at <#${about}>.`, ...(queue && { delivery: 'queue' as const }) }).then((how) => { if (how === 'sent') said() }).finally(done)
     return null
   }
-  const sent = send({ channelId: to, content: `Look at <#${about}>.\n${words}`, ...(queue && { delivery: 'queue' as const }) })
+  const sent = send({ channelId: to, content: `Look at <#${about}>.\n${words}`, ...(queue && { delivery: 'queue' as const }) }, undefined, nonce)
   if (!sent.saved) return sent.error
   sent.answer.then(said,
     (e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: show(to) }) })
@@ -108,9 +110,11 @@ function post({ to, about, words, queue, note, done }: Giving): string | null {
 /** What is held for Undo goes now. */
 function leave() {
   if (!giving) return
-  const { it, timer } = giving
+  const { it, timer, viewer } = giving
   window.clearTimeout(timer)
   giving = null
+  // Another account is signed in here now: his stays on this device, words and voice, for his own next start.
+  if (!viewer()) return it.done?.()
   const failed = post(it)
   keep('held', null)
   if (failed) { keep(`words:${it.about}`, it.words); store.fail(because(`Not sent to ${called(it.to)}.`, new Error(failed))) }
@@ -118,19 +122,29 @@ function leave() {
 /** An app put away may not run again for hours: it goes first. */
 document.addEventListener('visibilitychange', () => { if (document.hidden) leave() })
 window.addEventListener('pagehide', leave)
-/** One the app was ended with. */
+/** One the app was ended with. While its time runs it is another window's, which may still take it back. */
+const LATE_MS = 1000
 const stop = store.subscribe(() => {
   if (!store.data.state) return
   stop()
-  const it = read<Giving | null>('held', null)
-  if (it && !giving) { giving = { it, timer: 0 }; leave() }
+  const viewer = store.viewerGuard(), was = read<Held | null>('held', null)
+  if (!was) return
+  const mine = () => {
+    const it = viewer() ? read<Held | null>('held', null) : null
+    if (!it || it.nonce !== was.nonce || giving) return
+    giving = { it: { ...it, nonce: it.nonce ?? nonceNow() }, timer: 0, viewer }
+    leave()
+  }
+  const wait = Math.min((was.until ?? 0) - Date.now(), UNDO_MS) + LATE_MS
+  if (wait > 0) window.setTimeout(mine, wait); else mine()
 })
-function give(it: Giving) {
+function give(gift: Omit<Giving, 'nonce'>) {
   leave()
-  if (!it.note) keep('held', it)
+  const it: Giving = { ...gift, nonce: nonceNow() }
+  if (!it.note) keep('held', { ...it, until: Date.now() + UNDO_MS } satisfies Held)
   keep('to', it.to)
   keep(`words:${it.about}`, null)
-  giving = { it, timer: window.setTimeout(leave, UNDO_MS) }
+  giving = { it, timer: window.setTimeout(leave, UNDO_MS), viewer: store.viewerGuard() }
   // Put away while the card was still closing.
   if (document.hidden) return leave()
   store.notice(`Sending to ${called(it.to)}`, { label: 'Undo', run: () => {
