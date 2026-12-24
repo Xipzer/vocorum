@@ -83,7 +83,17 @@ Without it the hub answers 409 `{"error": "Reload or reopen the app to switch to
 machine anything, so a page from before the app asked cannot switch to a key in one tap. A login
 needs no such word, and `remove` is unchanged.
 
-The answer is one result per machine, by name:
+A key also takes a monthly limit in US dollars, on a hub that lists `key-limit`:
+
+```http
+PUT /client/usage/plans/<id>/limit         {"month": 25}
+```
+
+`null` takes it off. It is the owner's own number and is only shown, as `spend_limit: {month}` on the
+key's line, beside what its `spend` adds up to: nothing stops when it is reached. It belongs to the key
+on every machine, and holds when the key was away for a while. The answer is `{"spend_limit": {"month": 25}}`.
+
+For `activate` and `remove` the answer is one result per machine, by name:
 
 ```json
 {"results": [{"machine": "desk", "ok": true}, {"machine": "laptop", "ok": false, "error": "unsupported"}]}

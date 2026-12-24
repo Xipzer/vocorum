@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { PlanUsage } from '../src/plan-usage.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, one: string, two: string, bot: Client<true>, socket: WebSocket
@@ -116,6 +117,39 @@ test("a key's spend is every machine's runs on it, and only of this day and this
   await report([{ ...key(0, 0), spend: undefined }], one)
   await report([], two)
   expect(await spend()).toBeUndefined()
+})
+
+test("a key's monthly limit: the owner's word alone, one for the key on every machine, kept over a restart", async () => {
+  const key = { id: 'openai:key:99cc', provider: 'OpenAI', kind: 'key', name: 'Limited key', status: 'ok', limits: [], spend: { today: 1, month: 6 } }
+  const put = (id: string, month: unknown) => owner.fetch(`/client/usage/plans/${encodeURIComponent(id)}/limit`, { method: 'PUT', body: JSON.stringify({ month }) })
+  const limit = async () => (await plans()).find((a) => a['id'] === key.id)?.['spend_limit']
+  const login = { id: 'claude:sam', provider: 'Claude', kind: 'plan', name: 'Max', status: 'ok', limits: [] }
+  await report([key, login], one)
+  await report([key], two)
+  expect((await owner.json('/client/state')).features).toContain('key-limit')
+  expect(await limit()).toBeUndefined()
+  const seen = frames.length
+  expect(await (await put(key.id, 25.004)).json()).toEqual({ spend_limit: { month: 25 } })
+  await waitFor(() => frames.slice(seen).some((x) => x.t === 'USAGE_PLANS'))
+  expect(await limit()).toEqual({ month: 25 })
+  // Only shown: the key is as usable as before. A machine's report says nothing about it, and one that tries is not heard.
+  await report([{ ...key, spend: { today: 90, month: 90 }, spend_limit: { month: 1 } }, login], one)
+  expect((await plans()).find((a) => a['id'] === key.id)).toMatchObject({ status: 'ok', spend_limit: { month: 25 }, spend: { month: 96 } })
+  for (const wrong of [0, -1, '25', undefined, 2_000_000, { a: 1 }]) expect((await put(key.id, wrong)).status, String(wrong)).toBe(400)
+  expect((await put('claude:sam', 5)).status).toBe(400)
+  expect((await put('nobody', 5)).status).toBe(404)
+  const again = new PlanUsage(t.hub)
+  await again.init()
+  expect((await again.read()).accounts.find((a) => a.id === key.id)?.spend_limit).toEqual({ month: 25 })
+  // The key goes and comes back: it is the same key.
+  await report([], one); await report([], two)
+  await report([key], one)
+  expect(await limit()).toEqual({ month: 25 })
+  expect(await (await put(key.id, null)).json()).toEqual({ spend_limit: null })
+  expect(await limit()).toBeUndefined()
+  const stranger = t.hub.access.isHubOwner
+  t.hub.access.isHubOwner = () => false
+  try { expect((await put(key.id, 5)).status).toBe(403) } finally { t.hub.access.isHubOwner = stranger }
 })
 
 test('a refusal ends with a newer reading of that same limit that shows room, whichever machine read it', async () => {

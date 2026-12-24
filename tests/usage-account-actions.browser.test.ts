@@ -73,7 +73,7 @@ test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions;
     // The line in use begins with what else desk can run on; then what its own row offers: no Make active, and its provider's page.
     const keyRow = p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' })
     await keyRow.getByRole('button').click()
-    expect(await items(p)).toEqual(['Agents key', 'someone@example.test', 'Remove key', 'Revoke on provider\u2019s page'])
+    expect(await items(p)).toEqual(['Agents key', 'someone@example.test', 'Monthly limit', 'Remove key', 'Revoke on provider\u2019s page'])
     expect(await p.locator('.sheet-layer [role=menuitemradio][aria-checked=true]').innerText()).toContain('Agents key')
     await p.keyboard.press('Escape')
     await p.locator('.sheet-layer').waitFor({ state: 'detached' })

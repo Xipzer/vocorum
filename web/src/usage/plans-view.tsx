@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
-import { MachineFace, spendText } from '../Accounts.tsx'
+import { capped, MachineFace, spendText } from '../Accounts.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
@@ -63,19 +63,23 @@ function Extra({ extra }: { extra: NonNullable<PlanAccount['extra']> }) {
       </div>
     )
   const limit: PlanLimit = { id: 'extra', label: 'Extra usage', used: extra.used!, limit: extra.limit! }
-  const text = usedLeft(limit)
+  return <Month label="Extra usage" limit={limit} {...usedLeft(limit)} />
+}
+
+// A month's use against its cap, as a bar like the limits'.
+function Month({ label, limit, used, left, title, past }: { label: string; limit: PlanLimit; used: string; left: string; title?: string; past?: boolean }) {
   return (
-    <div className={`pl-limit ${limitState(limit)}`} role="listitem">
-      <span className="pl-label">Extra usage</span>
-      <span className="pl-track" title={text.used} role="meter" aria-label="Extra usage used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share(limit))} aria-valuetext={`${text.used}, ${text.left}`}>
+    <div className={`pl-limit ${limitState(limit)}${past ? ' past' : ''}`} role="listitem">
+      <span className="pl-label" title={title}>{label}</span>
+      <span className="pl-track" title={used} role="meter" aria-label={`${label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share(limit))} aria-valuetext={`${used}, ${left}`}>
         <i style={{ width: `${share(limit)}%` }} />
       </span>
       <span className="pl-numbers num">
-        <b>{text.used}</b>
-        <span className="pl-left"> · {text.left}</span>
+        <b>{used}</b>
+        <span className="pl-left"> · {left}</span>
       </span>
       <span className="pl-when">
-        <span className="pl-reset" data-used={text.used}>
+        <span className="pl-reset" data-used={used}>
           this month
         </span>
       </span>
@@ -90,7 +94,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
-  const n = account.threads.length, spent = account.kind === 'key' ? spendText(account) : ''
+  const n = account.threads.length, spent = account.kind === 'key' ? spendText(account) : '', cap = capped(account)
   const on = account.machines.map(machineName).join(', ')
   return (
     <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
@@ -134,7 +138,8 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
             </span>
           </div>
         )}
-        {spent && (
+        {cap && <Month label="Spent" title="Counted from your agents' own runs" limit={cap.limit} used={cap.used} left={cap.left} past={share(cap.limit) >= 100} />}
+        {spent && !cap && (
           <div className="pl-limit pl-plain" role="listitem">
             <span className="pl-label">Spent</span>
             <span className="pl-wide" title="Counted from your agents' own runs">

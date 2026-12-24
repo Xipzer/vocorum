@@ -222,7 +222,7 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
 
 // What can be done with an account besides choosing it for a machine: make it active where it is saved and not in
 // use, sign it out or remove it. `begin` gives the controls when one is picked.
-export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: () => Controls | null): SheetAction[][] {
+export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: () => Controls | null, limit?: SheetAction): SheetAction[][] {
   const page = a.kind === 'key' ? keyPage(a) : null
   const off = a.status === 'login' ? [] : a.machines.filter((m) => !activeOn(a).includes(m))
   const act = (what: (controls: Controls) => void) => () => {
@@ -232,6 +232,7 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
   return ([
     off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
     a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${listed(a.machines, ' or ')}`, disabled: true, run: () => {} }] : [],
+    limit ? [limit] : [],
     [
       { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },
       ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void openOutside(page) }] : []),

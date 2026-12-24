@@ -15,6 +15,7 @@ import { maskSecrets } from './mask-secrets.ts'
 
 export const PLAN_USAGE_FEATURE = 'plan-usage'
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
+export const KEY_LIMIT_FEATURE = 'key-limit'
 const ACTIONS = ['activate', 'remove'] as const
 // What a page from before the app asked first shows when it tries its one-tap switch to a key.
 const PAID_UNCONFIRMED = 'Reload or reopen the app to switch to an API key'
@@ -46,6 +47,8 @@ export type PlanAccount = {
   limited_by?: { limit?: string; model?: string }
   limits: PlanLimit[]
   spend?: { today: number; month: number; counter?: string }
+  /** What the owner wants to spend on this key in a month. It is only shown: nothing stops at it. */
+  spend_limit?: { month: number }
   /** Credit a provider reports for the login (not for API keys: no provider gives a key's balance). */
   balance?: { amount: number; unit?: string }
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
@@ -56,7 +59,7 @@ export type PlanAccount = {
   read_at: number
 }
 // What a machine reports: its own accounts, threads by id.
-type Reported = Omit<PlanAccount, 'machines' | 'threads'> & { threads: Array<{ id: string; working?: boolean }> }
+type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit'> & { threads: Array<{ id: string; working?: boolean }> }
 
 const bad = (message: string): never => {
   throw new HttpError(400, message)
@@ -143,6 +146,11 @@ function account(v: unknown): Reported {
 // same login), else by id.
 const lineOf = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
 
+// Under what a key's monthly limit is kept: its line, so that it holds on every machine and is there again
+// when the key was away for a while.
+const limitKey = (a: Reported) => lineOf(a).replaceAll('\0', '\n')
+const LIMIT_MAX = 1_000_000
+
 // A key's spend is each machine's own count of its own runs, by UTC day and month: over the machines
 // it is their sum, and a figure from an earlier day or month is not today's or this month's. A machine
 // set up again under another name goes on with its own count (`counter`): only its newest report stands.
@@ -182,6 +190,7 @@ function lifted(a: Reported, readings: ReadonlyMap<string, Reading>) {
 export class PlanUsage {
   // `at`: when the machine sent it, by the hub's clock.
   private reports = new Map<string, { accounts: Reported[]; at: number }>()
+  private keyLimits = new Map<string, number>()
   private actions = new Map<string, { machine: string; done: (answer: { ok: boolean; error?: string }) => void }>()
 
   constructor(private readonly hub: Hub) {}
@@ -189,6 +198,8 @@ export class PlanUsage {
   async init() {
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS plan_usage (machine TEXT PRIMARY KEY, accounts TEXT NOT NULL, at INTEGER NOT NULL)')
     for (const row of (await this.hub.store.db.execute('SELECT machine, accounts, at FROM plan_usage')).rows) this.reports.set(String(row['machine']), { accounts: JSON.parse(String(row['accounts'])) as Reported[], at: Number(row['at']) })
+    await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS key_limits (key TEXT PRIMARY KEY, month REAL NOT NULL)')
+    for (const row of (await this.hub.store.db.execute('SELECT key, month FROM key_limits')).rows) this.keyLimits.set(String(row['key']), Number(row['month']))
   }
 
   // PUT /hub/usage/plans {accounts}: everything this machine runs on now. It replaces the
@@ -254,6 +265,7 @@ export class PlanUsage {
       const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ...rest } = newest
       const refused = refusals.filter((a) => !lifted(a, readings)).reduce<Reported | null>((last, a) => (!last || a.read_at > last.read_at ? a : last), null)
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
+      const month = newest.kind === 'key' ? this.keyLimits.get(limitKey(newest)) : undefined
       const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = refused ?? (newest.status === 'ok' ? newest : { status: 'ok' })
       return {
         ...rest,
@@ -262,6 +274,7 @@ export class PlanUsage {
         ...(state.until !== undefined && { until: state.until }),
         ...(state.limited_by && { limited_by: state.limited_by }),
         ...(spent.length > 0 && { spend: spendNow(spent, now) }),
+        ...(month !== undefined && { spend_limit: { month } }),
         ...((used || newest.active !== undefined) && { active: used }),
         machines: [...machines].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)),
         ...((used || newest.active !== undefined) && { active_on: [...activeOn].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)) }),
@@ -278,12 +291,13 @@ export class PlanUsage {
   // A key is billed by use, so making one active also needs `confirmed_paid: true`: the app sends it
   // only from the question it asks first. Held here and not only in the app, because a page from
   // before the app asked still has its one-tap switch; it is refused, and shows the reason.
-  async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<{ results: ActionResult[] } | undefined> {
+  async handleClient(req: http.IncomingMessage, pathname: string, userId: string): Promise<{ results: ActionResult[] } | { spend_limit: PlanAccount['spend_limit'] | null } | undefined> {
     const activate = match('/client/usage/plans/:id/activate', pathname)
     const remove = match('/client/usage/plans/:id', pathname)
-    const action: Action | null = activate && req.method === 'POST' ? 'activate' : remove && req.method === 'DELETE' ? 'remove' : null
+    const limit = match('/client/usage/plans/:id/limit', pathname)
+    const action: Action | 'limit' | null = limit && req.method === 'PUT' ? 'limit' : activate && req.method === 'POST' ? 'activate' : remove && req.method === 'DELETE' ? 'remove' : null
     if (!action) return undefined
-    const id = decodeURIComponent((activate ?? remove)!['id']!)
+    const id = decodeURIComponent((limit ?? activate ?? remove)!['id']!)
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>)
     const active = await this.machines()
     // The line as read() makes it, named by its newest report's id; each machine on it with its own id.
@@ -300,6 +314,7 @@ export class PlanUsage {
     const line = [...lines.values()].find((entry) => entry.newest.id === id)
     const holders = line?.holders
     if (!line || !holders) throw new HttpError(404, 'No account has that id')
+    if (action === 'limit') return { spend_limit: await this.setKeyLimit(line.newest, body['month'], userId) }
     if (action === 'activate' && line.newest.kind === 'key' && body['confirmed_paid'] !== true) throw new HttpError(409, PAID_UNCONFIRMED)
     const asked = body['machines'] === undefined || body['machines'] === null ? [...holders.keys()]
       : Array.isArray(body['machines']) && body['machines'].length > 0 && body['machines'].every((m) => typeof m === 'string') ? [...new Set((body['machines'] as string[]).map((m) => m.toLowerCase()))]
@@ -309,6 +324,20 @@ export class PlanUsage {
     const results = await Promise.all(asked.sort().map((machine) => this.ask(machine, holders.get(machine)!, action).then((answer): ActionResult => ({ machine: active.get(machine) ?? machine, ...answer }))))
     console.log(`[usage] ${userId} ${action} ${id} on ${results.map((r) => `${r.machine}: ${r.ok ? 'ok' : r.error}`).join(', ')}`)
     return { results }
+  }
+
+  // PUT /client/usage/plans/<id>/limit {month}: dollars a month, or null for none.
+  private async setKeyLimit(a: Reported, month: unknown, userId: string) {
+    if (a.kind !== 'key') bad('Only an API key has a monthly limit')
+    if (month !== null && !(typeof month === 'number' && month >= 0.01 && month <= LIMIT_MAX)) bad(`month must be dollars, from 0.01 to ${LIMIT_MAX}, or null for no limit`)
+    const key = limitKey(a), next = month === null ? null : Math.round((month as number) * 100) / 100
+    if (next === null) await this.hub.store.db.execute({ sql: 'DELETE FROM key_limits WHERE key = ?', args: [key] })
+    else await this.hub.store.db.execute({ sql: 'INSERT INTO key_limits (key, month) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET month = excluded.month', args: [key, next] })
+    if (next === null) this.keyLimits.delete(key)
+    else this.keyLimits.set(key, next)
+    console.log(`[usage] ${userId} ${next === null ? 'took the monthly limit off' : 'set a monthly limit on'} ${a.id}`)
+    this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
+    return next === null ? null : { month: next }
   }
 
   private ask(machine: string, account: string, action: Action): Promise<{ ok: boolean; error?: string }> {

@@ -184,6 +184,8 @@ button.pl-uses:hover {
 .pl-limit.stopped .pl-track > i {
   background: var(--warn);
 }
+/* A key past the amount set for the month, in the colour its line has in Machines. */
+.pl-limit.past .pl-track > i { background: var(--danger-text); }
 /* The bars grow from the left once, as the page opens. */
 @keyframes pl-grow {
   from {
