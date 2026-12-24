@@ -270,9 +270,7 @@ test.skipIf(!ready)('phone: nothing shows under a sheet as it passes its place o
       c.drawImage(img, 0, 0)
       return [...new Set(Array.from({ length: img.height }, (_, y) => [...c.getImageData(0, y, 1, 1).data].join()))]
     }, foot)
-    // One colour. Where the card's edge falls between two pixels an engine may round it by one of 255.
-    const [first, ...rest] = colours.map((c) => c.split(',').map(Number))
-    for (const other of rest) expect(Math.max(...other.map((v, i) => Math.abs(v - first![i]!))), `${over} px over the foot of the screen: ${colours.join(' and ')}`).toBeLessThanOrEqual(1)
+    expect(colours, `${over} px over the foot of the screen`).toHaveLength(1)
   } finally { await p.context().close() }
 }, 60_000)
 
