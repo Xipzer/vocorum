@@ -7,7 +7,7 @@ import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import type { Client, Message, PartialMessage, VoiceState } from 'discord.js'
 import { discordLib, log, voiceLib } from './libs.ts'
 import { TalkLoop, type LoopHooks, type LoopParts } from './loop.ts'
-import { agentText, runBegan, runEnded, Sentences } from './speech.ts'
+import { agentText, readable, runBegan, runEnded, Sentences } from './speech.ts'
 
 /** How fast he hears it (the hub's voice-speed.ts): while he holds, the hub says so every 2 s, and a hold
  *  not said again is over, so that a lost release does not leave it fast. */
@@ -37,6 +37,7 @@ type Room = {
   cut: boolean
   /** When his last turn was, and the newest answer before it: those answer something else. */
   since: number
+  opened: number
   newest: string
   before: string
   /** His last turn, until its answer is heard: he may only have paused. */
@@ -52,9 +53,13 @@ type Room = {
   /** That turn stopped a run, whose last words may still come. Where Kimaki's messages do not say what they answer (see
    *  ANSWERS), the end of a run says when it began: until then what comes is kept here, not said. */
   held: Map<string, { at: number; content: string }> | null
+  /** What came while he was here, and how far he has heard it, or the agent was told that he has not. */
+  words: Map<string, { text: string; heard: number }>
 }
 /** `shown`: the agent has put something of its work into the thread. */
-type Turn = { id: string; at: number; shown: boolean }
+type Turn = { id: string; at: number; shown: boolean; unheard: Unheard[] }
+/** An answer he has not heard, or not from these words on. */
+export type Unheard = { id: string; from: string }
 
 // How his turns are known when they come back from the hub as his messages.
 const NONCE = 'talk-'
@@ -63,6 +68,10 @@ const ANSWERS = /^a(\d{17,20})\./
 // The hub makes a turn of his longer for a minute (talk-post.ts); some of it goes by on the way.
 const JOINS_MS = 50_000
 // What Kimaki posts as a run starts is no work yet.
+// Cut off this near its end, he has heard it.
+const REST = 60
+const FIRST_WORDS = 60
+const MOST_UNHEARD = 20
 const STARTS = /^-# \*using [^\n]*\*\s*$/
 
 export class TalkBot {
@@ -209,7 +218,7 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, words: before?.threadId === threadId ? before.words : new Map() }
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {
@@ -253,7 +262,7 @@ export class TalkBot {
     room.held = new Map()
     room.asked = Infinity
     const half = room.open
-    const turn: Turn = (room.open = { id: '', at: Date.now(), shown: false })
+    const turn: Turn = (room.open = { id: '', at: Date.now(), shown: false, unheard: this.unheard(room) })
     try {
       await (room.posting = room.posting.catch(() => {}).then(() => this.post(room, turn, text, half)))
     } catch (error) {
@@ -275,13 +284,27 @@ export class TalkBot {
   // the words that asked for it, and the rest comes after it.
   private async post(room: Room, turn: Turn, text: string, half: Turn | null) {
     if (half?.id && !half.shown && Date.now() - half.at < JOINS_MS) {
-      const id = await postTurn(this.options, room, text, half.id).catch((error: Error) => {
+      // The answer to the first half never came: what the agent was to learn with it goes with both.
+      turn.unheard = [...half.unheard, ...turn.unheard]
+      const id = await postTurn(this.options, room, text, turn.unheard, half.id).catch((error: Error) => {
         if (error instanceof Refused) return null
         throw error
       })
       if (id) return void (turn.id = id)
     }
-    turn.id = await postTurn(this.options, room, text)
+    turn.id = await postTurn(this.options, room, text, turn.unheard)
+  }
+
+  // Each is told once: with the turn after it.
+  private unheard(room: Room): Unheard[] {
+    const all: Unheard[] = []
+    for (const [id, w] of room.words) {
+      const rest = w.text.slice(w.heard).trim()
+      if (rest && (!w.heard || rest.length > Math.max(REST, w.text.length / 5))) all.push({ id, from: firstWords(rest) })
+      w.heard = w.text.length
+    }
+    room.words = new Map([...room.words].slice(-MOST_UNHEARD))
+    return all.slice(-MOST_UNHEARD)
   }
 
   private async isAtWork(threadId: string) {
@@ -308,6 +331,8 @@ export class TalkBot {
     const room = this.rooms.get(m.channelId)
     if (!room || !m.author?.bot || m.author.id === this.client.user?.id || m.content == null) return
     if (BigInt(m.id) > BigInt(room.newest)) room.newest = m.id
+    const text = readable(agentText(m.content))
+    if (text && m.createdTimestamp >= room.opened) room.words.set(m.id, { text, heard: room.words.get(m.id)?.heard ?? 0 })
     if (m.createdTimestamp < room.since - 1000 || BigInt(m.id) <= BigInt(room.before)) return
     const answers = ANSWERS.exec(String(m.nonce ?? ''))?.[1]
     if (answers && (room.asked === Infinity || BigInt(answers) < BigInt(room.turn))) return
@@ -325,7 +350,12 @@ export class TalkBot {
     if (room.held && began !== null && began < room.asked) return void (room.held = null)
     if (ended) room.running = false
     if (room.cut) return
-    const reply = (room.reply ??= new Sentences((s) => room.loop.say(s)))
+    const reply = (room.reply ??= new Sentences((s, reaches) => room.loop.say(s, () => {
+      for (const { id, end } of reaches) {
+        const words = room.words.get(id)
+        if (words) words.heard = Math.max(words.heard, end)
+      }
+    })))
     if (room.held) {
       room.held.set(m.id, { at: m.createdTimestamp, content: m.content })
       if (!ended) return
@@ -342,14 +372,19 @@ export class TalkBot {
   }
 }
 
+function firstWords(text: string) {
+  const line = text.replace(/\s+/g, ' ')
+  return line.length <= FIRST_WORDS ? line : line.slice(0, FIRST_WORDS).replace(/ \S*$/, '')
+}
+
 /** The hub will not have it: he left the room, the text looks like a secret, or the turn is over that this one was to join. */
 class Refused extends Error {}
 
 /** His turn as his own message, or the rest of the one it `joins`. One nonce, so the one retry after a lost answer is the same message; what
  *  the hub refuses (he left the room, or the text looks like a secret) is not tried again. */
-export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, joins?: string): Promise<string> {
+export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, unheard: Unheard[] = [], joins?: string): Promise<string> {
   const nonce = `${NONCE}${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
-  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, ...(joins && { joins }) })
+  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, ...(unheard.length && { unheard }), ...(joins && { joins }) })
   for (let last = false; ; last = true) {
     const response = await fetch(`${hub}/hub/talk/messages`, {
       method: 'POST',

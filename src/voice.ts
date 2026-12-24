@@ -5,7 +5,7 @@
 // the twin's voice server (whose frames come back the same way). Nothing is
 // recorded. Speaking indicators come from the audio itself.
 //
-// Client to hub: text {op:'state', self_mute, self_deaf}; binary: one byte
+// Client to hub: text {op:'state', self_mute, self_deaf} and, in a talk, {op:'seen', ids} (hasRead); binary: one byte
 // format (0: an Opus packet, 48 kHz mono 20 ms; 1: 20 ms of PCM s16le 48 kHz
 // mono, which the hub encodes), then the payload.
 // Hub to client: text {op:'speaking', user_id, speaking}, {op:'error',
@@ -89,7 +89,7 @@ export class VoiceRooms {
   private rechecking: Promise<void> | null = null
   private changedAgain = false
   // Open talk rooms: the thread, and the person whose room it is.
-  private talkRooms = new Map<string, { userId: string; guildId: string }>()
+  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint }>()
   // The Talk bot's user (hub.ts sets it from the bots), or none.
   talkBot: string | null = null
   readonly speed: VoiceSpeed
@@ -115,6 +115,21 @@ export class VoiceRooms {
     const room = this.talkRooms.get(channelId)
     const c = room && this.byUser.get(room.userId)
     return c && c.talk && c.channelId === channelId && this.connections.has(c) ? { userId: c.userId, deviceId: c.deviceId } : undefined
+  }
+
+  /** Whether he has read this message with his eyes while he talks: it stood on the screen he talks from as he touched
+   *  it, or he read the thread on another device. That this one marks the open thread as read says nothing. */
+  hasRead(channelId: string, messageId: string) {
+    const room = this.talkRooms.get(channelId)
+    return room !== undefined && (room.seen.has(messageId) || BigInt(messageId) <= room.readTo)
+  }
+
+  readOn(deviceId: string, userId: string, entries: Array<[channelId: string, messageId: string]>) {
+    for (const [channelId, messageId] of entries) {
+      const room = this.talkRooms.get(channelId)
+      if (room?.userId !== userId || this.talker(channelId)?.deviceId === deviceId) continue
+      if (BigInt(messageId) > room.readTo) room.readTo = BigInt(messageId)
+    }
   }
 
   /** What the Talk bot's voice does as he speaks over it: `low` while it may be only an "mhm", `full` again, or `cut`,
@@ -295,7 +310,7 @@ export class VoiceRooms {
   // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
   // but one may have joined before) that is not the Talk bot is put out.
   private openTalk(c: Connection) {
-    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId! })
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n })
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.user_id !== this.talkBot && s.guild_id) this.putOut(s.guild_id, s.user_id)
     }
@@ -325,13 +340,18 @@ export class VoiceRooms {
   }
 
   private control(c: Connection, text: string) {
-    let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown; rate?: unknown; on?: unknown }
+    let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown; rate?: unknown; on?: unknown; ids?: unknown }
     try {
       message = JSON.parse(text)
     } catch {
       return
     }
     if (this.byUser.get(c.userId) === c && this.speed.message(c, message)) return
+    if (message.op === 'seen') {
+      const room = c.talk && this.byUser.get(c.userId) === c ? this.talkRooms.get(c.channelId) : undefined
+      if (room && Array.isArray(message.ids)) for (const id of message.ids.slice(0, 100)) if (typeof id === 'string' && /^\d{1,20}$/.test(id) && room.seen.size < 1000) room.seen.add(id)
+      return
+    }
     if (message.op !== 'state') return
     const selfMute = message.self_mute === true
     const selfDeaf = message.self_deaf === true

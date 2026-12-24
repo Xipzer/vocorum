@@ -82,3 +82,12 @@ test('when a run began, by its last line: rounded down as Kimaki does', () => {
   expect(runBegan('-# *using some/model ⋅ build*', at)).toBeNull()
   expect(runBegan('-# ✗ No credit left.', at)).toBeNull()
 })
+
+test('each sentence tells how far it goes into its message, and over the end of the one before', () => {
+  const said: unknown[] = []
+  const s = new Sentences((words, reaches) => said.push([words, ...reaches.map(({ id, end }) => `${id} ${end}`)]))
+  s.update('m1', 'All done. The rest')
+  s.update('m2', 'follows here. Bye')
+  s.flush()
+  expect(said).toEqual([['All done.', 'm1 10'], ['The rest follows here.', 'm1 18', 'm2 14'], ['Bye', 'm2 17']])
+})

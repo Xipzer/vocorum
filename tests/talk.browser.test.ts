@@ -743,6 +743,20 @@ test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the
   await context.close()
 }, 90_000)
 
+test.skipIf(!ready)('what stands on the screen as he touches it counts as read in a talk, and an open thread alone does not', async () => {
+  const { context, page } = await open('phone')
+  await talkTo(page)
+  const agents = page.locator('.chat-history [id^="m-"][data-agent]')
+  const id = (await agents.last().getAttribute('id'))!.slice(2), first = (await agents.first().getAttribute('id'))!.slice(2)
+  await page.waitForTimeout(1500)
+  expect(hub.voice.hasRead(demo.thread.id, id)).toBe(false)
+  await agents.last().dispatchEvent('pointerdown')
+  await waitFor(() => hub.voice.hasRead(demo.thread.id, id) || undefined)
+  const above = await agents.first().evaluate((row) => row.getBoundingClientRect().bottom <= row.closest('.chat-history')!.getBoundingClientRect().top)
+  if (above) expect(hub.voice.hasRead(demo.thread.id, first)).toBe(false)
+  await context.close()
+}, 60_000)
+
 test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await hub.store.revokeBot('talk')
   await hub.reload()

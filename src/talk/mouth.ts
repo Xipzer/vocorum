@@ -21,13 +21,14 @@ export class Mouth {
     this.play = play
   }
 
-  say(sentence: string) {
-    this.running = this.running.then(() => this.speak(sentence)).catch((error: Error) => {
+  /** `made`: all of its sound was handed over. */
+  say(sentence: string, made?: () => void) {
+    this.running = this.running.then(() => this.speak(sentence, made)).catch((error: Error) => {
       if (!this.cancelled) log('talk: the voice failed:', error.message)
     })
   }
 
-  private async speak(text: string) {
+  private async speak(text: string, made?: () => void) {
     if (this.cancelled) return
     const response = await fetch(`${this.voice.url}/speak`, {
       method: 'POST',
@@ -39,6 +40,7 @@ export class Mouth {
     const sound = new Float32Array(await response.arrayBuffer())
     if (this.cancelled) return
     for (let i = 0; i < sound.length; i += PIECE) this.play(sound.subarray(i, i + PIECE))
+    made?.()
   }
 
   /** Until all of it is made, with what is still added meanwhile. */

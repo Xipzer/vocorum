@@ -34,7 +34,7 @@ export function runBegan(content: string, postedAt: number): number | null {
 }
 
 // Each closed code block as "Code omitted.", and nothing from a block still being written on.
-function readable(text: string): string {
+export function readable(text: string): string {
   const closed = text.replace(/```[\s\S]*?```/g, ' Code omitted. ')
   const open = closed.indexOf('```')
   return open < 0 ? closed : closed.slice(0, open)
@@ -67,46 +67,54 @@ export function spoken(text: string): string {
 
 const END = /([.!?…]+["')\]]*)(\s+|$)/g
 
+/** How far into the words of a message a sentence goes. The end of one message and the start of the next can be one. */
+export type Reach = { id: string; end: number }
+
 /** One reply, sentence by sentence as its messages come and grow. What is left at a message's end waits
  *  for flush(). */
 export class Sentences {
-  private said = new Map<string, number>()
+  private at = new Map<string, number>()
   private tail = ''
   private tailOf = ''
-  private say: (sentence: string) => void
+  private say: (sentence: string, reaches: Reach[]) => void
 
-  constructor(say: (sentence: string) => void) {
+  constructor(say: (sentence: string, reaches: Reach[]) => void) {
     this.say = say
   }
 
   update(id: string, content: string) {
     const text = readable(agentText(content))
-    const from = this.said.get(id) ?? 0
+    const from = this.at.get(id) ?? 0
     // An edit that wrote over what is said: nothing of it is said again.
     if (text.length <= from) return
     let fresh = text.slice(from)
+    let before: Reach[] = []
     // Words left at another message's end go with this one; this message's own are in `fresh` again.
-    if (from === 0 && this.tail && this.tailOf !== id) fresh = `${this.tail} ${fresh}`
+    if (from === 0 && this.tail && this.tailOf !== id) {
+      before = [{ id: this.tailOf, end: (this.at.get(this.tailOf) ?? 0) + this.tail.length }]
+      fresh = `${this.tail} ${fresh}`
+    }
     let last = 0
     for (const m of fresh.matchAll(END)) {
       const end = m.index + m[0].length
-      this.emit(fresh.slice(last, end))
+      this.emit(fresh.slice(last, end), [...before, { id, end: text.length - fresh.length + end }])
       last = end
     }
     this.tail = fresh.slice(last)
     this.tailOf = id
-    this.said.set(id, text.length - (text.endsWith(this.tail) ? this.tail.length : 0))
+    this.at.set(id, text.length - (text.endsWith(this.tail) ? this.tail.length : 0))
   }
 
   flush() {
     const rest = this.tail
-    this.said.set(this.tailOf, (this.said.get(this.tailOf) ?? 0) + rest.length)
+    const end = (this.at.get(this.tailOf) ?? 0) + rest.length
+    this.at.set(this.tailOf, end)
     this.tail = ''
-    this.emit(rest)
+    this.emit(rest, [{ id: this.tailOf, end }])
   }
 
-  private emit(text: string) {
+  private emit(text: string, reaches: Reach[]) {
     const words = spoken(text)
-    if (/[\p{L}\p{N}]/u.test(words)) this.say(words)
+    if (/[\p{L}\p{N}]/u.test(words)) this.say(words, reaches)
   }
 }

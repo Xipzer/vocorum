@@ -91,6 +91,8 @@ export class SoundOut extends Readable {
   private over = false
   private speech = new Stretch()
   private left = new Float32Array(0)
+  private taken = 0
+  private marks: Array<{ at: number; played: () => void }> = []
   private encoder: OpusEncoder | null = null
   private pace: () => number
 
@@ -127,6 +129,8 @@ export class SoundOut extends Readable {
       have = all
     }
     this.left = have.slice(FRAME)
+    const at = this.taken - this.speech.waiting
+    while (this.marks[0] && this.marks[0].at <= at) this.marks.shift()!.played()
     const pcm = Buffer.alloc(FRAME * 2)
     for (let i = 0; i < FRAME; i++) pcm.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(have[i]! * 32767))), i * 2)
     return (this.encoder ??= opusEncoder(VOICE_RATE)).encode(pcm, FRAME)
@@ -153,7 +157,13 @@ export class SoundOut extends Readable {
 
   play(sound: Float32Array) {
     this.speech.push(sound)
+    this.taken += sound.length
     this.kick()
+  }
+
+  /** Tells once all that is queued until now is played; never when it is cut off before. */
+  mark(played: () => void) {
+    this.marks.push({ at: this.taken, played })
   }
 
   finish() {
@@ -164,6 +174,7 @@ export class SoundOut extends Readable {
   /** Drops what is queued and ends cleanly: destroyed, the player would error and skip its silence, and
    *  the listener would hear the last syllable buzz on. */
   cutOff() {
+    this.marks = []
     this.speech.clear()
     this.left = new Float32Array(0)
     this.finish()

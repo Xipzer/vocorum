@@ -25,7 +25,7 @@ async function room(channel: string) {
   })
   const told: unknown[] = []
   ws.on('message', (data, binary) => { if (!binary && JSON.parse(String(data)).op === 'voice') told.push(JSON.parse(String(data))) })
-  return { told, leave: async () => { ws.close(); await closed } }
+  return { told, send: (message: object) => ws.send(JSON.stringify(message)), leave: async () => { ws.close(); await closed } }
 }
 
 beforeAll(async () => {
@@ -162,6 +162,37 @@ test('what the Talk bot says of its voice reaches the device he talks from, in t
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(r.told).toEqual(['low', 'full', 'cut'].map((voice) => ({ op: 'voice', user_id: t.hub.voice.talkBot, voice })))
   } finally {
+    await r.leave()
+  }
+})
+
+test('what he has not heard goes with his turn, less what he has read, and no reader of the chat sees it', async () => {
+  const told: Array<string[] | undefined> = []
+  const post = t.hub.api.postMessage.bind(t.hub.api)
+  t.hub.api.postMessage = (v, channel, body, how) => (told.push(how?.unheard), post(v, channel, body, how))
+  const me = t.config.ownerUserId
+  const read = (device: TestDevice, id: string) => device.json('/client/read', { method: 'PUT', json: { read: { [thread]: id } } })
+  const other = await pairedDevice(t.hub, 'owner-tablet')
+  const r = await room(thread)
+  try {
+    const at = BigInt(generateSnowflake())
+    const unheard = [1n, 2n, 3n].map((n) => ({ id: String(at + n), from: `Answer ${n}` }))
+    const turn = async (more: object = { unheard }) => (await say(talk, { channel_id: thread, user_id: me, content: 'Go on', ...more })).status
+    expect(await turn({})).toBe(200)
+    // The device he talks from marks the open thread as read by itself, also in his pocket.
+    await read(owner, String(at + 3n))
+    expect(await turn()).toBe(200)
+    // It stood on the screen as he touched it; then he reads on another device.
+    r.send({ op: 'seen', ids: [String(at + 2n), 'x', 7] })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(await turn()).toBe(200)
+    await read(other, String(at + 1n))
+    expect(await turn()).toBe(200)
+    expect(told).toEqual([[], ['Answer 1', 'Answer 2', 'Answer 3'], ['Answer 1', 'Answer 3'], ['Answer 3']])
+    for (const wrong of ['x', [{ id: 'x', from: 'y' }], [{ id: '1', from: 'y'.repeat(101) }], [null]]) expect(await turn({ unheard: wrong })).toBe(400)
+    expect(JSON.stringify(await owner.json(`/client/channels/${thread}/messages`))).not.toMatch(/unheard|Answer 1/)
+  } finally {
+    t.hub.api.postMessage = post
     await r.leave()
   }
 })

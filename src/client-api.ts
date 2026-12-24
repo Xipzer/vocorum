@@ -431,6 +431,7 @@ export class ClientApi {
       const pick = (value: unknown) => Object.entries((value ?? {}) as Record<string, unknown>).filter((e): e is [string, string] => /^\d{1,20}$/.test(e[0]) && visible.has(e[0]) && typeof e[1] === 'string' && /^\d{1,20}$/.test(e[1])).slice(0, 5000)
       const entries = await this.pastOwn(v.userId, pick(body['read']))
       await this.hub.store.markRead(v.userId, entries)
+      this.hub.voice.readOn(v.device.id, v.userId, entries)
       // "Mark unread": read up to just before that message, even if that moves back.
       const unread = pick(body['unread']).map(([channelId, messageId]): [string, string] => [channelId, String(BigInt(messageId) - 1n)])
       await this.hub.store.setRead(v.userId, unread)
@@ -1685,7 +1686,7 @@ export class ClientApi {
   // spoken: the Talk bot posts what he said in the thread's talk room (talk-post.ts); the message is
   // marked talk: true. Never taken from a body: a client cannot mark a typed message as spoken.
   // grow: the send is the author's last message made longer (talk-post.ts), and takes its place.
-  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false, grow }: { spoken?: boolean; grow?: Grow } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
+  async postMessage(v: Viewer, channelId: string, body: Body, { spoken = false, grow }: { spoken?: boolean; grow?: Grow; unheard?: string[] } = {}): Promise<Awaited<ReturnType<ClientApi['post']>>> {
     return (await this.submitMessage(v, channelId, body, spoken, grow)).message
   }
 

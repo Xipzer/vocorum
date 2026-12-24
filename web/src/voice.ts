@@ -173,6 +173,28 @@ export function holdTalk(down: boolean) {
   sendState()
 }
 
+// In a talk he may still read: what stands on the screen as he touches the messages is told to the hub, so that the
+// agent does not repeat it aloud (src/voice.ts hasRead). An open thread alone says nothing: it may be in his pocket.
+let looks = 0
+function looked(e: Event) {
+  if (looks || !ui.talk || !(e.target instanceof Element)) return
+  const list = e.target.closest('.chat-history')
+  if (!list) return
+  // Once where he touched it, and once where a throw of the list has come to rest.
+  const tell = () => {
+    const ws = session?.ws
+    if (!ui.talk || ws?.readyState !== WebSocket.OPEN) return
+    const { top, bottom } = list.getBoundingClientRect()
+    const ids = [...list.querySelectorAll('[id^="m-"][data-agent]')].filter((row) => { const r = row.getBoundingClientRect(); return r.bottom > top && r.top < bottom }).map((row) => row.id.slice(2))
+    if (ids.length) ws.send(JSON.stringify({ op: 'seen', ids: ids.slice(-100) }))
+  }
+  looks = window.setTimeout(() => {
+    tell()
+    looks = window.setTimeout(() => { looks = 0; tell() }, 1200)
+  }, 300)
+}
+if (typeof document !== 'undefined') for (const on of ['pointerdown', 'touchmove', 'wheel']) document.addEventListener(on, looked, { capture: true, passive: true })
+
 // His speed for the agent's voice, kept by the hub for every device of his.
 export function setSpeed(rate: number) {
   if (!ui.speed || session?.ws.readyState !== WebSocket.OPEN) return

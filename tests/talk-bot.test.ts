@@ -582,3 +582,34 @@ test('two people wait in two rooms when it starts: both open at once, and one th
   for (const ws of sockets) ws.close()
   await waitFor(() => bot.openRooms.length === 0, { timeout: 15_000 })
 }, 90_000)
+
+test('with his next turn the agent learns what he has not heard, from where the voice stopped, and only once', async () => {
+  const told: Array<string[] | undefined> = []
+  const post = t.hub.api.postMessage.bind(t.hub.api)
+  t.hub.api.postMessage = (v, channel, body, how) => (told.push(how?.unheard), post(v, channel, body, how))
+  const room = await talk()
+  try {
+    says('What is new today?')
+    await posted('What is new today?')
+    await answers('This one he hears to the end.', FOOTER)
+    await waitFor(() => room.heard.frames > 90)
+    await waitFor(() => Date.now() - room.heard.last > 300)
+    await answers('This is said. Here he speaks over it, and what comes from here on until its end he does not hear at all.')
+    await waitFor(() => said.length === 3)
+    await waitFor(() => room.heard.frames > 130 && Date.now() - room.heard.last < 100)
+    await wait(2300)
+    await room.loud(700)
+    await answers('-# ┣ shell _Run the tests_', 'The shop is down since noon.', FOOTER)
+    await wait(300)
+    says('And what about the lamps?')
+    await posted('And what about the lamps?')
+    says('Are you still there now?')
+    await waitFor(() => told.length === 3)
+    expect(told).toEqual([[], ['Here he speaks over it, and what comes from here on until', 'The shop is down since noon.'], expect.anything()])
+    // He paused only: both halves are one message, and it brings the same.
+    expect(told[2]).toEqual(told[1])
+  } finally {
+    t.hub.api.postMessage = post
+    await room.leave()
+  }
+}, 60_000)

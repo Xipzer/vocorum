@@ -2,7 +2,7 @@
 // thread as his own message, marked talk: true, so the thread's agent answers it like a typed one.
 //
 //   POST /hub/talk/messages  (Bot token of the machine named "talk")
-//     { channel_id, user_id, content, nonce?, joins? }
+//     { channel_id, user_id, content, nonce?, joins?, unheard? }
 //     ─▶ he is in that thread's talk room now, from a device of his that is not revoked
 //     ─▶ posted as him, with his permissions there (the same path as his own send), marked talk: true
 //     ─▶ one row in talk_posts (who, from which device, which thread, which message, by which bot)
@@ -14,6 +14,9 @@
 // these in its place, both or neither. Only for a turn this bot posted for him, there, from the same device, in the
 // last minute, that nobody has answered or reacted to; the line a run begins with is no answer. Else 409.
 
+// `unheard`: the agent's answers he has not heard, or not from the quoted words on. What he has read meanwhile is
+// left out (voice.ts hasRead); the rest goes with this one message to the agent, and to nobody who reads the chat.
+
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import type { Grow } from './client-api.ts'
@@ -24,6 +27,7 @@ import { checkForSecrets } from './vault.ts'
 export const TALK_MACHINE = 'talk'
 const MAX_CHARS = 4000
 const JOINS_MS = 60_000
+const MOST_UNHEARD = 8
 const RUN_BEGINS = /^-# \*using [^\n]*\*\s*$/
 
 export async function postSpoken(hub: Hub, req: http.IncomingMessage, machine: string) {
@@ -43,14 +47,22 @@ export async function postSpoken(hub: Hub, req: http.IncomingMessage, machine: s
   if (!device || device.revokedAt || hub.userOf(device) !== userId) throw new HttpError(409, 'He is not in the talk room of this thread now')
   const joins = body['joins']
   if (joins !== undefined && typeof joins !== 'string') throw new HttpError(400, 'joins: a message id')
+  const unheard = notHeard(body['unheard']).filter(({ id }) => !hub.voice.hasRead(channelId, id)).slice(-MOST_UNHEARD)
   checkForSecrets({ content })
   const grow = joins === undefined ? undefined : longer(hub, joins, content, { channelId, userId, deviceId: device.id, machine })
-  const message = await hub.api.postMessage({ userId, device }, channelId, { content, ...(nonce !== undefined && { nonce, enforce_nonce: true }) }, { spoken: true, grow })
+  const message = await hub.api.postMessage({ userId, device }, channelId, { content, ...(nonce !== undefined && { nonce, enforce_nonce: true }) }, { spoken: true, grow, unheard: unheard.map(({ from }) => from) })
   await hub.store.db.execute({
     sql: 'INSERT OR IGNORE INTO talk_posts (message_id, channel_id, user_id, device_id, machine, at) VALUES (?, ?, ?, ?, ?, ?)',
     args: [message.id, channelId, userId, device.id, machine, Date.now()],
   })
   return message
+}
+
+function notHeard(value: unknown): Array<{ id: string; from: string }> {
+  if (value === undefined) return []
+  const ok = (u: unknown) => typeof u === 'object' && u !== null && /^\d{1,20}$/.test(String((u as { id?: unknown }).id)) && typeof (u as { from?: unknown }).from === 'string' && (u as { from: string }).from.length <= 100
+  if (!Array.isArray(value) || value.length > 40 || !value.every(ok)) throw new HttpError(400, 'unheard: up to 40 of { id, from }')
+  return value
 }
 
 // The hearing may have ended the first half like a sentence.

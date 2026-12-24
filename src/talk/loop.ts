@@ -235,8 +235,9 @@ export class TalkLoop {
     return mouth
   }
 
-  say(sentence: string) {
-    ;(this.mouth ?? this.beginReply()).say(sentence)
+  /** `heard`: it was said to its end. */
+  say(sentence: string, heard?: () => void) {
+    ;(this.mouth ?? this.beginReply()).say(sentence, heard && (() => this.out!.mark(heard)))
   }
 
   /** Until it is said, or cut off. */

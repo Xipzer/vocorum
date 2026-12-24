@@ -49,6 +49,11 @@ export class Stretch {
     return out
   }
 
+  /** Samples pushed and not played yet. */
+  get waiting() {
+    return this.len - this.next
+  }
+
   /** What pull() could not take, as it is: the end of a sentence, at most about 50 ms. */
   flush(): Float32Array | null {
     const out = this.next < this.len ? this.buf.slice(this.next, this.len) : null
