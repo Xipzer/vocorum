@@ -35,10 +35,10 @@ const say = (thread: string, content: string) => t.hub.twin.simulateUserMessage(
 // How often Kimaki's database is looked for: once for each look.
 function looks() {
   let n = 0
-  const exists = fs.existsSync
-  vi.spyOn(fs, 'existsSync').mockImplementation((file) => {
+  const open = fs.openSync
+  vi.spyOn(fs, 'openSync').mockImplementation((file, ...how) => {
     if (String(file) === path.join(dir, 'kimaki.db')) n++
-    return exists(file)
+    return open(file, ...how)
   })
   return () => n
 }

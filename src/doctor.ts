@@ -10,6 +10,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createClient } from '@libsql/client'
+import { kimakiDbMade } from './kimaki-db.ts'
 import { openSqlite } from './sqlite.ts'
 import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { awayHere } from './connect-machine.ts'
@@ -280,7 +281,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   }
 
   const kimakiData = path.join(paths.root, 'kimaki-data', 'kimaki.db')
-  if (fs.existsSync(kimakiData)) {
+  if (kimakiDbMade(kimakiData)) {
     const db = createClient({ url: `file:${kimakiData}` })
     try {
       const dirs = (await db.execute('SELECT DISTINCT directory FROM channel_directories').catch(() => ({ rows: [] }))).rows.map((r) => String(r['directory']))

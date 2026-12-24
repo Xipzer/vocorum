@@ -108,6 +108,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   const db = sessionsDb()
   try {
+    await db.execute('PRAGMA journal_mode = WAL')
     await db.execute('CREATE TABLE thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT NOT NULL)')
     await db.execute({ sql: 'INSERT INTO thread_sessions VALUES (?, ?)', args: [demo.thread.id, `ses_${'a'.repeat(26)}`] })
   } finally { db.close() }

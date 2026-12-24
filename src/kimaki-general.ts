@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { initHub, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { DiscordRest } from './discord/rest.ts'
+import { kimakiDbMade } from './kimaki-db.ts'
 
 type Channel = { id: string; name: string; type: number; parent_id?: string | null; position?: number }
 type Message = { author?: { id?: string } }
@@ -34,7 +35,7 @@ const defaultDirectory = (dataDir: string) => path.resolve(dataDir, 'projects', 
 async function defaultRow(db: string, directory: string, waitMs: number, stopped: () => boolean | Promise<boolean>) {
   const until = Date.now() + waitMs
   for (;;) {
-    if (fs.existsSync(db)) {
+    if (kimakiDbMade(db)) {
       const conn = new DatabaseSync(db, { readOnly: true })
       try {
         conn.exec('PRAGMA busy_timeout = 5000')
@@ -42,7 +43,7 @@ async function defaultRow(db: string, directory: string, waitMs: number, stopped
         const row = rows.find((r) => path.resolve(r.directory) === directory)
         if (row) return row.channel_id
       } catch {
-        // Its tables are made on its first start.
+        // Not read this time.
       } finally {
         conn.close()
       }

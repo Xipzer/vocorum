@@ -40,6 +40,7 @@ async function freshKimaki(machine: string, { personSays }: { personSays?: strin
   const directory = path.join(result.dataDir, 'projects', 'kimaki')
   fs.mkdirSync(result.dataDir, { recursive: true })
   const db = new DatabaseSync(path.join(result.dataDir, 'kimaki.db'))
+  db.exec('PRAGMA journal_mode = WAL')
   db.exec(`CREATE TABLE IF NOT EXISTS channel_directories (channel_id TEXT PRIMARY KEY NOT NULL, directory TEXT NOT NULL, channel_type TEXT NOT NULL, guild_id TEXT, created_at TEXT);
     CREATE TABLE IF NOT EXISTS guild_categories (guild_id TEXT PRIMARY KEY NOT NULL, category_id TEXT, audio_category_id TEXT)`)
   db.prepare('INSERT INTO channel_directories (channel_id, directory, channel_type, guild_id) VALUES (?, ?, ?, ?)').run(own.id, directory, 'text', guild)

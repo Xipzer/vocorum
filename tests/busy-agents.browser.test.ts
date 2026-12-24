@@ -300,6 +300,7 @@ const sent: Record<string, string> = {}
 function run(kimakiDir: string, threadId: string, ago: number) {
   const session = `session_fixture_${threadId}`
   const db = new DatabaseSync(path.join(kimakiDir, 'kimaki.db'))
+  db.exec('PRAGMA journal_mode = WAL')
   db.exec('CREATE TABLE IF NOT EXISTS thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT)')
   db.prepare('INSERT OR REPLACE INTO thread_sessions VALUES (?,?)').run(threadId, session)
   db.close()

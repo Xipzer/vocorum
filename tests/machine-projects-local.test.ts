@@ -36,6 +36,7 @@ const rest = (process.env.TEST_HUB_URL ?? process.env.KIMAKI_GATEWAY_PROXY_URL.r
   const channel = await r.json()
   fs.mkdirSync(dataDir, { recursive: true })
   const db = new DatabaseSync(path.join(dataDir, 'kimaki.db'))
+  db.exec('PRAGMA journal_mode = WAL')
   db.exec('CREATE TABLE IF NOT EXISTS channel_directories (channel_id TEXT PRIMARY KEY, directory TEXT NOT NULL, channel_type TEXT NOT NULL, guild_id TEXT)')
   db.prepare('INSERT INTO channel_directories VALUES (?, ?, ?, ?)').run(channel.id, dir, 'text', guild)
   process.stdout.write('Added <#' + channel.id + '> for ' + dir + '\\n')

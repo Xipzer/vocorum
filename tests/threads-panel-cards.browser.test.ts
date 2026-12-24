@@ -111,6 +111,7 @@ beforeAll(async () => {
   await thread(kimaki, 'working', 14 * MIN, alice, 'Speed up cold start', 'Cold start takes four seconds on the laptop. Find out where the time goes and cut it down.', async (th) => {
     // The run's start comes from the session journal, as on a real machine.
     const db = new DatabaseSync(path.join(kimakiDir, 'kimaki.db'))
+    db.exec('PRAGMA journal_mode = WAL')
     db.exec('CREATE TABLE IF NOT EXISTS thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT)')
     db.prepare('INSERT OR REPLACE INTO thread_sessions VALUES (?,?)').run(th.id, 'session_fixture_w')
     db.close()

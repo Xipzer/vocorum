@@ -127,6 +127,7 @@ beforeAll(async () => {
   // One of the seven is at work, a quarter of an hour into its run (the start comes from the
   // session journal, as on a real machine).
   const db = new DatabaseSync(path.join(kimakiDir, 'kimaki.db'))
+  db.exec('PRAGMA journal_mode = WAL')
   db.exec('CREATE TABLE IF NOT EXISTS thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT)')
   db.prepare('INSERT OR REPLACE INTO thread_sessions VALUES (?,?)').run(ids[WORKING]!, 'session_fixture_w')
   db.close()

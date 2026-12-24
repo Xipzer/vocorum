@@ -38,6 +38,7 @@ const guild = { id: process.env.HUB_TEST_GUILD }
 const own = await api('POST', '/guilds/' + guild.id + '/channels', { name: 'kimaki', type: 0 })
 fs.mkdirSync(data, { recursive: true })
 const db = new DatabaseSync(path.join(data, 'kimaki.db'))
+db.exec('PRAGMA journal_mode = WAL')
 db.exec('CREATE TABLE IF NOT EXISTS channel_directories (channel_id TEXT PRIMARY KEY NOT NULL, directory TEXT NOT NULL, channel_type TEXT NOT NULL, guild_id TEXT, created_at TEXT)')
 db.prepare("INSERT INTO channel_directories (channel_id, directory, channel_type, guild_id) VALUES (?, ?, 'text', ?)").run(own.id, path.join(data, 'projects', 'kimaki'), guild.id)
 db.close()

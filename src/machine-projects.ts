@@ -24,6 +24,7 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { match, readJson } from './http.ts'
+import { kimakiDbMade } from './kimaki-db.ts'
 import { keptCommand } from './kimaki-setup.ts'
 import { botTokenKey, sha256 } from './store.ts'
 import type { Hub } from './hub.ts'
@@ -199,14 +200,14 @@ export class MachineProjects {
 
   private async localProjects(dataDir: string) {
     const file = path.join(dataDir, 'kimaki.db')
-    if (!fs.existsSync(file)) return []
+    if (!kimakiDbMade(file)) return []
     const db = new DatabaseSync(file, { readOnly: true })
     let rows: Array<{ channel_id: string; directory: string }> = []
     try {
       db.exec('PRAGMA busy_timeout = 5000')
       rows = db.prepare("SELECT channel_id, directory FROM channel_directories WHERE channel_type = 'text'").all() as typeof rows
     } catch {
-      // Its tables are made on its first start.
+      // Not read this time.
     } finally {
       db.close()
     }

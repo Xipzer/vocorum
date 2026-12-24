@@ -28,6 +28,7 @@ import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, saveConfig, type HubConfig, type HubPaths } from './config.ts'
+import { kimakiDbMade } from './kimaki-db.ts'
 import { readEnv, runningPid } from './platform.ts'
 
 const run = promisify(execFile)
@@ -249,7 +250,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
     const first = spawn(bin!, [...pre, ...botArgs], { env, cwd: p.workspace, stdio: 'ignore' })
     const { createClient } = await import('@libsql/client')
     const saved = async () => {
-      if (!fs.existsSync(path.join(p.dataDir, 'kimaki.db'))) return false
+      if (!kimakiDbMade(path.join(p.dataDir, 'kimaki.db'))) return false
       const db = createClient({ url: `file:${path.join(p.dataDir, 'kimaki.db')}` })
       try {
         return Number((await db.execute('SELECT count(*) AS n FROM bot_tokens')).rows[0]?.['n'] ?? 0) > 0

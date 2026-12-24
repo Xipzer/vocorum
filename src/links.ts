@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { readable, THREAD_TYPES, type View } from './access.ts'
 import type { Hub } from './hub.ts'
+import { kimakiDbMade } from './kimaki-db.ts'
 import { plainText } from './sessions.ts'
 import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './writers.ts'
 import { hideSpoilers } from './spoiler-text.ts'
@@ -54,7 +55,7 @@ export function kimakiDirs(root: string): string[] {
 
 function kimakiDatabases(root: string): string[] {
   const dirs = kimakiDirs(root)
-  return dirs.flatMap((dir) => ['kimaki.db', 'discord-sessions.db'].map((f) => path.join(dir, f))).filter((f) => fs.existsSync(f))
+  return dirs.flatMap((dir) => ['kimaki.db', 'discord-sessions.db'].map((f) => path.join(dir, f))).filter((f) => (f.endsWith('kimaki.db') ? kimakiDbMade(f) : fs.existsSync(f)))
 }
 
 // Every message that can hold a reference, in pages.
