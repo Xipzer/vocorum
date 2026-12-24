@@ -1483,32 +1483,32 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
 // A Components V2 media gallery where the message places it. One picture shows up to 600
 // wide, as Discord shows a one-item gallery; several share Discord's mosaic. `missing`: the
 // attachment for which no local original is available.
-export type GalleryItem = Viewable & { spoiler?: boolean; missing?: Attachment }
+export type GalleryItem = Viewable & { spoiler?: boolean; missing?: Attachment; attachment?: Attachment }
 
 /** All galleries of one message in their order: the viewer goes on from one to the next, as numbered pictures each stand in
  *  a gallery of their own. What a cover hides is in none of them. */
 export type GalleryGroup = { of: object; items: GalleryItem[] }
-export const MessageGalleries = createContext<GalleryGroup[]>([])
+export const MessageGalleries = createContext<{ groups: GalleryGroup[]; posted?: Posted }>({ groups: [] })
 
 /** `of`: the component it is drawn from. */
 export function Gallery({ items, of }: { items: GalleryItem[]; of: object }) {
   // The open lightbox owns a snapshot, including its holds and copy sources.
   // Retire it on the same boundaries as ordinary message attachments.
-  const scope = useAccessScope(), all = useContext(MessageGalleries)
+  const scope = useAccessScope(), { groups } = useContext(MessageGalleries)
   if (scope === null) return null
   const known = (list: GalleryItem[]) => list.map(i => [i.url, i.name, i.video, i.spoiler, i.missing?.id])
-  const key = JSON.stringify([scope, known(items), all.map((g) => known(g.items))])
+  const key = JSON.stringify([scope, known(items), groups.map((g) => known(g.items))])
   return <GallerySet key={key} items={items} of={of} />
 }
 
 function GallerySet({ items, of }: { items: GalleryItem[]; of: object }) {
-  const all = useContext(MessageGalleries)
+  const { groups, posted } = useContext(MessageGalleries)
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   const tiles = useRef<HTMLDivElement>(null)
   const show = (index: number, own: Viewable[]) => {
-    const at = all.findIndex((g) => g.of === of)
+    const at = groups.findIndex((g) => g.of === of)
     if (at < 0) return setView({ items: own, index })
-    const before = all.slice(0, at).flatMap((g) => g.items), after = all.slice(at + 1).flatMap((g) => g.items)
+    const before = groups.slice(0, at).flatMap((g) => g.items), after = groups.slice(at + 1).flatMap((g) => g.items)
     setView({ items: [...before, ...own, ...after], index: before.length + index })
   }
   const live = items.filter((i) => !i.missing)
@@ -1518,10 +1518,10 @@ function GallerySet({ items, of }: { items: GalleryItem[]; of: object }) {
       {lone ? (
         <VideoAttachment a={{ id: lone.url, filename: lone.name, size: lone.size ?? 0, url: lone.url, proxy_url: lone.url, width: lone.width, height: lone.height, spoiler: lone.spoiler }} onOpen={inline => show(0, [{ ...lone, inline }])} />
       ) : (
-        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={show} single={{ maxW: 600, maxH: 350 }} />
+        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={show} onWorkspace={(i) => live[i]!.attachment && workspaceRun(live[i]!.attachment!)} onDraw={posted?.draw} single={{ maxW: 600, maxH: 350 }} />
       )}
       {items.map((i, n) => i.missing && <SpoilerCover key={n} spoiler={Boolean(i.spoiler) || isSpoiler(i.missing)}><MissingFile a={i.missing} caption={i.alt} spoiler={i.spoiler} /></SpoilerCover>)}
-      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current?.closest<HTMLElement>('.message') ?? tiles.current} onClose={() => setView(null)} />}
+      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current?.closest<HTMLElement>('.message') ?? tiles.current} onClose={() => setView(null)} posted={posted} />}
     </div>
   )
 }

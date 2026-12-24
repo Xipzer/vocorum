@@ -11,7 +11,7 @@ import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
-import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, MessageGalleries, type GalleryGroup, type GalleryItem } from './Media.tsx'
+import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, MessageGalleries, type GalleryGroup, type GalleryItem, type Posted } from './Media.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { useGuest } from './guests/frames.ts'
 
@@ -304,6 +304,7 @@ export function galleryItem(item: { media?: { url?: string; proxy_url?: string; 
     video: a ? kindOf(a) === 'video' : /\.(mp4|webm|mov|m4v)$/i.test(url.split('?')[0]!),
     spoiler: Boolean(item.spoiler),
     missing: a && unavailableFile(a) ? a : undefined,
+    attachment: a,
   }
 }
 
@@ -331,12 +332,12 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
 
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */
 /** `files`: the message's attachments, which galleries and File components show in place. */
-export function Components({ onFirstOpened, ...props }: Parameters<typeof ComponentList>[0] & { /** Given: the first usable select opens by itself, then this is called. */ onFirstOpened?: () => void }) {
+export function Components({ onFirstOpened, posted, ...props }: Parameters<typeof ComponentList>[0] & { posted?: Posted; /** Given: the first usable select opens by itself, then this is called. */ onFirstOpened?: () => void }) {
   const pending = useContext(Pending)
   const first = useMemo(() => (onFirstOpened && !props.disabled ? { select: firstSelect(props.components), opened: onFirstOpened } : null), [onFirstOpened, props.disabled, props.components])
   const outer = useContext(OpenFirst)
   // Always the same tree: an open list survives being told it has opened.
-  const galleries = useMemo(() => galleriesOf(props.components, props.files ?? []), [props.components, props.files])
+  const galleries = useMemo(() => ({ groups: galleriesOf(props.components, props.files ?? []), posted }), [props.components, props.files, posted])
   const list = <OpenFirst.Provider value={first ?? outer}><MessageGalleries.Provider value={galleries}><ComponentList {...props} /></MessageGalleries.Provider></OpenFirst.Provider>
   return pending ? list : <AnswerScope>{list}</AnswerScope>
 }

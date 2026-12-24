@@ -35,9 +35,16 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 1000 }, fa
       }
       await p.keyboard.press('ArrowRight')
       await expect.poll(src).toBe('p5.png')
+      // Whose it is, and what every picture offers.
+      expect(await viewer.locator('.lightbox-author').innerText()).toBe('Workstation')
+      if (name === 'iPad') expect(await viewer.locator('.lightbox-react').count()).toBe(1)
       if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/numbered-${name}-${engine}.png` })
       await p.keyboard.press('Escape')
       await viewer.waitFor({ state: 'detached' })
       expect(await row.getByRole('button', { name: 'Show spoiler' }).count()).toBeGreaterThan(0)
+      if (!touch) {
+        await row.getByRole('button', { name: 'Open p2.png' }).click({ button: 'right' })
+        await p.getByRole('menuitem', { name: 'Draw and Send Back' }).waitFor()
+      }
     } finally { await p.context().close() }
   }, 60_000)

@@ -1781,7 +1781,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
+        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} posted={posted} onFirstOpened={pickerOpened} />}
         </Answers></NoAnswerScope>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
         {pendingReactions.map(({ emoji, on, nonce }) => (
