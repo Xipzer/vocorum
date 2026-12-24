@@ -2,9 +2,11 @@
 // src/agent-programs in the hub's own folder, a hub of its own, a home folder of its own, no service, and a model that
 // is a few lines below. Nothing of this computer's own Kimaki, OpenCode or settings is read or changed.
 //
-//   node scripts/try-first-start.mjs [--serve <a Kimaki package>] [--keep]
+//   node scripts/try-first-start.mjs [--serve <a Kimaki package>] [--keep] [--sign-in]
 //
 // With --serve the package is handed out at the address src/agent-programs names (http://127.0.0.1:8099/<its name>).
+// With --sign-in nobody has a plan at first: OpenCode's free models (here a stand-in at its limit) fail the question, then
+// a plan is signed in (a stand-in under a real plan's name).
 // Each line below is something the public page promises. Exit 0: all of it works here.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -53,6 +55,7 @@ const seen = []
 http.createServer(async (req, res) => {
   let body = ''
   for await (const part of req) body += part
+  if (req.url.startsWith('/free')) return res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '86400' }).end(JSON.stringify({ type: 'error', error: { type: 'FreeUsageLimitError', message: 'Free usage limit reached' } }))
   const { messages = [], tools = [] } = JSON.parse(body || '{}')
   const at = messages.findLastIndex((m) => m.role === 'user' && /Question \d+/.test(JSON.stringify(m.content)))
   // One message may hold two: the one that was interrupted and the one that did it. The thread's name is a question too.
@@ -75,10 +78,20 @@ http.createServer(async (req, res) => {
 const served = arg('--serve')
 if (served) http.createServer((req, res) => { req.url === `/${path.basename(served)}` ? fs.createReadStream(served).pipe(res) : res.writeHead(404).end() }).listen(FILES, '127.0.0.1')
 fs.mkdirSync(path.join(home, '.config/opencode'), { recursive: true })
-fs.writeFileSync(path.join(home, '.config/opencode/opencode.json'), JSON.stringify({
+const SIGN_IN = process.argv.includes('--sign-in')
+fs.writeFileSync(path.join(home, '.config/opencode/opencode.json'), JSON.stringify(SIGN_IN ? {
+} : {
   model: 'standin/one',
   providers: { standin: { name: 'Stand-in', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: `http://127.0.0.1:${MODEL}/v1`, apiKey: 'none' }, models: { one: { name: 'One', reasoning: true, limit: { context: 100000, output: 1000 } } } } },
 }))
+
+if (SIGN_IN) {
+  // The list of all models, as OpenCode has it for a stranger, with two plans in it.
+  const model = (id, family, cost) => ({ id, name: id, family, tool_call: true, reasoning: true, attachment: false, temperature: true, release_date: '2026-12-01', last_updated: '2026-12-01', modalities: { input: ['text'], output: ['text'] }, open_weights: false, limit: { context: 100000, output: 1000 }, cost: { input: cost, output: cost } })
+  const plan = (id, api, ...models) => ({ id, name: id, env: [`${id.toUpperCase()}_API_KEY`], npm: '@ai-sdk/openai-compatible', api: `http://127.0.0.1:${MODEL}/${api}`, models: Object.fromEntries(models.map((one) => [one.id, one])) })
+  env.OPENCODE_MODELS_PATH = path.join(home, 'models.json')
+  fs.writeFileSync(env.OPENCODE_MODELS_PATH, JSON.stringify({ opencode: plan('opencode', 'free', model('small-free', 'small', 0)), deepseek: plan('deepseek', 'v1', model('large', 'large', 9), model('everyday-flash', 'deepseek-flash', 1), model('everyday', 'deepseek-pro', 2)) }))
+}
 
 let cookie = ''
 const ask = async (at, json, method = json ? 'POST' : 'GET') => {
@@ -160,7 +173,13 @@ await line('The agent is connected and answers in Home #general', async () => {
   if (first.code !== 0) throw new Error(first.said.slice(-500))
   const state = await ask('/client/state')
   general = state.channels.find((c) => c.type === 0 && c.name === 'general').id
-  await answered(await question())
+  if (!SIGN_IN) return answered(await question())
+  const n = await question()
+  await until('The free model gives up', async () => { thread ??= (await ask('/client/state')).threads.find((t) => t.parent_id === general)?.id ?? null; return thread && /imit/.test(JSON.stringify(await said(thread)).replace('tight limits', '')) }, 60_000)
+  if (!(await said(general)).some((m) => m.content.includes('/login')) && !(await said(thread)).some((m) => m.content.includes('/login'))) throw new Error('Nothing says how to sign in')
+  const signed = spawnSync(process.execPath, [path.join(hub, 'kimaki/node_modules/kimaki/dist/cli.js'), 'login', 'deepseek', '--key', 'made-up', '--data-dir', path.join(hub, 'kimaki-data')], { env: { ...env, ...own }, cwd: home, encoding: 'utf8', windowsHide: true })
+  if (signed.status !== 0) throw new Error(`login: ${signed.stdout}${signed.stderr}`)
+  await answered(n, 40_000)
 })
 if (thread) {
   await line('A second message in the same thread', async () => answered(await question()))
