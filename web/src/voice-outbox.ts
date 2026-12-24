@@ -286,26 +286,24 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   const { failed: _before, final: _stood, ...again } = given
   // Storage kept less of it than was written. An upload the hub already has can still go.
   const cut = given.revision?.size !== undefined && given.revision.size !== given.blob.size
-  let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf }
   const inReach = store.data.online && reached
   const quiet = Boolean(how.quiet)
+  // A post joins a public thread and opens an archived one again: what he pressed Send on, a resend by itself does
+  // too. One left or archived since is his to open: only a new press does it.
+  const channelId = voiceChannel(key)
+  const left = () => Boolean(store.data.state?.left_threads?.includes(channelId))
+  const archived = () => Boolean(store.channel(channelId)?.thread_metadata?.archived)
+  const into = quiet ? given.into : { archived: archived(), left: left() }
+  let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf, into }
   // Tried again by itself, it still holds nothing back: a line that swallows it would hold the words at each try.
   if (!quiet) passed.delete(key)
   set(key, { draft: d, sending: true })
   ended(nonce)
-  const channelId = voiceChannel(key)
-  // A post joins a public thread. A new press there can opt back in; an
-  // outstanding upload or an automatic resend must not undo a later leave.
-  const left = () => store.data.state?.left_threads?.includes(channelId)
-  const protectLeave = quiet || !left()
-  // Likewise a thread archived since: only a new press opens it again.
-  const archived = () => Boolean(store.channel(channelId)?.thread_metadata?.archived)
-  const protectArchive = quiet || !archived()
   const lostAccess = () => {
     const channel = store.channel(channelId)
     if (!channel) return true
     if (!THREAD_TYPES.has(channel.type)) return false
-    return (protectLeave && left()) || (protectArchive && archived()) || channel.permissions == null ||
+    return (left() && !into?.left) || (archived() && !into?.archived) || channel.permissions == null ||
       !canSend(channel) || !can(P.VIEW_CHANNEL | P.ATTACH_FILES, channel)
   }
   // Remember a withdrawal even if the grant returns before the upload does.
