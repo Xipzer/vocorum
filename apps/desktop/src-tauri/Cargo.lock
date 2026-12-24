@@ -7039,6 +7039,7 @@ dependencies = [
  "block2",
  "bytes",
  "core-foundation 0.10.1",
+ "dispatch2",
  "ed25519-dalek 3.0.0",
  "flate2",
  "futures-util",

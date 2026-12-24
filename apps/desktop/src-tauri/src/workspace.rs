@@ -20,9 +20,10 @@
 use std::borrow::Cow;
 
 use tauri::http::{header, Request, Response, StatusCode};
-use tauri::{AppHandle, UriSchemeResponder};
+use tauri::AppHandle;
 
 use crate::homes::{shell, Home};
+use crate::protocol::Answer;
 
 pub const SCHEME: &str = "hubws";
 
@@ -119,7 +120,7 @@ fn refuse(status: StatusCode, message: &'static str) -> Response<Cow<'static, [u
     .unwrap()
 }
 
-pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: Answer) {
   let Some(home) = shell(app).of(page) else { return responder.respond(refuse(StatusCode::NOT_FOUND, "Not found.")) };
   tauri::async_runtime::spawn(async move { responder.respond(fetch(&home, request).await) });
 }
