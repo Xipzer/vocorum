@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { call } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
 import { because, failureText } from '../failure.ts'
 import { Icon } from '../icons.tsx'
@@ -22,6 +23,8 @@ type Range = (typeof RANGES)[number]
 // Limits first: what the page is for. What the owner uses of the app itself is its second view.
 const VIEWS = [['plans', 'Limits'], ['activity', 'Activity']] as const
 type View = (typeof VIEWS)[number][0]
+
+const kept = known<UsageReport>()
 
 // In front as the accent, watched beside it as the same colour, dimmer.
 function Bar({ front, watched = 0, whole }: { front: number; watched?: number; whole: number }) {
@@ -139,7 +142,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
   const state = useUsageState()
   const [view, setView] = useState<View>('plans')
   const [days, setDays] = useState<Range>(7)
-  const [report, setReport] = useState<UsageReport | null>(null)
+  const [report, setReport] = useState<UsageReport | null>(() => kept.get('7') ?? null)
   const [error, setError] = useState<string | null>(null)
   // The numbers could not be read: reading again is the way on. A switch or Clear is pressed again itself.
   const [unread, setUnread] = useState(false)
@@ -148,15 +151,24 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
   const [again, setAgain] = useState(0)
   useEffect(() => {
     let live = true
+    const range = String(days)
     // What this window has counted and not yet posted is in the answer too.
     void flushNow()
       .then(() => call<UsageReport>(`/client/x/usage/report?days=${days}`))
       .then(
-        (r) => live && (setReport(r), setError(null)),
-        (e: unknown) => live && (setUnread(true), setError(because('Couldn’t load the counts.', e))),
+        (r) => {
+          kept.set(range, r)
+          if (live) (setReport(r), setError(null))
+        },
+        (e: unknown) => {
+          if (refused(e)) kept.drop(range)
+          // Not the numbers of the range he came from.
+          if (live) (setReport(kept.get(range) ?? null), setUnread(true), setError(because('Couldn’t load the counts.', e)))
+        },
       )
     return () => void (live = false)
   }, [days, again])
+  useWhenBack(unread && error !== null, () => setAgain((n) => n + 1))
   const on = state?.on ?? report?.on ?? false
   const toggle = (next: boolean) => {
     setBusy(true)

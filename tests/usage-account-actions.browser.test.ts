@@ -47,7 +47,7 @@ async function usage(p: Page) {
   await p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' }).waitFor()
 }
 
-const items = (p: Page) => p.locator('.sheet-layer .sheet-item').allInnerTexts().then((all) => all.map((t) => t.split('\n')[0]!.trim()))
+const items = (p: Page) => p.locator('.sheet-layer .sheet-item').allInnerTexts().then((all) => all.map((t) => t.trim().split('\n')[0]!))
 
 test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions; removing asks which machines first', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })

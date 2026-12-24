@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
 import { MachineFace, spendText } from '../Accounts.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
 import { because } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
@@ -16,6 +17,8 @@ import { store, useMachineName } from '../store.ts'
 import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
 
 type Answer = { accounts: PlanAccount[] }
+
+const kept = known<PlanAccount[]>()
 
 function Limit({ limit, now }: { limit: PlanLimit; now: number }) {
   const used = share(limit)
@@ -147,7 +150,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
 }
 
 export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
-  const [accounts, setAccounts] = useState<PlanAccount[] | null>(null)
+  const [accounts, setAccounts] = useState<PlanAccount[] | null>(() => { const was = kept.get(''); return was ? asOf(was, Date.now()) : null })
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const [now, setNow] = useState(Date.now())
@@ -157,8 +160,14 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
       // A hub from before it kept plans and keys (no plan-usage in its features) is not asked.
       store.data.state?.features?.includes('plan-usage')
         ? void call<Answer>('/client/usage/plans').then(
-            (a) => live && (setAccounts(asOf(a.accounts, Date.now())), setError(null), setNow(Date.now())),
-            (e: Error) => live && setError(because('Couldn’t load the limits.', e)),
+            (a) => {
+              kept.set('', a.accounts)
+              if (live) (setAccounts(asOf(a.accounts, Date.now())), setError(null), setNow(Date.now()))
+            },
+            (e: Error) => {
+              if (refused(e)) kept.drop('')
+              if (live) (refused(e) && setAccounts(null), setError(because('Couldn’t load the limits.', e)))
+            },
           )
         : setAccounts([])
     read()
@@ -171,6 +180,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
       off()
     }
   }, [again])
+  useWhenBack(error !== null, () => setAgain((n) => n + 1))
   // What was read stays while a later look fails: only the line above it says so.
   const failed = <FormError retry={() => setAgain((n) => n + 1)}>{error}</FormError>
   if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
