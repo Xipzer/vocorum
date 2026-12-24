@@ -271,3 +271,36 @@ test('an import run again after the End does not bring them back', async () => {
   await structure()
   expect(await inside()).toBe(0)
 })
+
+test('who is kept from the agents stays so when he leaves and is let in again, until the owner takes the role away', async () => {
+  const kept = await role('No-Kimaki'), other = await role('Painter'), zoe = await person('zoe'), toni = await person('toni')
+  await give(toni.id, [await role('Doorkeeper', P.MANAGE_GUILD)])
+  await give(zoe.id, [other, kept])
+  const named = async (ids: string[]) => (await t.hub.twin.prisma.role.findMany({ where: { id: { in: ids } } })).map((r) => r.name.toLowerCase())
+  const roles = async (id = zoe.id) => named(JSON.parse((await t.hub.twin.prisma.guildMember.findUniqueOrThrow({ where: { guildId_userId: { guildId: home, userId: id } } })).roles))
+  const back = () => toni.device.json(`/client/guilds/${home}/invites`, { method: 'POST', json: { user_id: zoe.id } })
+  const seen: string[][] = []
+  bot.on('guildMemberAdd', (m) => { if (m.id === zoe.id) seen.push(m.roles.cache.map((r) => r.id).filter((id) => id !== home)) })
+  const leave = () => zoe.device.json(`/client/guilds/${home}/members/${zoe.id}`, { method: 'DELETE' })
+  // Known to the one who lets her in from another server they share.
+  const { id: second } = await owner.json('/client/guilds', { method: 'POST', json: { name: 'Second' } })
+  for (const { id } of [zoe, toni]) await t.hub.community.letIn(second, id)
+  await leave()
+  await back()
+  expect(await roles()).toEqual(['no-kimaki'])
+  // The agents' own way in hears it in the same moment as the coming back.
+  await waitFor(() => seen.length === 1)
+  expect(await named(seen[0]!)).toEqual(['no-kimaki'])
+  await give(zoe.id, [])
+  await leave()
+  await back()
+  expect(await roles()).toEqual([])
+  // Also where Discord takes a member away and has him again.
+  const nora = { user: { id: '1300000000000000088', username: 'nora' }, roles: [] as string[] }
+  const listed = () => t.hub.community.structure(home, { roles: [], members: [nora], channels: [] })
+  await listed()
+  await give(nora.user.id, [kept])
+  await t.hub.community.gone(home, [nora.user.id])
+  await listed()
+  expect(await roles(nora.user.id)).toEqual(['no-kimaki'])
+})

@@ -756,9 +756,9 @@ export class DigitalDiscord {
   }
 
   // A person joins or leaves a guild: GUILD_MEMBER_ADD / GUILD_MEMBER_REMOVE.
-  async addGuildMember({ guildId, userId }: { guildId: string; userId: string }): Promise<void> {
+  async addGuildMember({ guildId, userId, roles = [] }: { guildId: string; userId: string; roles?: string[] }): Promise<void> {
     if (await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } } })) return
-    const member = await this.prisma.guildMember.create({ data: { guildId, userId }, include: { user: true } })
+    const member = await this.prisma.guildMember.create({ data: { guildId, userId, roles: JSON.stringify(roles) }, include: { user: true } })
     this.server?.gateway.broadcast(GatewayDispatchEvents.GuildMemberAdd, { ...memberToAPI(member), guild_id: guildId })
   }
 

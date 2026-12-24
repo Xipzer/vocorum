@@ -12,7 +12,7 @@ import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags, readAppliedTags, readAvailableTags, type ForumTag } from 'discord-digital-twin/src/forum-tags'
 import { channelToAPI, messageToAPI } from 'discord-digital-twin/src/serializers'
-import { P } from './access.ts'
+import { keepsFromAgents, P } from './access.ts'
 import { attemptOf } from './attempts.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
@@ -57,6 +57,7 @@ export class Community {
     this.ready ??= (async () => {
       // What an import set once (kind: role, member, overwrites); later imports leave those alone.
       // invited: let in on the hub, so their place does not follow Discord. left: gone, from Discord or from the hub.
+      // barred: kept from the agents by a role as they left; it is theirs again when they come back.
       await this.db.execute('CREATE TABLE IF NOT EXISTS discord_imported (kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id))')
       await this.db.execute('CREATE TABLE IF NOT EXISTS guild_emoji (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, animated INTEGER NOT NULL DEFAULT 0)')
     })()
@@ -106,6 +107,9 @@ export class Community {
   async leaves(guildId: string, userId: string) {
     await this.init()
     await this.mark('left', [`${guildId}:${userId}`])
+    const member = await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { roles: true } })
+    const bars = await this.bars(guildId)
+    if (member && (JSON.parse(member.roles) as string[]).some((id) => bars.includes(id))) await this.mark('barred', [`${guildId}:${userId}`])
     await this.hub.twin.removeGuildMember({ guildId, userId })
     // Access ends now, not when the removal's event is next dispatched.
     this.hub.access.invalidate()
@@ -143,7 +147,17 @@ export class Community {
   async comesBack(guildId: string, userId: string) {
     await this.init()
     await this.unmark('left', [`${guildId}:${userId}`])
-    await this.hub.twin.addGuildMember({ guildId, userId })
+    await this.hub.twin.addGuildMember({ guildId, userId, roles: await this.barOf(guildId, userId) })
+    await this.unmark('barred', [`${guildId}:${userId}`])
+  }
+
+  private async bars(guildId: string) {
+    return (await this.prisma.role.findMany({ where: { guildId }, select: { id: true, name: true } })).filter((r) => keepsFromAgents(r.name)).map((r) => r.id)
+  }
+
+  // Whom the hub's owner kept from the agents stays kept from them: to leave and be let in again, by whoever may invite, is no way round it.
+  private async barOf(guildId: string, userId: string) {
+    return (await this.imported('barred', [`${guildId}:${userId}`])).size ? (await this.bars(guildId)).slice(0, 1) : []
   }
 
   private async unmark(kind: string, ids: string[]) {
@@ -195,13 +209,14 @@ export class Community {
         continue
       }
       await this.hub.twin.mirrorUser({ id, username: m.user.username ?? 'unknown', globalName: m.user.global_name ?? null, avatar: m.user.avatar ?? null, bot: m.user.bot ?? false })
-      const data = { nick: m.nick ?? null, roles: JSON.stringify((m.roles ?? []).filter((r) => known.has(r) && r !== guildId)), ...(m.joined_at && { joinedAt: new Date(m.joined_at) }) }
+      const data = { nick: m.nick ?? null, roles: JSON.stringify([...new Set([...(m.roles ?? []).filter((r) => known.has(r) && r !== guildId), ...(await this.barOf(guildId, id))])]), ...(m.joined_at && { joinedAt: new Date(m.joined_at) }) }
       await this.prisma.guildMember.upsert({ where: { guildId_userId: { guildId, userId: id } }, create: { guildId, userId: id, ...data }, update: data })
       out.members_added++
     }
     const joined = keys.filter((k) => !membersDone.has(k) && !k.endsWith(`:${owner}`))
     await this.mark('member', joined)
     await this.unmark('left', joined)
+    await this.unmark('barred', joined)
     await this.unmark('invited', joined)
 
     // Channel overwrites, on channels of this guild only.

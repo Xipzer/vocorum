@@ -31,6 +31,8 @@ export const DEFAULT_EVERYONE = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.SEND_MESSAG
 
 export const decidesAgents = (roleName: string) => /^(no-)?kimaki$/i.test(roleName.trim())
 
+export const keepsFromAgents = (roleName: string) => /^no-kimaki$/i.test(roleName.trim())
+
 export const THREAD_TYPES: ReadonlySet<number> = new Set([10, 11, 12])
 
 export function parseBits(value: unknown): bigint {
