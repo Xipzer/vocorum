@@ -47,7 +47,7 @@ for (const kind of kinds)
           if (el?.getAnimations().length) break
           await new Promise(requestAnimationFrame)
         }
-        const el = document.querySelector<HTMLElement>(card)!, all = document.getAnimations().filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime))
+        const el = document.querySelector<HTMLElement>(card)!, all = document.getAnimations().filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime) && !(a.effect as KeyframeEffect).target?.closest('[data-leaving]'))
         const at = (share: number) => { for (const a of all) a.currentTime = (a.effect!.getComputedTiming().endTime as number) * share; return new DOMMatrix(getComputedStyle(el).transform).m42 }
         for (const a of all) a.pause()
         let share = 0
@@ -55,6 +55,8 @@ for (const kind of kinds)
       }, kind.card)
       await kind.open(p)
       await held
+      // What it was chosen from is gone: as long as that is still drawn there, a press is nobody's.
+      await expect.poll(() => p.locator('[data-leaving]').count()).toBe(0)
       const from = await look(p, kind.card, ...kind.dim)
       expect(from.down, 'still on its way').toBeGreaterThan(20)
       await stroke(p, { x: 195, y: Math.min(820, from.y + 24) }, 'down', [[15, 40], [30, 90], [40, 140], [40, 400]], true)

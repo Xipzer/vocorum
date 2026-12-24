@@ -131,7 +131,8 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
       if (suggested) {
         setName(suggested.slice(0, 100))
         setAsk({ state: 'suggested' })
-        field.current?.focus()
+        // On a touch screen the keyboard is his to call: it would come up seconds after his press, under the finger on Save.
+        if (!window.matchMedia('(pointer: coarse)').matches) field.current?.focus()
       } else setAsk({ state: 'none', note: answer?.note?.trim() || 'No suggestion' })
     } catch (e) {
       if (pending.current !== controller) return

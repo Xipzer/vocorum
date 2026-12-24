@@ -80,6 +80,31 @@ test.skipIf(!behaviour)('with a suggester: the dialog suggests, the owner edits,
   await fixture.t.hub.twin.prisma.channel.update({ where: { id: fixture.demo.thread.id }, data: { name: NAME } })
 }, 60_000)
 
+test.skipIf(!behaviour)('a suggestion that arrives: a computer writes on in the field, a phone leaves its keyboard to him', async () => {
+  for (const size of ['laptop', 'phone'] as const) {
+    const p = await fixture.page(SIZES[size], { 'fixture.suggestMs': '400' })
+    await fixture.go(p, `#/c/${fixture.demo.thread.id}`)
+    if (size === 'laptop') await fromRow(fixture, p)
+    else {
+      await p.locator('.chat-header .chat-title').tap()
+      await p.getByRole('button', { name: 'More options' }).tap()
+      await p.getByRole('menuitem', { name: 'Rename' }).tap()
+    }
+    const typing = () => field(p).evaluate((el) => el === document.activeElement)
+    const suggest = () => dialog(p).getByRole('button', { name: 'Suggest' })
+    await (size === 'laptop' ? suggest().click() : suggest().tap())
+    await dialog(p).getByText('Suggested by Assistant. Edit it or save.').waitFor()
+    expect(await typing(), size).toBe(size === 'laptop')
+    // Where he was writing already, he goes on.
+    await field(p).focus()
+    await suggest().evaluate((el: HTMLElement) => el.click())
+    await dialog(p).getByText('Assistant is thinking').waitFor()
+    await dialog(p).getByText('Suggested by Assistant. Edit it or save.').waitFor()
+    expect(await typing(), `${size}, writing`).toBe(true)
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('no name: the note when given, else "No suggestion"; a failure says so; the field keeps its text', async () => {
   for (const [mode, line] of [['none', 'No suggestion'], ['note:model offline', 'model offline'], ['error:The thread could not be read', 'No name was suggested. The thread could not be read']] as const) {
     const p = await fixture.page(SIZES.laptop, { 'fixture.suggest': mode })
