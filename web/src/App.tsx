@@ -935,7 +935,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const guest = isGuest(store.data.state)
     const edit: SheetAction[] = guest ? [] : [{ label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }]
     const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) })
-    const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void orNotDone(api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []
+    const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void store.setThreadClosed(thread.id, !thread.thread_metadata?.archived).catch(store.failed) }] : []
     // Asks first, on the thread's own Delete page: it cannot be undone.
     const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
     const stop: SheetAction[] = state === 'busy' && session && supportsStop(session) ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => stopOrSay(session) }] : []
@@ -2098,8 +2098,9 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // listed while he has it open, pinned it, or something in it waits for him.
   const waits = (t: Channel) => unread(t) || (mentionCounts[t.id] ?? 0) > 0
   const closedListed = (t: Channel) => t.id === current || pins.rank.has(t.id) || waits(t)
+  // One he just closed has a place kept while the hub has not answered: refused, it comes back to it.
   if (!holding || !sessionsRead) hold.current = null
-  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: new Set(listedNow.visible), opened: new Set(),
+  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: new Set([...listedNow.visible, ...store.closing()]), opened: new Set(),
     closed: new Set(state.threads.filter((t) => t.thread_metadata?.archived && closedListed(t)).map((t) => t.id)) }
   if (hold.current && current) hold.current.opened.add(current)
   const threadList = useMemo(() => {

@@ -12,6 +12,7 @@
 // (deferred-delete.ts), and settings that read the hub again before they trust an answer.
 
 import { ApiError, call, within } from './api.ts'
+import { because } from './failure.ts'
 import { writer } from './input-owner.ts'
 
 export const WAIT_MS = 60_000
@@ -29,6 +30,10 @@ export const hubAway = (error: unknown) => error instanceof ApiError && [0, 502,
 /** He called it off or a later press took its place (nothing to say, no text), or `text` says why it was not sent. */
 export const calledOff = (text = '') => new ApiError(0, text, 'called-off')
 export const isCalledOff = (error: unknown) => error instanceof ApiError && error.reason === 'called-off'
+/** The failure of what he pressed, said by name, and why: "The message was not pinned. Can't reach the hub." */
+export const notDoneFor = (error: unknown, notDone: string): unknown =>
+  isCalledOff(error) ? error : hubAway(error) ? new ApiError(0, `${notDone} Can't reach the hub.`) : new Error(because(notDone, error), { cause: error })
+export const orNotDone = <T>(action: Promise<T>, notDone: string): Promise<T> => action.catch((error) => { throw notDoneFor(error, notDone) })
 export const UNSURE = 'The hub did not answer. The change may have been made: check it before you try again.'
 
 type Init = RequestInit & { json?: unknown }

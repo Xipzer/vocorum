@@ -5,12 +5,13 @@
 // writes go through). "Back" is the
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
-import { because } from './failure.ts'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { store } from './store.ts'
 import { hubIsBack, hubRestarts } from './voice.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
+
+export { orNotDone } from './writes.ts'
 
 // A planned restart: before it closes the sockets the hub says HUB_RESTARTING ({update}: an update
 // is installing), which comes the same way whether the page holds its socket or the app's shell
@@ -209,10 +210,3 @@ export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, w
 }
 // An older hub does not know an attempt again: there it is sent once.
 holdWrites((send, held) => whenHubAnswers(send, { ...held, again: held.again === 'attempt' ? Boolean(store.data.state?.features?.includes('attempts')) : held.again }))
-
-/** `action` with its failure said by name, and why: "The message was not pinned. Can't reach the hub." */
-export const orNotDone = <T>(action: Promise<T>, notDone: string): Promise<T> =>
-  action.catch((error) => {
-    if (isCalledOff(error)) throw error
-    throw hubAway(error) ? new ApiError(0, `${notDone} Can't reach the hub.`) : new Error(because(notDone, error), { cause: error })
-  })

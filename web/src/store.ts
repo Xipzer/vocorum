@@ -20,6 +20,7 @@ import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Av
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { forgetRuns, watchRun } from './run-watch.ts'
 import { because, failureText } from './failure.ts'
+import { notDoneFor, orNotDone } from './writes.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
@@ -1431,7 +1432,8 @@ class Store {
           if (!viewer() || saved?.includes(channelId) === edit.on) return
         }
       }
-      throw error
+      const place = this.channel(channelId), top = place && !THREAD_TYPES.has(place.type) && !isDm(place)
+      throw notDoneFor(error, top ? `The channel was not ${edit.on ? 'pinned' : 'unpinned'}.` : edit.on ? 'Not added to Favorites.' : 'Not removed from Favorites.')
     } finally {
       edit.settled = true
       if (!--batch.pending && this.favouriteBatch === batch) this.favouriteBatch = undefined
@@ -1490,6 +1492,24 @@ class Store {
   async setThreadMember(threadId: string, joined: boolean) {
     const was = !this.data.state?.left_threads?.includes(threadId)
     await this.notificationChoice(`thread:${threadId}`, () => this.threadMember(threadId, joined), () => this.threadMember(threadId, was), () => api.threadMember(threadId, joined))
+  }
+
+  // Close Thread, or open it again.
+  async setThreadClosed(threadId: string, closed: boolean) {
+    const now = this.channel(threadId)
+    if (!now?.thread_metadata) return
+    const was = Boolean(now.thread_metadata.archived)
+    const show = (archived: boolean) => {
+      const thread = this.channel(threadId)
+      if (thread?.thread_metadata) this.upsertChannel({ id: thread.id, type: thread.type, thread_metadata: { ...thread.thread_metadata, archived } })
+    }
+    await this.notificationChoice(`closed:${threadId}`, () => show(closed), () => show(was),
+      () => orNotDone(api.patchThread(threadId, { archived: closed }), closed ? 'The thread was not archived.' : 'The thread was not unarchived.'))
+  }
+
+  /** The threads he closed or opened again that the hub has not answered for. */
+  closing() {
+    return [...this.notificationWrites.keys()].flatMap((key) => (key.startsWith('closed:') ? key.slice(7) : []))
   }
 
   private threadMember(threadId: string, joined: boolean) {
@@ -3415,6 +3435,7 @@ class Store {
         if (isDm(c)) this.addUsers(c.recipients ?? [])
         // Opened again: a form left in it waits once more, and the hub says nothing of its own about that.
         if (t === 'THREAD_UPDATE' && c.thread_metadata?.archived === false && this.data.state && byId(this.data.state.threads, c.id)?.thread_metadata?.archived !== false) void this.readForms(c.id)
+        if (c.thread_metadata) this.notificationWrites.delete(`closed:${c.id}`)
         this.upsertChannel(isDm(c) ? { ...c, guild_id: DM_GUILD } : c)
         // The gateway's DM lacks the hub's own fields (machine, note): read them back.
         if (isDm(c) && !('machine' in c)) void this.refreshDms()
@@ -3780,7 +3801,7 @@ class Store {
         try {
           // Kept only where it differs from what the thread is by itself.
           const chosen = next === (this.channel(id)?.output ?? false) ? null : next
-          await api.setOutput(id, chosen)
+          await orNotDone(api.setOutput(id, chosen), 'The view was not changed.')
           if (viewer !== this.data.viewerVersion || this.data.state?.me.id !== user || !this.channel(id)) return
           this.apply('OUTPUT_VIEW', { id, output: chosen })
         } catch (error) {
@@ -3909,12 +3930,26 @@ class Store {
   async toggleBookmark(channelId: string, messageId: string) {
     const epoch = this.accountEpoch
     const was = this.data.bookmarks?.find((b) => b.message.id === messageId)
+    const key = `saved:${messageId}`
     if (!was) {
-      const saved = await api.bookmark(channelId, messageId, true)
-      if (saved && epoch === this.accountEpoch) this.upsertBookmark(saved)
+      // It shows at once with what this device has of the message; the hub's own row takes its place.
+      const message = this.data.bookmarks && this.data.messages[channelId]?.list.find((m) => m.id === messageId), place = this.channel(channelId)
+      const shown = message && place ? this.editBookmarks(key, save({ message, channel: { id: place.id, name: place.name ?? null, type: place.type, parent_id: place.parent_id ?? null }, saved_at: new Date().toISOString() }), true) : undefined
+      try {
+        const saved = await orNotDone(api.bookmark(channelId, messageId, true), 'The message was not bookmarked.')
+        // Taken away again meanwhile, or told live: that is newer than this answer.
+        if (epoch !== this.accountEpoch || shown && !this.saves.has(key, shown)) return
+        if (saved) this.upsertBookmark(saved)
+        else if (shown) this.saves.taken(key, shown)
+      } catch (error) {
+        if (epoch === this.accountEpoch && shown && this.saves.has(key, shown)) {
+          this.saves.drop(key, shown)
+          if (this.data.bookmarks) this.set({ bookmarks: unsave(messageId)(this.data.bookmarks) })
+        }
+        throw error
+      }
       return
     }
-    const key = `saved:${messageId}`
     const reads = this.bookmarkReads
     let made: { taken: number } | undefined
     await this.choose(
@@ -3927,7 +3962,7 @@ class Store {
         if (reads !== this.bookmarkReads || !givenBack(this.channel(channelId))) void this.loadInboxList('bookmarks').catch(() => {})
         else if (this.data.bookmarks) this.set({ bookmarks: save(was)(this.data.bookmarks) })
       },
-      () => api.bookmark(channelId, messageId, false),
+      () => orNotDone(api.bookmark(channelId, messageId, false), 'The bookmark was not removed.'),
     )
     if (made) this.saves.taken(key, made)
   }

@@ -1338,6 +1338,8 @@ const MessageItem = memo(function MessageItem({
   const mayReact = !reads && can(P.ADD_REACTIONS, channelId)
   const pinOk = !reads && (can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId))
   const bookmarked = useStore(() => store.isBookmarked(message.id))
+  // Deleted, and the hub has not answered yet.
+  const [going, setGoing] = useState(false)
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch(onError)
   const name = authorName(bots, message.author, writerMachine(message.author, botName))
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
@@ -1602,7 +1604,7 @@ const MessageItem = memo(function MessageItem({
       title: 'Delete message?',
       confirm: true,
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
-      groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch(onError) }]],
+      groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) } }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
   const held = usePress(openMenu, actionSignal)
@@ -1732,7 +1734,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}><MessagePlace.Provider value={{ channelId, messageId: message.id }}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -2813,7 +2815,7 @@ export function Chat({
           ...outputActions(channel, inChat),
         ],
         alerts,
-        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void orNotDone(api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
+        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void store.setThreadClosed(channel.id, !channel.thread_metadata?.archived).catch(fail)) }] : [],
         [
           ...(guest || (!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel)) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
           ...(dm ? [] : shareAction(isThread ? 'thread' : 'channel', channel)),

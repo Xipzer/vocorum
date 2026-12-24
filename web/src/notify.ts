@@ -11,6 +11,7 @@ import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 import { isDesktop } from './viewport.ts'
 import { untilTime } from './text.ts'
 import { W } from './menu-words.ts'
+import { orNotDone } from './writes.ts'
 
 // A permission prompt can outlive its viewer. Don't subscribe, unsubscribe or
 // publish its answer against the account that happens to be active later.
@@ -163,7 +164,7 @@ const kindOf = (c: Channel) => (c.type === -1 ? 'Server' : c.type === 4 ? 'Categ
 const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]): [string, number] => [`For ${d}`, ms]), ['Until I turn it back on', FOREVER]]
 
 type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void
-const setter = (id: string): Setter => (body) => void store.setNotification(id, body).catch((e) => store.fail(e, { chat: id }))
+const setter = (id: string): Setter => (body) => void orNotDone(store.setNotification(id, body), 'muted_until' in body ? body.muted_until === null ? 'Still muted.' : 'Not muted.' : 'The notification setting was not changed.').catch((e) => store.fail(e, { chat: id }))
 const durations = (set: Setter): SheetAction[] => MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))
 
 // Discord's Mute item: a submenu of how long, or Unmute while it is muted.
@@ -248,7 +249,7 @@ export function alertActions(state: HubState, place: Channel, at: SheetAt, open:
 // Thread, or Join Thread for one the person left.
 export function threadActions(state: HubState, thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction[][] {
   const left = Boolean(state.left_threads?.includes(thread.id))
-  const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e) => store.fail(e, { chat: thread.id }))
+  const member = (on: boolean) => void orNotDone(store.setThreadMember(thread.id, on), on ? 'You have not joined the thread.' : 'You have not left the thread.').catch((e) => store.fail(e, { chat: thread.id }))
   return [
     alertActions(state, thread, at, open),
     isGuest(state) ? [] : !left ? [{ label: W.leaveThread, icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: W.joinThread, icon: 'join', run: () => member(true) }],

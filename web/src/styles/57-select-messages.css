@@ -73,6 +73,7 @@
 
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
 .message.sending { opacity: 0.5; pointer-events: none; }
+.message.going { opacity: 0.5; pointer-events: none; transition: opacity var(--fast) 1s; }
 /* A send the hub refused (SendState in Chat.tsx). A wide screen: the shared error under the message
    (ErrorNote, error-note.css), which is the row's red; the mark is a phone's. */
 .send-failed { min-width: 0; }

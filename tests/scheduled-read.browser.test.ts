@@ -392,7 +392,8 @@ for (const action of ['Cancel', 'Done', 'Later']) for (const change of ['refresh
       await f.p.locator('.inbox-panel').getByRole('tab', { name: 'Reminders' }).click()
     }
     const row = f.p.locator('.reminder-row', { hasText: item.content })
-    const button = row.getByRole('button', { name: action === 'Cancel' ? 'Cancel reminder' : action, exact: true })
+    // Under way it also says so: "Done, waiting".
+    const button = row.getByRole('button', { name: action === 'Cancel' ? 'Cancel reminder' : new RegExp(`^${action}\\b`), exact: true })
     await button.click()
     if (action === 'Later') await f.p.getByRole('menuitem', { name: /In 20 minutes/ }).click()
     await expect.poll(() => f.writes.length).toBe(1)

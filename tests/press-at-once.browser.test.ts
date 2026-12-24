@@ -211,3 +211,70 @@ test.skipIf(!behaviour)('a scheduled message he cancels: the ring is in the cros
     expect(at.writes).toHaveLength(2)
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
+
+const row = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true })
+
+test.skipIf(!behaviour)('in the menu of a message: a bookmark stands there at once, a deleted one goes quiet, and a refusal says what was not done', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const last = p.locator('.message:not(.system)').last(), menu = async () => { await last.click({ button: 'right' }); await row(p, 'Copy Message Link').waitFor() }
+    const saved = await door(p, '**/client/bookmarks/**')
+    await menu()
+    await row(p, 'Bookmark Message').click()
+    await menu()
+    await row(p, 'Remove Bookmark').waitFor()
+    await p.keyboard.press('Escape')
+    await saved.answer('refuse')
+    await p.getByRole('alert').filter({ hasText: 'The message was not bookmarked. Refused here.' }).waitFor()
+    await menu()
+    await row(p, 'Bookmark Message').click()
+    await saved.answer('let')
+    await expect.poll(() => p.evaluate(async () => (await (await fetch('/client/bookmarks')).json()).bookmarks.length)).toBe(1)
+    await menu()
+    await row(p, 'Remove Bookmark').waitFor()
+
+    const gone = await door(p, '**/client/channels/*/messages/*'), id = await last.getAttribute('id')
+    await row(p, 'Delete Message').click()
+    await row(p, 'Delete').click()
+    const it = p.locator(`#${id}`), dim = () => it.evaluate((e) => Number(getComputedStyle(e).opacity))
+    await expect.poll(dim).toBeLessThan(0.6)
+    await gone.answer('refuse')
+    await p.getByRole('alert').filter({ hasText: 'The message was not deleted. Refused here.' }).waitFor()
+    await expect.poll(dim).toBe(1)
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('in the menu of a thread: closed, muted and a favourite at once, back when refused, and each refusal says what was not done', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const thread = p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`), menu = async () => { await thread.first().click({ button: 'right' }); await row(p, 'Copy Link').waitFor() }
+    const said = (text: string) => p.getByRole('alert').filter({ hasText: text }).waitFor()
+    const closing = await door(p, '**/client/channels/*')
+    await menu()
+    await row(p, 'Close Thread').click()
+    await thread.waitFor({ state: 'detached' })
+    await closing.answer('refuse')
+    await thread.waitFor()
+    await said('The thread was not archived. Refused here.')
+
+    const muting = await door(p, '**/client/notifications/*')
+    await menu()
+    await row(p, 'Mute Thread').click()
+    await row(p, 'For 1 hour').click()
+    await menu()
+    await p.getByRole('menuitem', { name: 'Unmute Thread' }).waitFor()
+    await p.keyboard.press('Escape')
+    await muting.answer('refuse')
+    await said('Not muted. Refused here.')
+
+    const stars = await door(p, '**/client/favourites/*')
+    await menu()
+    await row(p, 'Add to Favorites').click()
+    await stars.answer('refuse')
+    await said('Not added to Favorites. Refused here.')
+    await menu()
+    await row(p, 'Add to Favorites').waitFor()
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
