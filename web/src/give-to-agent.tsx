@@ -1,0 +1,245 @@
+// "Give to my agent…" in a thread's menu (R199): he points one of his agents at this thread. One card in the manner of
+// Forward: the agents he writes to, the last one chosen, words that stand ready, and Send. So the usual case is the row
+// and Send. What goes out is a message like any other, with the thread named in it; it leaves after UNDO_MS, or at once
+// when he opens that chat or leaves the app, and until then Undo takes it back with its words.
+
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import type { Channel, Guild, Message } from './api.ts'
+import { agentless } from './ConnectComputer.tsx'
+import { UNDO_MS } from './deferred-delete.ts'
+import { useDestinations } from './destinations.ts'
+import { FormError } from './ErrorNote.tsx'
+import { because } from './failure.ts'
+import { isGuest } from './guests/frames.ts'
+import { Icon } from './icons.tsx'
+import { inputOwner } from './input-owner.ts'
+import { startsThreads } from './new-thread-model.ts'
+import { send, unreached } from './outbox.ts'
+import { useSendChoice } from './SendWay.tsx'
+import { GuildMark } from './ServerRail.tsx'
+import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { machineOf, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
+import { recentVisits } from './Switcher.tsx'
+import { refusesMessage } from './takes-message.ts'
+import { headTime } from './text.ts'
+import { snowflakeTime } from './thread-list.ts'
+
+export const GIVE = 'Give to my agent…'
+const TITLE = 'Give to my agent'
+// Tried with real agents on a made-up thread: with these they read it, say where it stands and what it means for
+// their own work, and ask before they change a thing. "Go talk to this one" and "use what it did" also changed files and
+// wrote to the other agent, which was in the middle of its work.
+const READY = 'Read it and tell me in short where it stands and what matters for us here.'
+const READY_NEW = 'Read it and tell me in short where it stands and what is still open.'
+
+const isThread = (channel: Channel) => THREAD_TYPES.has(channel.type)
+const placeOf = (id: string) => { const { state } = store.data; return state?.threads.find((t) => t.id === id) ?? state?.channels.find((c) => c.id === id) }
+/** The computer whose agent answers here: in this thread, or in the project's channel with a new chat. Null where only people write. */
+function agentOf(channel: Channel): string | null {
+  const { state, sessions } = store.data
+  return machineOf(state, channel) ?? (isThread(channel) ? null : state?.threads.map((t) => (t.parent_id === channel.id ? sessions[t.id]?.machine : null)).find(Boolean) ?? null)
+}
+/** An agent reads the threads of its own computer; those of another once its Kimaki says it can (the hub's src/thread-reading.ts). */
+const reads = (about: string, by: Channel) => {
+  const thread = placeOf(about), name = agentOf(by)
+  return Boolean(thread) && (agentOf(thread!) === name || Boolean(store.data.machines?.find((m) => m.name === name)?.features?.includes('reads-threads')))
+}
+const takes = (channel: Channel | undefined, about: string): channel is Channel =>
+  Boolean(channel) && channel!.id !== about && !channel!.thread_metadata?.archived && !refusesMessage(channel!) && (isThread(channel!) || startsThreads(channel)) && agentOf(channel!) !== null
+
+// What this device keeps of it, for each account.
+const kept = (what: string) => { const { state } = store.data; return state && `give:${what}:${inputOwner(state)}` }
+const read = <T,>(what: string, none: T): T => { const key = kept(what); try { return (key && JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) || none } catch { return none } }
+function keep(what: string, value: unknown) {
+  const key = kept(what)
+  try { if (key) { if (value) localStorage.setItem(key, JSON.stringify(value)); else localStorage.removeItem(key) } } catch { /* The next card then begins with what stands ready. */ }
+}
+
+// The threads he wrote in, the last first: heard while the app is open, from whichever device he wrote.
+const RECENT = 6
+store.onEvent((type, d: Message) => {
+  if (type !== 'MESSAGE_CREATE' || !d || d.author?.id !== store.data.state?.me.id) return
+  const thread = placeOf(d.channel_id), was = read<string[]>('wrote', [])
+  if (!thread || !isThread(thread) || was[0] === thread.id || agentOf(thread) === null) return
+  keep('wrote', [thread.id, ...was.filter((id) => id !== thread.id)].slice(0, 12))
+})
+/** Those he gave to and wrote to, the last first, then those he looked at; what an agent there can read goes before what it cannot. */
+function recents(about: string): string[] {
+  const all = [...new Set([read<string>('to', ''), ...read<string[]>('wrote', []), ...recentVisits()])].map(placeOf).filter((c) => takes(c, about))
+  return [...all.filter((c) => reads(about, c)), ...all.filter((c) => !reads(about, c))].slice(0, RECENT).map((c) => c.id)
+}
+
+type Giving = { to: string; about: string; words: string; queue: boolean }
+let giving: { it: Giving; timer: number } | null = null
+const show = (id: string) => ({ label: 'Open', run: () => { leave(); sessionActions.openThread?.(id) } })
+const called = (id: string) => { const c = placeOf(id); return c ? isThread(c) ? c.name ?? 'the thread' : `a new chat in #${c.name}` : 'the thread' }
+function post({ to, about, words, queue }: Giving): string | null {
+  const name = called(to)
+  const sent = send({ channelId: to, content: `Look at <#${about}>.\n${words}`, ...(queue && { delivery: 'queue' as const }) })
+  if (!sent.saved) return sent.error
+  sent.answer.then(() => { store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, show(to)) },
+    (e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: show(to) }) })
+  return null
+}
+/** What is held for Undo goes now. */
+function leave() {
+  if (!giving) return
+  const { it, timer } = giving
+  window.clearTimeout(timer)
+  giving = null
+  const failed = post(it)
+  keep('held', null)
+  if (failed) { keep(`words:${it.about}`, it.words); store.fail(because(`Not sent to ${called(it.to)}.`, new Error(failed))) }
+}
+/** An app put away may not run again for hours: it goes first. */
+document.addEventListener('visibilitychange', () => { if (document.hidden) leave() })
+window.addEventListener('pagehide', leave)
+/** One the app was ended with. */
+const stop = store.subscribe(() => {
+  if (!store.data.state) return
+  stop()
+  const it = read<Giving | null>('held', null)
+  if (it && !giving) { giving = { it, timer: 0 }; leave() }
+})
+function give(it: Giving) {
+  leave()
+  keep('held', it)
+  keep('to', it.to)
+  keep(`words:${it.about}`, null)
+  giving = { it, timer: window.setTimeout(leave, UNDO_MS) }
+  // Put away while the card was still closing.
+  if (document.hidden) return leave()
+  store.notice(`Sending to ${called(it.to)}`, { label: 'Undo', run: () => {
+    if (giving?.it !== it) return
+    window.clearTimeout(giving.timer)
+    giving = null
+    keep('held', null)
+    if (it.words !== READY && it.words !== READY_NEW) keep(`words:${it.about}`, it.words)
+    store.notice('Not sent.', undefined, { pill: true })
+  } }, { also: show(it.to), going: true })
+}
+
+const STATE = { busy: 'running', waiting: 'waiting for you' } as Record<string, string>
+/** What tells an agent from another of its name: its channel, computer and state; and when it was last written in, where all that is the same. */
+function Agent({ channel, about, on, pick, tab }: { channel: Channel; about: string; on: boolean; pick: () => void; tab: boolean }) {
+  const machineName = useMachineName()
+  const { state, sessions } = store.data
+  const thread = isThread(channel), session = sessions[channel.id], machine = agentOf(channel)
+  const guild = store.guilds().find((g) => g.id === channel.guild_id)
+  const parent = thread ? state?.channels.find((c) => c.id === channel.parent_id)?.name : null
+  const twin = thread && state!.threads.some((t) => t !== channel && t.name === channel.name && t.parent_id === channel.parent_id)
+  const name = machine && machineName(machine), there = reads(about, channel)
+  const words = there
+    ? [thread ? parent && `#${parent}` : `#${channel.name}`, name, thread && (STATE[session?.state ?? ''] ?? 'idle'), twin && headTime(new Date(snowflakeTime(store.lasts[channel.id] ?? channel.id)).toISOString())]
+    : [`${name} can’t read this thread yet`]
+  return (
+    <button type="button" role="option" className={`give-row${on ? ' on' : ''}`} aria-selected={on} aria-disabled={!there || undefined} tabIndex={tab ? 0 : -1} onClick={() => there && pick()}>
+      {guild && <GuildMark guild={guild} className="give-mark" />}
+      <span className="give-named"><b>{thread ? channel.name : 'New chat'}</b><span>{words.filter(Boolean).join(' · ')}</span></span>
+      <i className="give-dot" aria-hidden="true" />
+    </button>
+  )
+}
+function Step({ mark, name, under, onOpen, tab }: { mark: Guild | null; name: string; under?: string; onOpen: () => void; tab: boolean }) {
+  return (
+    <button type="button" role="option" aria-selected={false} className="give-row" tabIndex={tab ? 0 : -1} onClick={onOpen}>
+      {mark ? <GuildMark guild={mark} className="give-mark" /> : <Icon name="hash" size={20} />}
+      <span className="give-named"><b>{name}</b>{under && <span>{under}</span>}</span>
+      <Icon name="chevron" size={16} />
+    </button>
+  )
+}
+
+function GiveCard({ about, finish }: { about: string; finish: (run: () => void) => void }) {
+  const thread = useStore((d) => d.state?.threads.find((t) => t.id === about))
+  const state = useStore((d) => d.state)
+  useStore((d) => d.sessions)
+  useStore((d) => d.machines)
+  const [first, setFirst] = useState(() => recents(about))
+  const [to, setTo] = useState(() => first.find((id) => reads(about, placeOf(id)!)) ?? null)
+  const [query, setQuery] = useState('')
+  const [at, setAt] = useState<{ guild: string | null; channel: string | null }>({ guild: null, channel: null })
+  const [typed, setTyped] = useState<string | null>(() => read<string | null>(`words:${about}`, null))
+  const [error, setError] = useState<string | null>(null)
+  const list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null)
+  const found = useDestinations(query)
+  const queue = useSendChoice(to ?? '')
+  const target = to ? placeOf(to) : undefined
+  const words = typed ?? (target && !isThread(target) ? READY_NEW : READY)
+
+  // The way by server, channel and thread: only what leads to an agent. With one server its channels stand there at once.
+  const channels = useMemo(() => (state?.channels ?? []).filter((c) => c.type === 0 && agentOf(c) !== null), [state])
+  const guilds = store.guilds().filter((g) => channels.some((c) => c.guild_id === g.id))
+  const only = guilds.length === 1 ? guilds[0]!.id : null
+  const guild = at.guild ?? only, channel = at.channel ? placeOf(at.channel) : undefined
+  const back = at.channel ? { to: { guild: at.guild, channel: null }, says: `#${channel?.name}` } : at.guild ? { to: { guild: null, channel: null }, says: guilds.find((g) => g.id === at.guild)?.name ?? '' } : null
+
+  const open = (next: typeof at) => { setAt(next); list.current?.scrollTo(0, 0); list.current?.focus({ preventScroll: true }) }
+  // What he takes further in, or finds, stands first in the list he began at, chosen.
+  const pick = (id: string) => {
+    setTo(id)
+    setError(null)
+    if (!first.includes(id)) setFirst([id, ...first].slice(0, RECENT))
+    if (query || back) { setQuery(''); open({ guild: null, channel: null }) }
+  }
+  const go = () => {
+    if (!to || !words.trim()) return
+    if (!placeOf(to)) return setError('That chat is no longer there. Choose another.')
+    finish(() => give({ to, about, words: words.trim(), queue }))
+  }
+  const type = (text: string) => { setTyped(text); keep(`words:${about}`, text) }
+
+  const agents = (ids: Array<Channel | undefined>) => ids.filter((c) => takes(c, about))
+  const shown = query ? agents(found.map((d) => d.channel))
+    : at.channel ? agents([channel, ...(state?.threads ?? []).filter((t) => t.parent_id === at.channel).sort((a, b) => snowflakeTime(store.lasts[b.id] ?? b.id) - snowflakeTime(store.lasts[a.id] ?? a.id))])
+      : back ? [] : agents(first.map(placeOf))
+  const ways = query || at.channel ? [] : guild ? channels.filter((c) => c.guild_id === guild) : guilds
+  const tab = Math.max(0, shown.findIndex((c) => c.id === to))
+  // Up and down through the list; Enter takes the row it is on.
+  const move = (e: KeyboardEvent) => {
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    const rows = [...list.current!.querySelectorAll<HTMLElement>('.give-row')], i = rows.indexOf(document.activeElement as HTMLElement)
+    e.preventDefault()
+    rows[Math.min(rows.length - 1, Math.max(0, i + step))]?.focus()
+  }
+  // It grows to the longest list he has seen in it, and never shrinks under his finger.
+  const tall = useRef(0)
+  useLayoutEffect(() => {
+    if (!box.current || !list.current) return
+    const holds = list.current.scrollHeight + ((box.current.querySelector('.give-back') as HTMLElement | null)?.offsetHeight ?? 0)
+    if (holds > tall.current) box.current.style.setProperty('--tall', `${tall.current = holds}px`)
+  })
+  if (!thread) return <p className="switcher-empty">This thread is no longer there.</p>
+  return (
+    <form className="give-card" onSubmit={(e) => { e.preventDefault(); go() }}>
+      <div className="give-head"><h2>{TITLE}</h2><p><Icon name="thread" size={16} /><span>{thread.name}</span></p></div>
+      <input className="forward-search" value={query} placeholder="Search" aria-label="Search agents" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const hit = shown.find((c) => reads(about, c)); if (query && hit && !e.repeat) pick(hit.id) } else move(e) }} />
+      <div ref={box} className="give-pick">
+        {back && !query && <button type="button" className="give-back" aria-label={`Back from ${back.says}`} onClick={() => open(back.to)}><Icon name="backArrow" size={18} />{back.says}</button>}
+        <div ref={list} className="give-list" role="listbox" aria-label="Which agent" tabIndex={-1} onKeyDown={move}>
+          {shown.map((c, i) => <Agent key={c.id} channel={c} about={about} on={c.id === to} pick={() => pick(c.id)} tab={i === tab} />)}
+          {ways.length > 0 && !back && shown.length > 0 && <p className="give-over" role="presentation">{guild ? 'Channels' : 'Servers'}</p>}
+          {ways.map((w, i) => 'type' in w
+            ? <Step key={w.id} mark={null} name={w.name ?? ''} tab={!shown.length && !i} onOpen={() => open({ guild: at.guild, channel: w.id })} />
+            : <Step key={w.id} mark={w as Guild} name={w.name} tab={!shown.length && !i} onOpen={() => open({ guild: w.id, channel: null })} />)}
+          {!shown.length && !ways.length && <div className="switcher-empty">Nothing matches.</div>}
+        </div>
+      </div>
+      <FormError>{error}</FormError>
+      <div className="give-foot">
+        <textarea className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
+        <button type="submit" className="button primary medium" disabled={!to || !words.trim()}>Send</button>
+      </div>
+      {queue && <p className="give-waits"><Icon name="clock" size={16} />It is working. It gets this when it is done.</p>}
+    </form>
+  )
+}
+
+const giveSheet = (about: string, at: SheetAt): SheetSpec => ({ title: TITLE, at, tablet: true, groups: [], cardClass: 'give-sheet', card: (finish) => (
+  <><DrawerClose onClick={() => finish(() => {})} /><GiveCard about={about} finish={finish} /></>
+) })
+export const giveAction = (thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction[] =>
+  agentOf(thread) === null || isGuest(store.data.state) || agentless(store.data) ? [] : [{ label: GIVE, icon: 'robot', leads: true, run: () => open(giveSheet(thread.id, at)) }]

@@ -170,9 +170,9 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
     <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
-      <Icon name={notice.bad ? 'error' : 'check'} size={18} />
-      <span>{notice.text}</span>
-      {notice.action && <button className="link-button snackbar-action" onClick={() => { store.clearNotice(notice); notice.action!.run() }}>{notice.action.label}</button>}
+      {!notice.going && <Icon name={notice.bad ? 'error' : 'check'} size={18} />}
+      <span>{notice.going ? <WaitLine>{notice.text}</WaitLine> : notice.text}</span>
+      {[notice.action, notice.also].map((a) => a && <button key={a.label} className="link-button snackbar-action" onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
       {notice.bad && (
         <button className="icon-button" onClick={() => store.clearNotice(notice)} aria-label="Dismiss">
           <Icon name="close" size={16} />
