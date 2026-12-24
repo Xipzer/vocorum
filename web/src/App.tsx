@@ -3359,15 +3359,18 @@ function Main() {
   const [jumpTo, setJumpTo] = useState<{ channelId: string; messageId: string; nonce: number; link?: boolean } | null>(null)
   // A message link (#/c/<channel>/<message>) opens the channel and jumps to the message.
   useEffect(() => {
-    const onHash = () => {
+    const onHash = (followed: boolean) => {
       const m = /^#\/c\/(\d+)\/(\d+)/.exec(location.hash)
       if (!m) return
       setJumpTo({ channelId: m[1]!, messageId: m[2]!, nonce: Date.now(), link: true })
       history.replaceState(history.state, '', `#/c/${m[1]}`)
+      // To a message of the chat he is in: the entry under it shows the same chat, so it is no Back step (layers.ts).
+      if (followed && entries.at > entries.first && entryRoutes.get(entries.at - 1) === m[1]) linkEntry()
     }
-    onHash()
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
+    onHash(false)
+    const followed = () => onHash(true)
+    window.addEventListener('hashchange', followed)
+    return () => window.removeEventListener('hashchange', followed)
   }, [])
   const [switcher, setSwitcher] = useState<'switcher' | 'shortcuts' | null>(null)
   sessionActions.shortcuts = () => setSwitcher('shortcuts')
