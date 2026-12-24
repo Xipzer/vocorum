@@ -41,7 +41,7 @@ html[data-kb-overlay] .login[data-kb-room] {
 }
 .code-input {
   width: 100%;
-  background: var(--bg-3);
+  background: var(--field-bg, var(--bg-0));
   border: 0;
   border-radius: var(--r-field);
   padding: 12px;
@@ -50,10 +50,10 @@ html[data-kb-overlay] .login[data-kb-room] {
   letter-spacing: 0.12em;
   font: 500 16px/22px var(--mono);
   outline: none;
-  box-shadow: inset 0 0 0 1px transparent;
+  box-shadow: inset 0 0 0 1px var(--field-line, var(--line-raised));
 }
 .code-input:focus {
-  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.55);
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
 }
 .code-input::placeholder {
   letter-spacing: 0;
