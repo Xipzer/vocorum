@@ -46,7 +46,7 @@ for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a list on its way as the connection went says the hub was not reached, and comes by itself after', async () => {
+test.skipIf(!behaviour)('phone: a list on its way as the connection went says it could not be loaded, and comes by itself after', async () => {
   const p = await f.page('phone', {}, { touch: true })
   try {
     const hub = await hubGap(f, p)
@@ -58,7 +58,8 @@ test.skipIf(!behaviour)('phone: a list on its way as the connection went says th
     await hub.away()
     const note = sheet(p).locator('.not-loaded')
     await note.waitFor()
-    expect(await note.innerText()).toContain('Couldn’t connect to the hub.')
+    // That the hub is away is the bar's to say, once.
+    expect((await note.innerText()).replace(/\s+/g, ' ')).toBe("Couldn't load. Retry")
     hold = false
     await hub.back()
     await sheet(p).getByRole('menuitem', { name: 'Anthropic', exact: true }).waitFor()

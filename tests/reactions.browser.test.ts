@@ -270,7 +270,7 @@ check('the Reactions list follows live reactions, says it is loading, and offers
 
   mode = 'fail'
   await dialog.getByRole('tab', { name: /🚀/ }).click()
-  await dialog.getByRole('alert').filter({ hasText: 'That didn’t work.' }).waitFor()
+  await dialog.getByRole('alert').filter({ hasText: "Couldn't load who reacted." }).waitFor()
   mode = 'pass'
   await dialog.getByRole('button', { name: 'Retry' }).click()
   await expect.poll(names).toEqual(['Kimaki'])
