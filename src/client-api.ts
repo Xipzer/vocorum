@@ -962,11 +962,8 @@ export class ClientApi {
       if (pathname === '/client/auth/app/register') {
         auth.checkPairingLock(peer, body['code'])
         const pairing = typeof body['code'] === 'string' ? await this.hub.store.findPairing(body['code']) : null
-        if (pairing && !(await this.hub.firstPairingAllowed(req, pairing.userId))) {
-          // Counted like a wrong code: a refused account cannot test codes without limit.
-          auth.noteWrongCode(peer)
-          throw new HttpError(403, 'Forbidden: this device is not on an allowed Tailscale account')
-        }
+        // Counted like a wrong code: a refused account cannot test codes without limit.
+        if (pairing) await this.hub.pairingAllowed(req, pairing.userId).catch((e: unknown) => { auth.noteWrongCode(peer); throw e })
         const registered = await auth.registerApp(body, peer)
         await this.hub.bindFirstPairing(req, registered.device)
         return sendJson(res, 200, { ...registered, device: { id: registered.device.id, name: registered.device.name } })
@@ -985,14 +982,11 @@ export class ClientApi {
     const body = await readJson(req)
     switch (pathname) {
       case '/client/auth/register/options': {
-        // From an unknown Tailscale account only a friend's own first code works, and a refused one is not spent.
+        // From an unknown Tailscale account only a friend's own first code works, from a known one only a code of whose it is. A refused code is not spent.
         auth.checkPairingLock(peer, body['code'])
         const pairing = typeof body['code'] === 'string' ? await this.hub.store.findPairing(body['code']) : null
-        if (pairing && !(await this.hub.firstPairingAllowed(req, pairing.userId))) {
-          // Counted like a wrong code: a refused account cannot test codes without limit.
-          auth.noteWrongCode(peer)
-          throw new HttpError(403, 'Forbidden: this device is not on an allowed Tailscale account')
-        }
+        // Counted like a wrong code: a refused account cannot test codes without limit.
+        if (pairing) await this.hub.pairingAllowed(req, pairing.userId).catch((e: unknown) => { auth.noteWrongCode(peer); throw e })
         // The transport address plus the Tailscale login the network gate verified; never a raw header.
         return sendJson(res, 200, await auth.registrationOptions(origin, body, peer))
       }

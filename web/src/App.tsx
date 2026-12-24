@@ -76,7 +76,7 @@ import { HubUnreachable, keyLockedWords, NEW_CERTIFICATE } from './HubUnreachabl
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
-import { deviceName, loginError } from './login.ts'
+import { accountRefused, deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
 import { ThreadCard, useSidebarPreview, useThreadCard } from './ThreadCard.tsx'
 import { BulkModelHost, modelActions } from './ModelMenus.tsx'
@@ -4154,9 +4154,9 @@ export function App() {
     setBack(shown.current && !unreachable && !(newCert && phase === 'login'))
     shown.current = unreachable
   }, [unreachable])
-  const locked = keyLocked ? keyLockedWords(appPlatform()) : null
+  const locked = keyLocked ? keyLockedWords(appPlatform()) : phase === 'error' ? accountRefused(error) : null
   // The press has the app ask the system for its key at once; the tries by the clock wait for its minute.
-  const press = () => void (locked ? signInApp().catch(() => {}) : Promise.resolve()).then(check)
+  const press = () => void (keyLocked ? signInApp().catch(() => {}) : Promise.resolve()).then(check)
   const card = (unreachable || back) && (
     <HubUnreachable
       state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}

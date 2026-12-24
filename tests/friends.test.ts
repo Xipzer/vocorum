@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type http from 'node:http'
 import { readSecret, saveConfig } from '../src/config.ts'
-import { TestDevice, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let admin: (method: string, route: string, body?: unknown) => Promise<{ status: number; json: any }>
@@ -69,6 +69,15 @@ test('a friend pairs from an account the hub has never seen, and that account be
   // Nor can the owner's own pairing code.
   const ownerCode = await t.hub.store.createPairing('owner tablet')
   await expect(new TestDevice(t.hub, { 'tailscale-user-login': 'eve@example.org' }).pair(ownerCode)).rejects.toThrow(/403/)
+  // Nor any code from the account of somebody else whom the hub knows, the owner's or a friend's: signed in, each
+  // request would be refused. It is not spent, and both ways in, a browser's and an app's, say the same.
+  for (const [login, code] of [[LOGIN, again], ['sam@example.org', ownerCode]] as const) {
+    const other = new TestDevice(t.hub, { 'tailscale-user-login': login })
+    await expect(other.pair(code)).rejects.toThrow(/403.*belongs to someone else/)
+    const app = await other.fetch('/client/auth/app/register', { method: 'POST', json: { code } })
+    expect([app.status, (await app.json() as { error: string }).error]).toEqual([403, 'Forbidden: this Tailscale account belongs to someone else'])
+    expect(await t.hub.store.codeState(code)).toBe('ready')
+  }
   // From Sam's own account it works.
   await new TestDevice(t.hub, { 'tailscale-user-login': 'sam@example.org' }).pair(again)
 })

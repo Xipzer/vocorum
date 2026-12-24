@@ -174,3 +174,23 @@ for (const theme of ['vocorum', 'dark'] as const)
       await still(p, `hub-card-fading-${size}-${theme}`)
       await p.context().close()
     }, 90_000)
+
+test.skipIf(!behaviour)('a hub that answers, and refuses the Tailscale account of this device, is not said to be out of reach', async () => {
+  for (const [error, title, way] of [
+    ['Forbidden: this Tailscale account belongs to someone else', 'Another person’s Tailscale account', 'Sign in to Tailscale with your own account.'],
+    ['Forbidden: this device is not on an allowed Tailscale account', 'Tailscale account not allowed', "ask the hub's owner to share the hub with you."],
+  ] as const) {
+    const p = await f.page('phone')
+    const refuse = (r: Parameters<Parameters<Page['route']>[1]>[0]) => r.fulfill({ status: 403, json: { error } })
+    await p.route('**/client/state*', refuse)
+    await p.goto(`${f.origin}/`)
+    const card = p.locator('.hub-unreachable')
+    await card.getByRole('heading', { name: title }).waitFor()
+    expect(await card.innerText()).toContain(way)
+    expect(await card.innerText()).not.toMatch(/can't reach|forbidden/i)
+    // Once he is on his own account it opens by itself.
+    await p.unroute('**/client/state*')
+    await p.locator('.sidebar').first().waitFor({ state: 'attached' })
+    await p.context().close()
+  }
+}, 60_000)

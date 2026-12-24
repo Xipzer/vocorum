@@ -1334,6 +1334,13 @@ export class Hub {
     return Boolean(userId && userId !== this.options.config.ownerUserId && !profile?.tailscaleLogin && !this.logins.has(login))
   }
 
+  /** Whether a device that comes this way can be this person's once paired: asked before the code is spent, or it would
+   *  be signed in and refused everything from then on. */
+  async pairingAllowed(req: http.IncomingMessage, userId: string | null) {
+    if (!(await this.firstPairingAllowed(req, userId))) throw new HttpError(403, 'Forbidden: this device is not on an allowed Tailscale account')
+    this.checkIdentity(req, userId ?? this.options.config.ownerUserId)
+  }
+
   async bindFirstPairing(req: http.IncomingMessage, device: { id: string; userId: string | null }) {
     if (device.userId && this.guests.is(device.userId)) this.guests.told(device.userId)
     const login = this.firstPairings.get(req)

@@ -128,7 +128,7 @@ export class Members {
       return { user: await this.hub.settings.profile(user.id), ...code }
     }
     const username = typeof body['username'] === 'string' ? body['username'].trim().toLowerCase() : ''
-    if (!/^[a-z0-9_.]{2,32}$/.test(username)) throw new HttpError(400, 'username must be 2 to 32 letters, digits, dots or underscores')
+    if (!/^[a-z0-9_.]{2,32}$/.test(username)) throw new HttpError(400, 'A username must be 2 to 32 letters, digits, dots or underscores')
     const known = await this.prisma.user.findFirst({ where: { username } })
     if (known) throw (await this.comesBack(v, known)) ? new KnownPerson({ id: known.id, name: known.globalName || known.username }) : new HttpError(409, 'That username is taken')
     const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? body['global_name'].trim().slice(0, 32) : null
