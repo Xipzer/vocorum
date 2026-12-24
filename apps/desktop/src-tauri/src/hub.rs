@@ -131,6 +131,8 @@ pub struct Hub {
   token: Mutex<Option<Session>>,
   /// The key store's refusal of the device key, while it lasts (read_key).
   key_refusal: std::sync::Mutex<Option<Refusal>>,
+  /// The line these connections went over is known to be dead: nothing on them is answered any more.
+  dead: tokio::sync::watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -283,7 +285,7 @@ impl Hub {
     let tls = Arc::new(tls_config(&ca)?);
     let http = Self::client(&config, tls_config_for_requests(&ca)?)?.build().map_err(|e| e.to_string())?;
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, http, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None) })
+    Ok(Hub { config, tls, http, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0 })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -321,6 +323,11 @@ impl Hub {
     *hub.token.lock().await = self.token.lock().await.clone();
     *hub.key_refusal.lock().unwrap_or_else(|e| e.into_inner()) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(hub)
+  }
+
+  /// Nothing comes over these connections any more: what still waits on one hears so now, not when TCP gives up.
+  pub fn over(&self) {
+    self.dead.send_replace(true);
   }
 
   pub fn url(&self, path_and_query: &str) -> String {
@@ -610,7 +617,7 @@ impl Hub {
     let mut retried = false;
     loop {
       let token = self.token().await?;
-      let response = self
+      let asked = self
         .http
         .request(method.clone(), self.url(path_and_query))
         .headers(headers.clone())
@@ -618,9 +625,12 @@ impl Hub {
         // A session that ran out while he is on another account is no removal: the hub looks at the key.
         .header(KEY_HEADER, &self.config.key_id)
         .body(body.clone())
-        .send()
-        .await
-        .map_err(unreachable)?;
+        .send();
+      let mut dead = self.dead.subscribe();
+      let response = tokio::select! {
+        response = asked => response.map_err(unreachable)?,
+        _ = dead.wait_for(|dead| *dead) => return Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())),
+      };
       if response.status() == reqwest::StatusCode::UNAUTHORIZED && !retried {
         self.invalidate(&token).await;
         retried = true;

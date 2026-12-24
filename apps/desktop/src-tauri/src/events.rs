@@ -127,12 +127,15 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
       }
       _ = idle.tick() => {
         quiet += 1;
-        if quiet > 2 { return Err("no traffic for 45 seconds".into()); }
+        if quiet > 2 { return Err(QUIET.into()); }
         write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
       }
     }
   }
 }
+
+/// How a connection ended on which nothing came any more, not even an answer to our pings.
+const QUIET: &str = "no traffic for 45 seconds";
 
 /// The tries since the hub was last there, for one line to the hub afterwards: only the phone knows how far each came.
 #[derive(Default)]
@@ -353,6 +356,12 @@ impl Events {
         }
         (was, restarting)
       };
+      // The line under it died, and what the page asks went over the same one: those connections go too. Kept, they took each
+      // new request and never answered, while the stream was long there again and said that all is well. This ends
+      // this task with a new one; where nothing is to be renewed the tries go on here.
+      if connected && !restarting && ended.is_err() {
+        home.clone().renew_soon(hub.clone(), ended.as_ref().is_err_and(|why| why == QUIET));
+      }
       let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, connected || ended.is_ok()) };
       tokio::time::sleep(if refused { Duration::from_secs(600) } else { wait }).await;
       delay = next;

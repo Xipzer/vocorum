@@ -277,6 +277,23 @@ impl Home {
     if self.events.answers(std::time::Duration::from_secs(3)).await {
       return Ok(false);
     }
+    self.renew().await
+  }
+
+  /// `renew`, for the event stream on `old` itself, which that ends. `dead`: nothing came over the line any more, so what is
+  /// still on its way there ends too and can be asked again. Never on the connections in use now: nothing would end that.
+  pub fn renew_soon(self, old: Arc<Hub>, dead: bool) {
+    tauri::async_runtime::spawn(async move {
+      match self.renew().await {
+        Ok(true) if dead && !self.hub().is_some_and(|now| Arc::ptr_eq(&now, &old)) => old.over(),
+        Ok(_) => {}
+        Err(error) => eprintln!("[vocorum] connections not renewed: {error}"),
+      }
+    });
+  }
+
+  /// The same without asking: whoever calls knows that the line is dead.
+  pub async fn renew(&self) -> Result<bool, String> {
     {
       let mut last = self.refreshed.lock().map_err(|e| e.to_string())?;
       if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
