@@ -445,6 +445,8 @@ test.skipIf(!behaviour || engine === 'webkit')(`desktop: a ${state} job keeps th
         await new Promise(r => requestAnimationFrame(r))
         offsets.push(list.scrollHeight - list.clientHeight - list.scrollTop)
       }
+      // What comes whole at the end glides in, the probe too: the card changes once the rows stand in their places.
+      await Promise.allSettled(list.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime)).map((a) => a.finished))
       const initial = sizes()
       const sample = () => {
         if (!el.querySelector(extra)) return void requestAnimationFrame(sample)
