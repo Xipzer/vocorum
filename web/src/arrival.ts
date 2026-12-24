@@ -1,0 +1,212 @@
+// A file of the hub's comes in parts: asked for a range at a time, each asked for again until it is here, for as long as he
+// looks. What has come stays. Slow is no failure and neither is a line that is gone: only the hub's own no is one.
+
+import { useEffect, useState } from 'react'
+import { originalProblem } from './media-export.tsx'
+import { onBack } from './hub-away.ts'
+import { store } from './store.ts'
+
+export const FIRST = 64 * 1024
+const PART = 256 * 1024
+const LEAST = 32 * 1024
+/** Nothing of a part for so long: it is asked for again, a smaller one. */
+const LATE_MS = 25_000
+/** Two at a time: the next is on its way while one comes, and what else is asked of the hub still has its turn. */
+const ASKED = 2
+
+/** The hub's own no: he may not see it, or it is gone. */
+export class Refused extends Error {}
+class Late extends Error {}
+
+/** One range of a file, asked for once. */
+export async function askPart(url: string, from: number, to: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const own = new AbortController(), end = () => own.abort()
+  let late = false
+  const timer = setTimeout(() => { late = true; end() }, LATE_MS)
+  signal.addEventListener('abort', end)
+  try {
+    // A header of our own: the app hands such a request on as it is, and does not take it for a film that plays.
+    const answer = await fetch(url, { credentials: 'same-origin', signal: own.signal, headers: { range: `bytes=${from}-${to - 1}`, 'x-vocorum-part': '1' } })
+    if ([401, 403, 404, 410].includes(answer.status)) throw new Refused(originalProblem(answer))
+    // Of nothing there is no part.
+    const none = answer.status === 416 && answer.headers.get('content-range') === 'bytes */0'
+    if (answer.status !== 206 && answer.status !== 200 && !none) throw new Error(String(answer.status))
+    const bytes = none ? new Uint8Array() : new Uint8Array(await answer.arrayBuffer()), whole = answer.status !== 206
+    const total = whole ? bytes.length : Number(/\/(\d+)$/.exec(answer.headers.get('content-range') ?? '')?.[1] ?? NaN)
+    if (Number.isNaN(total) || (!whole && !bytes.length)) throw new Error('No such part')
+    return { bytes, total, type: answer.headers.get('content-type') ?? '', whole }
+  } catch (e) {
+    throw late ? new Late() : e
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', end)
+  }
+}
+const pause = (failures: number) => Math.min(8000, 250 * 2 ** failures)
+
+/** What may take several tries on a weak line, or `tries` of them. `told`: whether the line does not answer. */
+export async function patiently<T>(ask: () => Promise<T>, signal: AbortSignal, tries = Infinity, told?: (away: boolean) => void): Promise<T> {
+  for (let failures = 1; ; failures++) {
+    try {
+      const here = await ask()
+      told?.(false)
+      return here
+    } catch (e) {
+      if (e instanceof Refused || signal.aborted || failures >= tries) throw e
+      if (failures > 1) told?.(true)
+      await new Promise<void>((go) => {
+        const on = () => { clearTimeout(timer); back(); signal.removeEventListener('abort', on); go() }
+        const timer = setTimeout(on, pause(failures)), back = onBack(on)
+        signal.addEventListener('abort', on)
+      })
+      signal.throwIfAborted()
+    }
+  }
+}
+
+/** A file on its way, in parts. It goes on where it was, whoever asks for it next. */
+export class Arrival {
+  readonly parts: Uint8Array<ArrayBuffer>[] = []
+  got = 0
+  total: number | null = null
+  type = ''
+  problem: string | null = null
+  /** The line does not answer. It is asked again by itself. */
+  away = false
+  private readonly early = new Map<number, Uint8Array<ArrayBuffer>>()
+  private readonly heard = new Set<() => void>()
+  private readonly asks = new Set<AbortController>()
+  private size = PART
+  private next = 0
+  private failures = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  constructor(public url: string) {}
+
+  /** How much of it is here, 0 to 1. */
+  get share() { return this.total ? this.got / this.total : 0 }
+  get done() { return this.total !== null && this.got === this.total }
+
+  /** Hears of every change until it lets go; with nobody left to hear, nothing more is asked for. */
+  watch(listener: () => void) {
+    this.heard.add(listener)
+    this.go()
+    return () => {
+      this.heard.delete(listener)
+      if (!this.heard.size) this.rest()
+    }
+  }
+  /** Asks at once, also after a refusal. */
+  again() {
+    this.problem = null
+    this.rest()
+    this.failures = 0
+    this.go()
+    this.tell()
+  }
+  give(bytes: Uint8Array<ArrayBuffer>) {
+    this.parts.push(bytes)
+    this.got = this.total = this.next = bytes.length
+  }
+
+  private tell() { for (const each of [...this.heard]) each() }
+  private rest() {
+    clearTimeout(this.timer)
+    for (const ask of this.asks) ask.abort()
+    this.asks.clear()
+    this.early.clear()
+    this.next = this.got
+  }
+  private go() {
+    if (this.done || this.problem || !this.heard.size) return
+    // How long it is comes with the first.
+    const most = this.total === null || this.failures ? 1 : ASKED
+    while (this.asks.size < most && (this.total === null || this.next < this.total)) {
+      const from = this.next
+      const to = from + (this.total === null ? Math.min(FIRST, this.size) : this.size)
+      this.next = this.total === null ? to : Math.min(to, this.total)
+      void this.ask(from, this.next)
+    }
+  }
+  private async ask(from: number, to: number) {
+    const ask = new AbortController()
+    this.asks.add(ask)
+    try {
+      const { bytes, total, type, whole } = await askPart(this.url, from, to, ask.signal)
+      if (ask.signal.aborted) return
+      this.type = type
+      if (whole && from) throw new Error('Not in parts')
+      this.total = total
+      if (this.next > total) this.next = total
+      this.early.set(from, bytes)
+      for (let part = this.early.get(this.got); part; part = this.early.get(this.got)) {
+        this.early.delete(this.got)
+        this.parts.push(part)
+        this.got += part.length
+      }
+      // Fewer bytes than asked for: the rest of them is next.
+      if (from + bytes.length < Math.min(to, total)) this.rest()
+      this.failures = 0
+      this.away = false
+      this.asks.delete(ask)
+      this.go()
+      this.tell()
+    } catch (e) {
+      if (ask.signal.aborted) return
+      if (e instanceof Refused) {
+        this.problem = e.message
+        this.rest()
+        return this.tell()
+      }
+      if (e instanceof Late) this.size = Math.max(LEAST, this.size / 2)
+      this.rest()
+      this.failures++
+      // One that went wrong is nothing to tell: the next is under way.
+      if (this.failures > 1 && !this.away) { this.away = true; this.tell() }
+      this.timer = setTimeout(() => this.go(), pause(this.failures))
+    } finally {
+      this.asks.delete(ask)
+    }
+  }
+}
+
+/** The files looked at last, so a look at another and back starts nothing again. */
+const recent = new Map<string, Arrival>()
+const RECENT = 6
+store.onViewerChange(() => recent.clear())
+export function arrivalOf(id: string, url: string) {
+  const arrival = recent.get(id) ?? new Arrival(url)
+  arrival.url = url
+  recent.delete(id)
+  recent.set(id, arrival)
+  if (recent.size > RECENT) recent.delete(recent.keys().next().value!)
+  return arrival
+}
+
+/** So much of what nobody looks at any more stays in memory. */
+const MOST_KEPT = 8_000_000
+
+/** The file at `url` for as long as this is on screen. Its link may be signed anew meanwhile: it is the same file. */
+export function useArrival(url: string | null): Arrival | null {
+  const file = url?.split('?')[0] ?? null
+  const [state, setState] = useState<{ file: string; arrival: Arrival } | null>(null)
+  const arrival = state && state.file === file ? state.arrival : null
+  useEffect(() => {
+    if (!file) return
+    const now = arrivalOf(file, url!)
+    const leave = now.watch(() => setState({ file, arrival: now }))
+    setState({ file, arrival: now })
+    const back = onBack(() => { if (!now.done) now.again() })
+    return () => {
+      back()
+      leave()
+      if (now.got > MOST_KEPT) recent.delete(file)
+    }
+  }, [file]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!arrival || !url || arrival.url === url) return
+    arrival.url = url
+    if (arrival.problem) arrival.again()
+  }, [arrival, url])
+  return arrival
+}

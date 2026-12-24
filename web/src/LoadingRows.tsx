@@ -1,3 +1,4 @@
+import { WaitLine } from './WaitRing.tsx'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { waitSeen } from './history-record.ts'
 
@@ -110,4 +111,15 @@ export function useWait<T extends HTMLElement>(page?: string) {
     return () => { seen.disconnect(); gone?.() }
   }, [page])
   return box
+}
+
+/** Over what is still on its way, at its foot: how much of it is here. */
+export function Coming({ what, share, away }: { what: string; share: number; away: boolean }) {
+  return (
+    <div className="wsp-coming" role="status">
+      <WaitLine part={share || undefined}>
+        <span className="num">{away ? 'Waiting for connection' : `Loading the ${what}`}{share ? `, ${Math.floor(share * 100)}%` : ''}</span>
+      </WaitLine>
+    </div>
+  )
 }

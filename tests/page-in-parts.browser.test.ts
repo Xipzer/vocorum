@@ -178,3 +178,49 @@ test.skipIf(!behaviour)('a page seen once is there at once the next time, also a
   } finally { await p.context().close(); await line.stop() }
 }, 60_000)
 
+// Four pages written by hand, each behind 400 KB of its own that is drawn nowhere.
+function pdf() {
+  const parts: Buffer[] = [Buffer.from('%PDF-1.4\n')], at: number[] = []
+  const add = (n: number, body: Buffer | string) => { at[n] = parts.reduce((sum, b) => sum + b.length, 0); parts.push(Buffer.from(`${n} 0 obj\n`), Buffer.from(body), Buffer.from('\nendobj\n')) }
+  add(1, '<< /Type /Catalog /Pages 2 0 R >>')
+  add(2, '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>')
+  for (let n = 3; n < 7; n++) {
+    add(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents ${n + 4} 0 R >>`)
+    const words = Buffer.concat([Buffer.from('1 0 0 rg 40 40 200 300 re f\n%'), Buffer.from(crypto.randomBytes(200_000).toString('hex'))])
+    add(n + 4, Buffer.concat([Buffer.from(`<< /Length ${words.length} >>\nstream\n`), words, Buffer.from('\nendstream')]))
+  }
+  const end = parts.reduce((sum, b) => sum + b.length, 0)
+  return Buffer.concat([...parts, Buffer.from(`xref\n0 11\n0000000000 65535 f \n${at.slice(1).map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 11 /Root 1 0 R >>\nstartxref\n${end}\n%%EOF\n`)])
+}
+const noise = () => {
+  try { return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=900x600,noise=alls=100:allf=t', '-frames:v', '1', '-f', 'image2', '-c:v', 'png', '-'], { maxBuffer: 1 << 25 }) } catch { return null }
+}
+test.skipIf(!behaviour)('a picture, a text and a PDF go on after a break, each by itself, and none is called lost', async () => {
+  const line = await slowLine(f.hub.port, WEAK)
+  f.hub.options.config.publicUrl = `http://localhost:${line.port}`
+  const picture = noise(), long = `# Long\n\n${'Words and words. '.repeat(60_000)}`
+  const sent = await work.send({ files: [...(picture ? [{ name: 'noise.png', attachment: picture }] : []), { name: 'long.md', attachment: Buffer.from(long) }, { name: 'pages.pdf', attachment: pdf() }] })
+  const id = (name: string) => sent.attachments.find((a) => a.name === name)!.id
+  const p = await onLine(line)
+  const pop = p.locator('.workspace-pop')
+  const look = async (name: string, there: string) => {
+    line.good()
+    if (await pop.count()) { await p.keyboard.press('Escape'); await pop.waitFor({ state: 'detached' }) }
+    line.weak()
+    // What reads a PDF is on the device already, as his is: only the file is on the line.
+    const middle = name.endsWith('.pdf') ? p.waitForRequest((r) => /pages\.pdf/.test(r.url()) && !/=0-/.test(r.headers()['range'] ?? ''), { timeout: 30_000 }) : p.waitForTimeout(1200)
+    await p.evaluate((attachment) => { window.dispatchEvent(new CustomEvent('vocorum:workspace-open', { detail: { attachment } })) }, id(name))
+    await middle
+    line.cut()
+    await pop.locator('.wsp-coming', { hasText: 'Waiting for connection' }).waitFor({ timeout: 40_000 })
+    expect(await pop.getByRole('alert').count(), name).toBe(0)
+    line.mend()
+    await pop.locator(there).first().waitFor({ timeout: 25_000 })
+    await pop.locator('.wsp-coming').waitFor({ state: 'detached' })
+  }
+  try {
+    if (picture) await look('noise.png', 'img.look-image:not([data-arriving])')
+    await look('long.md', '.look-doc h1')
+    await look('pages.pdf', '.pdf-pages img')
+  } finally { await p.context().close(); await line.stop() }
+}, 170_000)

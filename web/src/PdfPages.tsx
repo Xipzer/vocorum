@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { PanelError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
-import { Outlines } from './LoadingRows.tsx'
+import { Coming, Outlines } from './LoadingRows.tsx'
 import { onBack } from './hub-away.ts'
 import { openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
@@ -29,6 +29,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const [source, setSource] = useState(url)
   const [doc, setDoc] = useState<PdfDoc | null>(null)
   const [failed, setFailed] = useState(false)
+  const [away, setAway] = useState(false)
   const [small, setSmall] = useState<Record<number, string>>({})
   const [big, setBig] = useState<Record<number, string>>({})
   const [viewer, setViewer] = useState<number | null>(null)
@@ -43,7 +44,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
 
   useEffect(() => {
     let live = true
-    let opened: PdfDoc | null = null
+    const gone = new AbortController()
     setDoc(null)
     setFailed(false)
     setSmall({})
@@ -51,9 +52,8 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     setViewer(null)
     setView(null)
     setAt(1)
-    openPdf(source).then(
+    openPdf(source, { told: (is) => live && setAway(is), gone: gone.signal }).then(
       (d) => {
-        opened = d
         if (live) setDoc(d)
         else d.close()
       },
@@ -61,7 +61,8 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     )
     return () => {
       live = false
-      opened?.close()
+      setAway(false)
+      gone.abort()
     }
   }, [source, attempt])
 
@@ -149,6 +150,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     return (
       <div className="look-pdf">
         <Outlines of="page" label="Opening the PDF" />
+        {away && <Coming what="PDF" share={0} away />}
       </div>
     )
   const count = doc.sizes.length

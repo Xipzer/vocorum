@@ -3,12 +3,17 @@
 // picture the app's one viewer opens (Lightbox in Media.tsx: its zoom, pinch and stepping), so a
 // PDF needs no second viewer. pdf.js and its worker load only when a PDF is first shown.
 
+import { askPart, FIRST, patiently } from './arrival.ts'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs')
 let lib: Promise<PdfJs> | null = null
 const load = () =>
-  (lib ??= import('pdfjs-dist/legacy/build/pdf.mjs').then((m) => {
+  (lib ??= import('pdfjs-dist/legacy/build/pdf.mjs').then(async (m) => {
+    // Its worker is asked for again by nobody once it did not come: it is here before the first PDF wants it.
+    const worker = await fetch(workerUrl)
+    if (!worker.ok) throw new Error(String(worker.status))
+    await worker.arrayBuffer()
     m.GlobalWorkerOptions.workerSrc = workerUrl
     return m
   }).catch((e) => {
@@ -29,11 +34,23 @@ export type PdfDoc = {
 // The widest a page is drawn: enough to zoom into on a large screen, small enough for a phone's memory.
 const MOST = 3200
 
-export async function openPdf(url: string): Promise<PdfDoc> {
-  const pdfjs = await load()
+/** `tries`: how often a part of it is asked for. Left out: until it is here, the hub says no or it is `gone`. `told`: whether the line does not answer. */
+export async function openPdf(url: string, { tries, told, gone }: { tries?: number; told?: (away: boolean) => void; gone?: AbortSignal } = {}): Promise<PdfDoc> {
+  const ends = new AbortController()
+  gone?.addEventListener('abort', () => ends.abort())
+  const patient = <T>(ask: () => Promise<T>) => patiently(ask, ends.signal, tries, told)
+  const part = (from: number, to: number) => patient(() => askPart(url, from, to, ends.signal))
+  const [pdfjs, first] = await Promise.all([patient(load), part(0, FIRST)])
+  // What of it is not coming ends every wait for it.
+  let fail!: (e: unknown) => void
+  const failed = new Promise<never>((_, reject) => { fail = reject })
+  failed.catch(() => {})
+  ends.signal.addEventListener('abort', () => fail(ends.signal.reason))
+  const here = <T>(what: Promise<T>) => Promise.race([what, failed])
+  const range = new pdfjs.PDFDataRangeTransport(first.total, first.bytes)
+  range.requestDataRange = (from, to) => void part(from, to).then(({ bytes, whole }) => range.onDataRange(from, whole ? bytes.slice(from, to) : bytes), fail)
   const task = pdfjs.getDocument({
-    url,
-    withCredentials: true,
+    ...(first.bytes.length === first.total ? { data: first.bytes } : { range }),
     isEvalSupported: false,
     // Fonts a PDF names but does not carry, and the character maps of CJK text: bundled with the app
     // under /assets/ (vite.config.ts), in a folder named by pdf.js's version, so they are kept on
@@ -42,14 +59,18 @@ export async function openPdf(url: string): Promise<PdfDoc> {
     cMapUrl: `/assets/pdfjs-${pdfjs.version}/cmaps/`,
     cMapPacked: true,
   })
-  const doc = await task.promise
+  const close = () => { ends.abort(); void task.destroy() }
+  gone?.addEventListener('abort', close)
   const sizes: PageSize[] = []
-  for (let n = 1; n <= doc.numPages; n++) {
-    const view = (await doc.getPage(n)).getViewport({ scale: 1 })
-    sizes.push({ width: view.width, height: view.height })
-  }
+  const doc = await here(task.promise).then(async (doc) => {
+    for (let n = 1; n <= doc.numPages; n++) {
+      const view = (await here(doc.getPage(n))).getViewport({ scale: 1 })
+      sizes.push({ width: view.width, height: view.height })
+    }
+    return doc
+  }).catch((e) => { close(); throw e })
   const draw = async (n: number, pixels: number, signal: AbortSignal) => {
-    const page = await doc.getPage(n)
+    const page = await here(doc.getPage(n))
     signal.throwIfAborted()
     const size = sizes[n - 1]!
     const view = page.getViewport({ scale: Math.min(pixels / size.width, MOST / Math.max(size.width, size.height)) })
@@ -66,7 +87,7 @@ export async function openPdf(url: string): Promise<PdfDoc> {
       const rendering = page.render({ canvasContext: ctx, viewport: view })
       const cancel = () => rendering.cancel()
       signal.addEventListener('abort', cancel)
-      try { await rendering.promise } finally { signal.removeEventListener('abort', cancel) }
+      try { await here(rendering.promise) } finally { signal.removeEventListener('abort', cancel) }
       const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('The page could not be drawn')), 'image/png'))
       signal.throwIfAborted()
       const src = URL.createObjectURL(blob)
@@ -77,5 +98,5 @@ export async function openPdf(url: string): Promise<PdfDoc> {
       page.cleanup()
     }
   }
-  return { sizes, draw, close: () => { void doc.destroy() } }
+  return { sizes, draw, close }
 }

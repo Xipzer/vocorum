@@ -5,15 +5,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import type { Attachment, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
-import { onBack } from './hub-away.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
 import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
-import { originalProblem } from './media-export.tsx'
+import { useArrival } from './arrival.ts'
 import { PanelError } from './ErrorNote.tsx'
-import { Outlines } from './LoadingRows.tsx'
+import { Coming, Outlines } from './LoadingRows.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { listen } from './perf.ts'
@@ -99,60 +98,50 @@ export function useOutputs(channelId: string) {
   return { list, outputs, read: Boolean(entry && (entry.list.length || !entry.loading)), loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
 
-/** A file's text. `problem`: why there is none to show, until `retry`, or until the hub or he is back. */
-export type FileText = { text: string | null; problem: string | null; retry: () => void }
+/** A file's text. `problem`: why there is none to show, until `retry`, or until the hub or he is back. `away`: the line does not answer. */
+export type FileText = { text: string | null; problem: string | null; away: boolean; share: number; retry: () => void }
 export function useText(url: string | null): FileText {
-  // A renewed signature does not replace the document. Removing the text
-  // even for one frame collapses its scroller and loses the reading place.
-  const file = url?.split('?')[0]
-  const [read, setRead] = useState<{ file: string; text: string } | null>(null)
-  const [failed, setFailed] = useState<{ file: string; problem: string } | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const retry = useCallback(() => (setFailed(null), setAttempt((n) => n + 1)), [])
-  useEffect(() => {
-    if (!url || !file) return setRead(null)
-    let live = true
-    void fetch(url, { credentials: 'same-origin' })
-      .then(async (r) => {
-        const problem = originalProblem(r, undefined, true)
-        const t = problem ? '' : await r.text()
-        if (!live) return
-        if (problem) return setFailed({ file, problem })
-        setFailed(null)
-        setRead({ file, text: t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t })
-      })
-      .catch(() => live && setFailed({ file, problem: "Couldn't load this file." }))
-    return () => {
-      live = false
-    }
-  }, [url, file, attempt])
-  // What was read stays: a later read that fails does not take the document away.
-  const text = read && read.file === file ? read.text : null
-  const problem = text === null && failed && failed.file === file ? failed.problem : null
-  useEffect(() => (problem ? onBack(retry) : undefined), [problem, retry])
-  return { text, problem, retry }
+  const file = useArrival(url)
+  const whole = file?.done ? file : null
+  const text = useMemo(() => {
+    if (!whole) return null
+    const words = new TextDecoder()
+    const t = whole.parts.map((part) => words.decode(part, { stream: true })).join('') + words.decode()
+    return t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t
+  }, [whole])
+  return { text, problem: file?.problem ?? null, away: file?.away ?? false, share: file?.share ?? 0, retry: () => file?.again() }
 }
 
 /** In place of a text that is not there: that it is on its way, or why it is not and the way to ask again. */
-export function TextWait({ problem, retry }: Omit<FileText, 'text'>) {
-  if (!problem) return <Outlines of="page" label="Opening the document" />
+export function TextWait({ problem, retry, away = false, share = 0 }: Pick<FileText, 'problem' | 'retry'> & { away?: boolean; share?: number }) {
+  if (!problem) return (
+    <>
+      <Outlines of="page" label="Opening the document" />
+      {(away || share > 0) && <Coming what="document" share={share} away={away} />}
+    </>
+  )
   return <PanelError retry={retry}>{problem}</PanelError>
 }
 
 /** One picture, in its room from the start. */
 function Picture({ a, url, name, onOpen }: { a: Attachment; url: string; name: string; onOpen: () => void }) {
+  // The line broke in the middle of it: from here on it comes in parts, and those stay.
+  const [broke, setBroke] = useState(false)
+  const parts = useArrival(broke ? url : null)
+  const made = useMemo(() => (parts?.done ? URL.createObjectURL(new Blob(parts.parts, { type: parts.type })) : null), [parts?.done && parts])
+  useEffect(() => (made ? () => URL.revokeObjectURL(made) : undefined), [made])
   const [state, setState] = useState<'waiting' | 'here' | 'failed'>('waiting')
-  const retry = useCallback(() => setState('waiting'), [])
-  useEffect(() => (state === 'failed' ? onBack(retry) : undefined), [state, retry])
   const there = useCallback((img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth) setState('here') }, [])
-  if (state === 'failed') return <TextWait problem="Couldn't load this picture." retry={retry} />
+  const problem = parts?.problem ?? (state === 'failed' ? "Couldn't load this picture." : null)
+  if (problem) return <TextWait problem={problem} retry={() => (setState('waiting'), parts?.again())} />
   const waits = state === 'waiting', label = 'Loading the picture'
   return (
     <>
       {waits && <span className="visually-hidden" role="status">{label}</span>}
-      <img ref={there} className="look-image" src={url} alt={waits ? '' : name} data-arriving={waits ? '' : undefined}
+      <img ref={there} className="look-image" src={made ?? (broke ? undefined : url)} alt={waits ? '' : name} data-arriving={waits ? '' : undefined}
         style={waits ? { width: a.width ?? '100%', aspectRatio: a.width && a.height ? `${a.width} / ${a.height}` : '3 / 2' } : undefined}
-        onLoad={() => setState('here')} onError={() => setState('failed')} {...(waits ? undefined : pressable(onOpen))} />
+        onLoad={() => setState('here')} onError={() => (made ? setState('failed') : setBroke(true))} {...(waits ? undefined : pressable(onOpen))} />
+      {waits && parts && <Coming what="picture" share={parts.share} away={parts.away} />}
     </>
   )
 }

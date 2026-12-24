@@ -23,9 +23,8 @@ import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Coming, Outlines } from './LoadingRows.tsx'
 import { usePageArrival } from './page-arrival.ts'
-import { WaitLine } from './WaitRing.tsx'
 import { TextWait, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
@@ -140,17 +139,6 @@ const BRIEFING_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
 const outside = (value: unknown) => {
   const url = typeof value === 'string' ? URL.parse(value) : null
   return url && /^https?:$/.test(url.protocol) ? url : null
-}
-
-/** Over the page while the rest of it, or a film of it, is still on its way. */
-function Coming({ what, share, away }: { what: 'page' | 'film'; share: number; away: boolean }) {
-  return (
-    <div className="wsp-coming" role="status">
-      <WaitLine part={share || undefined}>
-        <span className="num">{away ? 'Waiting for connection' : `Loading the ${what}`}{share ? `, ${Math.floor(share * 100)}%` : ''}</span>
-      </WaitLine>
-    </div>
-  )
 }
 
 /** The header tools and the body for one version of a page. `onCompose`: words went into the message box. */

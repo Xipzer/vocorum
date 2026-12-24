@@ -58,16 +58,16 @@ for (const size of ['desktop', 'phone'] as const) {
     await p.context().close()
   }, 60_000)
 
-  test.skipIf(!behaviour)(`${size}: a picture has its room until it is there; cut, it says so, and Retry brings it`, async () => {
+  test.skipIf(!behaviour)(`${size}: a picture has its room until it is there; cut, it waits for the line and is not called lost, and comes by itself`, async () => {
     const { p, line, pop } = await open(size, FILES, 'garden.png')
     const picture = pop.locator('img.look-image')
     await expect.poll(() => picture.evaluate((el) => el.getAnimations().every((a) => a.playState === 'finished') && getComputedStyle(el).visibility)).toBe('visible')
     const room = (await picture.boundingBox())!
     expect(room.width / room.height).toBeCloseTo(1.6, 1)
     await line.cut()
-    await pop.getByText("Couldn't load this picture.").waitFor()
+    await pop.locator('.wsp-coming', { hasText: 'Waiting for connection' }).waitFor()
+    expect(await pop.getByRole('alert').count()).toBe(0)
     await line.free()
-    await pop.getByRole('button', { name: 'Retry' }).click()
     await pop.locator('img.look-image:not([data-arriving])').waitFor()
     expect((await picture.boundingBox())!.height).toBeCloseTo(room.height, 0)
     await p.context().close()

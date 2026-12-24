@@ -66,7 +66,7 @@ const firstPage = (url: string) => {
   const file = url.split('?')[0]!
   let page = drawnPages.get(file)
   if (!page) {
-    page = openPdf(url).then((doc) => doc.draw(1, LOOK * devicePixelRatio, new AbortController().signal).finally(doc.close))
+    page = openPdf(url, { tries: 2 }).then((doc) => doc.draw(1, LOOK * devicePixelRatio, new AbortController().signal).finally(doc.close))
     page.catch(() => drawnPages.delete(file))
     drawnPages.set(file, page)
   }
