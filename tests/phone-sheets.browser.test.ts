@@ -458,12 +458,12 @@ test.skipIf(!ready)('a phone: in the viewer one tap leaves the picture be, a dou
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2]
   await page.touchscreen.tap(x, y)
   await page.waitForTimeout(500)
-  expect(await viewer.locator('.lightbox-stage.zoomed').count()).toBe(0)
+  expect(await page.locator('.lightbox[data-pinched]').count()).toBe(0)
   await page.touchscreen.tap(x, y)
   await page.touchscreen.tap(x, y)
-  await viewer.locator('.lightbox-stage.zoomed').waitFor()
+  await page.locator('.lightbox[data-pinched]').waitFor()
   await viewer.getByRole('button', { name: 'Fit' }).tap()
-  await expect.poll(() => viewer.locator('.lightbox-stage.zoomed').count()).toBe(0)
+  await expect.poll(() => page.locator('.lightbox[data-pinched]').count()).toBe(0)
   // Left: the next picture; right: back; a short nudge that comes to rest: stays.
   await gesture(page, [[300, 420], [260, 422], [200, 424], [120, 426]])
   await expect.poll(meta).toMatch(/^2 of 3/)

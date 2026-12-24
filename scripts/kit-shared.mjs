@@ -13,6 +13,9 @@ const SOURCES = { 'pinch.js': 'web/src/pinch.ts', 'viewer.js': 'web/src/kit-view
 // byte for byte as it was (web/workspace-kit/README.md, Versions); FROZEN pins the generated files
 // of the older ones, so a change to pinch.ts or kit-viewer.ts can never rewrite them. A change that
 // could alter how a page already published draws goes into a new version folder, added here.
+// What pinch.ts imports is written into pinch.js itself: a device can hold kit files of different age, and an import that
+// is not there stops the whole page.
+const INSIDE = { "import { fingerSpeed } from './finger-speed.ts'\n": 'web/src/finger-speed.ts' }
 export const KIT_VERSIONS = ['v3']
 export const FROZEN = {
   'v2/pinch.js': '65b97ca4b5135e5b3133959d02d03710c996c9d45dab7e5e1e4887504c1ae6ff',
@@ -22,7 +25,8 @@ export const FROZEN = {
 export function kitShared() {
   const out = {}
   for (const [name, from] of Object.entries(SOURCES)) {
-    const source = fs.readFileSync(path.join(root, from), 'utf8')
+    let source = fs.readFileSync(path.join(root, from), 'utf8')
+    for (const [line, file] of Object.entries(INSIDE)) source = source.replace(line, () => fs.readFileSync(path.join(root, file), 'utf8').replace(/^export /gm, ''))
     const js = stripTypeScriptTypes(source, { mode: 'strip' }).replace("from './pinch.ts'", "from './pinch.js'")
     const text = `// Generated from ${from} by scripts/kit-shared.mjs. Do not edit.\n${js.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n')}`
     for (const v of KIT_VERSIONS) out[path.join(root, 'web/workspace-kit', v, name)] = text

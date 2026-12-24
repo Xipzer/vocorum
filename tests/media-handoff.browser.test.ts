@@ -739,7 +739,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         const img = p.locator('.lightbox-stage img')
         await img.evaluate(el => (el as HTMLImageElement).decode())
         await p.getByRole('button', { name: 'Zoom in' }).tap()
-        await p.locator('.lightbox-stage.zoomed').waitFor()
+        await p.locator('.lightbox[data-pinched]').waitFor()
         await img.click({ button: 'right' })
         await p.locator('.sheet-item').filter({hasText: /^Copy Media Link$/}).tap()
         await p.waitForFunction(s => s.calls === 1, probe)

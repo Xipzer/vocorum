@@ -266,7 +266,8 @@ test('a fill that hovering paints is painted only where there is hover', () => {
 // check that asks the system alone is one the switch does not reach.
 test('reduced motion is asked of motion.ts, never of the system', () => {
   const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
-  expect(files.filter((f) => f !== 'motion.ts' && code(fs.readFileSync(path.join(dir, f), 'utf8')).includes('prefers-reduced-motion'))).toEqual([])
+  // The kit's viewer runs in a page of its own, which has no motion.ts.
+  expect(files.filter((f) => f !== 'motion.ts' && f !== 'kit-viewer.ts' && code(fs.readFileSync(path.join(dir, f), 'utf8')).includes('prefers-reduced-motion'))).toEqual([])
   // A smooth scroll is motion too: it asks motion() (text.ts) for its behaviour.
   expect(files.filter((f) => /behavior: ['"]smooth['"]|scroll-behavior: smooth/.test(code(fs.readFileSync(path.join(dir, f), 'utf8'))))).toEqual([])
 })

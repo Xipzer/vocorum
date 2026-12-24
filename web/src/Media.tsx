@@ -157,6 +157,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     }
     leave(box, () => closed(selected), 130, true)
   }
+  // How far fingers have zoomed it, once they have let go (pinch.ts).
+  const [pinchScale, setPinchScale] = useState(1)
   const [zoom, setZoom] = useState<{ x: number; y: number; width: number; clientX: number; clientY: number } | null>(null)
   const picture = useRef<HTMLImageElement>(null)
   const touched = useRef(false)
@@ -169,12 +171,12 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     if (!box || !onSize || !item.width || !item.height) return
     const ratio = item.width / item.height
     const observer = new ResizeObserver(() => {
-      const width = zoom?.width ?? Math.min(box.clientWidth, box.clientHeight * ratio)
+      const width = zoom?.width ?? Math.min(box.clientWidth, box.clientHeight * ratio) * pinchScale
       if (width) onSize({ index, pixels: Math.ceil(width * devicePixelRatio) })
     })
     observer.observe(box)
     return () => observer.disconnect()
-  }, [index, zoom, item.width, item.height, onSize])
+  }, [index, zoom, pinchScale, item.width, item.height, onSize])
   useLayoutEffect(() => {
     const img = picture.current
     if (!img) return
@@ -240,21 +242,27 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     el.scrollTop += r.top + zoom.y * r.height - zoom.clientY
   }, [zoom])
   const magnify = (x?: number, y?: number) => {
-    // A pinch transforms the picture without changing its layout. Fit must
-    // remove that transform, not double the already enlarged bounding box.
-    if (layer.current?.hasAttribute('data-pinched')) return pinched.current?.reset()
+    // On a touch screen the button zooms as two fingers and a double tap do (pinch.ts), and Fit takes that zoom away: it
+    // moves the picture without changing its layout.
+    if (pinched.current && !zoom && (x === undefined || pinched.current.scale() > 1)) {
+      endStroke.current()
+      return pinched.current.toggle(x, y)
+    }
     const r = picture.current?.getBoundingClientRect()
     if (!r) return
     const clientX = x ?? r.left + r.width / 2, clientY = y ?? r.top + r.height / 2
     setZoom(zoom ? null : { x: (clientX-r.left)/r.width, y: (clientY-r.top)/r.height, width: r.width * 2, clientX, clientY })
   }
-  // Two fingers zoom the picture, not the page (pinch.ts); one moves it about once zoomed.
+  // Two fingers or a double tap zoom the picture, not the page (pinch.ts); one moves it about once zoomed. A mouse's click
+  // zooms by its layout (magnify), for the wheel to scroll it.
   const pinched = useRef<ReturnType<typeof installPinch> | null>(null)
+  // A swipe under way as the button is pressed is over: its lift turns no page of the zoomed picture and puts it not away.
+  const endStroke = useRef(() => {})
   const [pinchZoomed, setPinchZoomed] = useState(false)
   useEffect(() => {
     const box = layer.current
     if (!box || !window.matchMedia('(pointer: coarse)').matches) return
-    const p = installPinch(box, () => picture.current, () => zoomed.current, listen)
+    const p = installPinch(box, () => picture.current, () => zoomed.current, listen, { doubleTap: 'touch', full: () => 2, onRest: setPinchScale, still: reducedMotion })
     pinched.current = p
     // Only update the toolbar on crossing the fit boundary, not on every move.
     const fit = new MutationObserver(() => {
@@ -265,7 +273,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     return () => { fit.disconnect(); p.stop(); pinched.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  useEffect(() => pinched.current?.reset(), [index, item.url])
+  useEffect(() => pinched.current?.reset(), [index, source])
   // Phones and iPads: a vertical swipe throws the picture away; a short, slow one lets it spring back.
   const zoomed = useRef(false)
   zoomed.current = zoom !== null
@@ -416,6 +424,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       pinched.current?.interrupt()
       reset()
     }
+    endStroke.current = () => { start = null; reset() }
     let width = window.innerWidth, height = window.innerHeight
     const resized = () => {
       if (width === window.innerWidth && height === window.innerHeight) return
@@ -503,7 +512,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
           <ViewerVideo key={item.url} item={item} />
         ) : (
           <img
-            key={item.url}
+            key={`${index} ${source}`}
             ref={picture}
             style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
             alt={item.alt?.trim() || item.name}
@@ -511,8 +520,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
             onPointerDown={(e) => ((touched.current = e.pointerType === 'touch'), (image.press['onPointerDown'] as (e: React.PointerEvent<HTMLElement>) => void | undefined)?.(e))}
             onClick={(e) => {
               e.stopPropagation()
-              // A finger zooms with a second tap at the same place; one tap leaves the picture be.
+              // A finger zooms with a second tap at the same place; one tap leaves the picture be. On a touch screen
+              // pinch.ts hears both; this is a screen for a mouse that takes a finger too.
               if (touched.current) {
+                if (pinched.current) return
                 const now = performance.now(), last = tapped.current
                 tapped.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 40 ? null : { t: now, x: e.clientX, y: e.clientY }
                 if (tapped.current) return

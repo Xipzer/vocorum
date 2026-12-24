@@ -1,0 +1,163 @@
+// Zooming into a picture on a touch screen is one thing, however it began: a second tap, two fingers or the button give the
+// same picture, which either goes on with. A double tap had a zoom of its own, there at once instead of on its way, and two
+// fingers then did nothing. And a zoomed picture moves as what scrolls on an iPhone does: let go of while it moves it goes on
+// and comes to rest, a finger stops it where it is, past its edge it follows less, and one with room stands in the middle.
+import type { Page } from 'playwright-core'
+import sharp from 'sharp'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold, chat = ''
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const t = await f.demo.kimaki.threads.create({ name: 'Harbour pictures' })
+  chat = t.id
+  const files = await Promise.all((['#3888aa', '#994488'] as const).map(async (background, i) => ({
+    name: `bay-${i}.png`, attachment: await sharp({ create: { width: 1600, height: 1000, channels: 3, background } }).png().toBuffer(),
+  })))
+  await t.send({ content: 'Two of the bay', files })
+}, 90_000)
+afterAll(async () => { await f?.stop() })
+
+const W = 440, H = 956
+const open = async (reduced = false) => {
+  const p = await f.page({ width: W, height: H }, {}, { touch: true, ios: true, motion: reduced ? 'reduced' : true })
+  await f.go(p, `#/c/${chat}`)
+  await p.locator('.chat-history .media-open').first().tap()
+  const img = p.locator('.lightbox-stage img').first()
+  await expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  await rest(p)
+  return p
+}
+/** Its size and its middle now, as it is seen. */
+const seen = (p: Page) => p.locator('.lightbox-stage img').first().evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right } })
+const rest = (p: Page) => p.locator('.lightbox').evaluate(async (e) => { await Promise.allSettled(e.getAnimations({ subtree: true }).map((a) => a.finished)); await new Promise((r) => requestAnimationFrame(r)) })
+type At = [number, number]
+/** Fingers on the picture, one place each a step, `ms` apart by their own clock, so a slow machine makes no slow finger.
+ *  With `lift: false` they stay. Resolves with where the picture is as they lift. */
+const fingers = (p: Page, steps: At[][], { ms = 16, lift = true, down = true } = {}) => p.locator('.lightbox-stage img').first().evaluate(async (img, { steps, ms, lift, down }) => {
+  const w = window as unknown as { __at?: number }
+  let at = down ? performance.now() : w.__at!
+  const list = (points: number[][]) => points.map(([x, y], i) => ({ identifier: i + 1, target: img, clientX: x!, clientY: y! }))
+  const send = (type: string, touches: ReturnType<typeof list>, changed: ReturnType<typeof list>) => {
+    const e = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperties(e, { touches: { value: touches }, targetTouches: { value: touches }, changedTouches: { value: changed }, timeStamp: { value: at } })
+    img.dispatchEvent(e)
+  }
+  if (down) send('touchstart', list(steps[0]!), list(steps[0]!))
+  for (const s of down ? steps.slice(1) : steps) { at += ms; send('touchmove', list(s), list(s)); await new Promise((r) => requestAnimationFrame(r)) }
+  w.__at = at
+  const r = img.getBoundingClientRect()
+  if (lift) send('touchend', [], list(steps.at(-1)!))
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, w: r.width }
+}, { steps, ms, lift, down })
+const line = (from: At, to: At, n = 8): At[][] => Array.from({ length: n + 1 }, (_, i) => [[from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n]])
+const apart = (x: number, y: number, from: number, to: number, n = 8): At[][] => Array.from({ length: n + 1 }, (_, i) => { const d = (from + ((to - from) * i) / n) / 2; return [[x - d, y], [x + d, y]] })
+const twice = async (p: Page, x: number, y: number) => { await fingers(p, [[[x, y]]]); await fingers(p, [[[x, y]]]) }
+const word = (p: Page) => p.locator('.lightbox-bar .viewer-action').filter({ hasText: /^(Fit|Zoom in)$/ }).innerText()
+
+test.skipIf(!behaviour)('a double tap zooms on the way about its place, two fingers go on from there, and another brings the fit back', async () => {
+  const p = await open()
+  try {
+    const fit = await seen(p)
+    // Its left part is what he taps, and stays under the finger.
+    await twice(p, 130, fit.y)
+    const early = await seen(p)
+    expect(early.w, 'it is on its way, not there').toBeLessThan(fit.w * 1.9)
+    await rest(p)
+    const near = await seen(p)
+    expect(near.w / fit.w).toBeCloseTo(2, 1)
+    expect((130 - near.left) / near.w).toBeCloseTo((130 - fit.left) / fit.w, 1)
+    expect(Math.abs(near.y - H / 2), 'no taller than the screen, it stands in the middle').toBeLessThan(1.5)
+    expect(await word(p)).toBe('Fit')
+    await fingers(p, apart(W / 2, H / 2, 100, 180))
+    await rest(p)
+    expect((await seen(p)).w / near.w, 'two fingers go on').toBeCloseTo(1.8, 1)
+    await twice(p, 200, H / 2)
+    await rest(p)
+    expect((await seen(p)).w).toBeCloseTo(fit.w, 0)
+    expect(await word(p)).toBe('Zoom in')
+    // The button is the same zoom, about the middle.
+    await p.getByRole('button', { name: 'Zoom in' }).tap()
+    await rest(p)
+    expect((await seen(p)).w / fit.w).toBeCloseTo(2, 1)
+    await fingers(p, apart(W / 2, H / 2, 200, 100))
+    await rest(p)
+    expect((await seen(p)).w).toBeCloseTo(fit.w, 0)
+    // At its fit a finger sideways turns to the next picture, as ever.
+    await fingers(p, line([330, H / 2], [90, H / 2]))
+    await expect.poll(() => p.locator('.lightbox').getAttribute('aria-label')).toBe('bay-1.png')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a zoomed picture let go of while it moves goes on and rests at its edge at the latest; a finger stops it where it is', async () => {
+  const p = await open()
+  try {
+    await fingers(p, apart(W / 2, H / 2, 80, 320))
+    await rest(p)
+    const zoomed = await seen(p)
+    expect(zoomed.w / W).toBeGreaterThan(3.5)
+    // 0.5 px a ms: 250 px more after the finger.
+    const lifted = await fingers(p, line([280, 480], [200, 480], 10))
+    await rest(p)
+    const after = await seen(p)
+    expect(lifted.x - after.x).toBeGreaterThan(225)
+    expect(lifted.x - after.x).toBeLessThan(275)
+    expect(await p.locator('.lightbox').count()).toBe(1)
+    // Let go of at rest, it stays.
+    const still = line([200, 480], [260, 480], 6)
+    const put = await fingers(p, [...still, ...Array.from({ length: 9 }, () => still.at(-1)!)])
+    await rest(p)
+    expect((await seen(p)).x - put.x).toBeCloseTo(0, 0)
+    // A throw across its whole width ends with its edge at the glass's, and none past it.
+    await fingers(p, line([60, 480], [400, 480], 6))
+    await rest(p)
+    expect((await seen(p)).left).toBeCloseTo(0, 0)
+    // Thrown the other way and caught on the way.
+    await fingers(p, line([300, 480], [180, 480], 6))
+    await p.waitForTimeout(60)
+    const caught = await fingers(p, [[[220, 480]]], { lift: false })
+    await p.waitForTimeout(200)
+    expect((await seen(p)).x, 'it stands under the finger').toBeCloseTo(caught.x, 0)
+    await fingers(p, line([220, 480], [250, 480], 4).slice(1), { down: false, lift: false })
+    expect((await seen(p)).x - caught.x).toBeCloseTo(30, 0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('past its edge a zoomed picture follows a finger less, and comes back; the way it has room it does not move', async () => {
+  const p = await open()
+  try {
+    const fit = await seen(p)
+    await fingers(p, apart(W / 2, H / 2, 100, 200))
+    await rest(p)
+    // To its left edge, then 200 more.
+    await fingers(p, line([60, 480], [400, 480], 6))
+    await rest(p)
+    const edge = await seen(p)
+    expect(edge.left).toBeCloseTo(0, 0)
+    const held = await fingers(p, line([100, 480], [300, 560], 10), { lift: false })
+    expect(held.left).toBeGreaterThan(60)
+    expect(held.left).toBeLessThan(110)
+    expect(held.y, 'it has room up and down').toBeCloseTo(edge.y, 0)
+    await fingers(p, [[[300, 560]]], { down: false })
+    await rest(p)
+    expect((await seen(p)).left).toBeCloseTo(0, 0)
+    // A turned phone: as large as it was, and still within the screen.
+    await p.setViewportSize({ width: H, height: W })
+    await expect.poll(async () => { const s = await seen(p); return s.left <= 1 && s.right >= H - 1 && s.w > fit.w }).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('with reduced motion it zooms at once and stays where it is let go of', async () => {
+  const p = await open(true)
+  try {
+    const fit = await seen(p)
+    await twice(p, W / 2, fit.y)
+    await p.waitForTimeout(50)
+    expect((await seen(p)).w / fit.w).toBeCloseTo(2, 1)
+    const lifted = await fingers(p, line([280, 480], [200, 480], 10))
+    await p.waitForTimeout(200)
+    expect((await seen(p)).x).toBeCloseTo(lifted.x, 0)
+  } finally { await p.context().close() }
+}, 60_000)

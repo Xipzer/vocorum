@@ -657,7 +657,7 @@ test.skipIf(!ready)('viewer: a fling closes it with the device\'s clock set forw
 test.skipIf(!ready)('viewer: a zoomed picture pans instead of closing', async () => {
   const page = await viewer()
   await page.getByRole('button', { name: 'Zoom in' }).click()
-  await page.locator('.lightbox-stage.zoomed').waitFor()
+  await page.locator('.lightbox[data-pinched]').waitFor()
   await drag(page, [195, 420], [195, 760])
   await page.waitForTimeout(300)
   expect(await page.locator('.lightbox').count()).toBe(1)
@@ -690,6 +690,8 @@ test.skipIf(!ready)('viewer: two fingers zoom the picture and not the page; one 
   // it stays within its own edges: a picture no taller than the screen stays centred.
   await touch('touchStart', [[cx, cy]])
   for (let i = 1; i <= 6; i++) await touch('touchMove', [[cx + i * 30, cy + i * 30]])
+  // At rest as it lifts: let go of while it moves, it goes on (viewer-zoom.browser.test.ts).
+  await page.waitForTimeout(150)
   await touch('touchEnd', [])
   await page.waitForTimeout(350)
   expect(await page.locator('.lightbox').count()).toBe(1)

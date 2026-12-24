@@ -92,7 +92,7 @@ export function openViewer(pictures                 , index = 0) {
   const prev = button('vk-viewer-prev', 'Previous picture', '‹', () => step(-1))
   const next = button('vk-viewer-next', 'Next picture', '›', () => step(1))
   layer.append(stage, foot, shut, prev, next)
-  const pinch = installPinch(layer, () => img, () => false, listen, { max: (p) => Math.max(4, (img.naturalWidth / (p.offsetWidth || 1)) * 2), wheel: true, mouse: true, doubleTap: true })
+  const pinch = installPinch(layer, () => img, () => false, listen, { max: (p) => Math.max(4, (img.naturalWidth / (p.offsetWidth || 1)) * 2), wheel: true, mouse: true, doubleTap: true, still: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches })
   function show() {
     pinch.reset()
     const p = pictures[at]

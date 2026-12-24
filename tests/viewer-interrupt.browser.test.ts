@@ -56,8 +56,8 @@ const read = () => p.evaluate(() => {
   const img = stage?.querySelector<HTMLImageElement>('img'), video = stage?.querySelector('video')
   return { name: el?.getAttribute('aria-label'), closed: Reflect.get(window, 'closedItems') as string[],
     drag: el?.hasAttribute('data-drag'), shift: stage?.style.translate, page: stage?.style.transform,
-    neighbour: !!stage?.querySelector('.viewer-neighbour'), zoom: stage?.classList.contains('zoomed'),
-    pinch: el?.hasAttribute('data-pinched'), image: img?.style.transform, scroll: stage?.scrollLeft,
+    neighbour: !!stage?.querySelector('.viewer-neighbour'), zoom: el?.hasAttribute('data-pinched'),
+    pinch: el?.hasAttribute('data-pinched'), image: img?.style.transform,
     video: video?.getAttribute('src'), time: video?.currentTime }
 })
 async function open(theme: string, mode = 'lightbox') {
@@ -214,18 +214,18 @@ for (const theme of ['vocorum', 'dark']) {
     expect(after).toMatchObject({ name: reason === 'intent' ? 'A1.png' : 'A0.png', drag: false, page: '', neighbour: false })
   })
 
-  check(`explicit zoom keeps the image available for native pan: ${theme}`, async () => {
+  check(`the button's zoom leaves the picture to a finger: ${theme}`, async () => {
     await open(theme)
-    await zoom(); await frame()
+    await zoom(); await p.waitForTimeout(310)
     const before = await read()
     await touch('touchStart', point(248, 420))
     await touch('touchMove', point(95, 421))
     await frame()
     await touch('touchEnd')
     const after = await read()
-    save(`${theme}-native-pan`, { before, after })
+    save(`${theme}-button-pan`, { before, after })
     expect(after).toMatchObject({ name: 'A0', closed: [], zoom: true, drag: false })
-    expect(after.scroll).toBeGreaterThan(before.scroll!)
+    expect(after.image).not.toBe(before.image)
   })
 }
 
