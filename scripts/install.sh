@@ -185,9 +185,10 @@ if [ -z "$url" ] && [ -n "$app" ]; then
 fi
 [ -n "$url" ] || fail "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open --again"
 
+# Opened where there is a screen; over SSH there is none, and he has the address above.
 if [ "$BROWSER" = yes ]; then
-  if command -v open >/dev/null 2>&1 && [ "$(uname -s)" = Darwin ]; then open "$url"
-  elif command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then xdg-open "$url" >/dev/null 2>&1 &
+  if command -v open >/dev/null 2>&1 && [ "$(uname -s)" = Darwin ]; then echo "Opening it now."; open "$url" || :
+  elif command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then echo "Opening it now."; xdg-open "$url" >/dev/null 2>&1 &
   fi
 fi
 cmd=vocorum

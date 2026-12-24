@@ -118,6 +118,20 @@ test.skipIf(!unix)('it says first what comes onto the computer, once, and --no-a
   expect(none).not.toContain('An AI agent')
 })
 
+test.skipIf(process.platform !== 'linux')('where there is a screen the browser opens by itself, and it says so; without one the address stands there', () => {
+  version('first')
+  const opened = path.join(root, 'opened')
+  fs.mkdirSync(path.join(root, 'desk'))
+  fs.writeFileSync(path.join(root, 'desk/xdg-open'), `#!/bin/sh\necho "$1" >> '${opened}'\n`, { mode: 0o755 })
+  const run = (env: Record<string, string>) => spawnSync('sh', [script], { encoding: 'utf8', cwd: root, env: { ...surroundings(), PATH: `${path.join(root, 'desk')}:${surroundings().PATH}`, ...env } }).stdout
+  const without = run({})
+  expect(without).toContain('Open http://localhost:47999 in a browser')
+  expect(without).not.toContain('Opening')
+  expect(fs.existsSync(opened)).toBe(false)
+  expect(run({ DISPLAY: ':0' })).toMatch(/Open http:\/\/localhost:47999 in a browser[^]*Opening it now/)
+  expect(fs.readFileSync(opened, 'utf8')).toBe('http://localhost:47999\n')
+})
+
 test.skipIf(!unix)('neither curl nor wget: it says so', () => {
   expect(install({ PATH: bare({}) })).toMatchObject({ code: 1, said: expect.stringContaining('curl or wget is needed') })
 })
