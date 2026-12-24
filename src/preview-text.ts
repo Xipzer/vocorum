@@ -1,6 +1,6 @@
 import { runWords } from './run-words.ts'
 import { spoilerSpans } from './spoiler-text.ts'
-import { writerIn } from './writers.ts'
+import { writerIn } from './writer-in.ts'
 
 // A one-line preview's words (a DM's line in the Messages list): at most PREVIEW_MAX code points
 // (and a closing mark), cut between tokens. The hub cuts what it sends and the app what it hears live, by this one rule.

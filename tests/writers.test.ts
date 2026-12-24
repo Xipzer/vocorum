@@ -1,6 +1,6 @@
 // Who speaks in a bot's message that is not the chat's own agent (src/writers.ts): by the credential and by what Kimaki
 // writes into it, only from a full computer, and only as far as the reader may know. The contacts it leaves (links.ts).
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { once } from 'node:events'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { WebSocket } from 'ws'
@@ -199,6 +199,23 @@ test('when a thread\'s last message goes, the one before it comes with its write
   expect(await his.heard).toMatchObject({ content: 'Is it level?', writer: { machine: 'laptop', thread: login } })
   expect(await theirs.heard).toMatchObject({ content: 'Is it level?', writer: {} })
 }, 20_000)
+
+test('a longer list does not ask more often which computers its reader may know', async () => {
+  const lines = async () => {
+    const asked = vi.spyOn(t.hub, 'visibleMachines')
+    try {
+      const { threads } = await friend.json('/client/state')
+      return { lines: threads.filter((c: { last_message?: { writer?: object } }) => c.last_message?.writer).length, asked: asked.mock.calls.length }
+    } finally { asked.mockRestore() }
+  }
+  const more = async (...names: string[]) => {
+    for (const name of names) await post(laptop, await thread(desk, name), { content: 'Seasoned.', ...envelope({ threadId: login, sourceThreadId: login }) })
+    return lines()
+  }
+  const few = await more('Oak'), many = await more('Ash', 'Elm', 'Fir', 'Yew')
+  expect(many.lines).toBe(few.lines + 4)
+  expect(many.asked).toBe(few.asked)
+})
 
 test('the marks themselves', () => {
   expect(envelopeSource('[]')).toBeNull()

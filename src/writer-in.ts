@@ -1,0 +1,9 @@
+// By itself, and without the hub: the app takes the words of a list's line from preview-text.ts, which needs this.
+
+/** `machine`: the computer whose agent wrote it; left out for a reader who does not know that computer. `thread`: its thread. */
+export type Writer = { machine?: string; thread?: string }
+
+/** Who wrote a stored message, when it is not its chat's own agent. Every list that names an author has it from here. */
+export function writerIn(extra: string | null | undefined): Writer | undefined {
+  return extra?.includes('"writer"') ? (JSON.parse(extra) as { writer?: Writer }).writer : undefined
+}

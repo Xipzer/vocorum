@@ -12,9 +12,9 @@
 
 import { machineTrust } from './machine-trust.ts'
 import type { Hub } from './hub.ts'
+import type { Writer } from './writer-in.ts'
+export { writerIn, type Writer } from './writer-in.ts'
 
-/** `machine`: the computer whose agent wrote it; left out for a reader who does not know that computer. `thread`: its thread. */
-export type Writer = { machine?: string; thread?: string }
 export type Source = { machine?: string; thread?: string; session?: string }
 
 // What an envelope has in the footer of its first embed (Kimaki src/remote-send.ts).
@@ -22,11 +22,6 @@ export const RELAY_FOOTER = 'kimaki-send-v2:'
 const SNOWFLAKE = /^\d{17,20}$/
 // Under a prompt that came from another thread or computer (Kimaki src/session-links.ts, sourceLine).
 const FROM = /^-# from (.+?)(?: · thread (\d{17,20}))?(?: · session (ses_\w+))?$/gm
-
-/** Who wrote a stored message, when it is not its chat's own agent. Every list that names an author has it from here. */
-export function writerIn(extra: string | null | undefined): Writer | undefined {
-  return extra?.includes('"writer"') ? (JSON.parse(extra) as { writer?: Writer }).writer : undefined
-}
 
 /** Where an envelope says it comes from; null when these embeds are no envelope. */
 export function envelopeSource(embeds: string): Source | null {
@@ -83,9 +78,19 @@ export class Writers {
     return (at?.type === 4 ? this.hub.sessions.machineOf(at.name ?? '', at.guildId) : null) ?? this.hub.sessions.worksIn(channelId) ?? (await this.hub.inbox.machineIn(channelId)).machine
   }
 
+  // A list asks for each of its lines at once: they share one look at which computers this person knows.
+  private looks = new Map<string, Promise<Set<string>>>()
+  private computersOf(userId: string) {
+    const key = `${this.hub.access.generation} ${userId}`, going = this.looks.get(key)
+    if (going) return going
+    const look = this.hub.visibleMachines(userId).finally(() => this.looks.delete(key))
+    this.looks.set(key, look)
+    return look
+  }
+
   /** As this person may have it: the thread and the computer only if he may know of them. */
   async known(userId: string, writer: Writer): Promise<Writer> {
     if (this.hub.access.isHubOwner(userId) || (writer.thread && (await this.hub.access.can(userId, writer.thread, 0n)))) return writer
-    return writer.machine && (await this.hub.visibleMachines(userId)).has(writer.machine.toLowerCase()) ? { machine: writer.machine } : {}
+    return writer.machine && (await this.computersOf(userId)).has(writer.machine.toLowerCase()) ? { machine: writer.machine } : {}
   }
 }
