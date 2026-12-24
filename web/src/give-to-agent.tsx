@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Channel, Guild, Message } from './api.ts'
+import { clockSecs, Wave } from './Composer.tsx'
 import { agentless } from './ConnectComputer.tsx'
 import { UNDO_MS } from './deferred-delete.ts'
 import { useDestinations } from './destinations.ts'
@@ -12,14 +13,20 @@ import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { isGuest } from './guests/frames.ts'
 import { Icon } from './icons.tsx'
-import { inputOwner } from './input-owner.ts'
+import { inputHub, inputOwner } from './input-owner.ts'
+import { useLayer } from './layers.ts'
 import { startsThreads } from './new-thread-model.ts'
-import { send, unreached } from './outbox.ts'
+import { nonceNow, send, unreached } from './outbox.ts'
+import { can, P } from './perms.ts'
+import { useRecorder } from './recorder.ts'
 import { useSendChoice } from './SendWay.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { machineOf, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
 import { recentVisits } from './Switcher.tsx'
+import { deliverVoice, keepVoice } from './voice-outbox.ts'
+import { heldKey, recordVoice, saveVoice, voiceFile, voiceKey, type VoiceDraft } from './voiceDraft.ts'
+import { WaitLine } from './WaitRing.tsx'
 import { refusesMessage } from './takes-message.ts'
 import { headTime } from './text.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -39,10 +46,12 @@ function agentOf(channel: Channel): string | null {
   const { state, sessions } = store.data
   return machineOf(state, channel) ?? (isThread(channel) ? null : state?.threads.map((t) => (t.parent_id === channel.id ? sessions[t.id]?.machine : null)).find(Boolean) ?? null)
 }
-/** An agent reads the threads of its own computer; those of another once its Kimaki says it can (the hub's src/thread-reading.ts). */
+/** Its Kimaki reads threads of other computers too, and takes what is written beside a voice note (the hub's src/thread-reading.ts). */
+const canMore = (by: Channel) => { const name = agentOf(by); return Boolean(store.data.machines?.find((m) => m.name === name)?.features?.includes('reads-threads')) }
+/** An agent reads the threads of its own computer; those of another once its Kimaki can. */
 const reads = (about: string, by: Channel) => {
-  const thread = placeOf(about), name = agentOf(by)
-  return Boolean(thread) && (agentOf(thread!) === name || Boolean(store.data.machines?.find((m) => m.name === name)?.features?.includes('reads-threads')))
+  const thread = placeOf(about)
+  return Boolean(thread) && (agentOf(thread!) === agentOf(by) || canMore(by))
 }
 const takes = (channel: Channel | undefined, about: string): channel is Channel =>
   Boolean(channel) && channel!.id !== about && !channel!.thread_metadata?.archived && !refusesMessage(channel!) && (isThread(channel!) || startsThreads(channel)) && agentOf(channel!) !== null
@@ -69,15 +78,30 @@ function recents(about: string): string[] {
   return [...all.filter((c) => reads(about, c)), ...all.filter((c) => !reads(about, c))].slice(0, RECENT).map((c) => c.id)
 }
 
-type Giving = { to: string; about: string; words: string; queue: boolean }
+// A voice note: the recording is on this device from its first second (recorder.ts), and stays there as an unsent one until it is sent or dropped.
+type Note = { to: string; draft: VoiceDraft; seconds: number }
+const notes = new Map<string, Note>()
+const dropNote = (about: string) => {
+  const note = notes.get(about)
+  notes.delete(about)
+  if (note) void saveVoice(note.draft.key, undefined, undefined, note.draft.nonce).catch(() => {})
+}
+const boxOf = (to: string) => { const { state } = store.data; return state && voiceKey(inputHub(state), state.me.id, to) }
+
+type Giving = { to: string; about: string; words: string; queue: boolean; note?: Note; /** The recorder may let go of its copy. */ done?: () => void }
 let giving: { it: Giving; timer: number } | null = null
 const show = (id: string) => ({ label: 'Open', run: () => { leave(); sessionActions.openThread?.(id) } })
 const called = (id: string) => { const c = placeOf(id); return c ? isThread(c) ? c.name ?? 'the thread' : `a new chat in #${c.name}` : 'the thread' }
-function post({ to, about, words, queue }: Giving): string | null {
-  const name = called(to)
+function post({ to, about, words, queue, note, done }: Giving): string | null {
+  const name = called(to), said = () => { store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, show(to)) }
+  if (note) {
+    // Whatever becomes of it stands in that chat, as with any voice note.
+    void deliverVoice({ ...note.draft, words: `Look at <#${about}>.`, ...(queue && { delivery: 'queue' as const }) }).then((how) => { if (how === 'sent') said() }).finally(done)
+    return null
+  }
   const sent = send({ channelId: to, content: `Look at <#${about}>.\n${words}`, ...(queue && { delivery: 'queue' as const }) })
   if (!sent.saved) return sent.error
-  sent.answer.then(() => { store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, show(to)) },
+  sent.answer.then(said,
     (e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: show(to) }) })
   return null
 }
@@ -103,7 +127,7 @@ const stop = store.subscribe(() => {
 })
 function give(it: Giving) {
   leave()
-  keep('held', it)
+  if (!it.note) keep('held', it)
   keep('to', it.to)
   keep(`words:${it.about}`, null)
   giving = { it, timer: window.setTimeout(leave, UNDO_MS) }
@@ -114,7 +138,8 @@ function give(it: Giving) {
     window.clearTimeout(giving.timer)
     giving = null
     keep('held', null)
-    if (it.words !== READY && it.words !== READY_NEW) keep(`words:${it.about}`, it.words)
+    if (it.note) { notes.set(it.about, it.note); it.done?.() }
+    else if (it.words !== READY && it.words !== READY_NEW) keep(`words:${it.about}`, it.words)
     store.notice('Not sent.', undefined, { pill: true })
   } }, { also: show(it.to), going: true })
 }
@@ -156,7 +181,8 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   useStore((d) => d.sessions)
   useStore((d) => d.machines)
   const [first, setFirst] = useState(() => recents(about))
-  const [to, setTo] = useState(() => first.find((id) => reads(about, placeOf(id)!)) ?? null)
+  const [note, setNote] = useState(() => notes.get(about))
+  const [to, setTo] = useState(() => note?.to ?? first.find((id) => reads(about, placeOf(id)!)) ?? null)
   const [query, setQuery] = useState('')
   const [at, setAt] = useState<{ guild: string | null; channel: string | null }>({ guild: null, channel: null })
   const [typed, setTyped] = useState<string | null>(() => read<string | null>(`words:${about}`, null))
@@ -182,11 +208,34 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
     if (!first.includes(id)) setFirst([id, ...first].slice(0, RECENT))
     if (query || back) { setQuery(''); open({ guild: null, channel: null }) }
   }
+  // His voice in place of the words, where that agent's computer takes both in one message.
+  const speaks = Boolean(target && takes(target, about) && canMore(target) && can(P.ATTACH_FILES, target.id))
+  const [recorder, rec] = useRecorder({
+    journal: () => recordVoice(boxOf(to!)!, nonceNow(), () => setError('Could not save this recording on this device. Keep this window open.')),
+    // The recorder keeps its own copy until this has gone out or been taken back.
+    onNote: (blob, nonce) => new Promise<void>((done) => {
+      const spoken = { to: to!, draft: { key: heldKey(boxOf(to!)!, nonce), nonce, blob, name: voiceFile(blob) }, seconds: rec.seconds }
+      finish(() => give({ to: to!, about, words: '', queue, note: spoken, done }))
+    }),
+    onLost: (blob, reason, nonce) => keepVoice({ key: heldKey(boxOf(to!)!, nonce), nonce, blob, name: voiceFile(blob), reason, words: `Look at <#${about}>.` }),
+    onDiscard: () => {}, onTap: () => {}, onEmpty: () => {}, onError: setError, bin: () => undefined,
+  })
+  const recording = rec.phase !== 'idle'
+  // The bar is as tall as the words it stands for: the card does not move under his thumb.
+  const wordsHigh = useRef<number>(undefined)
   const go = () => {
-    if (!to || !words.trim()) return
+    if (recording) return recorder.send({})
+    if (!to || !(note || words.trim())) return
     if (!placeOf(to)) return setError('That chat is no longer there. Choose another.')
+    if (note) { notes.delete(about); return finish(() => give({ to, about, words: '', queue, note })) }
     finish(() => give({ to, about, words: words.trim(), queue }))
   }
+  // Over the card while it runs: Escape and Back drop the recording and not the card, Enter sends it.
+  useLayer(recording, () => recorder.cancel(true), { key: (e) => {
+    if (e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return
+    e.preventDefault()
+    if (!e.repeat) recorder.send({})
+  } })
   const type = (text: string) => { setTyped(text); keep(`words:${about}`, text) }
 
   const agents = (ids: Array<Channel | undefined>) => ids.filter((c) => takes(c, about))
@@ -216,7 +265,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       <div className="give-head"><h2>{TITLE}</h2><p><Icon name="thread" size={16} /><span>{thread.name}</span></p></div>
       <input className="forward-search" value={query} placeholder="Search" aria-label="Search agents" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const hit = shown.find((c) => reads(about, c)); if (query && hit && !e.repeat) pick(hit.id) } else move(e) }} />
-      <div ref={box} className="give-pick">
+      <div ref={box} className="give-pick" inert={recording || Boolean(note)}>
         {back && !query && <button type="button" className="give-back" aria-label={`Back from ${back.says}`} onClick={() => open(back.to)}><Icon name="backArrow" size={18} />{back.says}</button>}
         <div ref={list} className="give-list" role="listbox" aria-label="Which agent" tabIndex={-1} onKeyDown={move}>
           {shown.map((c, i) => <Agent key={c.id} channel={c} about={about} on={c.id === to} pick={() => pick(c.id)} tab={i === tab} />)}
@@ -229,9 +278,19 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       </div>
       <FormError>{error}</FormError>
       <div className="give-foot">
-        <textarea className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
+        {recording || note ? (
+          <div className="give-voice" style={{ minHeight: wordsHigh.current }} aria-busy={rec.phase === 'starting'}>
+            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { dropNote(about); setNote(undefined) } }}><Icon name="trash" size={20} /></button>
+            <div className="recording-label">
+              {recording ? <><span className="rec-dot" /><span className="num">{clockSecs(rec.seconds)}</span>{rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}</>
+                : <><Icon name="mic" size={18} /><span>Voice note {clockSecs(note!.seconds)}</span></>}
+            </div>
+          </div>
+        ) : <div className="give-box"><textarea className="give-words" value={words} rows={2} data-autofocus aria-label="What should it do?" onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
-        <button type="submit" className="button primary medium" disabled={!to || !words.trim()}>Send</button>
+          {speaks && <button type="button" className="icon-button" aria-label="Record voice message" title="Record voice message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" size={20} /></button>}
+        </div>}
+        <button type="submit" className="button primary medium" disabled={!to || !(recording || note || words.trim())}>Send</button>
       </div>
       {queue && <p className="give-waits"><Icon name="clock" size={16} />It is working. It gets this when it is done.</p>}
     </form>

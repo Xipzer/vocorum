@@ -138,7 +138,7 @@ async function phone(ios = true, theme?: string, previous?: number, lengths = [1
   await p.context().addInitScript(microphone)
   if (previous) await p.route(`**/client/channels/${f.demo.thread.id}/messages?*`, async r => {
     const response = await r.fetch(), data = await response.json()
-    data.messages = lengths.map((duration_secs, i) => ({ ...data.messages.at(-1), id: String(BigInt(data.messages.at(-1).id) + BigInt(i)), flags: 8192, content: lengths.length > 1 ? '' : 'Transcript. '.repeat(32), embeds: [], components: [], attachments: [
+    data.messages = lengths.map((duration_secs, i) => ({ ...data.messages.at(-1), id: String(BigInt(data.messages.at(-1).id) + BigInt(i)), flags: 8192, voice_note: { attachment_id: String(71 + i) }, content: lengths.length > 1 ? '' : 'Transcript. '.repeat(32), embeds: [], components: [], attachments: [
       { id: String(71 + i), filename: 'prior.ogg', size: 256, duration_secs, waveform: 'AAhgfA==', content_type: 'audio/ogg', url: `/attachments/${71 + i}/prior.ogg?ex=12&hm=ab` },
     ] }))
     await r.fulfill({ response, json: data })

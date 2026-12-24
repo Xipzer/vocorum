@@ -198,8 +198,10 @@ test('voice notes carry the voice flag, duration and waveform', async () => {
   form.append('durationSecs', '2.5')
   form.append('waveform', Buffer.alloc(32, 7).toString('base64'))
   const upload = await phone.json('/client/uploads', { method: 'POST', body: form })
-  await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { attachmentIds: [upload.id], voice: true } })
+  await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: `Look at <#${general}>.`, attachmentIds: [upload.id], voice: true } })
   const message = await waitFor(() => received.find((m) => m.attachments.first()?.name === 'voice-message.ogg'))
+  // What is written beside it goes out in the same message: "Give to my agent…" names the thread there (R199).
+  expect(message.content).toBe(`Look at <#${general}>.`)
   const attachment = message.attachments.first()!
   expect({ flags: message.flags.has('IsVoiceMessage'), duration: attachment.duration, waveform: Boolean(attachment.waveform), type: attachment.contentType }).toEqual({
     flags: true,

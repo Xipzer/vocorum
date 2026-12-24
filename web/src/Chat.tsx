@@ -1371,7 +1371,7 @@ const MessageItem = memo(function MessageItem({
   const playback = useAccessScope(() => listed)
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
-  const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
+  const foldTranscript = player && message.voice_note && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
   const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
@@ -1757,9 +1757,11 @@ const MessageItem = memo(function MessageItem({
         )}
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
+        {/* Written beside it by who sent it: no transcript, whose note says so (voice_note). */}
+        {player && !message.voice_note && message.content && <Markdown text={message.content} ctx={ctx} />}
         {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {/* Under the note, so the words that come later do not move it. */}
-        {player && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
+        {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
         {foldTranscript && <VoiceWords words={message.content} />}
         {spoken && !player && (message.voice_note || attachments.length > 0) && (
           <div className="voice-unavailable" role="status">Recording unavailable</div>

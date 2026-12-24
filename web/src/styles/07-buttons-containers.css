@@ -222,6 +222,7 @@
   touch-action: pan-y;
 }
 .voice-message.compact { width: fit-content; }
+.markdown + .voice-message { margin-top: 4px; }
 .voice-message.compact .voice-wave { flex: none; }
 .voice-wave span {
   flex: none;

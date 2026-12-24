@@ -83,10 +83,10 @@ export function onVoiceOutcome(channelId: string, listener: (o: VoiceOutcome) =>
 /** He sent a note that is still being recorded to the end (recorder.ts): its row shows in its chat
  *  at once, sending, under the nonce it goes with, with its reply and the way it goes, and without
  *  its recording until that is kept here (deliverVoice puts it in). Nothing is stored or sent by this. */
-export function showSending(d: { key: string; nonce: string; reply?: string; ping?: boolean; delivery?: Delivery; durationSecs: number }) {
+export function showSending(d: { key: string; nonce: string; words?: string; reply?: string; ping?: boolean; delivery?: Delivery; durationSecs: number }) {
   ending.set(d.nonce, voiceChannel(d.key))
   window.setTimeout(() => ended(d.nonce), 5_000)
-  store.showNonce(voiceChannel(d.key), { nonce: d.nonce, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: { url: '', duration_secs: d.durationSecs } })
+  store.showNonce(voiceChannel(d.key), { nonce: d.nonce, content: d.words ?? '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: { url: '', duration_secs: d.durationSecs } })
 }
 // The hub replaces the temporary row with a new id. Carry just the confirmation
 // across that replacement, whichever of the event and the HTTP reply wins.
@@ -208,6 +208,7 @@ const isSent = (d: VoiceDraft) => {
   if (d.failed !== undefined && (typeof d.failed !== 'string' || d.wanted)) return false
   if (!goingOk(d)) return false
   if (d.reply !== undefined && !id(d.reply) || d.attachment !== undefined && !id(d.attachment)) return false
+  if (d.words !== undefined && typeof d.words !== 'string') return false
   if (d.ping !== undefined && typeof d.ping !== 'boolean') return false
   if (d.posted !== undefined && !(Array.isArray(d.posted) && d.posted.every(id))) return false
   return d.meta === undefined || (Number.isFinite(d.meta?.durationSecs) && typeof d.meta.waveform === 'string')
@@ -460,7 +461,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (how.via) return how.via('', [d.attachment!], nonce)
         const receipt = new Promise<void>(resolve => awaitingReply.set(key, resolve))
         try {
-          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) }, signal), undefined, 'The hub did not answer. Recording kept.', bySelf ? 3_000 : undefined)
+          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: d.words ?? '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) }, signal), undefined, 'The hub did not answer. Recording kept.', bySelf ? 3_000 : undefined)
           return await Promise.race([receipt, reply])
         } finally { awaitingReply.delete(key) }
       }
@@ -613,7 +614,7 @@ const sentIn = (channelId: string) => {
   return [...notes.values()].flatMap((n) => (n.draft && n.draft.key.startsWith(box) && !seen.has(n.draft.key) && isSent(n.draft) ? [n.draft] : [])).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
 }
 /** His sent notes of this chat, as their rows show them. */
-const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed, final: d.final }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
+const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: d.words ?? '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed, final: d.final }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
 /** Save audio: the recording as a file, from this device. */
 const saveAudio = (d: VoiceDraft) => {
   if (exportOwn(d.blob, d.name)) return

@@ -510,7 +510,7 @@ const FORMATS: Array<{ key: string; label: string; wrap: [string, string]; glyph
   { key: 'p', label: 'Spoiler', wrap: ['||', '||'], glyph: <Icon name="eyeOff" size={18} /> },
 ]
 
-const clockSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+export const clockSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 // The live waveform, as Discord's: a dotted track that fills from the right with one level every
 // 100ms, a bar where there was sound (waveform.ts liveHeight: Discord's heights, not the stored
@@ -521,7 +521,7 @@ const WAVE_PITCH = 6
 const WAVE_STEP_MS = 100
 const STILL_SHAPE = [0.5, 0.8, 1, 0.8, 0.5]
 type WaveBar = { id: number; height: number }
-function Wave({ level }: { level: (() => number) | null }) {
+export function Wave({ level }: { level: (() => number) | null }) {
   const track = useRef<HTMLSpanElement>(null)
   const row = useRef<HTMLSpanElement>(null)
   const [slots, setSlots] = useState(0)

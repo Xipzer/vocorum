@@ -1816,10 +1816,10 @@ export class ClientApi {
     const message = await this.hub.twin.simulateUserMessage({
       channelId,
       userId: v.userId,
-      content: voice ? '' : content,
+      content,
       attachments,
-      mentionEveryone: !voice && (await this.mentionsEveryone(v, channel, content)),
-      mentionRoles: voice ? [] : await this.mentionedRoles(v, channel, content),
+      mentionEveryone: await this.mentionsEveryone(v, channel, content),
+      mentionRoles: await this.mentionedRoles(v, channel, content),
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),

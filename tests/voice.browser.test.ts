@@ -236,7 +236,8 @@ test.skipIf(!ready)('identical words stay typed or spoken on both paths; only lo
       for (const [i,r] of rows.entries()) {
         const row = p.locator(`#m-${r.id}`); await row.getByText(words,{exact:true}).waitFor()
         expect(await row.getByText('Voice note',{exact:true}).count()).toBe(i % 3 === 0 ? 0 : 1)
-        expect(await row.locator('.voice-transcript').count()).toBe(i % 3 === 0 ? 0 : 1)
+        // Without the note a mirrored one carries, the words were written beside it by who sent it.
+        expect(await row.locator('.voice-transcript').count()).toBe(i % 3 === 0 || i === 1 ? 0 : 1)
         const play = row.getByRole('button',{name:'Play voice note'})
         expect(await row.locator('audio').count()).toBe(i % 3 === 1 ? 1 : 0)
         if (width === 1280 && i % 3 === 1) { await play.click(); await playing(row) }
