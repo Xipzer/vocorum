@@ -94,6 +94,12 @@ test("the Talk that was set up here comes back as off, as its key is in no backu
     fs.mkdirSync(at.root, { mode: 0o700 })
     fs.writeFileSync(at.env, `TALK_BOT_TOKEN=${bot.clientId}:${bot.secret}\n`)
     expect(await talkIn('talk-own')).toBe(0)
+    // What stands in the way of that does not stop the restore: the hub is back, and it says so.
+    const copy = new DatabaseSync(path.join(work, 'talk-own-made', 'hub.db'))
+    copy.exec("CREATE TRIGGER stuck BEFORE UPDATE ON bots BEGIN SELECT RAISE(ABORT, 'stuck'); END")
+    copy.close()
+    const back = await restore(hubPaths(path.join(work, 'talk-stuck')), path.join(work, 'talk-own-made'))
+    expect(back.problems).toEqual([expect.stringMatching(/stuck.*talk setup --replace/)])
   } finally {
     fs.rmSync(at.root, { recursive: true, force: true })
     await t.hub.store.revokeBot('talk')

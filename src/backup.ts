@@ -315,6 +315,16 @@ async function ownTalkBot(paths: HubPaths): Promise<string | null> {
   return readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN']?.split(':')[0] || null
 }
 
+async function revokeTalkBot(root: string, clientId: string) {
+  const { openSqlite } = await import('./sqlite.ts')
+  const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
+  try {
+    await db.execute({ sql: 'UPDATE bots SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL', args: [Date.now(), clientId] })
+  } finally {
+    db.close()
+  }
+}
+
 async function withDocks<T>(root: string, use: (store: DockStore) => Promise<T>): Promise<T> {
   const { DockStore } = await import('./dock.ts')
   const store = await DockStore.open(path.join(root, 'dock.db'))
@@ -400,15 +410,9 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
     now = await counts(root)
     // Without its key it would pass for one set up by hand, and Talk could not be turned on in the app.
-    if (manifest?.talk_bot && !(await ownTalkBot(paths))) {
-      const { openSqlite } = await import('./sqlite.ts')
-      const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
-      try {
-        await db.execute({ sql: 'UPDATE bots SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL', args: [Date.now(), manifest.talk_bot] })
-      } finally {
-        db.close()
-      }
-    }
+    if (manifest?.talk_bot && !(await ownTalkBot(paths))) await revokeTalkBot(root, manifest.talk_bot).catch((error: unknown) => {
+      problems.push(`the key of the Talk bot could not be taken back, so Talk cannot be turned on in the app (${String((error as Error).message)}). Run: vocorum talk setup --replace`)
+    })
   } finally {
     releaseFolder(paths, 'restore')
   }
