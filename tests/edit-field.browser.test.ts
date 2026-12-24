@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
@@ -11,6 +11,7 @@ const post = (p: Page, channel: string, contents: string[]) => p.evaluate(async 
   for (const content of all) await fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content }) })
 }, [channel, contents] as const)
 const row = (p: Page, text: string) => p.locator('.messages .message').filter({ hasText: text }).last()
+const top = (p: Page, text: string) => row(p, text).evaluate((e) => Math.round(e.getBoundingClientRect().top))
 const edit = async (p: Page, text: string) => {
   await row(p, text).dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 400 })
   await p.getByRole('menuitem', { name: /^Edit/ }).or(p.getByRole('button', { name: /^Edit/ })).last().click()
@@ -39,5 +40,33 @@ for (const [name, size, how] of [['a computer', 'desktop', {}], ['a phone', 'pho
       await p.keyboard.type('and one more')
       expect(await field.inputValue()).toBe(`${LONG}\nand one more`)
       expect((await at()).hidden, 'words out of view after a line more').toBeLessThanOrEqual(0)
+    } finally { await p.context().close() }
+  }, 60_000)
+
+for (const [name, size, keyboard] of [['a phone', 'phone', 336], ['an iPad', { width: 1366, height: 1024 }, 420]] as const)
+  test.skipIf(!behaviour)(`${name}, as the app: a message high on the screen is edited in view over the keyboard, and the chat is back in its place after`, async () => {
+    const p = await f.page(size, {}, { touch: true, ios: true })
+    try {
+      const { id } = await f.demo.kimaki.threads.create({ name: 'High up' })
+      await f.go(p, `#/c/${id}`)
+      await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+      await post(p, id, Array.from({ length: 44 }, (_, i) => `message number ${i + 1}.`))
+      await row(p, 'number 44.').waitFor()
+      const list = p.locator('.messages').first()
+      await expect.poll(() => list.evaluate((l) => l.scrollHeight - l.clientHeight - l.scrollTop)).toBeLessThanOrEqual(1)
+      const high = await list.evaluate((l) => [...l.querySelectorAll('.message')].find((e) => e.getBoundingClientRect().top > l.getBoundingClientRect().top + 90)!.querySelector('.markdown')!.textContent!)
+      const before = await top(p, high)
+      const field = await edit(p, high)
+      await appKeyboard(p, keyboard)
+      await p.waitForTimeout(300)
+      const inView = () => field.evaluate((e) => {
+        const box = e.closest('.edit-box')!.getBoundingClientRect(), view = e.closest('.messages')!.getBoundingClientRect(), foot = document.querySelector('.composer')!.getBoundingClientRect()
+        return box.top >= view.top && box.bottom <= foot.top
+      })
+      await expect.poll(inView, { message: 'the field between the header and the message box' }).toBe(true)
+      await p.keyboard.press('Escape')
+      await appKeyboard(p, 0)
+      await expect.poll(async () => Math.abs(await top(p, high) - before), { message: 'the message where it was' }).toBeLessThanOrEqual(3)
+      await expect.poll(() => list.evaluate((l) => l.scrollHeight - l.clientHeight - l.scrollTop), { message: 'at the newest message again' }).toBeLessThanOrEqual(3)
     } finally { await p.context().close() }
   }, 60_000)

@@ -9,7 +9,7 @@ import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen } from './perf.ts'
 import { reducedMotion, sheetMotion } from './motion.ts'
-import { isEnd, movesAgain, readingList, staysLifted } from './follow.ts'
+import { isEnd, moveList, movesAgain, outOfView, readingList, staysLifted } from './follow.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -330,6 +330,22 @@ export function installKeyboardOverlay() {
     sheetUp = height
     for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${height}px`)
   }
+  // A message edited where it stands rises with its list, and from the screen's upper half it rose out of
+  // view. At rest it is brought back; once the keyboard is gone the list goes back as far, unless he moved it.
+  let shownField: { list: HTMLElement; by: number } | null = null
+  for (const type of ['touchmove', 'wheel'] as const) listen(document, type, () => { shownField = null }, { passive: true, capture: true })
+  const writtenIn = () => {
+    if (!keyboard) {
+      if (shownField) moveList(shownField.list, -shownField.by)
+      return void (shownField = null)
+    }
+    const field = document.activeElement, list = field?.closest<HTMLElement>('.app .chat > .chat-history')
+    if (!list || !field!.matches(FIELD)) return
+    const by = outOfView(list, field!)
+    if (!by) return
+    moveList(list, by)
+    shownField = { list, by: by + (shownField?.list === list ? shownField.by : 0) }
+  }
   // Room at the list's end and the list's own lift, set together; the scroll keeps the reader's
   // place (at the end, at the end). Returns the list's own way: how far above its place it then stands, and is to
   // stand. One he reads back in stays where it is; what its end does not leave it of that goes down with the box
@@ -491,6 +507,7 @@ export function installKeyboardOverlay() {
       cursor()
       rested()
       room(true)
+      writtenIn()
     }
     if (!runs.length) return done()
     void Promise.all(runs.map((a) => a.finished)).then(done, () => { if (move === mine) cursor() })

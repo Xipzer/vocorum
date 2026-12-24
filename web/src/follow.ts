@@ -44,6 +44,14 @@ const readers = new WeakMap<HTMLElement, Following>()
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
 /** Whether the list keeps the reader at its newest message. */
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
+/** How far the list has to go for a field in it (a message edited where it stands) to be whole in view. */
+export function outOfView(el: HTMLElement, field: Element) {
+  const top = seenTop(el), { bottom } = el.getBoundingClientRect(), box = (field.closest('.edit-box') ?? field).getBoundingClientRect()
+  if (box.top < top) return Math.round(box.top - top) - 8
+  return box.bottom > bottom ? Math.round(Math.min(box.bottom - bottom, box.top - top)) + 8 : 0
+}
+/** Glides the list by that much; it is kept at its newest message only if that is where it comes to rest. */
+export const moveList = (el: HTMLElement, by: number) => readers.get(el)?.glideBy(el, by)
 /** The list's top for what measures its rows: while what came glides in, the rows are drawn lower than they stand. */
 export const listTop = (el: HTMLElement) => el.getBoundingClientRect().top + (readers.get(el)?.lowered ?? 0)
 /** Where the list begins to be seen: one that stays lifted runs on under the header. */
@@ -602,6 +610,11 @@ export class Following {
     else this.state = { glide: end ? 'end' : 'place' }
     if (!end) this.lost = 'jump'
     glide(el, end ? () => bottom(el) : to, this.motion, () => { this.settle(el, end ? 'end' : undefined); arrived?.() }, (top) => this.scroll(el, top), tap && touch() ? TAP_GLIDE : undefined)
+  }
+
+  glideBy(el: HTMLElement, by: number) {
+    this.takeRoom(true)
+    this.glide(el, Math.max(0, Math.min(el.scrollTop + by, bottom(el))))
   }
 
   // Jump to present arrives: he sees the last of the way to the newest message. `cut`: the list is
