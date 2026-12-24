@@ -26,19 +26,24 @@
     const again = (el) => {
       if (el instanceof HTMLImageElement) el.src = el.src
       else if (el instanceof HTMLMediaElement) {
-        const at = el.currentTime, played = !el.paused
+        const { at, played } = lost.get(el)
         el.addEventListener('loadedmetadata', () => { el.currentTime = at }, { once: true })
         el.load()
         if (played) el.play().catch(() => {})
       }
     }
+    // It is still the same one, and not here.
+    const broken = (el) => partOf(el.currentSrc || el.src) === lost.get(el)?.from && (el instanceof HTMLImageElement ? !el.naturalWidth : !!el.error)
     // The page's own hearing of it comes after, and only when it is not coming.
     const failed = (e) => {
       const el = e.target
       if (!(el instanceof HTMLImageElement || el instanceof HTMLMediaElement) || !partOf(el.currentSrc || el.src)) return
-      const tries = lost.get(el) ?? 0
-      lost.set(el, tries + 1)
-      if (tries < 6) setTimeout(() => again(el), 500 * 2 ** tries)
+      // Where it stood and whether it played is read now: a browser stops a film that broke right after this.
+      const from = partOf(el.currentSrc || el.src), last = lost.get(el)
+      const was = last?.from === from ? last : null, at = el.currentTime ?? 0
+      const tries = was && at <= was.at + 1 ? was.tries : 0
+      lost.set(el, { from, tries: tries + 1, at: at || was?.at || 0, played: el.paused === false })
+      if (tries < 6) setTimeout(() => broken(el) && again(el), 500 * 2 ** tries)
     }
 
     // Films handed over. The element says the address it was given; it plays the Blob made of what came.
@@ -136,7 +141,7 @@
         drawn = true
         port.postMessage({ drawn })
       }
-      else if ('again' in data) for (const el of lost.keys()) { lost.set(el, 0); if (el.isConnected) again(el) }
+      else if ('again' in data) for (const [el, was] of lost) { was.tries = 0; if (el.isConnected && broken(el)) again(el) }
       else if ('film' in data) {
         if (data.file) files.set(data.film, URL.createObjectURL(data.file))
         for (const [el, wait] of waits) {

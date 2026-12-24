@@ -170,6 +170,24 @@ for (const app of [false, true]) {
   }, 60_000)
 }
 
+test.skipIf(!behaviour || !plays || engine === 'webkit')('a film that a break stopped goes on where it was, by itself', async () => {
+  const line = await slowLine(f.hub.port, { ...WEAK, rate: 100_000 })
+  const p = await onLine(line, 'films')
+  try {
+    await page(p).getByRole('button', { name: 'Play the first' }).click()
+    const film = () => inside(p).then((frame) => frame.evaluate(() => { const v = document.querySelector('video')!; return { at: v.currentTime, broke: !!v.error, ended: v.ended } }))
+    await expect.poll(async () => (await film()).at, { timeout: 20_000 }).toBeGreaterThan(0.3)
+    // The browser asks again by itself, and gives the film up at a wrong answer.
+    let down = true
+    await p.route(/\/w\/\d+\/films\.html\/\d+\?/, (r) => (down ? r.fulfill({ status: 503 }) : r.fallback()))
+    line.cut()
+    line.mend()
+    await expect.poll(async () => (await film()).broke, { interval: 30, timeout: 20_000 }).toBe(true)
+    down = false
+    await expect.poll(async () => (await film()).ended, { timeout: 30_000 }).toBe(true)
+  } finally { await p.context().close(); await line.stop() }
+}, 90_000)
+
 test.skipIf(!behaviour)('a page seen once is there at once the next time, also after the app was started anew', async () => {
   const line = await slowLine(f.hub.port, WEAK)
   const p = await onLine(line, 'long')

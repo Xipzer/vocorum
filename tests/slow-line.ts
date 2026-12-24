@@ -24,6 +24,8 @@ export async function slowLine(port: number, weak: { rate: number; delay: number
     near.on('data', (data) => setTimeout(() => far.write(data), delay / 2))
     // What is behind a late piece on the same connection waits for it.
     let last = 0
+    // Two timers for the same moment may go off either way round: what goes next is what came first.
+    const queue: Buffer[] = []
     far.on('data', (data) => {
       far.pause()
       const pieces = Math.ceil(data.length / PIECE)
@@ -31,7 +33,8 @@ export async function slowLine(port: number, weak: { rate: number; delay: number
       free = Math.max(free, now) + (data.length / rate) * 1000
       const late = Array.from({ length: pieces }, chance).some((x) => x < loss) ? delay * 3 : 0
       last = Math.max(last, free + delay / 2 + late)
-      setTimeout(() => { sent += data.length; near.write(data) }, last - now)
+      queue.push(data)
+      setTimeout(() => { const next = queue.shift()!; sent += next.length; near.write(next) }, last - now)
       // No more is taken than the line can hold: a quarter of a second.
       setTimeout(() => far.resume(), Math.max(0, free - now - 250))
     })
