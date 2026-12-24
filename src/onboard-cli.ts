@@ -868,7 +868,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     return true
   }
   if (command === 'kimaki' && sub === 'update') {
-    const { updateAgent } = await import('./agent-update.ts')
+    const { updateAgent, updateFromInside } = await import('./agent-update.ts')
+    if (flags['download'] !== true && (await updateFromInside(paths))) {
+      await emit({ updated: false, started: true }, () => console.log('The agent is being updated in the background. What it works on ends now, and it is back by itself in a few minutes.'))
+      return true
+    }
     const done = await updateAgent(requireConfig(), paths, { download: flags['download'] === true, log: (line) => { if (!json) console.log(line) } })
     await emit({ updated: done }, () => console.log(!done ? 'The hub\'s own Kimaki and OpenCode are the versions this Vocorum names, or it has none of its own.' : flags['download'] === true ? 'Downloaded. The agent gets them when it is not working.' : 'The agent runs with the new versions.'))
     return true

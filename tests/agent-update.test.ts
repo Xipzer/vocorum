@@ -4,16 +4,20 @@
 
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { giveBackData, keepData } from '../src/agent-keep.ts'
-import { AgentUpdate, outdated, updateAgent } from '../src/agent-update.ts'
+import { AgentUpdate, outdated, updateAgent, updateFromInside } from '../src/agent-update.ts'
 import { loadConfig } from '../src/config.ts'
 import { thisProcess } from '../src/folder-owner.ts'
 import { kimakiSetup, PROGRAMS } from '../src/kimaki-setup.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
+
+const jobs = vi.hoisted(() => [] as Array<{ argv: string[]; inside: string | undefined }>)
+vi.mock('../src/discord/local.ts', async (real) => ({ ...(await real<object>()), detach: async (_: unknown, __: string, argv: string[]) => { jobs.push({ argv, inside: process.env['KIMAKI_DATA_DIR'] }); return '' } }))
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let own: string
@@ -112,6 +116,18 @@ test.skipIf(!linux)('the hub gets the new versions first, and swaps them when no
     list.mockReturnValue([{ machine: 'laptop', state: 'busy' }, { machine: 'desk', state: 'done', activity: { working: false, workers: false, background: 9 } }] as never)
     expect((await look()).begun).toEqual([[]])
   } finally { list.mockRestore() }
+})
+
+test.skipIf(!linux)('typed by the agent itself, the update goes on without it; typed by a person it stays in his terminal', async () => {
+  expect(await updateFromInside(t.paths, {})).toBe(false)
+  expect(await updateFromInside(t.paths, { KIMAKI_DATA_DIR: path.join(os.homedir(), '.kimaki') })).toBe(false)
+  expect(jobs).toEqual([])
+  vi.stubEnv('KIMAKI_DATA_DIR', at('kimaki-data'))
+  try {
+    expect(await updateFromInside(t.paths)).toBe(true)
+    // The job itself is not inside any more, or it would hand itself on for ever.
+    expect(jobs).toEqual([{ argv: ['kimaki', 'update'], inside: undefined }])
+  } finally { vi.unstubAllEnvs() }
 })
 
 test.skipIf(!linux)('new versions that do not run: the agent is back with the ones it had, and it is not tried again', async () => {

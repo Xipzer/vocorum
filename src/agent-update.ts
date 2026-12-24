@@ -100,6 +100,23 @@ export function outdated(paths: HubPaths): string | null {
 }
 const downloaded = (paths: HubPaths) => versionIn(nextTo(paths, 'next')) === versionIn(PROGRAMS)
 
+/** `vocorum kimaki update` as a job of its own. */
+async function updateApart(paths: HubPaths, flags: string[]) {
+  const { detach } = await import('./discord/local.ts')
+  const { serviceManager } = await import('./platform.ts')
+  // As in startConnect: without a service manager the job starts Kimaki itself.
+  return detach(paths, JOB, ['kimaki', 'update', ...flags], { cli: path.resolve(import.meta.dirname, '../bin/vocorum.js'), unit: (await serviceManager()) !== null })
+}
+
+/** The agent typed `vocorum kimaki update` itself: the command would end with the agent it stops, before the new one is there. */
+export async function updateFromInside(paths: HubPaths, env = process.env): Promise<boolean> {
+  if (!env['KIMAKI_DATA_DIR'] || path.resolve(env['KIMAKI_DATA_DIR']) !== path.join(paths.root, 'kimaki-data') || agentUpdating(paths) || !outdated(paths)) return false
+  // The job is not inside any more.
+  delete env['KIMAKI_DATA_DIR']
+  await updateApart(paths, [])
+  return true
+}
+
 /** `vocorum kimaki update`. False: it has the versions this Vocorum names. */
 export async function updateAgent(config: HubConfig, paths: HubPaths, { download = false, log = () => {}, waitMs = 120_000, steadyMs = 20_000 }: { /** Only gets the new versions. */ download?: boolean; log?: (line: string) => void; waitMs?: number; steadyMs?: number } = {}): Promise<boolean> {
   if (agentUpdating(paths)) throw new Error('The agent is being updated already.')
@@ -316,10 +333,6 @@ export class AgentUpdate {
   }
 
   protected async begin(flags: string[]) {
-    if (!loadConfig(this.paths)) return
-    const { detach } = await import('./discord/local.ts')
-    const { serviceManager } = await import('./platform.ts')
-    // As in startConnect: without a service manager the job starts Kimaki itself.
-    await detach(this.paths, JOB, ['kimaki', 'update', ...flags], { cli: path.resolve(import.meta.dirname, '../bin/vocorum.js'), unit: (await serviceManager()) !== null })
+    if (loadConfig(this.paths)) await updateApart(this.paths, flags)
   }
 }
