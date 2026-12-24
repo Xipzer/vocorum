@@ -5,6 +5,7 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { copyText } from './clipboard.tsx'
+import { PanelError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines.ts'
 import { selectLogs, type MachineLog } from './machine-log.ts'
@@ -189,6 +190,8 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
   const waiting = logs.every((l) => l.lines === null && !l.quiet)
   // No machine sent a line: the reason says it all, and there is nothing to search.
   const none = !all.length && logs.every((l) => l.quiet)
+  // Nor did any answer: as for any list that did not come, with a Retry for them all.
+  const failed = none && logs.every((l) => l.retry)
   const where = [...new Set(chosen.map((r) => machineName(r.source)))]
 
   return (
@@ -207,7 +210,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
         </label>
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
       </div>}
-      {quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
+      {failed ? <PanelError retry={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</PanelError> : quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
           {waiting && <Outline label="Loading the log" className="log-unread">{UNREAD.map((of, i) => <span key={i}><Unread of={of} /></span>)}</Outline>}

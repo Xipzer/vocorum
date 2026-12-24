@@ -6,7 +6,9 @@ import { whileSeen } from './while-seen.ts'
 
 export const MACHINE_LOG_FEATURE = 'machine-log'
 export type { LogLine }
-export type MachineLog = { machine: string; lines: LogLine[] | null; quiet: string | null }
+/** `retry`: no answer came, and this asks again now; it is also asked again by itself. */
+export type MachineLog = { machine: string; lines: LogLine[] | null; quiet: string | null; retry?: () => void }
+export const NO_ANSWER = 'No answer. Trying again.'
 
 // The feature advertises the route. Only the owner may read it.
 const allowed = () => !store.data.pendingAccess && store.data.state?.hub_owner !== false &&
@@ -61,7 +63,7 @@ function read(machine: string) {
         return say({ lines: null, quiet: 'Log unavailable.' })
       }
       // Offline or a timeout: keep the last lines of this machine only.
-      say({ lines: mine.log.lines, quiet: status === 409 ? 'No log: offline, or its Kimaki does not send one yet.' : 'No answer. Trying again.' })
+      say(status !== 409 ? { lines: mine.log.lines, quiet: NO_ANSWER, retry: () => void look() } : { lines: mine.log.lines, quiet: store.data.machines.some((m) => m.name === machine && m.online === false) ? (mine.log.lines ? 'Offline.' : 'No log while it is offline.') : 'Its Kimaki sends no log yet.' })
     }
   }
   const mine = { log: { machine, lines: sent.get(machine) ?? null, quiet: null } as MachineLog, stop: () => { unwatch(); request?.abort() } }

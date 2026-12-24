@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, api } from './api.ts'
 import { joinLines } from './log-lines.ts'
-import type { MachineLog } from './machine-log.ts'
+import { NO_ANSWER, type MachineLog } from './machine-log.ts'
 import { store } from './store.ts'
 import { whileSeen } from './while-seen.ts'
 
@@ -15,15 +15,16 @@ export function useServiceLog(unit: string): MachineLog {
     const viewer = store.viewerGuard()
     let live = true
     setLog({ machine: unit, lines: null, quiet: null })
-    const off = whileSeen(() => void api.serviceLog(unit).then(
+    const read = () => void api.serviceLog(unit).then(
       ({ lines }) => { if (live && viewer()) setLog((was) => ({ machine: unit, lines: joinLines(was.lines ?? [], lines), quiet: null })) },
       (e: unknown) => {
         if (!live || !viewer()) return
         const gone = e instanceof ApiError && (e.status === 403 || e.status === 404)
         if (gone) off()
-        setLog((was) => ({ ...was, quiet: gone ? 'Log unavailable.' : 'No answer. Trying again.' }))
+        setLog((was) => ({ ...was, quiet: gone ? 'Log unavailable.' : NO_ANSWER, retry: gone ? undefined : read }))
       },
-    ), EVERY)
+    )
+    const off = whileSeen(read, EVERY)
     return () => { live = false; off() }
   }, [unit])
   return log

@@ -20,10 +20,11 @@ async function app(size: 'desktop' | 'phone') {
   })
   const wait = (id: string, title: string, min: number) => ({ id, title, state: 'waiting', since: ago(min), machine: 'studio', project: 'library', projectId: null, lastMessageId: '101', ask: { text: 'Shall I?', messageId: '101' } })
   const sessions = [wait('8009002', 'The younger one', 5), wait('8009003', 'The older one', 50), { ...wait('8009001', 'Sort the pictures', 9), state: 'busy', ask: undefined }]
-  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-stats', 'plan-usage', 'terminal'])], machines: ['studio', 'laptop'], threads: [...s.threads, ...sessions.map((x) => ({ ...s.threads[0]!, id: x.id, name: x.title }))] }))
+  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-stats', 'machine-log', 'plan-usage', 'terminal'])], machines: ['studio', 'laptop'], threads: [...s.threads, ...sessions.map((x) => ({ ...s.threads[0]!, id: x.id, name: x.title }))] }))
   await answer('fleet', '**/client/overview', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, online: true, waiting: 0, running: 1, failed: 0 })), sessions }))
   await answer('live', '**/client/machines/live', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, cpu: [20, 20], mem: { used: 18e9, total: 64e9 }, disk: { used: 40e9, total: 64e9 }, at: Date.now() })) }))
   await answer('plans', '**/client/usage/plans', () => ({ accounts: [{ id: 'claude:casey', provider: 'Claude', kind: 'plan', name: 'Ultra', account: 'casey@example.test', status: 'ok', active: true, machines: ['studio'], active_on: ['studio'], limits: [], threads: [], read_at: Date.now() }] }))
+  await answer('log', '**/client/machines/*/log', (at) => ({ lines: [{ at: Date.now(), level: 'info', text: `A line of ${at.pathname.split('/')[3]}` }] }))
   await answer('terminal', '**/client/machines/*/terminal', () => ({ hub_on: true, machine_on: true, switches: true, online: true, level_ok: true, session: null }))
   await answer('ran', '**/client/machines/*/terminal/history', () => ({ entries: [{ session: '1', kind: 'command', text: 'df -h', device: 'desktop', at: Date.now() - 60_000 }] }))
   const start = async (hash = `#/c/${f.demo.kimaki.id}`) => {
@@ -31,7 +32,7 @@ async function app(size: 'desktop' | 'phone') {
     if (size === 'phone' && hash.startsWith('#/c/')) await p.locator('.chat-header .menu').first().tap()
   }
   const show = async (tab: Parameters<typeof openDashboardTab>[1]) => {
-    const other = p.locator(['Stats', 'Usage'].includes(tab) ? '.agents-panel' : '.machines-panel')
+    const other = p.locator(['Stats', 'Logs', 'Usage'].includes(tab) ? '.agents-panel' : '.machines-panel')
     if (size === 'phone' && await other.count()) { await p.goBack(); await other.waitFor({ state: 'detached' }) }
     return openDashboardTab(p, tab, size === 'phone')
   }
@@ -43,7 +44,7 @@ const order = async (p: Page) => (await p.locator('.agents-panel .ov-title').all
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: agents and machines that could not be read are said, with a Retry that reads them`, async () => {
   const { p, down, asked, start, show, press } = await app(size)
   try {
-    down.add('fleet').add('live')
+    down.add('fleet').add('live').add('log')
     await start()
     for (const tab of ['Running', 'Waiting', 'Failed', 'Done'] as const) {
       const panel = await show(tab)
@@ -61,6 +62,14 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     // The line stands where the cards under it do.
     const left = (sel: string) => stats.locator(sel).first().evaluate((el) => el.getBoundingClientRect().left)
     expect(await left('.error-note')).toBe(await left('.db-machine'))
+    // The logs too: no machine answered, so there is one line and no box.
+    const logs = await show('Logs')
+    await expect.poll(() => logs.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining("Couldn't load the log.")])
+    expect(await logs.locator('.log-frame').count()).toBe(0)
+    down.delete('log')
+    await press(logs.getByRole('button', { name: 'Retry' }))
+    await logs.getByText('A line of studio').waitFor()
+    await show('Stats')
     const before = asked['live']!
     down.clear()
     await press(stats.getByRole('button', { name: 'Retry' }))

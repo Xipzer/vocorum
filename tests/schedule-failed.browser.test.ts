@@ -38,7 +38,7 @@ test.skipIf(!behaviour)('the cross puts a failed message away, and a hub that ke
   await it.hover()
   await it.getByRole('button', { name: 'Dismiss' }).click()
   await it.getByRole('alert').waitFor()
-  expect(await it.getByRole('alert').innerText()).toBe('Not cancelled.')
+  expect(await it.getByRole('alert').innerText()).toBe('Not dismissed.')
   await p.unroute('**/client/schedules/*')
   await it.getByRole('button', { name: 'Dismiss' }).click()
   await expect.poll(() => it.count()).toBe(0)

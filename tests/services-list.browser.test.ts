@@ -520,7 +520,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     // A log that is not read says so in a line, and the page stays.
     lines = null
     await panel(p).getByRole('button', { name: 'Log', exact: true }).click()
-    await panel(p).getByText('No answer. Trying again.').waitFor()
+    await panel(p).getByText("Couldn't load the log.").waitFor()
+    lines = [{ at: Date.now(), level: 'info', text: 'back again' }]
+    await panel(p).getByRole('button', { name: 'Retry' })[size === 'phone' ? 'tap' : 'click']()
+    await panel(p).getByText('back again').waitFor()
     if (stills) await still(p, `service-log-none-${size}`)
   } finally { await p.context().close() }
 }, 60_000)

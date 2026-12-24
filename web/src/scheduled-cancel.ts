@@ -93,6 +93,8 @@ async function cancel(row: Schedule, target: Target) {
   pending.set(row.id, viewer)
   delete target.error
   changed()
+  // The cross of one that failed says Dismiss: there is nothing left to cancel.
+  const refused = row.status === 'pending' ? 'Not cancelled.' : 'Not dismissed.'
 
   // The pending list drops completed posts. Keep their receipt until the
   // response arrives, including while another tab of Agents is selected.
@@ -137,11 +139,11 @@ async function cancel(row: Schedule, target: Target) {
         store.upsertScheduled(receipt ?? { ...row, status: 'dismissed' })
         // Still there: the hub keeps it, so say so on the row that is shown now.
         const kept = receipt && targets.get(receipt)
-        if (kept) kept.error = 'Not cancelled.'
+        if (kept) kept.error = refused
         return
       }
     }
-    if (attributable()) target.error = because('Not cancelled.', error)
+    if (attributable()) target.error = because(refused, error)
   } finally {
     unwatch()
     stop()
