@@ -31,7 +31,7 @@ import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { connecting, runs } from './connect-machine.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import type { Hub } from './hub.ts'
-import { fetchPrograms, keptCommand, kimakiService, kimakiSetup, ownOpencode, ownPrograms, PROGRAMS } from './kimaki-setup.ts'
+import { fetchPrograms, keptCommand, kimakiService, kimakiSetup, ownOpencode, opencodeIn, ownPrograms, PROGRAMS } from './kimaki-setup.ts'
 import { readEnv, stopAgent } from './platform.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { updating } from './updates.ts'
@@ -210,6 +210,7 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     dropData(own)
     throw error
   }
+  if (process.platform === 'win32') (await import('./leave.ts')).dropCopies(opencodeIn(old), ownOne())
   drop(old)
 }
 

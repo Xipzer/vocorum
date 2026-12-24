@@ -171,6 +171,12 @@ export function copiesOf(program: string, cache: string): string[] {
   return names.map((name) => path.join(cache, name)).filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.size === size)
 }
 
+/** Those of a version that was replaced; on Windows each update left 260 MB. One that still runs cannot be removed, and stays. */
+export function dropCopies(old: string | null, now: string | null, cache = path.join(os.homedir(), '.cache/opencode')) {
+  const kept = now ? copiesOf(now, cache) : []
+  for (const file of old ? copiesOf(old, cache) : []) if (!kept.includes(file)) try { fs.rmSync(file) } catch {}
+}
+
 /** The hubs that `vocorum restore --replace` moved aside (backup.ts). */
 const namesIn = (dir: string) => { try { return fs.readdirSync(dir) } catch { return [] } }
 const asideOf = (paths: HubPaths) => {

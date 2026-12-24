@@ -136,8 +136,10 @@ async function findOpencode(paths: HubPaths): Promise<{ own: string | null; file
 export const opencodeCommand = async (paths: HubPaths): Promise<string | null> => (await findOpencode(paths))?.file ?? null
 
 /** The OpenCode in the hub's own folder. */
-export function ownOpencode(paths: HubPaths): string | null {
-  const scope = path.join(ownPrograms(paths), 'node_modules/@opencode')
+export const ownOpencode = (paths: HubPaths): string | null => opencodeIn(ownPrograms(paths))
+
+export function opencodeIn(programs: string): string | null {
+  const scope = path.join(programs, 'node_modules/@opencode')
   return (fs.existsSync(scope) ? fs.readdirSync(scope).map((name) => path.join(scope, name, 'bin', WINDOWS ? 'opencode.exe' : 'opencode')).find((file) => fs.existsSync(file)) : undefined) ?? null
 }
 

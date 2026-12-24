@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, expect, test } from 'vitest'
 import { downloads, launcher } from '../bin/pnpm.mjs'
-import { copiesOf } from '../src/leave.ts'
+import { copiesOf, dropCopies } from '../src/leave.ts'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-pnpm-'))
 afterAll(() => fs.rmSync(root, { recursive: true }))
@@ -42,4 +42,20 @@ test("only the copies of the hub's own OpenCode are taken along", () => {
   for (const [name, text] of [['opencode-service-11-ab12.exe', 'the hub has this one'], ['opencode-service-12-cd34.exe', "somebody's own"], ['models.json', 'the hub has this one']] as const) fs.writeFileSync(path.join(cache, name), text)
   expect(copiesOf(program, cache)).toEqual([path.join(cache, 'opencode-service-11-ab12.exe')])
   expect(copiesOf(program, path.join(root, 'nothing'))).toEqual([])
+})
+
+test('an update clears the copy of the OpenCode it replaced, and no other', () => {
+  const cache = path.join(root, 'opencode-update'), old = path.join(root, 'old.exe'), now = path.join(root, 'now.exe')
+  fs.mkdirSync(cache)
+  const write = () => { for (const [name, text] of [['opencode-service-1-a.exe', 'old'], ['opencode-service-2-b.exe', 'newer'], ['opencode-service-3-c.exe', 'another']] as const) fs.writeFileSync(path.join(cache, name), text) }
+  fs.writeFileSync(old, 'old')
+  fs.writeFileSync(now, 'newer')
+  write()
+  dropCopies(old, now, cache)
+  expect(fs.readdirSync(cache)).toEqual(['opencode-service-2-b.exe', 'opencode-service-3-c.exe'])
+  // Only Kimaki was updated: its OpenCode is the same one.
+  write()
+  dropCopies(old, old, cache)
+  dropCopies(null, old, cache)
+  expect(fs.readdirSync(cache)).toHaveLength(3)
 })
