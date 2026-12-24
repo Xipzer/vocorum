@@ -145,6 +145,37 @@ test.skipIf(!ready)('declined: the caller stays, can ring again once it may, and
   await sams.getByText('You missed a call from').last().waitFor()
 }, 90_000)
 
+test.skipIf(!ready || engine === 'webkit')('Decline is quiet at once, also where the hub does not hear of it; and one whose line broke does not ring on without its card', async () => {
+  const me = await mine(), sams = await his('desktop', '#/dms')
+  await sams.route('**/client/**/decline', (r) => r.abort())
+  await start(me).click()
+  await card(sams).waitFor()
+  await expect.poll(() => rang(sams)).toBeGreaterThan(0)
+  await card(sams).getByRole('button', { name: 'Decline' }).click()
+  await card(sams).waitFor({ state: 'detached' })
+  const quiet = async () => { await sams.waitForTimeout(100); const n = await rang(sams); await sams.waitForTimeout(3500); return (await rang(sams)) - n }
+  expect(await quiet()).toBe(0)
+  // Rung again it is a new call, seen and heard.
+  await stage(me).getByRole('button', { name: 'Leave call' }).click()
+  await start(me).click()
+  await card(sams).waitFor()
+  const before = await rang(sams)
+  await expect.poll(() => rang(sams)).toBeGreaterThan(before)
+  await stage(me).getByRole('button', { name: 'Leave call' }).click()
+  await card(sams).waitFor({ state: 'detached' })
+  // The word that it is over does not reach him: the card goes after its time, and the sound with it.
+  await sams.clock.install()
+  await start(me).click()
+  await card(sams).waitFor()
+  await sams.context().setOffline(true)
+  await stage(me).getByRole('button', { name: 'Leave call' }).click()
+  await sams.clock.runFor(61_000)
+  await card(sams).waitFor({ state: 'detached' })
+  const then = await rang(sams)
+  await sams.clock.runFor(10_000)
+  expect(await rang(sams)).toBe(then)
+}, 90_000)
+
 test.skipIf(!ready)('on a phone the call is the whole screen, its messages one press away, and a line elsewhere', async () => {
   const me = await mine('phone'), sams = await his('phone', '#/dms')
   await start(me).tap()

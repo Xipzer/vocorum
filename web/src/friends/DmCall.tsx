@@ -1,7 +1,7 @@
 // A call in a direct message, as Discord's: a phone in its header, the call above the messages (on a phone the whole
 // screen, Voice.tsx), and a card with Decline and Answer wherever he is when somebody calls.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Channel, type DmCall, type HubState } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
@@ -43,35 +43,48 @@ export function CallStage({ channel, state }: { channel: Channel; state: HubStat
   )
 }
 
+// One ring: rung again it is a new one.
+const ringOf = (c: DmCall) => c.channel_id + (c.until ?? '')
+// The hub ends a ring; this is for a line that broke while it rang.
+const RING_MS = 60_000
+
 /** Calls that ring for him, over whatever he has open. It takes no focus: a key he is typing must not answer. */
 export function IncomingCalls({ state, onOpen }: { state: HubState; onOpen: (id: string) => void }) {
   const voice = useVoice()
   const me = state.me.id
-  const mine = (state.dm_calls ?? []).filter((c) => c.ringing.includes(me) && !(voice.channelId === c.channel_id && voice.status !== 'idle'))
+  // Declined, or past its time: neither seen nor heard, whatever the hub still says.
+  const [over, setOver] = useState<readonly string[]>([])
+  const end = useCallback((ring: string) => setOver((all) => [...all.filter((r) => r !== ring), ring].slice(-20)), [])
+  const mine = (state.dm_calls ?? []).filter((c) => c.ringing.includes(me) && !over.includes(ringOf(c)) && state.channels.some((ch) => ch.id === c.channel_id) && !(voice.channelId === c.channel_id && voice.status !== 'idle'))
   const own = voice.person && voice.channelId ? callIn(state, voice.channelId) : undefined
+  const calling = own?.ringing.some((id) => id !== me) ? ringOf(own) : undefined
+  useEffect(() => {
+    if (!calling) return
+    const timer = window.setTimeout(() => end(calling), RING_MS)
+    return () => window.clearTimeout(timer)
+  }, [calling, end])
   // His own call rings for the other person; in a call already, another one is shown and not heard over it.
-  const sound = mine.length && voice.status === 'idle' ? 'in' : own?.ringing.some((id) => id !== me) ? 'out' : null
+  const sound = mine.length && voice.status === 'idle' ? 'in' : calling && !over.includes(calling) ? 'out' : null
   useEffect(() => (sound ? ring(sound === 'out') : undefined), [sound])
   return createPortal(
     <div className="incoming-calls" role="alert">
-      {mine.map((c) => <Incoming key={c.channel_id + (c.until ?? '')} now={c} state={state} onOpen={onOpen} />)}
+      {mine.map((c) => <Incoming key={ringOf(c)} now={c} state={state} onOpen={onOpen} onEnd={end} />)}
     </div>,
     document.body,
   )
 }
 
-function Incoming({ now, state, onOpen }: { now: DmCall; state: HubState; onOpen: (id: string) => void }) {
-  const [gone, setGone] = useState(false)
-  // The hub ends it; this is for a line that broke while it rang.
+function Incoming({ now, state, onOpen, onEnd }: { now: DmCall; state: HubState; onOpen: (id: string) => void; onEnd: (ring: string) => void }) {
+  const ring = ringOf(now)
   useEffect(() => {
-    const timer = window.setTimeout(() => setGone(true), 60_000)
+    const timer = window.setTimeout(() => onEnd(ring), RING_MS)
     return () => window.clearTimeout(timer)
-  }, [])
+  }, [ring, onEnd])
   const channel = state.channels.find((c) => c.id === now.channel_id)
-  if (gone || !channel) return null
+  if (!channel) return null
   const user = dmUser(channel, state.me.id), name = dmName(channel, state.me.id)
   const decline = () => {
-    setGone(true)
+    onEnd(ring)
     void api.declineCall(channel.id).catch(() => {})
   }
   return (
