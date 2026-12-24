@@ -42,20 +42,20 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
       }
       const layer = p.getByRole('dialog', { name: size === 'phone' ? 'Thread Settings' : 'Channel settings' })
       const nav = layer.locator('.settings-phone-row, .settings-nav-item')
-      for (const name of ['Archive', 'Delete thread']) {
+      for (const name of ['Archive', 'Delete Thread']) {
         await nav.filter({ hasText: name }).click()
         const action = layer.locator('.settings-content, .settings-page').getByRole('button', { name: name === 'Archive' ? 'Archive now' : name, exact: true }).first()
-        if (name === 'Delete thread') await layer.getByPlaceholder(thread.name).fill(thread.name)
+        if (name === 'Delete Thread') await layer.getByPlaceholder(thread.name).fill(thread.name)
         await action.waitFor()
         expect(await action.isEnabled()).toBe(true)
         const old = await action.elementHandle()
         manage = false
         f.hub.events.send('ACCESS_CHANGED', { guild_id: thread.guildId })
-        await nav.filter({ hasText: 'Delete thread' }).waitFor({ state: 'detached' })
+        await nav.filter({ hasText: 'Delete Thread' }).waitFor({ state: 'detached' })
         await action.waitFor({ state: 'detached' })
         manage = true
         f.hub.events.send('ACCESS_CHANGED', { guild_id: thread.guildId })
-        await nav.filter({ hasText: 'Delete thread' }).waitFor()
+        await nav.filter({ hasText: 'Delete Thread' }).waitFor()
         expect.soft(await action.count()).toBe(0)
         await old!.evaluate((el) => (el as HTMLElement).click())
         expect(await layer.getByPlaceholder(thread.name).count()).toBe(0)
@@ -98,7 +98,7 @@ for (const [mode, app] of MODES)
       // with its glyph, the label 56px into its card.
       const groups = await layer.locator('.settings-phone-group').evaluateAll((all) => all.map((g) => [...g.querySelectorAll('.settings-phone-row')].map((r) => r.textContent)))
       expect(groups[0]).toEqual(['Overview', 'Notifications'])
-      expect(groups.at(-1)).toEqual(['Delete thread'])
+      expect(groups.at(-1)).toEqual(['Delete Thread'])
       expect(groups.slice(1, -1).flat()).toContain('Archive')
       const rows = await layer.locator('.settings-phone-row').evaluateAll((all) => all.map((r) => {
         const card = r.closest('.settings-phone-group')!.getBoundingClientRect()

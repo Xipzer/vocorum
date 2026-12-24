@@ -608,7 +608,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   usePlaceBack('pins', body, Boolean(pins?.length))
   const noPins = desk && pins?.length === 0, protip = useTip('pin', noPins)
   return (
-    <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
+    <Panel title={W.pinnedMessages} icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor={`.chat-header [aria-label='${W.pinnedMessages}']`}>
       <div ref={body} className="panel-body" {...liveRows}>
         {error && <PanelError retry={retry}>{error}</PanelError>}
         {!error && !pins && <Outlines of="card" label="Loading pinned messages" />}

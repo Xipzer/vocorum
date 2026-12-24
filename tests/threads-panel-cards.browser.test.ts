@@ -424,7 +424,7 @@ test.skipIf(!after)('desktop: Threads, Pinned and Inbox float from their icons; 
   const chatWidth = (await chat.boundingBox())!.width
   const headerBottom = await page.locator('.app > .chat > .chat-header').evaluate((el) => el.getBoundingClientRect().bottom)
   const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height } })
-  for (const [label, width, head] of [['Threads', 556, 48], ['Pinned messages', 422, 56]] as const) {
+  for (const [label, width, head] of [['Threads', 556, 48], ['Pinned Messages', 422, 56]] as const) {
     const trigger = page.locator(`.app > .chat > .chat-header button[aria-label="${label}"]`)
     await trigger.click()
     const pop = page.locator('.side-panel.popout')

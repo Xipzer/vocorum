@@ -34,7 +34,7 @@ const inbox = (tab: string) => async (p: Page) => {
 }
 const LISTS: Array<[string, (p: Page) => Promise<unknown>, string]> = [
   ...['For you', 'Mentions', 'Bookmarks', 'Reminders'].map((t): [string, (p: Page) => Promise<unknown>, string] => [t, inbox(t), '.inbox-panel']),
-  ['Pins', (p) => p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Pinned messages' }).click(), '.side-panel'],
+  ['Pins', (p) => p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Pinned Messages' }).click(), '.side-panel'],
   ['Threads', (p) => p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Threads/ }).click(), '.side-panel'],
 ]
 for (const [name, open, panel] of LISTS) test.skipIf(!behaviour)(`a computer: ${name} keeps his place when its answer comes late, after a lost connection`, async () => {

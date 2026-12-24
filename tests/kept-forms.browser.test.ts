@@ -31,7 +31,7 @@ const FORMS: Form[] = [
     fields: (p) => dialog(p, 'Your answer').locator('textarea'),
     submit: (p) => dialog(p, 'Your answer').getByRole('button', { name: 'Submit' }).click(), leave: escape },
   { name: 'Create Channel', route: '**/client/guilds/*/channels', notDone: 'The channel was not created.', blank: [''],
-    open: async (p) => { await p.locator('.side-title').click(); await p.getByRole('menuitem', { name: /^Create channel$/i }).click() },
+    open: async (p) => { await p.locator('.side-title').click(); await p.getByRole('menuitem', { name: /^Create Channel$/i }).click() },
     fields: (p) => dialog(p, 'Create Channel').getByPlaceholder('new-channel'),
     submit: (p) => dialog(p, 'Create Channel').getByRole('button', { name: 'Create Channel' }).click(), leave: escape },
   // Its name is suggested from the message, so opened afresh it is not empty.

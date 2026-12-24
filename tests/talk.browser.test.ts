@@ -838,7 +838,7 @@ test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   const { context, page } = await open('desktop')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.message').last().waitFor()
-  await page.getByRole('button', { name: 'Pinned messages' }).waitFor()
+  await page.getByRole('button', { name: 'Pinned Messages' }).waitFor()
   expect(await page.locator('.chat-header .talk-button').count()).toBe(0)
   await context.close()
   // The tests after this one talk again.

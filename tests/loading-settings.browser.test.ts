@@ -152,7 +152,7 @@ test.skipIf(!behaviour)('computer: the devices under Updates and the mentions of
     })
     await f.go(p, `#/c/${thread.id}`)
     const mentions = async () => {
-      await p.getByRole('button', { name: 'Notification settings', exact: true }).click()
+      await p.getByRole('button', { name: 'Notification Settings', exact: true }).click()
       await p.getByRole('menuitem', { name: 'Mentions in this chat' }).click()
     }
     await mentions()

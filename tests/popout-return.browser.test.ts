@@ -21,7 +21,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`Escape returns
     await box.fill(draft)
     const panel = p.locator('.side-panel.popout')
     for (const [button, control] of [
-      ['.chat-header [aria-label="Pinned messages"]', '[aria-label="Jump to message"]'],
+      ['.chat-header [aria-label="Pinned Messages"]', '[aria-label="Jump to message"]'],
       ['.chat-header [aria-label="Threads"]', '[aria-label="Search thread names"]'],
       ['.inbox-button', '[role="tab"]'],
       ['.agents-button', '[role="tab"]'],
@@ -69,7 +69,7 @@ test.skipIf(!behaviour)('a popout opened with the keyboard takes the next Tab; w
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     const box = p.locator('.app > .chat .composer textarea').first(), panel = p.locator('.side-panel.popout')
     const inside = () => panel.evaluate((el) => el.contains(document.activeElement))
-    for (const button of ['.agents-button', '.machines-button', '.inbox-button', '.chat-header [aria-label="Pinned messages"]']) {
+    for (const button of ['.agents-button', '.machines-button', '.inbox-button', '.chat-header [aria-label="Pinned Messages"]']) {
       const opener = p.locator(button).first()
       await box.focus()
       await p.keyboard.press('Tab')

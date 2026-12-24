@@ -272,7 +272,7 @@ test.skipIf(!behaviour)('Server settings: the same dialog, with the category to 
     await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     const settings = p.locator('.settings-layer')
     await settings.getByRole('button', { name: 'Channels', exact: true }).click()
-    await settings.getByRole('button', { name: 'Create channel' }).click()
+    await settings.getByRole('button', { name: 'Create Channel' }).click()
     await d.waitFor()
     await d.getByLabel('Channel Name').fill('Roadmap')
     await expect.poll(() => shownText(d.locator('.channel-agent-head'))).toBe('Add an agent')

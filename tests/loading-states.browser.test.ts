@@ -36,7 +36,7 @@ test.skipIf(!behaviour)('computer: pins wait as an outline, and are there at onc
   try {
     const read = await held(p, new RegExp(`/channels/${thread.id}/pins`))
     await f.go(p, `#/c/${thread.id}`)
-    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned messages' })
+    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' })
     const moment = p.evaluate(() => new Promise<{ hiddenFor: number; high: number }>((done) => {
       let from = 0, high = 0
       // From when it is put on the page, not from the next frame: that one is late on a busy computer.
@@ -81,7 +81,7 @@ test.skipIf(!behaviour)('computer: a pin deleted meanwhile is not shown again', 
     const read = await held(p, new RegExp(`/channels/${thread.id}/pins`))
     await read.free()
     await f.go(p, `#/c/${thread.id}`)
-    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned messages' })
+    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' })
     await button.click()
     await p.locator('.pins-panel .pin').waitFor()
     await p.keyboard.press('Escape')

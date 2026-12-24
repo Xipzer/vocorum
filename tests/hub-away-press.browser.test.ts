@@ -48,7 +48,7 @@ const PRESSES: Press[] = [
     ready: async (p) => { await p.getByRole('button', { name: /New post/i }).first().click(); await p.getByLabel('Post title').fill('Post in the gap'); await p.getByLabel('First message').fill('Do the work') },
     press: (p) => p.locator('.forum-new').getByRole('button', { name: 'Post', exact: true }).click(), done: () => channel({ name: 'Post in the gap' }) },
   { name: 'a new channel', at: () => f.demo.website.id,
-    ready: async (p) => { await p.locator('.side-title').click(); await p.getByRole('menuitem', { name: /^Create channel$/i }).click(); await p.getByPlaceholder('new-channel').fill('made-in-the-gap') },
+    ready: async (p) => { await p.locator('.side-title').click(); await p.getByRole('menuitem', { name: /^Create Channel$/i }).click(); await p.getByPlaceholder('new-channel').fill('made-in-the-gap') },
     press: (p) => p.getByRole('dialog').getByRole('button', { name: 'Create Channel' }).click(), done: () => channel({ name: 'made-in-the-gap' }) },
   { name: 'a rename', at: () => f.demo.thread.id,
     ready: async (p) => { await p.locator('.chat-header').getByRole('button', { name: 'More' }).first().click(); await p.getByRole('menuitem', { name: 'Rename' }).click(); await p.locator('input.rename').fill('Named in the gap') },

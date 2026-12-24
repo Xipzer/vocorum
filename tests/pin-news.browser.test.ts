@@ -15,7 +15,7 @@ test.skipIf(!ready)('a pin preview hides a value even when the preview ends insi
   try {
     await note.pin()
     await f.go(p, `#/c/${room.id}`)
-    await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+    await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
     const pin = p.locator('.pin-text', { hasText: 'Before' })
     await pin.waitFor()
     expect((await pin.innerText()).includes('••••••')).toBe(true)
@@ -32,7 +32,7 @@ test.skipIf(!ready)('the open list follows its messages: an edit, one unpinned e
     await f.go(p, `#/c/${room.id}`)
     await p.locator('.message', { hasText: 'Filler 69' }).waitFor()
     expect(await p.locator(`#m-${edited.id}`).count()).toBe(0)
-    await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+    await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
     const words = p.locator('.pins-panel .pin-text')
     await expect.poll(() => words.count()).toBe(3)
     const shown = async () => (await words.allInnerTexts()).map((t) => t.trim())
@@ -52,7 +52,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a pin stays new un
   const note = await room.send('Sailing times for the morning crossing')
   try {
     await f.go(p, `#/c/${room.id}`)
-    const pins = p.getByRole('button', { name: 'Pinned messages', exact: true })
+    const pins = p.getByRole('button', { name: 'Pinned Messages', exact: true })
     const marked = () => pins.evaluate(el => getComputedStyle(el, '::after').content !== 'none')
     await p.locator(`#m-${note.id}`).waitFor()
     expect(await marked()).toBe(false)

@@ -178,7 +178,7 @@ check('Scheduled scope: changing the desktop chat cannot redirect a pending read
 
 check('Scheduled scope: Pins still closes when its channel is lost', async () => {
   const f = await fixture(false, [known])
-  await f.p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+  await f.p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
   const pins = f.p.locator('.pins-panel')
   await pins.waitFor()
   f.access(false)

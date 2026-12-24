@@ -30,7 +30,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir,'index.html')))('the thre
     const c=await browser.newContext({viewport:{width:1440,height:900},extraHTTPHeaders:{'tailscale-user-login':LOGIN},serviceWorkers:'block'})
     const k=owner.cookie!.indexOf('='); await c.addCookies([{name:owner.cookie!.slice(0,k),value:owner.cookie!.slice(k+1),url:owner.origin.replace('http:','https:')+'/',secure:true,httpOnly:true}])
     const p=await c.newPage(); await visit(p, `${owner.origin}/#/c/${demo.thread.id}`)
-    await p.getByRole('button',{name:'Notification settings',exact:true}).click(); await p.getByRole('menuitem',{name:'Mentions in this chat'}).click()
+    await p.getByRole('button',{name:'Notification Settings',exact:true}).click(); await p.getByRole('menuitem',{name:'Mentions in this chat'}).click()
     const panel=p.getByRole('complementary').filter({has:p.locator('.panel-title',{hasText:'Mentions here'})}); await panel.getByText('Review the cover.',{exact:false}).waitFor()
     expect(await panel.getByText('Check the website.',{exact:false}).count()).toBe(0)
     await panel.locator('.mention-row').click(); await p.locator(`#m-${a.id}.highlight`).waitFor()

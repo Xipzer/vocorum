@@ -120,7 +120,7 @@ test.skipIf(!behaviour)('a computer: under no pins the tip is read three times, 
   await f.hub.store.setTips(f.owner, true)
   const p = await f.page('desktop'), tip = p.locator('.pins-protip'), words = 'Protip: Users with the Pin Messages permission can pin a message from its context menu.'
   const pins = async () => {
-    await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+    await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
     await p.getByText('No pinned messages').waitFor()
     // A screen reader has it each time.
     expect((await p.locator('.side-panel').getByText('Users with the Pin Messages permission').innerText()).replace(/\s+/g, ' ')).toBe(words)

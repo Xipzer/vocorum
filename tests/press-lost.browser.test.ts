@@ -92,7 +92,7 @@ test.skipIf(!behaviour)('a channel he calls off after the hub made it: he is tol
     gone = true
   }, { times: 1 })
   await p.locator('.side-title').click()
-  await p.getByRole('menuitem', { name: /^Create channel$/i }).click()
+  await p.getByRole('menuitem', { name: /^Create Channel$/i }).click()
   await p.getByPlaceholder('new-channel').fill('made-and-called-off')
   await p.getByRole('dialog').getByRole('button', { name: 'Create Channel' }).click()
   await waitFor(() => gone)

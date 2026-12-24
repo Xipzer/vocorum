@@ -93,7 +93,7 @@ test.skipIf(!ready)('Pinned messages: a pin taken off by the keyboard gives the 
     const b = await f.demo.website.send('Pinned line beta')
     await f.go(p, `#/c/${f.demo.website.id}`)
     for (const m of [a, b]) expect(await pin(p, m.id)).toBeLessThan(300)
-    await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+    await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
     const pins = p.locator('.pin')
     await expect.poll(() => pins.count()).toBe(2)
     await pins.first().hover()

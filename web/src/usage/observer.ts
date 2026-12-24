@@ -211,11 +211,11 @@ function findApp() {
 
 const USER_SETTINGS: Record<string, SettingsSection> = {
   'My account': 'account', 'My Account': 'account', Devices: 'devices', Notifications: 'notifications', Appearance: 'appearance', Accessibility: 'accessibility', Updates: 'updates', Privacy: 'privacy',
-  Overview: 'server-overview', Channels: 'server-channels', 'Notification settings': 'server-notifications', 'Privacy settings': 'server-privacy', Roles: 'server-roles', Members: 'server-members', Permissions: 'server-permissions',
+  Overview: 'server-overview', Channels: 'server-channels', 'Notification Settings': 'server-notifications', 'Privacy Settings': 'server-privacy', Roles: 'server-roles', Members: 'server-members', Permissions: 'server-permissions',
 }
 const CHANNEL_SETTINGS: Record<string, SettingsSection> = {
   Overview: 'channel-overview', Notifications: 'channel-notifications', 'Output view': 'channel-output', Permissions: 'channel-permissions', Archive: 'channel-archive',
-  'Delete thread': 'channel-delete', 'Delete channel': 'channel-delete', 'Delete category': 'channel-delete',
+  'Delete Thread': 'channel-delete', 'Delete Channel': 'channel-delete', 'Delete Category': 'channel-delete',
 }
 
 let settingsLayer: Element | null = null

@@ -82,7 +82,7 @@ test.skipIf(!ready)('on a large window popouts keep their own widths, and the sp
       await thread(p, demo.kimaki.id)
       expect((await popout(p, 'Threads', '.threads-panel')).width, `Threads at ${width}`).toBe(556)
       await p.keyboard.press('Escape')
-      expect((await popout(p, 'Pinned messages', '.pins-panel')).width, `Pinned at ${width}`).toBe(422)
+      expect((await popout(p, 'Pinned Messages', '.pins-panel')).width, `Pinned at ${width}`).toBe(422)
       await p.keyboard.press('Escape')
       expect((await popout(p, /^Inbox/, '.inbox-panel')).width, `Inbox at ${width}`).toBe(562)
       await p.keyboard.press('Escape')
@@ -133,7 +133,7 @@ test.skipIf(!ready)('on a large window a popout floats: the chat stays where it 
       const columns = async () => ({ chat: await box(p, '.app > .chat') })
       await p.locator('.app > .chat .composer textarea').waitFor()
       const before = await columns()
-      for (const [trigger, panel] of [['Threads', '.threads-panel'], ['Pinned messages', '.pins-panel'], [/^Inbox/, '.inbox-panel']] as const) {
+      for (const [trigger, panel] of [['Threads', '.threads-panel'], ['Pinned Messages', '.pins-panel'], [/^Inbox/, '.inbox-panel']] as const) {
         const at = await box(p, `.chat-header [aria-label='Threads']`)
         const pop = await popout(p, trigger, panel)
         expect(await columns(), `${panel} at ${width}`).toEqual(before)

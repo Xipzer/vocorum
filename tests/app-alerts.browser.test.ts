@@ -69,7 +69,7 @@ async function open(features: string[]): Promise<Page> {
 // What the page says of this device's alerts (the system light's detail), and what the bell offers.
 const says = (page: Page) => page.locator('.system-pop').first().evaluate((el) => /Notifications (on|off) on this device/.exec(el.textContent ?? '')?.[1] ?? null)
 const press = async (page: Page, item: string) => {
-  await page.getByRole('button', { name: 'Notification settings' }).first().click()
+  await page.getByRole('button', { name: 'Notification Settings' }).first().click()
   await page.getByText(item, { exact: true }).click()
 }
 

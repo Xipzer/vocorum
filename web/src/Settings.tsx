@@ -69,6 +69,7 @@ import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
+import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -1416,7 +1417,7 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
   const privacy = { show_presence: true, show_activity: true, ...state.privacy, ...draft }
   const feedback = useFeedback()
   return (
-    <Page title={server ? 'Privacy settings' : 'Privacy'}>
+    <Page title={server ? W.privacySettings : 'Privacy'}>
       <Group note={server ? `These apply on every server on this hub, ${server} included.` : 'For other people on this hub. Bots and the hub owner’s services are not affected.'}>
         <Item label="Show my status" note="Off, you always look offline.">
           <Switch label="Show my status" checked={privacy.show_presence} saving={draft?.show_presence !== undefined} disabled={!state.privacy} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
@@ -1674,10 +1675,10 @@ function ChannelsPage({ state }: { state: HubState }) {
         action={(
           <>
             <button className="button small" onClick={() => setCreating('category')}>
-              Create category
+              {W.createCategory}
             </button>
             <button className="button small success" onClick={() => setCreating('channel')}>
-              Create channel
+              {W.createChannel}
             </button>
           </>
         )}
@@ -1703,7 +1704,7 @@ function ServerNotificationsPage({ state }: { state: HubState }) {
   const own = state.notifications?.settings[guild.id]
   const muted = mutedText(own?.muted_until ?? null)
   return (
-    <Page title="Notification settings">
+    <Page title={W.notificationSettings}>
       <ServerDefault state={state} guildId={guild.id} guildName={guild.name} />
       <Group title="Mute server" note="Whatever its channels say.">
         <MuteControl scopeId={guild.id} muted={muted} label="Mute server" />
@@ -1878,8 +1879,8 @@ const APP_SECTIONS: NavItem[] = [
 const SERVER_SECTIONS: NavItem[] = [
   { id: 'server', label: 'Overview', icon: 'info', keywords: 'server name server icon' },
   { id: 'channels', label: 'Channels', icon: 'hash', keywords: 'create channel category topic voice forum announcement' },
-  { id: 'server-notifications', label: 'Notification settings', icon: 'bell', keywords: 'server default all messages only mentions nothing mute server custom' },
-  { id: 'server-privacy', label: 'Privacy settings', icon: 'eye', keywords: 'show my status show where i am activity presence' },
+  { id: 'server-notifications', label: W.notificationSettings, icon: 'bell', keywords: 'server default all messages only mentions nothing mute server custom' },
+  { id: 'server-privacy', label: W.privacySettings, icon: 'eye', keywords: 'show my status show where i am activity presence' },
   { id: 'roles', label: 'Roles', icon: 'shield', keywords: 'role name role colour color everyone mention members separately' },
   { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
   { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },
@@ -2501,6 +2502,9 @@ function ArchivePage({ channel }: { channel: Channel }) {
   )
 }
 
+/** The page and its button say what the menus' row that leads here says. */
+const deleteWord = (c: Channel) => (THREAD_TYPES.has(c.type) ? W.deleteThread : c.type === 4 ? W.deleteCategory : W.deleteChannel)
+
 function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
   const [typed, setTyped] = useState('')
   const feedback = useFeedback()
@@ -2508,6 +2512,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
   const name = channel.name ?? ''
   const threads = state.threads.filter((t) => t.parent_id === channel.id)
   const kind = thread ? 'thread' : channel.type === 4 ? 'category' : 'channel'
+  const title = deleteWord(channel)
   // Where he goes from the one he deletes: a thread's channel; from a channel, the first of its server.
   const home = channel.guild_id ?? state.guild.id
   const next = thread ? channel.parent_id : state.channels.filter((c) => c.type === 0 && c.id !== channel.id && (c.guild_id ?? state.guild.id) === home)
@@ -2521,7 +2526,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
       if (location.hash === `#/c/${channel.id}` || threads.some((t) => location.hash === `#/c/${t.id}`)) goTo(next ? `#/c/${next}` : '#')
     }))
   return (
-    <Page title={`Delete ${kind}`}>
+    <Page title={title}>
       <Group>
         <div className="settings-danger">
           <Icon name="warn" size={20} />
@@ -2538,7 +2543,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
         <Feedback text={feedback.text} />
         <div className="settings-actions">
           <button className="button medium danger" disabled={typed !== name} aria-disabled={deleting.on || undefined} onClick={remove}>
-            <Waits on={deleting.on} failed={deleting.failed}>Delete {kind}</Waits>
+            <Waits on={deleting.on} failed={deleting.failed}>{title}</Waits>
           </button>
         </div>
       </Group>
@@ -2576,7 +2581,7 @@ export function ChannelSettings({ channelId, initial, from, onClose }: { channel
     ...(can(P.MANAGE_ROLES, channel) ? [{ id: 'permissions', label: 'Permissions', icon: 'key' as const }] : []),
     ...(archive ? [{ id: 'archive', label: 'Archive', icon: 'archive' as const }] : []),
   ]
-  const remove: NavGroup[] = manage ? [{ items: [{ id: 'delete', label: `Delete ${thread ? 'thread' : category ? 'category' : 'channel'}`, icon: 'trash' as const, red: true }] }] : []
+  const remove: NavGroup[] = manage ? [{ items: [{ id: 'delete', label: deleteWord(channel), icon: 'trash' as const, red: true }] }] : []
   // A phone groups them as Discord's Thread Settings do: what it says and how it tells him, then what
   // it is and who may use it, then its removal.
   const first = new Set(['overview', 'notifications'])

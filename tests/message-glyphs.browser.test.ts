@@ -27,7 +27,7 @@ test.skipIf(!behaviour)('Add reaction and Pin use the same solid icons in the ch
     const row = p.locator(`#m-${message.id}`)
     await row.hover()
     const face = await shape(row.locator('.message-actions [aria-label="Add reaction"]'))
-    const pin = await shape(p.locator('.chat-header [aria-label="Pinned messages"]'))
+    const pin = await shape(p.locator('.chat-header [aria-label="Pinned Messages"]'))
     expect.soft(face).toMatchObject({ filled: true, ink: [true, false, false, false] })
     expect.soft(pin.filled && pin.ink[0]).toBe(true)
     expect(await shape(row.locator('.reactions .add'))).toEqual(face)

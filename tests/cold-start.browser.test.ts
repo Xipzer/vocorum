@@ -36,7 +36,7 @@ function surfaces(p: Page, kind: Kind): Record<string, () => Promise<void>> {
     ...Object.fromEntries(['Today', 'Running', 'Waiting', 'Failed'].map((n) => [`agents ${n}`, async () => { await foot(/^Agents/)(); await tab(new RegExp(`^${n}`)) }])),
     updates: settings('Updates'), devices: settings('Devices'), health: settings('Setup and health'), secrets: settings('Secrets'),
     ...(touch ? { members: info(/^Members/), media: info(/^Media/), pins: info(/^Pins/), links: info(/^Links/), files: info(/^Files/), threads: info(/^Threads/) } : {
-      members: () => press(button('Members', '.chat-header')), pins: () => press(button('Pinned messages', '.chat-header')),
+      members: () => press(button('Members', '.chat-header')), pins: () => press(button('Pinned Messages', '.chat-header')),
       threads: () => press(button('Threads', '.chat-header')), workspace: () => press(button('Workspace', '.chat-header')),
     }),
   }

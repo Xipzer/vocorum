@@ -141,7 +141,7 @@ for (const theme of ['vocorum', 'dark']) {
       await menu.waitFor({ state: 'detached' })
       await expect.poll(() => target.evaluate(el => el === document.activeElement)).toBe(true)
       await target.press('Shift+F10')
-      await p.getByRole('menuitem', { name: 'Notification settings' }).press('ArrowRight')
+      await p.getByRole('menuitem', { name: 'Notification Settings' }).press('ArrowRight')
       const nothing = p.getByRole('menuitemradio', { name: 'Nothing', exact: true })
       await nothing.waitFor()
       await nothing.press('Enter')

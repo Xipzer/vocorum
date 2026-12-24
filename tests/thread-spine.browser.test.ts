@@ -171,7 +171,7 @@ test.skipIf(!behaviour)('a computer: the header\'s buttons are Discord\'s in Dis
     [...bar.querySelectorAll<HTMLElement>('button, a')]
       .filter((el) => el.getBoundingClientRect().width > 0 && !el.parentElement?.closest('.search-field'))
       .map((el) => (el.matches('.search-field') ? 'Search' : (el.getAttribute('aria-label') ?? '').replace(/:.*/, ''))))
-  expect(order).toEqual(['Threads', 'Notification settings', 'Pinned messages', 'Members', 'Workspace', 'Linked sessions', 'More', 'Search'])
+  expect(order).toEqual(['Threads', 'Notification Settings', 'Pinned Messages', 'Members', 'Workspace', 'Linked sessions', 'More', 'Search'])
   await p.context().close()
 }, 60_000)
 

@@ -252,7 +252,7 @@ test.skipIf(!ready)('settings: display name, then a channel created, edited and 
 
   await openServerSettings(page)
   await dialog(page).getByRole('button', { name: 'Channels', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Create channel' }).click()
+  await dialog(page).getByRole('button', { name: 'Create Channel' }).click()
   const create = page.getByRole('dialog', { name: 'Create Channel' })
   await create.getByRole('textbox', { name: 'Channel Name' }).fill('Release Notes')
   await create.getByRole('combobox', { name: 'Category' }).selectOption({ label: 'workstation' })
@@ -269,8 +269,8 @@ test.skipIf(!ready)('settings: display name, then a channel created, edited and 
   expect((await saved).ok()).toBe(true)
   expect((await state(page)).channels.find((c: { name: string }) => c.name === 'release-notes')?.topic).toBe('What shipped, per version')
 
-  await channel.getByRole('button', { name: 'Delete channel' }).click()
-  const remove = channel.getByRole('button', { name: 'Delete channel' }).last()
+  await channel.getByRole('button', { name: 'Delete Channel' }).click()
+  const remove = channel.getByRole('button', { name: 'Delete Channel' }).last()
   expect(await remove.isDisabled()).toBe(true)
   await channel.getByRole('textbox', { name: 'Type the channel name to confirm' }).fill('release-notes')
   await remove.click()
@@ -323,7 +323,7 @@ test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the f
     // In the chat it sits 8px under the 49px header, once it has come in.
     await expect.poll(async () => Math.round((await pill.boundingBox())!.y)).toBe(57)
     await openServerSettings(q)
-    await dialog(q, 'Server settings').getByRole('button', { name: 'Notification settings', exact: true }).click()
+    await dialog(q, 'Server settings').getByRole('button', { name: 'Notification Settings', exact: true }).click()
     const title = dialog(q, 'Server settings').locator('.settings-title')
     await title.waitFor()
     const heading = await title.boundingBox()
@@ -871,7 +871,7 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
 
   // A private channel: @everyone can't view it, the creator can.
   await dialog(page).getByRole('button', { name: 'Channels', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Create channel' }).click()
+  await dialog(page).getByRole('button', { name: 'Create Channel' }).click()
   const create = page.getByRole('dialog', { name: 'Create Channel' })
   await create.getByRole('textbox', { name: 'Channel Name' }).fill('secret-plans')
   await create.getByRole('switch', { name: 'Private Channel' }).click()
@@ -926,7 +926,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
   const p = await desktop.newPage()
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await openSettings(p)
-  const sections = ['My Account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Secrets', 'Overview', 'Channels', 'Notification settings', 'Privacy settings', 'Roles', 'Members', 'Permissions']
+  const sections = ['My Account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Secrets', 'Overview', 'Channels', 'Notification Settings', 'Privacy Settings', 'Roles', 'Members', 'Permissions']
   for (const [i, name] of sections.entries()) {
     if (name === 'Overview') await openServerSettings(p)
     await dialog(p).getByRole('button', { name, exact: true }).click()
@@ -952,7 +952,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
   await dialog(p).getByRole('button', { name: 'Channels', exact: true }).click()
   await dialog(p).getByRole('button', { name: 'Edit kimaki' }).click()
   const channel = dialog(p, 'Channel settings')
-  for (const name of ['Overview', 'Notifications', 'Output view', 'Permissions', 'Delete channel']) {
+  for (const name of ['Overview', 'Notifications', 'Output view', 'Permissions', 'Delete Channel']) {
     await channel.getByRole('button', { name, exact: true }).click()
     await p.waitForTimeout(250)
     await p.screenshot({ path: path.join(shots, `channel-settings-${name.toLowerCase().replace(/\s+/g, '-')}.png`) })

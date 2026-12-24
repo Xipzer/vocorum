@@ -108,7 +108,7 @@ for (const theme of ['vocorum', 'dark']) {
         await r.fulfill({ status: 204 })
       })
       await f.go(p, `#/c/${thread.id}`)
-      await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+      await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
       const rows = p.locator('.pins-panel .pin')
       const unpin = (text: string) => rows.filter({ hasText: text }).getByRole('button', { name: 'Unpin' })
       await unpin('Earlier pin').click()

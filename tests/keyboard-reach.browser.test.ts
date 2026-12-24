@@ -192,7 +192,7 @@ for (const theme of ['vocorum', 'dark']) {
     const { p, box, posts, shot } = await open(f.demo.thread.id)
     try {
       for (const [label, id] of [['Earlier', first.id], ['Later', last.id]] as const) {
-        const bell = p.getByRole('button', { name: 'Notification settings', exact: true })
+        const bell = p.getByRole('button', { name: 'Notification Settings', exact: true })
         await bell.focus()
         await p.keyboard.press('Enter')
         const menu = p.getByRole('menuitem', { name: 'Mentions in this chat' })

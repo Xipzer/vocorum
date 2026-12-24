@@ -37,7 +37,7 @@ test.skipIf(!behaviour)(`no short form of a message says a model's id (${engine}
   await p.getByText('Delete message?').waitFor()
   await read('the question before a delete', p.locator('.sheet-layer'))
   await p.keyboard.press('Escape')
-  await p.locator('.chat-header').getByRole('button', { name: 'Pinned messages' }).click()
+  await p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' }).click()
   await read('the pins', p.locator('.pin-text'))
   await p.keyboard.press('Escape')
   await f.go(p, '#/inbox')

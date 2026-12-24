@@ -69,7 +69,7 @@ for (const size of ['desktop', 'phone'] as const)
       await expect.poll(() => face(unread), { message: 'an unread line' }).toBe(FACE)
 
       await f.go(p, `#/c/${f.demo.website.id}`)
-      await p.locator('.chat-header [aria-label="Pinned messages"]').click()
+      await p.locator('.chat-header [aria-label="Pinned Messages"]').click()
       await p.locator('.pin', said).waitFor()
       await expect.poll(() => face(p.locator('.pin', said)), { message: 'the pins' }).toBe(FACE)
     } finally { await p.context().close() }

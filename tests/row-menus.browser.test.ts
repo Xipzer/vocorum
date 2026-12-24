@@ -52,7 +52,7 @@ test.skipIf(!behaviour)('a read row offers Mark Unread; thread and category menu
     expect(menu[0]).toBe('Mark As Read')
     expect(menu).toContain('Delete Thread')
     await pick(p, 'Delete Thread')
-    await p.getByRole('heading', { name: 'Delete thread' }).waitFor()
+    await p.getByRole('heading', { name: 'Delete Thread' }).waitFor()
     await p.keyboard.press('Escape')
     await p.locator('.category-name', { hasText: 'workstation' }).click({ button: 'right' })
     expect(await items(p)).toContain('Delete Category')

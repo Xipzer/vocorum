@@ -113,7 +113,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     await server.waitFor()
     if (notify) {
-      await server.getByRole('button', { name: 'Notification settings', exact: true }).click()
+      await server.getByRole('button', { name: 'Notification Settings', exact: true }).click()
     } else if (control === 'everyone') {
       await server.getByRole('button', { name: 'Permissions', exact: true }).click()
     } else if (roleSide) {
@@ -227,7 +227,7 @@ for (const kind of ['two permissions', 'one level'] as const) test.skipIf(!behav
     await close()
     await p.locator('.side-title').click()
     await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
-    await server.getByRole('button', { name: both ? 'Channels' : 'Notification settings', exact: true }).click()
+    await server.getByRole('button', { name: both ? 'Channels' : 'Notification Settings', exact: true }).click()
     if (both) {
       await server.getByRole('button', { name: `Edit ${f.demo.website.name}`, exact: true }).click()
       await channel.getByRole('button', { name: 'Permissions', exact: true }).click()
@@ -287,7 +287,7 @@ test.skipIf(!behaviour)('settings refusal: one already shown stays with its serv
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.side-title').click()
     await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
-    await server.getByRole('button', { name: 'Notification settings', exact: true }).click()
+    await server.getByRole('button', { name: 'Notification Settings', exact: true }).click()
     await server.getByRole('radio', { name: /^Nothing/ }).check({ force: true }).catch(() => {})
     await server.getByRole('alert').filter({ hasText: 'Edit refused' }).waitFor()
     await p.evaluate(value => localStorage.setItem(Object.keys(localStorage).find(k => k.startsWith('guild:'))!, value), other)

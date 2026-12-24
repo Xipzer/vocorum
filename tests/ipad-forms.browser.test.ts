@@ -185,7 +185,7 @@ for (const ipad of [IPADS[1]!, IPADS[2]!]) {
         expect(await box(p, '.sheet-layer.whole-page .sheet')).toEqual({ whole: true })
         // The page's own tabs and buttons are not said again. A thread's page has no Threads, so there it is a row.
         expect(await row('Copy Link').count()).toBe(1)
-        for (const name of ['Notifications', 'Pinned messages', 'Members', 'Search']) expect(await sheet.getByRole('menuitem', { name, exact: true }).count(), name).toBe(0)
+        for (const name of ['Notifications', 'Pinned Messages', 'Members', 'Search']) expect(await sheet.getByRole('menuitem', { name, exact: true }).count(), name).toBe(0)
         expect(await sheet.getByRole('menuitem', { name: 'Threads', exact: true }).count()).toBe(threads)
         if (threads) {
           await row('Mute Thread').tap()

@@ -4103,7 +4103,7 @@ export function Chat({
           {split ? (
           <span className="chat-actions">
             <ReadersMark id={channel.id} onSheet={setSheet} />
-            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label={W.notificationSettings} title={W.notificationSettings}>
               <Icon name="bell" />
             </button>
             <button className="icon-button" onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
@@ -4125,16 +4125,16 @@ export function Chat({
             {!guest && <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
               <Icon name="search" />
             </button>}
-            {/* Discord's own, in Discord's order (Threads, Notification settings, Pinned messages, Members); then ours. */}
+            {/* Discord's own, in Discord's order (Threads, Notification Settings, Pinned Messages, Members); then ours. */}
             {!dm && !guest && (
               <button className="icon-button desk-only" onClick={onThreads} aria-pressed={open === 'threads'} aria-label="Threads" title="Threads">
                 <Icon name="threads" />
               </button>
             )}
-            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label={W.notificationSettings} title={W.notificationSettings}>
               <Icon name="bell" />
             </button>
-            {!guest && <button className={`icon-button desk-only${newPins ? ' with-dot' : ''}`} onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" aria-description={newPins ? 'New pins' : undefined} title={newPins ? 'Pinned messages: new pins' : 'Pinned messages'}>
+            {!guest && <button className={`icon-button desk-only${newPins ? ' with-dot' : ''}`} onClick={onPins} aria-pressed={open === 'pins'} aria-label={W.pinnedMessages} aria-description={newPins ? 'New pins' : undefined} title={newPins ? 'Pinned Messages: new pins' : 'Pinned Messages'}>
               <Icon name="pin" />
             </button>}
             {!dm && !guest && (

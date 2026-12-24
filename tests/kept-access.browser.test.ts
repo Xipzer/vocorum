@@ -396,7 +396,7 @@ for (const size of ['desktop', 'phone'] as const) {
       if (phone) {
         await head.locator('.chat-title').tap()
         await p.locator('.channel-panel').getByRole('tab', { name: 'Links' }).tap()
-      } else await head.getByRole('button', { name: 'Pinned messages' }).click()
+      } else await head.getByRole('button', { name: 'Pinned Messages' }).click()
       await expect.poll(() => held.asked()).toBeGreaterThan(0)
       await taken(p, thread.id)
       held.release()

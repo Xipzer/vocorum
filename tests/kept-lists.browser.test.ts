@@ -22,7 +22,7 @@ for (const kind of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${kin
     const show = async (name: string) => {
       if (phone) return tab(name).tap()
       if (name === 'Links') return
-      await head.getByRole('button', { name: name === 'Pins' ? 'Pinned messages' : name }).click()
+      await head.getByRole('button', { name: name === 'Pins' ? 'Pinned Messages' : name }).click()
     }
     const gone = async () => { if (!phone) { await p.keyboard.press('Escape'); await p.locator('.pins-panel').waitFor({ state: 'detached' }) } }
     if (phone) await head.locator('.chat-title').tap()
@@ -61,7 +61,7 @@ test.skipIf(!behaviour)('desktop: pins kept from before are not shown once his r
   try {
     const hub = await hubGap(f, p)
     await f.go(p, `#/c/${thread.id}`)
-    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned messages' })
+    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' })
     await button.click()
     await p.locator('.pin').waitFor()
     await p.keyboard.press('Escape')

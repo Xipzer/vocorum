@@ -70,7 +70,7 @@ for(const theme of ['vocorum','dark']) {
     try {
       await p.route('**/pins',async r=>{await gate.promise;await r.fulfill(fail?{status:503,json:{error:'Try later'}}:{json:{messages:[]}})})
       await f.go(p,`#/c/${f.demo.thread.id}`)
-      await p.locator('.chat-header [aria-label="Pinned messages"]').click()
+      await p.locator('.chat-header [aria-label="Pinned Messages"]').click()
       const panel=p.locator('.pins-panel');await panel.waitFor()
       await p.screenshot({path:path.join(shots,`pins-${theme}.png`)})
       await expect.poll(() => panel.getByRole('status',{name:'Loading pinned messages'}).count()).toBe(1)

@@ -51,7 +51,7 @@ for (const [width, height] of [[320, 568], [834, 390]] as const) {
       await p.touchscreen.tap(width - 8, 4)
       await returned()
       await open()
-      const notifications = menu.getByRole('menuitem', { name: 'Notification settings' })
+      const notifications = menu.getByRole('menuitem', { name: 'Notification Settings' })
       await notifications.focus()
       await p.keyboard.press('Enter')
       const next = phone ? p.locator('.sheet', { has: p.locator('.sheet-title', { hasText: /^Notifications$/ }) }) : p.locator('.sheet-fly')

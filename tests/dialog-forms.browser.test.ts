@@ -40,7 +40,7 @@ const DIALOGS: Opened[] = [
   { name: 'Create Channel', open: async (p, d) => {
     await list(p, d)
     await tap(p, p.locator('.sidebar .side-title'))
-    await tap(p, p.getByRole('menuitem', { name: /^Create channel$/i }))
+    await tap(p, p.getByRole('menuitem', { name: /^Create Channel$/i }))
   } },
   // A bot's form (Discord's modal): its paragraph field, the lowest there is.
   { name: "a bot's form (Your answer)", at: () => f.demo.thread.id, open: async (p) => {

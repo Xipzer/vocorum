@@ -125,7 +125,7 @@ test.skipIf(!ready)('WebKit: the Mentions page keeps its place when a mention ab
 test.skipIf(!ready)('WebKit: a side panel (Pinned messages) keeps its place when a pin arrives on top', async () => {
   const p = await page()
   await visit(p, `http://localhost:${hub.port}/#/c/${demo.website.id}`)
-  await p.locator('.chat-header').getByRole('button', { name: 'Pinned messages' }).click()
+  await p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' }).click()
   const body = p.locator('.pins-panel > .panel-body')
   await steady(
     p,
