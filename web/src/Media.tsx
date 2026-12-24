@@ -24,6 +24,7 @@ import { clock, leave, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { playingFile } from './VoiceMini.tsx'
+import { backWithHub } from './film-back.ts'
 import { watchFilm } from './film-watch.ts'
 import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
@@ -546,11 +547,12 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
 }
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
-/** Every film with controls: what played before it stops, and how it runs is recorded. */
+/** Every film with controls: what played before it stops, how it runs is recorded, and it goes on when the hub is back. */
 const alone = (e: React.SyntheticEvent<HTMLVideoElement>) => {
   if (e.currentTarget.paused) return
   playingFile(e.currentTarget)
   watchFilm(e.currentTarget)
+  backWithHub(e.currentTarget)
 }
 
 function ViewerVideo({ item }: { item: Viewable }) {
