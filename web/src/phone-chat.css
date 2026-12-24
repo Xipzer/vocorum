@@ -136,6 +136,9 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
+    /* The picture stands a little over the line: not cut. */
+    margin-top: -2px;
+    padding-top: 2px;
     line-height: 19px;
     overflow-wrap: anywhere;
   }
@@ -159,7 +162,7 @@
     margin-right: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
-    vertical-align: bottom;
+    vertical-align: top;
     white-space: nowrap;
   }
   .message .reply-line > .reply-text {

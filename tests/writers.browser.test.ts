@@ -193,7 +193,11 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
         const hit = (y: number) => document.elementFromPoint(icon.left + icon.width / 2, y)?.closest('.writer-thread') !== null
         return { line: name!.height < 30, icon: icon.width, clear: icon.right <= time!.left && time!.right <= e.getBoundingClientRect().right + 0.5, finger: hit(from!.top - 8) && hit(from!.bottom + 8) }
       })).toEqual({ line: true, icon: 14, clear: true, finger: true })
-      expect(await reply.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(24)
+      // One line, beside its picture, and as high as the line of words after it.
+      expect(await reply.evaluate((e) => {
+        const name = e.getBoundingClientRect(), face = e.parentElement!.querySelector('.avatar')!.getBoundingClientRect(), whole = e.parentElement!.getBoundingClientRect()
+        return { high: Math.round(name.height), beside: Math.abs(face.top + face.height / 2 - name.top - name.height / 2) <= 2, lines: Math.floor(whole.height / 19), round: face.top >= whole.top }
+      })).toEqual({ high: 19, beside: true, lines: 2, round: true })
       if (shots) await page.screenshot({ path: path.join(shots, `long-name-${width}.png`) })
     }
   } finally { await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Home PC' }) }
