@@ -223,6 +223,24 @@ export function keptCommand(env: string): string[] | null {
   return kept.startsWith('[') ? (JSON.parse(kept) as string[]) : kept.split(/\s+/)
 }
 
+// A login that came with a backup from another computer names folders and programs of that one.
+async function mendPaths(envFile: string, command: string[], paths: HubPaths, config: HubConfig) {
+  const text = fs.readFileSync(envFile, 'utf8')
+  const { OPENCODE_PATH: opencode, KIMAKI_PROJECTS_ROOT: projects } = readEnv(envFile)
+  let next = text
+  if (keptCommand(text)?.some((part) => path.isAbsolute(part) && !fs.existsSync(part)) ?? false) next = next.replace(/^# kimaki: .*$/m, () => keptLine(command))
+  if (opencode && !fs.existsSync(opencode)) {
+    const own = (await findOpencode(paths))?.own
+    next = next.replace(/^OPENCODE_PATH=.*\n?/m, () => (own ? `OPENCODE_PATH=${own}\n` : ''))
+  }
+  // The folder itself is made with the first project; the one it stands in is there on its own computer.
+  if (projects && !fs.existsSync(path.dirname(projects))) {
+    const { projectsRootFor } = await import('./machine-projects.ts')
+    next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => `KIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}`)
+  }
+  if (next !== text) writeWhole(envFile, next)
+}
+
 export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; extraArgs: string[] }
 
 export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: KimakiOptions) {
@@ -246,6 +264,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
     if (bot) {
       resumed = true
       lockPort = Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) || 29990
+      await mendPaths(envFile, command, paths, config)
     } else {
       lockPort = options.lockPort ?? 29990
       if (!options.lockPort) while (!(await portFree(lockPort))) lockPort++

@@ -378,10 +378,9 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
   return { service: where, slow: standsIn(at) ?? measured(at) }
 }
 
-export async function talkRemove(config: HubConfig | null, paths: HubPaths): Promise<string[]> {
+/** Stops it and takes its service away; its folder stays. */
+export async function talkStop(paths: HubPaths): Promise<string[]> {
   const at = talkPaths(paths)
-  // Only what this command set up: a Talk bot from elsewhere is left alone.
-  if (!fs.existsSync(at.root)) return []
   const talk = await serviceOf(paths)
   const done: string[] = []
   await stopAgent(talk)
@@ -392,6 +391,14 @@ export async function talkRemove(config: HubConfig | null, paths: HubPaths): Pro
     await run('systemctl', ['--user', 'daemon-reload']).catch(() => {})
     done.push(`The service ${talk.name} is stopped and removed`)
   }
+  return done
+}
+
+export async function talkRemove(config: HubConfig | null, paths: HubPaths): Promise<string[]> {
+  const at = talkPaths(paths)
+  // Only what this command set up: a Talk bot from elsewhere is left alone.
+  if (!fs.existsSync(at.root)) return []
+  const done = await talkStop(paths)
   const [clientId] = (readEnv(at.env)['TALK_BOT_TOKEN'] ?? '').split(':')
   const revoked = clientId && config && (await withStore(paths, async (store) => {
     const mine = (await store.listBots()).some((b) => b.machine === TALK_MACHINE && b.clientId === clientId && !b.revokedAt)

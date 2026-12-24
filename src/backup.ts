@@ -17,6 +17,7 @@ import path from 'node:path'
 import type { HubPaths } from './config.ts'
 import type { DockStore } from './dock.ts'
 import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
+import { movePaths, type MadeIn } from './moved-paths.ts'
 
 // Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
 // working files and what it leaves for the next start (update-stage.ts, switch-fence.ts), logs,
@@ -31,7 +32,7 @@ import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 // keys (passes.ts): put back, an ended one would be alive again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -60,6 +61,8 @@ export type Manifest = {
   ca_fingerprint: string | null
   counts: { messages: number; channels: number; guilds: number; attachments: number; devices: number; bots: number; people: number; kimaki_sessions: number }
   files: number
+  /** Where it was made, so a restore elsewhere knows its folders (moved-paths.ts). */
+  made_in?: MadeIn
   /** The Talk bot that `vocorum talk setup` made here, by its client id: a restore takes it away, as its key is in no backup. */
   talk_bot?: string
 }
@@ -304,7 +307,7 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
     if (rows.length) fs.writeFileSync(path.join(dir, DOCKS), `${JSON.stringify(rows)}\n`)
   }
   const talkBot = await ownTalkBot(paths)
-  const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count, ...(talkBot && { talk_bot: talkBot }) }
+  const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count, made_in: { root: path.resolve(paths.root), home: os.homedir() }, ...(talkBot && { talk_bot: talkBot }) }
   protect(dir)
   fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
   return manifest
@@ -367,14 +370,23 @@ export function dropPasses(root: string) {
   for (const side of ['', '-wal', '-shm', '-journal']) fs.rmSync(path.join(root, `passes.db${side}`), { force: true })
 }
 
+/** The folder's full path; an error where it is no backup. */
+export function isBackup(dir: string): string {
+  const source = path.resolve(dir)
+  for (const required of ['config.json', 'hub.db', 'twin.db', 'admin-token', 'signing-key']) if (!fs.existsSync(path.join(source, required))) throw new Error(`${source} is not a Vocorum backup (no ${required}).`)
+  return source
+}
+
+// Written by a restore: the agent whose login came back is started by the setup that follows (connect-machine.ts).
+export const restoredFile = (paths: Pick<HubPaths, 'root'>) => path.join(paths.root, 'restored.json')
+
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = performance.now()
-  let source = path.resolve(dir)
-  for (const required of ['config.json', 'hub.db', 'twin.db', 'admin-token', 'signing-key']) if (!fs.existsSync(path.join(source, required))) throw new Error(`${source} is not a Vocorum backup (no ${required}).`)
+  let source = isBackup(dir)
   const manifest = readManifest(source)
   const root = path.resolve(paths.root)
   const { loadConfig } = await import('./config.ts')
-  const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Stop it first (vocorum uninstall --yes stops it and removes its service; its data stays), then restore.`)
+  const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Add --replace: it is stopped, what it holds is moved aside, and the restored one is started.`)
   // The folder is the restore's until it is done (folder-owner.ts): a hub that is starting there,
   // its port still closed, keeps it, and one that would start there now waits for the restore.
   const hold = () => {
@@ -405,6 +417,9 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     files = copyTree(source, root, { link: (parts) => LINKED.has(parts[0]!) })
     fs.rmSync(path.join(root, 'manifest.json'), { force: true })
     dropPasses(root)
+    await movePaths(root, manifest?.made_in).catch((error: unknown) => {
+      problems.push(`the folders of its projects still have the names of the old computer (${String((error as Error).message)})`)
+    })
     const docks = path.join(root, DOCKS)
     if (fs.existsSync(docks)) {
       // The hub is back without them too: they are made again with the other person.
@@ -420,6 +435,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (manifest?.talk_bot && !(await ownTalkBot(paths))) await revokeTalkBot(root, manifest.talk_bot).catch((error: unknown) => {
       problems.push(`the key of the Talk bot could not be taken back, so Talk cannot be turned on in the app (${String((error as Error).message)}). Run: vocorum talk setup --replace`)
     })
+    fs.writeFileSync(restoredFile(paths), JSON.stringify({ at: new Date().toISOString() }))
     // Only now: had anything failed, the folder moved aside would be the hub's again, with its passes.
     if (movedAside) dropPasses(movedAside)
   } finally {

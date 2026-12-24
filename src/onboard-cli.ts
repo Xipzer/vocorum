@@ -28,6 +28,7 @@
 //   requests [list] | requests deny <id> | requests undo <id>      undo files the reversing change as a new request
 //   Discord token: --token-file F (mode 0600), or DISCORD_BOT_TOKEN, or --kimaki (this machine's Kimaki bot).
 
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -196,8 +197,9 @@ the certificate and passkey on each device, Tailscale shares, this code folder.`
 
 Puts a backup back: into an empty hub folder (a new machine: set VOCORUM_DIR or
 use ~/.vocorum), or over the current one with --replace (what is there is moved
-aside, never deleted). The hub must not be running. Checks the copy against the
-backup's manifest, then: vocorum setup. The hub keeps its CA, so devices keep
+aside, never deleted; a hub that runs is stopped for it, and the restored one is
+started). Checks the copy against the backup's manifest. Into an empty folder, then:
+vocorum setup. The hub keeps its CA, so devices keep
 trusting it, their passkeys and their sign-in, as long as its name stays the same.
 On a new address only the name has to point there (Tailscale: give this machine
 the old one's name), and desktop or iPhone apps need a new link: vocorum pair <name> --app.
@@ -412,8 +414,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         console.log(`\nVocorum is set up, but ${failed.detail.replace(/\.$/, '')}.\nRun setup again. If it still does not start, see: ${failed.fix}`)
         return
       }
-      if (again && flags['no-agent'] !== true) {
-        const { connectAtInstall } = await import('./connect-machine.ts')
+      const { cameBack, connectAtInstall } = await import('./connect-machine.ts')
+      if (flags['no-agent'] !== true && (again || (await cameBack(paths)))) {
         if (await connectAtInstall(paths, repo).catch(() => false)) console.log('\nYour agent is being set up. The app shows how far it is.')
       }
       if (again && result.open) return console.log(`\nOpen ${result.open} in a browser on this computer.`)
@@ -557,8 +559,26 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   }
   if (command === 'restore') {
     if (!sub) throw new Error('usage: vocorum restore <backup folder> [--replace]')
-    const { restore } = await import('./backup.ts')
-    const result = await restore(paths, path.resolve(sub), { replace: flags['replace'] === true })
+    const { hubAnswers, isBackup, restore } = await import('./backup.ts')
+    isBackup(sub)
+    // A hub that runs here makes room, its agents too; whichever is in the folder afterwards is started.
+    const ran = flags['replace'] === true && (await hubAnswers(paths))
+    const cli = path.join(repo, 'bin/vocorum.js')
+    // As it can be typed here: a computer that has its Node.js from the install script finds no `node`, and before setup no `vocorum`.
+    const { WINDOWS } = await import('./platform.ts')
+    const typed = `${WINDOWS ? '& ' : ''}${[process.execPath, cli].map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ')}`
+    const startAgain = () => {
+      const run = spawnSync(process.execPath, [cli, 'setup', '--open', '--again'], { stdio: ['ignore', json ? 2 : 'inherit', 'inherit'], windowsHide: true })
+      if (run.status !== 0) process.exitCode = 1
+    }
+    if (ran) {
+      console.error('Stopping the hub that runs here.')
+      await (await import('./leave.ts')).stopAll(loadConfig(paths), paths, repo)
+    }
+    const result = await restore(paths, path.resolve(sub), { replace: flags['replace'] === true }).catch((error: unknown) => {
+      if (ran) startAgain()
+      throw error
+    })
     const os2 = await import('node:os')
     const here = Object.values(os2.networkInterfaces()).flat().map((i) => i?.address)
     const elsewhere = result.address && !here.includes(result.address)
@@ -571,10 +591,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         console.log(`\nThe hub listened on ${result.address}, which is not an address of this machine.`)
         console.log('For every device to keep trusting it with nothing to redo, give this machine that address and name:')
         console.log(`  in Tailscale's admin console, remove the old machine, rename this one to its name, and set its IPv4 to ${result.address} (Machines, the menu, Edit machine IPv4).`)
-        console.log(`Then: vocorum setup. With another address instead (vocorum setup --address <ip>) the hub keeps its CA and its name (${result.names[0]}): browsers keep their certificate, passkey and sign-in once that name points at the new address, and desktop or iPhone apps need a new link (vocorum pair <name> --app).`)
+        console.log(`Then: ${typed} setup. With another address instead (add --address <ip>) the hub keeps its CA and its name (${result.names[0]}): browsers keep their certificate, passkey and sign-in once that name points at the new address, and desktop or iPhone apps need a new link (vocorum pair <name> --app).`)
         console.log('Once it works, wipe the old hub folder and any copy of this backup, or keep them offline: they hold the CA key, which stays valid.')
-      } else console.log('\nNext: vocorum setup (installs the service here and checks everything; it keeps the names and the CA).')
+      } else if (!ran) console.log(`\nNext: ${typed} setup (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the CA).`)
     })
+    if (ran && !elsewhere) startAgain()
     if (result.problems.length) process.exitCode = 1
     return true
   }

@@ -171,8 +171,17 @@ export function copiesOf(program: string, cache: string): string[] {
   return names.map((name) => path.join(cache, name)).filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.size === size)
 }
 
+// One that was stopped takes up to its 5 s to end, and has the folder until then.
+const ended = async (paths: HubPaths) => { for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200)) }
+
+/** Stops the hub in this folder and its agents, services included; `vocorum setup` starts them again. */
+export async function stopAll(config: HubConfig | null, paths: HubPaths, repo: string) {
+  await uninstall(config, paths, { execute: true, deleteData: false, repo, stopOnly: true })
+  await ended(paths)
+}
+
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
-export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo }: { execute: boolean; deleteData: boolean; repo: string }) {
+export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo, stopOnly = false }: { execute: boolean; deleteData: boolean; repo: string; /** The vocorum command and Talk's folder stay. */ stopOnly?: boolean }) {
   const { serviceName, backgroundPid } = await import('./setup.ts')
   const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
@@ -193,8 +202,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     steps.push({ step: s, detail, done: execute })
   }
   // Services: the agents first, then the hub.
-  const { talkPaths, talkRemove } = await import('./talk-setup.ts')
-  if (fs.existsSync(talkPaths(paths).root)) await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await talkRemove(config, paths)))
+  const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
+  if (fs.existsSync(talkPaths(paths).root)) await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await (stopOnly ? talkStop(paths) : talkRemove(config, paths))))
   for (const unit of [...units].reverse()) {
     if (process.platform === 'linux') {
       const file = path.join(os.homedir(), `.config/systemd/user/${unit}.service`)
@@ -243,7 +252,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   }
   // The vocorum command, when it is the one setup made for this checkout.
   // The command only ever belongs to the usual hub (~/.vocorum).
-  const usual = path.resolve(paths.root) === path.join(os.homedir(), '.vocorum')
+  const usual = !stopOnly && path.resolve(paths.root) === path.join(os.homedir(), '.vocorum')
   const link = path.join(os.homedir(), '.local/bin/vocorum')
   const shim = path.join(process.env['LOCALAPPDATA'] ?? '', 'Microsoft', 'WindowsApps', 'vocorum.cmd')
   const cli = path.join(repo, 'bin/vocorum.js')
@@ -254,8 +263,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const later: string[] = []
   if (usual && WINDOWS && fs.existsSync(shim) && [repo, cmdPath(repo)].some((at) => fs.readFileSync(shim, 'utf8').includes(at))) await step('command', `remove ${shim}`, () => void later.push(shim))
   if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (messages, files, keys, backups in it)`, async () => {
-    // Not under a hub that still runs from it: one that was stopped above takes up to its 5 s to end.
-    for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200))
+    await ended(paths)
     const left = folderOwner(paths)
     if (left) throw new Error(`A ${left.what === 'hub' ? 'hub' : 'restore'} is still running from ${paths.root} (pid ${left.pid}), so its data was not deleted. Stop it, then run this again.`)
     fs.rmSync(paths.root, { recursive: true, force: true, maxRetries: 10 })

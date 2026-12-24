@@ -136,6 +136,21 @@ test.skipIf(!linux)('once a service manager keeps an agent, nothing else starts 
   } finally { fs.writeFileSync(path.join(bin, 'systemctl'), none, { mode: 0o755 }) }
 })
 
+// A backup from another computer brings its login, with that one's programs in it.
+test.skipIf(!linux)('a login that names programs and folders of another computer gets those of this one', async () => {
+  const file = path.join(t.paths.root, 'desk.env'), before = fs.readFileSync(file, 'utf8')
+  const token = /^KIMAKI_BOT_TOKEN=.*$/m.exec(before)![0]
+  fs.writeFileSync(file, `${before.replace(/^OPENCODE_PATH=.*\n/m, '').replace(/^# kimaki: .*$/m, '').replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, 'KIMAKI_PROJECTS_ROOT=/people/nobody-here/Projects').trimEnd()}\nOPENCODE_PATH=/people/nobody-here/opencode\n# kimaki: /people/nobody-here/node /people/nobody-here/cli.js\n`, { mode: 0o600 })
+  await setup()
+  const after = fs.readFileSync(file, 'utf8')
+  expect(after).not.toContain('nobody-here')
+  expect(after).toContain(token)
+  expect(after).toContain(`# kimaki: ${path.join(bin, 'kimaki')}`)
+  // What is right stays, byte for byte.
+  await setup()
+  expect(fs.readFileSync(file, 'utf8')).toBe(after)
+})
+
 test.skipIf(!linux)('uninstall names the Kimaki that runs in the background, and stops it', async () => {
   const running = pid()
   const steps = async (execute: boolean) => (await uninstall(null, t.paths, { execute, deleteData: false, repo: '/nowhere' })).steps.filter((s) => s.step === 'process')

@@ -14,10 +14,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { createClient } from '@libsql/client'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { backup, restore, wholeDatabase } from '../src/backup.ts'
-import { hubPaths, initHub } from '../src/config.ts'
+import { hubPaths, initHub, loadConfig } from '../src/config.ts'
 import { DockStore } from '../src/dock.ts'
 import { exportHub, uninstall } from '../src/leave.ts'
 import { talkPaths } from '../src/talk-setup.ts'
+import { movedPath } from '../src/moved-paths.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -104,6 +105,33 @@ test("the Talk that was set up here comes back as off, as its key is in no backu
     fs.rmSync(at.root, { recursive: true, force: true })
     await t.hub.store.revokeBot('talk')
   }
+})
+
+// Kimaki went on with the old computer's folders: its first channel, and with it #general, answered nothing any more.
+test('on another computer the folders of the channels and routines are where the hub and the person are there', async () => {
+  const from = path.join(work, 'moving'), old = { root: '/people/pat/.vocorum', home: '/people/pat' }
+  fs.cpSync(path.join(work, 'b1'), from, { recursive: true })
+  const set = (file: string, change: (value: Record<string, unknown>) => object) => fs.writeFileSync(path.join(from, file), JSON.stringify(change(JSON.parse(fs.readFileSync(path.join(from, file), 'utf8')))))
+  const kimaki = new DatabaseSync(path.join(from, 'kimaki-data', 'kimaki.db'))
+  kimaki.exec(`CREATE TABLE channel_directories (channel_id TEXT, directory TEXT); CREATE TABLE scheduled_tasks (id INTEGER, project_directory TEXT);
+    INSERT INTO channel_directories VALUES ('1', '/people/pat/.vocorum/kimaki-data/projects/kimaki'), ('2', '/people/pat/Projects/site'), ('3', '/srv/shared'), ('4', '/people/patricia/site');
+    INSERT INTO scheduled_tasks VALUES (1, '/people/pat/Projects/site'), (2, NULL)`)
+  kimaki.close()
+  set('config.json', (c) => ({ ...c, projectsRoot: '/people/pat/Projects' }))
+  // One of today says where it was made; one from before that is read from its own folders.
+  for (const made_in of [old, undefined]) {
+    set('manifest.json', (m) => ({ ...m, made_in }))
+    const target = hubPaths(path.join(work, `moved-${made_in ? 'new' : 'old'}`))
+    expect((await restore(target, from)).problems).toEqual([])
+    const there = new DatabaseSync(path.join(target.root, 'kimaki-data', 'kimaki.db'))
+    expect(there.prepare('SELECT directory FROM channel_directories ORDER BY channel_id').all().map((r) => r['directory'])).toEqual([path.join(target.root, 'kimaki-data', 'projects', 'kimaki'), path.join(os.homedir(), 'Projects', 'site'), '/srv/shared', '/people/patricia/site'])
+    expect(there.prepare('SELECT project_directory AS d FROM scheduled_tasks ORDER BY id').all().map((r) => r['d'])).toEqual([path.join(os.homedir(), 'Projects', 'site'), null])
+    there.close()
+    expect(loadConfig(target)!.projectsRoot).toBe(path.join(os.homedir(), 'Projects'))
+  }
+  // From Windows, and back on the same computer, where nothing has moved.
+  expect(movedPath('D:\\people\\Pat\\.vocorum\\kimaki-data', { root: 'D:\\people\\Pat\\.vocorum', home: 'D:\\people\\Pat' }, '/people/sam/.vocorum', '/people/sam')).toBe(path.join('/people/sam/.vocorum', 'kimaki-data'))
+  expect(movedPath(work, { root: '/nowhere', home: path.dirname(work) }, '/people/sam/.vocorum', '/people/sam')).toBe(work)
 })
 
 test('of the dock mailbox a backup holds the list of docks and their own devices, and a restore brings them back to compare lists first', async () => {

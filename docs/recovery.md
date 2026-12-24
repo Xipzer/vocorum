@@ -52,38 +52,30 @@ The hub then says there when the newest copy is six hours old, once more each da
 
 ## Recover on another computer
 
-1. **Prepare the new computer.**
-   - Install Node.js 22.16 or newer, git and Tailscale. On Windows, also Git for Windows, which brings openssl.
-   - Get the code:
-     ```
-     git clone <vocorum repository> && cd vocorum
-     ```
-2. **Give it the old hub's network identity.** Do this before step 4. It is what keeps every device trusting the hub:
+1. **Install Vocorum there** with the one command from the [README](../README.md#get-started). A hub with nothing in it starts; the next steps put yours in its place. If your devices reach the hub over Tailscale, install that too.
+2. **Give it the old hub's network identity**, if other devices use your hub. It is what keeps every device trusting it:
    - In the Tailscale admin console, remove the old computer.
    - Rename the new one to the old one's name.
    - Set its IPv4 address to the old one's (Machines, the computer's menu, Edit machine IPv4).
 3. **Copy the backup here and restore it.** Give `restore` the full path of the unpacked folder:
    ```
    tar -C ~ -xf vocorum-backup.tar
-   node bin/vocorum.js restore ~/vocorum-backup-2026-11-25
+   vocorum restore ~/vocorum-backup-2026-11-25 --replace
    ```
-   - The hub goes into `~/.vocorum`. To use another folder, set `VOCORUM_DIR` for every command.
-   - It refuses to overwrite a hub that is already there. Use `--replace` to move that hub aside.
+   - It stops the hub that runs here, moves its folder aside (nothing is deleted), and puts yours into `~/.vocorum`. To use another folder, set `VOCORUM_DIR` for every command.
    - It checks the copy against the backup's list of contents and says what it restored.
-4. **Start it:**
-   ```
-   node bin/vocorum.js setup
-   ```
-   - It keeps the hub's address, names and CA from the backup, and shows its plan first (`--dry-run` shows only the plan).
-   - It installs the service for this computer: systemd, launchd or Task Scheduler, named `vocorum` for `~/.vocorum`, or `vocorum-<folder>` for any other folder.
-   - It runs `vocorum doctor`. On the hub computer itself, a warning that the hub's name does not resolve is harmless.
+   - It starts your hub with its address, names and CA, and its agent. If the hub's address is not one of this computer's, it says what to do first and the command that starts it.
+   - Folders of your channels that lay in your home folder on the old computer are looked for at the same place in the new one.
+4. **Bring what is not in a backup:**
+   - Your project folders: copy them to the same place in your home folder. `vocorum doctor` names those that are missing.
+   - Your AI plans: sign in again with `/login`. What the agents remember of their sessions stays with OpenCode on the old computer; an old chat goes on with a new session.
 5. **Clean up.** The unpacked backup still holds the hub's keys. Keep it as private as the hub, or delete it once the hub runs.
 
 That's all. Every device keeps working without anything to redo: the same address, the same certificate, its passkey and its saved sign-in. Bots and Kimaki keep their tokens.
 
 ### If the new computer cannot have the old address
 
-Run `vocorum setup --address <its Tailscale address>` instead of step 4. The hub keeps its CA and its name, so:
+Run `vocorum setup --address <its Tailscale address>` after step 3. The hub keeps its CA and its name, so:
 - **Browsers** keep their certificate, passkey and sign-in once the hub's name points at the new address. On Tailscale, rename the new computer to the old one's name. With `hub.home.arpa`, update the DNS profile or the hosts line on each device.
 - **Desktop and iPhone apps** need a new link: run `vocorum pair <name> --app` and open it on the device.
 

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { HttpError } from './auth.ts'
+import { restoredFile } from './backup.ts'
 import type { AgentState, Computers } from './computers.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
@@ -168,6 +169,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       await kimakiGeneral(config, paths, { machine, stopped: () => !already && fs.existsSync(pid) && runningPid(pid) === null })
     }
     say({ stage: 'ready' })
+    fs.rmSync(restoredFile(paths), { force: true })
     return { machine, log: logFile }
   } catch (error) {
     if (stage === 'install' && fs.existsSync(cancelFile(paths))) {
@@ -227,11 +229,18 @@ export async function cancelConnect(paths: HubPaths): Promise<boolean> {
   return progress() === null
 }
 
+/** This computer's agent came with a restored backup, and nothing here has started it yet. */
+export async function cameBack(paths: HubPaths): Promise<boolean> {
+  if (!fs.existsSync(restoredFile(paths))) return false
+  const { here, byHand } = await known(paths)
+  return here !== null && !byHand
+}
+
 /** For the install script, whose one command ends with an agent that answers: starts it on a hub that has none, here or on another computer, and goes on with one that stopped half-way. False: nothing to do. */
 export async function connectAtInstall(paths: HubPaths, repo: string, platform = process.platform): Promise<boolean> {
   if (!setsUpHere(platform)) return false
   const { here, byHand, first } = await known(paths)
-  if (byHand || (here ? !unfinished(paths, loadConfig(paths)?.generalAgent) : !first)) return false
+  if (byHand || (here ? !unfinished(paths, loadConfig(paths)?.generalAgent) && !(await cameBack(paths)) : !first)) return false
   await startConnect(paths, repo)
   return true
 }
