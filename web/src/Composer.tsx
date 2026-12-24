@@ -53,7 +53,7 @@ import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, likelyKeyboard, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
-import { insertedInput, keepSelection } from './message-box.ts'
+import { editBox, insertedInput, keepSelection } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
@@ -1078,6 +1078,8 @@ export function Composer({
         return
       }
       beforeEdit.current = start !== end ? { value, start, end, direction } : null
+      if (e.inputType === 'insertText' && e.data === ':' && e.cancelable && start === end && !composition.current && !softwareReturn() &&
+          closing.current(`${value.slice(0, start)}:${value.slice(end)}`, start + 1, true)) e.preventDefault()
     }
     el.addEventListener('beforeinput', remember)
     return () => el.removeEventListener('beforeinput', remember)
@@ -1523,6 +1525,11 @@ export function Composer({
     const next = from.slice(0, start) + insert + from.slice(end)
     const [a, b] = select ?? [start + insert.length, start + insert.length]
     const direction = a === b ? undefined : textarea.current?.selectionDirection
+    // Its input event brings the words here, as his typing does (onChange).
+    if (textarea.current && from === text && textarea.current.value === text && editBox(textarea.current, start, end, insert)) {
+      textarea.current.setSelectionRange(a, b, direction)
+      return setCaret({ start: a, end: b })
+    }
     if (textarea.current) {
       textarea.current.value = next
       textarea.current.setSelectionRange(a, b, direction)
@@ -1531,15 +1538,20 @@ export function Composer({
     setCaret({ start: a, end: b })
   }
   // ":tada:" typed to its end is the emoji, as in Discord; a server's own stays its name until it is sent.
-  const closeEmoji = (value: string, at: number) => {
+  // Before the colon is in (`typing`), so that it is one step for Undo; a screen's keyboard keeps its own
+  // record of what it typed, and there the finished name is replaced.
+  const closeEmoji = (value: string, at: number, typing = false) => {
     if (command || !emojiIndex) return void loadEmoji().catch(() => {})
     const closed = closedEmoji(value, at, serverList, emojiIndex)
     if (!closed) return
     const emoji = toned()(closed.emoji)
     rememberEmoji(emoji)
-    replaceRange(closed.start, at, emoji, undefined, value)
+    if (typing) replaceRange(closed.start, at - 1, emoji)
+    else replaceRange(closed.start, at, emoji, undefined, value)
     return true
   }
+  const closing = useRef(closeEmoji)
+  closing.current = closeEmoji
   const chooseSuggestion = (s: Suggestion) => {
     if (!token) return
     if (token.trigger === ':') rememberEmoji(s.key)

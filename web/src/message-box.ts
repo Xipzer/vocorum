@@ -64,6 +64,20 @@ export function keepSelection(box: HTMLTextAreaElement | null) {
 const inserting = new WeakSet<HTMLTextAreaElement>()
 export const insertedInput = (box: HTMLTextAreaElement) => inserting.has(box)
 
+/** Put `text` in place of what stands from `start` to `end`, as the browser's own edit: Undo takes it
+ *  back and Redo brings it again, where a value the page sets ends the field's history. False where the
+ *  browser cannot (the field is not focused, an input method holds it): the caller then sets the value. */
+export function editBox(box: HTMLTextAreaElement, start: number, end: number, text: string): boolean {
+  if (document.activeElement !== box || box.disabled || box.readOnly || box.dataset['composing'] !== undefined) return false
+  box.setSelectionRange(start, end)
+  inserting.add(box)
+  try {
+    return text ? document.execCommand('insertText', false, text) : start === end || document.execCommand('delete')
+  } finally {
+    inserting.delete(box)
+  }
+}
+
 /** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
 export function typeIntoBox(text: string, box = messageBox()): boolean {
   if (!box || box.disabled || box.readOnly) return false
@@ -99,4 +113,48 @@ if (typeof document !== 'undefined') {
       box.dispatchEvent(new Event('input', { bubbles: true }))
     }
   })
+}
+
+// Safari's engine keeps a field's steps when the page sets its value (a message sent, a draft put back),
+// and its Undo and Redo then work words of before into the new ones. Every field remembers what it held at
+// each step since the page last set it, and takes none back beyond that. Chromium forgets the steps itself.
+// `beyond`: older steps it was asked for and refused. Redo has them first, so they are passed over.
+type Steps = { held: number[]; at: number; beyond: number }
+const steps = new WeakMap<EventTarget, Steps>()
+const sum = (text: string) => {
+  let n = text.length
+  for (let i = 0; i < text.length; i++) n = (Math.imul(n, 31) + text.charCodeAt(i)) | 0
+  return n
+}
+const field = (target: EventTarget | null) => (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement ? target : null)
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('beforeinput', (e) => {
+    const box = field(e.target)
+    if (!box) return
+    let own = steps.get(box)
+    const now = sum(box.value)
+    if (!own || own.held[own.at] !== now) steps.set(box, own = { held: [now], at: 0, beyond: 0 })
+    if (e.inputType === 'historyUndo' && own.at === 0) {
+      e.preventDefault()
+      own.beyond++
+    } else if (e.inputType === 'historyRedo' && (own.beyond || own.at === own.held.length - 1)) {
+      e.preventDefault()
+      if (own.beyond && own.beyond--) setTimeout(() => document.execCommand('redo'))
+    }
+  }, true)
+  document.addEventListener('input', (e) => {
+    const box = field(e.target), own = box && steps.get(box)
+    if (!box || !own) return
+    const now = sum(box.value), type = (e as InputEvent).inputType
+    if (type === 'historyUndo' || type === 'historyRedo') {
+      const to = type === 'historyUndo' ? own.held.lastIndexOf(now, own.at - 1) : own.held.indexOf(now, own.at + 1)
+      if (to >= 0) own.at = to
+      else steps.set(box, { held: [now], at: 0, beyond: 0 })
+      return
+    }
+    own.held.length = own.at + 1
+    own.beyond = 0
+    own.at = own.held.push(now) - 1
+  }, true)
 }
