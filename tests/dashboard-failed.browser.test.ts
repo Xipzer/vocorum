@@ -183,6 +183,9 @@ test.skipIf(!behaviour)('Terminal names the machines it could not ask, and does 
     down.add('terminal')
     await studio.getByRole('button', { name: 'Turn off on Studio' }).click()
     await studio.getByText('Not turned off.').waitFor()
+    // The state that is read after it does not come either: his press is still what the line is about.
+    await p.waitForTimeout(500)
+    expect(await studio.getByRole('alert').innerText()).toMatch(/^Not turned off\./)
     down.clear()
     // A refusal says its own reason, not that it could not be read.
     await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ status: 403, json: { error: 'refused', reason: 'not_private' } }))

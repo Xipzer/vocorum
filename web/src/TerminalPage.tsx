@@ -46,15 +46,13 @@ const about = (machine: string, data: unknown) => (data as { machine?: string } 
 
 function useStatus(machine: string) {
   const [status, setStatus] = useState<Status | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
-  // Its state could not be read: Retry reads it again. A press that failed is pressed again itself.
-  const [unread, setUnread] = useState(false)
-  const lost = useRef(false)
+  // `unread`: its state could not be read. What a press of his came to stands until he presses again.
+  const [problem, setProblem] = useState<{ words: string; unread?: true } | null>(null)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false)
-  const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s); if (lost.current) { lost.current = false; setUnread(false); setProblem(null) } }, (e) => {
+  const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s); setProblem((was) => (was?.unread ? null : was)) }, (e) => {
     // It has a category here, but no bot of it has ever come.
     if (e instanceof ApiError && e.status === 404) setStatus(ABSENT)
-    else { lost.current = true; setUnread(true); setProblem((e instanceof ApiError && e.reason && REASON[e.reason]) || because("Couldn't load its state.", e)) }
+    else setProblem((was) => (was && !was.unread ? was : { words: (e instanceof ApiError && e.reason && REASON[e.reason]) || because("Couldn't load its state.", e), unread: true }))
   }), [machine])
   useEffect(() => {
     void read()
@@ -68,13 +66,13 @@ function useStatus(machine: string) {
     const timer = window.setInterval(() => { if (!document.hidden) void read() }, 4000)
     return () => window.clearInterval(timer)
   }, [waits, read])
-  return { status, problem, unread, setProblem, read }
+  return { status, problem, setProblem, read }
 }
 
 /** One machine and its one next step. */
 function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[] | null) => void }) {
   const name = useMachineName()(machine)
-  const { status, problem, unread, setProblem, read } = useStatus(machine)
+  const { status, problem, setProblem, read } = useStatus(machine)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
   const [busy, setBusy] = useState(false)
   const level = status && status !== ABSENT ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
@@ -82,7 +80,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const act = async (undone: string, run: () => Promise<unknown>) => {
     setBusy(true)
     setProblem(null)
-    try { await run() } catch (e) { setProblem(said(undone, e)) } finally { setBusy(false); void read() }
+    try { await run() } catch (e) { const words = said(undone, e); setProblem(words ? { words } : null) } finally { setBusy(false); void read() }
   }
   const url = terminalUrl(machine)
   const turn = (on: boolean) => act(on ? 'Not turned on.' : 'Not turned off.', () => on
@@ -105,7 +103,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
-      <FormError className="tm-problem" reads={unread ? () => void read() : undefined}>{problem}</FormError>
+      <FormError className="tm-problem" reads={problem?.unread && (() => void read())}>{problem?.words}</FormError>
     </li>
   )
 }
