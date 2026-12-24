@@ -112,7 +112,8 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   expect(await toast.evaluate(async (el) => { await Promise.all(el.getAnimations().map((a) => a.finished)); const r = el.getBoundingClientRect(), list = el.previousElementSibling!.getBoundingClientRect(); return [list.bottom <= r.top, r.bottom <= innerHeight, Math.abs((r.left + r.right) - (list.left + list.right)) <= 2] })).toEqual([true, true, true])
   await toast.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(said).toEqual(before)
-  expect([sent[1]!.what, sent[1]!.ids]).toEqual(['restore', sent[0]!.ids])
+  // The line is back before the hub has been told.
+  await expect.poll(() => [sent[1]?.what, sent[1]?.ids]).toEqual(['restore', sent[0]!.ids])
   await expect.poll(() => badge(p)).toBe('9 unread mentions')
   await expect.poll(() => listed(p)).toBe(9)
   expect(await toast.count()).toBe(0)
@@ -195,7 +196,8 @@ test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissin
   await status.getByRole('button', { name: 'Undo' }).tap()
   await expect.poll(() => line.count()).toBe(1)
   await expect.poll(() => sent.length).toBe(2)
-  expect([sent[1]!.what, sent[1]!.ids]).toEqual(['restore', sent[0]!.ids])
+  // The line is back before the hub has been told.
+  await expect.poll(() => [sent[1]?.what, sent[1]?.ids]).toEqual(['restore', sent[0]!.ids])
   expect(await status.count()).toBe(0)
   await p.context().close()
 }, 60_000)
