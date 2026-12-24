@@ -3481,7 +3481,7 @@ export function Chat({
   }
   // Rows that change height above what he reads (a message edited, an embed or a picture that comes
   // late, a row removed, rows read again from the hub) must not move it. Chromium anchors scrolling
-  // by itself, by the top of the view; WebKit, so his iPhone and the Mac app, does not, and a reader
+  // by itself, by the top of the view; WebKit, so an iPhone and the Mac app, does not, and a reader
   // who had scrolled up was moved by the difference. So the list does it, by the line the view keeps
   // (readingLine: the message box's edge on a touch screen, as Discord's list keeps its foot; the top
   // on a computer): the message across that line is put back where it stood, by its top; with that
