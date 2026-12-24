@@ -114,9 +114,9 @@ test('the built program, one file for all of it, starts its hearing too, and one
     // As scripts/build.mjs does it.
     await build({ entryPoints: [path.join(root, 'src/cli.ts')], outfile: file, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'error', nodePaths: [path.join(root, 'vendor/discord-digital-twin/node_modules')],
       plugins: [{ name: 'external-packages', setup: (b) => b.onResolve({ filter: /^[^./]/ }, (args) => (args.path.startsWith('discord-digital-twin') || path.isAbsolute(args.path) ? undefined : { path: args.path, external: true })) }] })
-    expect(await openHearing(programs, files, () => {}, pathToFileURL(file))).toBeTypeOf('function')
+    expect(await openHearing(programs, files, () => {}, { program: pathToFileURL(file) })).toBeTypeOf('function')
     fs.writeFileSync(file, 'process.exit(0)')
-    await expect(openHearing(programs, files, () => {}, pathToFileURL(file))).rejects.toThrow('it stopped with code 0')
+    await expect(openHearing(programs, files, () => {}, { program: pathToFileURL(file) })).rejects.toThrow('it stopped with code 0')
   } finally {
     fs.rmSync(file, { force: true })
   }
