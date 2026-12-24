@@ -28,7 +28,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-type Mic = { hold: () => void; open: () => void; fail: () => void; live: () => number; asked: () => number; slowEnd: () => void; endNow: () => void; slowAnalysis: () => void; analyse: () => void }
+type Mic = { hold: () => void; open: () => void; fail: () => void; soundless: () => void; live: () => number; asked: () => number; slowEnd: () => void; endNow: () => void; slowAnalysis: () => void; analyse: () => void }
 type Sample = { t: number; fingerY: number | null; bar: boolean; dot: boolean; tip: string; sendY: number | null; sendFill: number | null; glyph: number | null; shut: number | null; timer: string }
 type Film = { down: number; finger: number | null; samples: Sample[]; on: boolean }
 declare global {
@@ -38,7 +38,7 @@ declare global {
 // The microphone, held or failed on request: `hold` keeps the next one from opening until `open`
 // (an iPhone's takes a second or two), `fail` refuses the next as a denied permission would.
 function microphone() {
-  let gate: Promise<void> | null = null, open = () => {}, fail: DOMException | null = null, asked = 0
+  let gate: Promise<void> | null = null, open = () => {}, fail: DOMException | null = null, asked = 0, soundless = false
   const streams: MediaStream[] = []
   // Exercise the real encoder with an audio track local to this page. The hold tests
   // control when the mic opens; Chromium's shared fake capture device can itself
@@ -76,7 +76,8 @@ function microphone() {
     asked++
     if (fail) { const e = fail; fail = null; throw e }
     const wait = gate
-    const stream = await tone()
+    const stream = soundless ? new AudioContext().createMediaStreamDestination().stream : await tone()
+    soundless = false
     streams.push(stream)
     await wait
     return stream
@@ -84,6 +85,8 @@ function microphone() {
   window.mic = {
     hold: () => { gate = new Promise((done) => { open = () => { gate = null; done() } }) },
     open: () => open(),
+    // The next one opens, and no sound of it is in yet.
+    soundless: () => { soundless = true },
     fail: () => { fail = new DOMException('Permission denied', 'NotAllowedError') },
     live: () => streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length,
     asked: () => asked,
@@ -477,11 +480,12 @@ for (const theme of ['vocorum', 'dark']) {
         const r = button.getBoundingClientRect()
         return r.left >= 0 && r.right <= innerWidth && button.contains(document.elementFromPoint(r.right - 4, r.y + r.height / 2))
       }))
-      expect.soft(await within()).toBe(true)
+      // Where it stands: it rises from behind the box, and a slow computer looked while it still did.
+      await expect.poll(within).toBe(true)
       await p.setViewportSize({width: 320, height: 740})
       await frames(p, 4)
       await snap(p, `voice-narrow-${theme}`)
-      expect.soft(await within()).toBe(true)
+      await expect.poll(within).toBe(true)
       expect(await sharedFile(p, () => save.click())).toEqual(Buffer.from(audio.bytes))
       expect(await p.evaluate(() => window.mic.live())).toBe(0)
     } finally { await p.context().close() }
@@ -721,7 +725,7 @@ test.skipIf(!fingers)('phone, as the app (item 109b): a tap only shows how, a ho
 
     // A second's hold on a microphone that opened just before the lift, its first sound not yet
     // in: an empty take, dropped without a word.
-    await p.evaluate(() => window.mic.hold())
+    await p.evaluate(() => { window.mic.soundless(); window.mic.hold() })
     await touch('touchStart')
     await pageWait(p, 1000)
     await p.evaluate(() => window.mic.open())
