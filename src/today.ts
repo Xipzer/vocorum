@@ -12,6 +12,7 @@ import { HttpError } from './auth.ts'
 import { match } from './http.ts'
 import type { Hub } from './hub.ts'
 import { envelopeSource, withoutLines } from './writers.ts'
+import { displayText } from './secret-patterns.ts'
 import { deliveryOf, FOOTER, isToolOnly, plainText, wordsOf, type LiteMessage } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 import type { Outcome, TodayReply, TodayRun, TodayThread } from './today-types.ts'
@@ -28,9 +29,10 @@ const RUNS = 20
 const snowflake = (ms: number) => String((BigInt(Math.max(0, Math.floor(ms) - 1_420_070_400_000))) << 22n)
 const timeOf = (id: string) => Number((BigInt(id) >> 22n) + 1_420_070_400_000n)
 
-/** The first thing said, as one line: its first sentence, not a heading, a table or code, unless there is nothing else. */
+/** The first thing said, as one line: its first sentence, not a heading, a table or code, unless there is nothing else.
+ *  A secret is hidden before lines are joined and cut: only the whole message shows that it is one. */
 export function firstLine(content: string): string {
-  const parts = hideSpoilers(withoutLines(content.replace(FOOTER, ''))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
+  const parts = hideSpoilers(withoutLines(displayText(content.replace(FOOTER, '')))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
   const read = (part: string) => plainText(part.replace(/^\s*[-*]\s+/, ''))
   const part = parts.find((p) => p.trim() && !/^\s*(#|\||-#)/.test(p) && read(p)) ?? parts.find((p) => !/^\s*(\||-#)/.test(p) && read(p))
   if (!part) return ''

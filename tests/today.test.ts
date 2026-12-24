@@ -33,6 +33,8 @@ test('the first thing said, as one line', () => {
   expect(firstLine(FOOTER)).toBe('')
   // What is behind a spoiler stays there.
   expect(firstLine('The door code is ||4711|| and it works')).not.toContain('4711')
+  // Nor is a secret shown that the chat hides: joined to the line above it, its name no longer begins a line.
+  expect(firstLine('The key stands in the file\nAPI_TOKEN=harbour22fence9931')).toBe('The key stands in the file ••••••')
   expect(firstLine('word '.repeat(80)).length).toBeLessThanOrEqual(160)
 })
 
