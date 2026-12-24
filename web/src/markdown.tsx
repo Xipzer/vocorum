@@ -144,7 +144,15 @@ function Link({ url, ctx, title, children }: { url: string; ctx: MarkdownContext
 
 /** Plain words whose addresses can be pressed, each shown as what it is: no other markup is read (a person's bio). */
 export function WordsWithLinks({ text }: { text: string }) {
-  return displayText(text).split(/(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/).map((part, i) => i % 2 ? <Link key={i} url={part} ctx={PLAIN}>{part}</Link> : emojify(part, `${i}`))
+  return withLinks(displayText(text), emojify)
+}
+const withLinks = (text: string, words: (part: string, key: string) => ReactNode) =>
+  text.split(/(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/).map((part, i) => i % 2 ? <Link key={i} url={part} ctx={PLAIN}>{part}</Link> : words(part, `${i}`))
+
+/** A file's text as it stands: code in its colours, and in plain words the addresses can be pressed. */
+export function FileWords({ lang, text }: { lang: string; text: string }) {
+  const drawn = highlight(lang, text)
+  return typeof drawn === 'string' && drawn.length <= 60_000 ? withLinks(drawn, (part) => part) : drawn
 }
 const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
 

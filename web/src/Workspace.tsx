@@ -8,7 +8,7 @@ import { highlight } from './highlight.tsx'
 import { onBack } from './hub-away.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
-import { Markdown, type MarkdownContext } from './markdown.tsx'
+import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { originalProblem } from './media-export.tsx'
@@ -434,7 +434,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}
         {text !== null && output.kind === 'code' && (!rows || source) && (
           <pre className="look-code">
-            <code>{highlight(ext === 'txt' ? '' : ext, text)}</code>
+            <code><FileWords lang={ext === 'txt' ? '' : ext} text={text} /></code>
           </pre>
         )}
       </div>

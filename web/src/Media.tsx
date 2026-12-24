@@ -10,11 +10,10 @@ import { api, ApiError } from './api.ts'
 import { store, useAccessScope, useStore } from './store.ts'
 import { can, P } from './perms.ts'
 import { Dialog } from './Dialog.tsx'
-import { highlight } from './highlight.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
 import { Icon } from './icons.tsx'
 import { useFocusKept, useModal } from './layers.ts'
-import { Markdown, type MarkdownContext } from './markdown.tsx'
+import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { isSpoiler, shownFileName } from './spoiler-file.ts'
 import type { DraftFile } from './draft.ts'
 import { hubShown, keepFrame, pictureLost, sentFilm, sentPicture, uploadKey, upSince } from './sent-files.ts'
@@ -1316,7 +1315,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
         </div>
       ) : (
         <pre className="text-file-body" style={text === null ? { minHeight: PREVIEW_LINES * 16 + 32 } : undefined}>
-          <code>{text === null ? null : highlight(lang, shown.join('\n'))}</code>
+          <code>{text !== null && <FileWords lang={lang} text={shown.join('\n')} />}</code>
         </pre>
       )}
       <div className="text-file-foot">

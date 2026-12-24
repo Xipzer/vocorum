@@ -8,8 +8,8 @@ import { waitFor, wholeState } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold, work: ThreadChannel
-const put = async (id: string, kind: string, type: string, body: string, title = '') => {
-  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': type, 'x-ws-kind': kind, 'x-ws-title': encodeURIComponent(title), ...(kind === 'doc' && { 'x-ws-filename': `${id}.md` }) }, body })
+const put = async (id: string, kind: string, type: string, body: string, title = '', filename = `${id}.md`) => {
+  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': type, 'x-ws-kind': kind, 'x-ws-title': encodeURIComponent(title), ...(kind === 'doc' && { 'x-ws-filename': filename }) }, body })
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
 }
 const form = (title: string, ...ids: string[]) => JSON.stringify({ title, sections: [{ title: 'Needs you', items: ids.map((id) => ({ id, title: `Question ${id}`, choices: [{ label: 'Yes' }, { label: 'No' }] })) }] })
@@ -169,5 +169,26 @@ test.skipIf(!behaviour)('an iPad: the list stands between the edges of the panel
     expect(box[0]!).toBeGreaterThanOrEqual(panel[0]!)
     expect(box[1]!).toBeLessThanOrEqual(panel[1]!)
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/list-ipad-${engine}.png` })
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('an address in a text file can be pressed, in the chat and in the Workspace; in code it stays code', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Addresses' })
+  const words = 'Open this once:\nhttps://example.com/add?id=7&scope=bot. Then <b>come back</b>.'
+  const files = [new AttachmentBuilder(Buffer.from(words), { name: 'steps.txt' }), new AttachmentBuilder(Buffer.from("fetch('https://example.com/add')"), { name: 'call.js' })]
+  await thread.send({ content: 'How to add it.', files })
+  await put('steps', 'doc', 'text/plain', words, 'Steps', 'steps.txt')
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const card = (name: string) => p.locator('.text-file', { hasText: name })
+    await expect.poll(() => card('steps.txt').locator('pre').innerText()).toBe(words)
+    expect(await card('steps.txt').locator('pre a').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.getAttribute('rel')]))).toEqual([['https://example.com/add?id=7&scope=bot', 'noreferrer noopener']])
+    await expect.poll(() => card('call.js').locator('pre').innerText()).toContain('fetch(')
+    expect(await card('call.js').locator('pre a').count()).toBe(0)
+    await f.go(p, `#/c/${work.id}?w=steps`)
+    await expect.poll(() => p.locator('pre.look-code').innerText()).toBe(words)
+    expect(await p.locator('pre.look-code a').getAttribute('href')).toBe('https://example.com/add?id=7&scope=bot')
+    if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/text-link-${engine}.png` })
   } finally { await p.context().close() }
 }, 60_000)
