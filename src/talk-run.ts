@@ -89,9 +89,11 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const parts = twoStrengths(best, light, (why) => {
     log(`talk: Best does not run, and Light stands in: ${why}`)
     fs.writeFileSync(at.standIn, why)
+    fs.rmSync(at.speed, { force: true })
   })
   await parts.start(strengthOf(at), async (trial) => {
-    if (ending) return null
+    // Once after a setup; with this computer's work of the moment it would be another number each time.
+    if (ending || fs.existsSync(at.speed)) return null
     const speed = await tryOut(trial)
     fs.writeFileSync(at.speed, JSON.stringify(speed))
     return talkSlow(speed)

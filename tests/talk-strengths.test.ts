@@ -86,7 +86,7 @@ test('what the card lacks is said', () => {
   expect(cards).toEqual({ name: 'Example B', totalMb: 12282, freeMb: 9000 })
   expect(bestObstacle(cards)).toBeNull()
   expect(bestObstacle(null)).toMatch(/none, or its driver is missing/)
-  expect(bestObstacle(readCards('Example A, 4096, 3900'))).toMatch(/This one has 4\./)
+  expect(bestObstacle(readCards('Example A, 2048, 1900'))).toMatch(/This one has 2\./)
   expect(bestObstacle({ name: 'B', totalMb: 12282, freeMb: 1024 })).toMatch(/leave 1\.0 GB now/)
   expect(bestObstacle({ name: 'B', totalMb: 12282, freeMb: 1024 }, true)).toBeNull()
 })

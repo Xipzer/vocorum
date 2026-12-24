@@ -25,9 +25,9 @@ const MODEL_BYTES = 1_368_000_000
 export const BEST_BYTES = PROGRAM.bytes + MODEL_BYTES
 export const BEST_DISK_GB = 2.4
 /** On top of Light: on the disk, with its archive while it is unpacked, and on the card (measured). */
-export const BEST_COST = { diskGb: 3.1, cardGb: 2.5 }
-const CARD_MB = 5_500
-const FREE_MB = 3_000
+export const BEST_COST = { diskGb: 3.1, cardGb: 2 }
+const CARD_MB = 3_500
+const FREE_MB = 2_400
 
 const programIn = (dir: string) => path.join(dir, NAME, 'bin/nemo-speech')
 const surroundings = (dir: string) => ({ PATH: process.env['PATH'] ?? '', HOME: dir, NEMO_SPEECH_MODEL_DIR: path.join(dir, 'models'), ...(process.env['LD_LIBRARY_PATH'] && { LD_LIBRARY_PATH: process.env['LD_LIBRARY_PATH'] }) })
@@ -90,9 +90,9 @@ export function readCards(text: string): Card | null {
 
 /** Why Best cannot run here, or null. `running`: it holds its own part of the card already. */
 export function bestObstacle(found: Card | null, running = false): string | null {
-  if (!found) return 'Needs an NVIDIA graphics card with 6 GB of memory. This computer has none, or its driver is missing.'
-  if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 6 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
-  if (!running && found.freeMb < FREE_MB) return `Needs 3 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`
+  if (!found) return 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
+  if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 4 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
+  if (!running && found.freeMb < FREE_MB) return `Needs 2.4 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`
   return null
 }
 
