@@ -348,10 +348,15 @@ export class Community {
     return new Set(users.map((u) => u.id).filter((id) => !joined.has(id) && id !== this.hub.options.config.ownerUserId))
   }
 
-  /** Their first device has come: whoever sees them is told, or a list that stands open says "not yet" on. */
+  /** Their first device has come: whoever sees them is told, or a list that stands open says "not yet" on. The code is
+   *  spent and the device signed in by now: a word that could not be told must not make that look failed. */
   async arrived(userId: string | null) {
-    if (!userId || (await this.hub.store.listDevices()).filter((d) => d.userId === userId).length !== 1) return
-    this.hub.events.send('USER_UPDATE', { ...(await this.hub.settings.profile(userId)), pending: false, discord: false }, { users: await this.hub.access.peers(userId) })
+    try {
+      if (!userId || (await this.hub.store.listDevices()).filter((d) => d.userId === userId).length !== 1) return
+      this.hub.events.send('USER_UPDATE', { ...(await this.hub.settings.profile(userId)), pending: false, discord: false }, { users: await this.hub.access.peers(userId) })
+    } catch (error) {
+      console.error('[people] that somebody joined was not told', error)
+    }
   }
 
   // Of those, the people a machine's mirror brought from Discord: members of a guild a machine mirrors

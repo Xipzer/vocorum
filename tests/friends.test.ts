@@ -3,7 +3,7 @@
 // ties that account to them. Afterwards their code and their account are theirs
 // alone; removing them forgets the account. vocorum access shows what they see.
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type http from 'node:http'
 import { readSecret, saveConfig } from '../src/config.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -78,6 +78,14 @@ test('a friend pairs from an account the hub has never seen, and that account be
     expect([app.status, (await app.json() as { error: string }).error]).toEqual([403, 'Forbidden: this Tailscale account belongs to someone else'])
     expect(await t.hub.store.codeState(code)).toBe('ready')
   }
+  // Whoever cannot be told that a person has joined does not undo it.
+  const kim = await admin('POST', '/admin/people', { username: 'kim', guilds: [friends] })
+  const profile = vi.spyOn(t.hub.settings, 'profile').mockRejectedValue(new Error('SQLITE_BUSY')), log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const device = new TestDevice(t.hub, { 'tailscale-user-login': 'kim@example.org' })
+  await device.pair(kim.json.code)
+  expect([profile.mock.calls.length, log.mock.calls.length]).toEqual([1, 1])
+  profile.mockRestore(); log.mockRestore()
+  expect((await device.fetch('/client/state')).status).toBe(200)
   // From Sam's own account it works.
   await new TestDevice(t.hub, { 'tailscale-user-login': 'sam@example.org' }).pair(again)
 })
