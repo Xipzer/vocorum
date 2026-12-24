@@ -37,7 +37,7 @@ function Remove({ name, onClose }: { name: string; onClose: () => void }) {
   const { busy, failed, remove } = useRemoval()
   return (
     <Confirm title={`Remove ${name}?`} action={busy ? 'Removing' : 'Remove'} danger onCancel={onClose} onConfirm={() => { if (!busy) remove(name, onClose) }}>
-      <p>Its agent stops at once and can run nothing here any more. Its channels and messages stay. To take the programs off that computer too, run there: vocorum uninstall --yes</p>
+      <p>From now on its agent gets no messages and can run nothing on your other computers. Its channels and messages stay. To take the programs off that computer too, run there: vocorum uninstall --yes</p>
       <Feedback text={failed} />
     </Confirm>
   )
