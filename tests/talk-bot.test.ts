@@ -624,6 +624,8 @@ test('with his next turn the agent learns what he has not heard, from where the 
 
 // The agent's Kimaki tells the hub its answer as it writes it (live-runs.ts).
 let told = 0
+// The bot hears of his turn as every bot does, before a run for it can begin.
+const known = (text: string) => posted(text).then(() => waitFor(() => (bot as unknown as { rooms: Map<string, { asked: number }> }).rooms.get(thread)!.asked < Infinity))
 const writes = (run: string, block: string, offset: number, text: string) => liveRun({ run, answer: { block, offset, text } })
 const stops = (run: string) => liveRun({ run, reasoning: null, tools: [] })
 async function liveRun(body: object) {
@@ -635,7 +637,7 @@ test('the answer is said as it is written, once, and what the posted messages ad
   const room = await talk()
   try {
     says('How are the lamps doing?')
-    await posted('How are the lamps doing?')
+    await known('How are the lamps doing?')
     await writes('r1', 'a', 0, 'All forty are packed. The van')
     await waitFor(() => said.length === 1)
     await writes('r1', 'a', 29, ' comes at two. Anything')
@@ -673,7 +675,7 @@ test('written on after his turn stopped it: not said; and the agent learns what 
   const room = await talk()
   try {
     says('Tell me about the garden.')
-    await posted('Tell me about the garden.')
+    await known('Tell me about the garden.')
     await writes('g1', 'a', 0, 'The roses are cut. The hedge and the lawn come next week, and after that the pond and the old shed by the wall are to be done.')
     await waitFor(() => room.heard.frames > 130 && Date.now() - room.heard.last < 100)
     await room.loud(900)
@@ -681,7 +683,7 @@ test('written on after his turn stopped it: not said; and the agent learns what 
     await waitFor(async () => (await messages()).some((m) => m.content.startsWith('The roses')))
     await wait(200)
     says('And who pays for it?')
-    await posted('And who pays for it?')
+    await known('And who pays for it?')
     expect(unheard.at(-1)).toEqual(['The hedge and the lawn come next week, and after that the'])
     const before = said.length
     await writes('g1', 'b', 0, 'This is still the garden.')

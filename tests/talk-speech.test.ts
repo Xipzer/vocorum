@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { LiveReply } from '../src/talk/live-reply.ts'
 import { runBegan, agentText, runEnded, Sentences, spoken } from '../src/talk/speech.ts'
 
 const saying = () => {
@@ -29,6 +30,61 @@ test('what is said at the end is not said again when its message is edited', () 
   s.update('m1', 'All done\n-# *main ⋅ 3s ⋅ 1% ⋅ some-model*')
   s.flush()
   expect(said).toEqual(['All done'])
+})
+
+test('what stands under a line of --- is for the eye: not said, but for why a run could not go on', () => {
+  const { said, s } = saying()
+  const whole = 'Eleven bugs are open. Two lose data.\n\n---\n\n- A photo crashes it. Always.\n- The last row is missing.'
+  for (let i = 5; i <= whole.length; i += 5) s.update('m1', whole.slice(0, i))
+  s.update('m1', whole)
+  s.flush()
+  expect(said).toEqual(['Eleven bugs are open.', 'Two lose data.'])
+  expect(agentText('Half is done.\n---\n- one\n-# ✗ The disk is full. Free some.')).toBe('Half is done.\nThe agent could not go on: The disk is full.')
+  // Neither a line that comes first nor one in code or a table.
+  expect(agentText('---\nHello.')).toBe('---\nHello.')
+  expect(agentText('So:\n```\na\n---\nb\n```\nDone.')).toContain('Done.')
+  expect(agentText('|a|b|\n|---|---|\n|1|2|')).toContain('1')
+})
+
+test('of a message that is long aloud the rest is in the chat, once, and the next message is said again', () => {
+  const { said, s } = saying()
+  const sentence = 'This is one sentence of about fifty letters in all. '
+  s.update('m1', sentence.repeat(40))
+  s.update('m2', 'And this is new.')
+  s.flush()
+  expect(said.at(-1)).toBe('And this is new.')
+  expect(said.at(-2)).toBe('The rest is in the chat.')
+  expect(said).toHaveLength(21)
+  // A long last sentence is said to its end.
+  const last = saying()
+  last.s.update('m1', `Short. ${'word '.repeat(230)}end.`)
+  expect(last.said).toHaveLength(2)
+})
+
+test('a long list without full stops ends at a line, and nothing of it comes with the next message', () => {
+  const { said, s } = saying()
+  const list = Array.from({ length: 60 }, (_, i) => `- the lamp with the number ${i} is packed`).join('\n')
+  s.update('m1', list)
+  s.update('m2', 'And this is new. ')
+  s.flush()
+  expect(said).toHaveLength(3)
+  expect(said[0]).toMatch(/^the lamp with the number zero is packed\. .* is packed$/)
+  expect(said[0]!.length).toBeLessThan(1200)
+  expect(said.slice(1)).toEqual(['The rest is in the chat.', 'And this is new.'])
+  // Of one that was said in part the end is dropped too.
+  const last = saying()
+  last.s.update('m1', `${'This is one sentence of about fifty letters in all. '.repeat(30)}- one more`)
+  last.s.update('m2', 'And this is new. ')
+  expect(last.said.slice(-2)).toEqual(['The rest is in the chat.', 'And this is new.'])
+})
+
+test('words above a line of --- are said as their message is there, and not at the end of the run', () => {
+  const said: string[] = []
+  const live = new LiveReply('r', false, (sentence) => said.push(sentence))
+  live.write('a', 0, 'Let me look:\n---\n- one thing')
+  expect(said).toEqual([])
+  live.posted('Let me look:')
+  expect(said).toHaveLength(1)
 })
 
 test('text is said as a person would say it', () => {

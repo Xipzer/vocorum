@@ -11,13 +11,22 @@ const TOOL = /^\s*(┣|◼︎|◼|■|⨯)\s/
 const FOOTER = /^-# \*(?!using )[^*]*⋅[^*]*\*\s*$/
 const FAILED = /^-# ✗\s+(.*)$/
 
+// What an agent writes under a line of --- is to be read and not heard: it is told so with what was said aloud (Kimaki's
+// system-prompt.ts, spokenNote). Why a run could not go on may stand there too, and is said.
+function forTheEar(lines: string[]): string[] {
+  let code = false
+  const at = lines.findIndex((line, i) => {
+    if (/^\s*```/.test(line)) code = !code
+    return !code && /^\s*-{3,}\s*$/.test(line) && lines.slice(0, i).some((before) => before.trim())
+  })
+  return at < 0 ? lines : [...lines.slice(0, at), ...lines.slice(at).filter((line) => FAILED.test(line))]
+}
+
 /** The agent's words in a message, '' when it has none. */
 export const agentText = (content: string) =>
-  content
-    .split('\n')
+  forTheEar(content.split('\n').filter((line) => (!SUBTEXT.test(line) || FAILED.test(line)) && !TOOL.test(line)))
     // Of a failure its first sentence: the rest is for reading.
     .map((line) => line.replace(FAILED, (_, why: string) => `The agent could not go on: ${/^.*?[.!?](?=\s|$)/.exec(why)?.[0] ?? why}`))
-    .filter((line) => !SUBTEXT.test(line) && !TOOL.test(line))
     .join('\n')
     .trim()
 
@@ -72,10 +81,15 @@ const END = /([.!?…]+["')\]]*)(\s+|$)/g
 /** How far into the words of a message a sentence goes. The end of one message and the start of the next can be one. */
 export type Reach = { id: string; end: number }
 
+/** So much of one message is a minute aloud and more. */
+const LONG = 1000
+const REST = 'The rest is in the chat.'
+
 /** One reply, sentence by sentence as its messages come and grow. What is left at a message's end waits
  *  for flush(). */
 export class Sentences {
   private at = new Map<string, number>()
+  private long = new Set<string>()
   private tail = ''
   private tailOf = ''
   private say: (sentence: string, reaches: Reach[]) => void
@@ -92,6 +106,8 @@ export class Sentences {
     let fresh = text.slice(from)
     let before: Reach[] = []
     // Words left at another message's end go with this one; this message's own are in `fresh` again.
+    // What is left of a very long one is no part of them.
+    if (from === 0 && this.tail && this.tailOf !== id && (this.at.get(this.tailOf) ?? 0) + this.tail.length > LONG) this.flush()
     if (from === 0 && this.tail && this.tailOf !== id) {
       before = [{ id: this.tailOf, end: (this.at.get(this.tailOf) ?? 0) + this.tail.length }]
       fresh = `${this.tail} ${fresh}`
@@ -124,7 +140,17 @@ export class Sentences {
   }
 
   private emit(text: string, reaches: Reach[]) {
-    const words = spoken(text)
-    if (/[\p{L}\p{N}]/u.test(words)) this.say(words, reaches)
+    const { id, end } = reaches.at(-1)!
+    if (this.long.has(id)) return
+    const start = end - text.length
+    // A list without full stops comes as one piece: it ends at a line. A long sentence is said to its end.
+    const cut = end <= LONG ? text.length : start > LONG / 2 ? 0 : text.lastIndexOf('\n', LONG - start)
+    const whole = start + cut < LONG / 2 || cut === text.length
+    const part = whole ? text : text.slice(0, cut)
+    const words = spoken(part)
+    if (/[\p{L}\p{N}]/u.test(words)) this.say(words, [...reaches.slice(0, -1), { id, end: start + part.length }])
+    if (whole || !/[\p{L}\p{N}]/u.test(spoken(text.slice(cut)))) return
+    this.long.add(id)
+    this.say(REST, [])
   }
 }

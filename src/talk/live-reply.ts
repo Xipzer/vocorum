@@ -1,6 +1,6 @@
 // An answer as it is written, block by block, said sentence by sentence.
 
-import { readable, Sentences } from './speech.ts'
+import { agentText, readable, Sentences } from './speech.ts'
 
 export class LiveReply {
   /** In the order they came; how far he has heard each. */
@@ -42,7 +42,7 @@ export class LiveReply {
 
   // Either may come first.
   private settle() {
-    const written = bare(readable([...this.blocks.values()].at(-1)?.text ?? ''))
+    const written = bare(readable(agentText([...this.blocks.values()].at(-1)?.text ?? '')))
     if (!written || !this.there.endsWith(written)) return
     this.there = ''
     this.flush()
