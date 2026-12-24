@@ -470,10 +470,11 @@ function firstWords(text: string) {
 class Refused extends Error {}
 
 /** His turn as his own message, or the rest of the one it `joins`. One nonce, so the one retry after a lost answer is the same message; what
- *  the hub refuses (he left the room, or the text looks like a secret) is not tried again. */
+ *  the hub refuses (he left the room, or the text looks like a secret) is not tried again. `line`: what an answer has
+ *  under a line of `---` is not said here, and the agent may be told so. */
 export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, unheard: Unheard[] = [], joins?: string): Promise<string> {
   const nonce = `${NONCE}${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
-  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, ...(unheard.length && { unheard }), ...(joins && { joins }) })
+  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, line: true, ...(unheard.length && { unheard }), ...(joins && { joins }) })
   for (let last = false; ; last = true) {
     const response = await fetch(`${hub}/hub/talk/messages`, {
       method: 'POST',

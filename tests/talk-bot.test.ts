@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits, type TextBasedChannel } from 'discord.js'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { TalkBot } from '../src/talk/bot.ts'
+import { TalkBot, postTurn } from '../src/talk/bot.ts'
 import type { EarsEvents } from '../src/talk/ears.ts'
 import { lightVoice } from '../src/talk/mouth.ts'
 import { LOGIN, TestDevice, memberDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
@@ -803,3 +803,22 @@ test('muting himself sends what he said at once, also in the middle of a sentenc
     await room.leave()
   }
 }, 60_000)
+
+test('each turn tells that what stands under a line is not said', async () => {
+  const bodies: unknown[] = []
+  const hub = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const part of req) body += part
+    bodies.push(JSON.parse(body))
+    res.end('{"id":"7"}')
+  })
+  await new Promise<void>((resolve) => hub.listen(0, '127.0.0.1', resolve))
+  try {
+    const at = { hub: `http://127.0.0.1:${(hub.address() as AddressInfo).port}`, token: 'x' }
+    expect(await postTurn(at, { threadId: '1', userId: '2' }, 'Go on')).toBe('7')
+    expect(await postTurn(at, { threadId: '1', userId: '2' }, 'and on', [], '7')).toBe('7')
+    expect(bodies).toMatchObject([{ content: 'Go on', line: true }, { content: 'and on', line: true, joins: '7' }])
+  } finally {
+    hub.close()
+  }
+})
