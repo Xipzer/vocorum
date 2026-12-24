@@ -18,7 +18,7 @@ that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (ap
 
 - A service that runs `ssh` and nothing else is a link to another computer. While that computer does not answer it **waits
   for** it (`awaits`, with `status: "waiting"`): it is no failure, its tries are no crashes, and it is not in the red count.
-  When the computer answers again the hub has the link tried at once, so its unit may try more and more seldom by itself
+  When the computer answers again a hub that is itself a service of this login has the link tried at once, so its unit may try more and more seldom by itself
   (`RestartSteps=6`, `RestartMaxDelaySec=5min`). A computer that is on and refuses the link is a failure as before. Source:
   `src/service-links.ts`.
 - What runs on the owner's other machines comes after it, as each machine's own bot says it, to look at only. One that is

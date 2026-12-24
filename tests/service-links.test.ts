@@ -12,14 +12,16 @@ const exec = (command: string) => `{ path=/usr/bin/ssh ; argv[]=${command} ; ign
 const LINK = exec('/usr/bin/ssh -N -o BatchMode=yes -L 127.0.0.1:9003:127.0.0.1:9001 studio')
 const config = (more = '') => `host studio\nhostname 203.0.113.7\nport 22\nhostkeyalias sams-studio-mac\n${more}`
 
-let t: Awaited<ReturnType<typeof startTestHub>>, dir: string, state: string, on = true
+let t: Awaited<ReturnType<typeof startTestHub>>, dir: string, state: string, on = true, installed = true
+// The hub's own service, where it is one.
+const HUB = { Id: 'hub.service', MainPID: process.pid, FragmentPath: '/usr/lib/systemd/user/hub.service', ExecStart: exec('/usr/bin/node hub.mjs') }
 const services = () => t.hub.sessions.services
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 const unit = (more: Record<string, unknown> = {}) => ({ Id: 'speech-link.service', Description: '', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', MainPID: 4100, NRestarts: 0, FragmentPath: path.join(os.homedir(), '.config/systemd/user/speech-link.service'), WorkingDirectory: '', UnitFileState: 'enabled', ActiveEnterTimestamp: ago(3600), ExecStart: LINK, ...more })
 const down = { ActiveState: 'activating', SubState: 'auto-restart', MainPID: 0, RestartUSecNext: '10s' }
 // Each look asks the far end afresh, as looks half a minute apart do.
 const look = async (more: Record<string, unknown> = {}) => {
-  fs.writeFileSync(state, JSON.stringify({ units: [unit(more)] }))
+  fs.writeFileSync(state, JSON.stringify({ units: [unit(more), ...(installed ? [unit(HUB)] : [])] }))
   Object.assign(services(), { far: new ServiceLinks(async () => on) })
   await services().poll()
   return services().list().find((s) => s.unit === 'speech-link.service')!
@@ -102,6 +104,17 @@ test('a link that does not come up although its computer is back is broken from 
   on = true
   expect(await look({ ...down, NRestarts: 6 })).toMatchObject({ status: 'waiting', awaits: 'studio' })
   expect(await look({ ...down, NRestarts: 7 })).toMatchObject({ status: 'restarting', restarts: 7 })
+}, 60_000)
+
+test('a hub that is no service of this login touches none of them', async () => {
+  installed = false
+  try {
+    on = false
+    await look({ ...down, NRestarts: 5 })
+    on = true
+    expect(await look({ ...down, NRestarts: 6, RestartUSecNext: '4min 30s' })).toMatchObject({ status: 'waiting', awaits: 'studio' })
+    expect(JSON.parse(fs.readFileSync(state, 'utf8')).units[0].SubState).toBe('auto-restart')
+  } finally { installed = true }
 }, 60_000)
 
 test('a link whose computer is on, and any other service, fail as they did', async () => {

@@ -219,6 +219,7 @@ export class Services {
   private cpu = new Map<string, { at: number; nsec: number; share: number | null }>()
   private far = new ServiceLinks()
   private back = new Set<string>()
+  private installed = false
   // Why a failed run failed, by its invocation: read from the journal once per run.
   private reasons = new Map<string, string | null>()
 
@@ -287,7 +288,10 @@ export class Services {
     const seen = new Map<string, string>()
     const changed: ServiceSummary[] = []
     const now = Date.now()
-    const parsed = parseShow(show.stdout).filter((u) => this.ours(u))
+    const all = parseShow(show.stdout), parsed = all.filter((u) => this.ours(u))
+    // Only a hub that is a service of this login does something to the others unasked. One started by hand (a
+    // test's, a trial's, a copy) sees the same units, whatever folder it runs on, and they are not its to touch.
+    this.installed = all.some((u) => Number(u['MainPID']) === process.pid)
     const triggeredBy = new Map(parsed.filter((u) => u['Id']!.endsWith('.timer') && u['Triggers']).map((u) => [u['Triggers']!, u['Id']!]))
     for (const u of parsed) {
       const unit = u['Id']!
@@ -388,7 +392,7 @@ export class Services {
     if (before?.awaits && status !== 'running' && !this.back.has(unit)) {
       this.back.add(unit)
       // systemd may be minutes from its next try (RestartMaxDelaySec): now is better.
-      if (spanMs(u['RestartUSecNext']) > POLL_MS) {
+      if (this.installed && spanMs(u['RestartUSecNext']) > POLL_MS) {
         console.log(`[services] ${before.awaits} answers again: ${unit} is tried now`)
         await run('systemctl', ['--user', 'restart', unit, '--no-block']).catch(() => {})
       }
