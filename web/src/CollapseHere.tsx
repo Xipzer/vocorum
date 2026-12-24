@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { isEnd, type Following } from './follow.ts'
 import { Icon } from './icons.tsx'
 import { listen } from './perf.ts'
+import { unfolded } from './unfold.ts'
 
 // Only the chat's own disclosures. Never treat arbitrary aria-expanded
 // controls (especially message actions) as folds.
@@ -84,6 +85,8 @@ export function CollapseHere({ pane, content, follow }: {
     follow.stop(list)
     flushSync(() => toggle.click())
     if (!list.contains(toggle) || toggle.ariaExpanded !== 'false') return
+    // What he reads stays where it is: nothing is on its way from where it stood.
+    unfolded(list)
     // Keep visible following text at its old Y. In the middle of a huge
     // block the surviving anchor is its own disclosure, just inside the pane.
     const r = toggle.getBoundingClientRect()

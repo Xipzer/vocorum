@@ -3410,8 +3410,12 @@ export function Chat({
         follow.risen()
         return typeof follow.state !== 'object' && !el.dataset['prepending']
       },
-      placed: () => {
-        follow.keep(el)
+      placed: (up) => {
+        if (up) {
+          follow.release('his')
+          follow.scroll(el, el.scrollTop - up)
+          follow.settle(el, 'free')
+        } else follow.keep(el)
         noteReader(el)
         noteStood(el)
         noteLast(el)

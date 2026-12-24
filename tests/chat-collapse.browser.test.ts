@@ -62,8 +62,10 @@ async function scene(theme: string, phone: boolean, reduced: boolean, texts: str
   await p.evaluate(() => document.fonts.ready)
   await frames()
   const place = async (el: Locator, y: number) => {
-    await el.evaluate((el, y) => {
+    await el.evaluate(async (el, y) => {
       const list = el.closest('.chat-history')!
+      // What opened before is on its way for a moment: measured where it stands.
+      await Promise.allSettled(list.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)).map((a) => a.finished))
       list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top - y
     }, y)
     await frames()

@@ -20,6 +20,7 @@ import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
+import { refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
 
 export type MarkdownContext = {
@@ -444,7 +445,11 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         <code>{highlight(lang, code)}</code>
       </pre>
       {lines > FOLD && (
-        <button className="codeblock-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button className="codeblock-fold" aria-expanded={open} onClick={(e) => {
+          const pre = e.currentTarget.parentElement!.querySelector('pre')!
+          // He has read to its foot: opened, he goes on from there.
+          refold(pre, () => setOpen(!open), open ? 'foot' : pre.offsetHeight - 36)
+        }}>
           {open ? 'Show less' : `${lines - FOLD} more lines`}
         </button>
       )}
@@ -832,14 +837,14 @@ function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: 
   }, [open, moreLines, first])
   return (
     <div className={`relay${open ? ' open' : ''}`}>
-      <div className="relay-text">
-        {open ? <Markdown text={lines.join('\n')} ctx={ctx} /> : <div ref={preview} className="relay-preview">{inline(first, ctx, `${id}-0`)}</div>}
-      </div>
       {(moreLines || clipped || open) && (
-        <button className="relay-toggle" aria-expanded={open} aria-label={open ? 'Show less' : 'Show all'} onClick={() => setOpen(!open)}>
+        <button className="relay-toggle" aria-expanded={open} aria-label={open ? 'Show less' : 'Show all'} onClick={(e) => refold(e.currentTarget.nextElementSibling as HTMLElement, () => setOpen(!open))}>
           <Icon name="chevron" size={14} />
         </button>
       )}
+      <div className="relay-text">
+        {open ? <Markdown text={lines.join('\n')} ctx={ctx} /> : <div ref={preview} className="relay-preview">{inline(first, ctx, `${id}-0`)}</div>}
+      </div>
     </div>
   )
 }

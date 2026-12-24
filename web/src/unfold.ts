@@ -14,11 +14,11 @@ const placed = (e: Element) => getComputedStyle(e).position === 'absolute'
 const holds = (e: Element) => getComputedStyle(e).position !== 'static' || [...e.querySelectorAll<HTMLElement>('*')].every((c) => !c.offsetParent || e.contains(c.offsetParent) || !placed(c))
 const whole = (e: Element): Element[] => holds(e) ? [e] : [...e.children].flatMap(whole)
 // Everything he sees on each side of `head`, as few and as large pieces as there are: its neighbours, its row's, the row's own.
-function around(head: Element, pane: Element, far: number): Way {
+function around(head: Element, pane: Element, far: number, itself = true): Way {
   const own = head.nextElementSibling?.matches('.unfolds') ? head.nextElementSibling : null
   const view = pane.getBoundingClientRect(), up: Element[] = [], down: Element[] = []
   let at: Element = head
-  up.push(...whole(head))
+  if (itself) up.push(...whole(head))
   while (at !== pane) {
     for (let e = at.previousElementSibling; e; e = e.previousElementSibling) {
       if (e.getBoundingClientRect().bottom < view.top - far) break
@@ -39,8 +39,9 @@ const foldAfter = (head: Element) => head.nextElementSibling?.matches('.unfolds'
 const topOf = (el: Element) => el.getBoundingClientRect().top
 
 // While it moves, the rows are drawn where they are not: the list measures none of them (unfolding), it is told at the
-// end. `still`: not on a glide or a jump of its own. `placed`: its content has just changed height under his press.
-type List = { still: () => boolean; placed: () => void; settled: () => void }
+// end. `still`: not on a glide or a jump of its own. `placed`: its content has just changed height under his press;
+// `up`: he reads from that far further up, and is not kept at the end.
+type List = { still: () => boolean; placed: (up?: number) => void; settled: () => void }
 const lists = new WeakMap<Element, List>()
 export function foldsIn(pane: HTMLElement, list: List) {
   lists.set(pane, list)
@@ -81,18 +82,8 @@ export function unfold(head: HTMLElement, change: () => void) {
   const below = from.down.find((e) => e.isConnected && !placed(e))
   const size = (now ?? was)!
   const b = below ? before.get(below)!.top - topOf(below) : a + (now ? -size.offsetHeight : old ? old.end - old.top : 0)
-  const timing = { duration: ms, easing: ease }, runs: Animation[] = []
-  const move = (e: Element, y0: number, y1: number) => { if (Math.abs(y0 - y1) > 0.5) runs.push(e.animate([{ transform: `translateY(${y0}px)` }, { transform: `translateY(${y1}px)` }], timing)) }
+  const timing = { duration: ms, easing: ease }, { runs, move, go } = moves(before, timing)
   const to = around(head, pane, Math.max(Math.abs(a), Math.abs(b)))
-  // What is placed goes from where it was itself: the toolbar hangs from its row's top, the spine from its top to its foot.
-  const go = (side: Element[], by: number) => {
-    for (const e of side) {
-      const old = placed(e) && before.get(e), at = old && e.getBoundingClientRect()
-      if (!old || !at) move(e, by, 0)
-      else if (Math.abs(old.height - at.height) < 0.5) move(e, old.top - at.top, 0)
-      else runs.push(e.animate([{ transform: `translateY(${old.top - at.top}px)`, height: `${old.height}px` }, { transform: 'none', height: `${at.height}px` }], timing))
-    }
-  }
   go(to.up, a)
   go(to.down, b)
   // The card they stand in goes along: its outline, drawn by ::after, from where it stood to where it stands.
@@ -105,12 +96,7 @@ export function unfold(head: HTMLElement, change: () => void) {
     now.dataset['moving'] = ''
     move(now, b, 0)
     move(now.firstElementChild!, a - b, 0)
-    // A row that is lit (the pointer is on it) is lit as far as it has come.
-    const row = head.closest<HTMLElement>('.message'), light = row && getComputedStyle(row).backgroundColor
-    if (row && light && !/^(transparent|rgba\(.*, 0\))$/.test(light)) {
-      const lit = (top: number, foot: number) => ({ background: `linear-gradient(${light}, ${light}) 0 ${top}px / 100% ${row.offsetHeight - top - foot}px no-repeat transparent` })
-      runs.push(row.animate([lit(Math.max(a, 0), Math.max(-b, 0)), lit(0, 0)], timing))
-    }
+    lit(head, a, b, timing, runs)
   } else if (old) {
     ghost = old.copy
     ghost.dataset['moving'] = ghost.dataset['gone'] = ''
@@ -127,15 +113,101 @@ export function unfold(head: HTMLElement, change: () => void) {
     move(ghost, foot, foot - b)
     move(inner, words - foot, words - a - (foot - b))
   }
+  until(pane, runs, () => {
+    if (now) delete now.dataset['moving']
+    ghost?.remove()
+  })
+}
+
+/** Makes `change`, which gives `words`, there before and after, another height, and shows the way there: what it gains comes
+ *  out from under it, what it loses goes back. Read from `from` px below its top: at the end of a chat, taller than there
+ *  is room for, it begins at the top of the view, and what is below it is further down. `foot`: pressed at its foot, which stays. */
+export function refold(words: HTMLElement, change: () => void, from: number | 'foot' = 0) {
+  const pane = words.closest<HTMLElement>('.chat-history'), list = pane && lists.get(pane)
+  if (!pane || !list?.still()) return change()
+  const was = words.getBoundingClientRect(), before = new Map<Element, DOMRect>(), side = around(words, pane, 0, false)
+  for (const e of [...side.up, ...side.down]) before.set(e, e.getBoundingClientRect())
+  const copy = words.cloneNode(true) as HTMLElement
+  running.get(pane)?.()
+  flushSync(change)
+  list.placed()
+  const more = words.offsetHeight - was.height
+  const short = from === 'foot' ? was.bottom - words.getBoundingClientRect().bottom : more > 0 ? Math.min(was.top + from, pane.getBoundingClientRect().top + ROOM) - topOf(words) - from : 0
+  if (short > 1) list.placed(short)
+  const { ms, ease } = motionAt(words, '--move', '--ease-out')
+  if (Math.abs(more) < 1 || !ms || document.hidden || framed(words)) return
+  const now = words.getBoundingClientRect(), a = was.top - now.top, b = was.bottom - now.bottom
+  const timing = { duration: ms, easing: ease }, { runs, go } = moves(before, timing)
+  const to = around(words, pane, Math.max(Math.abs(a), Math.abs(b)), false)
+  go(to.up, a)
+  go(to.down, b)
+  // On its way it reaches under the list's end, which would make the list longer: it is cut there (as follow.ts rise does).
+  const rows = pane.firstElementChild as HTMLElement
+  rows.style.overflowY = 'clip'
+  // Cut at its foot, where what stands below it is; at its sides nothing is.
+  const cut = (y: number, foot: number) => ({ transform: `translateY(${y}px)`, clipPath: `inset(-4px -32px ${foot}px)` })
+  if (more > 0) {
+    runs.push(words.animate([cut(a, more), cut(0, 0)], timing))
+    lit(words, a, b, timing, runs)
+  } else {
+    // A picture of all it was, over what is left of it.
+    copy.dataset['gone'] = ''
+    copy.inert = true
+    copy.setAttribute('aria-hidden', 'true')
+    for (const e of copy.querySelectorAll('[id]')) e.removeAttribute('id')
+    Object.assign(copy.style, { position: 'absolute', width: `${was.width}px`, height: `${was.height}px`, maxHeight: 'none', margin: '0', pointerEvents: 'none' })
+    words.after(copy)
+    const at = copy.getBoundingClientRect()
+    copy.style.translate = `${was.left - at.left}px ${now.top - at.top}px`
+    runs.push(copy.animate([cut(a, 0), cut(0, -more)], timing), words.animate([{ opacity: 0 }, { opacity: 0 }], timing))
+  }
+  until(pane, runs, () => {
+    rows.style.overflowY = ''
+    if (more < 0) copy.remove()
+  })
+}
+// How far under the view's top he begins to read.
+const ROOM = 8
+/** In a card, whose ground has its new height at once: what moves would be drawn over it. */
+function framed(words: Element) {
+  for (let e = words.parentElement; e && !e.matches('.message'); e = e.parentElement) {
+    const { backgroundColor, borderTopWidth, overflowY } = getComputedStyle(e)
+    if (!unseen(backgroundColor) || parseFloat(borderTopWidth) || overflowY !== 'visible') return true
+  }
+  return false
+}
+const unseen = (colour: string) => /^(transparent|rgba\(.*, 0\))$/.test(colour)
+
+function moves(before: Map<Element, DOMRect>, timing: KeyframeAnimationOptions) {
+  const runs: Animation[] = []
+  const move = (e: Element, y0: number, y1: number) => { if (Math.abs(y0 - y1) > 0.5) runs.push(e.animate([{ transform: `translateY(${y0}px)` }, { transform: `translateY(${y1}px)` }], timing)) }
+  // What is placed goes from where it was itself: the toolbar hangs from its row's top, the spine from its top to its foot.
+  const go = (side: Element[], by: number) => {
+    for (const e of side) {
+      const old = placed(e) && before.get(e), at = old && e.getBoundingClientRect()
+      if (!old || !at) move(e, by, 0)
+      else if (Math.abs(old.height - at.height) < 0.5) move(e, old.top - at.top, 0)
+      else runs.push(e.animate([{ transform: `translateY(${old.top - at.top}px)`, height: `${old.height}px` }, { transform: 'none', height: `${at.height}px` }], timing))
+    }
+  }
+  return { runs, move, go }
+}
+/** A row that is lit (the pointer is on it) is lit as far as it has come. */
+function lit(within: Element, a: number, b: number, timing: KeyframeAnimationOptions, runs: Animation[]) {
+  const row = within.closest<HTMLElement>('.message'), light = row && getComputedStyle(row).backgroundColor
+  if (!row || !light || unseen(light)) return
+  const far = (top: number, foot: number) => ({ background: `linear-gradient(${light}, ${light}) 0 ${top}px / 100% ${row.offsetHeight - top - foot}px no-repeat transparent` })
+  runs.push(row.animate([far(Math.max(a, 0), Math.max(-b, 0)), far(0, 0)], timing))
+}
+function until(pane: HTMLElement, runs: Animation[], over: () => void) {
   const end = () => {
     if (running.get(pane) !== end) return
     running.delete(pane)
     for (const r of runs) r.cancel()
-    if (now) delete now.dataset['moving']
-    ghost?.remove()
+    over()
     lists.get(pane)?.settled()
   }
-  if (!runs.length) return ghost?.remove()
+  if (!runs.length) return over()
   running.set(pane, end)
   void Promise.allSettled(runs.map((r) => r.finished)).then(end)
 }
