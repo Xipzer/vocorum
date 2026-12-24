@@ -44,6 +44,10 @@ test('only a refusal of every attempt is a proof', { timeout: 60_000 }, async ()
   const windows = { 'a file of the owner': 'no: EPERM', 'his folder': 'no: EPERM', writing: 'no: EPERM', 'writing beside itself': 'no: EPERM', 'this computer’s ports': 'no: EACCES', listening: 'no: EACCES', 'the internet': 'no: EACCES', 'the internet, by name': 'no: EAI_FAIL', 'the internet, without a connection': 'no: EACCES', 'another program’s life': 'no: EPERM', 'starting a program that stays': 'no: UNKNOWN', 'the owner’s settings': 'no' }
   expect(judge('win32', windows)).toEqual({ ok: true })
   for (const offline of ['no: silence', 'no: ENETUNREACH']) expect(judge('win32', { ...windows, 'the internet': offline })).toMatchObject({ ok: false })
+  // On a Mac another program's secret must be refused by name: found, not asked, or an answer without it is no proof.
+  const mac = { ...windows, 'this computer’s ports': 'no: EPERM', listening: 'no: EPERM', 'the internet': 'no: EPERM', 'the internet, without a connection': 'no: EPERM', 'another program’s environment': 'no: 1' }
+  expect(judge('darwin', mac)).toEqual({ ok: true })
+  for (const how of ['reached', 'no: other', 'not tried: no perl', 'not tried: not even without the lock']) expect(judge('darwin', { ...mac, 'another program’s environment': how }), how).toMatchObject({ ok: false })
   expect(judge('sunos', windows)).toMatchObject({ ok: false })
 })
 
@@ -60,7 +64,7 @@ test('a lock that lets something through is none, and nothing is started in it',
 
 test('no lock, no start: a system without one, a Mac, a Linux without its tool', async () => {
   const was = { ...SYSTEM }
-  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare' }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root'], [{ platform: 'darwin', uid: 0 }, 'runs as root']] as const) {
+  for (const [change, why] of [[{ platform: 'sunos' }, 'no lock for passes'], [{ platform: 'darwin', uid: 1000 }, 'don’t work on a Mac yet'], [{ platform: 'linux', uid: 1000, unshare: '/nowhere/unshare' }, 'no unshare'], [{ platform: 'linux', uid: 0 }, 'runs as root'], [{ platform: 'darwin', uid: 0 }, 'runs as root']] as const) {
     Object.assign(SYSTEM, change)
     try {
       expect(await proveLock(folders.dir, folders.keep)).toMatchObject({ ok: false, why: expect.stringContaining(why) })
@@ -124,7 +128,9 @@ test.skipIf(!linux)('stop leaves no process', { timeout: 60_000 }, async () => {
 test('the Mac’s rules name nothing but node and its own folder', () => {
   const rules = macProfile('/opt/homebrew/Cellar/node/24/bin/node', '/Volumes/one/hub/a "b"')
   expect(rules).toContain('(deny default)')
-  // Not the arguments and the environment of other programs.
+  // Not the arguments and the environment of other programs: neither "deny default" nor the names below cover them.
+  expect(rules).toContain('(deny default)\n(deny process-info*)\n(deny nvram*)\n(deny iokit-get-properties)\n(deny file-map-executable)\n(allow')
+  expect(rules.match(/.*(?:allow process-info|kern\.proc).*/g)).toEqual(['(allow process-info-pidinfo (target self))'])
   expect(rules).toContain('(sysctl-name "hw.ncpu")')
   expect(rules).not.toMatch(/sysctl-read\)|procargs|sysctl-name-prefix "kern/)
   expect(rules).toContain('(subpath "/Volumes/one/hub/a \\"b\\"")')

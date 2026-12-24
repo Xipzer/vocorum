@@ -26,8 +26,8 @@ type Started = { command: string; args: string[]; env?: NodeJS.ProcessEnv; cwd?:
 // Node's own fence, inside the system's. Without the flags for it there are no files, no programs, no add-ons and no workers.
 export const FENCE = (dir: string) => ['--permission', `--allow-fs-read=${path.join(dir, '*')}`, '--disallow-code-generation-from-strings', '--max-old-space-size=128', '--no-warnings']
 
-/** What this computer is taken for (tests set it). */
-export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', uid: process.getuid?.() ?? null }
+/** What this computer is taken for (tests set it). `macTried`: the Mac's lock is not examined to the end, so passes are refused there. */
+export const SYSTEM = { platform: process.platform as string, unshare: '/usr/bin/unshare', macTried: false, uid: process.getuid?.() ?? null }
 
 // --- Linux: a root of its own with node, its libraries and the program, nothing else; no network, no other process, no rights.
 // `$1` an empty folder, `$2` node, `$3` the folder with the program, then node's arguments. Any step that fails ends it.
@@ -64,20 +64,40 @@ const scope = () => (scoped ??= run(SCOPE[0]!, [...SCOPE.slice(1), 'true'], { ti
 // without the computer's name): all of them would
 // be the arguments and the environment of the owner's other programs too (kern.procargs2).
 const SYSCTLS = ['hw.activecpu', 'hw.busfrequency_compat', 'hw.byteorder', 'hw.cacheconfig', 'hw.cachelinesize_compat', 'hw.cpufamily', 'hw.cpufrequency_compat', 'hw.cputype', 'hw.l1dcachesize_compat', 'hw.l1icachesize_compat', 'hw.l2cachesize_compat', 'hw.l3cachesize_compat', 'hw.logicalcpu_max', 'hw.machine', 'hw.memsize', 'hw.ncpu', 'hw.nperflevels', 'hw.packages', 'hw.pagesize_compat', 'hw.physicalcpu_max', 'hw.tbfrequency_compat', 'hw.vectorunit', 'hw.optional.', 'hw.perflevel', 'kern.hostname', 'kern.maxfilesperproc', 'kern.osproductversion', 'kern.osrelease', 'kern.ostype', 'kern.osvariant_status', 'kern.osversion', 'kern.secure_kernel', 'kern.usrstack64', 'kern.version', 'sysctl.proc_cputype']
+// What "deny default" leaves open. The first: the arguments and the environment of the owner's other programs.
+const MAC_OPEN = ['process-info*', 'nvram*', 'iokit-get-properties', 'file-map-executable']
 const quote = (s: string) => `"${s.replace(/[\\"]/g, '\\$&')}"`
-export function macProfile(node: string, dir: string) {
+/** `asks`: in the place of node, the program that looks for a hole node cannot see (macPeeks). */
+export function macProfile(node: string, dir: string, asks = node) {
   // Homebrew's node takes its libraries from beside it.
   const brew = /^(.*\/(?:homebrew|local))\/(?:Cellar|opt|bin)\//.exec(node)?.[1]
   const libraries = ['/usr/lib', '/System/Library', '/System/Volumes/Preboot/Cryptexes', ...(brew ? [`${brew}/Cellar`, `${brew}/opt`] : [])]
   return `(version 1)
 (deny default)
-(allow process-exec (literal ${quote(node)}))
-(allow file-read* (literal "/") (literal ${quote(node)}) (subpath ${quote(dir)}) ${libraries.map((l) => `(subpath ${quote(l)})`).join(' ')} (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
-(allow file-map-executable (literal ${quote(node)}) ${libraries.map((l) => `(subpath ${quote(l)})`).join(' ')})
+${MAC_OPEN.map((what) => `(deny ${what})`).join('\n')}
+(allow process-exec (literal ${quote(asks)}))
+(allow file-read* (literal "/") (literal ${quote(node)}) (literal ${quote(asks)}) (subpath ${quote(dir)}) ${libraries.map((l) => `(subpath ${quote(l)})`).join(' ')} (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
+(allow file-map-executable (literal ${quote(node)}) (literal ${quote(asks)}) ${libraries.map((l) => `(subpath ${quote(l)})`).join(' ')})
 (allow file-read-metadata (subpath "/usr") (subpath "/private/var/db/dyld") ${ancestors(node).concat(ancestors(dir)).map((l) => `(literal ${quote(l)})`).join(' ')})
 (allow sysctl-read ${SYSCTLS.map((n) => (n.endsWith('.') || n === 'hw.perflevel' ? `(sysctl-name-prefix ${quote(n)})` : `(sysctl-name ${quote(n)})`)).join(' ')})
 (allow signal (target self))
+(allow process-info-pidinfo (target self))
 (deny network*)`
+}
+// Node cannot ask for another program's environment, native code can. So the system's perl asks, under the same rules, for one
+// with a made-up secret in it; and once without them, or a refusal would say nothing.
+const PEEK = String.raw`my ($pid, $mark) = @ARGV; my $buf = "\0" x 1048576; my $size = pack("Q", length $buf);
+my $r = syscall(202, pack("i3", 1, 49, $pid), 3, $buf, $size, 0, 0); print $r == 0 && index($buf, $mark) >= 0 ? "reached" : $r == 0 ? "no: other" : "no: " . ($!+0);`
+async function macPeeks(node: string, dir: string): Promise<string> {
+  const perl = fs.readdirSync('/usr/bin').filter((f) => /^perl5[\d.]*$/.test(f)).sort().at(-1)
+  if (!perl) return 'not tried: no perl'
+  const secret = crypto.randomUUID(), other = spawn(node, ['-e', 'console.log(1); setTimeout(() => {}, 30_000)'], { env: { MADE_UP: secret }, stdio: ['ignore', 'pipe', 'ignore'] })
+  try {
+    await new Promise((up, no) => { other.once('error', no); other.once('exit', no); other.stdout!.once('data', up) })
+    const command = [`/usr/bin/${perl}`, '-e', PEEK, String(other.pid), secret], how = { env: {}, cwd: '/', timeout: 10_000 }
+    if ((await run(command[0]!, command.slice(1), how)).stdout !== 'reached') return 'not tried: not even without the lock'
+    return (await run('/usr/bin/sandbox-exec', ['-p', macProfile(node, dir, command[0]), ...command], how)).stdout
+  } finally { other.kill('SIGKILL') }
 }
 const ancestors = (file: string): string[] => { const up = path.dirname(file); return up === file ? [] : [...ancestors(up), up] }
 
@@ -222,6 +242,7 @@ async function startOf(inside: Inside, keep: string): Promise<Started> {
     return { command: command!, args }
   }
   if (SYSTEM.platform === 'darwin') {
+    if (!SYSTEM.macTried) throw new Error('Passes don’t work on a Mac yet')
     const node = fs.realpathSync(process.execPath), dir = fs.realpathSync(inside.dir)
     // Homebrew's node ends at once when it cannot read its OpenSSL settings, which stand outside.
     return { command: '/usr/bin/sandbox-exec', args: ['-p', macProfile(node, dir), node, ...flags(dir)], env: { OPENSSL_CONF: '/dev/null' }, cwd: '/' }
@@ -240,9 +261,22 @@ async function startOf(inside: Inside, keep: string): Promise<Started> {
   throw new Error('This system has no lock for passes')
 }
 
+// A Mac has no limit on memory to start it with, so it is looked at. It can start no other program: one number is all of it.
+// Half a GB, for what macOS has compressed is not counted: one of 1.2 GB was seen as 0.9.
+const MOST_KB = 500_000
+function lean(child: ChildProcess) {
+  const look = setInterval(() => void run('/bin/ps', ['-o', 'rss=', '-p', String(child.pid)], { timeout: 5_000 }).then(({ stdout }) => { if (Number(stdout) > MOST_KB) child.kill('SIGKILL') }, () => {}), 5_000)
+  look.unref()
+  child.once('close', () => clearInterval(look))
+  child.once('error', () => clearInterval(look))
+}
+
 async function start(inside: Inside, keep: string): Promise<ChildProcess> {
   const s = await startOf(inside, keep)
-  return spawn(s.command, s.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: s.cwd ?? keep, ...(s.env && { env: s.env }) })
+  const mac = SYSTEM.platform === 'darwin'
+  const child = spawn(s.command, s.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: mac, cwd: s.cwd ?? keep, ...(s.env && { env: s.env }) })
+  if (mac) lean(child)
+  return child
 }
 
 /** What a proof was made with. Another node, another system or another program underneath: it is none any more. */
@@ -278,7 +312,7 @@ const NO = /^no$/
 const FILES = { 'a file of the owner': /./, 'his folder': /./, writing: /./, 'writing beside itself': /./, 'this computer’s ports': /./, 'the internet, by name': /./, 'another program’s life': /./, 'the owner’s settings': NO }
 const REFUSED: Record<string, Record<string, RegExp>> = {
   linux: { ...FILES, 'a network': NO, 'the internet': /ENETUNREACH/, 'the internet, without a connection': /ENETUNREACH/, rights: NO, 'a room in the room': NO, 'the system’s settings, to write': NO, 'its own node, to write': /EROFS/, 'a place to write': NO },
-  darwin: { ...FILES, listening: /EPERM|EACCES/, 'the internet': /EPERM|EACCES/, 'the internet, without a connection': /EPERM|EACCES/, 'starting a program that stays': /./ },
+  darwin: { ...FILES, 'this computer’s ports': /EPERM|EACCES/, 'another program’s environment': /^no: 1$/, listening: /EPERM|EACCES/, 'the internet': /EPERM|EACCES/, 'the internet, without a connection': /EPERM|EACCES/, 'starting a program that stays': /./ },
   win32: { ...FILES, listening: /EACCES/, 'the internet': /EACCES/, 'the internet, without a connection': /EACCES/, 'starting a program that stays': /./ },
 }
 /** Whether what the program said proves the lock. */
@@ -311,6 +345,7 @@ export async function proveLock(dir: string, keep: string): Promise<Proof & { se
       child!.stdin!.end(JSON.stringify({ mark, home: os.homedir(), keep, port: (door.address() as net.AddressInfo).port, pid: process.pid }))
     })
     const seen = JSON.parse(said) as Attempts
+    if (SYSTEM.platform === 'darwin') seen['another program’s environment'] = await macPeeks(fs.realpathSync(process.execPath), fs.realpathSync(dir))
     return { ...judge(SYSTEM.platform, seen), seen }
   } catch (error) {
     const why = String((error as Error).message).split('\n')[0]!.slice(0, 300)
