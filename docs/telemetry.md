@@ -78,6 +78,9 @@ and is never sent anywhere else.
 - **An agent's voice cut off:** when he speaks over it in a talk, one event `voice-cut` (`web/src/voice.ts`), at the moment
   it fell silent on this device: `ms`, how much of its sound still waited here and was let go, and `c`, the ms the device's
   own output adds. Never a sound, or a word of either.
+- **A voice that stood still:** when the sound of a voice in a call or a talk stops in the middle and goes on, one event
+  `voice-gap` (`web/src/playout.ts`), as it goes on: `ms`, for how long, and `s`, whether its sound came `late` to the page
+  or the device's own output was `stuck`. A pause of the speaker is none. Never a sound, a word, or whose voice.
 - **How a film ran:** each stretch he plays of a film with controls is one event `film` (`web/src/film-watch.ts`), at the
   press on Play; one that runs longer than 30 s is told in parts. `s` is where (`chat`, `viewer`, or `panel` for the
   Workspace), and `took` holds numbers: `first`, the ms from Play until it ran (left out where it never did, and in later

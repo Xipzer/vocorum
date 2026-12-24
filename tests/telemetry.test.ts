@@ -121,6 +121,8 @@ test('a film keeps where it ran and the known numbers of it, and never which', (
 
 test('a voice cut off keeps when, what was let go and what the output adds, and nothing else', () => {
   const t = Date.now()
+  expect(cleanEvent({ k: 'voice-gap', t, m: 5, v: 'thread', ms: 1200, s: 'late', n: 'button.mic', x: 0.5, text: 'hello', user_id: 'someone' })).toEqual({ k: 'voice-gap', t, m: 5, v: 'thread', ms: 1200, s: 'late' })
+  expect(cleanEvent({ k: 'voice-gap', t, m: 5, ms: 1200, s: 'cold' })).toEqual({ k: 'voice-gap', t, m: 5, ms: 1200 })
   expect(cleanEvent({ k: 'voice-cut', t, m: 5, v: 'thread', ms: 740, c: 12, s: 'cold', n: 'button.mic', x: 0.5, text: 'hello', hz: 440 })).toEqual({ k: 'voice-cut', t, m: 5, v: 'thread', ms: 740, c: 12 })
 })
 

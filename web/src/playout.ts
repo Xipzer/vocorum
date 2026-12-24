@@ -14,7 +14,13 @@ export type PlayoutContext = Pick<BaseAudioContext, 'currentTime' | 'createBuffe
 // (appDropped, appBursts), so a stall can be told apart: before the page (link or app) or in it.
 export type PlayoutStats = { dropped: number; bursts: number; largest: number; appDropped: number; appBursts: number; eased: number }
 type Queued = { source: AudioBufferSourceNode; end: number }
-export type Playout = { next: number; deafUntil: number; queued: Queued[]; segment: GainNode | null; stats: PlayoutStats; quiet: number }
+/** Sound that begins after nothing was left to play: how long that was, since when it comes, how much came, by how much
+ *  it was ahead of the clock at most, all in seconds. */
+type Begun = { gap: number; from: number; came: number; ahead: number }
+export type Playout = { next: number; deafUntil: number; queued: Queued[]; segment: GainNode | null; stats: PlayoutStats; quiet: number; begun: Begun | null; lost: number }
+/** A speaker stood still while his sound was there to be played, for so long (ms): it came `late`, or the device's output
+ *  was `stuck`. */
+export type Gap = { ms: number; s: 'late' | 'stuck' }
 
 // The jitter lead for a queue that ran dry, the most audio that may wait (a greeting loses little,
 // a conversation stays live), and the fade that lets the waiting audio go.
@@ -33,26 +39,51 @@ const DOWN = 0.05
 const UP = 0.15
 const LOW_AT_MOST = 1.5
 
-export const newPlayout = (): Playout => ({ next: 0, deafUntil: 0, queued: [], segment: null, stats: { dropped: 0, bursts: 0, largest: 0, appDropped: 0, appBursts: 0, eased: 0 }, quiet: 0 })
+export const newPlayout = (): Playout => ({ next: 0, deafUntil: 0, queued: [], segment: null, stats: { dropped: 0, bursts: 0, largest: 0, appDropped: 0, appBursts: 0, eased: 0 }, quiet: 0, begun: null, lost: 0 })
 
-export function playFrame(ctx: PlayoutContext, p: Playout, out: AudioNode, samples: Float32Array<ArrayBuffer>) {
-  if (!samples.length) return
+const JUDGED = 0.25
+const HEARD_GAP = 100
+
+// Between two sentences nothing comes either, but then the next one comes at the pace of speech. What was held up
+// somewhere comes all at once, and as much as came ahead of the clock was missing before.
+function gapBefore(p: Playout, now: number, frame: number): Gap | null {
+  let told: Gap | null = null
+  const dry = p.next > 0 && p.next < now
+  if (p.begun && (dry || now - p.begun.from > JUDGED)) {
+    const ms = Math.round(Math.min(p.begun.gap, p.begun.ahead + p.lost) * 1000)
+    if (ms >= HEARD_GAP) told = { ms, s: 'late' }
+    p.begun = null
+    p.lost = 0
+  }
+  if (dry) p.begun = { gap: now - p.next, from: now, came: 0, ahead: 0 }
+  if (p.begun) {
+    p.begun.ahead = Math.max(p.begun.ahead, p.begun.came - (now - p.begun.from))
+    p.begun.came += frame
+  }
+  return told
+}
+
+/** Tells of a gap that this frame shows to have been one. */
+export function playFrame(ctx: PlayoutContext, p: Playout, out: AudioNode, samples: Float32Array<ArrayBuffer>): Gap | null {
+  if (!samples.length) return null
   const now = ctx.currentTime
-  if (now < p.deafUntil) return
+  if (now < p.deafUntil) return null
+  const gap = gapBefore(p, now, samples.length / 48000)
   p.queued = p.queued.filter((q) => q.end > now)
   if (p.next < now) p.next = now + LEAD
   const waiting = p.next - now
   p.stats.largest = Math.max(p.stats.largest, waiting)
   if (waiting > BOUND) {
+    const ms = Math.round(waiting * 1000)
     p.stats.bursts++
     p.stats.dropped += 1 + p.queued.filter((q) => q.end - q.source.buffer!.duration >= now).length
     letGo(p, now)
-    return
+    return gap ?? (p.begun ? null : { ms, s: 'stuck' })
   }
   p.quiet = samples.every((x) => Math.abs(x) < QUIET) ? p.quiet + 1 : 0
   if (waiting > EASE && p.quiet > QUIET_FRAMES && p.quiet % 2 === 0) {
     p.stats.eased++
-    return
+    return gap
   }
   if (!p.segment) {
     p.segment = ctx.createGain()
@@ -66,12 +97,14 @@ export function playFrame(ctx: PlayoutContext, p: Playout, out: AudioNode, sampl
   source.start(p.next)
   p.next += buffer.duration
   p.queued.push({ source, end: p.next })
+  return gap
 }
 
 // The app let go of this many of the speaker's frames in one burst, before they reached the page.
 export function droppedInApp(p: Playout, dropped: number) {
   p.stats.appDropped += dropped
   p.stats.appBursts++
+  p.lost += dropped * 0.02
 }
 
 // Fades out what is playing and stops everything queued once the fade is done; the next frame

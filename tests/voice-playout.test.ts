@@ -3,7 +3,7 @@
 // a second of waiting audio instead of being started again over what is still queued, and frames
 // that arrive at real-time pace play back to back without a gap.
 import { expect, test } from 'vitest'
-import { cutPlayout, EASE, FADE, LOW, newPlayout, playFrame, turnDown, type PlayoutContext } from '../web/src/playout.ts'
+import { cutPlayout, droppedInApp, EASE, FADE, LOW, newPlayout, playFrame, turnDown, type PlayoutContext } from '../web/src/playout.ts'
 
 const FRAME = 960 / 48000
 const BOUND = 1.0
@@ -208,4 +208,50 @@ test('a voice turned down comes back when told, and by itself when nothing more 
   expect(told.at(-1)).toEqual(['ramp', 1, expect.closeTo(11.65, 9)])
   turnDown(f.ctx, gain, false)
   expect(told).toEqual([['set', 1, 10], ['ramp', 1, expect.closeTo(10.15, 9)]])
+})
+
+test('a voice that stood still is told, for how long and why; a pause of the speaker is not', () => {
+  const run = () => {
+    const f = fakeContext(), p = newPlayout()
+    const told: unknown[] = []
+    const now = (frames: number) => { for (let i = 0; i < frames; i++) { const gap = playFrame(f.ctx, p, {} as AudioNode, SOUND); if (gap) told.push(gap) } }
+    const speak = (frames: number) => { for (let i = 0; i < frames; i++) { f.ctx.currentTime += FRAME; now(1) } }
+    return { f, p, told, now, speak }
+  }
+  // Two sentences with 1.5 s between them, and frames that come a little unevenly.
+  const even = run()
+  even.speak(50)
+  even.f.ctx.currentTime += 1.5
+  even.speak(20)
+  even.f.ctx.currentTime += 0.05
+  even.now(3)
+  even.speak(50)
+  expect(even.told).toEqual([])
+
+  // Nothing reaches the page for 0.8 s; then all of it at once.
+  const held = run()
+  held.speak(50)
+  held.f.ctx.currentTime += 0.8
+  held.now(40)
+  held.speak(50)
+  expect(held.told).toHaveLength(1)
+  expect(held.told[0]).toMatchObject({ s: 'late' })
+  expect((held.told[0] as { ms: number }).ms).toBeGreaterThan(680)
+  expect((held.told[0] as { ms: number }).ms).toBeLessThan(820)
+
+  // For 3 s, of which the app let go of what was too old.
+  const app = run()
+  app.speak(50)
+  app.f.ctx.currentTime += 3
+  droppedInApp(app.p, 100)
+  app.now(50)
+  app.speak(50)
+  expect(app.told).toHaveLength(1)
+  expect((app.told[0] as { ms: number }).ms).toBeGreaterThan(2800)
+
+  // The sound comes, and the device's clock does not move.
+  const stuck = run()
+  stuck.speak(50)
+  stuck.now(60)
+  expect(stuck.told).toEqual([{ ms: expect.any(Number), s: 'stuck' }])
 })

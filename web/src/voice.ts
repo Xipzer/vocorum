@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
 import { native, nativeVoiceSocket } from './native.ts'
-import { cutPlayout, droppedInApp, FADE, newPlayout, playFrame, turnDown, type Playout, type PlayoutStats } from './playout.ts'
+import { cutPlayout, droppedInApp, FADE, newPlayout, playFrame, turnDown, type Gap, type Playout, type PlayoutStats } from './playout.ts'
 
 export type NoiseMode = 'standard' | 'none'
 export type VoiceUi = {
@@ -682,7 +682,17 @@ function play(s: Session, peer: Peer, audio: AudioData) {
 }
 
 function schedule(s: Session, peer: Peer, samples: Float32Array<ArrayBuffer>) {
-  playFrame(s.ctx, peer.playout, peer.out, samples)
+  const gap = playFrame(s.ctx, peer.playout, peer.out, samples)
+  if (gap) for (const fn of gapListeners) fn({ at: performance.now(), ...gap })
+}
+
+/** A voice in a call stood still in the middle (playout.ts Gap): when it was seen to have, on the page's clock. Kept in
+ *  the owner's record (telemetry.ts). */
+export type VoiceGap = { at: number } & Gap
+const gapListeners = new Set<(gap: VoiceGap) => void>()
+export function onVoiceGap(fn: (gap: VoiceGap) => void) {
+  gapListeners.add(fn)
+  return () => void gapListeners.delete(fn)
 }
 
 /** He spoke over a voice and it fell silent: when (on the page's clock), how much of it was let go that waited here (ms),
