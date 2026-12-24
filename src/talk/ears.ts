@@ -23,6 +23,8 @@ export type EarsEvents = {
   finished(p: number): void
   /** Every 80 ms: for how long he has been speaking now, in ms; 0 when he is silent. */
   speaking(ms: number): void
+  /** After `finish`: all he said is spelled. */
+  over(): void
 }
 
 /** Silent for so long, he has said it all, also where the words are not read that far: they hang, or it was a cough and
@@ -35,6 +37,9 @@ const QUIET_TICKS = 2
 // A computer that cannot keep up: what waits for longer than this is dropped, or he is answered to what
 // he said long ago.
 const MOST_WAITING = 10_000 / FRAME_MS
+
+// Silence enough for every hearing to spell what came before it: the one on the processor goes on in steps of 560 ms.
+const SPELLED_AFTER_S = 0.96
 
 export class Ears {
   private hearing: HearingModels
@@ -49,6 +54,8 @@ export class Ears {
   private word = ''
   private spelled = false
   private speakingMs = 0
+  /** Frames until `finish` is through where he said nothing. */
+  private finishing: number | null = null
 
   constructor(hearing: HearingModels, on: EarsEvents) {
     this.hearing = hearing
@@ -63,6 +70,22 @@ export class Ears {
     all.set(this.waiting)
     all.set(sound, this.waiting.length)
     this.waiting = all
+  }
+
+  /** He has muted himself: what he said is his turn, at once. The silence that shows it is not waited for but put in. */
+  finish() {
+    const rest = new Float32Array(FRAME * Math.ceil(this.waiting.length / FRAME))
+    rest.set(this.waiting)
+    this.waiting = new Float32Array(0)
+    for (let i = 0; i < rest.length; i += FRAME) this.frames.push(rest.slice(i, i + FRAME))
+    for (let s = 0; s < SPELLED_AFTER_S; s += FRAME / RATE) this.frames.push(new Float32Array(FRAME))
+    this.finishing = this.frames.length
+    if (!this.busy) void this.listen()
+  }
+
+  /** He goes on before that was through. */
+  goOn() {
+    this.finishing = null
   }
 
   close() {
@@ -129,7 +152,12 @@ export class Ears {
     if (turn.silence >= LAST_WORD_S && whole) this.endWord()
     // Once the turn is forgotten its 0 says nothing: 0 is for "he speaks".
     if (turn.spoke) this.on.finished(whole ? p : 0)
-    if (turn.silence >= NEW_TURN_AFTER_S && whole) {
+    const over = this.finishing !== null && (turn.spoke ? turn.silence >= LAST_WORD_S && whole : --this.finishing <= 0)
+    if (over) {
+      this.finishing = null
+      this.on.over()
+    }
+    if (over || (turn.silence >= NEW_TURN_AFTER_S && whole)) {
       if (!read && !this.spelled) log(`talk: no word came of what was said ${NO_SIGN_S} s ago: the hearing is given up and begins anew, or it was no word`)
       turn.reset()
       recognizer.reset()

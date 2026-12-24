@@ -11,14 +11,14 @@ function made(name: string, log: string[], voice?: Strength['voice']): Strength 
   return {
     hearing(on) {
       talks.add(on)
-      return { push: () => void log.push(`${name} hears`), close: () => void talks.delete(on) }
+      return { push: () => void log.push(`${name} hears`), finish: () => void log.push(`${name} finishes`), goOn() {}, close: () => void talks.delete(on) }
     },
     voice: voice ?? (async (text) => (log.push(`${name}: ${text}`), new Float32Array(1))),
     end: () => void log.push(`${name} ends`),
     say: (word) => talks.forEach((on) => on.word(word)),
   }
 }
-const listen = (words: string[]): EarsEvents => ({ word: (w) => void words.push(w), finished() {}, speaking() {} })
+const listen = (words: string[]): EarsEvents => ({ word: (w) => void words.push(w), finished() {}, speaking() {}, over() {} })
 const fine = async () => null
 const signal = new AbortController().signal
 

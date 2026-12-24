@@ -82,7 +82,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
 test('each new word gives an unfinished sentence its longer wait anew', async () => {
   const turns: string[] = []
   let ears: EarsEvents
-  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, finish() {}, goOn() {}, close() {} }) })
   loop.start()
   const says = (text: string) => {
     for (const word of text.split(' ')) ears.word(word)
@@ -101,7 +101,7 @@ test('each new word gives an unfinished sentence its longer wait anew', async ()
 test('the full stop of the turn before, heard as he speaks again, does not begin his next one', async () => {
   const turns: string[] = []
   let ears: EarsEvents
-  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, finish() {}, goOn() {}, close() {} }) })
   loop.start()
   for (const word of ['.', 'Yes', ',', 'please', '.']) ears!.word(word)
   for (let i = 0; i < 5; i++) ears!.finished(1)
@@ -121,7 +121,7 @@ test('two short replies before his first sound are both heard', async () => {
       since = 0
     }
   })
-  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onSound() {}, onCutIn() {} }, { ...parts, hearing: () => ({ push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onSound() {}, onCutIn() {} }, { ...parts, hearing: () => ({ push() {}, finish() {}, goOn() {}, close() {} }) })
   loop.start()
   loop.say('First.')
   await loop.endReply()
@@ -153,7 +153,7 @@ test('a word he said on its own is heard, also when the hearing is in doubt; in 
 test('a word spelled again after his turn is forgotten does not begin his next one', async () => {
   const heard: string[] = []
   const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
-  const ears = new Ears({ words: () => new Recognizer({ encoder: null, decoder: null, joiner: null, pieces: [] } as never), turn: { vad: vad as never, finished: async () => 1 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {} })
+  const ears = new Ears({ words: () => new Recognizer({ encoder: null, decoder: null, joiner: null, pieces: [] } as never), turn: { vad: vad as never, finished: async () => 1 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {}, over() {} })
   ears.close()
   // Voice until 0.8 s, silence until 6 s, voice again. "No" is spelled at 1.6 s, and once more at 5.6 s.
   const spells: Record<number, string[]> = { 20: [' No'], 70: [' No'], 85: [' Go'], 88: [' on'] }
@@ -169,10 +169,57 @@ test('where the words hang, or a cough has none, his turn is forgotten all the s
   const words = { at: 0, close() {}, reset: () => void anew.push(frame), read: async () => [] }
   const anew: number[] = []
   let frame = 0
-  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 1 } }, { word() {}, finished() {}, speaking() {} })
+  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 1 } }, { word() {}, finished() {}, speaking() {}, over() {} })
   ears.close()
   const step = (ears as unknown as { step(f: Float32Array): Promise<void> }).step.bind(ears)
   for (; frame < 400; frame++) await step(new Float32Array(1280).fill(frame < 10 ? 0.5 : 0))
   expect(anew).toHaveLength(1)
   expect(anew[0]! * 0.08).toBeCloseTo(11, 0)
+})
+
+// Words come from the sound they stand at, some time after it, as from both hearings.
+function muting(late: number) {
+  const heard: string[] = []
+  const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
+  let given = 0
+  const words = {
+    at: 0, close() {}, reset() {},
+    async read(this: { at: number }) {
+      given += 0.08
+      const was = this.at
+      this.at = Math.max(0, given - late)
+      return [[0.4, ' turn'], [0.8, ' it'], [1.1, ' o'], [1.2, 'ff']].flatMap(([at, piece]) => ((at as number) > was && (at as number) <= this.at ? [piece as string] : []))
+    },
+  }
+  let over = 0
+  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 0 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {}, over: () => void over++ })
+  return { ears, heard, isOver: () => over }
+}
+
+test('muted in the middle of the last word: it is spelled whole, and at once', async () => {
+  for (const late of [0.16, 0.6]) {
+    const { ears, heard, isOver } = muting(late)
+    // 1.2 s of voice and a rest that is no whole frame.
+    ears.push(new Float32Array(1.2 * 16_000 + 500).fill(0.5))
+    const at = performance.now()
+    ears.finish()
+    await waitFor(() => isOver())
+    expect(performance.now() - at).toBeLessThan(400)
+    expect(heard).toEqual(['turn', 'it', 'off'])
+    ears.close()
+  }
+})
+
+test('muted after a cough or in silence it is through as well, without a word, and once; on again before that it goes on', async () => {
+  const { ears, heard, isOver } = muting(5)
+  ears.finish()
+  await waitFor(() => isOver())
+  await wait(300)
+  expect(isOver()).toBe(1)
+  ears.push(new Float32Array(1.2 * 16_000).fill(0.5))
+  ears.finish()
+  ears.goOn()
+  await wait(500)
+  expect([isOver(), heard]).toEqual([1, []])
+  ears.close()
 })

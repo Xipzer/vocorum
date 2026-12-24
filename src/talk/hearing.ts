@@ -10,9 +10,9 @@ import { Recognizer, recognizerModels } from './recognizer.ts'
 import { turnModels } from './turn.ts'
 
 type Files = Parameters<typeof recognizerModels>[0] & Parameters<typeof turnModels>[0]
-type Order = { talk: number; open?: true; sound?: Float32Array; close?: true }
+type Order = { talk: number; open?: true; sound?: Float32Array; finish?: boolean; close?: true }
 type News = { ready: true } | { talk: number; on: keyof EarsEvents; what: never }
-export type EarsLike = Pick<Ears, 'push' | 'close'>
+export type EarsLike = Pick<Ears, 'push' | 'finish' | 'goOn' | 'close'>
 export type Hearing = (on: EarsEvents) => EarsLike
 
 /** `ended`: the hearing broke off, and nothing more is heard. `best`: where the program on the graphics card listens. */
@@ -34,6 +34,8 @@ export async function openHearing(programs: string, files: Files, ended: (error:
     tell({ open: true })
     return {
       push: (sound) => tell({ sound }),
+      finish: () => tell({ finish: true }),
+      goOn: () => tell({ finish: false }),
       close() {
         talks.delete(talk)
         tell({ close: true })
@@ -51,10 +53,11 @@ if (!isMainThread && workerData?.talkHearing) {
   const open = new Map<number, Ears>()
   parentPort!.on('message', ({ talk, ...order }: Order) => {
     if (order.open) {
-      const tell = (on: keyof EarsEvents) => (what: string | number) => parentPort!.postMessage({ talk, on, what })
-      open.set(talk, new Ears({ words, turn }, { word: tell('word'), finished: tell('finished'), speaking: tell('speaking') }))
+      const tell = (on: keyof EarsEvents) => (what?: string | number) => parentPort!.postMessage({ talk, on, what })
+      open.set(talk, new Ears({ words, turn }, { word: tell('word'), finished: tell('finished'), speaking: tell('speaking'), over: tell('over') }))
     }
     if (order.sound) open.get(talk)?.push(order.sound)
+    if (order.finish !== undefined) open.get(talk)?.[order.finish ? 'finish' : 'goOn']()
     if (order.close) {
       open.get(talk)?.close()
       open.delete(talk)

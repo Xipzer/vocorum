@@ -528,6 +528,53 @@ for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: 
   await context.close()
 }, 60_000)
 
+test.skipIf(!ready)('muted while he speaks: the sound of his last word goes out before the word that he is muted, and nothing after it; on again at once he was never muted', async () => {
+  const { context, page } = await open('desktop')
+  await page.addInitScript(() => {
+    // A voice that never stops, and all that goes to the hub.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext(), tone = ctx.createOscillator(), out = ctx.createMediaStreamDestination()
+      tone.connect(out)
+      tone.start()
+      return out.stream
+    }
+    const sent: Array<{ at: number; mute: boolean | null }> = []
+    Object.assign(window, { sent })
+    const send = WebSocket.prototype.send
+    WebSocket.prototype.send = function (data) {
+      if (typeof data !== 'string') sent.push({ at: performance.now(), mute: null })
+      else if (data.includes('"self_mute"')) sent.push({ at: performance.now(), mute: JSON.parse(data).self_mute })
+      return send.call(this, data)
+    }
+  })
+  await page.reload()
+  await talkTo(page)
+  type Sent = Array<{ at: number; mute: boolean | null }>
+  const sent = () => page.evaluate(() => (window as unknown as { sent: Sent }).sent)
+  await expect.poll(async () => (await sent()).filter((x) => x.mute === null).length).toBeGreaterThan(20)
+  const press = (times: number) => page.evaluate((times) => {
+    const button = document.querySelector<HTMLElement>('.user-audio-pair button')!
+    ;(window as unknown as { sent: Sent }).sent.length = 0
+    const at = performance.now()
+    for (let i = 0; i < times; i++) button.click()
+    return at
+  }, times)
+  const at = await press(1)
+  await page.waitForTimeout(600)
+  const after = await sent()
+  expect(after.at(-1)!.mute).toBe(true)
+  expect(after.filter((x) => x.mute !== null)).toHaveLength(1)
+  expect(after.length).toBeGreaterThan(3)
+  expect(after.at(-1)!.at - at).toBeLessThan(400)
+  await press(1)
+  await expect.poll(async () => (await sent()).filter((x) => x.mute === null).length).toBeGreaterThan(20)
+  await press(2)
+  await page.waitForTimeout(600)
+  expect((await sent()).some((x) => x.mute)).toBe(false)
+  await leaveTalk(page)
+  await context.close()
+}, 60_000)
+
 test.skipIf(!ready)('the word for what the call is doing reads on every theme', async () => {
   const { context, page } = await open('phone')
   const { bubble, face } = await talkTo(page)

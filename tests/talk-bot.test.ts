@@ -26,6 +26,7 @@ let deskToken = ''
 let thread = ''
 let ears: EarsEvents | null = null
 let earsClosed = 0
+let finishes = 0
 let said: string[] = []
 const VOICE_KEY = 'voice-key'
 
@@ -119,7 +120,7 @@ beforeAll(async () => {
       const push = (sound: Float32Array) => (at = Date.now(), on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0)))
       // In silence it goes on telling that he is silent.
       const quiet = setInterval(() => { if (Date.now() - at > 160) on.speaking((ms = 0)) }, 80)
-      return { push, close: () => { clearInterval(quiet); earsClosed++; ears = null } }
+      return { push, finish: () => { finishes++; on.over() }, goOn: () => {}, close: () => { clearInterval(quiet); earsClosed++; ears = null } }
     },
     beforeJoin: () => tls.setDefaultCACertificates([...usual, fs.readFileSync(t.hub.options.paths.voiceCert, 'utf8')]),
   }
@@ -716,5 +717,35 @@ test('he comes while an answer is being written: what stands already is not said
     ws.close()
     await waitFor(() => bot.openRooms.length === 0)
     await answers(FOOTER)
+  }
+}, 60_000)
+
+test('muting himself sends what he said at once, also in the middle of a sentence; with nothing said it sends nothing; and on again he goes on in the same message', async () => {
+  const room = await talk()
+  const mute = (on: boolean) => room.send({ op: 'state', self_mute: on, self_deaf: false })
+  const words = async () => (await messages()).filter((m) => m.author.id === t.config.ownerUserId).map((m) => m.content)
+  try {
+    // A cough before it: no words.
+    const before = await words(), done = finishes
+    await room.loud(200)
+    mute(true)
+    await waitFor(() => finishes === done + 1)
+    await wait(300)
+    expect(await words()).toEqual(before)
+    mute(false)
+    await wait(200)
+    for (const word of ['Put', 'it', 'on', 'the']) ears!.word(word)
+    const at = Date.now()
+    mute(true)
+    await posted('Put it on the')
+    expect(Date.now() - at).toBeLessThan(1500)
+    mute(false)
+    await wait(200)
+    says('front page.')
+    await posted('Put it on the front page.')
+    expect((await words()).filter((text) => text.startsWith('Put it on'))).toEqual(['Put it on the front page.'])
+  } finally {
+    await answers(FOOTER)
+    await room.leave()
   }
 }, 60_000)

@@ -26,6 +26,9 @@ const SURE_MS = 500
 // The hearing ends every pause itself, some 3 s at most; this is for when it does not.
 const NO_END_MS = 5000
 const UNFINISHED_MS = 1500
+const LAST_SOUND_MS = 60
+/** A hearing that is not through by then is not waited for: what it has is his turn. */
+const SPELLS_MS = 2500
 /** His voice over the reply silences it after this long, sooner than the words come. A cough is no voice, and
  *  one in the background is not this loud (rms of 16 bit samples). */
 const CUT_IN_MS = 320
@@ -63,6 +66,7 @@ export class TalkLoop {
   private ending = false
   private endTimer: NodeJS.Timeout | null = null
   private unfinishedSince = 0
+  private muting: NodeJS.Timeout | null = null
   /** He has heard a question since his last turn. */
   private asked = false
   /** The reply is silent and waits for what he says: `left` seconds of it, where it is whole. */
@@ -96,7 +100,7 @@ export class TalkLoop {
 
   start() {
     if (this.stopped) return
-    const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms) }
+    const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms), over: () => this.onOver() }
     this.ears = this.parts.hearing(on)
     this.leave = hear(this.connection.receiver, this.userId, (sound) => this.ears?.push(sound), (rms) => (this.loudest = Math.max(this.loudest, rms)), this.heard)
     this.liveAt = Date.now()
@@ -105,6 +109,7 @@ export class TalkLoop {
   stop() {
     this.stopped = true
     if (this.endTimer) clearTimeout(this.endTimer)
+    if (this.muting) clearTimeout(this.muting)
     this.leave?.()
     this.ears?.close()
     this.cutOff()
@@ -146,7 +151,31 @@ export class TalkLoop {
     this.endTimer = setTimeout(() => this.endTurn(), ms)
   }
 
-  private endTurn() {
+  /** Muted, or his microphone let go: that is the end of what he said, and nothing has to be guessed from a pause.
+   *  On again before it is sent, he goes on in the same sentence. */
+  mute(muted: boolean) {
+    if (this.stopped || !this.ears) return
+    if (this.muting) clearTimeout(this.muting)
+    this.muting = null
+    if (!muted) return this.ears.goOn()
+    // The news of it and his last sound come on two ways.
+    this.muting = setTimeout(() => {
+      this.ears?.finish()
+      this.muting = setTimeout(() => this.onOver(), SPELLS_MS)
+    }, LAST_SOUND_MS)
+  }
+
+  private onOver() {
+    if (!this.muting) return
+    clearTimeout(this.muting)
+    this.muting = null
+    this.voiceAt = -Infinity
+    this.endTurn(true)
+    if (this.silenced) this.goOn()
+  }
+
+  private endTurn(sure = false) {
+    if (this.endTimer) clearTimeout(this.endTimer)
     if (!this.words.length || this.stopped) return
     const text = this.words.join(' ').replace(/\s+([.,!?])/g, '$1').trim()
     // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent.
@@ -157,7 +186,7 @@ export class TalkLoop {
       return this.goOn()
     }
     // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.
-    if (UNFINISHED.test(text)) {
+    if (!sure && UNFINISHED.test(text)) {
       this.unfinishedSince ||= Date.now()
       if (Date.now() - this.unfinishedSince < UNFINISHED_MS) return this.endIn(500)
     }

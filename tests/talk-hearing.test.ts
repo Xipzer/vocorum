@@ -105,7 +105,7 @@ test('while the hearing works, the sound of the reply is not held up', async () 
   fs.writeFileSync(tokens, '\u2581No 0\n<blk> 1\n')
   const hearing = await openHearing(programs, { encoder: '', decoder: '', joiner: '', tokens, vad: '', turn: '' }, (error) => { throw error })
   let longest = 0
-  const ears = hearing({ word() {}, finished() {}, speaking: (ms) => void (longest = Math.max(longest, ms)) })
+  const ears = hearing({ word() {}, finished() {}, speaking: (ms) => void (longest = Math.max(longest, ms)), over() {} })
   let late = 0
   let before = performance.now()
   for (let i = 0; i < 100; i++) {

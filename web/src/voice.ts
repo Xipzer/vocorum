@@ -139,6 +139,23 @@ function sendState() {
   if (session?.ws.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ op: 'state', self_mute: ui.mute || ui.listenOnly, self_deaf: ui.deaf }))
 }
 
+// In a talk, muting says "that is all" (src/talk/loop.ts mute): the sound of his last word is still on its way
+// through the microphone and the encoder as he presses, and goes out before the word that he is muted.
+const LAST_SOUND_MS = 120
+let soundUntil = 0
+const silent = () => ui.listenOnly || (ui.mute && performance.now() >= soundUntil)
+function tellMute() {
+  soundUntil = ui.talk && ui.mute && session?.capture ? performance.now() + LAST_SOUND_MS : 0
+  if (soundUntil) setTimeout(lastSoundIsOut, LAST_SOUND_MS)
+  else sendState()
+}
+// Asked with each piece of sound as well: in a page out of sight a timer comes up to a second late.
+function lastSoundIsOut() {
+  if (!soundUntil || performance.now() < soundUntil) return
+  soundUntil = 0
+  sendState()
+}
+
 // For drawing live sound: one person's audio as it plays on this device, and this device's
 // own microphone level (0 to 1; 0 while muted or not capturing). Null until their audio arrives.
 export function analyser(userId: string): AnalyserNode | null {
@@ -173,7 +190,7 @@ export function holdTalk(down: boolean) {
     held = false
     set({ mute: true })
   }
-  sendState()
+  tellMute()
 }
 
 // In a talk he may still read: what stands on the screen as he touches the messages is told to the hub, so that the
@@ -220,7 +237,7 @@ export function setMute(mute: boolean) {
   set({ mute, ...(!mute && ui.deaf && { deaf: false }) })
   if (!mute) localStorage.setItem('voice:deaf', '0')
   if (session) session.mix.gain.value = ui.deaf ? 0 : 1
-  sendState()
+  tellMute()
 }
 
 export function setDeaf(deaf: boolean) {
@@ -616,7 +633,7 @@ async function startCapture(s: Session, stream: MediaStream) {
   if (hasEncoder) {
     s.encoder = new AudioEncoder({
       output: (chunk) => {
-        if (session !== s || s.capture !== capture || input.readyState !== 'live' || ui.mute || ui.listenOnly) return
+        if (session !== s || s.capture !== capture || input.readyState !== 'live' || silent()) return
         const frame = new Uint8Array(chunk.byteLength + 1)
         chunk.copyTo(frame.subarray(1))
         if (s.ws.readyState === WebSocket.OPEN) s.ws.send(frame)
@@ -635,7 +652,8 @@ async function startCapture(s: Session, stream: MediaStream) {
     // The ring stays on through short pauses between words (300 ms).
     const speaking = talking || (Boolean(ui.speaking[s.meId]) && s.quietFrames < 15)
     if (speaking !== Boolean(ui.speaking[s.meId])) set({ speaking: { ...ui.speaking, [s.meId]: speaking } })
-    if (ui.mute || ui.listenOnly || !speaking || s.ws.readyState !== WebSocket.OPEN) return
+    lastSoundIsOut()
+    if (silent() || !speaking || s.ws.readyState !== WebSocket.OPEN) return
     const pcm = e.data.pcm
     if (s.encoder) {
       s.encoder.encode(new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: 960, numberOfChannels: 1, timestamp: s.timestamp, data: pcm }))

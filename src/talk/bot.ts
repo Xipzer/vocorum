@@ -170,6 +170,10 @@ export class TalkBot {
       const room = this.rooms.get(before.channelId)
       if (room?.userId === now.id) this.close(room)
     }
+    if (now.channelId && before.channelId === now.channelId && before.selfMute !== now.selfMute) {
+      const room = this.rooms.get(now.channelId)
+      if (room?.userId === now.id) room.loop.mute(now.selfMute === true)
+    }
     await this.join(now)
   }
 

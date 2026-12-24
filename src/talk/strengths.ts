@@ -58,6 +58,8 @@ export function twoStrengths(best: () => Promise<Strength>, light: () => Promise
       talks.add(talk)
       return {
         push: (sound) => talk.ears?.push(sound),
+        finish: () => talk.ears?.finish(),
+        goOn: () => talk.ears?.goOn(),
         close() {
           talks.delete(talk)
           talk.ears?.close()

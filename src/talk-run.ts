@@ -132,7 +132,7 @@ const SENTENCE = 'I changed the shipping page, so it shows the full price before
 // It says a sentence while it listens, as in a talk, and then hears that sentence at the pace of speech.
 async function tryOut({ hearing, voice }: Strength): Promise<Speed> {
   let heard: Array<{ word: string; at: number }> = []
-  const ears = hearing({ word: (word) => void heard.push({ word, at: performance.now() }), finished() {}, speaking() {} })
+  const ears = hearing({ word: (word) => void heard.push({ word, at: performance.now() }), finished() {}, speaking() {}, over() {} })
   try {
     await wait(1000)
     const began = performance.now()
