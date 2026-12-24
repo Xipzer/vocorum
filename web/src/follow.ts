@@ -172,6 +172,10 @@ export class Following {
   // the end: the list goes the rest of the way (before, the arrow sometimes landed short
   // of the latest: a swipe back came down as the glide ended).
   private lifted(el: HTMLElement) {
+    if (this.rising?.waits) {
+      delete this.rising.waits
+      this.rising.runs.forEach((run) => run.play())
+    }
     if (fromEnd(el) < -1) this.correctAfterLift(el)
     else if (this.state === 'end' && fromEnd(el) > 1 && !this.reading(el)) this.glide(el, 'end', true)
   }
@@ -228,7 +232,7 @@ export class Following {
     return this.held || performance.now() < this.his || Boolean(this.coasting && this.fling)
   }
   nudge(wheel = false) {
-    this.risen()
+    if (!this.rising?.waits) this.risen()
     if (wheel) this.coasting = false
     this.panEnded = false
     this.wheel = wheel && (this.wheel === 'moving' && this.handOn() ? 'moving' : 'armed')
@@ -408,7 +412,8 @@ export class Following {
   // What comes at the end of the chat glides in. The list is at its end at once, as ever, and he is
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
   // goes on from where they are, so many are one move, never from further than half the pane.
-  private rising?: { by: number; runs: Animation[]; end: () => void }
+  // `waits`: held where they are under his finger (takeOver).
+  private rising?: { by: number; runs: Animation[]; end: () => void; waits?: true }
   /** How far below their place the rows are drawn now. */
   get lowered() {
     const r = this.rising
@@ -418,6 +423,7 @@ export class Following {
    *  `beside`: what else goes with it. */
   rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined) {
     const rows = el.firstElementChild
+    if (this.rising?.waits) this.risen()
     if (Math.abs(by) < 1 || this.state !== 'end' || fromEnd(el) > 1 || this.handOn() || this.reading(el) || !(rows instanceof HTMLElement)) return
     if (reducedMotion() || document.visibilityState !== 'visible' || el.closest('[aria-hidden="true"], [data-covered]') || unfolding(el)) return
     const left = this.lowered
@@ -455,9 +461,14 @@ export class Following {
   risen() {
     this.rising?.end()
   }
-  // The way that is left becomes the list's own: what he sees stays where it is.
+  // The way that is left becomes the list's own: what he sees stays where it is. A list too short to scroll that far
+  // cannot take it: there the rows wait where they are, and go on as he lifts (lifted).
   private takeOver(el: HTMLElement) {
     const left = this.lowered
+    if (this.rising && left > bottom(el)) {
+      this.rising.waits = true
+      return this.rising.runs.forEach((run) => run.pause())
+    }
     this.risen()
     if (left >= 1) this.scroll(el, bottom(el) - left)
   }

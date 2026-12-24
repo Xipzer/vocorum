@@ -182,6 +182,26 @@ test.skipIf(!behaviour)('what he presses on the way stays under his finger, and 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('in a chat too short to scroll the pressed row waits under the finger, and goes the rest of the way at the lift', async () => {
+  const { thread, last } = await talk('Short', 2)
+  const p = await look(thread.id, last, { size: 'desktop' })
+  try {
+    const more = await thread.send(LINES)
+    await p.locator(`#m-${more.id}`).waitFor()
+    const half = await stands(p, last, 100)
+    const at = (await p.locator(`#m-${last}`).boundingBox())!
+    await p.mouse.move(at.x + 200, at.y + 5)
+    await p.mouse.down()
+    await p.waitForTimeout(400)
+    expect(Math.abs((await stands(p, last)).before - half.before)).toBeLessThanOrEqual(1)
+    await p.mouse.up()
+    await expect.poll(async () => (await stands(p, last)).clip.replace(/style=""/, '')).toBe('')
+    const end = await stands(p, last)
+    expect(end.before).toBeLessThan(half.before - 10)
+    expect(end.last).toBeLessThan(end.foot)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // A place written under a trackpad ends an iPad's own glide (R138).
 test.skipIf(!behaviour)('a wheel on the way takes the list as it is: no place is written under it', async () => {
   const { thread, last } = await talk('Under his wheel')
