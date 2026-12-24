@@ -216,8 +216,8 @@ const LED_GOES = 24
 //
 // The keyboard has already set off when this page hears of it (the app says when: data-kb-at), so
 // what the page does first is
-// kept small. --kb-height is registered as not inherited (composer.css), so the app's write styles
-// the root alone, and where the parts stand is written on each chat as --kb-lift, --kb-list and
+// kept small. --kb-height and --kb-cover are registered as not inherited (composer.css), so the app's
+// writes style the root alone, and where the parts stand is written on each chat as --kb-lift, --kb-list and
 // --kb-spacer, not inherited either: only the chat's foot and list are styled again.
 // Inherited from the root, each of these had every element of the page styled again, five times
 // over before the box could start. And the box's move is dated from when the app announced the
@@ -246,18 +246,22 @@ export function installKeyboardOverlay() {
     passDown(el, '--kb-list', `${lift - spacer}px`)
     passDown(el, '--kb-spacer', `${spacer}px`)
   }
-  // A chat or a sheet drawn later with the keyboard still up (a new thread opened from the box)
-  // stands where the others rest: composer.css gives it these. They are on the root and
-  // inherited, so they are written when a move is over and styling the page again holds nothing up.
-  // In a rule of their own (not inherited, composer.css): written on the root they were inherited
-  // by every element, and the whole page was styled again as each keyboard move ended.
+  // A chat or a sheet drawn later with the keyboard still up (a new thread opened from the box) stands
+  // where the others rest: composer.css gives it these, from a rule of their own that holds while the root
+  // says so (data-kb-rest). The rule is written once for a keyboard's height, not for each move: written
+  // on the root and inherited, or replaced in its sheet, they had the whole page styled again as each
+  // keyboard move ended.
   const restRule = new CSSStyleSheet()
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, restRule]
   let restText = ''
-  const rested = () => {
-    const rest = keyboard ? liftFor(document.querySelector(`.app .chat > ${FOOT}`), keyboard) : 0
-    const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone, html[data-kb-overlay] .offline-notice, html[data-kb-overlay] [data-kb-room] { --kb-rest: ${rest}px; --kb-up: ${keyboard}px; }`
+  const restAt = (height: number) => {
+    const foot = document.querySelector(`.app .chat > ${FOOT}`)
+    const text = `html[data-kb-rest] .chat, html[data-kb-rest] .sheet-layer.phone, html[data-kb-rest] .offline-notice, html[data-kb-rest] [data-kb-room] { --kb-rest: ${liftFor(foot, height)}px; --kb-up: ${height}px; }`
     if (text !== restText) restRule.replaceSync((restText = text))
+  }
+  const rested = () => {
+    if (keyboard) restAt(keyboard)
+    root.toggleAttribute('data-kb-rest', keyboard > 0)
     sheetRest = keyboard
   }
   // Every other surface that holds the focused field (a page, a dialog's layer, Settings, search)
@@ -540,6 +544,8 @@ export function installKeyboardOverlay() {
       const lift = liftFor(footOf(chat), keyboard)
       place(chat, lift, lift)
     }
+    // Ready for the keyboard this device had last, while the page is being styled anyway.
+    if (chats().length && keyboardHeight()) restAt(keyboardHeight())
     rested()
     follow = go
     lead = () => {

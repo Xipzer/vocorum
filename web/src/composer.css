@@ -1014,9 +1014,10 @@
    a change styles those parts again and nothing else. (Inherited, every message in the chat was
    styled again each time one changed, while the keyboard was already moving.) A chat drawn while
    the keyboard is up, with nothing written on it yet, rests where the root says the others do.
-   The app's own --kb-height is not inherited for the same reason: written on the root as the
-   keyboard sets off, it styles the root alone. A sheet's layer is given the height as --kb-over. */
+   The app's own --kb-height and --kb-cover are not inherited for the same reason: written on the root
+   as the keyboard sets off, they style the root alone. A sheet's layer is given the height as --kb-over. */
 @property --kb-height { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-cover { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-lift { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-list { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-spacer { syntax: '<length>'; inherits: false; initial-value: 0px; }
