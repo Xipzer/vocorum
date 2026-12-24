@@ -105,7 +105,7 @@ export const URL_TTL_MS = 30 * 24 * 3600_000
 
 export class AttachmentStore {
   constructor(
-    private readonly dir: string,
+    readonly dir: string,
     private readonly signingKey: string,
     private readonly store: HubStore,
     // Absolute base for URLs inside messages (Kimaki fetches them).

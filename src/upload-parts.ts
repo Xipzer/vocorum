@@ -15,6 +15,9 @@ const KEPT_MS = 24 * 3600_000
 const SWEEP_MS = 3600_000
 // Of one device, so that nobody takes the room from the others.
 const OPEN_MAX = 50
+// Left for the hub's own databases: a disk that is full stops every message. Ten times what comes, within these: on a small
+// disk a photo still goes where a film does not.
+const KEEP_FREE = { least: 100e6, most: 1e9 }
 
 type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string }
 
@@ -97,6 +100,18 @@ export class UploadParts {
     }
   }
 
+  // Said before the first byte: it came to light only after hours, when the disk was full.
+  private async room(more: number) {
+    const disk = await fs.promises.statfs(this.attachments.dir).catch(() => null)
+    // Some file systems over a network answer with zeros: that is not known, and not full.
+    if (!disk?.blocks || more <= 0) return
+    const free = disk.bavail * disk.bsize - Math.min(KEEP_FREE.most, Math.max(KEEP_FREE.least, more * 10))
+    if (more <= free) return
+    const said = (bytes: number) => bytes < 1e9 ? `${Math.max(0, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`
+    // A status the apps do not try again by themselves.
+    throw new HttpError(413, `The hub's computer is short of space: this file needs ${said(more)}, and ${said(free)} can be used. Free some space there, then send it again.`)
+  }
+
   async begin(input: { device: string; key: string; size: number; filename: string; type: string }) {
     if (!/^[A-Za-z0-9:_-]{8,100}$/.test(input.key)) throw new HttpError(400, 'x-upload-key must be 8 to 100 of A-Z a-z 0-9 : _ -')
     if (!Number.isSafeInteger(input.size) || input.size < 0) throw new HttpError(400, 'x-size must be the size of the file in bytes')
@@ -105,6 +120,7 @@ export class UploadParts {
     this.writing.get(id)?.destroy()
     return this.alone(id, async () => {
       const before = await this.about(id, input.device).catch(() => null)
+      if (!(before && await this.attachments.known(before.attachment))) await this.room(input.size - await this.have(id))
       let attachment = before?.attachment ?? generateSnowflake()
       const note = () => this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment })
       if (!before) {

@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { backup } from '../src/backup.ts'
 import { UploadParts } from '../src/upload-parts.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
@@ -165,4 +165,32 @@ test('a finished file that is deleted afterwards does not count again, and what 
   const { id: first } = await of(begin('draft:open-0', 1000, full))
   expect((await full.fetch(`/client/uploads/parts/${first}`, { method: 'DELETE' })).status).toBe(204)
   expect((await begin('draft:open-50', 1000, full)).status).toBe(200)
+})
+
+test('a file the disk has no room for is refused before its first byte, with the reason; what is left of one counts', async () => {
+  const { id } = await of(begin('draft:room-1'))
+  await put(id, 0, file.subarray(0, 2_500_000))
+  const disk = await fs.promises.statfs(t.paths.attachments)
+  const spy = vi.spyOn(fs.promises, 'statfs').mockResolvedValue({ ...disk, bsize: 1, bavail: 100e6 + 1_000_000 } as never)
+  try {
+    const no = await begin('draft:room-2')
+    expect(no.status).toBe(413)
+    expect(await no.text()).toMatch(/short of space: this file needs 3 MB, and 1 MB can be used/)
+    expect(await of(begin('draft:room-1'))).toMatchObject({ status: 200, have: 2_500_000 })
+    // Less than the hub keeps for itself: what is here whole only has to be finished.
+    spy.mockResolvedValue({ ...disk, bsize: 1, bavail: 5_000_000 } as never)
+    expect((await begin('draft:room-1')).status).toBe(413)
+    await put(id, 2_500_000, file.subarray(2_500_000))
+    expect(await of(begin('draft:room-1'))).toMatchObject({ status: 200, have: file.length })
+    // A film leaves a whole GB, a small file less.
+    spy.mockResolvedValue({ ...disk, bsize: 1, bavail: 900e6 } as never)
+    expect((await begin('draft:room-3', 200e6)).status).toBe(413)
+    expect((await begin('draft:room-3', 20e6)).status).toBe(200)
+    // A file system that does not say.
+    spy.mockResolvedValue({ ...disk, blocks: 0, bavail: 0 } as never)
+    expect((await begin('draft:room-4')).status).toBe(200)
+  } finally {
+    spy.mockRestore()
+  }
+  expect((await begin('draft:room-2')).status).toBe(200)
 })
