@@ -125,6 +125,8 @@ export async function discardVoice(key: string, reviewed?: () => boolean) {
   set(key, NONE)
 }
 
+const notDeleted = () => store.fail('Could not delete this voice note. Try again.')
+
 // The recording as its row plays it, for as long as the note is kept.
 const urls = new Map<string, string>()
 const urlOf = (d: VoiceDraft) => urls.get(d.key) ?? (urls.set(d.key, URL.createObjectURL(d.blob)), urls.get(d.key)!)
@@ -537,7 +539,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         sendFeedback(nonce, 'cancel')
         return done()
       }
-      if (takenOut && await saveVoice(key, undefined, undefined, undefined, saved && { draft: saved }).catch(() => false)) {
+      if (takenOut && await saveVoice(key, undefined, undefined, undefined, saved && { draft: saved }).catch(notDeleted)) {
         sendFeedback(nonce, 'cancel')
         letGo(d)
         set(key, NONE)
@@ -722,7 +724,7 @@ if (typeof window !== 'undefined') {
         if (going) return going()
         if (!reviewed()) return void recheck(d)
         const locks = navigator.locks
-        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(() => {})
+        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(notDeleted)
       },
       ...(!d.final && { more: [{ label: 'Save audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }] }),
     }

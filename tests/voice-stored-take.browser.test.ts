@@ -113,12 +113,12 @@ beforeAll(async () => {
         answerPosts() { letPosts() },
         told() { return notices },
         waits() { return Boolean(row()?.local_waiting) },
-        // Waiting, and tried again in the middle of the write that takes it off this device.
-        async leftAsHeld() {
+        // Waiting, and tried again in the middle of the write that takes it off this device. broken: that write fails.
+        async leftAsHeld(broken) {
           setHoldsUnsent(true)
           await this.left('waiting')
           const real = IDBObjectStore.prototype.delete
-          IDBObjectStore.prototype.delete = function (k) { IDBObjectStore.prototype.delete = real; void resumeVoice(true); return real.call(this, k) }
+          IDBObjectStore.prototype.delete = function (k) { IDBObjectStore.prototype.delete = real; if (broken) throw new DOMException('Full', 'QuotaExceededError'); void resumeVoice(true); return real.call(this, k) }
         },
         click(action) { const r = row(), actions = r && unsentActions(r); if (!actions) return false; actions[action](); return true },
         async read() {
@@ -227,6 +227,19 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await p.clock.runFor(120_000)
       const s = await read(p)
       expect({ posts: s.posts.length, kept: s.kept, notices: s.notices }).toEqual({ posts: at === 'posting' ? 1 : 0, kept: null, notices: at === 'posting' ? ['This voice note is being sent now.'] : [] })
+    } finally { await close() }
+  }, 30_000)
+
+  test.skipIf(!engines[engine])(`Delete the device could not write says so, and the next press deletes: ${engine}`, async () => {
+    const { p, close } = await open(engine)
+    try {
+      await p.evaluate('scene.leftAsHeld(true)')
+      expect(await p.evaluate('scene.click("discard")')).toBe(true)
+      await expect.poll(() => p.evaluate('scene.told()')).toEqual(['Could not delete this voice note. Try again.'])
+      expect((await read(p)).kept).not.toBeNull()
+      expect(await p.evaluate('scene.click("discard")')).toBe(true)
+      await expect.poll(async () => (await read(p)).row).toBeNull()
+      expect((await read(p)).kept).toBeNull()
     } finally { await close() }
   }, 30_000)
 
