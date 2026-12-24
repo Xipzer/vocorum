@@ -154,6 +154,7 @@
   /* Its two lines are for the words: a long name ends in an ellipsis on the first. */
   .message .reply-line > strong {
     display: inline-block;
+    min-width: 0;
     max-width: calc(100% - 27px);
     margin-right: 4px;
     overflow: hidden;
