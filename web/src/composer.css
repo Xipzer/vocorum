@@ -1023,6 +1023,8 @@
 @property --kb-spacer { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-rest { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-up { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* (No first value: a layer drawn later, with none of its own, takes --kb-up.) */
+@property --kb-over { syntax: '*'; inherits: false; }
 html[data-kb-overlay] .chat {
   --kb-lift: var(--kb-rest, 0px);
   --kb-spacer: var(--kb-rest, 0px);

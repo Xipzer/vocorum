@@ -46,3 +46,24 @@ for (const [name, size, keyboard] of [['a phone', 'phone', 336], ['an iPad', { w
     } finally { await p.context().close() }
   }, 90_000)
 }
+
+test.skipIf(!behaviour)("a phone's sheet over the keyboard: its layer alone has the height, not all that is in it, and one without its own takes the page's", async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await overlayOn(p)
+    await p.locator('.chat-header .chat-title').waitFor()
+    await p.locator('.composer textarea').first().focus()
+    await move(p, 336)
+    // What it stands at, and what is inside it: with a height of its own, then with none.
+    const at = await p.evaluate(() => {
+      const layer = document.createElement('div'); layer.className = 'sheet-layer phone'; layer.style.transition = 'none'
+      layer.innerHTML = '<div class="sheet"><p>In it</p></div>'
+      document.querySelector('.app')!.append(layer)
+      const read = () => [getComputedStyle(layer).translate, getComputedStyle(layer.querySelector('p')!).getPropertyValue('--kb-over')]
+      const bare = read(); layer.style.setProperty('--kb-over', '200px'); const own = read(); layer.remove()
+      return { bare, own }
+    })
+    expect(at).toEqual({ bare: ['0px -336px', ''], own: ['0px -200px', ''] })
+  } finally { await p.context().close() }
+}, 60_000)
