@@ -80,3 +80,25 @@ test.skipIf(!behaviour)('phone: a page asked for ahead that fails is no fault he
     console.log('FAILED', JSON.stringify({ engine, rows, top, high, failed, asked: asked.length }))
   } finally { await p.context().close() }
 })
+
+// Who wants to go up flicks before the list has come to rest. The page above was here after two flicks and waited for a
+// rest that never came: 18 s at the top with the V turning, in the Simulator.
+test.skipIf(!behaviour)('phone, slow net: flicking on at the top without a rest, the pages above go in between two flicks', { timeout: 180_000 }, async () => {
+  const { p, sent, asked } = await open('Restless harbour', 700)
+  try {
+    const rows = (await place(p)).rows
+    let first = 0
+    const t0 = Date.now()
+    for (let i = 0; i < 20; i++) {
+      await fling(list(p), -2600, 400, true, true)
+      await p.waitForTimeout(200)
+      if (!first && (await place(p)).rows > rows) first = Date.now() - t0
+    }
+    const now = await place(p)
+    console.log('EDGE', JSON.stringify({ engine, rows, now, first, took: Date.now() - t0, asked: asked.length }))
+    expect(now.rows, 'rows while he flicks on').toBeGreaterThan(rows + 90)
+    await p.waitForTimeout(2500)
+    const there = await list(p).locator('[id^="m-"]').evaluateAll((all) => all.map((el) => el.id.slice(2)))
+    expect(there).toEqual(sent.slice(-there.length).map((m) => m.id))
+  } finally { await p.context().close() }
+})

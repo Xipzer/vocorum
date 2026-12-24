@@ -169,7 +169,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       const mark = el.querySelector<HTMLElement>(`[data-gap="${CSS.escape(gap.after)}"]`)
       if (!mark || mark.getBoundingClientRect().top >= el.getBoundingClientRect().bottom) return
     }
-    return follow.beforePrepend(el)
+    return follow.beforePrepend(el, true)
   }), [channel, scroller, follow])
 
   // An iPhone or iPad shows and hides its own bar, and glides on by itself after a short stroke: nothing about the

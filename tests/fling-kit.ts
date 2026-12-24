@@ -12,8 +12,9 @@ type Marked = { __coast?: Coast; __by?: string }
 
 /** Drags the list by 90 px and lets go; resolves at the let-go, with the list coasting. `far` px more
  *  over `ms`: over 0 toward newer messages (the finger goes up), under 0 toward older ones. `told`: false for a
- *  throw from a list caught while it still glides, of whose finger WebKit on iOS tells the page nothing. */
-export const fling = (list: Locator, far = 1400, ms = 900, told = true) => list.evaluate(async (el, { far, ms, told }) => {
+ *  throw from a list caught while it still glides, of whose finger WebKit on iOS tells the page nothing. `swings`: at
+ *  its top it goes on past it and back, and scrolls all the while, as an iPhone's does. */
+export const fling = (list: Locator, far = 1400, ms = 900, told = true, swings = false) => list.evaluate(async (el, { far, ms, told, swings }) => {
   const w = window as unknown as Marked
   const way = Math.sign(far)
   const coast: Coast = w.__coast = { moving: true, slow: false }
@@ -39,13 +40,15 @@ export const fling = (list: Locator, far = 1400, ms = 900, told = true) => list.
   const main = far - way * slow.length
   let last = from
   const step = (now: number) => {
+    // Caught by the next stroke.
+    if (w.__coast !== coast) return window.removeEventListener('scrollend', early, true)
     // A frame held up by a busy machine carries a time from before the let-go: the coast has not begun yet.
     const t = Math.min(1, Math.max(0, (now - t0) / ms)), late = slow.filter((at) => now - t0 - ms >= at).length
     const off = getComputedStyle(el).overflowY === 'hidden'
     if (!off) {
       const to = from + main * (1 - (1 - t) * (1 - t)) + way * late
       coast.slow = t === 1
-      if (to !== last) { w.__by = 'fling'; el.scrollTop = last = to; w.__by = undefined }
+      if (to !== last) { w.__by = 'fling'; el.scrollTop = last = to; w.__by = undefined; if (swings && to < 0) el.dispatchEvent(new Event('scroll')) }
       if (late < slow.length) return void requestAnimationFrame(step)
     }
     // Two frames on, the ends of its last writes have come and gone.
@@ -56,7 +59,7 @@ export const fling = (list: Locator, far = 1400, ms = 900, told = true) => list.
     }))
   }
   requestAnimationFrame(step)
-}, { far, ms, told })
+}, { far, ms, told, swings })
 
 /** A trackpad's stroke on an iPad and the glide the system runs after it, `far` px toward older messages
  *  over `ms`, with the wheel event of each step. The system keeps its own offset, on past the top and back,

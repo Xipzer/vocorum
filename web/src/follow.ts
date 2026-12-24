@@ -123,7 +123,7 @@ export class Following {
   private his = 0
   private wheel: false | 'armed' | 'moving' = false
   private panEnded = false
-  private pending?: { ready: Promise<void>; done: () => void; check: () => void }
+  private pending?: { ready: Promise<void>; done: () => void; check: () => void; here: boolean }
   // Until when Jump to present has the list (TAKEN), and the frames for which it has switched the
   // list's own scrolling off to end a fling (toPresent).
   private taken = 0
@@ -258,14 +258,18 @@ export class Following {
   // the list under it, runs out of rows.
   // A resting finger waits for lift. Wheel input and its momentum share the
   // normal input lifetime, including when each step gets its own scrollend.
-  beforePrepend(el: HTMLElement) {
-    if (this.pane !== el || atEdge(el)) return
+  // `here`: the page is here and only waits for this.
+  beforePrepend(el: HTMLElement, here = false) {
+    if (this.pane !== el || atEdge(el) || (here && this.ranOut(el))) return
     // The list's own run to its top: placing it for the page would stop it on the way.
     const run = travelOver(el)
     if (run) return run
     if (this.panEnded) return
     // The loading rows and the real rows may arrive in the same pan.
-    if (this.pending) return this.pending.ready
+    if (this.pending) {
+      this.pending.here ||= here
+      return this.pending.ready
+    }
     const remaining = () => this.coasting && this.fling ? Math.max(this.his - performance.now(), MOMENT) : this.wheel || this.coasting ? this.his - performance.now() : 0
     if (!this.finger && remaining() <= 0) return
     let timer: number | undefined, release!: () => void
@@ -291,13 +295,22 @@ export class Following {
       window.clearTimeout(timer)
       if (this.finger) return
       const left = remaining()
-      if (left <= 0 || atEdge(el)) return done()
+      if (left <= 0 || atEdge(el) || (this.pending?.here && this.ranOut(el))) return done()
       timer = window.setTimeout(check, left)
     }
-    this.pending = { ready, done, check }
+    this.pending = { ready, done, check, here }
     el.addEventListener('scrollend', ended)
     check()
     return ready
+  }
+
+  // An iPhone's list that met its top with the page above it here already, and no finger on it: who goes up flicks again
+  // before it has come to rest, and the page waited, for as long as he went on, with the V over nothing. The glide has
+  // nowhere to go: it is ended here, so that it does not write its own offset over the page's place.
+  private ranOut(el: HTMLElement) {
+    if (!SYSTEM_GLIDE || this.held || this.finger || this.wheel || el.scrollTop > 0 || !this.fling) return false
+    this.still(el)
+    return true
   }
 
   // A pressed mouse or finger, a fling and a selection keep their own place.
@@ -504,7 +517,7 @@ export class Following {
       this.panEnded = false
       this.his = performance.now() + MOMENT
     }
-    if (atEdge(el)) this.pending?.done()
+    if (atEdge(el) || (this.pending?.here && this.ranOut(el))) this.pending?.done()
     const his = hand || !laid
     if (taken) this.taken = Math.min(this.takenMost, Math.max(this.taken, performance.now() + MOMENT))
     // A wheel's first pixel and its last reversal are real movements. The usual
