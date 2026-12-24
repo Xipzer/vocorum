@@ -19,7 +19,7 @@ import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute,
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { eachSecond } from './seconds.ts'
 import { isDm, usePresence, useStore } from './store.ts'
-import { call, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
+import { call, callIn, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
 import { RingAgain } from './friends/RingAgain.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -224,6 +224,8 @@ export function RoomTiles({ channel, state, here }: { channel: Channel; state: H
   // Before the hub confirms the join, this device shows itself at once.
   const tiles = here && !people.some((v) => v.user_id === me)
     ? [...people.filter((v) => !v.ringing), { user_id: me, channel_id: channel.id, self_mute: voice.mute || voice.listenOnly, self_deaf: voice.deaf } as RoomPerson, ...people.filter((v) => v.ringing)] : people
+  // His call is on its way until the hub has it: it rings for nobody yet.
+  const rings = !isDm(channel) || Boolean(callIn(state, channel.id))
   return tiles.length === 0 ? (
     <div className="voice-empty">
       <b>No one’s here yet</b>
@@ -232,13 +234,13 @@ export function RoomTiles({ channel, state, here }: { channel: Channel; state: H
   ) : (
     <div className={`voice-tiles n${Math.min(tiles.length, 4)}`}>
       {tiles.map((v) => (
-        <div key={v.user_id} className={`voice-tile${v.ringing ? ' ringing' : voice.speaking[v.user_id] ? ' speaking' : ''}`}>
+        <div key={v.user_id} className={`voice-tile${v.ringing && rings ? ' ringing' : voice.speaking[v.user_id] ? ' speaking' : ''}`}>
           <Avatar id={v.user_id} name={nameOf(state, v.user_id)} size="panel" version={state.users.find((u) => u.id === v.user_id)?.avatar} />
           <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} tile />
           <span className="voice-tile-name">
             {!v.ringing && <StateIcons v={v} tile />}
             <span className="clip"><E>{nameOf(state, v.user_id)}</E></span>
-            {v.ringing && <span className="voice-tile-rings">Ringing</span>}
+            {v.ringing && rings && <span className="voice-tile-rings">Ringing</span>}
           </span>
         </div>
       ))}

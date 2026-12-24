@@ -108,13 +108,16 @@ let session: Session | null = null
 // A permission prompt can outlive a leave and rejoin, even to the same room.
 type Output = Pick<Session, 'ctx' | 'player' | 'audio'>
 let pending: Output | null = null
+type Closed = Pick<CloseEvent, 'code' | 'reason'>
+// As long as any other question to the hub may take.
+const OPEN_MS = 15_000
 // Why the hub ended the call.
 const CLOSED: Record<number, string> = {
   4000: 'You joined voice on another device or channel, so this one left.',
   4003: 'You no longer have access to this voice channel.',
 }
 // Why a talk ended, in a thread's words: the hub's own reason where it gave one.
-function talkClosed(e: CloseEvent, opened: boolean): string | null {
+function talkClosed(e: Closed, opened: boolean): string | null {
   if (e.code === 1000) return null
   if (e.code === 4000) return 'You started a call or a talk on another device, so this talk ended.'
   if (e.reason) return `${e.reason.replace(/\.$/, '')}. The talk ended.`
@@ -125,7 +128,7 @@ function talkClosed(e: CloseEvent, opened: boolean): string | null {
 }
 
 // The same of a call to a person.
-function callClosed(e: CloseEvent, opened: boolean): string | null {
+function callClosed(e: Closed, opened: boolean): string | null {
   if (e.code === 1000) return null
   if (e.code === 4000) return 'You joined a call on another device, so this one ended.'
   if (e.code === 4003) return 'You can no longer call this person.'
@@ -518,17 +521,21 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   const s: Session = { ws, ctx, mix, player, audio, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId }
   session = s
 
-  const ended = (e: CloseEvent, opened: boolean) => {
+  const ended = (e: Closed, opened: boolean) => {
     if (live) set({ talkEnded: (person ? callClosed : talkClosed)(e, opened) })
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
   const listen = (ws: WebSocket) => {
+    // A line that swallows everything opens nothing and says nothing: a browser waits minutes for it.
+    const late = setTimeout(() => { if (session !== s || s.ws !== ws) return; const opened = ui.status === 'connected'; leave(); ended({ code: 1006, reason: '' }, opened) }, OPEN_MS)
     ws.onopen = () => {
+      clearTimeout(late)
       if (session !== s || s.ws !== ws) return
       if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
       sendState()
     }
     ws.onclose = (e) => {
+      clearTimeout(late)
       if (session !== s || s.ws !== ws) return
       const opened = ui.status === 'connected'
       // An update restarted the hub under a room nobody else was in (one with people in it holds the update): the

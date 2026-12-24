@@ -176,6 +176,23 @@ test.skipIf(!ready || engine === 'webkit')('Decline is quiet at once, also where
   expect(await rang(sams)).toBe(then)
 }, 90_000)
 
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready || engine === 'webkit')(`${size}: a call whose connection never opens does not say that it rings, and ends with the reason`, async () => {
+  const me = await mine(size)
+  await me.evaluate(() => {
+    const Real = WebSocket
+    window.WebSocket = new Proxy(Real, { construct: (T, [url, ...rest]: [string]) => String(url).includes('/client/voice') ? { readyState: 0, send() {}, close() {} } : Reflect.construct(T, [url, ...rest]) })
+  })
+  await me.clock.install()
+  await start(me).click()
+  await me.getByText('Connecting', { exact: true }).filter({ visible: true }).first().waitFor()
+  await me.locator('.voice-tile').nth(1).waitFor()
+  await still(me, `call-connecting-${size}`)
+  expect(await me.getByText('Ringing').count()).toBe(0)
+  await me.clock.runFor(21_000)
+  await me.getByText('The call could not start. Try again.').waitFor({ timeout: 3000 })
+  await start(me).waitFor()
+}, 60_000)
+
 test.skipIf(!ready)('on a phone the call is the whole screen, its messages one press away, and a line elsewhere', async () => {
   const me = await mine('phone'), sams = await his('phone', '#/dms')
   await start(me).tap()
