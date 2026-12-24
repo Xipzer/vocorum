@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { createAudioPlayer, NoSubscriberBehavior } from '@discordjs/voice'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { Ears, type EarsEvents } from '../src/talk/ears.ts'
 import { loadFrom } from '../src/talk/libs.ts'
 import { TalkLoop, type LoopParts } from '../src/talk/loop.ts'
@@ -80,6 +80,9 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
 }, 30_000)
 
 test('each new word gives an unfinished sentence its longer wait anew', async () => {
+  // Its clock is the test's: a busy computer would make the pauses longer.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+  onTestFinished(() => void vi.useRealTimers())
   const turns: string[] = []
   let ears: EarsEvents
   const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, finish() {}, goOn() {}, close() {} }) })
@@ -89,11 +92,11 @@ test('each new word gives an unfinished sentence its longer wait anew', async ()
     for (let i = 0; i < 5; i++) ears.finished(1)
   }
   says('Put it on the')
-  await wait(1700)
+  await vi.advanceTimersByTimeAsync(1700)
   says('front of the')
-  await wait(1200)
+  await vi.advanceTimersByTimeAsync(1200)
   says('page.')
-  await wait(1500)
+  await vi.advanceTimersByTimeAsync(1500)
   loop.stop()
   expect(turns).toEqual(['Put it on the front of the page.'])
 }, 30_000)
