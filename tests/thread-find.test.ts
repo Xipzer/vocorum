@@ -25,6 +25,25 @@ test('two that fit as well are both meant, unless he said which', () => {
   expect(found('shop', list)).toEqual([])
 })
 
+test('a voice note writes numbers out', () => {
+  const list = threads('Shop UI Feedback302', 'Second Reviewer (Astra 6.3)', 'Holiday plans for 2026', 'Two Factor Login', 'Phase 2', 'Phase 3')
+  for (const said of ['the shop UI feedback three hundred and two thread', 'feedback three oh two', 'shop ui feedback 302']) expect(found(said, list)).toEqual(['Shop UI Feedback302'])
+  expect(found('the second reviewer, astra six point three', list)).toEqual(['Second Reviewer (Astra 6.3)'])
+  expect(found('holiday plans for twenty twenty six', list)).toEqual(['Holiday plans for 2026'])
+  expect(found('two factor login', list)).toEqual(['Two Factor Login'])
+  expect(found('phase two', list)).toEqual(['Phase 2'])
+})
+
+test('the whole name is that one, and not the longer one beside it', () => {
+  const list = threads('Shop Reviewer', 'Shop Second Reviewer', 'Shop Chat Touch', 'Shop chat and touch')
+  expect(found('the shop reviewer thread', list)).toEqual(['Shop Reviewer'])
+  expect(found('the shop chat touch thread', list)).toEqual(['Shop Chat Touch'])
+  expect(found('the shop chat and touch thread', list)).toEqual(['Shop chat and touch'])
+  expect(found('the reviewer', list).length).toBe(2)
+  expect(found('chat touch', list)).toEqual(['Shop Chat Touch'])
+  expect(found('the pages and look thread', threads('Shop pages and look', 'Shop Feature Pages', 'Garden Page Lead'))).toEqual(['Shop pages and look'])
+})
+
 test('a name it had is found too, and an open thread before a closed one', () => {
   expect(found('fix the deploy', threads(['Deploy Fixer', { before: ['fix the deploy script'] }], 'Something Else'))).toEqual(['Deploy Fixer'])
   expect(bestMatches('login page', threads(['Login Page', { archived: true }], 'Login Page'))[0]!.id).toBe('2')

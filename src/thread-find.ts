@@ -8,6 +8,8 @@ const wordsOf = (text: string) => plain(text).split(' ').filter(Boolean)
 
 // What is said around a name and is hardly ever the name.
 const AROUND = new Set('the a an that this my our your thread threads chat session agent agents guy one of on in at to for with from about and please go look talk ask read tell him her it der die das den dem im am vom zum zur mit von und mein meine'.split(' '))
+// What a name is called by, behind it.
+const CALLED = new Set('thread threads chat session agent agents guy one'.split(' '))
 // The least a found one has, and how near the best another must be to be meant as well.
 const ENOUGH = 0.62
 const NEAR = 0.12
@@ -37,9 +39,43 @@ function alike(said: string, word: string) {
   return most && distance(said, word, most) <= most ? 0.8 : 0
 }
 
+const UNITS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
+const numberOf = (word: string) => (word === 'oh' ? 0 : UNITS.includes(word) ? UNITS.indexOf(word) : TENS.includes(word) ? 20 + 10 * TENS.indexOf(word) : word === 'hundred' ? 100 : null)
+
+// Digits as somebody says them: "three hundred and two" and "three oh two" are 302, "twenty twenty six" is 2026.
+function digits(run: string[]) {
+  const parts: number[] = []
+  for (const word of run) {
+    const n = numberOf(word), last = parts.at(-1)
+    if (n === null) continue
+    if (last === undefined) parts.push(n)
+    else if (n === 100 && last > 0 && last < 100) parts[parts.length - 1] = last * 100
+    else if (n > 0 && ((last >= 100 && last % 100 === 0 && n < 100) || (last >= 20 && last % 10 === 0 && n < 10))) parts[parts.length - 1] = last + n
+    else parts.push(n)
+  }
+  return parts.join('')
+}
+
+// A voice note writes numbers out. They are digits where the name has these digits, so "two factor" stays what it is.
+function withDigits(all: string[], name: string[]) {
+  const said: string[] = []
+  for (let i = 0; i < all.length;) {
+    let end = i
+    while (end < all.length && (numberOf(all[end]!) !== null || (end > i && all[end] === 'and' && end + 1 < all.length && numberOf(all[end + 1]!) !== null))) end++
+    const number = digits(all.slice(i, end))
+    if (number && name.some((word) => word.endsWith(number))) { said.push(number); i = end }
+    // "Six point three", for "6.3".
+    else if (all[i] === 'point' && /^\d+$/.test(said.at(-1) ?? '') && i + 1 < all.length && numberOf(all[i + 1]!) !== null) i++
+    else said.push(all[i++]!)
+  }
+  return said
+}
+
 // The words that count for one name. Two that make one of its words are one, "log in" for "login", before those said around
 // a name go; when only such words were said, they are all there is.
-function meant(all: string[], name: string[]) {
+function meant(spoken: string[], name: string[]) {
+  const all = withDigits(spoken, name)
   const said: string[] = []
   for (let i = 0; i < all.length; i++) {
     const pair = i + 1 < all.length ? all[i]! + all[i + 1]! : ''
@@ -66,14 +102,28 @@ function fits(all: string[], name: string, beside: string[]) {
   return used.size ? 0.85 * (sum / said.length) + 0.15 * (used.size / new Set(words).size) : 0
 }
 
+// Said as it stands: the whole name and nothing else is that one, however well a longer name fits, and a part of it goes
+// before names that only have these words somewhere. What is said around a name may be in it too: "the chat and touch thread".
+function asWritten(spoken: string[], name: string) {
+  const words = wordsOf(name), whole = words.join(' '), all = withDigits(spoken, words)
+  let best = 0
+  for (let from = 0; from < all.length && (from === 0 || AROUND.has(all[from - 1]!)); from++) {
+    for (let to = all.length; to > from && (to === all.length || CALLED.has(all[to]!)); to--) {
+      const said = all.slice(from, to)
+      if (said.join(' ') === whole) return 1.3
+      if (said.length > 1 && said.some((w) => !AROUND.has(w)) && ` ${whole} `.includes(` ${said.join(' ')} `)) best = 1.05
+    }
+  }
+  return best
+}
+
 /** The best few, the best first. `sure`: it fits about as well as the best; two of them, and only he can say which. */
 export function bestMatches(text: string, candidates: Candidate[], most = 5): Array<{ id: string; sure: boolean }> {
   const all = wordsOf(text)
   const scored = candidates.map((c) => {
     const beside = c.beside.flatMap(wordsOf)
-    // The whole name as it stands, also with the small words in it.
-    const whole = plain(c.name) !== '' && plain(c.name) === plain(text) ? 1.1 : 0
-    const score = Math.max(whole, fits(all, c.name, beside), ...c.before.map((name) => 0.9 * fits(all, name, beside)))
+    const fit = fits(all, c.name, beside)
+    const score = Math.max(asWritten(all, c.name), fit === 1 ? 1.15 : fit, ...c.before.map((name) => 0.9 * fits(all, name, beside)))
     return { id: c.id, score: score - (c.archived ? 0.1 : 0) }
   }).filter((c) => c.score >= ENOUGH).sort((a, b) => b.score - a.score || (BigInt(b.id) > BigInt(a.id) ? 1 : -1))
   return scored.slice(0, most).map((c) => ({ id: c.id, sure: c.score >= scored[0]!.score - NEAR }))

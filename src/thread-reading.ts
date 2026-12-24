@@ -31,6 +31,8 @@ const WRITTEN_OUT = /^-# » \*\*(.{1,100}?):\*\*\s?([\s\S]*)$/
 // The names among them that are nobody's: another agent's or a routine's send, Kimaki itself, its computer's own terminal.
 const NOBODY = new Set(['cli', 'kimaki', 'user'])
 const DAY_MS = 24 * 60 * 60_000
+// So long after the last word in the newest one that fits, another of that name is not the one that is meant.
+const SILENT_MS = 7 * DAY_MS
 /** As long as a question waits for its answer at most. */
 export const LONGEST_MS = 7 * DAY_MS
 const MOST_MESSAGES = 100
@@ -404,6 +406,9 @@ export class ThreadReading {
       const last = (await this.page(thread, { before: null, limit: 20 })).rows.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
       rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
     }
+    // Of namesakes he means the one that is alive.
+    const newest = Math.max(...rows.filter((row) => row.sure).map((row) => Date.parse(row.last?.at ?? '') || 0))
+    for (const row of rows) if (newest - (Date.parse(row.last?.at ?? '') || 0) > SILENT_MS) row.sure = false
     // What somebody named there himself: its number and name, as that is what he said.
     for (const one of others(asking) ? await said() : []) {
       const id = 'last' in one && one.last ? await this.namedBy(one) : null

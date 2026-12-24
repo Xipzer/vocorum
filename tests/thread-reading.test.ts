@@ -206,6 +206,14 @@ test('by name: over all his computers, with a small mistake, and two of one name
   expect((await find(desk, 'holiday planner', from)).body.threads).toEqual([])
 })
 
+test('of two that fit, one silent for weeks is not the one he means', async () => {
+  const from = await thread(desk, 'Asks for a planner'), [old, live] = [await thread(laptop, 'Garden Planner'), await thread(desk, 'Garden Planner')]
+  const sure = async () => ((await find(desk, 'the garden planner', from)).body.threads as Array<{ id: string; sure: boolean }>).filter((one) => one.sure).map((one) => one.id).sort()
+  expect(await sure()).toEqual([old, live].sort())
+  await t.hub.twin.prisma.message.updateMany({ where: { channelId: old }, data: { timestamp: new Date(Date.now() - 8 * 24 * 60 * 60_000) } })
+  expect(await sure()).toEqual([live])
+})
+
 test('by name where others read: what they may see, and what he named there himself', async () => {
   await withFriend()
   const from = await thread(desk, 'shared finder'), hidden = await thread(laptop, 'Surprise Party Planner', 'cake'), open = await thread(desk, 'Party Music Picker')
