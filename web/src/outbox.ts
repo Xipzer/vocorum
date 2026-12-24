@@ -36,12 +36,12 @@ import { replyIn, setReply } from './reply.ts'
 import { keepText } from './keep-text.ts'
 import { justSent, nowGiven, nowStands, readJustSent, wasGiven } from './just-sent.ts'
 import { snowflakeGt, store } from './store.ts'
-import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
+import { hubHas, hubTook, hubWaits, keepsOrder, onTurns, placeAtHub, sentBefore, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
 import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
-import { IN_ORDER, letGo, uploadsOf } from './when-uploaded.ts'
+import { letGo, uploadsOf } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = Going & {
@@ -709,8 +709,6 @@ export function filesUp(nonce: string, attachments: Attachment[]) {
   store.redrawNonce(up.channelId, up, () => true)
   void drain()
 }
-// What the hub waits with now, by its own word in this page's life: another can be told to stay behind these.
-const hubHas = new Set<string>()
 /** Tells the hub of it before its files are up: once it has them whole it sends the message by itself, whatever has
  *  become of this page (when-uploaded.ts). `files`: what each is called there; none for one that only waits behind another.
  *  Here it goes on as if the hub had not been told: both use the one nonce. 'sent': the hub has it, and it is done with
@@ -722,8 +720,8 @@ export async function handOver(nonce: string, files: string[] = [], limit = ANSW
   // What he sent before it in that chat is still on its way: the smaller of the two would be whole, and sent, first. So it
   // stays behind that one there, once the hub has it. One the hub was told of had its turn: a start asks about that
   // before the voice notes of the device are read.
-  const before = sentBefore(o.channelId, nonce)
-  if (!o.handed && (waitsTurn('typed', o.channelId, nonce) || before && !(hubHas.has(before) && hubCan(IN_ORDER)))) return 'later'
+  const place = placeAtHub(o.channelId, nonce)
+  if (!o.handed && !place) return 'later'
   const answer = answers.get(nonce), up = goingUp(o)
   if (answer && sameIntent(answer.intent, o)) answer.intent = o
   try {
@@ -731,11 +729,10 @@ export async function handOver(nonce: string, files: string[] = [], limit = ANSW
     // Kept before it leaves: a page that ends in between leaves word that the hub may have it.
     if (!update(nonce, (row) => (goingUp(row) === up && sameAttempt(row, o) ? { ...row, handed: files } : undefined), true)) return 'later'
     const body = !up ? bodyOf(o) : bodyOf({ ...o, descriptions: Object.fromEntries(files.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, files)
-    const said = await within(limit, (signal) => api.sendWhenUploaded(o.channelId, { ...body, ...(before && hubCan(IN_ORDER) && { after: before }) }, signal))
+    const said = await within(limit, (signal) => api.sendWhenUploaded(o.channelId, { ...body, ...(place ?? (keepsOrder() && { after: sentBefore(o.channelId, nonce) })) }, signal))
     if (!activeWriter(o.owner, generation)) return 'later'
     if ('waiting' in said) {
-      hubHas.add(nonce)
-      turnsMoved()
+      hubTook(nonce, o.channelId)
       return 'waits'
     }
     done(o, said)
@@ -745,19 +742,15 @@ export async function handOver(nonce: string, files: string[] = [], limit = ANSW
     return unreached(e) ? 'later' : 'refused'
   }
 }
-// The last one he sent there before this, of those still on their way.
-const sentBefore = (channelId: string, nonce: string) => onTheirWay(channelId).filter((n) => snowflakeGt(nonce, n)).at(-1)
-const hubCan = (word: string) => Boolean(store.data.state?.features?.includes(word))
 // What waits behind such a message with nothing of its own to go up, a word he sent after his film: the hub is told of
 // it too. Not where he sends himself what waits (unsent.ts). One it could not be told of now has its turn at the next
 // change of the list, or when the hub is back.
 const telling = new Set<string>()
 function handBehind() {
-  if (!hubHas.size || !hubCan(IN_ORDER) || holdsUnsent()) return
-  const here = new Set(read().map((o) => o.nonce))
-  for (const nonce of hubHas) if (!here.has(nonce)) hubHas.delete(nonce)
+  let here: Set<string> | undefined
+  if (!keepsOrder() || holdsUnsent() || !hubWaits((nonce) => (here ??= new Set(read().map((o) => o.nonce))).has(nonce))) return
   for (const { nonce, channelId } of mine()) {
-    if (telling.has(nonce) || hubHas.has(nonce) || !hubHas.has(sentBefore(channelId, nonce) ?? '')) continue
+    if (telling.has(nonce) || hubHas(nonce) || !hubHas(sentBefore(channelId, nonce) ?? '')) continue
     telling.add(nonce)
     void handOver(nonce).then((said) => { if (said === 'later') telling.delete(nonce) })
   }

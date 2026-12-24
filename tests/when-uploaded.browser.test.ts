@@ -31,7 +31,9 @@ async function scene(name: string, inApp = false) {
   const parts = f.hub.attachments.parts, take = parts.part, begin = parts.begin
   const gate = { open: false, by: [] as string[], parts: 0 }, up = new Map<string, { id: string; device: string; bytes: number[] }>(), begun: string[] = []
   parts.begin = async (input) => {
-    const said = await begin.call(parts, input), file = decodeURIComponent(input.filename)
+    const said = await begin.call(parts, input), named = decodeURIComponent(input.filename)
+    // Voice notes all have one name.
+    const file = !up.has(named) || up.get(named)!.id === said.id ? named : `${named} ${said.id}`
     begun.push(file)
     up.set(file, { id: said.id, device: input.device, bytes: up.get(file)?.bytes ?? [] })
     return said
@@ -771,5 +773,63 @@ sounds('a hub that takes no voice note in parts gets it as before', async () => 
     await settled(s.p)
     expect(s.begun).toEqual([])
     expect(s.asked).toEqual(['POST /'])
+  } finally { await s.end() }
+}, 60_000)
+
+sounds('a film, a voice note and a word in a row, and the phone is put away: the hub sends all three in his order', async () => {
+  const s = await scene('One order', true)
+  try {
+    await s.add(s.p, ['film.bin', 2_000_000])
+    await sendInApp(s.p, 'First')
+    await expect.poll(s.waiting).toEqual(['First'])
+    await spoken(s.p)
+    await expect.poll(s.waiting).toEqual(['First', ''])
+    await sendInApp(s.p, 'Third')
+    await expect.poll(s.waiting).toEqual(['First', '', 'Third'])
+    const note = [...s.up.keys()].find((name) => name !== 'film.bin')!
+    for (const { id } of s.up.values()) await expect.poll(() => { const k = s.app.kept.get(id); return k && k.from + k.bytes.length === k.size }).toBe(true)
+    await s.p.close()
+    await s.iosBrings(note)
+    await new Promise((done) => setTimeout(done, 600))
+    expect(await s.hub()).toEqual([])
+    await s.iosBrings('film.bin')
+    await expect.poll(s.hub).toEqual([['First', 'film.bin'], ['', NOTE], ['Third']])
+    const p = await s.context.newPage()
+    await visit(p, s.id)
+    await expect.poll(() => own(p)).toBe(1)
+    await settled(p)
+    expect(await s.hub()).toHaveLength(3)
+  } finally { await s.end() }
+}, 60_000)
+
+for (const older of [false, true]) sounds(`a long voice note and a short one after it, to ${older ? 'an older hub' : 'this hub'}: the short one does not arrive first`, async () => {
+  const s = await scene(`Long, then short ${older}`)
+  try {
+    s.gate.open = true
+    if (older) {
+      await s.context.route('**/client/state*', async (r) => {
+        const res = await wholeState(r), state = await res.json() as { features: string[] }
+        await r.fulfill({ response: res, json: { ...state, features: state.features.filter((w) => w !== 'voice-in-parts') } })
+      })
+      await s.p.reload({ waitUntil: 'domcontentloaded' })
+      await box(s.p).waitFor()
+    }
+    let first: string | undefined, free = false
+    await s.context.route(older ? '**/client/uploads' : '**/client/uploads/parts/**', async (r) => {
+      first ??= r.request().url() + (older ? r.request().postDataBuffer()?.length : '')
+      if (r.request().url() + (older ? r.request().postDataBuffer()?.length : '') === first) while (!free) await new Promise((done) => setTimeout(done, 30))
+      await r.fallback()
+    })
+    await spoken(s.p, 3_000)
+    await expect.poll(() => first).toBeTruthy()
+    await spoken(s.p, 1_000)
+    await expect.poll(() => own(s.p)).toBe(2)
+    await s.p.waitForTimeout(2_000)
+    expect(await s.hub()).toEqual([])
+    free = true
+    await expect.poll(s.hub, { timeout: 20_000 }).toEqual([['', NOTE], ['', NOTE]])
+    const said = (await reader.json<{ messages: Array<{ attachments: Array<{ duration_secs: number }> }> }>(`/client/channels/${s.id}/messages`)).messages.flatMap((m) => m.attachments.map((a) => a.duration_secs > 2))
+    expect(said).toEqual([true, false])
+    await settled(s.p)
   } finally { await s.end() }
 }, 60_000)

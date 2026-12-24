@@ -34,7 +34,7 @@ import { partsKey } from './upload-parts.ts'
 import { DROPPED } from './upload-stop.ts'
 import { letGo as hubLetGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
-import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
+import { hubTook, onTurns, placeAtHub, takesTurns, turnsMoved, UNREAD, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
 import { onBytesLost } from './device-db.ts'
 import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, wholeTake, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
@@ -269,7 +269,7 @@ const passed = new Set<string>()
 // Which time the hub is in reach. A try begun before that is no word of the hub's: it fails as the connection comes back.
 let reached = 0
 let reading = false
-takesTurns('note', (channelId) => reading ? ['0'] : !keepsNonces() ? [] : [
+takesTurns('note', (channelId) => reading ? [UNREAD] : !keepsNonces() ? [] : [
   ...[...ending].flatMap(([nonce, chat]) => (chat === channelId ? [nonce] : [])),
   ...sentIn(channelId).flatMap((d) => (d.wanted && !passed.has(d.key) && (notes.get(d.key)?.sending || resuming === 'all' || (goesAgain() && (!holdsUnsent() || fresh.has(d.key)))) ? [d.nonce!] : [])),
 ])
@@ -346,10 +346,11 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     turnsMoved()
   }
   const checkTaken = () => { if (takenOut) throw new ApiError(0, 'Taken out.') }
-  // It is up already, or goes up meanwhile; the message itself comes after what he sent before it.
-  const turn = () => new Promise<void>((go) => {
+  // It is up already, or goes up meanwhile; the message itself comes after what he sent before it. `there`: or it can
+  // stay behind that at the hub.
+  const turn = (there = false) => new Promise<void>((go) => {
     const look = () => {
-      if (current() && !blocked && !takenOut && !over && !seen.has(key) && waitsTurn('note', channelId, nonce)) return
+      if (current() && !blocked && !takenOut && !over && !seen.has(key) && waitsTurn('note', channelId, nonce) && !(there && placeAtHub(channelId, nonce))) return
       stop()
       leave()
       go()
@@ -477,8 +478,11 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         putAside(upload, d.blob)
         if (told === upload) return
         // Refused, or not reached: the page's own send says so.
-        void turn().then(() => over || takenOut || blocked || !current() || seen.has(key) ? undefined
-          : within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, message(stillUp(upload)), signal))).catch(() => {})
+        void turn(true).then(async () => {
+          if (over || takenOut || blocked || !current() || seen.has(key)) return
+          const said = await within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, { ...message(stillUp(upload)), ...placeAtHub(channelId, nonce) }, signal))
+          if ('waiting' in said) hubTook(nonce, channelId)
+        }).catch(() => {})
       }
       // It was told in an earlier try: the hub may have sent it since, and then nothing goes up for it.
       const sentSince = async (): Promise<Message | void> => {
@@ -491,6 +495,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
           const said = await within(POST_WAIT, (signal) => api.sendWhenUploaded(channelId, message(stillUp(d.handed!)), signal), undefined, LOST_ANSWER, 3_000)
           if (!('waiting' in said)) return said
           told = d.handed
+          hubTook(nonce, channelId)
         } catch (e) {
           // Deleted since, or no word at all. Else it goes up anew: the hub no longer has what came of it, or refuses it again.
           if (unreached(e) || (e instanceof ApiError && e.status === 410)) throw e
