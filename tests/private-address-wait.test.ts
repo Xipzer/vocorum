@@ -35,3 +35,20 @@ test('an address that is not on this machine yet does not stop the hub, and is b
   await hub.stop()
   hub = undefined
 }, 15_000)
+
+test('a port that another program holds does not stop the hub either, and is taken once it is free', async () => {
+  const holder = net.createServer().listen(0, '127.0.0.1')
+  await new Promise((resolve) => holder.once('listening', resolve))
+  const { port } = holder.address() as net.AddressInfo
+  const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port, httpPort: null, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
+  hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
+  const errors: string[] = []
+  console.error = (...args: unknown[]) => void errors.push(args.join(' '))
+  await hub.start()
+  expect(errors.join()).toContain(`another program holds 127.0.0.1:${port}, so other devices cannot connect`)
+  expect((await fetch(`http://127.0.0.1:${hub.port}/`, { headers: { host: `localhost:${hub.port}` } })).status).toBeLessThan(500)
+  await new Promise((resolve) => holder.close(resolve))
+  await waitFor(() => errors.some((e) => e.includes('listening on 127.0.0.1')))
+  await hub.stop()
+  hub = undefined
+}, 15_000)

@@ -15,7 +15,7 @@ import { createSecureContext } from 'node:tls'
 import { EventEmitter } from 'node:events'
 import type { Duplex } from 'node:stream'
 import { execFile } from 'node:child_process'
-import { tool } from './platform.ts'
+import { tool, WINDOWS } from './platform.ts'
 import type { Download } from './app-releases.ts'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
@@ -544,8 +544,8 @@ export class PrivateListener {
     }
   }
 
-  // An address that does not exist yet (the tailnet comes up after the hub at boot) is
-  // retried every few seconds while the hub serves on loopback; any other error stops it.
+  // An address that does not exist yet (the tailnet comes up after the hub at boot), or whose port another
+  // program holds, is retried every few seconds while the hub serves on loopback; any other error stops it.
   private async bind() {
     this.retry = null
     while (this.unbound.length) {
@@ -556,8 +556,10 @@ export class PrivateListener {
           resolve()
         }))
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EADDRNOTAVAIL') throw error
-        if (!this.waiting) console.error(`[private] ${this.config.address} is not on this machine yet; trying again every ${RETRY_MS / 1000} s`)
+        const { code } = error as NodeJS.ErrnoException
+        // Windows says EACCES for a port in a range that it reserves.
+        if (code !== 'EADDRNOTAVAIL' && code !== 'EADDRINUSE' && !(WINDOWS && code === 'EACCES')) throw error
+        if (!this.waiting) console.error(`[private] ${code === 'EADDRNOTAVAIL' ? `${this.config.address} is not on this machine yet` : `another program holds ${this.config.address}:${port}, so other devices cannot connect`}; trying again every ${RETRY_MS / 1000} s`)
         this.waiting = true
         this.retry = setTimeout(() => void this.bind().catch((e) => console.error('[private] could not listen:', e)), RETRY_MS)
         this.retry.unref()
