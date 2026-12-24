@@ -139,7 +139,7 @@ if ($again) {
 $agent = if ($NoAgent) { '--no-agent' } else { @() }
 & $Node bin\vocorum.js setup --open --again $agent 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
 $ErrorActionPreference = 'Stop'
-$url = ($out | Select-String '^Open (http\S+) in a browser' | Select-Object -Last 1).Matches.Groups[1].Value
+$url = $out | Select-String '^Open (http\S+) in a browser' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Last 1
 # Or it is reached by its app alone, and no browser has an address to open.
 $app = $out | Select-String '^Open the Vocorum app on this computer\.' | Select-Object -Last 1
 if (-not $url -and $app) {

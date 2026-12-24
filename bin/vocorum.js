@@ -31,7 +31,7 @@ and docs/install.md.`)
   }
   console.error('First run: installing packages. This takes a minute or two.')
   const PATH = pnpmPath(root)
-  const result = PATH ? spawnSync('pnpm', ['install', '--frozen-lockfile'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', env: { ...process.env, PATH, CI: '1' } }) : null
+  const result = PATH ? spawnSync('pnpm install --frozen-lockfile', { cwd: root, encoding: 'utf8', shell: true, windowsHide: true, env: { ...process.env, PATH, CI: '1' } }) : null
   if (result?.status !== 0 || !fs.existsSync(loaderFile)) {
     const said = result ? `${result.stdout ?? ''}${result.stderr ?? ''}`.trim().split('\n').slice(-8).join('\n') : ''
     console.error(PATH

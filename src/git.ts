@@ -17,8 +17,10 @@ export class CommandError extends Error {
 
 export function run(cmd: string, args: string[], cwd: string, timeout = 600_000, PATH = process.env['PATH'] ?? ''): Promise<string> {
   // git must never stop to ask for a password: a hub nobody is watching would hang.
+  // pnpm is a .cmd on Windows, which only a shell starts; given one line, as Node warns about arguments beside a shell.
+  const shell = process.platform === 'win32' && cmd !== 'git'
   return new Promise((resolve, reject) =>
-    execFile(cmd, args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, PATH, GIT_TERMINAL_PROMPT: '0', CI: '1' }, shell: process.platform === 'win32' && cmd !== 'git' }, (error, stdout, stderr) => {
+    execFile(shell ? [cmd, ...args].join(' ') : cmd, shell ? [] : args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, PATH, GIT_TERMINAL_PROMPT: '0', CI: '1' }, shell }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout)
       const what = `${path.basename(cmd).replace(/\.cmd$/, '')} ${args.find((a) => !a.startsWith('-')) ?? ''}`.trim()
       const said = (stderr || '').trim().split('\n').filter(Boolean)

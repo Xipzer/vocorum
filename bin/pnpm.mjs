@@ -10,7 +10,7 @@ import path from 'node:path'
 export function pnpmPath(root) {
   const win = process.platform === 'win32'
   const base = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`
-  const runs = (cmd, args, PATH) => spawnSync(cmd, [...args, '--version'], { cwd: root, shell: win, stdio: 'ignore', timeout: 300_000, env: { ...process.env, PATH, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).status === 0
+  const runs = (cmd, args, PATH) => spawnSync([cmd, ...args, '--version'].join(' '), { cwd: root, shell: true, stdio: 'ignore', timeout: 300_000, env: { ...process.env, PATH, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).status === 0
   if (runs('pnpm', [], base)) return base
   const wanted = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).packageManager ?? 'pnpm'
   for (const via of [['corepack', 'pnpm'], ['npx', '--yes', wanted]]) {
