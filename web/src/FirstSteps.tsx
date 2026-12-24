@@ -5,13 +5,15 @@
 // something for them; what it cannot do is a step that copies the instructions for an AI agent, never a command
 // for him to type. Each step does one thing, so there is no second way under them.
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
+import { TalkChoice, useTalkSetup } from './TalkSetup.tsx'
+import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -101,19 +103,46 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
           {connect.question}
         </div>
       )}
-      {steps.map((s) => (
-        <button key={s.title} className="welcome-step" onClick={s.run}>
-          <span className="welcome-icon">
-            <Icon name={s.icon} size={20} />
-          </span>
-          <span className="welcome-text">
-            <b>{s.title}</b>
-            <span role={s.copies && 'status'}>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
-          </span>
-          <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
-        </button>
+      {steps.map((s, at) => (
+        <Fragment key={s.title}>
+          <button className="welcome-step" onClick={s.run}>
+            <span className="welcome-icon">
+              <Icon name={s.icon} size={20} />
+            </span>
+            <span className="welcome-text">
+              <b>{s.title}</b>
+              <span role={s.copies && 'status'}>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
+            </span>
+            <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
+          </button>
+          {/* The app or a phone comes first, then a voice for it. */}
+          {at === 0 && connected && owner && <TalkStep />}
+        </Fragment>
       ))}
       <SkipTips />
     </div>
+  )
+}
+
+// The download goes on by itself with the dialog shut. Not where this computer can run neither strength, or Talk was set up by hand.
+function TalkStep() {
+  const setup = useTalkSetup()
+  const [open, setOpen] = useState(false)
+  if (!setup?.possible || setup.now.by_hand) return null
+  return (
+    <>
+      <button className="welcome-step" onClick={() => setOpen(true)}>
+        <span className="welcome-icon">
+          <Icon name="headphones" size={20} />
+        </span>
+        <span className="welcome-text">
+          <b>Talk</b>
+          <span role="status">{setup.now.state === 'none' ? 'Speak to a thread, and hear its answers' : setup.line}</span>
+          {setup.percent !== null && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${setup.percent}%` }} /></span>}
+        </span>
+        <Icon name="chevron" size={16} />
+      </button>
+      {open && <Dialog title="Talk" onClose={() => setOpen(false)}><TalkChoice setup={setup} /></Dialog>}
+    </>
   )
 }

@@ -32,6 +32,8 @@ for (const phone of [false, true]) {
       const initial = await hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: garden.id, type: 0 } })
       await hub.twin.prisma.channel.delete({ where: { id: initial.id } })
       const p = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'dark' : 'vocorum' }, phone ? { ios: true } : { windows: true })
+      // Whether this computer could run Talk is not asked here (talk-setup.browser.test.ts).
+      await p.route('**/client/talk/setup', (r) => r.fulfill({ status: 404, json: {} }))
       const here = `#/c/${home.id}`
       await f.go(p, here)
       const box = p.locator('.composer textarea')

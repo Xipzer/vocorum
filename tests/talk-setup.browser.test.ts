@@ -2,6 +2,8 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
+import { initHub } from '../src/config.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -101,3 +103,41 @@ test.skipIf(!ready || !behaviour)('set up by hand: nothing is ticked, and Off ca
   expect(await group.getByText(off).count()).toBe(3)
   await p.close()
 })
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`among the first steps, once the agent is there: ${size}`, async () => {
+  const { paths, config } = f.hub.options
+  const home = await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: config.guildId, name: 'general', type: 0 } })
+  initHub(paths, { generalAgent: { channelId: home.id, machine: 'workstation' } })
+  await f.hub.reload()
+  const p = await f.page(size)
+  await rewriteState(p, (state) => ({ ...state, first_steps: true }))
+  let now: Record<string, unknown> = { state: 'none', strength: null, options: [best, light] }
+  await p.route('**/client/talk/setup', (r) => {
+    if (r.request().method() === 'PUT') now = { ...now, state: 'loading', percent: 34, strength: (r.request().postDataJSON() as { strength: string }).strength }
+    return r.fulfill({ json: now })
+  })
+  await f.go(p, `#/c/${home.id}`)
+  const row = p.locator('.welcome-step', { hasText: 'Talk' })
+  await row.waitFor()
+  await still(p, `talk-step-${size}`)
+  expect((await p.locator('.start-steps .welcome-step b').allInnerTexts()).slice(0, 2)).toEqual(['Get the Vocorum app', 'Talk'])
+  await row.click()
+  const dialog = p.getByRole('dialog', { name: 'Talk' })
+  await dialog.getByText('Best (recommended)').click()
+  await dialog.getByRole('button', { name: 'Download' }).waitFor()
+  await still(p, `talk-step-asked-${size}`)
+  await dialog.getByRole('button', { name: 'Download' }).click()
+  await p.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(() => row.innerText()).toContain('34%')
+  await still(p, `talk-step-loading-${size}`)
+  // Neither strength can run there, or he set Talk up himself: no row.
+  for (const other of [{ options: [{ ...best, off: NO_CARD }, { ...light, off: 'No.' }], state: 'none', strength: null }, { state: 'on', strength: null, by_hand: true }]) {
+    now = { ...now, ...other }
+    await p.reload()
+    await p.locator('.welcome-step').first().waitFor()
+    await p.waitForTimeout(500)
+    expect(await row.count()).toBe(0)
+  }
+  await p.context().close()
+}, 60_000)
