@@ -153,7 +153,7 @@ async fn download(home: &Home, url: Url) {
   let id = next_save();
   let name = download_name(url.path_segments().and_then(|mut s| s.next_back()).unwrap_or(""));
   home.event("vocorum:save", serde_json::json!({ "id": id, "state": "saving", "name": name }));
-  match to_downloads(home, &url, &name).await {
+  match to_downloads(home, &url, &name, id).await {
     Ok(target) => {
       home.event("vocorum:save", saved(id, &target));
       use tauri_plugin_opener::OpenerExt;
@@ -233,7 +233,7 @@ fn free_name(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
   target
 }
 
-async fn to_downloads(home: &Home, url: &Url, name: &str) -> Result<std::path::PathBuf, &'static str> {
+async fn to_downloads(home: &Home, url: &Url, name: &str, id: u64) -> Result<std::path::PathBuf, &'static str> {
   let hub = home.hub().ok_or("hub")?;
   let path_and_query = match url.query() {
     Some(q) => format!("{}?{}", url.path(), q),
@@ -244,16 +244,22 @@ async fn to_downloads(home: &Home, url: &Url, name: &str) -> Result<std::path::P
     return Err(if matches!(response.status().as_u16(), 403 | 404 | 410) { "gone" } else { "hub" });
   }
   let dir = downloads(home).ok_or("folder")?;
-  let target = free_name(&dir, name);
   // Written to disk as it arrives, so a file of any size never sits whole in memory; it takes its
   // name only once complete.
-  let part = target.with_file_name(format!("{}.part", target.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
-  let saved = save(response, &part).await.and_then(|()| std::fs::rename(&part, &target));
+  let part = dir.join(format!("{name}.{id}.part"));
+  let saved = save(response, &part).await.and_then(|()| take_name(&part, &dir, name));
   saved.map_err(|error| {
     let _ = std::fs::remove_file(&part);
     not_saved(&error)
-  })?;
-  Ok(target)
+  })
+}
+
+/// One at a time, so of two files with one name that arrive together each gets its own.
+fn take_name(part: &std::path::Path, dir: &std::path::Path, name: &str) -> std::io::Result<std::path::PathBuf> {
+  static ONE: Mutex<()> = Mutex::new(());
+  let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+  let target = free_name(dir, name);
+  std::fs::rename(part, &target).map(|()| target)
 }
 
 pub(crate) async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io::Result<()> {
@@ -1663,6 +1669,26 @@ mod tests {
     assert_eq!(free_name(&dir, "note.m4a"), dir.join("note (2).m4a"));
     assert_eq!(free_name(&dir, "note"), dir.join("note (1)"));
     std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn files_of_one_name_that_arrive_together_are_all_there() {
+    let dir = std::env::temp_dir().join(format!("vocorum-together-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::thread::scope(|all| {
+      for n in 0..8 {
+        let dir = &dir;
+        all.spawn(move || {
+          let part = dir.join(format!("image.png.{n}.part"));
+          std::fs::write(&part, n.to_string()).unwrap();
+          take_name(&part, dir, "image.png").unwrap();
+        });
+      }
+    });
+    let mut there: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+    there.sort();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(there, ["0", "1", "2", "3", "4", "5", "6", "7"]);
   }
 
   #[test]
