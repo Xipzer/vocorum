@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { KEEP_OUTSIDE } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
@@ -41,7 +42,14 @@ for (const ios of [false, true]) test.skipIf(!behaviour)(`labelled local attachm
     await expect.poll(() => p.evaluate(() => document.body.dataset['copied'])).toBe(origin + path)
     await menu.waitFor({ state: 'detached' })
     await link.click({ button: 'right' })
-    await open(() => menu.getByText('Open Link', { exact: true }).click())
+    const chosen = () => menu.getByText('Open Link', { exact: true }).click()
+    if (!ios) await open(chosen)
+    else {
+      // The app opens what would leave its page: no window is made here (web/src/outside.ts).
+      await p.evaluate(KEEP_OUTSIDE)
+      await chosen()
+      expect(await p.evaluate(() => Reflect.get(window, 'opened'))).toEqual([origin + path])
+    }
     const live = await thread.send(`New ${source}\n\n\`${source}\`\n\n\`\`\`\n${source}\n\`\`\``)
     const body = p.locator(`#m-${live.id} .markdown`)
     await body.waitFor()
