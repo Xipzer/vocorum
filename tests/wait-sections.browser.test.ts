@@ -1,0 +1,225 @@
+// The parts of the list over a thread's message box (web/src/WaitSection.tsx): one heading and one air for all of them, in
+// every combination; which stand open, and that what a person folds is folded on all his devices.
+import fs from 'node:fs'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { atRest, ready, shots, startFold, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
+
+let f: Fold, thread = '', epoch = '', seq = 0, queued = 0
+type Item = { id: string; kind: 'shell' | 'task'; title: string; startedAt: number; line?: string; lineAt?: number }
+let items: Item[] = []
+const bot = async (path: string, method: string, body: unknown) => {
+  const r = await fetch(`${f.origin}/hub/${path}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  expect(r.ok, path).toBe(true)
+  return r
+}
+const ago = (min: number) => Date.now() - min * 60_000
+const PARTS = ['queue', 'jobs', 'subagents', 'shells'] as const
+type Part = (typeof PARTS)[number]
+const TITLE = { queue: 'Prompt Queue', jobs: 'Jobs', subagents: 'Subagents', shells: 'Background Shells' }
+const SHELLS = ['cd ~/code/garden; sed -i \'s/red/green', 'cd ~/code/garage; export PA', 'Paint rocks, ferns and moss apart', 'Finish the harbour: walls, lights, sign', 'Start check, lamps, timing, icons', 'Compare both maps', 'Read the place of each photo', 'Make small copies for the map', 'Sort the photos of the beach', 'Watch for new photos', 'Build the tip', 'Count the trees', 'Draw the coast again', 'Check the bridges', 'Pack the sounds', 'Measure the roads', 'Render the night']
+const TASKS = ['Find photos that show the same beach', 'Review the harbour']
+const JOBS = [['Bake the terrain', 412, 960, 'tiles'], ['Upload the sounds', 38, 64, 'files']] as const
+const ASKS = ['Then look at the harbour lights.', 'And make the bridges wider.', 'Tell me when the night is done.']
+let jobsOn = false
+/** The thread has these, and no others. */
+async function has(parts: readonly Part[], n = { queue: 3, shells: 5 }, queue: Record<string, unknown> = {}) {
+  items = [
+    ...(parts.includes('subagents') ? TASKS.map((title, i) => ({ id: `ses_${i}`, kind: 'task' as const, title, startedAt: ago(9 + i), line: 'Reading the album', lineAt: ago(0) })) : []),
+    ...(parts.includes('shells') ? SHELLS.slice(0, n.shells).map((title, i) => ({ id: `sh_${i}`, kind: 'shell' as const, title, startedAt: ago(20 + i * 2) })) : []),
+  ]
+  const jobs = parts.includes('jobs')
+  if (jobs) for (const [i, [label, value, max, unit]] of JOBS.entries()) await bot(`jobs/${thread}/job-${i}`, 'PUT', { label, value, max, unit })
+  else if (jobsOn) for (const i of JOBS.keys()) await bot(`jobs/${thread}/job-${i}`, 'PUT', { state: 'done' })
+  jobsOn = jobs
+  await bot(`queues/${thread}`, 'PUT', { seq: ++queued, merge_auto: false, sleep: null, left: [], items: parts.includes('queue') ? ASKS.slice(0, n.queue).map((text, i) => ({ id: `q-${i}`, from: { kind: 'person', name: 'Sam', userId: f.owner }, text, queuedAt: ago(3 - i), ...(i === 0 && queue) })) : [] })
+  await bot('activity', 'PUT', { epoch, seq: ++seq, threads: [{ id: thread, running: false, workers: false, waiting: false, ...(items.length && { background: items.length }) }] })
+}
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  f.demo.bot.on('raw' as never, ((p: { t: string; d: { request: string } }) => { if (p.t === 'THREAD_BACKGROUND') void bot(`background/${p.d.request}`, 'PUT', { items }) }) as never)
+  epoch = ((await (await bot('hello', 'POST', { features: ['live', 'delivery', 'activity-v1', 'thread-background'] })).json()) as { activityEpoch: string }).activityEpoch
+  const made = await f.demo.kimaki.threads.create({ name: 'Draw the island' })
+  thread = made.id
+  await made.send('The harbour stands. Next are the bridges.')
+  await waitFor(() => f.hub.sessions.summaryOf(thread)?.sendChoice === true)
+}, 90_000)
+beforeEach(async () => { if (ready) for (const [list, open] of [['queue', true], ['jobs', true], ['subagents', false], ['shells', false]] as const) await f.hub.store.setOpenList(f.owner, list, open) })
+afterAll(async () => { if (f) await f.stop() })
+
+const SIZES = [['desktop', false], ['tablet', true], ['phone', true]] as const
+const at = (size: string, touch: boolean, motion?: true) => f.page(size === 'tablet' ? { width: 1024, height: 1366 } : size as 'phone' | 'desktop', {}, { touch, ios: touch, ...(motion && { motion }) })
+const press = (p: Page, touch: boolean, name: string | RegExp) => { const l = p.locator('.wait-panel').getByRole('button', { name }); return touch ? l.tap() : l.click() }
+async function opened(p: Page, touch: boolean, parts: number) {
+  await f.go(p, `#/c/${thread}`)
+  const count = p.locator('.strip-count')
+  await (touch ? count.tap() : count.click())
+  await expect.poll(() => p.locator('.wait-section:not(.wait-pending)').count()).toBe(parts)
+  await atRest(p)
+}
+const still = async (p: Page, name: string) => { if (process.env['WAIT_SHOTS']) { fs.mkdirSync(shots, { recursive: true }); await atRest(p); await p.screenshot({ path: `${shots}/${name}.png` }) } }
+/** Each part from the top: its name, whether it is open, the air over and under its name, and what lies between the end of its heading and of itself. */
+const air = (p: Page) => p.evaluate(() => {
+  const list = document.querySelector('.wait-sections')!, top = document.querySelector('.wait-panel')!.getBoundingClientRect().top + 1
+  list.scrollTop = 0
+  let end = top
+  return [...list.querySelectorAll('.wait-section')].map((s) => {
+    const r = s.getBoundingClientRect(), head = s.querySelector('.queue-head')!.getBoundingClientRect(), name = s.querySelector('.queue-title')!.getBoundingClientRect()
+    const gap = r.top - end
+    end = r.bottom
+    const round = (v: number) => Math.round(v * 10) / 10
+    return { name: s.querySelector('.queue-title')!.textContent, open: s.querySelector('.fold')!.hasAttribute('data-open'), over: round(name.top - r.top - s.clientTop), under: round(head.bottom - name.bottom), gap: round(gap), rest: round(r.bottom - head.bottom) }
+  })
+})
+
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: the same air over and under each heading, whatever stands beside it, folded and open`, async () => {
+  await has(PARTS)
+  const p = await at(size, touch)
+  try {
+    await opened(p, touch, 4)
+    const seen = new Set<string>()
+    let was: readonly Part[] = PARTS
+    for (let set = 1; set < 16; set++) {
+      const parts = PARTS.filter((_, i) => set & (1 << i))
+      // Never without any, which puts the list away.
+      await has([...new Set([...was, ...parts])])
+      await has(was = parts)
+      await expect.poll(() => p.locator('.wait-section .queue-title').allTextContents(), { timeout: 8000 }).toEqual(parts.map((x) => TITLE[x]))
+      for (const open of parts.length === 1 ? [true] : [true, false]) {
+        for (const x of parts) {
+          const b = p.locator('.wait-panel').getByRole('button', { name: TITLE[x] })
+          if (parts.length > 1 && (await b.getAttribute('aria-expanded')) !== String(open)) await (touch ? b.tap() : b.click())
+        }
+        await atRest(p)
+        const all = await air(p)
+        expect(all.map((s) => s.open)).toEqual(parts.map(() => open))
+        for (const s of all) {
+          seen.add(`${s.over} ${s.under}`)
+          expect(s.gap, s.name!).toBe(0)
+          if (open) expect(s.rest).toBeGreaterThan(30)
+          else expect(s.rest).toBe(0)
+        }
+      }
+    }
+    // One measure in all of them, and it is the same on both sides.
+    expect(seen.size, [...seen].join(', ')).toBe(1)
+    const [over, under] = [...seen][0]!.split(' ').map(Number)
+    expect(over).toBeCloseTo(under!, 0)
+    expect(over).toBeGreaterThanOrEqual(10)
+  } finally { await p.context().close() }
+}, 90_000)
+
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what needs him stands open, the rest is its name and number; what he opens is open on his other device, and stays so`, async () => {
+  await has(PARTS, { queue: 3, shells: 17 })
+  const p = await at(size, touch), other = await at('desktop', false)
+  try {
+    await opened(p, touch, 4)
+    const heads = (q: Page) => q.locator('.wait-panel .wait-name').evaluateAll((all) => all.map((b) => [(b as HTMLElement).innerText.replace(/\s+/g, ' ').trim(), b.getAttribute('aria-expanded')]))
+    expect(await heads(p)).toEqual([['Prompt Queue 3', 'true'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background Shells 17', 'false']])
+    expect(await p.locator('.work-row').count()).toBe(0)
+    await still(p, `${size}-first`)
+    await opened(other, false, 4)
+    // The whole heading presses, and every one is as tall as a finger.
+    const shells = p.locator('.waiting-shells .wait-name'), box = (await shells.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(touch ? 44 : 40)
+    expect(box.width).toBeGreaterThan((await p.locator('.wait-panel').boundingBox())!.width - 20)
+    await (touch ? p.touchscreen.tap(box.x + box.width - 12, box.y + 4) : p.mouse.click(box.x + box.width - 12, box.y + 4))
+    await expect.poll(() => p.locator('.waiting-shells .work-row').count()).toBe(17)
+    await expect.poll(() => heads(other)).toEqual([['Prompt Queue 3', 'true'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background Shells 17', 'true']])
+    await atRest(p)
+    // Its rows came into sight, under their heading, and no command is among them.
+    const seen = await p.evaluate(() => { const l = document.querySelector('.wait-sections')!.getBoundingClientRect(), row = document.querySelectorAll('.waiting-shells .job-entry')[1]!.getBoundingClientRect(); return row.bottom <= l.bottom && document.querySelector('.waiting-shells .queue-head')!.getBoundingClientRect().top >= l.top - 1 })
+    expect(seen).toBe(true)
+    const names = await p.locator('.waiting-shells .job-label').allTextContents()
+    expect(names.slice(0, 3)).toEqual(['Edit files in garden', 'Command in garage', 'Paint rocks, ferns and moss apart'])
+    // One list scrolls, no list in it.
+    expect(await p.locator('.wait-sections').evaluate((el) => [el.scrollHeight > el.clientHeight, [...el.querySelectorAll('*')].filter((c) => /auto|scroll/.test(getComputedStyle(c).overflowY)).length])).toEqual([true, 0])
+    await still(p, `${size}-shells`)
+    await press(p, touch, /^Prompt Queue/)
+    await press(p, touch, /^Background Shells/)
+    await expect.poll(() => heads(other)).toEqual([['Prompt Queue 3', 'false'], ['Jobs 2', 'true'], ['Subagents 2', 'false'], ['Background Shells 17', 'false']])
+    // Folded, it has nothing the keyboard or a reader could still find, nor its Merge.
+    await expect.poll(() => p.locator('.queue-row').count()).toBe(0)
+    expect(await p.locator('.queue-merge').count()).toBe(0)
+    await p.reload()
+    await opened(p, touch, 4)
+    expect((await heads(p)).map(([, open]) => open)).toEqual(['false', 'true', 'false', 'false'])
+  } finally { await p.context().close(); await other.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('what failed in a folded part is said in its heading, and nothing where nothing did', async () => {
+  await has(PARTS, undefined, { undelivered: 'the thread is archived' })
+  const p = await at('phone', true)
+  try {
+    await opened(p, true, 4)
+    expect(await p.locator('.wait-trouble').count()).toBe(0)
+    for (const name of [/^Prompt Queue/, /^Jobs/]) await press(p, true, name)
+    await expect.poll(() => p.locator('.wait-trouble').allTextContents()).toEqual(['1 not delivered'])
+    await p.locator('.wait-panel').getByRole('button', { name: 'Prompt Queue 3 1 not delivered', exact: true }).waitFor()
+    await still(p, 'phone-trouble')
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!ready)('the only part stands open with nothing to fold, and does not fold under him when another comes', async () => {
+  await has(['shells'])
+  const p = await at('phone', true)
+  try {
+    await opened(p, true, 1)
+    expect(await p.locator('.wait-panel [aria-expanded]:not(.job-line)').count()).toBe(0)
+    expect(await p.locator('.work-row').count()).toBe(5)
+    await still(p, 'phone-one')
+    await has(['jobs', 'shells'])
+    const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background Shells/ })
+    await shells.waitFor()
+    expect(await shells.getAttribute('aria-expanded')).toBe('true')
+    await shells.tap()
+    await expect.poll(() => shells.getAttribute('aria-expanded')).toBe('false')
+  } finally { await p.context().close() }
+})
+
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens and folds in one even motion, the panel standing on the count`, async () => {
+  await has(PARTS, { queue: 2, shells: 4 })
+  const p = await at(size, touch, true)
+  try {
+    await opened(p, touch, 4)
+    for (const way of ['opens', 'folds'] as const) {
+      await p.evaluate(() => {
+        const w = window as unknown as { seen: number[][]; on: boolean }
+        w.seen = []; w.on = true
+        const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold')!.getBoundingClientRect().height]); if (w.on) requestAnimationFrame(look) }
+        requestAnimationFrame(look)
+      })
+      await press(p, touch, /^Background Shells/)
+      await p.waitForTimeout(700)
+      const seen = await p.evaluate(() => { const w = window as unknown as { seen: number[][]; on: boolean }; w.on = false; return w.seen })
+      expect(new Set(seen.map(([, bottom]) => Math.round(bottom! * 2))).size, way).toBe(1)
+      const heights = seen.map(([h]) => h!), rows = seen.map(([, , h]) => h!), whole = Math.max(...rows)
+      expect(whole).toBeGreaterThan(100)
+      // One way only, and the panel moves with the rows from the first frame to the last.
+      for (const list of [heights, rows]) for (let i = 1; i < list.length; i++) expect((list[i]! - list[i - 1]!) * (way === 'opens' ? 1 : -1), `${way} at frame ${i}`).toBeGreaterThanOrEqual(-0.6)
+      expect(rows.filter((h) => h > 2 && h < whole - 2).length, way).toBeGreaterThan(2)
+    }
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!ready)('the keyboard walks the headings, and folds and opens them', async () => {
+  await has(PARTS)
+  const p = await at('desktop', false)
+  try {
+    await opened(p, false, 4)
+    await press(p, false, /^Prompt Queue/)
+    await press(p, false, /^Jobs/)
+    await p.locator('.wait-sections').focus()
+    for (const name of PARTS) {
+      await p.keyboard.press('Tab')
+      expect(await p.evaluate(() => document.activeElement!.querySelector('.queue-title')?.textContent)).toBe(TITLE[name])
+    }
+    await p.keyboard.press('Enter')
+    await expect.poll(() => p.locator('.waiting-shells .work-row').count()).toBe(5)
+    await p.keyboard.press('Space')
+    await expect.poll(() => p.locator('.waiting-shells .work-row').count()).toBe(0)
+    expect(await p.locator('.wait-panel h3').count()).toBe(4)
+  } finally { await p.context().close() }
+})

@@ -103,8 +103,8 @@ for (const [name, size, app] of SIZES)
       await p.waitForTimeout(400)
       wrong.push(...await faults(p, '.waiting-jobs .job-row'))
       await capture('rows')
-      // Nothing else is in the list, so it has no heading, and every name starts on one line.
-      expect(await p.locator('.waiting-jobs .queue-title').count()).toBe(0)
+      // Nothing else is in the list, so there is nothing to fold, and every name starts on one line.
+      expect(await p.locator('.waiting-jobs .wait-heading button').count()).toBe(0)
       const lefts = await p.locator('.waiting-jobs .job-label').evaluateAll((all) => all.map((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().left) }))
       expect(lefts.length).toBeGreaterThan(1)
       expect(new Set(lefts).size).toBe(1)

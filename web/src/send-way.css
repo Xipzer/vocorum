@@ -163,59 +163,54 @@
   transition: clip-path var(--wait-out-t) var(--wait-out-ease);
 }
 @media (pointer: coarse) { .wait-body { --wait-row: 44px; } }
-.wait-panel[data-phone] > .wait-body { --wait-section-inset: 12px; --wait-row: 48px; }
-.wait-panel[data-phone] .wait-sections:has(> .queue-list) { padding-top: var(--wait-section-inset); }
+.wait-panel[data-phone] > .wait-body { --wait-row: 48px; }
 /* The count stands under the times as their sum: the rule over it says where the rows end. */
-.wait-sections::after { content: ''; position: absolute; inset: auto 1px var(--wait-foot); height: 1px; background: var(--line-card); }
-.wait-panel .wait-body .waiting-jobs .queue-rows {
-  padding: var(--wait-inset) calc(var(--wait-inset) - var(--lane)) var(--wait-inset) var(--wait-inset);
-  scroll-padding: var(--wait-inset);
-  /* A long list ends in the middle of a row, so that it is seen to go on; never more than eleven and a half. */
-  --rows-room: min(60vh, var(--wait-row) * 11.6 + var(--wait-inset), var(--wait-room, 100vh) - var(--wait-foot) - 2px);
-  --rows-h: calc(round(down, var(--rows-room) - var(--wait-inset) - var(--wait-row) / 2, var(--wait-row)) + var(--wait-row) / 2 + var(--wait-inset));
-  max-height: var(--rows-h);
-}
-.wait-panel .wait-body .waiting-jobs > .queue-head + .queue-rows { padding-top: 0; }
+.wait-body::after { content: ''; position: absolute; inset: auto 1px var(--wait-foot); height: 1px; background: var(--line-card); }
 .wait-panel[data-open] > .wait-body { clip-path: inset(0 round 9px); transition-duration: var(--wait-t); transition-timing-function: var(--wait-ease); }
-.wait-sections { display: contents; }
-/* When a job expands, reveal its already laid-out rows through the moving
-   edge. Only the available room (less the count and the two 1px edges),
-   not an intermediate animation height, should constrain the scroller. */
-.wait-panel:not([data-phone]) .wait-sections:has(> .waiting-jobs:only-child) {
-  display: block;
-  min-height: 0;
-  overflow: clip;
-  & > .waiting-jobs { max-height: calc(var(--wait-room) - var(--wait-foot) - 2px); }
-}
-.wait-sections > .queue-list { flex: 1 1 auto; width: 100%; max-width: none; }
-.wait-body .queue-rows { flex-grow: 1; }
-/* Reserve room for complete, pannable rows before splitting spare space. In
-   very short windows the sections can travel together above the fixed count. */
-.wait-panel[data-phone] .wait-sections:has(.waiting-jobs + .queue-list),
-.wait-panel[data-phone][data-compact] .wait-sections {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden auto;
+/* All it holds is one list that scrolls as one. The list is as tall as it will be from its first frame, and the panel's
+   moving edge shows more or less of it: only the room there is bounds it, never a height on the way. */
+.wait-view { flex: 0 1 auto; min-height: 0; overflow: clip; border-radius: 9px 9px 0 0; }
+.wait-sections {
+  --rows-h: calc(var(--wait-room, 100vh) - var(--wait-foot) - 2px);
+  --wait-end: calc(var(--wait-inset) - var(--lane));
+  max-height: min(var(--rows-h), 60vh, 560px);
+  overflow: hidden var(--lane-y);
   overscroll-behavior: contain;
-  touch-action: pan-y;
-  & > :is(.waiting-jobs, .queue-list) { flex: none; }
-  & .queue-rows {
-    flex: none;
-    /* Swiping either inset moves the whole panel, even beside a long list. */
-    margin-inline: var(--wait-inset) calc(var(--wait-inset) - var(--lane));
-    padding-inline: 0;
-    /* Budget for both headings, switch and count, with at least two job lines. */
-    max-height: max(88px, calc((var(--wait-room) - 216px) / 2));
-    overscroll-behavior: auto;
-  }
+  outline: none;
 }
-.wait-panel[data-phone][data-compact] > .wait-body {
-  --wait-section-inset: 6px;
-  & .queue-head { padding-bottom: 4px; }
-  & .queue-auto { margin-block: 0; padding-block: 4px; }
-  & .queue-auto-label { font-size: 14px; }
+.wait-panel[data-phone] .wait-sections { max-height: var(--rows-h); touch-action: pan-y; }
+/* One part of it (WaitSection.tsx). Its heading is as tall as a row to press with its words in the middle, so the air over
+   and under them is one measure, folded or open, first or last, whatever stands before it. */
+.wait-section + .wait-section { border-top: 1px solid var(--line-card); }
+.queue-head { display: flex; align-items: center; gap: 8px; min-height: max(var(--wait-row), 40px); padding-inline-end: var(--wait-end); }
+.wait-heading { display: contents; font: inherit; }
+.wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: start; }
+.wait-name > * { flex: none; }
+.wait-name > svg { color: var(--text-muted); transition: rotate var(--fold-turn) ease; }
+.wait-name[aria-expanded='false'] > svg { rotate: -90deg; }
+.wait-name:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -4px; border-radius: var(--r-control); }
+.wait-trouble { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-inline-start: auto; font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--danger-text); }
+.wait-trouble.warn { color: var(--warn-text); }
+@media (hover: hover) {
+  button.wait-name:hover :is(.queue-title, svg) { color: var(--text-strong); }
 }
+.wait-rows { padding-bottom: var(--wait-inset); }
+.wait-pending { padding-block: var(--wait-inset); }
+/* What opens in place (WaitSection.tsx, Fold), on the panel's own clocks (--panel-in with --ease-out, --panel-out with
+   --panel-out-ease); with reduced motion, at once. */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--panel-out) var(--panel-out-ease), opacity var(--panel-out) var(--panel-out-ease);
+}
+.fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition-duration: var(--panel-in);
+  transition-timing-function: var(--ease-out);
+}
+.fold-clip { min-height: 0; min-width: 0; overflow: hidden; }
 .strip-count:focus-visible, .queue-main:focus-visible, .queue-parts-more:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
 
 /* A narrow chat (a board docked beside it): the sleep's reason goes first. */
@@ -274,23 +269,15 @@
   .message-head .queue-tag.bad { margin-left: 0; }
 }
 
-/* The queue: a menu's surface above the message box, a bottom sheet on a phone. */
-.sheet.queue-sheet { max-width: none; padding: 0; overflow: hidden; }
-/* Given less height than it takes, only its rows give way and scroll: its head stays, and its
-   switch row stays as its foot. */
-.queue-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; max-width: calc(100vw - 16px); }
-.queue-list > * { flex: none; }
-.queue-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px 8px; }
 /* Merge, with how many it takes: a row button at the head's right edge, 32px on a desktop. Off
    with its reason said under the head when fewer than two can go. */
-.queue-head:has(.queue-merge) { align-items: center; padding-top: 8px; padding-bottom: 6px; padding-right: 8px; }
-.queue-merge { margin-left: auto; height: var(--button-h-inline); padding: 0 12px; font: 500 14px/18px var(--font); }
+.queue-merge { flex: none; height: var(--button-h-inline); padding: 0 12px; font: 500 14px/18px var(--font); }
 .queue-merge[aria-disabled='true'] { opacity: var(--disabled-opacity); pointer-events: none; }
 .queue-merge-note, .queue-merge-says { font: 400 12px/16px var(--font); color: var(--text-muted); }
 .queue-merge-says { margin: 0 16px 6px; }
 .queue-merge-note.failed { color: var(--danger-text); }
 /* Merge by themselves: its words on the left, the switch at the right edge, under the list. */
-.queue-auto { display: flex; align-items: center; gap: 12px; margin: 0 8px 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line-raised); --set-switch: 40px; --set-knob: 18px; }
+.queue-auto { display: flex; align-items: center; gap: 12px; margin: 8px var(--wait-end) 0 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line-raised); --set-switch: 40px; --set-knob: 18px; }
 .queue-auto-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .queue-auto-label { font: 500 14px/18px var(--font); color: var(--text-strong); }
 .queue-auto-sub { font: 400 12px/16px var(--font); color: var(--text-muted); }
@@ -299,11 +286,9 @@
 @keyframes queue-why { from { color: var(--text-strong); } }
 .queue-title { font: 600 12px/16px var(--font); color: var(--text-muted); }
 .queue-total { font: 400 12px/16px var(--font); color: var(--text-faint); }
-.queue-stale { margin: 0 8px 4px; padding: 6px 8px; border-radius: var(--r-inline); background: var(--fill-hover); font: 400 12px/16px var(--font); color: var(--text-muted); }
-.queue-empty, .queue-more { padding: 4px 16px 16px; font-size: 13px; color: var(--text-muted); }
-.queue-rows { flex: 0 1 auto; min-height: 0; list-style: none; margin: 0; padding: 0 calc(8px - var(--lane)) 8px 8px; max-height: min(60vh, 560px); overflow: hidden var(--lane-y); overscroll-behavior: contain; outline: none; }
-/* A scrolled, translated row must not intercept the heading or merge switch. */
-.queue-list > .queue-rows { clip-path: inset(0); }
+.queue-stale { margin: 0 var(--wait-end) 4px 8px; padding: 6px 8px; border-radius: var(--r-inline); background: var(--fill-hover); font: 400 12px/16px var(--font); color: var(--text-muted); }
+.queue-empty, .queue-more { padding: 4px 16px 8px; font-size: 13px; color: var(--text-muted); }
+.queue-rows { list-style: none; margin: 0; padding: 0 var(--wait-end) 0 8px; outline: none; }
 .queue-divider { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px; font: 600 12px/16px var(--font); color: var(--text-faint); }
 .queue-divider::after { content: ''; flex: 1; height: 1px; background: var(--line-raised); }
 .queue-row { position: relative; display: flex; align-items: flex-start; gap: 8px; min-height: var(--wait-row, 32px); padding: 0 8px; border-radius: var(--wait-row-r, var(--r-inline)); }
@@ -328,8 +313,8 @@
 .queue-why { color: var(--danger-text); }
 .queue-row[data-note='failed'] .queue-note { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-note { color: var(--warn-text); }
-/* Merge's waiting, in the title's place: in the middle of the head's row, as the title was. */
-.queue-head > .queue-merge-note { align-self: center; min-width: 0; }
+/* Merge's waiting, in the title's place. */
+.queue-head > .queue-merge-note { flex: 1; min-width: 0; padding-inline-start: 16px; }
 .queue-auto-sub.failed { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-line { opacity: 0.6; }
 .queue-top:not([data-hold]) { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
@@ -364,44 +349,39 @@
 }
 .queue-row[data-undelivered] .queue-pos { width: 8px; }
 
-/* Phone: the sheet's own width, two lines a row, the actions always there at 44pt. */
-.sheet-layer.phone .sheet.queue-sheet { padding: 8px 0 max(16px, env(safe-area-inset-bottom)); overflow: hidden; display: flex; flex-direction: column; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-list { max-width: none; min-height: 0; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-head { padding: 0 16px 12px; }
+/* Phone: two lines a row, the actions always there at 44pt. */
 /* A phone: Merge now is 36px drawn with a 44pt touch area; the switch row has the list's margins. */
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-head:has(.queue-merge) { padding: 0 8px 10px 16px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-merge { position: relative; height: var(--button-h-inline); font-size: var(--fs-small); }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-merge::after { content: ''; position: absolute; inset: var(--button-hit-inset) 0; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) :is(.queue-merge-note, .queue-merge-says) { font-size: 13px; line-height: 18px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-merge-says { margin: 0 16px 8px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-auto { margin: 4px 8px 8px; padding: 12px 8px 4px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-auto-label { font-size: 16px; line-height: 20px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-auto-sub { font-size: 13px; line-height: 18px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-title { font: 600 17px/22px var(--font); color: var(--text-strong); }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-total { font-size: 15px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-stale { margin: 0 8px 8px; padding: 8px; border-radius: var(--r-control); font-size: 13px; line-height: 18px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-rows { padding: 0 calc(8px - var(--lane)) 0 8px; max-height: 60dvh; touch-action: pan-y; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-row { min-height: 56px; padding: 0 0 0 8px; align-items: center; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-row[data-undelivered] { padding-left: 16px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-pos { padding-top: 0; align-self: flex-start; margin-top: 10px; }
+.wait-panel[data-phone] .queue-merge { position: relative; height: var(--button-h-inline); font-size: var(--fs-small); }
+.wait-panel[data-phone] .queue-merge::after { content: ''; position: absolute; inset: var(--button-hit-inset) 0; }
+.wait-panel[data-phone] :is(.queue-merge-note, .queue-merge-says) { font-size: 13px; line-height: 18px; }
+.wait-panel[data-phone] .queue-merge-says { margin: 0 16px 8px; }
+.wait-panel[data-phone] .queue-auto { padding: 12px 8px 4px; }
+.wait-panel[data-phone] .queue-auto-label { font-size: 16px; line-height: 20px; }
+.wait-panel[data-phone] .queue-auto-sub { font-size: 13px; line-height: 18px; }
+.wait-panel[data-phone] .queue-title { font: 600 17px/22px var(--font); color: var(--text-strong); }
+.wait-panel[data-phone] .queue-total { font-size: 15px; }
+.wait-panel[data-phone] .queue-stale { margin-bottom: 8px; padding: 8px; border-radius: var(--r-control); font-size: 13px; line-height: 18px; }
+.wait-panel[data-phone] .queue-row { min-height: 56px; padding: 0 0 0 8px; align-items: center; }
+.wait-panel[data-phone] .queue-row[data-undelivered] { padding-left: 16px; }
+.wait-panel[data-phone] .queue-pos { padding-top: 0; align-self: flex-start; margin-top: 10px; }
 /* The item's own line wraps: who and when, then the text on a line of its own. For that line's
    children only: said of every .queue-text, the full-width basis that never shrinks also took a
    merged item's parts, whose one-line rows then ran past the panel and scrolled it sideways. */
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line { flex-wrap: wrap; row-gap: 0; font-size: 15px; line-height: 20px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line > .queue-who { max-width: 60%; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line > .queue-text { order: 5; flex: 0 0 100%; color: var(--text-muted); }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-why, :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-note { font-size: 13px; line-height: 18px; }
+.wait-panel[data-phone] .queue-line { flex-wrap: wrap; row-gap: 0; font-size: 15px; line-height: 20px; }
+.wait-panel[data-phone] .queue-line > .queue-who { max-width: 60%; }
+.wait-panel[data-phone] .queue-line > .queue-text { order: 5; flex: 0 0 100%; color: var(--text-muted); }
+.wait-panel[data-phone] .queue-why, .wait-panel[data-phone] .queue-note { font-size: 13px; line-height: 18px; }
 /* The actions stand beside the head row's words, in the middle of their height. */
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-top { align-items: center; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-actions { padding-top: 0; gap: 0; margin-right: 0; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-actions .icon-button { width: 44px; height: 44px; border-radius: var(--r-control); }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-actions .icon-button > svg { width: var(--lh-small); height: var(--lh-small); }
+.wait-panel[data-phone] .queue-top { align-items: center; }
+.wait-panel[data-phone] .queue-actions { padding-top: 0; gap: 0; margin-right: 0; }
+.wait-panel[data-phone] .queue-actions .icon-button { width: 44px; height: 44px; border-radius: var(--r-control); }
+.wait-panel[data-phone] .queue-actions .icon-button > svg { width: var(--lh-small); height: var(--lh-small); }
 /* The parts end where the switch row does; "N more" is 28pt drawn with a 44pt touch area. */
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-box { margin-right: 8px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-part { font-size: 13px; line-height: 18px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-part > .queue-text { color: var(--text-muted); }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-more { position: relative; height: 28px; font-size: 13px; }
-:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-more::after { content: ''; position: absolute; inset: -8px 0; }
+.wait-panel[data-phone] .queue-parts-box { margin-right: 8px; }
+.wait-panel[data-phone] .queue-part { font-size: 13px; line-height: 18px; }
+.wait-panel[data-phone] .queue-part > .queue-text { color: var(--text-muted); }
+.wait-panel[data-phone] .queue-parts-more { position: relative; height: 28px; font-size: 13px; }
+.wait-panel[data-phone] .queue-parts-more::after { content: ''; position: absolute; inset: -8px 0; }
 
 /* The list is there or not there: no growing, no turning. */
 

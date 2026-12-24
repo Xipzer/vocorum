@@ -62,7 +62,10 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     // Nothing is asked of the machine until the list is open.
     expect(asked.length).toBe(before)
     await press(p.locator('.strip-count'))
-    const list = p.locator('.waiting-jobs'), rows = list.locator('.job-entry')
+    const list = p.locator('.wait-sections'), rows = list.locator('.job-entry')
+    // What it runs beside its jobs is the name and the number of it, until he opens it.
+    await expect.poll(() => rows.count()).toBe(1)
+    for (const name of [/^Subagents 1/, /^Background Shells 2/]) await press(list.getByRole('button', { name }))
     await expect.poll(() => rows.count()).toBe(4)
     // Each answer works the times out anew; what a row said stands, and never goes back.
     items = items.map((i) => ({ ...i, startedAt: i.startedAt + 9_000 }))
@@ -70,12 +73,12 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     const said = await since(), polled = asked.length
     await expect.poll(() => asked.length, { timeout: 12_000 }).toBeGreaterThan(polled + 1)
     expect(await since()).toBe(said)
-    // A shell that reports to a job is that job's row; the one panel's section has no head of its own.
+    // A shell that reports to a job is that job's row, not one more among the shells.
     expect(await list.getByText('Read the place of each photo').count()).toBe(1)
-    expect(await list.locator('.queue-head').count()).toBe(0)
+    expect(await list.locator('.queue-title').allTextContents()).toEqual(['Jobs', 'Subagents', 'Background Shells'])
     expect(await list.innerText()).toContain('812 done')
     expect(await list.innerText()).toMatch(/Nothing new for 41m/)
-    expect(await rows.filter({ hasText: 'same beach' }).innerText()).toMatch(/agent[\s\S]*12m/i)
+    expect(await rows.filter({ hasText: 'same beach' }).innerText()).toMatch(/12m/)
     await still(p, `${mode}-list`)
     const small = rows.filter({ hasText: 'small copies' })
     await press(small.locator('.job-line'))
@@ -121,7 +124,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
 
 // Fifteen rows, some named, some silent for long, some that never printed.
 const many = (n: number): Item[] => Array.from({ length: n }, (_, i) => ({
-  id: `sh_${i}`, kind: i === 4 ? 'task' : 'shell', title: i % 3 ? `Sort the photos of beach ${i}` : `sort.sh ${i}, a long name that takes more room than one row has on any screen, cut at its end`,
+  id: `sh_${i}`, kind: 'shell', title: i % 3 ? `Sort the photos of beach ${i}` : `sort.sh ${i}, a long name that takes more room than one row has on any screen, cut at its end`,
   startedAt: ago(40 - i), ...(i % 4 === 0 && { line: `photo ${i} of 90`, lineAt: ago(0) }), ...(i % 4 === 1 && { line: 'waits for a free place', lineAt: ago(39 - i > 12 ? 12 : 39 - i) }), ...(i % 4 === 2 && { line: 'done', lineAt: ago(40 - i) }),
 }))
 for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: the rows stand alike, with the same room on every side; what works comes first, and nothing is said twice`, async () => {
@@ -140,23 +143,21 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await expect.poll(() => rows.count()).toBe(15)
     const look = () => p.evaluate(() => {
       const box = (el: Element) => el.getBoundingClientRect()
-      const panel = box(document.querySelector('.wait-panel')!), list = document.querySelector('.waiting-jobs .queue-rows')!, all = [...document.querySelectorAll('.work-row')]
+      const panel = box(document.querySelector('.wait-panel')!), list = document.querySelector('.wait-sections')!, head = document.querySelector('.queue-head')!, all = [...document.querySelectorAll('.work-row')]
       const ends = [...document.querySelectorAll('.work-age')].map((el) => Math.round(box(el).right * 2) / 2)
       list.scrollTop = list.scrollHeight
       const under = box(list).bottom - box(all.at(-1)!).bottom
       list.scrollTop = 0
       const first = box(all[0]!)
-      return { gaps: [first.top - panel.top, first.left - panel.left, panel.right - first.right, under + 1].map((v) => Math.round(v * 2) / 2), heights: [...new Set(all.map((el) => box(el).height))],
-        steps: [...new Set(all.slice(1).map((el, i) => box(el).top - box(all[i]!).top))], ends: [...new Set(ends)], seen: (box(list).height - 8) / first.height, all: list.scrollHeight }
+      return { gaps: [first.top - box(head).bottom + 9, first.left - panel.left, panel.right - first.right, under + 1].map((v) => Math.round(v * 2) / 2), heights: [...new Set(all.map((el) => box(el).height))],
+        steps: [...new Set(all.slice(1).map((el, i) => box(el).top - box(all[i]!).top))], ends: [...new Set(ends)], seen: box(list).height / first.height }
     })
     const { gaps, heights, steps, ends, seen } = await look()
-    // One pixel of rule, eight of room.
+    // The rows begin where their heading ends; else one pixel of rule, eight of room.
     expect(gaps).toEqual([9, 9, 9, 9])
     expect([heights, steps]).toEqual(mode === 'desktop' ? [[32], [32]] : mode === 'phone' ? [[48], [48]] : [[44], [44]])
     expect(ends).toHaveLength(1)
-    // More than fit end in the middle of a row.
-    expect(seen % 1).toBeCloseTo(0.5, 1)
-    expect(seen).toBeLessThan(12)
+    expect(seen).toBeLessThan(17.6)
     const said = await rows.evaluateAll((all) => all.map((el) => ({ quiet: el.hasAttribute('data-quiet'), text: (el as HTMLElement).innerText, age: el.querySelector('.work-age')!.textContent! })))
     // What works first; in each half the newest first.
     expect(said.map((r) => r.quiet)).toEqual([...said.map((r) => r.quiet)].sort())
@@ -171,7 +172,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     // Opened near its foot, it comes up whole, Stop with it.
     await press(rows.nth(3).locator('.job-line'))
     await rows.nth(3).locator('pre').first().waitFor()
-    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.job-stop')!.getBoundingClientRect(), b = el.closest('.queue-rows')!.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom })).toBe(true)
+    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.job-stop')!.getBoundingClientRect(), b = el.closest('.wait-sections')!.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom })).toBe(true)
   } finally { await p.context().close() }
 })
 
@@ -325,7 +326,7 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     expect(await foot.textContent()).toMatch(/11% ⋅ 4 bg shells ⋅/)
     expect(await foot.locator('.link-button').count()).toBe(0)
     await p.locator('.strip-count').click()
-    await expect.poll(() => p.locator('.waiting-jobs .job-entry').count()).toBe(4)
+    await expect.poll(() => p.locator('.wait-sections .job-entry').count()).toBe(4)
     await still(p, 'desktop-footer')
     await p.keyboard.press('Escape')
     await p.getByRole('button', { name: /^Agents/ }).first().click()
@@ -361,13 +362,16 @@ test.skipIf(!ready)('desktop: a row of either list ends at the same place, wheth
       await f.go(p, `#/c/${thread.id}`)
       await p.locator('.strip-count', { hasText: `${n} waiting` }).click()
       const lists = p.locator('.wait-panel[data-open] .queue-rows')
-      await expect.poll(() => lists.count()).toBe(2)
       await expect.poll(() => lists.locator('.queue-row').count()).toBe(n)
+      const shells = p.locator('.wait-panel').getByRole('button', { name: /^Background Shells/ })
+      if ((await shells.getAttribute('aria-expanded')) === 'false') await shells.click()
+      await expect.poll(() => lists.count()).toBe(2)
       await expect.poll(() => lists.locator('.work-row').count()).toBe(n)
       expect(await lists.evaluateAll((all) => all.map((el) => {
         const panel = el.closest('.wait-panel')!.getBoundingClientRect(), row = el.querySelector('.work-row, .queue-row')!.getBoundingClientRect()
-        return [Math.round(row.left - panel.left), Math.round(panel.right - row.right), el.scrollHeight > el.clientHeight]
-      }))).toEqual([[9, 9, n > 2], [9, 9, n > 2]])
+        return [Math.round(row.left - panel.left), Math.round(panel.right - row.right)]
+      }))).toEqual([[9, 9], [9, 9]])
+      expect(await p.locator('.wait-sections').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(n > 2)
       await still(p, `both-lists-${n}`)
       await p.keyboard.press('Escape')
       await expect.poll(() => lists.count()).toBe(0)

@@ -10,6 +10,7 @@ import { outsideWriter } from './switch-fence.ts'
 import type { Share } from './guests.ts'
 import { readItems, without, type ServerItem, type ServerOrder } from './server-order.ts'
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
+import type { OpenList, OpenLists } from './open-lists.ts'
 import { TIP_TIMES, TIPS_OFF, type Tip, type TipCounts } from './tips.ts'
 
 // How many messages a person can keep saved: the whole list is sent to each of their devices.
@@ -116,6 +117,13 @@ const SCHEMA = [
     channel_id TEXT NOT NULL,
     output INTEGER NOT NULL,
     PRIMARY KEY (user_id, channel_id)
+  )`,
+  // Which parts of the list over the message box a person folded or opened (open-lists.ts).
+  `CREATE TABLE IF NOT EXISTS user_open_lists (
+    user_id TEXT NOT NULL,
+    list TEXT NOT NULL,
+    open INTEGER NOT NULL,
+    PRIMARY KEY (user_id, list)
   )`,
   `CREATE TABLE IF NOT EXISTS poll_ballots (
     message_id TEXT NOT NULL, channel_id TEXT NOT NULL, user_id TEXT NOT NULL,
@@ -763,6 +771,14 @@ export class HubStore {
   async setOutputView(userId: string, channelId: string, output: boolean | null) {
     if (output === null) await this.db.execute({ sql: 'DELETE FROM user_output_views WHERE user_id = ? AND channel_id = ?', args: [userId, channelId] })
     else await this.db.execute({ sql: 'INSERT INTO user_output_views (user_id, channel_id, output) VALUES (?, ?, ?) ON CONFLICT(user_id, channel_id) DO UPDATE SET output = excluded.output', args: [userId, channelId, output ? 1 : 0] })
+  }
+
+  async openLists(userId: string): Promise<OpenLists> {
+    return Object.fromEntries((await this.rows('SELECT list, open FROM user_open_lists WHERE user_id = ?', [userId])).map((row) => [String(row['list']), Number(row['open']) === 1]))
+  }
+
+  async setOpenList(userId: string, list: OpenList, open: boolean) {
+    await this.db.execute({ sql: 'INSERT INTO user_open_lists (user_id, list, open) VALUES (?, ?, ?) ON CONFLICT(user_id, list) DO UPDATE SET open = excluded.open', args: [userId, list, open ? 1 : 0] })
   }
 
   async tips(userId: string): Promise<TipCounts> {

@@ -26,6 +26,7 @@ import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel, nameWith } from './text.ts'
+import type { OpenList, OpenLists } from '../../src/open-lists.ts'
 import { TIP_TIMES, TIPS_OFF, tipDue, type Tip, type TipCounts } from '../../src/tips.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
 import { goTo } from './layers.ts'
@@ -1246,6 +1247,17 @@ class Store {
     const was = this.data.state?.notifications?.settings[scopeId] ?? { level: null, muted_until: null }
     await this.notificationChoice(scopeId, () => this.notification(scopeId, current => ({ ...current, ...body })),
       () => this.notification(scopeId, () => was), () => api.setNotification(scopeId, body))
+  }
+
+  private showOpenLists(open_lists: OpenLists) {
+    if (this.data.state) this.set({ state: { ...this.data.state, open_lists } })
+  }
+
+  /** Folds or opens a part of the list over the message box, on all his devices. One that does not arrive is this page's alone. */
+  setOpenList(list: OpenList, open: boolean) {
+    const kept = this.data.state?.open_lists
+    this.showOpenLists({ ...kept, [list]: open })
+    if (kept) void api.setOpenList(list, open).catch(() => {})
   }
 
   private showTips(tips: TipCounts) {
@@ -3558,6 +3570,9 @@ class Store {
         this.set({ output: output === null ? rest : { ...rest, [id]: output } })
         break
       }
+      case 'OPEN_LISTS':
+        this.showOpenLists((d as { open_lists: OpenLists }).open_lists)
+        break
       case 'TIPS':
         this.showTips((d as { tips: TipCounts }).tips)
         break
@@ -4175,7 +4190,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.

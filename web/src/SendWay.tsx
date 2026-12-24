@@ -9,12 +9,13 @@
 // elsewhere there is nothing of this and the message box is as it always was.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { LoadingMark } from './LoadingRows.tsx'
+import { LoadingMark, LoadingRows } from './LoadingRows.tsx'
 import { useFades } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { runningCount, WorkLines } from './JobCard.tsx'
+import { FormError } from './ErrorNote.tsx'
+import { runningCount, useWork } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
@@ -34,6 +35,7 @@ import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { WaitSection } from './WaitSection.tsx'
 import { pressable } from './pressable.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
@@ -195,19 +197,14 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     lift.style.width = `${width}px`
     lift.style.right = `${s.right - right}px`
     lift.style.bottom = `${s.bottom - bottom}px`
-    // A single phone list leaves half the chat visible. Two lists need the room
-    // up to the header: both have their own heading and the queue has controls.
+    // A single phone list leaves half the chat visible. Several have the room up to the header.
     const pane = line.closest<HTMLElement>('.chat')
     if (pane) {
       const top = Math.max(0, pane.getBoundingClientRect().top)
       const header = pane.querySelector<HTMLElement>(':scope > .chat-header')
       const under = bottom - (header ? header.getBoundingClientRect().bottom : top) - ROOM_GAP
-      const mixed = el.querySelector('.waiting-jobs + .queue-list')
-      const room = isPhone && !mixed ? Math.min(under, Math.max((box.top - top) / 2, LEAST)) : under
-      // A wrapped explanation can leave less than a single 44px action in
-      // the list even with the keyboard down. Let those sections scroll too.
-      const notice = el.querySelector<HTMLElement>('.queue-merge-says, .queue-stale')
-      el.toggleAttribute('data-compact', isPhone && room < (mixed ? 340 : LEAST + (notice?.offsetHeight ?? 0)))
+      const several = el.querySelectorAll('.wait-section').length > 1
+      const room = isPhone && !several ? Math.min(under, Math.max((box.top - top) / 2, LEAST)) : under
       el.style.setProperty('--wait-room', `max(0px, ${Math.floor(room)}px - var(--notice-room, 0px))`)
     }
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
@@ -269,7 +266,11 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
       anim.onfinish = () => { if (growth.current?.anim === anim) growth.current = null }
       return { anim, from, to }
     }
+    // A part on its way open or folded gives the panel each frame's height itself.
+    const folds = () => el.getAnimations({ subtree: true }).some((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows')
+    const follow = new ResizeObserver(() => { if (!growth.current) rest = el.getBoundingClientRect().height })
     const ease = () => {
+      if (folds()) return
       const was = growth.current
       const at = el.getBoundingClientRect().height
       const time = Number(was?.anim.currentTime ?? 0)
@@ -283,8 +284,10 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     }
     const watch = new MutationObserver(ease)
     watch.observe(el, { childList: true, subtree: true, characterData: true })
+    follow.observe(el)
     return () => {
       watch.disconnect()
+      follow.disconnect()
       growth.current?.anim.cancel()
       growth.current = null
     }
@@ -337,10 +340,7 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
           <div className="wait-lift">
             <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Running'}>
               <div className="wait-body">
-                <div className="wait-sections">
-                  {n > 0 && <WorkLines thread={channelId} jobs={running} alone={!count} onTotal={tell} onJump={jump} />}
-              {count > 0 && <QueueList channelId={channelId} onJump={jump} phone={isPhone} onEdit={onEdit && (id => { setOpen(false); onEdit(id) })} />}
-                </div>
+                <WaitLists channelId={channelId} jobs={running} waiting={count > 0} phone={isPhone} onTotal={tell} onSections={place} onJump={jump} onEdit={onEdit && (id => { setOpen(false); onEdit(id) })} />
               </div>
             </div>
             <div className="wait-shadow" aria-hidden="true" />
@@ -358,7 +358,34 @@ const STARTED_MS = 4000
 // How long an action that was not done says so.
 const ACTION_FAILED_MS = 5000
 
-function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: string; width?: number; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void; phone: boolean }) {
+/** All the panel holds, in one list that scrolls as one. */
+function WaitLists({ channelId, jobs, waiting, phone, onTotal, onSections, onJump, onEdit }: { channelId: string; jobs: Job[]; waiting: boolean; phone: boolean; /** How many run, once told which shells report to a job. */ onTotal: (total: number) => void; /** One came or went. */ onSections: () => void; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
+  const work = useWork(channelId, jobs, onJump)
+  const known = [waiting, work.jobs.length, work.subagents.length, work.shells.length].filter(Boolean).length
+  const pending = !work.told && (work.failed || work.unknown > 0 || !known)
+  const sections = known + Number(pending)
+  const alone = sections === 1
+  useEffect(() => { if (work.told) onTotal(work.total) }, [work.told, work.total, onTotal])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(onSections, [sections])
+  return (
+    <div className="wait-view">
+      <div className="wait-sections" data-autofocus tabIndex={-1}>
+        {waiting && <QueueList channelId={channelId} alone={alone} onJump={onJump} phone={phone} onEdit={onEdit} />}
+        {work.jobs.length > 0 && <WaitSection list="jobs" title="Jobs" total={work.jobs.length} alone={alone} className="waiting-jobs"
+          trouble={work.stalled ? { text: `${work.stalled} stalled`, tone: 'warn' } : undefined}><div className="queue-rows">{work.jobs}</div></WaitSection>}
+        {work.subagents.length > 0 && <WaitSection list="subagents" title="Subagents" total={work.subagents.length} alone={alone} className="waiting-subagents"><div className="queue-rows">{work.subagents}</div></WaitSection>}
+        {work.shells.length > 0 && <WaitSection list="shells" title="Background Shells" total={work.shells.length} alone={alone} className="waiting-shells"><div className="queue-rows">{work.shells}</div></WaitSection>}
+        {pending && <div className="wait-section wait-pending">
+          {work.failed ? <FormError retry={work.again}>{'The machine did not say what runs.'}</FormError>
+            : <LoadingRows label="Loading what runs" className="work-loading" rows={Array.from({ length: alone ? Math.min(8, Math.max(1, work.unknown)) : 1 }, (_, i) => ({ name: 150 + (i % 3) * 40, lines: ['60%'] }))} />}
+        </div>}
+      </div>
+    </div>
+  )
+}
+
+function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: string; alone: boolean; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void; phone: boolean }) {
   const queue = useThreadQueue(channelId, true)
   const desktop = useDesktop()
   const grant = useGrant(channelId)
@@ -486,28 +513,23 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
   const divider = firstOther > 0 ? firstOther : -1
   // Added messages are read before the queue, in the order he sent them: none of the two moves past the other.
   const firstQueued = all.findIndex((r) => !r.item.add)
+  const undelivered = items.filter((i) => i.undelivered).length
 
   return (
-    <div className="queue-list" style={width ? { width } : undefined} onPointerDown={(e) => e.stopPropagation()}>
-      <div className="queue-head" data-row-action="">
-        {/* A press on Merge waits for the agent, and says what went wrong, here in the title's
-            place: a line added under the head grew the panel and moved its rows in one frame. */}
-        {merging?.what === 'all'
-          ? <span className={`queue-merge-note${merging.failed ? ' failed' : ''}`} role="status">{merging.failed ?? <WaitLine>Merging, waiting for the agent</WaitLine>}</span>
-          : <>
-              <span className="queue-title">Prompt Queue</span>
-              <span className="queue-total num">{items.length}</span>
-            </>}
-        {take.offered && (
-          <button type="button" className="button success queue-merge num" aria-disabled={!take.can || (merging && !merging.failed) || undefined} aria-description={take.why ?? undefined} onClick={() => void merge('all')} title={take.why ?? `Merge ${take.go} waiting messages into one, sent as one turn`}>
-            {take.label}
-          </button>
-        )}
-      </div>
+    <WaitSection list="queue" title="Prompt Queue" total={items.length + more} alone={alone} className="queue-list"
+      trouble={undelivered ? { text: `${undelivered} not delivered`, tone: 'bad' } : undefined}
+      // A press on Merge waits for the agent, and says what went wrong, here in the title's
+      // place: a line added under the head grew the panel and moved its rows in one frame.
+      says={merging?.what === 'all' && <span className={`queue-merge-note${merging.failed ? ' failed' : ''}`} role="status">{merging.failed ?? <WaitLine>Merging, waiting for the agent</WaitLine>}</span> || undefined}
+      aside={take.offered && (
+        <button type="button" className="button success queue-merge num" aria-disabled={!take.can || (merging && !merging.failed) || undefined} aria-description={take.why ?? undefined} onClick={() => void merge('all')} title={take.why ?? `Merge ${take.go} waiting messages into one, sent as one turn`}>
+          {take.label}
+        </button>
+      )}>
       {take.says && <div className="queue-merge-says num" role="status">{take.says}</div>}
       {stale && <div className="queue-stale num" role="status">{stale}</div>}
       {rows.length === 0 && <div className="queue-empty">Nothing is waiting.</div>}
-      <ol className="queue-rows" data-autofocus tabIndex={-1} {...liveRows}>
+      <ol className="queue-rows" {...liveRows}>
         {all.map(({ item, who, label, text, fork }, i) => {
           const n = notes[item.id]
           const gone = n?.kind === 'started'
@@ -582,7 +604,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
           <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} why={stale ? `Can't change now. ${stale}` : merging && !merging.failed ? 'Waiting for the agent' : null} onBlocked={() => setBlockedAt(Date.now())} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
         </div>
       )}
-    </div>
+    </WaitSection>
   )
 }
 

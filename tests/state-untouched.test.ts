@@ -66,6 +66,7 @@ test('the store writes into nothing it was given, at a load and at what happens 
     ['NOTIFICATION_SETTINGS_UPDATE', { scope_id: '71', level: 'nothing', muted_until: null }],
     ['THREAD_MEMBER_UPDATE', { id: '82', joined: true }],
     ['OUTPUT_VIEW', { id: '81', output: null }],
+    ['OPEN_LISTS', { open_lists: { shells: true } }],
     ['TIPS', { tips: { record: 1 } }],
     ['FAVOURITES_UPDATE', { favourites: [] }],
     ['MESSAGE_CREATE', { id: '902', channel_id: '81', author: other, content: 'hello', timestamp: '2026-12-22T00:00:00.000Z', mentions: [], attachments: [], embeds: [], type: 0 }],

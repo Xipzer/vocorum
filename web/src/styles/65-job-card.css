@@ -50,16 +50,6 @@
 :is(.job-card, .job-line).stalled .job-track > i {
   background: var(--warn-text);
 }
-/* The two sections share the height available above the composer. */
-.waiting-jobs {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1 1 auto;
-}
-.waiting-jobs:has(+ .queue-list) {
-  border-bottom: 1px solid var(--line-card);
-}
 .job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
 .job-cancel { justify-content: flex-end; gap: var(--r-inline); }
 /* On the card its word ends where the bar does, and its reach does not add to the card's padding. */
@@ -175,21 +165,6 @@
 @media (hover: hover) {
   .job-entry:has(> .job-line:hover) { background: var(--fill-menu-hover); }
 }
-/* The report opens under the row and folds back into it on the Waiting panel's own clocks
-   (--panel-in with --ease-out, --panel-out with --panel-out-ease); with reduced motion, at once. */
-.job-fold {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows var(--panel-out) var(--panel-out-ease), opacity var(--panel-out) var(--panel-out-ease);
-}
-.job-fold[data-open] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition-duration: var(--panel-in);
-  transition-timing-function: var(--ease-out);
-}
-.job-fold-clip { min-height: 0; overflow: hidden; }
 .job-entry .job-report {
   display: grid;
   gap: 4px;

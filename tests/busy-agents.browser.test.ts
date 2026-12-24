@@ -1097,7 +1097,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await types(page, ids.queue)
       await openList()
       await page.waitForTimeout(350)
-      const rows = await list.locator('.queue-rows').evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight, window: innerHeight, count: el.querySelectorAll('.queue-row').length }))
+      const rows = await page.locator('.wait-sections').evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight, window: innerHeight, count: el.querySelectorAll('.queue-row').length }))
       expect(rows.count).toBe(50)
       expect(await shownText(list.locator('.queue-more'))).toBe('and 13 more')
       expect(rows.shown).toBeLessThanOrEqual(Math.ceil(rows.window * 0.6))

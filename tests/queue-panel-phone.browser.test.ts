@@ -126,7 +126,9 @@ const room = (p: Page) => p.evaluate(() => {
   const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect()
   const panel = r('.wait-panel'), pane = document.querySelector('.wait-panel')!.closest('.chat')!.getBoundingClientRect()
   const last = [...document.querySelectorAll('.chat-history .message')].at(-1)!.getBoundingClientRect()
-  const rows = document.querySelector<HTMLElement>('.wait-panel .queue-rows')!
+  const rows = document.querySelector<HTMLElement>('.wait-panel .queue-rows')!, list = document.querySelector<HTMLElement>('.wait-sections')!
+  // The list's end, where its switch stands.
+  list.scrollTop = list.scrollHeight
   const foot = r('.wait-panel .queue-auto')
   const toggle = r('.wait-panel .queue-auto [role="switch"]')
   const hit = document.elementFromPoint(toggle.x + toggle.width / 2, toggle.y + toggle.height / 2)
@@ -136,7 +138,7 @@ const room = (p: Page) => p.evaluate(() => {
     header: r('.chat-header').bottom,
     // How much of the chat's last message shows between the header and the panel.
     lastShows: Math.min(last.bottom, panel.top) - Math.max(last.top, r('.chat-header').bottom),
-    rows: { shown: rows.clientHeight, all: rows.scrollHeight, bottom: rows.getBoundingClientRect().bottom },
+    rows: { shown: list.clientHeight, all: list.scrollHeight, bottom: rows.getBoundingClientRect().bottom },
     foot: { top: foot.top, bottom: foot.bottom },
     switchHit: Boolean(hit?.closest('.queue-auto')),
   }
@@ -188,7 +190,7 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
       expect.soft(line.x >= held.x - 0.5 && line.right <= held.right + 0.5 && line.y >= held.y - 0.5 && line.bottom <= held.bottom + 0.5).toBe(true)
 
       // At most half of what is above the message box, under the header, the chat's last message
-      // still showing above it; the rows scroll in the panel and the switch row is its foot.
+      // still showing above it; all of it scrolls in the panel, the switch row at its end.
       const at = await room(p)
       expect.soft(at.panel.height, state).toBeLessThanOrEqual(Math.ceil(at.above / 2))
       expect.soft(at.panel.top).toBeGreaterThanOrEqual(at.header)
@@ -452,7 +454,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('a diagonal vertical pan scroll
   try {
     await p.route('**/queue/actions', r => { calls.push(r.request().postDataJSON()); return r.fulfill({ json: { result: 'gone' } }) })
     await openPanel(p, true)
-    const list = p.locator('.wait-panel[data-open] .queue-rows')
+    const list = p.locator('.wait-panel[data-open] .wait-sections')
     const bounds = (await list.boundingBox())!
     const c = await p.context().newCDPSession(p)
     const points = (d: number) => [{ x: bounds.x + bounds.width * .64 - d * .38, y: bounds.y + bounds.height * .72 - d }]

@@ -82,6 +82,7 @@ import { chooseTalk, TALK_SETUP_FEATURE, talkChoice } from './talk-choice.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
 import { SERVICE_VERBS } from './services.ts'
+import { isOpenList } from './open-lists.ts'
 import { isTip } from './tips.ts'
 import { DOCK_FEATURE, dockClientRoute } from './dock-routes.ts'
 import { afterStep, readStep, without, withServers, type ServerOrder } from './server-order.ts'
@@ -431,6 +432,15 @@ export class ClientApi {
         await this.hub.store.countTip(v.userId, tip, body['done'] === true)
       }
       this.hub.events.send('TIPS', { tips: await this.hub.store.tips(v.userId) }, { userId: v.userId })
+      return send(204, undefined)
+    }
+    // A part of the list over the message box, folded or opened for all his devices (open-lists.ts).
+    if (method === 'PUT' && (params = match('/client/open-lists/:list', pathname))) {
+      const list = params['list'], open = (await readJson(req))['open']
+      if (!isOpenList(list)) throw new HttpError(404, 'Unknown list')
+      if (typeof open !== 'boolean') throw new HttpError(400, 'open must be true or false')
+      await this.hub.store.setOpenList(v.userId, list, open)
+      this.hub.events.send('OPEN_LISTS', { open_lists: await this.hub.store.openLists(v.userId) }, { userId: v.userId })
       return send(204, undefined)
     }
     // Resolve a single open roster, never a guild-wide membership index.
@@ -1173,6 +1183,7 @@ export class ClientApi {
       notifications: await this.sharedNotifications(userId),
       output: Object.fromEntries(Object.entries(await this.hub.store.outputViews(userId)).filter(([id]) => visible.has(id))),
       tips: await this.hub.store.tips(userId),
+      open_lists: await this.hub.store.openLists(userId),
       machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(userId) || categoryMachines.has(name.toLowerCase())),
       privacy: await this.hub.settings.privacy(userId),
       // The status this person chose and their custom status (Discord's user settings).

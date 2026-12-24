@@ -11,9 +11,8 @@ afterAll(async () => { if (f) await f.stop() })
 async function swipe(p: Page, list: Locator, gutter = false) {
   const cdp = await p.context().newCDPSession(p)
   const r = (await list.boundingBox())!
-  const clip = (await p.locator('.wait-sections').boundingBox())!
-  const x = r.x + (gutter ? 6 : r.width / 3), y = Math.min(clip.y + clip.height, r.y + r.height) - 8
-  expect(y - Math.max(r.y, clip.y)).toBeGreaterThan(12)
+  const x = r.x + (gutter ? 6 : r.width / 3), y = r.y + r.height - 8
+  expect(r.height).toBeGreaterThan(20)
   const before = await list.evaluate(el => el.scrollTop)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
   for (let i = 1; i <= 8; i++) {
@@ -29,7 +28,7 @@ async function swipe(p: Page, list: Locator, gutter = false) {
 
 for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320, 568]] as const) {
   // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
-  test.skipIf(!ready || engine !== 'chromium')(`${width}pt, ${mode}: jobs and queued prompts fit together and both scroll by touch`, async () => {
+  test.skipIf(!ready || engine !== 'chromium')(`${width}pt, ${mode}: jobs and queued prompts fit together and scroll by touch as one`, async () => {
     const thread = await f.demo.kimaki.threads.create({ name: `Check reports ${width} ${mode}` })
     const send = async (route: string, body: unknown, method = 'PUT') => {
       const r = await fetch(`${f.origin}/hub/${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -72,7 +71,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await atRest(p)
       await capture('one')
       expect(await lists.count()).toBe(2)
-      expect((await measure()).every(([client, scroll]) => client! >= scroll!)).toBe(true)
+      for (let i = 0; i < 3 && !await reachable(toggle); i++) await swipe(p, sections, true)
       expect(await reachable(toggle)).toBe(true)
       // A hold on the queued row opens its menu; Delete there asks first, and a tap beside the question keeps it.
       const row = panel.locator('.queue-row .hold-row').first()
@@ -91,7 +90,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await count.filter({ hasText: '16 running · 16 waiting' }).waitFor()
       await atRest(p)
       await capture('many')
-      for (const i of [0, 1]) await swipe(p, lists.nth(i))
+      for (const gutter of [false, true]) await swipe(p, sections, gutter)
       expect(await reachable(count)).toBe(true)
       if (app.ios) await appKeyboard(p, width === 440 ? 330 : 216)
       else await p.setViewportSize({ width, height: height - (width === 440 ? 330 : 216) })
@@ -100,17 +99,16 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await capture('keyboard')
       const header = (await p.locator('.chat > .chat-header').first().boundingBox())!
       expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height - 1)
-      for (let i = 0; i < 3 && !await reachable(toggle); i++) await swipe(p, sections, true)
+      for (let i = 0; i < 14 && !await reachable(toggle); i++) await swipe(p, sections, true)
       await expect.poll(() => reachable(toggle), { timeout: 2000 }).toBe(true)
       await capture('switch')
-      await swipe(p, lists.last())
       // With the keyboard still up the last job finishing leaves a usable queue.
       for (let i = 1; i <= 16; i++) await send(`jobs/${thread.id}/check-${i}`, { state: 'done' })
       await expect.poll(() => shownText(count)).toBe('16 waiting')
       await capture('single')
       expect(await lists.count()).toBe(1)
       expect(await lists.first().evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44)
-      if (!await reachable(toggle)) await swipe(p, sections, true)
+      for (let i = 0; i < 14 && !await reachable(toggle); i++) await swipe(p, sections, true)
       expect(await reachable(toggle)).toBe(true)
       expect(await reachable(count)).toBe(true)
       await count.tap()

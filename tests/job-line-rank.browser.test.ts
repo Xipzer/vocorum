@@ -117,7 +117,7 @@ async function tapGoes(p: Page, touch: boolean) {
   const count = p.locator('.status-line .strip-count')
   const queued = (await count.innerText()).includes('waiting')
   await (touch ? count.tap() : count.click())
-  const jobs = p.getByRole('region', { name: 'Running' })
+  const jobs = p.getByRole('region', { name: 'Jobs' })
   await jobs.waitFor()
   expect(await jobs.locator('.job-line').count()).toBe(2)
   expect(await jobs.innerText()).toContain('Stalled')
