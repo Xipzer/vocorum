@@ -8,6 +8,7 @@ import { Avatar } from '../Avatar.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { haptic } from '../haptics.ts'
+import { useWhenBack } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
 import { LoadingMark } from '../LoadingRows.tsx'
 import { isPrivate } from '../perms.ts'
@@ -47,7 +48,9 @@ function useAnswer<T>(ask: ((signal: AbortSignal) => Promise<T>) | null) {
     return () => stop.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, turn])
-  return [answer, () => setTurn((n) => n + 1)] as const
+  const again = () => setTurn((n) => n + 1)
+  useWhenBack(on && answer === false, again)
+  return [answer, again] as const
 }
 
 function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: string; onClose: () => void }) {

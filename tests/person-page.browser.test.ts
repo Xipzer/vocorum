@@ -235,6 +235,16 @@ check('nothing shared, no code used yet, nobody there, no answer: each says so',
   await silent.page.getByRole('button', { name: 'Try again' }).click()
   await row(silent.page, 'Garden').waitFor()
   await silent.p.context().close()
+  // Without a press, once he or the hub is back; and what was stopped elsewhere meanwhile is seen then too.
+  const back = await open('desktop', sam(), { fails: [`GET people/${SAM}/shares`] }), again = () => back.p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+  await back.page.getByText('The hub did not answer.').waitFor()
+  back.say.fails.clear()
+  await again()
+  await row(back.page, 'Garden').waitFor()
+  back.say.person = { ...sam(), shares: [] }
+  await again()
+  await row(back.page, 'Garden').waitFor({ state: 'detached' })
+  await back.p.context().close()
 }, 60_000)
 
 check('a hub that has guests switched off shows nothing of it and asks nothing', async () => {

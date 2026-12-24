@@ -8,6 +8,7 @@ import { Avatar } from '../Avatar.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { count, Ended, useUndoTime } from '../friends/Ended.tsx'
+import { onBack } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
 import { focusHome } from '../live-rows.ts'
 import { LoadingMark } from '../LoadingRows.tsx'
@@ -48,7 +49,9 @@ function usePerson(id: string) {
   useEffect(() => {
     void read()
     const off = store.onEvent((type, d) => { if (type === 'PERSON_SHARES' && d.user_id === id) void read() })
-    return () => { asks.current = -1; off() }
+    // What was told while the line was gone, and the first answer where none came.
+    const back = onBack(() => void read())
+    return () => { asks.current = -1; off(); back() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
   return [person, () => { setPerson(null); void read() }, read] as const
