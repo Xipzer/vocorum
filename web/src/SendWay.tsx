@@ -16,7 +16,7 @@ import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, ty
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { runningCount, WorkLines } from './JobCard.tsx'
-import { backgroundOf, onOpenBackground } from './background.ts'
+import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
@@ -306,7 +306,6 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, isPhone])
   const toggle = () => { if (open) setOpen(false); else { setOpen(true); setShown(true) } }
-  useEffect(() => onOpenBackground(channelId, () => { setOpen(true); setShown(true) }), [channelId])
   useLayer(open, () => setOpen(false))
   // A press anywhere else puts it away, as a menu.
   useEffect(() => {

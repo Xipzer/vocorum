@@ -2,7 +2,7 @@
 // are is always known, from the session. What they are is asked for only while the list is open, and one thing's output
 // only while that one is.
 
-import { createContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
 import { store, useStore } from './store.ts'
 
@@ -13,16 +13,6 @@ const NONE: BackgroundItem[] = []
 export const backgroundOf = (session: SessionSummary | undefined) => (session?.activity?.source === 'agent' ? session.activity.background ?? 0 : 0)
 /** The agent itself rests, and its work goes on. */
 export const inBackground = (session: SessionSummary | undefined) => backgroundOf(session) > 0 && !session!.activity!.working
-/** The thread whose history this is drawn in, for a run's footer that names what it left running. */
-export const BackgroundThread = createContext('')
-const lists = new Map<string, Set<() => void>>()
-/** Opens the list over that thread's message box, where one is drawn. */
-export const openBackground = (thread: string) => lists.get(thread)?.forEach((open) => open())
-export function onOpenBackground(thread: string, open: () => void) {
-  const all = lists.get(thread) ?? new Set()
-  lists.set(thread, all.add(open))
-  return () => { all.delete(open); if (!all.size && lists.get(thread) === all) lists.delete(thread) }
-}
 /** A thread's state as its dot shows it. What waits for him, failed or works says more. */
 export const shownState = (session: SessionSummary | undefined) => (!session ? 'idle' : (session.state === 'idle' || session.state === 'done') && inBackground(session) ? 'background' : session.state)
 export const useInBackground = (id: string) => useStore((d) => inBackground(d.sessions[id]))

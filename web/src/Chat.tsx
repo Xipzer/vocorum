@@ -27,7 +27,7 @@ import { RunLine } from './run-line.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
 import { duration } from '../../src/duration.ts'
-import { BackgroundThread, shownState, useInBackground } from './background.ts'
+import { shownState, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
@@ -3954,7 +3954,6 @@ export function Chat({
   return (
     <ModelChangeContext.Provider value={modelChange}>
     <LoginContext.Provider value={login}>
-    <BackgroundThread.Provider value={channel.id}>
     <ReplyPickerContext.Provider value={replyPicker}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
       // An open menu or dialog is the top layer and had Escape before this (layers.ts).
@@ -4375,7 +4374,6 @@ export function Chat({
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
     </ReplyPickerContext.Provider>
-    </BackgroundThread.Provider>
     </LoginContext.Provider>
     </ModelChangeContext.Provider>
   )

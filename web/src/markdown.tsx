@@ -15,7 +15,6 @@ import { hourCycle, plain } from './text.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
-import { LEFT_RUNNING, LeftRunning } from './LeftRunning.tsx'
 import { modelName } from './providers.tsx'
 import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
@@ -1044,7 +1043,6 @@ function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false
                   <span key={j}>
                     {j > 0 && <span className="meta-sep"> ⋅ </span>}
                     {model?.at === j ? <ModelBadge {...model.model} />
-                      : runFooter && LEFT_RUNNING.test(item) ? <LeftRunning count={parseInt(item)} />
                       : using && !j ? <span title={item}>using {modelName(using)}{using.effort && ` ${using.effort}`}</span> : inline(item, ctx, `${key}-${j}`)}
                   </span>
                 ))}
