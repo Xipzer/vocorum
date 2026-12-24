@@ -12,7 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Locator, type Page } 
 import { LOGIN, startTestHub, visit, vocorumLook, wholeState } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
-import { iosApp, IOS_USER_AGENT, MODES, overlayOn } from './fold-kit.ts'
+import { atRest, iosApp, IOS_USER_AGENT, MODES, overlayOn } from './fold-kit.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
@@ -79,6 +79,8 @@ afterAll(async () => {
 
 const dialog = (p: Page, name = 'Settings') => p.getByRole('dialog', { name })
 const openSettings = async (p: Page) => {
+  // A press while a closed page is still on its way out is that page's.
+  await atRest(p)
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   // A computer's Settings opens a menu with User settings; a phone's opens his profile sheet, whose dock holds Settings.
   await p.getByRole('button', { name: 'User settings' }).or(p.locator('.profile-dock button')).click()
