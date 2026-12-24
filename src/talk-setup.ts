@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import tls from 'node:tls'
 import { promisify } from 'node:util'
 import { readSecret, snowflake, type HubConfig, type HubPaths } from './config.ts'
@@ -213,7 +214,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
           }
           const out = await fs.promises.open(part, have ? 'a' : 'w', 0o600)
           try {
-            for await (const chunk of response.body) {
+            for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream) as AsyncIterable<Buffer>) {
               clearTimeout(late)
               late = setTimeout(() => stop.abort(new Error('no answer for a minute')), 60_000)
               if ((have += chunk.length) > file.bytes) break // Never more than was said: it is not the file.
@@ -277,10 +278,10 @@ async function withStore<T>(paths: HubPaths, fn: (store: import('./store.ts').Hu
 const OTHER_BOT = 'This hub already has a Talk bot that this command did not set up, or a backup brought it back without its key. To put this one in its place: vocorum talk setup --replace'
 
 /** A Talk bot that this program did not set up. */
-export const hasOwnBot = async (paths: HubPaths) => !readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN'] && withStore(paths, async (store) => (await store.listBots()).some((b) => b.machine === TALK_MACHINE && !b.revokedAt))
+export const hasOwnBot = async (paths: HubPaths, store: Pick<import('./store.ts').HubStore, 'listBots'>) => !readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN'] && (await store.listBots()).some((b) => b.machine === TALK_MACHINE && !b.revokedAt)
 
 async function checkBot(paths: HubPaths, replace: boolean) {
-  if (!replace && (await hasOwnBot(paths))) throw new Error(OTHER_BOT)
+  if (!replace && (await withStore(paths, (store) => hasOwnBot(paths, store)))) throw new Error(OTHER_BOT)
 }
 
 export async function makeBot(config: HubConfig, paths: HubPaths, replace: boolean) {

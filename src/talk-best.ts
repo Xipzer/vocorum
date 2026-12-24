@@ -10,6 +10,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { runningPid, writePid } from './folder-owner.ts'
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import type { Voice } from './talk/mouth.ts'
 
@@ -105,9 +106,14 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 
 /** Starts it and waits until it can hear and speak; `ended` once it is gone after that. It ends with this process. */
 export async function startBest(dir: string, ended: (why: string) => void): Promise<{ hears: string; voice: Voice; stop(): void }> {
+  // One whose Talk was killed: it would hold its part of the card.
+  const pid = path.join(dir, 'program.pid')
+  const before = runningPid(pid)
+  if (before) process.kill(before)
   const port = await freePort()
   const key = crypto.randomBytes(24).toString('hex')
   const child = spawn(programIn(dir), ['serve', '--host', '127.0.0.1', '--port', String(port), '--no-ui', '--device', 'cuda', '--asr-model', HEARS, '--asr.endpointing.enable=false', '--asr.streaming.rnnt_right_context', '1', '--tts-model', SPEAKS], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], env: { ...surroundings(dir), NEMO_SPEECH_HTTP_API_KEY: key } })
+  if (child.pid) writePid(pid, child.pid)
   const stop = () => void child.kill()
   process.once('exit', stop)
   let last = ''

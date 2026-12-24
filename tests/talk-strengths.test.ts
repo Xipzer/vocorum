@@ -81,6 +81,28 @@ test('a sentence he spoke over, and one Light cannot say, bring no change', asyn
   expect(why).toEqual(['gone'])
 })
 
+test('Best that takes a sentence and never answers: Light says it; one he spoke over in the meantime changes nothing', async () => {
+  const log: string[] = [], why: string[] = []
+  const parts = twoStrengths(async () => made('best', log, () => new Promise(() => {})), async () => made('light', log), (w) => void why.push(w), 80)
+  await parts.start('best', fine)
+  const cut = new AbortController()
+  const over = parts.voice('Zero.', cut.signal)
+  cut.abort()
+  await expect(over).rejects.toThrow()
+  expect(why).toEqual([])
+  await Promise.all([parts.voice('One.', signal), parts.voice('Two.', signal)])
+  expect(log).toEqual(['best ends', 'light: One.', 'light: Two.'])
+  expect(why).toHaveLength(1)
+})
+
+test('Light that fails is not started a second time', async () => {
+  let started = 0
+  const parts = twoStrengths(async () => { throw new Error('not asked for') }, async () => (started++, made('light', [], async () => { throw new Error('light failed') })), () => {})
+  await parts.start('light', fine)
+  await expect(parts.voice('Hello.', signal)).rejects.toThrow('light failed')
+  expect(started).toBe(1)
+})
+
 test('what the card lacks is said', () => {
   const cards = readCards('Example A, 4096, 3900\nExample B, 12282, 9000\n')
   expect(cards).toEqual({ name: 'Example B', totalMb: 12282, freeMb: 9000 })

@@ -285,7 +285,7 @@ export class TalkBot {
   private async post(room: Room, turn: Turn, text: string, half: Turn | null) {
     if (half?.id && !half.shown && Date.now() - half.at < JOINS_MS) {
       // The answer to the first half never came: what the agent was to learn with it goes with both.
-      turn.unheard = [...half.unheard, ...turn.unheard]
+      turn.unheard = [...half.unheard, ...turn.unheard].slice(-MOST_UNHEARD)
       const id = await postTurn(this.options, room, text, turn.unheard, half.id).catch((error: Error) => {
         if (error instanceof Refused) return null
         throw error

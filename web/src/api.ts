@@ -1074,6 +1074,8 @@ export type TalkSetup = {
   percent?: number
   /** What failed, or that Light stands in for Best. */
   why?: string
+  /** It was set up by hand there: nothing can be chosen here. */
+  by_hand?: true
   /** `off`: why it cannot run on that computer. `download_gb`: what is still missing there. */
   options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number }>
 }

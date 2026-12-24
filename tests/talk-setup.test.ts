@@ -1,6 +1,7 @@
 // `vocorum talk` (src/talk-setup.ts): what is in the way is said in plain words, a download is only taken
 // when it is the file named, and setup and remove touch no Talk bot but their own.
 
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -10,7 +11,8 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkSlow, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
 import { chooseTalk, talkChoice } from '../src/talk-choice.ts'
-import { writePid } from '../src/folder-owner.ts'
+import { thisProcess, writePid } from '../src/folder-owner.ts'
+import { initHub } from '../src/config.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39', cpu: 'sse2 avx avx2', memory: 16 * 1024 ** 3, free: 50e9 }
@@ -150,24 +152,56 @@ test('the app: the owner alone sees and chooses; what cannot run is refused with
     expect((await owner.json('/client/talk/setup')).state).toBe('none')
     expect((await member.fetch('/client/talk/setup')).status).toBe(403)
     expect([await put(member, 'none'), await put(owner, 'loud'), await put(owner, 'none')]).toEqual([403, 400, 200])
-    const first = await talkChoice(paths)
+    const first = await talkChoice(paths, t.hub.store)
     expect(first).toMatchObject({ state: 'none', strength: null })
     expect(first.options.map((o) => o.id)).toEqual(['best', 'light'])
     const progress = path.join(paths.root, 'talk-setup.json')
-    fs.writeFileSync(progress, JSON.stringify({ strength: 'light', at: new Date().toISOString(), pid: process.pid, percent: 40 }))
-    expect(await talkChoice(paths)).toMatchObject({ state: 'loading', strength: 'light', percent: 40 })
-    fs.writeFileSync(progress, JSON.stringify({ strength: 'light', at: new Date().toISOString(), pid: 4194304, percent: 40 }))
-    expect(await talkChoice(paths)).toMatchObject({ state: 'failed', why: expect.stringMatching(/goes on where it stopped/) })
-    fs.writeFileSync(progress, JSON.stringify({ strength: 'light', at: new Date().toISOString(), pid: process.pid, failed: 'No room.' }))
-    expect(await talkChoice(paths)).toMatchObject({ state: 'failed', why: 'No room.' })
+    fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), percent: 40 }))
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'loading', strength: 'light', percent: 40 })
+    fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), started: 'another', percent: 40 }))
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', why: expect.stringMatching(/goes on where it stopped/) })
+    fs.writeFileSync(progress, JSON.stringify({ id: 'x', strength: 'light', at: new Date().toISOString(), ...thisProcess(), failed: 'No room.' }))
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', why: 'No room.' })
     // Off clears it.
-    expect((await chooseTalk(paths, 'none')).state).toBe('none')
+    expect((await chooseTalk(paths, t.hub.store, 'none')).state).toBe('none')
     // A Talk bot from elsewhere is not touched.
     await t.hub.store.addBot('talk')
-    const other = await talkChoice(paths)
+    const other = await talkChoice(paths, t.hub.store)
     expect(other).toMatchObject({ state: 'on', strength: null })
     expect(other.options.every((o) => o.off)).toBe(true)
-    await expect(chooseTalk(paths, 'light')).rejects.toThrow(/set up by hand/)
+    await expect(chooseTalk(paths, t.hub.store, 'light')).rejects.toThrow(/set up by hand/)
+    await expect(chooseTalk(paths, t.hub.store, 'none')).rejects.toThrow(/set up by hand/)
+    expect(other.by_hand).toBe(true)
+    expect((await t.hub.store.listBots()).some((b) => b.machine === 'talk' && !b.revokedAt)).toBe(true)
+  } finally {
+    await t.cleanup()
+  }
+}, 60_000)
+
+test('a choice taken back ends its job, also one that was only starting, and what that one runs', async () => {
+  const t = await startTestHub()
+  const { paths } = t.hub.options
+  const file = path.join(paths.root, 'talk-setup.json')
+  const write = (more: object) => fs.writeFileSync(file, JSON.stringify({ id: 'first', strength: 'light', at: new Date().toISOString(), ...more }))
+  const cli = path.resolve(import.meta.dirname, '../bin/vocorum.js')
+  const job = (id: string) => spawnSync(process.execPath, [cli, 'talk', 'setup', '--for-app', id, '--light'], { encoding: 'utf8', timeout: 30_000, env: { ...process.env, VOCORUM_DIR: paths.root } })
+  try {
+    initHub(paths, { port: t.hub.port })
+    // Its choice is gone, or is another one now, before it said a word.
+    expect(job('first').stdout).toMatch(/Another choice was made/)
+    write({ id: 'second' })
+    expect(job('first').stdout).toMatch(/Another choice was made/)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ id: 'second' })
+    // One that runs, with a program of its own.
+    const running = spawn('sh', ['-c', 'sleep 60 & echo $!; wait'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = Number(await new Promise((resolve) => running.stdout.once('data', (text) => resolve(String(text)))))
+    const pidFile = path.join(paths.root, 'running.pid')
+    writePid(pidFile, running.pid!)
+    const [, started] = fs.readFileSync(pidFile, 'utf8').split('\n')
+    write({ pid: running.pid, started })
+    expect((await talkChoice(paths, t.hub.store)).state).toBe('loading')
+    expect((await chooseTalk(paths, t.hub.store, 'none')).state).toBe('none')
+    await expect.poll(() => [running.pid!, child].map((pid) => { try { return process.kill(pid, 0) && fs.readFileSync(`/proc/${pid}/stat`, 'utf8').includes(') Z') === false } catch { return false } })).toEqual([false, false])
   } finally {
     await t.cleanup()
   }

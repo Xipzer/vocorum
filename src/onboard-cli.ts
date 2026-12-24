@@ -759,9 +759,9 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     if (sub === 'setup') {
       const strength = flags['best'] === true ? 'best' : flags['light'] === true ? 'light' : undefined
-      if (flags['for-app'] === true) {
+      if (typeof flags['for-app'] === 'string') {
         const { talkSetupJob } = await import('./talk-choice.ts')
-        await talkSetupJob(requireConfig(), paths, strength ?? 'light')
+        await talkSetupJob(requireConfig(), paths, strength ?? 'light', flags['for-app'])
         return true
       }
       const { ask } = await import('./ask.ts')

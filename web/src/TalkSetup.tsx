@@ -62,7 +62,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
       <Radios<Choice>
         name="talk-setup"
         label="Talk"
-        value={asked ?? now.strength ?? 'none'}
+        value={asked ?? now.strength ?? (now.by_hand ? null : 'none')}
         saving={saving}
         onChange={(to) => (to === 'none' || of(to).download_gb === 0 ? void pick(to) : setAsked(to))}
         options={[
@@ -70,10 +70,10 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
             const { recommended, off, download_gb, memory_gb } = of(id)
             return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${gb(memory_gb)} of memory${id === 'best' ? ' on the NVIDIA card' : ''}.` }
           }),
-          { id: 'none' as const, label: 'Off' },
+          { id: 'none' as const, label: 'Off', off: now.by_hand ? of('light').off : null },
         ]}
       />
-      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)} />}
+      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small></Confirm>}
       <Feedback text={feedback.text} />
     </>
   )

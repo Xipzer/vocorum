@@ -54,6 +54,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, a
     await layer.getByRole('button', { name: 'Cancel' }).click()
     expect(await group.getByRole('radio', { name: /^Off/ }).isChecked()).toBe(true)
     await pick('Best (recommended)')
+    expect(await layer.getByRole('link', { name: 'licences of its makers' }).getAttribute('href')).toMatch(/docs\/talk\.md#whose-work/)
+    await still(p, `talk-setup-asked-${size}`)
     await layer.getByRole('button', { name: 'Download' }).click()
     await layer.getByText('Getting Best ready, 34%. You can go on meanwhile.').waitFor()
     expect(chosen).toEqual(['best'])
@@ -89,3 +91,13 @@ test.skipIf(!ready)('what is here already is changed without a question, and a h
     await q.context().close()
   } else await p.context().close()
 }, 60_000)
+
+test.skipIf(!ready || !behaviour)('set up by hand: nothing is ticked, and Off cannot be chosen either', async () => {
+  const off = 'Talk was set up by hand on this hub, and is changed there.'
+  const { p, chosen, group } = await page('desktop', { state: 'on', strength: null, by_hand: true, why: `On. ${off}`, options: [{ ...best, recommended: false, off }, { ...light, off }] })
+  expect(await group.getByRole('radio', { checked: true }).count()).toBe(0)
+  await group.getByText('Off', { exact: true }).dispatchEvent('click')
+  expect(chosen).toEqual([])
+  expect(await group.getByText(off).count()).toBe(3)
+  await p.close()
+})

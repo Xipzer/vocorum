@@ -752,10 +752,10 @@ export class ClientApi {
     // what is named with its hash in the hub itself.
     if (pathname === '/client/talk/setup' && (method === 'GET' || method === 'PUT')) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets up Talk')
-      if (method === 'GET') return send(200, await talkChoice(this.hub.options.paths))
+      if (method === 'GET') return send(200, await talkChoice(this.hub.options.paths, this.hub.store))
       const { strength } = await readJson<{ strength?: unknown }>(req)
       if (strength !== 'best' && strength !== 'light' && strength !== 'none') throw new HttpError(400, 'strength: best, light or none')
-      return send(200, await chooseTalk(this.hub.options.paths, strength))
+      return send(200, await chooseTalk(this.hub.options.paths, this.hub.store, strength))
     }
     // Before the app says under his message in Home #general that an agent will answer it.
     if (method === 'PUT' && pathname === '/client/setup/machine/promised') {

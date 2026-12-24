@@ -15,7 +15,7 @@
 // last minute, that nobody has answered or reacted to; the line a run begins with is no answer. Else 409.
 
 // `unheard`: the agent's answers he has not heard, or not from the quoted words on. What he has read meanwhile is
-// left out (voice.ts hasRead); the rest goes with this one message to the agent, and to nobody who reads the chat.
+// left out (voice.ts hasRead); the rest is for the agent, with this one message (postMessage does not hand it on yet), and for nobody who reads the chat.
 
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
