@@ -33,7 +33,7 @@ beforeAll(async () => {
     asked.push(p.d)
     const { open, stop } = p.d
     if (stop) items = items.filter((i) => i.id !== stop)
-    void bot(`/hub/background/${p.d.request}`, 'PUT', { items, ...(open && { opened: { id: open, command: 'node small.mjs ~/Photos/2026 --width 1600 --keep-names --out ~/Photos/map', text: Array.from({ length: 60 }, (_, i) => `beach/IMG_${2171 + i}.jpg  240 kB`).join('\n') } }), ...(stop && { stopped: true }) }).then(() => stop && report())
+    void bot(`/hub/background/${p.d.request}`, 'PUT', { items, ...(open && { opened: { id: open, command: 'node small.mjs ~/Photos/2026 --width 1600 --keep-names --out ~/Photos/map', text: Array.from({ length: 60 }, (_, i) => `beach/IMG_${2171 + i}.jpg  240 kB`).join('\n') } }), ...(stop && { stopped: true }) }).then(() => { if (stop) void report() })
   }) as never)
   const hello = (await (await bot('/hub/hello', 'POST', { features: ['live', 'activity-v1', 'thread-background'] })).json()) as { activityEpoch: string }
   epoch = hello.activityEpoch
@@ -125,7 +125,7 @@ for (const motion of ['full', 'reduce'] as const) test.skipIf(!ready)(`${motion 
   at = thread.id
   items = fresh()
   await report({ running: true, startedAt: ago(3) })
-  const p = await f.page('desktop', {}, { motion: motion === 'full' })
+  const p = await f.page('desktop', {}, motion === 'full' ? { motion: true } : {})
   try {
     await f.go(p, `#/c/${thread.id}`)
     await p.locator('.line-part[data-says=work] .working-dots').waitFor()
