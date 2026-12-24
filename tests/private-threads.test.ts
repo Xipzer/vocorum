@@ -133,6 +133,21 @@ test('put in a moment after it was made: told, and a hidden one that goes is tol
   expect(ownerTold.filter((f) => f.t === 'ACCESS_CHANGED')).toEqual([])
 })
 
+test('back after a thread was made while he was away: his windows read all of it as they connect, and are told of no change', async () => {
+  await settled()
+  sockets[0]!.close()
+  await waitFor(() => sockets[0]!.readyState === WebSocket.CLOSED)
+  const thread = await channel.threads.create({ name: 'While he was out' }) as ThreadChannel
+  told.length = 0
+  await listen(friend, 'friend@example.test', told)
+  expect((await friend.json('/client/state')).threads.map((x: any) => x.id)).toContain(thread.id)
+  await settled()
+  expect(accessNews()).toBe(0)
+  // From here on he is told as before.
+  await makePrivate(thread.id)
+  await waitFor(() => accessNews() === 1)
+})
+
 test('put in and taken out: told once each time, and nobody else', async () => {
   const thread = await channel.threads.create({ name: 'Two of us', type: ChannelType.PrivateThread }) as ThreadChannel
   await thread.send('Come in')

@@ -43,7 +43,10 @@ export class AccessNews {
     this.known.get(userId)?.made.add(chat)
   }
 
-  async connected(userId: string) {
+  // `only`: no other window of his was open. What was made or changed while he was away he reads now with everything
+  // else; held against what he knew before, it was told to him as a change, and he read all his lists a second time.
+  async connected(userId: string, only: boolean) {
+    if (only) this.known.delete(userId)
     if (!this.known.has(userId)) await this.told(userId)
   }
 

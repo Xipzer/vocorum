@@ -886,8 +886,9 @@ export class ClientEvents {
     const userId = this.hub.userOf(device)
     const guest = this.hub.guests.is(userId)
     const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
+    const only = ![...this.sockets.values()].some((other) => other.userId === userId)
     this.sockets.set(ws, connection)
-    void this.accessNews.connected(userId).catch((error) => console.error('[access news]', error))
+    void this.accessNews.connected(userId, only).catch((error) => console.error('[access news]', error))
     this.used.set(ws, ++this.uses)
     keepPulse(ws, () => {
       ws.ping()
