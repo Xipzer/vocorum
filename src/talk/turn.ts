@@ -32,7 +32,8 @@ export async function turnModels(files: { vad: string; turn: string }): Promise<
   return { vad, finished }
 }
 
-// --- Whisper's log mel features of the last 8 s: evened out, then silence after it up to 8 s.
+// --- Whisper's log mel features of the last 8 s. What is shorter has the silence before it, as the model learned it: with
+// the silence after it, every fourth pause in the middle of a sentence passed for its end.
 
 const MELS = 80
 const WINDOW = 400
@@ -80,11 +81,13 @@ export function features(sound: Float32Array): Float32Array {
   const pad = WINDOW / 2
   const x = new Float64Array(HEARD_S * RATE + WINDOW)
   let mean = 0
-  for (const v of heard) mean += v / heard.length
-  let variance = 0
-  for (const v of heard) variance += (v - mean) ** 2 / heard.length
+  const length = HEARD_S * RATE
+  const before = length - heard.length
+  for (const v of heard) mean += v / length
+  let variance = (before / length) * mean ** 2
+  for (const v of heard) variance += (v - mean) ** 2 / length
   const scale = 1 / Math.sqrt(variance + 1e-7)
-  for (let i = 0; i < heard.length; i++) x[pad + i] = (heard[i]! - mean) * scale
+  for (let i = 0; i < length; i++) x[pad + i] = ((i < before ? 0 : heard[i - before]!) - mean) * scale
   for (let i = 0; i < pad; i++) {
     x[i] = x[2 * pad - i]!
     x[x.length - 1 - i] = x[x.length - 1 - 2 * pad + i]!

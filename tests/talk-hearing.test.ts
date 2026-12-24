@@ -146,3 +146,13 @@ test('a tone is loudest in its own band, at any place in the 8 seconds', () => {
     expect(Math.abs(loudest - own)).toBeLessThanOrEqual(1)
   }
 })
+
+test('a short turn stands at the end of the 8 seconds, with the silence before it, as the model learned it', () => {
+  const words = Float32Array.from({ length: 16_000 * 2 }, (_, i) => 0.3 * Math.sin(i / 5) + 0.01)
+  const whole = new Float32Array(16_000 * 8)
+  whole.set(words, 16_000 * 6)
+  const f = features(words)
+  features(whole).forEach((v, i) => { if (Math.abs(v - f[i]!) > 1e-5) throw new Error(`differs at ${i}`) })
+  const loud = (second: number) => Math.max(...Array.from({ length: 80 }, (_, m) => f[m * 800 + second * 100 + 50]!))
+  expect(loud(7)).toBeGreaterThan(loud(1) + 0.5)
+})
