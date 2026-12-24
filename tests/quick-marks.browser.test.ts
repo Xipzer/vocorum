@@ -157,12 +157,12 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
     try {
       await p.locator('.strip-count').first().tap()
       const panel = p.locator('.wait-panel[data-open]')
+      // The words of a job and of a queued message are 15px on a phone and 14px on an iPad, and their buttons follow them.
+      const queued = phone ? 28 : 26
       await panel.locator('.queue-row').first().waitFor()
-      await expect.poll(() => quick(panel.locator('.job-hold').first())).toEqual([button('cancel', 'Cancel Reviewing the archive', 26)])
+      await expect.poll(() => quick(panel.locator('.job-hold').first())).toEqual([button('cancel', 'Cancel Reviewing the archive', queued)])
       const own = panel.locator('.queue-row .hold-row[data-hold]').nth(0), agents = panel.locator('.queue-row .hold-row[data-hold]').nth(1)
       await own.getByText('Check the numbers for section one').waitFor()
-      // A queued message's words are 15px on a phone and 14px on an iPad, and its buttons follow them.
-      const queued = phone ? 28 : 26
       await expect.poll(() => quick(own)).toEqual([button('edit', 'Edit', queued), button('remove', 'Delete', queued)])
       await expect.poll(() => quick(agents)).toEqual([button('remove', 'Delete', queued)])
       // Two buttons on a phone's row still leave its words a line to be read in.
@@ -219,7 +219,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
         await p.locator('.send-strip .strip-count').tap()
         const job = p.locator('.wait-panel[data-open] .job-hold').first()
         await job.waitFor()
-        await expect.poll(() => quick(job)).toEqual([button('cancel', 'Cancel Counting the records', 26)])
+        await expect.poll(() => quick(job)).toEqual([button('cancel', 'Cancel Counting the records', phone ? 28 : 26)])
         // Cancel Job is costly too (it acts on a machine): in the menu a hold opens, its item carries that mark, so a
         // keyboard that opens the menu never starts on it. The marks are of one action.
         await holdRow(job)

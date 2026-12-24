@@ -119,6 +119,62 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   } finally { await p.context().close() }
 })
 
+// Fifteen rows, some named, some silent for long, some that never printed.
+const many = (n: number): Item[] => Array.from({ length: n }, (_, i) => ({
+  id: `sh_${i}`, kind: i === 4 ? 'task' : 'shell', title: i % 3 ? `Sort the photos of beach ${i}` : `sort.sh ${i}, a long name that takes more room than one row has on any screen, cut at its end`,
+  startedAt: ago(40 - i), ...(i % 4 === 0 && { line: `photo ${i} of 90`, lineAt: ago(0) }), ...(i % 4 === 1 && { line: 'waits for a free place', lineAt: ago(39 - i > 12 ? 12 : 39 - i) }), ...(i % 4 === 2 && { line: 'done', lineAt: ago(40 - i) }),
+}))
+for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: the rows stand alike, with the same room on every side; what works comes first, and nothing is said twice`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Sort the beaches ${mode}` })
+  await thread.send('I leave them running.')
+  items = many(15)
+  at = thread.id
+  await report()
+  const touch = mode !== 'desktop'
+  const p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch })
+  const press = (l: ReturnType<Page['locator']>) => (touch ? l.tap() : l.click())
+  try {
+    await f.go(p, `#/c/${at}`)
+    await press(p.locator('.strip-count'))
+    const rows = p.locator('.work-row')
+    await expect.poll(() => rows.count()).toBe(15)
+    const look = () => p.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect()
+      const panel = box(document.querySelector('.wait-panel')!), list = document.querySelector('.waiting-jobs .queue-rows')!, all = [...document.querySelectorAll('.work-row')]
+      const ends = [...document.querySelectorAll('.work-age')].map((el) => Math.round(box(el).right * 2) / 2)
+      list.scrollTop = list.scrollHeight
+      const under = box(list).bottom - box(all.at(-1)!).bottom
+      list.scrollTop = 0
+      const first = box(all[0]!)
+      return { gaps: [first.top - panel.top, first.left - panel.left, panel.right - first.right, under + 1].map((v) => Math.round(v * 2) / 2), heights: [...new Set(all.map((el) => box(el).height))],
+        steps: [...new Set(all.slice(1).map((el, i) => box(el).top - box(all[i]!).top))], ends: [...new Set(ends)], seen: (box(list).height - 8) / first.height, all: list.scrollHeight }
+    })
+    const { gaps, heights, steps, ends, seen } = await look()
+    // One pixel of rule, eight of room.
+    expect(gaps).toEqual([9, 9, 9, 9])
+    expect([heights, steps]).toEqual(mode === 'desktop' ? [[32], [32]] : mode === 'phone' ? [[48], [48]] : [[44], [44]])
+    expect(ends).toHaveLength(1)
+    // More than fit end in the middle of a row.
+    expect(seen % 1).toBeCloseTo(0.5, 1)
+    expect(seen).toBeLessThan(12)
+    const said = await rows.evaluateAll((all) => all.map((el) => ({ quiet: el.hasAttribute('data-quiet'), text: (el as HTMLElement).innerText, age: el.querySelector('.work-age')!.textContent! })))
+    // What works first; in each half the newest first.
+    expect(said.map((r) => r.quiet)).toEqual([...said.map((r) => r.quiet)].sort())
+    for (const half of [said.filter((r) => !r.quiet), said.filter((r) => r.quiet)]) expect(half.map((r) => parseInt(r.age, 10))).toEqual(half.map((r) => parseInt(r.age, 10)).sort((a, b) => a - b))
+    for (const { text, age } of said) expect(text.split(new RegExp(`\\b${age}\\b`)).length, text).toBe(2)
+    expect(said.filter((r) => /Nothing new for/.test(r.text)).length).toBeGreaterThan(2)
+    // A row that falls silent, or speaks again, stays where it stands; one that begins comes on top.
+    const names = () => rows.locator('.job-label').allTextContents(), before = await names()
+    items = [...items.map((i, n) => ({ ...i, line: 'again', lineAt: ago(n % 2 ? 0 : 20) })), { id: 'sh_new', kind: 'shell' as const, title: 'Begun just now', startedAt: ago(0) }]
+    await report()
+    await expect.poll(names, { timeout: 12_000 }).toEqual(['Begun just now', ...before])
+    // Opened near its foot, it comes up whole, Stop with it.
+    await press(rows.nth(3).locator('.job-line'))
+    await rows.nth(3).locator('pre').first().waitFor()
+    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.job-stop')!.getBoundingClientRect(), b = el.closest('.queue-rows')!.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom })).toBe(true)
+  } finally { await p.context().close() }
+})
+
 for (const motion of ['full', 'reduce'] as const) test.skipIf(!ready)(`${motion === 'full' ? 'the dots empty where they stand and fill again' : 'with reduced motion they change at once'}: no tick between`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Sort the photos ${motion}` })
   await thread.send('I read them now.')

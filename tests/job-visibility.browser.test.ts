@@ -179,6 +179,7 @@ check('job visibility: removal during a delayed reconnect preserves the stalled 
   await s.release()
   await s.retired()
   await s.count(['Lime'])
+  await s.row('Lime').locator('.job-line').hover()
   await s.row('Lime').locator('.job-stop').click()
   await expect.poll(() => s.posts).toEqual([[`${listing}/pack/cancel`, { run_id: lime.run_id }]])
   await s.row('Lime').locator('.job-line').hover()

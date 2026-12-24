@@ -1258,7 +1258,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       const [m, h] = [await box(merge), await box(head)]
       // A compact row button on both, still a 44pt touch area on phones.
       expect(m.height).toBe(32)
-      expect(Math.abs(h.right - m.right - (phone ? 16 : 8))).toBeLessThanOrEqual(1)
+      expect(Math.abs(h.right - m.right - 8)).toBeLessThanOrEqual(1)
       if (phone) expect(await merge.evaluate((el) => getComputedStyle(el, '::after').height)).toBe('44px')
       const toggle = list.getByRole('switch', { name: 'Merge by themselves' })
       expect(await toggle.getAttribute('aria-checked')).toBe('false')

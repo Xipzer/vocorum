@@ -59,13 +59,12 @@
 }
 .waiting-jobs:has(+ .queue-list) {
   border-bottom: 1px solid var(--line-card);
-  margin-bottom: var(--wait-section-inset, var(--r-inline));
 }
 .job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
 .job-cancel { justify-content: flex-end; gap: var(--r-inline); }
 /* On the card its word ends where the bar does, and its reach does not add to the card's padding. */
 .message-body .job-card > .job-cancel { margin: calc(var(--control-pad) * -1); margin-top: -8px; }
-.job-row .job-cancel { flex: none; max-width: 40%; flex-direction: column; }
+.job-row .job-cancel { flex: none; max-width: 40%; flex-direction: column; align-self: flex-start; min-height: var(--wait-row); justify-content: center; }
 .job-row > .hold-row { flex: 1; }
 .job-target { flex: 1; min-width: 0; position: relative; }
 /* Jump is a quiet word on the row, not a pill: it takes colour only under the pointer or focus. */
@@ -84,19 +83,28 @@
 @media (hover: hover) and (pointer: fine) {
   .job-jump {
     position: absolute;
-    inset-inline-end: var(--r-inline);
+    inset-inline-end: var(--job-aside, 2px);
     top: 4px;
-    min-height: 20px;
-    opacity: 0;
-    pointer-events: none;
+    min-height: 24px;
+    opacity: var(--acts, 0);
+    pointer-events: var(--acts-hit, none);
   }
-  .job-target:is(:hover, :focus-within) .job-jump { opacity: 1; pointer-events: auto; }
-  .job-target .job-line-title { min-height: calc(24px - var(--r-inline)); }
-  .job-target:is(:hover, :focus-within) .job-line-title { padding-inline-end: 5em; }
+  .job-row { position: relative; }
+  /* What can be done with it comes in the place of its words, as a queued message's actions do in its age's. */
+  .job-row:hover { --acts: 1; --acts-hit: auto; --acts-words: 0; }
+  .job-row:has(:focus-visible) { --acts: 1; --acts-hit: auto; --acts-words: 0; }
+  .job-target :is(.job-meter > span:not(.job-track), .job-line > .work-age) { opacity: var(--acts-words, 1); }
+  .job-row:has(> .job-cancel) { --job-aside: 64px; }
+  .job-row > .job-cancel:not(:has(.job-error, :disabled)) { position: absolute; inset: 0 0 auto auto; opacity: var(--acts, 0); pointer-events: var(--acts-hit, none); transition: opacity var(--fast); }
+  .job-row .job-stop { min-height: 24px; padding-inline: 8px; }
 }
+/* A finger's actions stand on the row's end, over its bar, which ends where all the others do. */
 @media (hover: none), (pointer: coarse) {
-  .job-target { display: flex; align-items: center; }
-  .job-jump { min-width: 44px; min-height: 44px; }
+  .job-row { position: relative; }
+  .job-row .hold-row-quick { position: absolute; inset: 0 0 auto auto; height: var(--wait-row); --quick-out: 6px; }
+  .job-row:has(.hold-row-quick) { --job-quick: 36px; }
+  .job-target:has(> .job-jump):has(> .job-entry > .job-line[aria-expanded="true"]) .job-line-title { padding-inline-end: 44px; }
+  .job-jump { position: absolute; inset: 0 calc(2px + var(--job-quick, 0px)) auto auto; min-width: 44px; height: var(--wait-row); }
   .job-entry:has(> .job-line[aria-expanded="false"]) + .job-jump { display: none; }
 }
 .job-cancel .job-error { overflow-wrap: anywhere; }
@@ -112,51 +120,60 @@
 @media (hover: hover) {
   .job-stop:enabled:hover { background: var(--bg-4); }
 }
-/* The row's surface holds its button (the whole width of the row, as before) and the report under it. */
+/* The row's surface holds its button (the whole width of the row) and the report under it. */
 .job-entry {
   --job-inset: 8px;
   flex: 1;
   min-width: 0;
-  border-radius: var(--r-control);
+  border-radius: var(--wait-row-r);
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
 }
+/* One line, one height, whatever it says: the name, what is known of it now, and its time in one column under which the
+   count of them all stands. The name takes what it needs and leaves the rest a readable part. */
 .job-line {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(var(--line-least, 0px), 1fr) auto;
+  align-items: baseline;
+  align-content: center;
+  column-gap: 12px;
   text-align: left;
   width: 100%;
   min-width: 0;
-  min-height: var(--hit);
+  min-height: var(--wait-row);
   /* In line with the list's heading, as a queued message is. */
-  padding: var(--r-inline) var(--job-inset);
+  padding: 6px calc(var(--job-inset) + var(--job-quick, 0px)) 6px var(--job-inset);
   font: inherit;
   color: inherit;
-  border-radius: var(--r-control);
+  border-radius: inherit;
 }
-.job-entry:has(> .job-line[aria-expanded="true"]) > .job-line { border-end-start-radius: 0; border-end-end-radius: 0; }
+.job-line:has(> .work-line) { --line-least: 96px; }
+/* How far a job is stays in one piece, its name is cut first. */
+.job-line:has(> .job-meter) { grid-template-columns: minmax(0, 1fr) auto; }
 /* An open row says the whole name. */
 .job-line[aria-expanded="true"] .job-line-title .job-label { white-space: normal; overflow-wrap: anywhere; }
 .job-line-title > :not(.job-label) { flex: none; }
 @media (pointer: coarse) {
-  .job-line, .job-stop { min-height: 44px; justify-content: center; }
+  .job-stop { min-height: 44px; justify-content: center; }
 }
-.job-line-title, .job-meter {
+.job-line-title {
   display: flex;
-  align-items: center;
-  gap: var(--r-inline);
+  align-items: baseline;
+  gap: 8px;
 }
-.job-meter .job-track { flex: 1; height: 4px; margin: 0; }
+/* How far a job is runs along the foot of its row, every one from the same start to the same end. */
+.job-meter { justify-self: end; max-width: 100%; }
+.job-meter .job-track { position: absolute; inset: auto var(--job-inset) 2px; height: 2px; margin: 0; }
 .job-line-title .job-label, .job-meter > span:last-child, .job-line > span, .job-outcome:not([open]) summary :is(.job-label, .job-error) {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.job-entry:has(> .job-line:not(:disabled):focus-visible) { background: var(--bg-4); }
+.job-entry:has(> .job-line:is(:focus-visible, [aria-expanded="true"])) { background: var(--fill-menu-hover); }
 @media (hover: hover) {
-  .job-entry:has(> .job-line:not(:disabled):hover) { background: var(--bg-4); }
+  .job-entry:has(> .job-line:hover) { background: var(--fill-menu-hover); }
 }
 /* The report opens under the row and folds back into it on the Waiting panel's own clocks
    (--panel-in with --ease-out, --panel-out with --panel-out-ease); with reduced motion, at once. */
@@ -177,8 +194,8 @@
   display: grid;
   gap: 4px;
   /* The button's own bottom padding already stands above it. */
-  margin-top: calc(8px - var(--r-inline));
-  padding: 0 var(--job-inset) var(--r-inline);
+  margin-top: 2px;
+  padding: 0 var(--job-inset) var(--job-inset);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -216,10 +233,20 @@
 .job-outcome .job-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* What goes on beside the agent (WorkLine in JobCard.tsx), drawn as a job's row: its name, since when, its latest line. */
-.job-line-title > .job-label { flex: 0 1 auto; }
-.job-line-title > .work-age { margin-inline-start: auto; color: var(--text-muted); }
+.job-line-title > .job-label { flex: 0 1 auto; font: var(--fw-medium) var(--fs-small) / 20px var(--font); }
+.job-line > .work-age { grid-column: 3; min-width: 4ch; text-align: end; color: var(--text-muted); }
 .job-line > .work-line { color: var(--text-faint); }
-.job-line > .work-line.code { font-family: var(--mono); }
+/* A phone gives what is known of it now a line of its own, in the same height for every row. */
+.wait-panel[data-phone] .job-line {
+  grid-template-columns: minmax(0, 1fr) auto;
+  & > .work-age { grid-area: 1 / 2; }
+  & > .work-line { grid-column: 1 / -1; }
+  & > .job-meter { grid-column: 1 / -1; justify-self: start; }
+  & > .job-line-title .job-label { font-size: 15px; }
+}
+/* Quiet for long, it steps back. */
+.work-row[data-quiet] .job-label { font-weight: var(--fw-regular); color: var(--text-muted); }
+.work-row[data-quiet] .work-age { color: var(--text-faint); }
 .work-output {
   min-height: 34px;
   overflow: hidden;
@@ -229,18 +256,22 @@
   font: 400 12px/17px var(--mono);
   color: var(--text);
 }
+/* Whole lines, always: the room over and under them stands still (a border), and between is a number of lines. */
 .work-output > pre {
+  --output-h: min(204px, 34vh, max(84px, var(--rows-h, 100vh) - var(--wait-row, 0px) - var(--hit) - 109px));
   margin: 0;
-  max-height: min(204px, 34vh);
+  max-height: calc(round(down, var(--output-h) - 16px, 17px) + 16px);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 8px;
+  border-block: 8px solid transparent;
+  padding: 0 8px;
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* Four lines of it, a longer one scrolls: what it prints keeps the room. */
+/* Four lines of it, a longer one scrolls: what it prints keeps the room, and Stop under it is in sight. */
 .work-output > .work-command { max-height: 84px; color: var(--text-faint); }
-.work-command + pre { border-top: 1px solid var(--line-card); }
-.work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.work-foot > .job-stop { margin-inline-end: calc(var(--control-pad) * -1); }
+.work-command + pre { background: linear-gradient(var(--line-card) 0 0) border-box top / 100% 1px no-repeat; }
+/* Its word ends where the times do, its reach at the row's edge. */
+.work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 calc(var(--job-inset) * -1) calc(var(--job-inset) * -1) 0; }
+.work-foot > .job-stop { padding-inline: var(--control-pad) var(--job-inset); }

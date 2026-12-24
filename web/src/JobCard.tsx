@@ -170,16 +170,19 @@ export function JobOutcome(job: Outcome) {
   )
 }
 
-function JobMeter({ job }: { job: Job }) {
+function JobMeter({ job, open }: { job: Job; open: boolean }) {
   const { value, max, unit } = job
   if (value === null || max === null || max <= 0) {
-    return <span className="num">{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span>
+    // With no number at all its age is what is known, in the column of the others'.
+    if (job.state === 'running' && clocked(job) && !waits(job)) return <span className="work-age num">{ageOf(job.started_at)}</span>
+    return <span className="job-meter num">{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span>
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
   const time = timeLeft(job)
   return <span className="job-meter num">
     <span className="job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
-    <span>{time ? `${value.toLocaleString()} of ${max.toLocaleString()} · ${time}` : `${value} done · ${left} left`}</span>
+    {/* Opened, its report says how far: here it stays for the row's spoken name. */}
+    <span className={open ? 'visually-hidden' : undefined}>{time ? `${value.toLocaleString()} of ${max.toLocaleString()} · ${time}` : `${value.toLocaleString()} done · ${left.toLocaleString()} left`}</span>
   </span>
 }
 
@@ -229,13 +232,22 @@ function Output({ opened }: { opened: { command?: string; text: string } | undef
   </div>
 }
 
-// Nothing came from it for so long: that is said in place of its last line.
+// Nothing came from it for so long: that is said in place of its last line, and it steps back behind what works.
 const QUIET_MS = 10 * 60_000
+const isQuiet = (item: BackgroundItem) => Date.now() - (item.lineAt ?? item.startedAt) > QUIET_MS
+/** The order of the list: what works first, then what is quiet, the newest first in each. Once a row stands it keeps its
+ *  place while the list is open, however its state changes; one that begins comes on top. */
+function useOrder(items: BackgroundItem[]) {
+  const places = useRef(new Map<string, number>())
+  const began = items.filter((item) => !places.current.has(item.id)).sort((a, b) => Number(isQuiet(b)) - Number(isQuiet(a)) || a.startedAt - b.startedAt)
+  for (const item of began) places.current.set(item.id, -places.current.size)
+  return [...items].sort((a, b) => places.current.get(a.id)! - places.current.get(b.id)!)
+}
 /** A background shell or subagent (background.ts), drawn as a job is. */
 function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread: string; item: BackgroundItem; open: boolean; opened: { command?: string; text: string } | undefined; onToggle: () => void; onStopped: () => void }) {
   useTick(true)
   const labelId = useId()
-  const quiet = item.lineAt !== undefined && Date.now() - item.lineAt > QUIET_MS
+  const quiet = isQuiet(item), age = ageOf(item.startedAt), silent = item.lineAt === undefined ? age : ageOf(item.lineAt)
   const [asks, setAsks] = useState<SheetSpec | null>(null)
   const [stopping, setStopping] = useState<'sent' | 'failed' | null>(null)
   const stop = async () => {
@@ -245,11 +257,13 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
       onStopped()
     } catch { setStopping('failed') }
   }
-  return <div className="job-row work-row" data-work={item.kind}>
+  return <div className="job-row work-row" data-work={item.kind} data-quiet={quiet || undefined}>
     <OpensInPlace state="running" open={open} onToggle={onToggle} labelId={labelId} head={<>
-      <span className="job-line-title"><span className="job-label" id={labelId} title={item.title}>{item.title}</span>{item.kind === 'task' && <span className="queue-label">agent</span>}<span className="work-age num">{ageOf(item.startedAt)}</span></span>
-      {/* Its latest line; opened, that is the last of its output. */}
-      {quiet ? <span className="work-line">Nothing new for {duration(Date.now() - item.lineAt!, 'minute')}</span> : !open && item.line && <span className={`work-line${item.kind === 'shell' ? ' code' : ''}`}>{item.line}</span>}
+      <span className="job-line-title"><span className="job-label" id={labelId} title={item.title}>{item.title}</span>{item.kind === 'task' && <span className="queue-label">agent</span>}</span>
+      {/* Its latest line; opened, that is the last of its output. Long silent, that line is old ("done", and it still goes
+          on): how long is said, or nothing where its own time says it. */}
+      {quiet ? silent !== age && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num">{item.line}</span>}
+      <span className="work-age num">{age}</span>
     </>}>
       <div className="job-report">
         <Output opened={opened} />
@@ -273,7 +287,7 @@ function JobLine({ job, onJump, open, opened, onToggle }: { job: Job; onJump?: (
   const id = job.message_id
   const line = <OpensInPlace state={job.state} open={open} onToggle={onToggle} labelId={labelId} head={<>
     <span className="job-line-title"><Name job={job} id={labelId} />{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
-    <JobMeter job={job} />
+    <JobMeter job={job} open={open} />
   </>}>
     <div className="job-report">
       <span className="num">{measured(job) && `${amount(job)} · `}Updated {at(job.updated_at)}</span>
@@ -294,7 +308,7 @@ export function WorkLines({ thread, jobs, alone, onTotal, onJump }: { thread: st
   const [open, setOpen] = useState<string | null>(null)
   const { count, items, opened, failed, again } = useThreadBackground(thread, true, shellOf(open))
   const own = new Map(items?.flatMap((item) => (item.job ? [[item.job, item] as const] : [])))
-  const others = items?.filter((item) => !item.job || !jobs.some((j) => j.id === item.job)) ?? []
+  const others = useOrder(items?.filter((item) => !item.job || !jobs.some((j) => j.id === item.job)) ?? [])
   const toggle = (id: string) => setOpen((was) => (was === id ? null : id))
   const total = items ? jobs.length + others.length : runningCount(jobs, count)
   useEffect(() => { if (items) onTotal(total) }, [items, total, onTotal])

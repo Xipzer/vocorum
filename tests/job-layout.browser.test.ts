@@ -58,7 +58,8 @@ const faults = (p: Page, selector: string) => p.evaluate((sel) => {
       const range = document.createRange()
       range.selectNodeContents(t)
       const r = range.getBoundingClientRect(), cut = el.getBoundingClientRect(), clips = getComputedStyle(el).overflowX !== 'visible'
-      if (!r.width) continue
+      // An opened row's count is only heard: its report shows it.
+      if (!r.width || el.clientWidth === 1) continue
       if (el.matches('.job-bar-head > .num') && r.height > 24) say(`"${words}" is broken over lines`)
       const seen = clips ? new DOMRect(Math.max(r.left, cut.left), r.top, Math.min(r.right, cut.right) - Math.max(r.left, cut.left), r.height) : r
       if (seen.left < outer.left - 1 || seen.right > outer.right + 1) say(`"${words.slice(0, 24)}" leaves its box`)
@@ -107,6 +108,8 @@ for (const [name, size, app] of SIZES)
       const lefts = await p.locator('.waiting-jobs .job-label').evaluateAll((all) => all.map((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().left) }))
       expect(lefts.length).toBeGreaterThan(1)
       expect(new Set(lefts).size).toBe(1)
+      // And every bar ends in one line, beside a button to cancel or not.
+      expect(new Set(await p.locator('.waiting-jobs .job-track').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().right)))).size).toBe(1)
       const row = p.locator('.waiting-jobs .job-line')
       for (let i = 0; i < await row.count(); i++) await row.nth(i).click()
       await p.waitForTimeout(500)
