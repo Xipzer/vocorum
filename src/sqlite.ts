@@ -88,6 +88,9 @@ export class SqliteDb {
       this.log?.ran(sql)
       return { rows, rowsAffected: 0, lastInsertRowid: undefined }
     }
+    // Whole: the id of a message is more than a number holds, and since Node 26 the write that has one then
+    // throws, though it is done; so does every write after it, which is told the same last id.
+    statement.setReadBigInts(true)
     const result = statement.run(...values)
     this.log?.ran(sql)
     return { rows: [], rowsAffected: Number(result.changes), lastInsertRowid: BigInt(result.lastInsertRowid) }
