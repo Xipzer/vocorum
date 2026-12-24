@@ -475,8 +475,9 @@ export class Following {
   private rising?: { by: number; runs: Animation[]; end: () => void; waits?: true }
   /** How far below their place the rows are drawn now. */
   get lowered() {
-    const r = this.rising
-    return r ? r.by * (1 - (r.runs[0]!.effect!.getComputedTiming().progress ?? 1)) : 0
+    // A row that left the page on the way has given up its effect (let-go.ts): the others go on by the same clock.
+    const r = this.rising, on = r?.runs.find((run) => run.effect)
+    return on ? r!.by * (1 - (on.effect!.getComputedTiming().progress ?? 1)) : 0
   }
   /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.
    *  `beside`: what else goes with it. */

@@ -202,6 +202,25 @@ test.skipIf(!behaviour)('in a chat too short to scroll the pressed row waits und
   } finally { await p.context().close() }
 }, 60_000)
 
+// The row that came last can be swapped for another on the way (his own, once the hub has it): it leaves the page, and
+// its move is let go (web/src/let-go.ts).
+test.skipIf(!behaviour)('a row that leaves the page on the way takes nothing with it: the next message goes on from where the others are', async () => {
+  const { thread, last } = await talk('Leaves on the way')
+  const p = await look(thread.id, last), errors: string[] = []
+  p.on('pageerror', (e) => { errors.push(e.message) })
+  try {
+    const one = await thread.send(LINES)
+    await p.locator(`#m-${one.id}`).waitFor()
+    const half = await stands(p, last, 100), many = await moves(p)
+    await p.evaluate(() => { (window as unknown as Held).moves[0]!.effect = null })
+    const two = await thread.send('One more')
+    await p.locator(`#m-${two.id}`).waitFor()
+    await expect.poll(() => moves(p)).toBeGreaterThan(many)
+    expect(Math.abs((await stands(p, last, 0)).before - half.before)).toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
 // A place written under a trackpad ends an iPad's own glide (R138).
 test.skipIf(!behaviour)('a wheel on the way takes the list as it is: no place is written under it', async () => {
   const { thread, last } = await talk('Under his wheel')
