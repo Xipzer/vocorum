@@ -171,10 +171,10 @@ export async function ensureServerCert(files: CaFiles, { names, ips }: { names: 
     const san = [...names.map((n) => `DNS:${n}`), ...ips.map((ip) => `IP:${ip}`)].join(',')
     await fs.promises.writeFile(ext, `basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=${san}\n`)
     await run(['req', '-new', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-pkeyopt', 'ec_param_enc:named_curve', '-keyout', files.key, '-out', csr, '-subj', `/CN=${names[0] ?? ips[0]}`])
-    await run(['x509', '-req', '-in', csr, '-CA', files.caCert, '-CAkey', files.caKey, '-CAcreateserial', '-out', files.cert, '-days', String(SERVER_DAYS), '-sha256', '-extfile', ext])
+    // The serial's file by name: a Mac's openssl cuts the CA's path at its first dot, and left ~/.srl behind.
+    await run(['x509', '-req', '-in', csr, '-CA', files.caCert, '-CAkey', files.caKey, '-CAcreateserial', '-CAserial', path.join(tmp, 'ca.srl'), '-out', files.cert, '-days', String(SERVER_DAYS), '-sha256', '-extfile', ext])
   })
   await fs.promises.chmod(files.key, 0o600)
-  await fs.promises.rm(path.join(files.dir, 'ca.srl'), { force: true })
   return true
 }
 
