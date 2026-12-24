@@ -82,3 +82,29 @@ test.skipIf(!ready || !clip || engine === 'webkit')('a film he has just sent kee
     open()
   } finally { await f.stop() }
 }, 40_000)
+
+test.skipIf(!ready || !clip || engine === 'webkit')('one film plays at a time: Play on another stops the first, in the chat and in the viewer', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page('desktop')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const one = await f.demo.website.send({ files: [new AttachmentBuilder(clip!, { name: 'sample-one.webm' })] })
+    const two = await f.demo.website.send({ files: [new AttachmentBuilder(clip!, { name: 'sample-two.webm' })] })
+    const [a, b] = [one, two].map((m) => p.locator(`#m-${m.id} video`)) as [ReturnType<typeof p.locator>, ReturnType<typeof p.locator>]
+    const play = (v: typeof a) => v.evaluate(async (el) => { const v = el as HTMLVideoElement; v.muted = v.loop = true; await v.play() })
+    const plays = () => Promise.all([a, b].map((v) => v.evaluate((el) => !(el as HTMLVideoElement).paused)))
+    for (const v of [a, b]) await expect.poll(() => v.getAttribute('src')).toBeTruthy()
+    await play(a)
+    expect(await plays()).toEqual([true, false])
+    await play(b)
+    await expect.poll(plays).toEqual([false, true])
+    await play(a)
+    await expect.poll(plays).toEqual([true, false])
+    await p.locator(`#m-${two.id}`).getByRole('button', { name: /full|expand|open/i }).first().click()
+    const big = p.locator('.lightbox video')
+    await expect.poll(() => big.getAttribute('src')).toBeTruthy()
+    await play(big)
+    await expect.poll(plays).toEqual([false, false])
+    expect(await big.evaluate((el) => (el as HTMLVideoElement).paused)).toBe(false)
+  } finally { await f.stop() }
+}, 40_000)

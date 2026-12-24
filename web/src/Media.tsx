@@ -23,6 +23,7 @@ import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
+import { playingFile } from './VoiceMini.tsx'
 import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
@@ -544,6 +545,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
 }
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
+/** Every film with controls: what played before it stops. */
+const alone = (e: React.SyntheticEvent<HTMLVideoElement>) => { if (!e.currentTarget.paused) playingFile(e.currentTarget) }
 
 function ViewerVideo({ item }: { item: Viewable }) {
   const ref = useRef<HTMLVideoElement>(null)
@@ -560,7 +563,7 @@ function ViewerVideo({ item }: { item: Viewable }) {
     }
   }, [item.inline, src])
   return <>
-    <video ref={ref} controls onClick={stop} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : undefined} />
+    <video ref={ref} controls onClick={stop} onPlay={alone} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : undefined} />
     {lack ? <VideoFallback lack={lack} url={item.url} making={making} /> : <FilmWaits player={ref} />}
   </>
 }
@@ -656,7 +659,7 @@ export function PlainVideo({ a, url, player }: { a: Attachment; url: string; pla
   useEffect(() => (lost ? onBack(() => retry.current()) : undefined), [lost])
   if (lost) return <PanelError retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</PanelError>
   return <div className="plain-video">
-    <video ref={player} className="look-media" src={src} controls preload="metadata" {...hear} style={still(lack, url)} />
+    <video ref={player} className="look-media" src={src} controls preload="metadata" onPlay={alone} {...hear} style={still(lack, url)} />
     {lack ? <VideoFallback lack={lack} url={url} making={making} /> : <FilmWaits player={player} />}
   </div>
 }
@@ -861,7 +864,7 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
       if (places.size > 100) places.delete(places.keys().next().value!)
     }
   }, [src, poster, autoPlay, firstFrame])
-  return props.controls ? <><video ref={ref} {...props} /><FilmWaits player={ref} /></> : <video ref={ref} {...props} />
+  return props.controls ? <><video ref={ref} onPlay={alone} {...props} /><FilmWaits player={ref} /></> : <video ref={ref} {...props} />
 }
 
 // The small copy of a picture for this place: the hub's address of it, and how wide it is. One small enough to be shown

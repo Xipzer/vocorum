@@ -28,9 +28,9 @@ export function playingNote(audio: HTMLAudioElement, channelId: string, messageI
   publish({ owner, audio, channelId, messageId, sender, paused: false, account: store.viewerGuard() })
 }
 
-// One sound at a time: a sound file has its own player where it stands and no place in the dock.
-let file: HTMLAudioElement | null = null
-export function playingFile(audio: HTMLAudioElement) {
+// One sound at a time: a sound file or a film has its own player where it stands and no place in the dock.
+let file: HTMLMediaElement | null = null
+export function playingFile(audio: HTMLMediaElement) {
   if (active) active.audio.pause()
   if (file !== audio) file?.pause()
   file = audio
