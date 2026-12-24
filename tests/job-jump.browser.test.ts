@@ -66,7 +66,8 @@ for (const touch of [false, true]) for (const theme of ['vocorum', 'dark']) {
   test.skipIf(!ready)(`Jobs: explicitly find an older card without paging on expansion (${theme}, ${touch ? 'phone' : 'desktop'})`, async () => {
     const thread = await f.demo.kimaki.threads.create({ name: 'Background progress' })
     const message = await thread.send('Building the search index')
-    for (let i = 0; i < 26; i++) await thread.send(`Next section ${i}\nA work item with recent progress.\nChecking the findings.`)
+    // Enough above him that the chat asks for no older page by itself (useMessageHistory.ts reserve), in one page.
+    for (let i = 0; i < 48; i++) await thread.send(`Next section ${i}\nA work item with recent progress.\nChecking the findings.`)
     const response = await fetch(`${f.origin}/hub/jobs/${thread.id}/directory`, {
       method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' },
       body: JSON.stringify({ label: 'Building the search index', message_id: message.id, value: 77, max: 87, unit: 'sections', detail: 'Checking the final references' }),
