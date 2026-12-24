@@ -204,7 +204,7 @@ test('a new version that could not be kept leaves the one before waiting for him
   expect(await waiting(thread.id)).toMatchObject([{ id: 'ann', v: 2 }])
   // Nor does one the disk refused.
   const batch = vi.spyOn(t.hub.store.db, 'batch').mockRejectedValueOnce(new Error('database or disk is full'))
-  try { expect((await bots('PUT', thread.id, 'ann', draft(3))).status).toBe(500) } finally { batch.mockRestore() }
+  try { expect((await bots('PUT', thread.id, 'ann', draft(3))).status).toBe(507) } finally { batch.mockRestore() }
   expect((await mailOf(thread.id, 'ann'))!.mail).toMatchObject({ v: 2, state: 'waiting' })
   expect((await press(thread.id, 'ann', 2, 2, 'send'))[0]).toBe(200)
 })

@@ -54,6 +54,15 @@ async function approve(device: TestDevice, id: string) {
   return device.fetch(`/client/requests/${id}/approve`, { method: 'POST', json: { challengeId, response: device.authenticator.authenticate(options, device.origin) } })
 }
 
+// The person's own device, on the Tailscale account the owner let in for them.
+async function deviceOf(username: string) {
+  const { TestDevice } = await import('./helpers.ts')
+  const login = `${username}@example.test`
+  await t.hub.store.setProfile((await t.hub.twin.prisma.user.findFirstOrThrow({ where: { username } })).id, { tailscaleLogin: login })
+  await t.hub.refreshLogins()
+  return new TestDevice(t.hub, { 'tailscale-user-login': login })
+}
+
 test('a request changes nothing until the owner approves it with a passkey', async () => {
   const created = await admin('POST', '/admin/requests', { method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username: 'sam' }, reason: 'Sam helps with the docs', origin: 'agent session test' })
   expect(created.status).toBe(200)
@@ -81,8 +90,7 @@ test('a request changes nothing until the owner approves it with a passkey', asy
   expect(row.result).toMatchObject({ code: null, pairing: 'ready' })
   const card = () => owner.json('/client/requests').then((r: { requests: Array<{ id: string; result: { code: string | null; pairing: string } }> }) => r.requests.find((x) => x.id === created.json.id)!.result)
   expect(await card()).toMatchObject({ code: body.result.code, pairing: 'ready' })
-  const { TestDevice } = await import('./helpers.ts')
-  await new TestDevice(t.hub).pair(body.result.code)
+  await (await deviceOf('sam')).pair(body.result.code)
   expect(await card()).toMatchObject({ code: null, pairing: 'used' })
   const stored = await t.hub.store.db.execute({ sql: 'SELECT result FROM change_requests WHERE id = ?', args: [created.json.id] })
   expect(String(stored.rows[0]!['result'])).not.toContain(body.result.code)
@@ -108,8 +116,7 @@ test('only allowed changes can be requested, and only the owner decides', async 
   const created = await admin('POST', '/admin/requests', { method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username: 'robin' } })
   // A person invited earlier signs in and tries to approve.
   const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'alex' } })
-  const { TestDevice } = await import('./helpers.ts')
-  const alex = new TestDevice(t.hub)
+  const alex = await deviceOf('alex')
   await alex.pair(invite.code)
   expect((await alex.fetch('/client/requests')).status).toBe(403)
   expect((await alex.fetch(`/client/requests/${created.json.id}/approve/options`, { method: 'POST', json: {} })).status).toBe(403)
