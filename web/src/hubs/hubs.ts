@@ -50,9 +50,11 @@ function stays() {
   if (as !== staying) void invoke('hub_stays', { as: (staying = as) }).catch(() => {})
 }
 // A window closed while a file goes up stays out of sight until it is there; of a call the app knows itself.
-let sending = false
+// Said once by each new page too: the one before it may have ended in the middle of a file.
+let sending: boolean | null = null
 function sends() {
-  if (busy.has('upload') !== sending) void invoke('page_sends', { on: (sending = !sending) }).catch(() => {})
+  const now = busy.has('upload')
+  if (now !== sending) void invoke('page_sends', { on: (sending = now) }).catch(() => {})
 }
 export const hubsReady = appReady.then(async () => {
   if (appCan('close-waits')) {

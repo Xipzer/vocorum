@@ -101,6 +101,17 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     await A.post(work, `<@${ownerUserId}> ${text}`)
     await until('the alert', () => notified(text))
   }
+  await check('a page that begins anew in the middle of a file says that none is on its way', async () => {
+    await invoke('page_sends', { on: true })
+    const was = (await state('own'))!.born
+    if (linux) await lose()
+    else await on('own', '(setTimeout(() => location.reload(), 50), 1)')
+    await until('the new page', async () => { const now = await there(); return now && now.born !== was })
+    await signedIn()
+    await close()
+    await until('the page to end', async () => !(await there()), 15)
+    await back()
+  })
   await check('an alert pressed while another chat is open leads to its own, and opening a chat takes its alerts away', async () => {
     await on('own', `(location.hash = '#/c/${room}', 1)`)
     await alert('PRESSED ONE')
@@ -152,10 +163,13 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     assert.deepEqual([width, height], [1000, 640])
   })
   if (linux) await check('the page lost in a call: the hub sees him leave it', async () => {
+    const was = (await state('own'))!.born
     await join()
     await calls()
     await lose()
     await until('him out of it', () => !inCall())
+    await until('the new page', async () => { const now = await there(); return now && now.born !== was })
+    await signedIn()
   })
   for (const [how, ends] of [['Quit', () => on('tray', 'quit').catch(() => null)], ['a crash', () => crash()]] as const) await check(`${how} with the window closed in a call ends the call`, async () => {
     await join()

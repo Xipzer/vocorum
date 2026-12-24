@@ -1587,6 +1587,8 @@ pub fn run() {
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
         for home in shell(app).all() {
           home.place.unloaded();
+          #[cfg(desktop)]
+          home.sends.store(false, std::sync::atomic::Ordering::Relaxed);
           tauri::async_runtime::spawn(async move {
             // Its call went with the page: nobody is there to speak or to hear.
             home.voice.close().await;
