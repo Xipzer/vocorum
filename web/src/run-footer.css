@@ -1,13 +1,20 @@
-/* A run's footer on a phone stands in one row (RunFooter.tsx), as large as on a computer. Left out are Claude before the
-   model, the seconds past a minute and a branch that is only main or master; a folder's or a branch's name gives way to the
-   rest, down to what still tells it apart. What is longer even so goes on in a second row. */
+/* The dot between two parts hangs before the second, so where a row begins it stands left of the line and is cut off. */
+.meta-line.run-footer {
+  --gap: 14px;
+  margin-left: calc(-1 * var(--gap));
+  clip-path: inset(-6px -6px -6px calc(var(--gap) - 4px));
+  > span { padding-left: var(--gap); }
+  .run-dot { display: inline-block; width: var(--gap); margin-left: calc(-1 * var(--gap)); text-align: center; }
+}
+/* On a phone it stands in one row (RunFooter.tsx), as large as on a computer. Left out are Claude before the model, the
+   seconds past a minute and a branch that is only main or master; a folder's or a branch's name gives way to the rest, down
+   to what still tells it apart. What is longer even so goes on in a second row. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .meta-line.run-footer { font-size: 13px; }
   .run-footer:not([data-whole]) {
-    :is(.model-maker, .run-seconds, .run-place.usual),
-    .run-place.usual:first-child + span > .meta-sep { display: none; }
+    :is(.model-maker, .run-seconds, .run-place.usual) { display: none; }
     > span { flex: none; white-space: nowrap; }
     /* Its least width decides whether the row is full, its own words how wide it gets. */
-    > .run-place { flex: 1 1 9ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+    > .run-place { flex: 1 1 calc(7ch + var(--gap)); max-width: var(--cut, max-content); overflow: hidden; text-overflow: ellipsis; }
   }
 }

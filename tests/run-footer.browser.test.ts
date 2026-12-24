@@ -42,3 +42,38 @@ for (const size of [375, 393, 'desktop'] as const) test.skipIf(!behaviour)(`a ru
     expect(await p.locator(`#m-${ids[0]} button.model-name`).getAttribute('aria-label')).toContain('Claude Opus 5.6')
   } finally { await p.context().close() }
 }, 60_000)
+
+// Of a footer too long for one row: no row begins with a dot, every row begins under the message's words, and the dot
+// after a cut name stands as near as any other.
+for (const width of [375, 393, 700]) test.skipIf(!behaviour)(`a footer in two rows on a page ${width} wide has no dot at a row's start and equal gaps`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Trip to the coast' })
+  const feet = ['holiday-map ⋅ photos-by-place ⋅ 12m 59s ⋅ 71% ⋅ claude-opus-5-6#high ⋅ 12 bg shells', 'reports ⋅ the-photos-of-the-trip-to-the-coast-by-day ⋅ 2m 9s ⋅ 38% ⋅ claude-opus-5-6#high ⋅ 3 bg shells ⋅ 4 bg tasks']
+  const ids: string[] = []
+  for (const foot of feet) ids.push((await thread.send(`The photos are on the map.\n-# *${foot}*`)).id)
+  const p = await f.page({ width, height: 812 }, {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    for (const id of ids) {
+      const line = p.locator(`#m-${id} .run-footer`)
+      await line.waitFor()
+      const seen = await line.evaluate((el) => {
+        const from = el.previousElementSibling!.getBoundingClientRect().left, clip = el.getBoundingClientRect().left + parseFloat(/inset\(.* (\S+)px\)/.exec(getComputedStyle(el).clipPath)![1]!)
+        const parts = [...el.children].filter((e) => e.getClientRects().length) as HTMLElement[]
+        const words = (e: HTMLElement) => { const r = document.createRange(); r.selectNodeContents(e); const sep = e.querySelector('.meta-sep'); if (sep) r.setStartAfter(sep); return r.getBoundingClientRect() }
+        const rows = parts.filter((e, i) => !i || e.getBoundingClientRect().left < parts[i - 1]!.getBoundingClientRect().left)
+        const cuts = parts.filter((e) => e.scrollWidth > e.clientWidth).map((e) => {
+          const room = e.clientWidth - parseFloat(getComputedStyle(e).paddingLeft), text = e.textContent!.replace(' ⋅ ', '')
+          const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;white-space:nowrap;padding:0'; el.append(probe)
+          const over = Math.min(...[...text].map((_, i) => { probe.textContent = text.slice(0, i + 1) + '…'; return Math.abs(room - probe.getBoundingClientRect().width) }))
+          probe.remove()
+          return over
+        })
+        const dot = (e: HTMLElement) => { const r = document.createRange(), n = e.querySelector('.meta-sep')!.firstChild!; r.setStart(n, 1); r.setEnd(n, 2); return r.getBoundingClientRect().right }
+        return { rows: rows.length, starts: rows.map((e) => Math.round(words(e).left - from)), dots: rows.filter((e) => e.querySelector('.meta-sep')).map((e) => dot(e) <= clip + 1), cuts }
+      })
+      expect(new Set(seen.starts), JSON.stringify(seen)).toEqual(new Set([0]))
+      expect(seen.dots.every(Boolean), JSON.stringify(seen)).toBe(true)
+      expect(Math.max(0, ...seen.cuts), JSON.stringify(seen)).toBeLessThan(1.5)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
