@@ -2893,7 +2893,7 @@ function Navigation() {
 }
 
 // Lists a message is opened from that come back on Back (Main, leftList).
-const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads'])
+const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links'])
 type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
 // What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
 const OVER_PAGE = new Set(['search', 'threads', 'links', 'agents', 'machines'])
@@ -3724,6 +3724,8 @@ function Main() {
     setCurrent(id)
     setDrawer(false)
   })
+  // One picked in Linked sessions: a list over the chat goes for it as Threads does; a computer's column stays beside it.
+  const openLinked = (id: string) => (isPhone() || panelCoversChat() ? openThread(id) : (setCurrent(id), setDrawer(false)))
   const jump = (channelId: string, messageId: string) => {
     leaveList(channelId)
     setJumpTo({ channelId, messageId, nonce: Date.now() })
@@ -3955,7 +3957,7 @@ function Main() {
         // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
         return isPhone() ? <PanelDrawer key={`cpd${pageOf}`} place={`cpd${pageOf}`} under={panel?.kind !== 'channel'} title={plain(store.channel(pageOf)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
       })()}
-      {panel?.kind === 'links' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={closeOver} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} /></OverPage.Provider>}
+      {panel?.kind === 'links' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={closeOver} onOpen={openLinked} onJump={jump} /></OverPage.Provider>}
       {panel?.kind === 'split' && channel && (() => {
         const thread = state.threads.find((t) => t.id === panel.channelId)
         if (!thread || thread.id === channel.id) return null

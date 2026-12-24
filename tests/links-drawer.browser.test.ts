@@ -215,6 +215,31 @@ test.skipIf(!behaviour)('the drawer groups linked sessions by who waits on whom 
   }
 }, 120_000)
 
+test.skipIf(!behaviour)('a session picked in the drawer is the chat he sees: a list over the chat goes for it, and Back brings it again', async () => {
+  for (const [width, height] of [[390, 844], [1376, 1032]] as const) {
+    const p = await sized(width, height, true)
+    try {
+      await openDrawer(p, true)
+      await card(p, QUIET).locator('.link-open').tap()
+      await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${ids[QUIET]}`)
+      await expect.poll(() => p.locator('.side-panel, .sheet-layer').count()).toBe(0)
+      await p.locator('.chat-title', { hasText: QUIET }).first().waitFor()
+      await p.waitForTimeout(500)
+      await p.goBack()
+      await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${ids[HUB]}`)
+      await card(p, QUIET).waitFor()
+    } finally { await p.context().close() }
+  }
+  // A computer's column stays beside the chat it opens.
+  const p = await sized(1440, 900)
+  try {
+    await openDrawer(p)
+    await card(p, QUIET).locator('.link-open').click()
+    await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${ids[QUIET]}`)
+    expect(await drawer(p).count()).toBe(1)
+  } finally { await p.context().close() }
+}, 120_000)
+
 // --- stills
 
 // A waiting ask in the quiet session's request ledger: not published by agents yet, given here.
