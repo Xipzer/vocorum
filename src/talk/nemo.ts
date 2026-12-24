@@ -30,9 +30,9 @@ export class NemoWords implements Words {
   private connect() {
     this.open = false
     this.anew = true
-    this.socket = new WebSocket(this.url)
-    this.socket.onmessage = ({ data }) => this.news(JSON.parse(String(data)) as { type?: string; delta?: string; audio_processed?: number; error?: { message?: string } })
-    this.socket.onclose = () => { if (!this.closed) setTimeout(() => this.closed || this.connect(), 200) }
+    const socket = (this.socket = new WebSocket(this.url))
+    socket.onmessage = ({ data }) => { if (socket === this.socket) this.news(JSON.parse(String(data)) as { type?: string; delta?: string; audio_processed?: number; error?: { message?: string } }) }
+    socket.onclose = () => { if (socket === this.socket && !this.closed) setTimeout(() => this.closed || socket !== this.socket || this.connect(), 200) }
   }
 
   private news(m: { type?: string; delta?: string; audio_processed?: number; error?: { message?: string } }) {
@@ -63,7 +63,13 @@ export class NemoWords implements Words {
     return this.pieces.splice(0)
   }
 
-  reset() {}
+  // On a line that has heard a turn before, every eighth "no" or "yes" said alone is missed; on a new one most of them are heard.
+  reset() {
+    this.pieces.length = 0
+    const { socket } = this
+    this.connect()
+    socket.close()
+  }
 
   close() {
     this.closed = true

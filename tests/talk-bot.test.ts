@@ -22,6 +22,7 @@ let options: ConstructorParameters<typeof TalkBot>[0]
 let slow = 0
 let agent: Client
 let voice: http.Server
+let deskToken = ''
 let thread = ''
 let ears: EarsEvents | null = null
 let earsClosed = 0
@@ -91,6 +92,7 @@ beforeAll(async () => {
   const talkBot = await t.hub.store.addBot('talk')
   await t.hub.store.setBotUser('talk', 'Talk', generateSnowflake)
   const desk = await t.hub.store.addBot('desk-pc')
+  deskToken = `${desk.clientId}:${desk.secret}`
   await t.hub.reload()
   const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
   const m = await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Start' } })
@@ -617,5 +619,98 @@ test('with his next turn the agent learns what he has not heard, from where the 
   } finally {
     t.hub.api.postMessage = post
     await room.leave()
+  }
+}, 60_000)
+
+// The agent's Kimaki tells the hub its answer as it writes it (live-runs.ts).
+let told = 0
+const writes = (run: string, block: string, offset: number, text: string) => liveRun({ run, answer: { block, offset, text } })
+const stops = (run: string) => liveRun({ run, reasoning: null, tools: [] })
+async function liveRun(body: object) {
+  const response = await fetch(`http://127.0.0.1:${t.hub.port}/hub/live/${thread}`, { method: 'PUT', headers: { authorization: `Bot ${deskToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ seq: ++told, ...body }) })
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`)
+}
+
+test('the answer is said as it is written, once, and what the posted messages add to it as well', async () => {
+  const room = await talk()
+  try {
+    says('How are the lamps doing?')
+    await posted('How are the lamps doing?')
+    await writes('r1', 'a', 0, 'All forty are packed. The van')
+    await waitFor(() => said.length === 1)
+    await writes('r1', 'a', 29, ' comes at two. Anything')
+    await waitFor(() => said.length === 2)
+    // Its first part is posted, and it goes on after some work.
+    await answers('All forty are packed. The van comes at two. Anything else?')
+    await writes('r1', 'a', 0, 'All forty are packed. The van comes at two. Anything else?')
+    await answers('-# ┣ shell _call the van_')
+    await writes('r1', 'b', 0, 'He is on his way')
+    await stops('r1')
+    await answers('He is on his way', HIS_FOOTER)
+    await waitFor(() => said.length === 4)
+    await wait(400)
+    expect(said).toEqual(['All forty are packed.', 'The van comes at two.', 'Anything else?', 'He is on his way'])
+    // A run he asked for by typing, which tells nothing while it writes: its messages are said, and why it stopped.
+    await answers('This one is only posted.', FOOTER)
+    await waitFor(() => said.length === 5)
+    await writes('r2', 'a', 0, 'I begin now.')
+    await waitFor(() => said.length === 6)
+    await stops('r2')
+    await answers('I begin now.', '-# ✗ The model is not there. Try again later')
+    await waitFor(() => said.length === 7)
+    expect(said.slice(4)).toEqual(['This one is only posted.', 'I begin now.', 'The agent could not go on, The model is not there.'])
+  } finally {
+    await room.leave()
+  }
+}, 60_000)
+
+test('written on after his turn stopped it: not said; and the agent learns what of it he has not heard', async () => {
+  const unheard: Array<string[] | undefined> = []
+  const post = t.hub.api.postMessage.bind(t.hub.api)
+  t.hub.api.postMessage = (v, channel, body, how) => (unheard.push(how?.unheard), post(v, channel, body, how))
+  const room = await talk()
+  try {
+    says('Tell me about the garden.')
+    await posted('Tell me about the garden.')
+    await writes('g1', 'a', 0, 'The roses are cut. The hedge and the lawn come next week, and after that the pond and the old shed by the wall are to be done.')
+    await waitFor(() => room.heard.frames > 130 && Date.now() - room.heard.last < 100)
+    await room.loud(900)
+    await answers('The roses are cut. The hedge and the lawn come next week, and after that the pond and the old shed by the wall are to be done.')
+    await waitFor(async () => (await messages()).some((m) => m.content.startsWith('The roses')))
+    await wait(200)
+    says('And who pays for it?')
+    await posted('And who pays for it?')
+    expect(unheard.at(-1)).toEqual(['The hedge and the lawn come next week, and after that the'])
+    const before = said.length
+    await writes('g1', 'b', 0, 'This is still the garden.')
+    await stops('g1')
+    await writes('g2', 'a', 0, 'You do.')
+    await stops('g2')
+    await waitFor(() => said.length > before)
+    await wait(300)
+    expect(said.slice(before)).toEqual(['You do.'])
+  } finally {
+    t.hub.api.postMessage = post
+    await room.leave()
+  }
+}, 60_000)
+
+test('he comes while an answer is being written: what stands already is not said, the sentence he comes in on is, whole', async () => {
+  await answers(FOOTER, 'Working on it.')
+  await writes('m1', 'a', 0, 'This was before him. He comes in')
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  try {
+    await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
+    await waitFor(() => bot.openRooms.includes(thread) && ears)
+    await wait(300)
+    await writes('m1', 'a', 32, ' here')
+    await writes('m1', 'a', 37, '. And this is new.')
+    await stops('m1')
+    await waitFor(() => said.length === 2)
+    expect(said).toEqual(['He comes in here.', 'And this is new.'])
+  } finally {
+    ws.close()
+    await waitFor(() => bot.openRooms.length === 0)
+    await answers(FOOTER)
   }
 }, 60_000)

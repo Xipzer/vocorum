@@ -1,6 +1,6 @@
 // Has he finished? The end of one person's turn, from the sound alone. Silero VAD finds the pause; after
-// 200 ms of silence Smart Turn scores whether the turn sounds finished, and that score is held for the
-// rest of the pause. A long pause raises it to 1 by itself (1 s to 2.5 s), so a turn that sounds
+// 200 ms of silence Smart Turn scores whether the turn sounds finished, twice more while it does not, and the
+// highest score is held for the rest of the pause. A long pause raises it to 1 by itself (1 s to 2.5 s), so a turn that sounds
 // unfinished still ends.
 
 import { onnx, openModel, type Model } from './libs.ts'
@@ -10,7 +10,10 @@ export const RATE = 16_000
 /** The step of the hearing: 80 ms. */
 export const FRAME = 1280
 const FRAME_S = FRAME / RATE
-const SCORE_AFTER_S = 0.2
+// A pause is scored after this much silence, and again while it does not sound finished: of 218 sentences read aloud every
+// third waited the ramp out with one look, every sixth with three.
+const LOOKS_S = [0.2, 0.6, 1]
+const SOUNDS_FINISHED = 0.7
 /** Silence after which the last word cannot grow any more. */
 export const LAST_WORD_S = 0.24
 const RAMP_S = [1, 2.5] as const
@@ -174,7 +177,8 @@ export class Turn {
   lastSpeech = 0
   private speech: Speech
   private rest = new Float32Array(0)
-  private score: number | null = null
+  private score = 0
+  private looks = 0
   private sound: Float32Array[] = []
 
   private models: TurnModels
@@ -194,7 +198,7 @@ export class Turn {
 
   reset() {
     this.spoke = false
-    this.score = null
+    this.score = this.looks = 0
     this.sound = []
   }
 
@@ -210,13 +214,16 @@ export class Turn {
     if (this.speech.speaking) {
       this.spoke = true
       this.lastSpeech = this.at
-      this.score = null
+      this.score = this.looks = 0
     }
     if (!this.spoke) return 0
     this.sound.push(frame)
     if (this.sound.length > KEPT_FRAMES) this.sound.shift()
-    if (this.silence < SCORE_AFTER_S) return 0
-    this.score ??= await this.models.finished(joined(this.sound))
+    if (this.silence < LOOKS_S[0]!) return 0
+    if (this.score < SOUNDS_FINISHED && this.silence >= (LOOKS_S[this.looks] ?? Infinity)) {
+      this.looks++
+      this.score = Math.max(this.score, await this.models.finished(joined(this.sound)))
+    }
     return Math.max(this.score, Math.min(1, Math.max(0, (this.silence - RAMP_S[0]) / (RAMP_S[1] - RAMP_S[0]))))
   }
 }

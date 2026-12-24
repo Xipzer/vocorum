@@ -7,6 +7,7 @@ import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import type { Client, Message, PartialMessage, VoiceState } from 'discord.js'
 import { discordLib, log, voiceLib } from './libs.ts'
 import { TalkLoop, type LoopHooks, type LoopParts } from './loop.ts'
+import { heardOf, LiveReply } from './live-reply.ts'
 import { agentText, readable, runBegan, runEnded, Sentences } from './speech.ts'
 import { envelopeSource } from '../writers.ts'
 
@@ -54,6 +55,15 @@ type Room = {
   /** That turn stopped a run, whose last words may still come. Where Kimaki's messages do not say what they answer (see
    *  ANSWERS), the end of a run says when it began: until then what comes is kept here, not said. */
   held: Map<string, { at: number; content: string }> | null
+  /** Where the hub sends the answer as it is written, that is what is said, and the posted messages of that run are not
+   *  said again: `live` until the run ends, in `lived` all since his last turn. A run of which a message was said first
+   *  goes on by its messages (`posted`). */
+  live: LiveReply | null
+  lived: LiveReply[]
+  posted: boolean
+  /** The run whose answer was written last, and the one his turn stopped. */
+  run: string | null
+  stopped: string | null
   /** What came while he was here, and how far he has heard it, or the agent was told that he has not. */
   words: Map<string, { text: string; heard: number }>
 }
@@ -61,6 +71,9 @@ type Room = {
 type Turn = { id: string; at: number; shown: boolean; unheard: Unheard[] }
 /** An answer he has not heard, or not from these words on. */
 export type Unheard = { id: string; from: string }
+
+/** The hub's THREAD_ANSWER: the text of `block` from `offset` on; `run` null: the run ended. */
+type Answer = { thread_id: string; run: string | null; block?: unknown; offset?: unknown; text?: unknown }
 
 // How his turns are known when they come back from the hub as his messages.
 const NONCE = 'talk-'
@@ -97,6 +110,7 @@ export class TalkBot {
     this.client.on('messageUpdate', (_, m) => this.onMessage(m))
     this.client.on('raw', (p: { t?: string; d?: unknown }) => {
       if (p.t === 'VOICE_LISTENER_SPEED' && p.d) this.onSpeed(p.d as Record<string, unknown>)
+      if (p.t === 'THREAD_ANSWER' && p.d) this.onAnswer(p.d as Answer)
     })
     // Each time, as a hub that restarted does not know it: his app shows the speed button only then.
     this.client.on('shardReady', () => {
@@ -219,7 +233,7 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, words: before?.threadId === threadId ? before.words : new Map() }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, live: null, lived: [], posted: false, run: null, stopped: null, words: before?.threadId === threadId ? before.words : new Map() }
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {
@@ -262,8 +276,12 @@ export class TalkBot {
     room.before = room.newest
     room.held = new Map()
     room.asked = Infinity
+    room.stopped = room.run
     const half = room.open
     const turn: Turn = (room.open = { id: '', at: Date.now(), shown: false, unheard: this.unheard(room) })
+    room.live = null
+    room.lived = []
+    room.posted = false
     try {
       await (room.posting = room.posting.catch(() => {}).then(() => this.post(room, turn, text, half)))
     } catch (error) {
@@ -299,6 +317,7 @@ export class TalkBot {
   // Each is told once: with the turn after it.
   private unheard(room: Room): Unheard[] {
     const all: Unheard[] = []
+    for (const w of room.words.values()) w.heard = Math.max(w.heard, heardOf(w.text, room.lived))
     for (const [id, w] of room.words) {
       const rest = w.text.slice(w.heard).trim()
       if (rest && (!w.heard || rest.length > Math.max(REST, w.text.length / 5))) all.push({ id, from: firstWords(rest) })
@@ -352,6 +371,15 @@ export class TalkBot {
     }
     if (room.held && began !== null && began < room.asked) return void (room.held = null)
     if (ended) room.running = false
+    const lived = room.lived.at(-1)
+    if (lived && !lived.over) {
+      if (!ended) return
+      lived.over = true
+      if (!room.cut) this.endOfLived(room, m.id, m.content)
+      // What of it is still changed is not said either.
+      room.before = m.id
+      return
+    }
     if (room.cut) return
     const reply = (room.reply ??= new Sentences((s, reaches) => room.loop.say(s, () => {
       for (const { id, end } of reaches) {
@@ -367,11 +395,48 @@ export class TalkBot {
       // The last words before the end are the run's own in any case, unless they are older than it.
       for (const [i, [id, h]] of held.entries()) if (began !== null && h.at >= (i === held.length - 1 ? began - 1000 : began)) reply.update(id, h.content)
     }
+    if (text) room.posted = true
     reply.update(m.id, m.content)
     if (!ended) return
     reply.flush()
     room.open = null
+    room.posted = false
     void room.loop.endReply()
+  }
+
+  // The answer as it is written (live-runs.ts): sooner than its messages, which come when a part of it is whole.
+  private onAnswer({ thread_id, run, block, offset, text }: Answer) {
+    const room = this.rooms.get(thread_id)
+    if (!room) return
+    if (run === null) {
+      room.run = null
+      const { live } = room
+      room.live = null
+      if (!live || room.cut) return
+      live.flush()
+      room.open = null
+      void room.loop.endReply()
+      return
+    }
+    room.run = run
+    // His turn is on its way: this is still the run before it.
+    if (room.asked === Infinity) room.stopped = run
+    if (room.cut || room.posted || run === room.stopped || typeof block !== 'string' || typeof text !== 'string') return
+    if (room.live?.run !== run) {
+      // What he came in on the middle of is not told again.
+      const midway = room.running && room.asked === 0 && !room.lived.length
+      room.lived.push((room.live = new LiveReply(run, midway, (sentence, heard) => room.loop.say(sentence, heard))))
+      room.held = null
+    }
+    room.live.write(block, Number(offset) || 0, text)
+  }
+
+  // Why it could not go on stands in its last message alone.
+  private endOfLived(room: Room, id: string, content: string) {
+    const failure = agentText(content)
+    if (!failure) return
+    new Sentences((sentence) => room.loop.say(sentence)).update(id, `${failure} `)
+    if (!room.live) void room.loop.endReply()
   }
 }
 

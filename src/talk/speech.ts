@@ -107,6 +107,14 @@ export class Sentences {
     this.at.set(id, text.length - (text.endsWith(this.tail) ? this.tail.length : 0))
   }
 
+  /** Text that was there before: only what is written after its last whole sentence is said. How far that goes. */
+  pass(id: string, content: string): number {
+    let end = 0
+    for (const m of readable(agentText(content)).matchAll(END)) end = m.index + m[0].length
+    this.at.set(id, end)
+    return end
+  }
+
   flush() {
     const rest = this.tail
     const end = (this.at.get(this.tailOf) ?? 0) + rest.length

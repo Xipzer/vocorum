@@ -40,6 +40,18 @@ test('its pieces begin words with a space, also where it began a new utterance, 
   delta('Go', 0.08)
   await waitFor(() => words.at > 0.1 && words.at < 1)
   expect(await words.read(new Float32Array(1280))).toEqual([' Go'])
+  // A new turn has a line of its own. What the old one still says is nobody's, and no sound is lost meanwhile.
+  const old = program!, sent = heard
+  words.reset()
+  old.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', delta: 'late' }))
+  await words.read(new Float32Array(1280))
+  await waitFor(() => program !== old)
+  tell('session.created')
+  await waitFor(() => heard === sent + 2560)
+  delta('No', 0.08)
+  await waitFor(() => words.at > 0.45)
+  expect(await words.read(new Float32Array(1280))).toEqual([' No'])
+  await waitFor(() => old.readyState === 3)
   words.close()
   await waitFor(() => program!.readyState === 3)
   const last = program
