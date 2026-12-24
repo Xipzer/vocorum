@@ -210,7 +210,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
         void p.evaluate('scene.send()')
         // The first try ends unanswered; the second is up in half a minute, or at once.
         const now = { uploads: 2, posts: at === 'posting' ? 1 : 0 }
-        for (let n = 0; n < 200 && JSON.stringify(await count()) !== JSON.stringify(now); n++) {
+        for (const until = Date.now() + 20_000; Date.now() < until && JSON.stringify(await count()) !== JSON.stringify(now);) {
           await p.clock.runFor(2_000)
           await new Promise((go) => setTimeout(go, 30)) // The storage's own time.
         }
