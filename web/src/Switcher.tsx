@@ -30,16 +30,24 @@ export function rememberVisit(id: string) {
 
 export const recentVisits = (): string[] => JSON.parse(localStorage.getItem(recentKey()) ?? '[]')
 
-// Higher is better: whole-word start, then substring, then letters in order.
+// Higher is better: whole-word start, then substring, then near it: the beginnings of words in their order ("voc
+// touch", "vct") or letters left out ("vcrum"), close together. Nearly every long title has any word's letters somewhere.
 export function score(text: string, q: string) {
   const t = text.toLowerCase()
   if (!q) return 1
   if (t.startsWith(q)) return 100
   const at = t.indexOf(q)
   if (at >= 0) return /[\s\-_/·]/.test(t[at - 1] ?? ' ') ? 80 : 60
-  let i = 0
-  for (const ch of t) if (ch === q[i]) i++
-  return i === q.length ? 20 : 0
+  const words = t.split(/[\s\-_/·]+/), asked = q.split(/\s+/)
+  let next = 0
+  if (asked.length > 1) for (const word of words) if (next < asked.length && word.startsWith(asked[next]!)) next++
+  return next === asked.length || inOrder(words.map((word) => word[0] ?? '').join(''), q) || inOrder(t, q) ? 20 : 0
+}
+function inOrder(t: string, q: string) {
+  for (let from = t.indexOf(q[0]!); from >= 0; from = t.indexOf(q[0]!, from + 1)) {
+    for (let i = 0, k = from; k < t.length && k < from + q.length * 2; k++) if (t[k] === q[i] && ++i === q.length) return true
+  }
+  return false
 }
 
 export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: string | null; onOpen: (id: string) => void; onGuild: (id: string) => void; onClose: () => void }) {

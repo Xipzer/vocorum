@@ -61,3 +61,19 @@ test.skipIf(!behaviour)('a name out of view is not worked out as the switcher op
     expect(await read()).toEqual({ names: 0, times: 0 })
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a word finds names that hold it or come near it, not every title long enough to have its letters', async () => {
+  for (const name of ['Harbour loader plan', 'Look over all the doors and report', 'Lantern oil and dry rope']) await f.demo.kimaki.threads.create({ name })
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.keyboard.press('Control+k')
+    const box = p.locator('.switcher input'), found = () => p.locator('.switcher-item .switcher-label').allTextContents()
+    await box.fill('loader')
+    await expect.poll(found).toEqual(['Harbour loader plan'])
+    for (const near of ['harb plan', 'hlp', 'loadr']) {
+      await box.fill(near)
+      await expect.poll(found, { message: near }).toContain('Harbour loader plan')
+    }
+  } finally { await p.context().close() }
+}, 60_000)
