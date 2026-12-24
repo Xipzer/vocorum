@@ -279,13 +279,13 @@
     margin-bottom: 5px;
   }
   /* The spine is centred on the avatar (or the glyph), from 4px under it to 3px short of the card,
-     meeting the card's side 31px down it: 25px up the card, past the row's padding (and the
-     notice card's 5px below it). */
+     meeting the card's side 31px down it: 25px up the card, past the row's padding and the card's own 2px (the
+     notice card's 5px). */
   .message .thread-spine {
     left: 35px;
     width: calc(var(--gutter) - 38px);
     top: calc(var(--avatar-top) + 44px);
-    bottom: calc(var(--row-pad) + 25px);
+    bottom: calc(var(--row-pad) + 27px);
   }
   .message.thread-created .thread-spine {
     top: calc(var(--row-pad) + 24px);

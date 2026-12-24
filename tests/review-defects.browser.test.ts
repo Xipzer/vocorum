@@ -673,8 +673,8 @@ test.skipIf(!ready)("a message that mentions you carries Discord's highlight in 
   } finally {
     await p.context().close()
   }
-  // A phone: the same gold, and the row is the row the phone draws for anyone: padding, height,
-  // the words' column and the avatar's place, for a row that starts a run and one that continues it.
+  // A phone: the same gold, in the row the phone draws for anyone: the words' column and the avatar's place, for a row
+  // that starts a run and one that continues it. Its edges are seen, so they stand 4px clear of what is in it.
   const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
   await vocorumLook(c)
   const k = owner.cookie!.indexOf('=')
@@ -688,7 +688,7 @@ test.skipIf(!ready)("a message that mentions you carries Discord's highlight in 
       const at = (q: string) => { const e = el.querySelector(q); return e ? Math.round(e.getBoundingClientRect().left - box.left) : null }
       return { marked: el.classList.contains('mentioned'), bar: s.boxShadow, pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft], margin: [s.marginTop, s.marginBottom], left: Math.round(box.left), width: Math.round(box.width), height: Math.round(box.height), text: at('.markdown'), avatar: at('.author-avatar') }
     })
-    const same = (a: Awaited<ReturnType<typeof row>>, b: Awaited<ReturnType<typeof row>>) => expect([a.pad, a.margin, a.left, a.width, a.height, a.text, a.avatar]).toEqual([b.pad, b.margin, b.left, b.width, b.height, b.text, b.avatar])
+    const same = (a: Awaited<ReturnType<typeof row>>, b: Awaited<ReturnType<typeof row>>) => expect([a.pad, a.margin, a.left, a.width, a.text, a.avatar]).toEqual([['4px', b.pad[1], '4px', b.pad[3]], b.margin, b.left, b.width, b.text, b.avatar])
     const [headGold, headPlain, nextGold, nextPlain] = [await row(byRole), await row(plain), await row(named), await row(notMine)]
     expect([headGold.marked, headPlain.marked, nextGold.marked, nextPlain.marked]).toEqual([true, false, true, false])
     expect(headGold.bar).toBe('rgb(229, 165, 10) 2px 0px 0px 0px inset')

@@ -34,6 +34,13 @@
 .message-body .markdown > :first-child {
   margin-top: 0;
 }
+/* What stands under the words (a button, a file, a card, reactions) ends as far above the band's end as the picture
+   stands below its start: Discord's 2px, where the picture has them. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .message-body > :is(.action-row, .container, .attachments, .embeds, .reactions, .thread-card):last-child {
+    margin-bottom: 2px;
+  }
+}
 /* The rows of Agents can be dismissed. */
 .ov-item {
   position: relative;

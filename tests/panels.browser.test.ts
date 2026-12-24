@@ -777,11 +777,11 @@ test.skipIf(!ready)('message bands: every row has the same 2px inside its hover 
       const r = m.getBoundingClientRect()
       const kids = [...m.querySelectorAll('.message-body > *, :scope > *')].filter((k) => !k.classList.contains('message-actions') && !k.classList.contains('visually-hidden') && getComputedStyle(k).display !== 'none' && k.getBoundingClientRect().height > 0)
       // Discord keeps some blocks a little below the row's top (a container or image 2px, a
-      // code block 6px, discord-reference/blocks.md): that margin is the block's, not the band's.
+      // code block 6px, discord-reference/blocks.md), and as far above its end: that margin is the block's, not the band's.
       const lead = (el) => { let m = 0; for (let e = el; e; e = e.firstElementChild) m += parseFloat(getComputedStyle(e).marginTop) || 0; return m }
       const first = kids.reduce((a, k) => (k.getBoundingClientRect().top < a.getBoundingClientRect().top ? k : a), kids[0])
       const top = Math.min(...kids.map((k) => k.getBoundingClientRect().top)) - (first.classList.contains('message-head') ? 0 : lead(first))
-      const bottom = Math.max(...kids.map((k) => k.getBoundingClientRect().bottom))
+      const bottom = Math.max(...kids.map((k) => k.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(k).marginBottom) || 0)))
       // The avatar counts as content too: it must sit inside the band with the same 2px below.
       const av = m.querySelector('.message-head .avatar')
       const low = Math.max(bottom, av ? av.getBoundingClientRect().bottom : bottom)

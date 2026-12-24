@@ -85,11 +85,8 @@
   .message:not(.compact):not(.system):not(.needs) {
     min-height: calc(var(--row-pad) * 2 + 40px);
   }
-  /* Highlighting an ordinary mention must not move its avatar or text.
-     A mention that also needs a reply uses the same inset as its neighbours. */
-  :root:not([data-messages='compact']) .message.mentioned.needs:not(.compact):not(.system) {
-    padding-block: var(--row-pad);
-  }
+  /* A gold row's edges are seen: its picture and its last button or file stand as far inside them as on a computer. */
+  .message.mentioned:not(.needs) { --row-pad: 4px; }
   .message.mentioned .markdown .mention { font-weight: var(--fw-semibold); }
 }
 
