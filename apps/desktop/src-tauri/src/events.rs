@@ -86,14 +86,17 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
   mut rx: mpsc::UnboundedReceiver<String>,
   mut asks: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
   mut heard: impl FnMut(Utf8Bytes) -> F,
+  clock: impl Fn() -> std::time::SystemTime,
 ) -> Result<(), String> {
   let (mut write, mut read) = socket.split();
   // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change):
-  // after two quiet 15 s rounds the socket is dropped and opened again, over whatever path the
+  // after 45 quiet seconds the socket is dropped and opened again, over whatever path the
   // phone has now (it was 90 s).
-  let mut idle = tokio::time::interval(Duration::from_secs(15));
+  let mut idle = tokio::time::interval(ROUND);
+  idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
   idle.tick().await;
-  let mut quiet = 0u8;
+  let mut quiet = 0u64;
+  let mut looked = clock();
   // Who asked whether the line answers, by the number their ping carries.
   let mut asked: Vec<(u32, oneshot::Sender<()>)> = Vec::new();
   let mut number = 0u32;
@@ -126,13 +129,27 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
         write.send(Message::Ping(number.to_be_bytes().to_vec().into())).await.map_err(|e| e.to_string())?;
       }
       _ = idle.tick() => {
-        quiet += 1;
-        if quiet > 2 { return Err(QUIET.into()); }
-        write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
+        // The computer slept: a Mac and Linux do not count that time, so a line that died in it would have its 45 s
+        // from now. It answers at once, or is dropped.
+        let now = clock();
+        let slept = cfg!(desktop) && now.duration_since(looked).is_ok_and(|since| since > ROUND + Duration::from_secs(10));
+        looked = now;
+        quiet = if slept { LAST_ROUND } else { quiet + 1 };
+        if quiet > LAST_ROUND { return Err(QUIET.into()); }
+        if slept { idle.reset_after(AWAKE_ANSWER); }
+        if slept || quiet % PING_ROUNDS == 0 {
+          write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
+        }
       }
     }
   }
 }
+
+/// How often the line is looked at, in how many rounds it is pinged, and the last one it may stay quiet: 45 s in all.
+const ROUND: Duration = Duration::from_secs(if cfg!(desktop) { 5 } else { 15 });
+const PING_ROUNDS: u64 = 15 / ROUND.as_secs();
+const LAST_ROUND: u64 = 45 / ROUND.as_secs() - 1;
+const AWAKE_ANSWER: Duration = Duration::from_secs(4);
 
 /// How a connection ended on which nothing came any more, not even an answer to our pings.
 const QUIET: &str = "no traffic for 45 seconds";
@@ -415,7 +432,7 @@ impl Events {
       let (events, home) = (self.clone(), home.clone());
       tauri::async_runtime::spawn(async move { events.tell_address(&home).await });
     }
-    carry(socket, rx, asks, |text| async move { self.dispatch(home, text.as_str()).await }).await
+    carry(socket, rx, asks, |text| async move { self.dispatch(home, text.as_str()).await }, std::time::SystemTime::now).await
   }
 
   async fn dispatch(&self, home: &Home, text: &str) {
@@ -814,13 +831,17 @@ mod tests {
 
   // A hub at the other end of a pipe, and what the app's side of it said when it ended.
   type Line = tokio_tungstenite::WebSocketStream<tokio::io::DuplexStream>;
-  async fn line() -> (Line, tokio::sync::mpsc::UnboundedSender<oneshot::Sender<()>>, tokio::sync::mpsc::UnboundedSender<String>, tokio::task::JoinHandle<Result<(), String>>) {
+  async fn line() -> Open {
+    line_by(std::time::SystemTime::now).await
+  }
+  type Open = (Line, tokio::sync::mpsc::UnboundedSender<oneshot::Sender<()>>, tokio::sync::mpsc::UnboundedSender<String>, tokio::task::JoinHandle<Result<(), String>>);
+  async fn line_by(clock: impl Fn() -> std::time::SystemTime + Send + 'static) -> Open {
     use tokio_tungstenite::{tungstenite::protocol::Role, WebSocketStream};
     let (here, there) = tokio::io::duplex(4096);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let (ask, asks) = tokio::sync::mpsc::unbounded_channel();
     let ours = WebSocketStream::from_raw_socket(here, Role::Client, None).await;
-    let carried = tokio::spawn(async move { carry(ours, rx, asks, |_| async {}).await });
+    let carried = tokio::spawn(async move { carry(ours, rx, asks, |_| async {}, clock).await });
     (WebSocketStream::from_raw_socket(there, Role::Server, None).await, ask, tx, carried)
   }
 
@@ -841,6 +862,24 @@ mod tests {
     let told = asked(&ask);
     let reads = tokio::spawn(async move { while hub.next().await.is_some() {} });
     assert!(matches!(told.await, Ok(Ok(()))));
+    reads.abort();
+  }
+
+  // A computer that slept for an hour, by a clock that jumps.
+  #[cfg(desktop)]
+  #[tokio::test]
+  async fn after_a_sleep_a_dead_line_is_dropped_at_once_and_one_that_answers_is_kept() {
+    let slept = || {
+      let looks = std::sync::atomic::AtomicU64::new(0);
+      move || std::time::UNIX_EPOCH + Duration::from_secs(if looks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { 1000 } else { 4600 })
+    };
+    let ((_dead, _ask, _tx, dead), (mut hub, _ask2, _tx2, alive)) = (line_by(slept()).await, line_by(slept()).await);
+    let reads = tokio::spawn(async move { while hub.next().await.is_some() {} });
+    let began = std::time::Instant::now();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(20), dead).await.unwrap().unwrap(), Err(super::QUIET.to_string()));
+    assert!(began.elapsed() < Duration::from_secs(12));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!alive.is_finished());
     reads.abort();
   }
 
