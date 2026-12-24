@@ -107,9 +107,7 @@ export class Community {
   async leaves(guildId: string, userId: string) {
     await this.init()
     await this.mark('left', [`${guildId}:${userId}`])
-    const member = await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { roles: true } })
-    const bars = await this.bars(guildId)
-    if (member && (JSON.parse(member.roles) as string[]).some((id) => bars.includes(id))) await this.mark('barred', [`${guildId}:${userId}`])
+    if ((await this.barOf(guildId, userId)).length) await this.mark('barred', [`${guildId}:${userId}`])
     await this.hub.twin.removeGuildMember({ guildId, userId })
     // Access ends now, not when the removal's event is next dispatched.
     this.hub.access.invalidate()
@@ -155,9 +153,12 @@ export class Community {
     return (await this.prisma.role.findMany({ where: { guildId }, select: { id: true, name: true } })).filter((r) => keepsFromAgents(r.name)).map((r) => r.id)
   }
 
-  // Whom the hub's owner kept from the agents stays kept from them: to leave and be let in again, by whoever may invite, is no way round it.
+  // Whom the hub's owner kept from the agents stays kept from them, by leaving and being let in again or by a copy of his place on Discord.
   private async barOf(guildId: string, userId: string) {
-    return (await this.imported('barred', [`${guildId}:${userId}`])).size ? (await this.bars(guildId)).slice(0, 1) : []
+    const bars = await this.bars(guildId)
+    const member = await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } }, select: { roles: true } })
+    const held = member ? (JSON.parse(member.roles) as string[]).filter((id) => bars.includes(id)) : []
+    return held.length ? held : (await this.imported('barred', [`${guildId}:${userId}`])).size ? bars.slice(0, 1) : []
   }
 
   private async unmark(kind: string, ids: string[]) {

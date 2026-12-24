@@ -304,3 +304,13 @@ test('who is kept from the agents stays so when he leaves and is let in again, u
   await listed()
   expect(await roles(nora.user.id)).toEqual(['no-kimaki'])
 })
+
+test('who was let in here and kept from the agents stays so as the first copy of his place on Discord comes', async () => {
+  const kept = await role('no-kimaki'), id = '1300000000000000099'
+  await t.hub.twin.mirrorUser({ id, username: 'iris', globalName: null, avatar: null, bot: false })
+  await t.hub.community.letIn(home, id)
+  await give(id, [kept])
+  await t.hub.community.structure(home, { roles: [], members: [{ user: { id, username: 'iris' }, roles: [] }], channels: [] })
+  const { roles } = await t.hub.twin.prisma.guildMember.findUniqueOrThrow({ where: { guildId_userId: { guildId: home, userId: id } } })
+  expect(JSON.parse(roles)).toEqual([kept])
+})
