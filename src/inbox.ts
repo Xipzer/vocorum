@@ -114,6 +114,11 @@ export class Inbox {
     return this.machines.has(machine.toLowerCase())
   }
 
+  /** Its bot takes what another of the owner's computers sends, also after it was away. */
+  takesRelays(machine: string): boolean {
+    return this.machines.has(machine.toLowerCase()) && this.relayed.has(machine.toLowerCase())
+  }
+
   machineOf(clientKey: string) {
     return this.hub.botTokens.get(clientKey) ?? null
   }
@@ -185,7 +190,7 @@ export class Inbox {
     return { id, revision: now.revision, state: now.state }
   }
 
-  private async expireRelays() {
+  async expireRelays() {
     const { botUserId } = this.hub.options.config
     if (botUserId) await this.hub.twin.obligations.expire(botUserId, snowflakeAt(Date.now() - RELAY_WAITS_MS), 'expired')
   }

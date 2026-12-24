@@ -90,6 +90,7 @@ import { AppReleases, sendDownload } from './app-releases.ts'
 import { FriendReleases } from './friend-releases.ts'
 import { Routines } from './routines.ts'
 import { FullAccess, drivesAgents } from './full-access.ts'
+import { Questions } from './questions.ts'
 import { ThreadNames } from './thread-names.ts'
 import { ThreadReading } from './thread-reading.ts'
 import { ThreadBackgroundReader } from './thread-background.ts'
@@ -231,6 +232,7 @@ export class Hub {
   readonly waitingSends: WaitingSends
   readonly vault: Vault
   readonly secretAsks: SecretAsks
+  readonly questions: Questions
   readonly discordCopy: DiscordCopySwitch
   readonly fixtures: Fixtures
   readonly linkPreviews: LinkPreviews
@@ -476,6 +478,7 @@ export class Hub {
     this.waitingSends = new WaitingSends(this)
     this.vault = new Vault(this)
     this.secretAsks = new SecretAsks(this)
+    this.questions = new Questions(this)
     this.discordCopy = new DiscordCopySwitch(this)
     this.fixtures = new Fixtures(this)
     this.linkPreviews = new LinkPreviews(this)
@@ -691,6 +694,7 @@ export class Hub {
     await timed('schedules', () => this.schedules.start())
     await timed('vault', () => this.vault.start())
     await timed('secret asks', () => this.secretAsks.start())
+    await timed('questions', () => this.questions.start())
     await timed('discord copy', () => this.discordCopy.start())
     await timed('jobs', () => this.jobs.start())
     await timed('copy alarm', () => this.copyAlarm.start())
@@ -749,6 +753,7 @@ export class Hub {
     this.uiBundles.stop()
     this.liveRuns.stop()
     this.jobs.stop()
+    this.questions.stop()
     this.workspace.mail.stop()
     this.copyAlarm.stop()
     this.terminal.stop()
@@ -1202,6 +1207,7 @@ export class Hub {
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
         if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, await this.discordCopy.currentFor(machine))
         if (pathname === '/hub/secret-asks' || pathname.startsWith('/hub/secret-asks/')) return sendJson(res, 200, await this.secretAsks.handleBot(req, pathname, machine))
+        if (pathname === '/hub/questions' || pathname.startsWith('/hub/questions/')) return sendJson(res, 200, await this.questions.handleBot(req, pathname, machine))
         if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname === '/hub/talk/speed' && req.method === 'POST') {
@@ -1497,6 +1503,7 @@ export class Hub {
     for (const thread of threads) {
       await this.workspace.removed(thread)
       await this.secretAsks.removed(thread)
+      await this.questions.removed(thread)
     }
     this.channelAgents.released(...all.filter((c) => !threads.includes(c)))
     await this.reload()

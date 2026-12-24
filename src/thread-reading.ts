@@ -13,6 +13,7 @@ import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { drivesAgents } from './full-access.ts'
 import { covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
@@ -30,6 +31,8 @@ const WRITTEN_OUT = /^-# » \*\*(.{1,100}?):\*\*\s?([\s\S]*)$/
 // The names among them that are nobody's: another agent's or a routine's send, Kimaki itself, its computer's own terminal.
 const NOBODY = new Set(['cli', 'kimaki', 'user'])
 const DAY_MS = 24 * 60 * 60_000
+/** As long as a question waits for its answer at most. */
+export const LONGEST_MS = 7 * DAY_MS
 const MOST_MESSAGES = 100
 // What one answer holds at most, in characters of what was written: the newest first kept.
 const MOST_TEXT = 400_000
@@ -38,9 +41,14 @@ const ID = /^\d{1,20}$/
 type Channel = NonNullable<Awaited<ReturnType<Hub['twin']['prisma']['channel']['findUnique']>>>
 type Row = Awaited<ReturnType<Hub['twin']['prisma']['message']['findMany']>>[number]
 // What came into the asking chat. `words`: a person's own, without what he quotes; none for a press or a command. `last`: his
-// newest message. `echo`: the bot wrote it out for whoever has this name, who is not known further.
-type Said = { userId: string; words: string; at: number; last?: boolean } | { echo: string; at: number }
+// newest message. `echo`: the bot wrote it out for whoever has this name, who is not known further. `behind`: he wrote in
+// another chat, whose agent then asked this one (questions.ts).
+type Said = { userId: string; words: string; at: number; last?: boolean; behind?: true } | { echo: string; at: number }
 type Asking = { chat: Channel; readers: string[]; elsewhere: boolean; said: () => Promise<Said[]> }
+// What somebody may do in the target: read it, or give its agent orders.
+type Right = 'read' | 'drive'
+// Whoever a bot wrote out words for and nobody here is known by that name: never somebody who may.
+const NAMELESS = '?'
 
 const refused = (shared = false): never => {
   throw new HttpError(404, shared ? NO_SHARED : NO)
@@ -56,32 +64,38 @@ export function ownWords(text: string) {
     .replace(/^\s*> .*$/gm, ' ')
 }
 
+function keep(kept: Map<string, Map<string, number>>, channel: string, user: string, at: number) {
+  const users = kept.get(channel) ?? new Map<string, number>()
+  kept.set(channel, users.set(user, Math.max(at, users.get(user) ?? 0)))
+}
+
 export class ThreadReading {
   // Who wrote, pressed or used a command in a chat, and when last: a press stands in no message, and a message he deleted
   // again is still what the agent went to work on.
   private used = new Map<string, Map<string, number>>()
+  // Who stands behind a question that was laid down in a chat, or behind an answer: he wrote in the other one.
+  private stood = new Map<string, Map<string, number>>()
 
   constructor(private readonly hub: Hub) {}
 
   async start() {
     const { db } = this.hub.store
     await db.execute('CREATE TABLE IF NOT EXISTS thread_uses (channel TEXT NOT NULL, user TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (channel, user))')
-    await db.execute({ sql: 'DELETE FROM thread_uses WHERE at < ?', args: [Date.now() - DAY_MS] })
-    this.used.clear()
-    for (const r of (await db.execute('SELECT channel, user, at FROM thread_uses')).rows) this.uses(String(r['channel']), String(r['user']), Number(r['at']))
+    await db.execute('CREATE TABLE IF NOT EXISTS thread_behind (channel TEXT NOT NULL, user TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (channel, user))')
+    for (const [table, kept] of [['thread_uses', this.used], ['thread_behind', this.stood]] as const) {
+      // As long as a question can wait for its answer, and the day before it.
+      await db.execute({ sql: `DELETE FROM ${table} WHERE at < ?`, args: [Date.now() - LONGEST_MS - DAY_MS] })
+      kept.clear()
+      for (const r of (await db.execute(`SELECT channel, user, at FROM ${table}`)).rows) keep(kept, String(r['channel']), String(r['user']), Number(r['at']))
+    }
     this.hub.twin.observeDispatches((event, data: any) => {
       const wrote = event === 'MESSAGE_CREATE' && !data.author?.bot
       if (!wrote && (event !== 'INTERACTION_CREATE' || data.type === InteractionType.ApplicationCommandAutocomplete)) return
       const user = wrote ? data.author?.id : (data.member?.user?.id ?? data.user?.id), at = wrote ? Date.parse(data.timestamp) : Date.now()
       if (!user || !data.channel_id || !(at >= Date.now() - DAY_MS)) return
-      this.uses(data.channel_id, user, at)
+      keep(this.used, data.channel_id, user, at)
       void db.execute({ sql: 'INSERT INTO thread_uses (channel, user, at) VALUES (?, ?, ?) ON CONFLICT (channel, user) DO UPDATE SET at = max(at, excluded.at)', args: [data.channel_id, user, at] }).catch((error) => console.error('[thread-reading]', error))
     })
-  }
-
-  private uses(channel: string, user: string, at: number) {
-    const users = this.used.get(channel) ?? new Map<string, number>()
-    this.used.set(channel, users.set(user, Math.max(at, users.get(user) ?? 0)))
   }
 
   static takes(pathname: string) {
@@ -121,13 +135,17 @@ export class ThreadReading {
   // --- who asks, and what may be read there
 
   // The chat the agent works in, which must be one of its computer's own.
-  private async asking(machine: string, from: string | null): Promise<Asking> {
+  private async asking(machine: string, from: string | null, since?: number): Promise<Asking> {
     if (!from || machineTrust(this.hub.options.config, machine) === 'semi') return refused()
     const chat = await this.channel(from)
     if (!chat?.guildId || !(await this.hub.machineInGuild(machine, chat.guildId)) || (await this.apart()).has(chat.guildId)) return refused()
     if ((await this.hub.inbox.machineIn(chat.id)).machine?.toLowerCase() !== machine.toLowerCase()) return refused()
+    return this.look(chat, since)
+  }
+
+  private async look(chat: Channel, since?: number): Promise<Asking> {
     let said: Promise<Said[]> | undefined
-    return { chat, readers: await this.readers(chat), elsewhere: await this.elsewhere(chat), said: () => (said ??= this.said(chat)) }
+    return { chat, readers: await this.readers(chat), elsewhere: await this.elsewhere(chat), said: () => (said ??= this.said(chat, since)) }
   }
 
   // The servers of the computers the owner does not trust in full: nothing of theirs is read from outside either.
@@ -158,13 +176,33 @@ export class ThreadReading {
     return !this.hub.guests.is(userId) && this.hub.access.can(userId, thread, P.READ_MESSAGE_HISTORY)
   }
 
-  /** 'all': everybody who reads the chat may read the thread. 'pointed': somebody who may read it named it there, and nobody
-   * who may not has written there since. */
-  private async may({ chat, readers, elsewhere, said }: Asking, target: Channel | null): Promise<'all' | 'pointed' | null> {
+  // Its Kimaki takes his words for orders (ingress.ts there), and he can write them.
+  private async canDrive(userId: string, { id, guildId }: Channel) {
+    const guild = this.hub.guests.is(userId) || !(await this.hub.access.can(userId, id, P.SEND_MESSAGES_IN_THREADS)) ? null : await this.hub.access.guild(userId, guildId!)
+    if (!guild) return false
+    const roles = await this.prisma.role.findMany({ where: { id: { in: guild.roles } }, select: { name: true } })
+    return drivesAgents({ owner: guild.owner, perms: guild.perms, roles: roles.map((r) => r.name) })
+  }
+
+  private async able(userId: string, thread: Channel, right: Right) {
+    if (userId.startsWith(NAMELESS)) return false
+    return right === 'read' ? this.canRead(userId, thread.id) : this.canDrive(userId, thread)
+  }
+
+  /** 'all': everybody who reads the chat may read the thread; to `drive` it: everybody who writes in the chat may give its agent
+   * orders. 'pointed': somebody who may named it there, and nobody who may not has written there since. */
+  private async may(asking: Asking, target: Channel | null, right: Right = 'read'): Promise<'all' | 'pointed' | null> {
+    const { chat, readers, elsewhere } = asking
     if (!target?.guildId || !THREAD_TYPES.has(target.type) || !this.hub.guildIds.has(target.guildId) || (await this.apart()).has(target.guildId)) return null
     if (target.id === chat.id) return 'all'
-    const able = new Map(await Promise.all(readers.map(async (userId) => [userId, await this.canRead(userId, target.id)] as const)))
-    if (!elsewhere && able.size && [...able.values()].every(Boolean)) return 'all'
+    const writes = right === 'read' ? readers.map(() => true) : await Promise.all(readers.map((userId) => this.hub.access.can(userId, chat.id, P.SEND_MESSAGES_IN_THREADS)))
+    const those = readers.filter((_, i) => writes[i])
+    if (!elsewhere && those.length && (await Promise.all(those.map((userId) => this.able(userId, target, right)))).every(Boolean)) return 'all'
+    return this.pointed(asking, target, right)
+  }
+
+  private async pointed({ readers, said }: Asking, target: Channel, right: Right): Promise<'pointed' | null> {
+    const able = new Map(await Promise.all(readers.map(async (userId) => [userId, await this.able(userId, target, right)] as const)))
     const names = await this.names(readers)
     const numbers = new Set([target.id, ...(await this.hub.mirror.copiesOf(target.id))])
     for (const one of await said()) {
@@ -175,7 +213,7 @@ export class ThreadReading {
         continue
       }
       // Whoever may not read it wrote there since: what the agent does now may be on his word.
-      if (!(able.get(one.userId) ?? (await this.canRead(one.userId, target.id)))) return null
+      if (!(able.get(one.userId) ?? (await this.able(one.userId, target, right)))) return null
       if (one.words.match(/\d{17,20}/g)?.some((id) => numbers.has(id)) || (one.last && (await this.namedBy(one)) === target.id)) return 'pointed'
     }
     return null
@@ -200,8 +238,8 @@ export class ThreadReading {
   }
 
   // The newest first, of the last day. A bot's messages are no person's, but for what it writes out for one.
-  private async said(chat: Channel): Promise<Said[]> {
-    const since = new Date(Date.now() - DAY_MS)
+  private async said(chat: Channel, from = Date.now() - DAY_MS): Promise<Said[]> {
+    const since = new Date(from)
     const rows = await this.prisma.message.findMany({ where: { channelId: chat.id, OR: [{ timestamp: { gte: since } }, { editedTimestamp: { gte: since } }] }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }] })
     const starter = await this.hub.api.starterOf(chat)
     if (starter && !rows.some((r) => r.id === starter.id)) rows.push(starter)
@@ -232,7 +270,70 @@ export class ThreadReading {
       if (changed > written) said.push({ userId, words: '', at: changed })
     }
     for (const [userId, at] of this.used.get(chat.id) ?? []) if (at >= since.getTime()) said.push({ userId, words: '', at })
+    for (const [userId, at] of this.stood.get(chat.id) ?? []) if (at >= since.getTime()) said.push({ userId, words: '', at, behind: true })
     return said.sort((a, b) => b.at - a.at)
+  }
+
+  // --- a question from one agent to another (questions.ts)
+
+  /** S asks L. The answer comes into S: who reads there may read L. The question is an order to L's agent: who writes in S may
+   * give it orders. And L shows it: who reads L may read S, or somebody who may give orders there named L in S himself. */
+  async mayAsk(machine: string, from: string, to: string): Promise<{ from: Channel; to: Channel }> {
+    const target = await this.channel(to), asking = await this.asking(machine, from)
+    const ordered = (await this.may(asking, target)) && (await this.may(asking, target, 'drive'))
+    if (!ordered || !target) return refused(others(asking))
+    if (target.id !== asking.chat.id && ordered !== 'pointed' && !(await this.shownTo(target, asking.chat)) && !(await this.pointed(asking, target, 'drive'))) return refused(others(asking))
+    return { from: asking.chat, to: target }
+  }
+
+  private async shownTo(target: Channel, chat: Channel) {
+    const { readers, elsewhere } = await this.look(target)
+    return !elsewhere && (await Promise.all(readers.map((userId) => this.canRead(userId, chat.id)))).every(Boolean)
+  }
+
+  /** Asked again when the answer is there. Only the day a pointing holds counts from the question. */
+  async mayHear(machine: string, from: string, to: string, askedAt: number): Promise<boolean> {
+    try {
+      return Boolean(await this.may(await this.asking(machine, from, askedAt - DAY_MS), await this.channel(to)))
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return false
+      throw error
+    }
+  }
+
+  /** What is laid down in `to` comes from `from`: whoever wrote there counts here as having written. */
+  async standBehind(from: string, to: string) {
+    const chat = await this.channel(from)
+    if (!chat) return
+    const at = Date.now(), { readers, said } = await this.look(chat)
+    const names = await this.names(readers)
+    const users = new Set((await said()).flatMap((one) => {
+      if (!('echo' in one)) return [one.userId]
+      const called = names.get(plain(one.echo)) ?? []
+      return called.length ? called : NOBODY.has(plain(one.echo)) ? [] : [`${NAMELESS}${plain(one.echo)}`]
+    }))
+    for (const user of users) {
+      await this.hub.store.db.execute({ sql: 'INSERT INTO thread_behind (channel, user, at) VALUES (?, ?, ?) ON CONFLICT (channel, user) DO UPDATE SET at = max(at, excluded.at)', args: [to, user, at] })
+      keep(this.stood, to, user, at)
+    }
+  }
+
+  /** When a person who may read both last wrote in one of them; 0: not in the last week. */
+  async lastPerson(...ids: [string, string]): Promise<number> {
+    const chats = (await Promise.all(ids.map((id) => this.channel(id)))).filter((c) => c !== null)
+    let last = 0
+    for (const chat of chats) {
+      const { readers, said } = await this.look(chat, Date.now() - LONGEST_MS)
+      const names = await this.names(readers)
+      for (const one of await said()) {
+        if (one.at <= last) break
+        if ('behind' in one) continue
+        const people = 'echo' in one ? (names.get(plain(one.echo)) ?? []) : [one.userId]
+        const reads = await Promise.all(people.flatMap((userId) => chats.map((c) => this.canRead(userId, c.id))))
+        if (reads.length && reads.every(Boolean)) last = one.at
+      }
+    }
+    return last
   }
 
   // --- the answers

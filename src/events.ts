@@ -720,6 +720,7 @@ export class ClientEvents {
     if (event === 'THREAD_DELETE' && data.id) await this.hub.workspace.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.jobs.removed(data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.secretAsks.removed(data.id)
+    if (event === 'THREAD_DELETE' && data.id) await this.hub.questions.removed(data.id)
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.jobs.removed(data.channel_id, data.id)
     // Not waited for: what is asked in a thread goes one after the other, and an ask that is being posted waits for this.
     if (event === 'MESSAGE_DELETE' && data.id) void this.hub.secretAsks.deleted([data.id]).catch((error) => console.error('[secret ask]', error))
