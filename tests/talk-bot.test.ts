@@ -695,6 +695,22 @@ test('the run is over before its last words are told: they are said from its las
     says('Thank you.')
     await known('Thank you.')
     expect(unheard.at(-1) ?? []).toEqual([])
+    // One word, and a long answer that lacks its last one.
+    await writes('e4', 'a', 0, '')
+    await stops('e4')
+    await answers('Gladly.', HIS_FOOTER)
+    await waitFor(() => said.at(-1) === 'Gladly.')
+    says('Tell me more of them.')
+    await known('Tell me more of them.')
+    const long = `${'They sit in a corner and wait for a fly. '.repeat(12)}Most of them are harmless.`
+    await writes('e5', 'a', 0, long.slice(0, -9))
+    await stops('e5')
+    await answers(long, HIS_FOOTER)
+    await waitFor(() => said.at(-1) === 'Most of them are harmless.')
+    expect(said).toHaveLength(4 + 13)
+    said.splice(3)
+    says('Thanks again.')
+    await known('Thanks again.')
     // No message comes: what was written is said all the same.
     await writes('e3', 'a', 0, 'You are welcome')
     await stops('e3')
