@@ -6,7 +6,7 @@
 // Back closes it too, as it closes every layer that takes Back. On a phone, where it is a sheet
 // with a grab bar and no X, a pull down puts it away as every phone sheet's (sheet-move.ts).
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { cardGrows } from './card-grows.ts'
@@ -52,6 +52,8 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
 }) {
   const overlay = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
+  // Opened from a sheet that stays, it stands over it. A list it opens itself comes later and is over both.
+  const [over] = useState(() => Boolean(document.querySelector('.sheet-layer:not([data-leaving])')))
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const close = () => {
@@ -91,7 +93,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
   }, [])
   const Card = onSubmit ? 'form' : 'div'
   return createPortal(
-    <div ref={overlay} className={`overlay${layer ? ` ${layer}` : ''}`} {...contained} onMouseDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && (swallowRelease(), close()))}>
+    <div ref={overlay} className={`overlay${over ? ' over-sheet' : ''}${layer ? ` ${layer}` : ''}`} {...contained} onMouseDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && (swallowRelease(), close()))}>
       <Card
         ref={card as React.RefObject<HTMLFormElement & HTMLDivElement>}
         className={bare ? className : `modal${className ? ` ${className}` : ''}`}

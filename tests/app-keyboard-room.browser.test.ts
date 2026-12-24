@@ -125,6 +125,30 @@ for (const [name, size, keyboard] of SIZES)
     } finally { await p.context().close() }
   }, 90_000)
 
+for (const [name, size] of SIZES)
+  test.skipIf(!behaviour)(`as the app on ${name}: the custom status comes up over his card, which stays, and Cancel leads back to it`, async () => {
+    const p = await app(size)
+    try {
+      const dialog = await customStatus(p, size), card = p.locator('.sheet-layer').filter({ has: p.locator('.profile-bubble') })
+      expect(await card.count()).toBe(1)
+      expect(await card.getAttribute('data-leaving')).toBe(null)
+      const cancel = dialog.getByRole('button', { name: 'Cancel' })
+      const seen = () => cancel.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })
+      await expect.poll(seen, { message: 'over the card' }).toBe(true)
+      if (shots) { await p.waitForTimeout(500); await p.screenshot({ path: path.join(shots, `status-over-${size === 'phone' ? 'phone' : 'ipad'}.png`) }) }
+      await cancel.tap()
+      await dialog.waitFor({ state: 'detached' })
+      await p.waitForTimeout(400)
+      expect(await card.count()).toBe(1)
+      // What he saves stands on the card at once.
+      await card.locator('.profile-bubble').tap()
+      await dialog.locator('input').first().fill('Support has arrived')
+      await dialog.getByRole('button', { name: 'Save' }).tap()
+      await dialog.waitFor({ state: 'detached' })
+      await expect.poll(() => card.locator('.profile-bubble').innerText()).toBe('Support has arrived')
+    } finally { await p.evaluate(() => fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ custom_status: null }) })).catch(() => {}); await p.context().close() }
+  }, 90_000)
+
 // The chat lifts its own foot over the keyboard (keyboard.ts): with a field focused beside it (the channel
 // list's search on an iPad) the foot stands where it does for the chat's own box, and the chat keeps the
 // whole screen. Room given to the chat's surface as well would lift it twice.

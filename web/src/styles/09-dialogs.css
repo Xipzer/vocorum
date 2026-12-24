@@ -11,6 +11,10 @@
   padding: 16px;
   animation: fade var(--backdrop-in) var(--pop-ease);
 }
+/* Opened from a sheet that stays (Dialog.tsx): it comes after it in the page, so it lies over it. */
+.overlay.over-sheet {
+  z-index: var(--z-sheet);
+}
 @keyframes fade {
   from {
     opacity: 0;

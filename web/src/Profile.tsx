@@ -174,7 +174,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           : !user.discord && <StatusDot status={pending ? 'unknown' : status} typing={working} label={statusText} />}
       </div>
       {self && (
-        <button className="profile-bubble" onClick={() => finish(self.onCustom)}>
+        <button className="profile-bubble" onClick={self.onCustom}>
           {custom ? <E>{custom.text}</E> : <><Icon name="plus" size={16} /><span>Set a custom status</span></>}
         </button>
       )}
