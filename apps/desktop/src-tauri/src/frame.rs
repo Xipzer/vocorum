@@ -16,6 +16,9 @@ pub struct Frame {
   pub maximized: bool,
   /// Of a window that fills the screen, where it goes when it no longer does.
   pub place: Option<Place>,
+  /// Pixels to a point on the screen it stood on, 0 when not known: on another screen it looks as large as it did.
+  #[serde(default)]
+  pub scale: f64,
 }
 
 fn file(dir: &Path) -> PathBuf {
@@ -35,10 +38,12 @@ fn on(screen: &Place, (x, y, width, height): Place) -> bool {
 
 /// No larger than its screen, and its upper edge, by which he moves it, on it. From a screen that is gone it comes to the
 /// middle of the first.
-fn fit(place: Place, screens: &[Place]) -> Option<Place> {
-  let same = screens.iter().find(|s| on(s, place));
-  let screen = same.or(screens.first())?;
-  let (width, height) = (place.2.min(screen.2), place.3.min(screen.3));
+fn fit(place: Place, scale: f64, screens: &[(Place, f64)]) -> Option<Place> {
+  let same = screens.iter().find(|(s, _)| on(s, place));
+  let (screen, now) = same.or(screens.first())?;
+  let grown = if scale > 0.0 && *now > 0.0 { now / scale } else { 1.0 };
+  let sized = |pixels: u32, most: u32| ((f64::from(pixels) * grown).round() as u32).min(most);
+  let (width, height) = (sized(place.2, screen.2), sized(place.3, screen.3));
   if same.is_some() {
     return Some((place.0, place.1.max(screen.1), width, height));
   }
@@ -48,10 +53,10 @@ fn fit(place: Place, screens: &[Place]) -> Option<Place> {
 /// How the last window was left, on the screens there are now.
 pub fn kept(app: &AppHandle) -> Option<Frame> {
   let frame = read(&shell(app).dir)?;
-  let of = |m: &tauri::Monitor| (m.position().x, m.position().y, m.size().width, m.size().height);
+  let of = |m: &tauri::Monitor| ((m.position().x, m.position().y, m.size().width, m.size().height), m.scale_factor());
   let first = app.primary_monitor().ok().flatten();
   let screens: Vec<_> = first.iter().chain(&app.available_monitors().unwrap_or_default()).map(of).collect();
-  Some(Frame { place: frame.place.and_then(|place| fit(place, &screens)), ..frame })
+  Some(Frame { place: frame.place.and_then(|place| fit(place, frame.scale, &screens)), ..frame })
 }
 
 /// Writes down how it is now. A window in the taskbar, one that nobody sees and a Mac's that has a screen to itself say nothing.
@@ -62,15 +67,16 @@ pub fn note(window: &WebviewWindow) {
   }
   let dir = &shell(window.app_handle()).dir;
   let was = read(dir);
+  let scale = window.scale_factor().unwrap_or_default();
   let now = if is(|w| w.is_maximized(), false) {
-    let screen = window.current_monitor().ok().flatten().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height));
-    let place = was.and_then(|f| f.place).and_then(|place| screen.map_or(Some(place), |screen| fit(place, &[screen])));
-    Frame { maximized: true, place }
+    let screen = window.current_monitor().ok().flatten().map(|m| ((m.position().x, m.position().y, m.size().width, m.size().height), scale));
+    let place = was.and_then(|f| Some((f.place?, f.scale))).and_then(|(place, old)| screen.map_or(Some(place), |screen| fit(place, old, &[screen])));
+    Frame { maximized: true, place, scale }
   } else {
     let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size()) else { return };
     // On Linux the desktop places a window: what it says of the place there is off by its own frame, or made up.
     let at = if cfg!(target_os = "linux") { Default::default() } else { at };
-    Frame { maximized: false, place: Some((at.x, at.y, size.width, size.height)) }
+    Frame { maximized: false, place: Some((at.x, at.y, size.width, size.height)), scale }
   };
   if was != Some(now) {
     if let Ok(bytes) = serde_json::to_vec(&now) {
@@ -101,14 +107,15 @@ mod tests {
 
   #[test]
   fn a_window_comes_back_where_it_was_and_never_where_nobody_sees_it() {
-    let both = [MAIN, LEFT];
+    let both = [(MAIN, 1.0), (LEFT, 1.0)];
+    let fit = |place, screens: &[(Place, f64)]| super::fit(place, 1.0, screens);
     for here in [(100, 80, 1400, 900), (-1800, 300, 1000, 800), (2000, 900, 900, 900)] {
       assert_eq!(fit(here, &both), Some(here));
     }
     // That screen is gone: the middle of the first.
-    assert_eq!(fit((-1800, 300, 1000, 800), &[MAIN]), Some((780, 320, 1000, 800)));
+    assert_eq!(fit((-1800, 300, 1000, 800), &[(MAIN, 1.0)]), Some((780, 320, 1000, 800)));
     // A smaller screen than it was.
-    assert_eq!(fit((0, 0, 2400, 1400), &[(0, 0, 1280, 720)]), Some((0, 0, 1280, 720)));
+    assert_eq!(fit((0, 0, 2400, 1400), &[((0, 0, 1280, 720), 1.0)]), Some((0, 0, 1280, 720)));
     // Its upper edge above the screen could not be taken hold of.
     assert_eq!(fit((100, -40, 1400, 900), &both), Some((100, 0, 1400, 900)));
     assert_eq!(fit((0, 0, 100, 100), &[]), None);
@@ -116,11 +123,22 @@ mod tests {
   }
 
   #[test]
+  fn on_a_screen_of_another_scale_it_looks_as_large_as_it_did() {
+    // From a monitor to a laptop's own screen, and to one set to 150 %.
+    assert_eq!(fit((-1800, 300, 1000, 800), 1.0, &[((0, 0, 3024, 1964), 2.0)]), Some((512, 182, 2000, 1600)));
+    assert_eq!(fit((100, 80, 1000, 800), 1.0, &[(MAIN, 1.5)]), Some((100, 80, 1500, 1200)));
+    assert_eq!(fit((100, 80, 2000, 1600), 2.0, &[(MAIN, 1.0)]), Some((100, 80, 1000, 800)));
+    assert_eq!(fit((100, 80, 2000, 1400), 1.0, &[(MAIN, 2.0)]), Some((100, 80, 2560, 1440)));
+    // Written before the scale was kept.
+    assert_eq!(fit((100, 80, 1000, 800), 0.0, &[(MAIN, 2.0)]), Some((100, 80, 1000, 800)));
+  }
+
+  #[test]
   fn what_was_written_is_read_and_nothing_else() {
     let dir = std::env::temp_dir().join(format!("vocorum-frame-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(read(&dir), None);
-    let frame = Frame { maximized: true, place: Some((-5, 7, 900, 700)) };
+    let frame = Frame { maximized: true, place: Some((-5, 7, 900, 700)), scale: 1.5 };
     std::fs::write(file(&dir), serde_json::to_vec(&frame).unwrap()).unwrap();
     assert_eq!(read(&dir), Some(frame));
     std::fs::write(file(&dir), "{\"maximized\":").unwrap();

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import type { Kit } from './homes.ts'
 
-type Frame = { maximized: boolean; place: [number, number, number, number] | null }
+type Frame = { maximized: boolean; place: [number, number, number, number] | null; scale?: number }
 
 export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
@@ -147,6 +147,19 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     const [x, y, width, height] = kept()!.place!
     // A Linux desktop places a window itself.
     assert.ok((linux || (Math.abs(x - 140) < 3 && Math.abs(y - 90) < 3)) && width === 1000 && height === 640, `it stands at ${[x, y, width, height]}`)
+  })
+  await check('from a screen of twice the scale it comes back looking as large as it did', async () => {
+    const { scale } = kept()!
+    assert.ok(scale, 'the scale is not kept')
+    await stop()
+    kept({ maximized: false, place: [140, 90, 2000, 1280], scale: scale * 2 })
+    await open(true)
+    await signedIn()
+    await close()
+    await until('the page to end', async () => !(await there()))
+    const [, , width, height] = kept()!.place!
+    assert.deepEqual([width, height, kept()!.scale], [1000, 640, scale])
+    await back()
   })
   await check('one that filled the screen does so again, and gets its size back', async () => {
     await invoke('window_control', { action: 'toggle_maximize' })
