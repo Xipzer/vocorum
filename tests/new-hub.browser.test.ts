@@ -113,8 +113,11 @@ test.skipIf(!behaviour)('computer, a friend: only what he may use is offered', a
     expect((await rows(p)).join('|')).not.toMatch(/Edit Channel/)
     await p.keyboard.press('Escape')
     await p.getByRole('button', { name: 'Direct messages', exact: true }).click()
-    const none = p.locator('.empty').filter({ hasText: 'No conversation open' })
-    await expect.poll(() => none.innerText()).toMatch(/^\s*No conversation open\s+Pick someone on the left\.\s*New message$/)
+    // With none at all there is nobody on the left to pick: it is said once, in the chat's place.
+    const none = p.locator('.dm-empty')
+    await expect.poll(() => none.allInnerTexts()).toEqual([expect.stringMatching(/^\s*No direct messages yet\s+Talk to one person, away from the channels\.\s*New message$/)])
+    expect(await p.locator('.no-channel .dm-empty').count()).toBe(1)
+    expect(await p.getByText('No conversation open').count()).toBe(0)
     await none.getByRole('button', { name: 'New message' }).click()
     await p.locator('.sheet').getByRole('menuitem', { name: /owner/ }).waitFor()
   } finally { await p.context().close() }

@@ -2763,19 +2763,37 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
           (q ? (
             !composing && <Empty icon="search" title="No conversations match" />
           ) : (
-            <div className="dm-empty">
-              <Empty icon="chat" title="No direct messages yet">
-                Talk to one person, away from the channels.
-              </Empty>
-              <button className="button success" onClick={(e) => start(below(e.currentTarget))}>
-                New message
-              </button>
-            </div>
+            isPhone() && <NoDms onNew={start} />
           ))}
         {!q && <DockList current={current} touch={touch} onOpen={onOpen} onSheet={setSheet} />}
       </div>
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
     </>
+  )
+}
+
+/** No direct message at all: on a phone in the list's place, elsewhere in the chat's, never in both. */
+const NoDms = ({ onNew }: { onNew: (at: SheetAt) => void }) => (
+  <div className="dm-empty">
+    <Empty icon="chat" title="No direct messages yet">
+      Talk to one person, away from the channels.
+    </Empty>
+    <button className="button success" onClick={(e) => onNew(below(e.currentTarget))}>
+      New message
+    </button>
+  </div>
+)
+/** The chat's place on the page of direct messages, while none is open. */
+function NoConversation({ state, onNew }: { state: HubState; onNew: (at: SheetAt) => void }) {
+  const closed = useStore((d) => d.closedDms), lasts = useLasts()
+  if (!state.channels.some((c) => isDm(c) && !dmClosed(c.id, closed, lasts))) return isPhone() ? null : <NoDms onNew={onNew} />
+  return (
+    <Empty icon="chat" title="No conversation open">
+      Pick someone on the left.
+      <button className="link-button" onClick={(e) => onNew(below(e.currentTarget))}>
+        New message
+      </button>
+    </Empty>
   )
 }
 
@@ -3905,12 +3923,7 @@ function Main() {
               {current.length <= 20 && <button className="link-button" onClick={() => void store.openById(current, true)}>Try again</button>}
             </Empty>
           ) : dmHome ? (
-            <Empty icon="chat" title="No conversation open">
-              Pick someone on the left.
-              <button className="link-button" onClick={(e) => setLinkSheet(newDmSheet(state, below(e.currentTarget), open))}>
-                New message
-              </button>
-            </Empty>
+            <NoConversation state={state} onNew={(at) => setLinkSheet(newDmSheet(state, at, open))} />
           ) : can(P.MANAGE_GUILD, null, activeGuild) ? (
             <Welcome name={state.guilds?.find((g) => g.id === activeGuild)?.name ?? state.guild.name} />
           ) : isGuest(state) ? (
