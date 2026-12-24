@@ -103,14 +103,22 @@ export const isRetryOnly = perMessage((m) => {
 
 export const isFailure = (m: Message) => m.author.bot && FAILURE.test(m.content)
 
-// OpenCode's words when its free model takes no more, which Kimaki passes on with no control of its own.
-// It is often the first answer a new hub gets, before he has signed in to anything.
-const FREE_LIMIT = /^\s*(?:-#\s+)?[×✗✕❌]\uFE0F?\s*Free usage limit reached\b/iu
-export const isFreeLimit = (m: Message) => m.author.bot && FREE_LIMIT.test(m.content)
-
-// What the providers say to a key that is wrong or was taken back: Anthropic, OpenAI, Google, xAI and OpenRouter.
-const KEY_REFUSED = /^\s*(?:-#\s+)?[×✗✕❌]\uFE0F?\s*(?:\S+: )?(?:invalid (?:x-api-key|bearer token)|incorrect api key provided|api key not valid|no auth credentials found|user not found\.?$)/iu
-export const isKeyRefused = (m: Message) => m.author.bot && KEY_REFUSED.test(m.content)
+// A run that ended because of his AI plan, in OpenCode's or a provider's own words, which Kimaki passes on with no
+// control of its own. `free`: its free model takes no more, often the first answer a new hub gets, before he has signed
+// in to anything. `key`, `signin`: the provider refused it (Anthropic, OpenAI, Google, xAI, OpenRouter). `model`: OpenCode
+// has no such model, as its provider is not signed in there (any more) or the model is gone.
+export type PlanCause = 'free' | 'key' | 'signin' | 'model'
+const PLAN: [PlanCause, RegExp][] = [
+  ['free', /^Free usage limit reached\b/i],
+  ['signin', /^(?:\S+: )?invalid bearer token\b/i],
+  ['key', /^(?:\S+: )?(?:invalid x-api-key|incorrect api key provided|api key not valid|no auth credentials found)\b|^User not found\.?$/i],
+  ['model', /^Model unavailable: \S+$/i],
+]
+export function planCause(m: Message): PlanCause | null {
+  if (!isFailure(m)) return null
+  const { error } = errorText(m.content)
+  return PLAN.find(([, words]) => words.test(error))?.[0] ?? null
+}
 
 /** "retrying in 4s (attempt 11): ECONNREFUSED: …" says ECONNREFUSED: …; the old form says what is before " - retrying". */
 export function retryReason(line: string) {

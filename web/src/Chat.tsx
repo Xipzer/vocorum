@@ -106,8 +106,8 @@ import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
-import { errorText, isFailure, isFreeLimit, isKeyRefused, isRetryOnly, resumeParts, waitLine } from './resume.ts'
-import { LoginContext, ResumeRow, Retries, SettledWait, SignInRow } from './Resume.tsx'
+import { errorText, isFailure, isRetryOnly, planCause, resumeParts, waitLine } from './resume.ts'
+import { LoginContext, PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
 import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
@@ -1352,6 +1352,7 @@ const MessageItem = memo(function MessageItem({
   // Components V2 message shows files only through its components, as on Discord.
   // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
   const resume = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
+  const plan = resume ? null : planCause(message)
   const Answers = resume ? AnswerScope : Fragment
   // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
   const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && hasOpenComponents(message.components) ? message.author.id : null)
@@ -1752,7 +1753,7 @@ const MessageItem = memo(function MessageItem({
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
           </>} />
         ) : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) || isKeyRefused(message) ? <SignInRow refused={isFreeLimit(message) ? undefined : errorText(message.content).error} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}

@@ -7,7 +7,7 @@ import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
 import { ModelChangeContext } from './ModelBadge.tsx'
-import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason, rowMore, waitFor, waitLine, type WaitLine } from './resume.ts'
+import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason, rowMore, waitFor, waitLine, type PlanCause, type WaitLine } from './resume.ts'
 import { dayTime } from './text.ts'
 import { unfold } from './unfold.ts'
 
@@ -47,19 +47,25 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
 /** The bot's /login, run from here as if typed; absent where he may not run it. */
 export const LoginContext = createContext<(() => void) | undefined>(undefined)
 
-/** The free model takes no more, or his provider refused the key: why, and the way on. A bot that takes a sign-in goes on with the model this chat had, so that is changed here too. */
-export function SignInRow({ refused }: { /** What the provider said, for a refused key. */ refused?: string }) {
+const PLAN: Record<PlanCause, { what: string; way: string }> = {
+  free: { what: 'The free model has reached its limit for now.', way: 'Sign in to your own AI plan, switch this chat to its model, then ask again.' },
+  key: { what: 'The AI provider did not accept your key.', way: 'Enter the key again, then ask again.' },
+  signin: { what: 'The AI provider did not accept your sign-in.', way: 'Sign in once more, then ask again.' },
+  model: { what: 'This model is not available.', way: 'Sign in to its AI plan, or switch this chat to another model, then ask again.' },
+}
+
+/** What of his AI plan ended the run, and the way on. A bot that takes a sign-in goes on with the model this chat had, so that is changed here too. */
+export function PlanRow({ cause, said }: { cause: PlanCause; said: string }) {
   const login = useContext(LoginContext)
   const { model } = useContext(ModelChangeContext)
-  // A sign-in carries a token, not a key he typed.
-  const signIn = /bearer token/i.test(refused ?? '')
+  const { what, way } = PLAN[cause]
   return (
     <div className="resume-row">
       <div className="resume-error">
         <Icon name="error" size={16} />
-        {refused ? <span title={refused}>The AI provider did not accept your {signIn ? 'sign-in' : 'key'}.</span> : <span>The free model has reached its limit for now.</span>}
+        <span title={said}>{what}</span>
       </div>
-      <span className="resume-why resume-act">{!login ? 'The owner can sign in to an AI plan, then ask again.' : refused ? `${signIn ? 'Sign in once more' : 'Enter the key again'}, then ask again.` : model ? 'Sign in to your own AI plan, switch this chat to its model, then ask again.' : 'Sign in to your own AI plan, then ask again.'}</span>
+      <span className="resume-why resume-act">{login ? way : 'The owner can sign in to an AI plan, then ask again.'}</span>
       {login && <div className="resume-actions"><div className="resume-buttons"><button type="button" className="button primary" onClick={login}>Sign in to your AI plan</button>{model && <button type="button" className="button" onClick={(e) => void model(e.currentTarget)}>Switch model</button>}</div></div>}
     </div>
   )
