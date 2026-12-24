@@ -38,7 +38,8 @@ for (const theme of shots ? ['vocorum','dark'] : ['vocorum']) for (const size of
       const link = row.locator('.reply-preview')
       await link.waitFor()
       await box.fill(draft); await box.blur(); await settle(p)
-      const y = (await row.boundingBox())!.y
+      // Above the foot of the list: a notice over the box is given its room there, and the list goes up with it.
+      const above = () => row.evaluate(el => el.closest('.chat-history')!.getBoundingClientRect().bottom - el.getBoundingClientRect().top), y = await above()
       expect(await p.locator(`#m-${source}`).count()).toBe(0)
       expect(await link.innerText()).not.toMatch(/deleted/i)
       await link.click()
@@ -47,7 +48,7 @@ for (const theme of shots ? ['vocorum','dark'] : ['vocorum']) for (const size of
       await settle(p); await shot(p,'denied')
       expect.soft(await p.locator('body').innerText()).toMatch(/access to (this|that|the original) message/i)
       expect(await link.innerText()).not.toMatch(/deleted/i)
-      expect(Math.abs((await row.boundingBox())!.y - y)).toBeLessThan(1)
+      await expect.poll(async () => Math.abs(await above() - y)).toBeLessThan(1)
       expect(await box.inputValue()).toBe(draft)
       await p.reload(); await link.waitFor(); await settle(p)
       expect(await box.inputValue()).toBe(draft)
