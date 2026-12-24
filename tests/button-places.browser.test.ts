@@ -11,6 +11,7 @@ import type { ThreadChannel } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, stills, type Fold } from './fold-kit.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
+import { pairedDevice } from './helpers.ts'
 
 let f: Fold
 let failed: ThreadChannel
@@ -18,6 +19,8 @@ let failed: ThreadChannel
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  // Signing out the only device also shows the way back, a command with the buttons under it (new-code.browser.test.ts).
+  await pairedDevice(f.hub, 'tablet')
   failed = await f.demo.kimaki.threads.create({ name: 'Release notes' })
   await failed.send('Checking the hub commits for the release notes.')
   await failed.send({ content: '-# ✗ ECONNREFUSED: Unable to connect. Is the computer able to access the url?', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id: 'run-resume:a7:network' }] }] } as never)
