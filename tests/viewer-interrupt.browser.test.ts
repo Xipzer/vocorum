@@ -71,7 +71,8 @@ async function open(theme: string, mode = 'lightbox') {
   await p.routeWebSocket('**/*', ws => ws.close())
   await p.route('**/*', r => {
     const req = r.request(), url = req.url()
-    if (req.method() !== 'GET') errors.push(req.method())
+    // As it goes the page may tell the hub of a slow frame, which a busy computer has.
+    if (req.method() !== 'GET' && !url.endsWith('/client/perf')) errors.push(`${req.method()} ${url}`)
     if (url === origin) return r.fulfill({ contentType: 'text/html', body: `<!doctype html><html ${theme === 'dark' ? 'data-theme="dark"' : ''}><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>` })
     if (url === origin + 'viewer.js') return r.fulfill({ contentType: 'application/javascript', body: script })
     if (url === origin + 'viewer.css') return r.fulfill({ contentType: 'text/css', body: css })

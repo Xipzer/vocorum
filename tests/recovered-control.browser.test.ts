@@ -65,6 +65,8 @@ beforeAll(async () => {
       }
       window.scene = {
         errors,
+        // What the chat's own notice says, and what it offers to press.
+        notice: () => [store.data.notice?.text, store.data.notice?.action?.label],
         // Every key with staged command files, read straight from the store.
         staged() {
           return new Promise((done, fail) => {
@@ -343,7 +345,7 @@ for (const step of ['list', 'Review'] as const) test.skipIf(!executablePath)(`an
     } else await a.getByRole('button', { name: 'Review /sample' }).click()
     await a.waitForTimeout(300)
     expect(await a.evaluate('scene.rows()')).toEqual(['Retry', 'Review /sample', 'Dismiss'])
-    if (step === 'Review') expect((await a.evaluate<State>('scene.read(true)')).errors.at(-1)).toContain('Could not read this saved command')
+    if (step === 'Review') expect(await a.evaluate('scene.notice()')).toEqual(['Couldn’t read this command’s files on this device.', 'Reload'])
     expect((await a.evaluate<State>('scene.read(true)')).commands).toEqual([])
   } finally { await context.close() }
 })

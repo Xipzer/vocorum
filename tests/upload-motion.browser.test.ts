@@ -205,19 +205,23 @@ test.skipIf(!ready)('phone: the chat comes down once as a message with a file go
     await input(page).setInputFiles(pngs(['a']))
     await page.waitForFunction(() => document.querySelector('.upload-thumb') && !document.querySelector('.upload-thumb.busy') && !document.getAnimations().some((a) => a.playState === 'running'))
     await page.locator('.composer textarea').first().fill('With a picture')
-    const heights = page.evaluate(() => new Promise<number[]>((done) => {
-      const seen: number[] = [], t0 = performance.now()
+    const heights = page.evaluate(() => new Promise<Array<[number, number]>>((done) => {
+      const seen: Array<[number, number]> = [], t0 = performance.now()
       const tick = () => {
-        const h = document.querySelector('.composer')!.closest('.footer')!.getBoundingClientRect().height | 0
-        if (seen.at(-1) !== h) seen.push(h)
-        if (performance.now() - t0 > 2500) done(seen); else requestAnimationFrame(tick)
+        const h = document.querySelector('.composer')!.closest('.footer')!.getBoundingClientRect().height | 0, t = performance.now() - t0
+        if (seen.at(-1)?.[0] !== h) seen.push([h, t])
+        if (t > 2500) done(seen); else requestAnimationFrame(tick)
       }
       tick()
     }))
     await page.getByRole('button', { name: /^Send/ }).first().tap()
     const seen = await heights
     expect(await page.locator('.upload-row').count()).toBe(0)
-    expect(seen, seen.join(' ')).toHaveLength(2)
+    // One glide of 150 ms where he is at the end of the chat, or at once: only down, and with no second start.
+    const said = seen.map(([h, t]) => `${h}@${Math.round(t)}`).join(' ')
+    expect(seen.length, said).toBeGreaterThan(1)
+    expect(seen.slice(1).every(([h], i) => h < seen[i]![0]), said).toBe(true)
+    expect(seen.at(-1)![1] - seen[1]![1], said).toBeLessThan(350)
   } finally { await page.context().close() }
 }, 60_000)
 

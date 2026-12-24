@@ -247,13 +247,17 @@ for (const theme of ['vocorum', 'dark']) {
         Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }: ShareData) => { state.shares.push(files![0]!.name) } })
         return state
       })
-      for (const code of [410, 403]) {
+      for (const [i, code] of [410, 403].entries()) {
         await exportState.evaluate((s, code) => { s.code = code }, code)
         await download.tap()
+        // The notice of the one before may still stand: each is asked for before the next is pressed.
+        await expect.poll(() => exportState.evaluate(s => s.requested)).toBe(i + 1)
         await p.locator('.copy-notice[role=alert]').waitFor()
         await shot(`archive-${code}`)
         expect(await exportState.evaluate(s => s.shares)).toHaveLength(0)
         expect(await p.locator('.copy-notice[role=status]').count()).toBe(0)
+        // Sooner, the next press is the second half of a double tap, which the browser makes no click of.
+        await p.waitForTimeout(400)
       }
       await exportState.evaluate(s => { s.code = 200 })
       await download.tap(); await p.waitForFunction(s => s.requested === 3, exportState)
@@ -387,7 +391,10 @@ for (const theme of ['vocorum', 'dark']) {
       try {
         await show()
         expect(await row.evaluate(el => el.classList.contains('mentioned'))).toBe(true)
-        const start = await point(row.locator('strong')), pill = await point(row.locator('.markdown .mention'))
+        // It stands still first: a message comes in by a move.
+        let before = await point(row.locator('strong'))
+        await expect.poll(async () => { const was = before; await p.waitForTimeout(100); before = await point(row.locator('strong')); return before.y - was.y }).toBe(0)
+        const start = before, pill = await point(row.locator('.markdown .mention'))
         const send = touch(p)
         await send('touchStart', start)
         await send('touchMove', pill)

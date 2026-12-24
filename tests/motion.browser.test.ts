@@ -514,8 +514,12 @@ test.skipIf(!ready)('starting a reply shows its bar and highlights the message o
   const at = flip(frames, 'bar')
   expect(at).toBeGreaterThan(0)
   expect(flip(frames, 'target')).toBe(at)
-  // No slide or fade: both whole from their first frame.
-  expect(frames.slice(at).every((f) => f.bar![0] === 1 && f.bar![1] === 0 && f.target![0] === 1 && f.target![1] === 0 && f.bar![2] === frames.at(-1)!.bar![2])).toBe(true)
+  // No fade: both there from their first frame. The bar opens from the box's edge in 150 ms, and the chat goes up with it.
+  const tall = frames.slice(at).map((f) => f.bar![2]!)
+  expect(tall.every((h, i) => !i || h >= tall[i - 1]!)).toBe(true)
+  const whole = frames[at + tall.indexOf(tall.at(-1)!)]!
+  expect(whole.t - frames[at]!.t).toBeLessThan(260)
+  expect(frames.slice(at).every((f) => f.bar![0] === 1 && f.target![0] === 1 && f.target![1] === 0)).toBe(true)
   // The highlight is Vocorum's own highlight colour, and stays under the pointer.
   const colours = await message.evaluate((el) => {
     const probe = document.createElement('div')
