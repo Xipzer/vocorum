@@ -92,7 +92,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     const said = async () => (await stats.allInnerTexts()).filter(Boolean)
     const send = (event: string, data: object) => f.hub.events.send(event, data)
     const dashboard = async () => [await agents.getAttribute('aria-label'), await mark.getAttribute('aria-label'),
-      await mark.getAttribute('title'), await mark.locator('.count-badge').count(), ...await said()]
+      // A tooltip that shows takes the title into data-tip.
+      await mark.getAttribute('title') ?? await mark.getAttribute('data-tip'), await mark.locator('.count-badge').count(), ...await said()]
     const restricted = ['Agents', 'Machines', 'Machines', 0]
     const late = () => {
       send('SERVICES', { services })
