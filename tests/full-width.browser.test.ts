@@ -126,7 +126,7 @@ for (const [width, height] of [[3840, 2160], [2560, 1440], [1440, 900]] as const
         ['paragraph', at('paragraph', '.message-body > .markdown')],
         ['steps', '.steps-list .markdown:has-text("Read the survey notes")'],
         ['quote', at('quote', 'blockquote')],
-        ['relay line', at('relay', '.relay')],
+        ['another agent\'s line', at('relay', '.message-body > .steps')],
         ['forward', at('forward', '.forwarded-body > .markdown')],
       ]
       // Each box ends at the message's padding, and its wrapped text within a word of it.

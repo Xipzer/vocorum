@@ -1,4 +1,27 @@
-/* A pass in a chat (passes.tsx): its line reads as the line of a question between agents does (questions.css). */
+/* A pass in a chat (passes.tsx): its line reads as a line about the chat does ("X started a thread"). */
+.pass-row {
+  position: relative;
+  display: flex;
+  margin-top: var(--group-gap);
+  padding: var(--row-pad) 16px var(--row-pad) var(--gutter);
+  font: var(--fw-regular) var(--fs-body) / 22px var(--font);
+}
+.pass-row > svg {
+  position: absolute;
+  left: 26px;
+  top: calc(var(--row-pad) + 1px);
+  color: var(--text-muted);
+}
+.pass-row strong {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .pass-row {
+    margin-top: 13px;
+    line-height: 21px;
+  }
+}
 .pass-says {
   display: flex;
   flex-direction: column;

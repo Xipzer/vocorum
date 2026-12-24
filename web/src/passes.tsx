@@ -93,7 +93,7 @@ function lineInSight(id: string) {
 }
 
 function Line({ id, icon = 'linked', children, note, acts }: { id?: string; icon?: 'linked' | 'key'; children: ReactNode; note?: ReactNode; acts: ReactNode }) {
-  return <div className="ask-row pass-row" id={id}><Icon name={icon} size={20} /><div className="pass-says"><span className="pass-line">{children}<span className="pass-acts">{acts}</span></span>{note && <span className="pass-note">{note}</span>}</div></div>
+  return <div className="pass-row" id={id}><Icon name={icon} size={20} /><div className="pass-says"><span className="pass-line">{children}<span className="pass-acts">{acts}</span></span>{note && <span className="pass-note">{note}</span>}</div></div>
 }
 const Act = ({ label, run }: { label: string; run: (el: HTMLElement) => void }) => <button className="line-link" onClick={(e) => run(e.currentTarget)}><strong>{label}</strong></button>
 

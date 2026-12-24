@@ -243,6 +243,12 @@
 .steps.open svg {
   transform: rotate(90deg);
 }
+/* A line of what another agent wrote gives a long name at most half of it. */
+.message-body > .steps > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-body > .steps:not(.open) > b { flex: none; max-width: 50%; }
+/* All of it, in the voice of an opened relay (39-threads-popout-relay.css), beside the line's own words. */
+.relayed { display: grid; justify-items: start; gap: 4px; min-width: 0; padding: 2px 0 6px 20px; }
+.relayed > * { min-width: 0; max-width: 100%; }
 .steps-list {
   padding: 2px 0 4px;
 }

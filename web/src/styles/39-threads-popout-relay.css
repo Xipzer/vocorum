@@ -77,23 +77,23 @@
 }
 
 /* An opened relay keeps the subtext voice: small, quiet, lists and code included. */
-.relay .markdown {
+:is(.relay, .relayed) .markdown {
   font: inherit;
   color: inherit;
   max-width: none;
 }
-.relay .markdown ul,
-.relay .markdown ol {
+:is(.relay, .relayed) .markdown ul,
+:is(.relay, .relayed) .markdown ol {
   margin: 2px 0;
   padding-left: 16px;
 }
-.relay .markdown li + li {
+:is(.relay, .relayed) .markdown li + li {
   margin-top: 2px;
 }
-.relay .markdown code {
+:is(.relay, .relayed) .markdown code {
   font-size: 11px;
 }
-.relay .markdown strong {
+:is(.relay, .relayed) .markdown strong {
   font-weight: 600;
   color: var(--text-muted);
 }

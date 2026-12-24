@@ -6,7 +6,7 @@ import { createContext, useContext, useLayoutEffect, useState } from 'react'
 export const Found = createContext<number | undefined>(undefined)
 
 /** What such a fold looks like while it is closed. */
-export const FOLDED = ':is(.relay-toggle, .codeblock-fold)[aria-expanded="false"], .voice-words:not([open])'
+export const FOLDED = ':is(.relay-toggle, .codeblock-fold, .message-body > .steps)[aria-expanded="false"], .voice-words:not([open])'
 
 /** A fold's open state: his own, and opened by each jump to its message. */
 export function useFold(first: boolean) {

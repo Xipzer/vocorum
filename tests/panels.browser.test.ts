@@ -1525,14 +1525,15 @@ test.skipIf(!ready)('a handoff uses the message width and can be read to the end
   try {
     await p.setViewportSize({ width: 1800, height: 1100 })
     await visit(p, `${origin}/#/c/${demo.thread.id}`)
-    const row = p.locator(`[id="m-${msg.id}"]`), relay = row.locator('.relay')
-    await relay.waitFor()
+    const row = p.locator(`[id="m-${msg.id}"]`), said = row.locator('.message-body > .steps')
+    await said.waitFor()
     await p.evaluate(() => document.fonts.ready)
-    const rightGap = () => relay.evaluate(el => {
+    const rightGap = (at = said) => at.evaluate(el => {
       const row = el.closest('.message')!
       return row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - el.getBoundingClientRect().right
     })
-    expect(Math.abs(await rightGap())).toBeLessThan(2)
+    // Wide enough for all its words: none is cut.
+    expect(await said.locator('.what').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
     const disclosure = p.locator('button.steps').filter({ hasText: 'Survey the footbridge.' })
     await disclosure.click()
     const step = p.locator('.steps-list .markdown').filter({ hasText: 'Survey the footbridge.' })
@@ -1540,15 +1541,15 @@ test.skipIf(!ready)('a handoff uses the message width and can be read to the end
       const row = el.closest('.message')!
       return row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - el.getBoundingClientRect().right
     }))).toBeLessThan(2)
-    expect(await relay.getByRole('button', { name: 'Show all' }).count()).toBe(0)
     await p.setViewportSize({ width: 390, height: 844 })
-    await relay.getByRole('button', { name: 'Show all' }).click()
-    await expect.poll(() => relay.locator('.paragraph').textContent()).toContain(text)
+    await said.click()
+    const words = row.locator('.relayed .paragraph')
+    await expect.poll(() => words.textContent()).toContain(text)
+    expect(await row.locator('.relayed').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect(await words.evaluate((el) => el.closest('.message')!.getBoundingClientRect().right - el.getBoundingClientRect().right)).toBeGreaterThanOrEqual(15)
+    await said.click()
+    await expect.poll(() => words.count()).toBe(0)
     expect(Math.abs(await rightGap())).toBeLessThan(2)
-    expect(await relay.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-    await relay.getByRole('button', { name: 'Show less' }).click()
-    await p.setViewportSize({ width: 1800, height: 1100 })
-    await expect.poll(() => relay.getByRole('button', { name: 'Show all' }).count()).toBe(0)
   } finally { await p.close() }
 })
 

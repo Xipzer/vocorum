@@ -312,6 +312,7 @@
 /* Discord's -# subtext is 13px; Kimaki's relays and run footers use the same voice. */
 .subtext,
 .relay,
+.relayed,
 .meta-line {
   font-size: 13px;
   line-height: 18px;
@@ -323,6 +324,7 @@
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .subtext,
   .relay,
+  .relayed,
   .meta-line,
   .steps-list .subtext,
   .steps-live .subtext {
@@ -480,6 +482,9 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
 .container .md-gap {
   height: 19.25px;
 }
+.relayed .md-gap {
+  height: 6px;
+}
 /* Numbered lists: the number sits on the content edge, text after it. */
 .message-body .markdown > ol,
 .message-body .markdown > ol:first-child {
@@ -501,12 +506,15 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
 .subtext,
 .subtext strong,
 .relay,
+.relayed,
 .relay strong,
+.relayed strong,
 .meta-line {
   color: var(--text-muted);
 }
 /* Inside quiet lines, machine tokens keep the line's own font and tone (Discord has none). */
 .subtext :is(.sem-path, .sem-id, .sem-num, .sem-key),
+.relayed :is(.sem-path, .sem-id, .sem-num, .sem-key),
 .relay :is(.sem-path, .sem-id, .sem-num, .sem-key),
 .meta-line :is(.sem-path, .sem-id, .sem-num, .sem-key) {
   font: inherit;

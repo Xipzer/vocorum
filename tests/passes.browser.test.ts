@@ -95,8 +95,11 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   // The second one goes to the agent here, by his press: its line in the thread names who asks, and leads nowhere.
   await fetch(`${mia.hub.localUrl}/hub/questions`, { method: 'POST', headers: { authorization: `Bot ${bot}`, 'content-type': 'application/json' }, body: JSON.stringify({ key: 'key-two-aaaa', from: chat, to: id, text: 'And who may open it?' }) })
   await card.getByRole('button', { name: 'Let my agent answer' }).click()
-  const line = p.locator('.ask', { hasText: 'Mia (somebody else, by a pass) asks: “And who may open it?”' })
+  const line = p.locator('.message', { has: p.locator('.message-body > .steps', { hasText: /^Mia/ }) })
   await line.waitFor()
+  expect(await line.locator('.steps .what').textContent()).toBe('And who may open it?')
+  await line.locator('.steps').click()
+  await line.locator('.relayed', { hasText: 'And who may open it?' }).waitFor()
   expect(await line.locator('a').count()).toBe(0)
   await still(p, 'pass-laid-desktop')
   await p.locator('.pass-row').getByRole('button', { name: 'End' }).click()

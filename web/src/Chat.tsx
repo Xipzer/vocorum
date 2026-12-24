@@ -14,7 +14,7 @@ import { wasTitle } from './thread-names.ts'
 import { profileSheet, userMenu } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
-import { answerAlone, OpenQuestions, questionNote, QuestionLine } from './questions.tsx'
+import { relayed, withoutLabel, type Relayed } from './relayed.ts'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
@@ -131,7 +131,7 @@ import { outputActions, pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
-import { Found, FOLDED } from './found.ts'
+import { Found, FOLDED, useFold } from './found.ts'
 import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
@@ -933,6 +933,28 @@ function WriterThread({ id }: { id: string }) {
   return name ? <a className="writer-thread" href={`#/c/${id}`} title={`From ${name}`}><Icon name="thread" size={14} /><span>{emojify(name)}</span></a> : null
 }
 
+// One that calls him is for him: it stands whole, as any message.
+const folds = (message: Message) => Boolean(relayed(message)) && !mentionsUser(message, store.data.state!.me.id)
+/** The line of what another agent wrote, and what a press opens under it. */
+const Folded = ({ said, ...line }: Omit<Parameters<typeof RelayedLine>[0], 'said'> & { said: Relayed | null }) => said ? <RelayedLine said={said} {...line} /> : line.children
+function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: Message; said: Relayed; ctx: MarkdownContext; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
+  const { writer } = message.author, from = writer?.thread ?? said.thread, files = message.attachments.length
+  const thread = useStore((d) => writerThread(d.state, { thread: from })), machine = useStore((d) => writer?.machine ? authorName(d.state?.machine_bots, message.author, writer.machine) : null)
+  const name = said.count ? `${said.count} messages` : plain(thread ?? said.from ?? machine ?? 'Another agent', ctx.userName, ctx.channelName)
+  const words = withoutLabel(plain(said.first, ctx.userName, ctx.channelName), name) || (files ? `${files} ${files === 1 ? 'file' : 'files'}` : '')
+  return <>
+    <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} title={fullStamp(message.timestamp)} onClick={(e) => unfold(e.currentTarget, () => onOpen(!open))}>
+      <Icon name="chevron" size={14} />
+      <b dir="auto"><E>{name}</E></b>
+      {!open && <span className="what" dir="auto">{words}</span>}
+    </button>
+    {open && <div className="unfolds"><div className="relayed">
+      {children}
+      {from && <WriterThread id={from} />}
+    </div></div>}
+  </>
+}
+
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
   const users = useStore((d) => d.state!.users)
   const bots = useStore((d) => d.state!.machine_bots)
@@ -1367,6 +1389,9 @@ const MessageItem = memo(function MessageItem({
   if (clicked === null && message.components?.length) asked.current = true
   const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
   const spoken = isVoiceNote(message)
+  // In a thread: a channel's own posts stand whole, whoever wrote them.
+  const said = inThread && !feed && folds(message) ? relayed(message) : null
+  const [whole, setWhole] = useFold(false)
   // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
   const job = useJobFor(channelId, message.id)
   const jobView = message.author.bot && !mine ? jobMessage(job, message) : null
@@ -1689,8 +1714,6 @@ const MessageItem = memo(function MessageItem({
       </SystemLine>
     )
   }
-  const note = questionNote(message)
-  if (note && note.state !== 'answered') return <QuestionLine message={message} note={note} ctx={ctx} lit={lit} onError={onError} />
   if (message.type === 18) return <ThreadCreated message={message} who={who} ctx={ctx} lit={lit} />
   const other = message.mentions?.[0]
   const system = systemLine(message, who, other ? named(other.id, other.global_name ?? other.username) : <strong>someone</strong>, inThread ? 'thread' : 'group', guildName, ctx)
@@ -1706,8 +1729,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}><MessagePlace.Provider value={{ channelId, messageId: message.id }}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    {note && <QuestionLine message={message} note={note} ctx={ctx} onError={onError} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -1739,11 +1761,11 @@ const MessageItem = memo(function MessageItem({
           </span>
         </div>
       )}
-      {compact && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
+      {(compact || said) && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
-        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
+        {!compact && !said && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
-        <NoAnswerScope value={away !== null}><Answers>
+        <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
           <EditBox text={editing} busy={saving} canSave={!changedEdit && writable} onCompose={invalidateApproval}
             onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
@@ -1758,7 +1780,7 @@ const MessageItem = memo(function MessageItem({
         ) : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
-          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
+          ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
           <EditedMark at={message.edited_timestamp} />
@@ -1786,7 +1808,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} posted={posted} onFirstOpened={pickerOpened} />}
-        </Answers></NoAnswerScope>
+        </Answers></NoAnswerScope></Folded>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
         {pendingReactions.map(({ emoji, on, nonce }) => (
           <div key={nonce} className="send-waiting" role="status">
@@ -2241,11 +2263,11 @@ type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Me
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !questionNote(prev) && !questionNote(message) && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
-function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
+function items(list: Message[], gaps?: Gap[], reveal?: string, thread = false): Item[] {
   const out: Item[] = []
   let prev: Message | undefined
   let before: Message | undefined
@@ -2261,7 +2283,7 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
   for (const [at, message] of list.entries()) {
     if (at < skip) continue
     const sent = sentAt(message)
-    if (!prev || sent < day || sent >= nextDay) {
+    if (sent < day || sent >= nextDay) {
       enter(sent)
       out.push({ kind: 'day', id: `day-${message.id}`, label: dayLabel(message.timestamp) })
       prev = undefined
@@ -2309,6 +2331,11 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
     if (last?.kind === 'message' && last.message.type !== 23 && !last.switched && message.author.bot && sameWriter(last.message, message) && (last.message.interaction_metadata ?? last.message.interaction)?.name === 'model' && !last.message.components?.length && isModelReceipt(last.message.content) && switchedLine(message.content)) {
       last.switched = message
       prev = message
+      continue
+    }
+    // Another agent's line parts nothing, as the steps do not: what the chat's own agent says goes on after it.
+    if (thread && folds(message)) {
+      out.push({ kind: 'message', message, compact: true })
       continue
     }
     // A message sent to wait, or to a fork, keeps its own head while it has something to say after
@@ -3865,11 +3892,10 @@ export function Chat({
   // The starter may belong to the parent channel and have a different author.
   const owner = threadStart && channel.owner_id ? userById(state.users, channel.owner_id) : undefined
   const rows: FeedItem[] = useMemo(
-    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps, reveal?.id)),
+    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps, reveal?.id, isThread)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [output, list, panel?.id, entry?.gaps, today, reveal],
   )
-  const endedQuestions = useMemo(() => new Set(list.flatMap((m) => { const note = questionNote(m); return note?.asks && note.state !== 'answering' ? [note.id] : [] })), [list])
   // A gap's place is under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a
   // message since deleted.
@@ -3973,7 +3999,7 @@ export function Chat({
   unseenWhole.current = unseen.whole
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={answerAlone(m)} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
     const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, writerMachine(m.author, botName))} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
@@ -4304,7 +4330,6 @@ export function Chat({
         </div>
         {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers channel={channel.id} message={lastOwnerId} />}
         <JobHistory channelId={channel.id} follow={follow} />
-        <OpenQuestions key={`asked-${channel.id}`} thread={channel.id} ended={endedQuestions} ctx={ctx} onError={fail} follow={follow} />
         <PassRows key={`passes-${channel.id}`} chat={channel.id} open={setSheet} follow={follow} />
         {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}
         {composing && <div className="status-room" aria-hidden="true" />}

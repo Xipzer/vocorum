@@ -7,7 +7,7 @@ import { unfolded } from './unfold.ts'
 
 // Only the chat's own disclosures. Never treat arbitrary aria-expanded
 // controls (especially message actions) as folds.
-const toggles = '.relay > button.relay-toggle, .message > button.steps, .codeblock > button.codeblock-fold'
+const toggles = '.relay > button.relay-toggle, :is(.message, .message-body) > button.steps, .codeblock > button.codeblock-fold'
 type Block = { toggle: HTMLButtonElement; box: HTMLElement; name: string; key: number }
 
 function inView(pane: HTMLElement, block: Block) {
@@ -55,7 +55,7 @@ export function CollapseHere({ pane, content, follow }: {
     const watch = (toggle: HTMLButtonElement) => {
       if (toggle.ariaExpanded !== 'true' || open.has(toggle)) return
       const box = toggle.parentElement!
-      const name = box.classList.contains('codeblock') ? 'code' : toggle.classList.contains('steps') ? 'of these steps' : 'of this message'
+      const name = box.classList.contains('codeblock') ? 'code' : toggle.matches('.message > .steps') ? 'of these steps' : 'of this message'
       if (!open.size) {
         size.observe(list)
         size.observe(rows)

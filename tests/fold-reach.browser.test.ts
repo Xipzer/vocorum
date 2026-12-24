@@ -140,9 +140,9 @@ test.skipIf(!behaviour)('with a mouse the words are words: they are selected, an
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('a long message of another agent opens by its words too, folds from its foot, and a hold is the message\'s', async () => {
+test.skipIf(!behaviour)('a long message of another agent that calls him opens by its words too, folds from its foot, and a hold is the message\'s', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Harbour letter' })
-  await thread.send(`-# » **CLI:** The tide tables are drawn.\n${Array.from({ length: 12 }, (_, i) => `\nSheet ${i} lies in the drawer under the window.`).join('')}\n-# from demo · thread ${chat}`)
+  await thread.send(`-# » **CLI:** <@${f.hub.options.config.ownerUserId}> The tide tables are drawn.\n${Array.from({ length: 12 }, (_, i) => `\nSheet ${i} lies in the drawer under the window.`).join('')}\n-# from demo · thread ${chat}`)
   const p = await f.page('phone', {}, { touch: true })
   try {
     await f.go(p, `#/c/${thread.id}`)

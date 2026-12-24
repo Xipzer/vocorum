@@ -1,5 +1,5 @@
-// Another computer's agent writes into a chat: its own face and name above it, and the thread it wrote from. The chat's own
-// agent then begins anew under its own. WR_SHOTS=<folder> keeps pictures; WR_WEB takes them of
+// Another computer's agent writes into a thread: one line with the name of the thread it wrote from (relayed.browser.test.ts).
+// Where it calls the person it stands whole, under its own face and name, and the chat's own agent then begins anew under its own. WR_SHOTS=<folder> keeps pictures; WR_WEB takes them of
 // another build of the app, WR_THEME in another theme. FOLD_ENGINE=webkit runs it in the engine of the iPhone.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -55,18 +55,19 @@ beforeAll(async () => {
   await post(studio, login, 'I recorded the engine at three speeds.')
   await post(studio, login, FOOTER)
   // Its own bot, over the hub.
-  await post(home, login, 'Does the recording at 4,000 turns loop without a gap?', over({ threadId: login, sourceThreadId: shop }))
+  const you = `<@${t.config.ownerUserId}> `
+  await post(home, login, `${you}Does the recording at 4,000 turns loop without a gap?`, over({ threadId: login, sourceThreadId: shop }))
   await post(studio, login, 'It does. I cut it at a zero crossing.')
   await post(studio, login, FOOTER)
   // By the chat's own bot, for it.
-  await post(home, shop, `-# » **CLI:** It loops without a gap: \`engine-4000.wav\`, 2.1 seconds.\n-# from studio · thread ${login} · session ses_aaaaaaaaaaaaaaaaaaaaaaaaaa`)
+  await post(home, shop, `-# » **CLI:** ${you}It loops without a gap: \`engine-4000.wav\`, 2.1 seconds.\n-# from studio · thread ${login} · session ses_aaaaaaaaaaaaaaaaaaaaaaaaaa`)
   await post(home, shop, 'Good. I put it into the car.')
   // Another thread of the same computer.
-  await post(studio, login, `-# » **CLI:** I need the same for the gear change.\n-# from studio · thread ${garden}`)
+  await post(studio, login, `-# » **CLI:** ${you}I need the same for the gear change.\n-# from studio · thread ${garden}`)
   await post(studio, login, 'You get it in a minute.')
   await post(studio, garden, 'The gears are cut.')
-  await post(home, garden, LONG, over({ threadId: garden, sourceThreadId: shop }))
-  await post(studio, garden, `-# » **CLI:** The first line.\n${LONG.split('\n\n').map((line) => `-# ${line}`).join('\n')}\n-# Queued at position 1. Remove it with /clear-queue position:1\n-# from studio · thread ${login}`)
+  await post(home, garden, you + LONG, over({ threadId: garden, sourceThreadId: shop }))
+  await post(studio, garden, `-# » **CLI:** ${you}The first line.\n${LONG.split('\n\n').map((line) => `-# ${line}`).join('\n')}\n-# Queued at position 1. Remove it with /clear-queue position:1\n-# from studio · thread ${login}`)
   await waitFor(async () => t.hub.sessions.summaryOf(login)?.machine === 'studio')
   online = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } })
   const up = once(online, 'clientReady')
@@ -110,7 +111,7 @@ const blocks = (page: Page) => page.evaluate(() => {
   for (const row of document.querySelectorAll('.message')) {
     const head = row.querySelector('.message-head')
     if (head) out.push({ who: head.querySelector('.author')!.textContent!, from: head.querySelector('.writer-thread')?.textContent ?? null, words: [] })
-    out.at(-1)?.words.push([...row.querySelectorAll('.markdown')].map((m) => m.textContent).join(' ').trim())
+    out.at(-1)?.words.push([...row.querySelectorAll('.markdown')].map((m) => m.textContent).join(' ').trim().replace(/^@\S+ /, ''))
   }
   return out
 })
@@ -143,7 +144,7 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
   const folds = page.locator('.agent-words-fold'), words = page.locator('.agent-words-text')
   await expect.poll(() => folds.count()).toBe(2)
   if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, `${view}-long.png`) }) }
-  expect(await words.nth(1).textContent()).toMatch(/^The first line\.\s*Point 1.*its own\.$/s)
+  expect(await words.nth(1).textContent()).toMatch(/^@\S+ The first line\.\s*Point 1.*its own\.$/s)
   const before = (await words.first().boundingBox())!.height
   expect(before).toBeLessThanOrEqual(111)
   // A finger presses its words, a mouse the arrow.
@@ -159,7 +160,7 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
 
 test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message on every width: only the name of the thread gets shorter', async () => {
   const far = await thread(home, 'The rally car that needs an engine sound'), said = 'Is the exhaust done as well?'
-  await call(home, `/api/v10/channels/${login}/messages`, { content: said, flags: 4096, ...over({ threadId: login, sourceThreadId: far }) })
+  await call(home, `/api/v10/channels/${login}/messages`, { content: `<@${t.config.ownerUserId}> ${said}`, flags: 4096, ...over({ threadId: login, sourceThreadId: far }) })
   const { page, context } = await open('phone', login)
   const head = page.locator('.message', { hasText: said }).locator('.message-head').first()
   await head.waitFor()
@@ -180,7 +181,7 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
   // A name that takes the whole line: the thread keeps its icon, which a finger still hits, clear of the time.
   await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Second PC in the garden workshop' })
   try {
-    const { id: asked } = await rowOf(login, said)
+    const { id: asked } = await rowOf(login, `<@${t.config.ownerUserId}> ${said}`)
     await post(studio, login, 'It is done.', { message_reference: { message_id: asked } })
     await page.setViewportSize({ width: 320, height: 800 })
     await page.reload()
@@ -342,8 +343,8 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
 test.skipIf(!ready)('what Kimaki says under such a prompt is a small grey line, not one of its words', async () => {
   const merged = await thread(studio, 'Brake lights')
   await post(studio, merged, 'The brakes are done.')
-  await post(studio, merged, `-# » **CLI:** Yes, put them in now.\n-# Tell the garden\`s thread too.\n-# from studio · thread ${login}\n-# Merged into one queued message`)
-  await post(studio, merged, `-# » **CLI:** Edited\n-# Edited\n-# The horn is louder.\n-# from studio · thread ${login}\n-# News, starts no run`)
+  await post(studio, merged, `-# » **CLI:** <@${t.config.ownerUserId}> Yes, put them in now.\n-# Tell the garden\`s thread too.\n-# from studio · thread ${login}\n-# Merged into one queued message`)
+  await post(studio, merged, `-# » **CLI:** <@${t.config.ownerUserId}> Edited\n-# Edited\n-# The horn is louder.\n-# from studio · thread ${login}\n-# News, starts no run`)
   const { page, context } = await open('phone', merged, 'The brakes are done')
   await page.locator('.message', { hasText: 'horn is louder' }).waitFor()
   if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, 'phone-notes.png') }) }

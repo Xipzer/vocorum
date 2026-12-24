@@ -105,8 +105,9 @@ or from the line `-# from laptop · thread …` under a prompt the chat's own bo
 machine. Nothing a request says about it counts.
 
 - A reader gets of it what he may know: without the thread he cannot open, and `{}` where he does not know the machine either.
-- The app names and pictures each message by it (`authorName`, `writerMachine` in `web/src/store.ts`), begins a new block for a
-  new writer, and links the thread it came from. The queue (`from.writer`), alerts and Search have it too. Talk does not say it aloud:
-  it is no answer to the person.
+- In a thread the app shows such a message as one line, folded, as an agent's steps (`web/src/relayed.ts`): who, and the first words.
+  In a channel, and where it calls the reader by name, it stands whole: named and pictured by its writer (`authorName`,
+  `writerMachine` in `web/src/store.ts`), a new block for a new writer, with the thread it came from. The queue
+  (`from.writer`), alerts and Search have it too. Talk does not say it aloud: it is no answer to the person.
 - Messages from before this keep the chat's own machine.
 - `src/links.ts` reads the same marks, so an envelope counts as a contact of both threads.

@@ -22,7 +22,7 @@ for (const size of ['phone', 'desktop'] as const) for (const [what, text] of Obj
     await p.keyboard.press('Control+Shift+F')
     await p.locator('.search-page-field input').fill(`lighthouse in:${room.id}`)
     await p.locator(`[data-result="${hit.id}"]`).click()
-    const row = p.locator(`#m-${hit.id}`), toggle = row.locator('.relay-toggle, .codeblock-fold')
+    const row = p.locator(`#m-${hit.id}`), toggle = row.locator('.message-body > .steps, .codeblock-fold')
     await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true')
     await p.waitForTimeout(900)
     // It was opened before it was placed: its start is in view.
