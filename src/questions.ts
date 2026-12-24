@@ -7,7 +7,8 @@
 // The hub keeps the one state of each question. The first end that arrives stays; a later one changes nothing. The
 // envelope is what one computer's Kimaki has always sent to another's (its src/remote-send.ts): written by the hub, as each
 // computer's bot is only in its own servers, and owed an answer like any (inbox.ts). Who may ask and who hears the answer
-// is ThreadReading's to say. Without `answer` it is only that envelope: nothing is kept here and nothing comes back.
+// is ThreadReading's to say. Without `answer` it is only that envelope: nothing is kept here, and L's agent answers with one of
+// its own. So the owner's own agents write to each other; what is above is for a friend's thread, and for an older Kimaki.
 
 import crypto from 'node:crypto'
 import type http from 'node:http'
@@ -146,12 +147,9 @@ export class Questions {
     if (before) return this.standing(before)
     const again = this.sent.get(`${machine.toLowerCase()} ${key}`)
     if (again) return { message: again.message, computer: again.computer, name: again.name, online: this.hub.inbox.online(again.computer) }
-    if (this.hub.passes.carries(to)) {
-      if (!wantsAnswer) throw new Declined('This is a friend’s thread, by a pass. It takes only questions: send it with --answer', 'pass')
-      return this.askFriend(machine, { key, from, to, text })
-    }
+    if (this.hub.passes.carries(to)) return this.askFriend(machine, { key, from, to, text })
     // First of all, and one no for all: anything else said would say that the thread is there.
-    const threads = await this.hub.threadReading.mayAsk(machine, from, to)
+    const threads = (wantsAnswer ? null : await this.hub.threadReading.mayAnswer(machine, from, to)) ?? (await this.hub.threadReading.mayAsk(machine, from, to))
     if (threads.from.id === threads.to.id) throw new Declined('This is your own thread', 'own-thread')
     const { machine: other } = await this.hub.inbox.machineIn(threads.to.id)
     if (!other) throw new Declined('No agent works in that thread', 'no-agent')

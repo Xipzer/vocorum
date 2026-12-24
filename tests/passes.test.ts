@@ -265,7 +265,7 @@ test('the raw link gets into no message, whichever way it is written', { timeout
   for (const f of ['hub.db', 'hub.db-wal', 'twin.db', 'twin.db-wal']) if (fs.existsSync(path.join(root, f))) expect(fs.readFileSync(path.join(root, f)).includes(secret), f).toBe(false)
 })
 
-test('a link in a place that cannot use one is taken out, and a friend’s thread takes only questions', { timeout: 60_000 }, async () => {
+test('a link in a place that cannot use one is taken out, and a plain message to a friend’s thread is a question', { timeout: 60_000 }, async () => {
   const id = await thread(sam, 'Elsewhere'), { link } = await make(sam, id), chat = await thread(mia, 'Places')
   const { body: first } = await write(mia, chat, 'plain words')
   // Typed into a message that stands already: used, as in a new one.
@@ -274,8 +274,7 @@ test('a link in a place that cannot use one is taken out, and a friend’s threa
   const n = number(edited.body.content)
   expect(edited.body.content).not.toContain('vocorum-pass:')
   const told = await call(mia, '/hub/questions', { key: `key-${++count}-aaaa`, from: chat, to: n, text: 'hello', answer: false })
-  expect(told.status).toBeGreaterThanOrEqual(400)
-  expect(told.body.error).toContain('--answer')
+  expect(told).toMatchObject({ status: 200, body: { id: expect.any(String), state: 'answering' } })
   expect(messageText(`look: ${link}`)).toBe('look: [a pass was taken out here: paste it in a message to your agent]')
   expect(maskSecrets(`it said ${link} there`)).not.toContain(link.slice(20, 60))
 })

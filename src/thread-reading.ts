@@ -296,6 +296,17 @@ export class ThreadReading {
     return { from: asking.chat, to: target }
   }
 
+  /** L answers S, which wrote there in the last week: it may as long as S may read L. Three times for one message, as
+   * whoever gives orders in L may have none to give in S. */
+  async mayAnswer(machine: string, from: string, to: string): Promise<{ from: Channel; to: Channel } | null> {
+    const by = (thread: string, chat: string, since: Date) => ({ channelId: chat, authorId: this.hub.options.config.botUserId, timestamp: { gte: since }, extra: { contains: `"thread":"${thread}"` } })
+    const wrote = await this.prisma.message.findFirst({ where: by(to, from, new Date(Date.now() - LONGEST_MS)), orderBy: { timestamp: 'desc' }, select: { timestamp: true } })
+    if (wrote && (await this.prisma.message.count({ where: by(from, to, wrote.timestamp) })) >= 3) return null
+    const target = wrote && (await this.channel(to)), asker = target && (await this.hub.inbox.machineIn(to)).machine
+    if (!asker || !(await this.mayHear(asker, to, from, wrote.timestamp.getTime()))) return null
+    return { from: await this.worksIn(machine, from), to: target }
+  }
+
   private async showsWhatIsAsked(asking: Asking, target: Channel) {
     return target.id === asking.chat.id || (await this.shownTo(target, asking.chat)) || Boolean(await this.pointed(asking, target, 'drive'))
   }

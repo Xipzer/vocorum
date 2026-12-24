@@ -327,6 +327,30 @@ test('a message without an answer is asked for again when the hub’s own answer
   expect((await rows(to)).filter((row) => row.content === 'the build is green')).toHaveLength(1)
 })
 
+test('who was written to may answer, as long as the other may read there', async () => {
+  const [from, to] = await pair('home')
+  const back = (text: string) => ask(laptop, to, from, text, { answer: false })
+  // He reads the asked thread and not the asking one: from there nobody may write to that one.
+  await withFriend(laptop.guild)
+  await t.hub.twin.prisma.guildMember.deleteMany({ where: { userId: friendId, guildId: desk.guild } })
+  t.hub.access.invalidate()
+  expect((await back('unasked')).status).toBe(404)
+  await write(owner, from, `ask <#${to}>`)
+  expect((await ask(desk, from, to, 'which colour?', { answer: false })).status).toBe(200)
+  expect((await back('moss green')).status).toBe(200)
+  expect(await last(from)).toMatchObject({ content: 'moss green', footer: { options: { sourceThreadId: to, sourceMachine: 'laptop' } } })
+  expect([(await back('and dry')).status, (await back('by noon')).status, (await back('one too many')).status]).toEqual([200, 200, 404])
+  await ask(desk, from, to, 'thanks, and the table?', { answer: false })
+  expect((await back('oak')).status).toBe(200)
+  // Only that thread, and not once somebody who may not read the asked one wrote where the answer goes.
+  expect((await ask(laptop, to, await thread(desk, 'Next Door'), 'moss green', { answer: false })).status).toBe(404)
+  await t.hub.twin.prisma.guildMember.updateMany({ where: { userId: friendId }, data: { guildId: desk.guild } })
+  t.hub.access.invalidate()
+  await write(friend, from, 'what does it say?')
+  expect((await back('the plans')).status).toBe(404)
+  expect(JSON.stringify(await rows(from))).not.toContain('the plans')
+})
+
 test('in the app: no name of a thread somebody may not see, and only who reads one of them hears of it', async () => {
   const [from, to] = await pair('app')
   await withFriend(desk.guild)

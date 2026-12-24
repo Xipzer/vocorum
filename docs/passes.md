@@ -46,7 +46,7 @@ simply that thread.
 ## Reading and asking
 
 The friend's agent uses what it has for other threads (`thread-reading.md`, `questions.md`) with that number, in the chat where the
-link was pasted, and `kimaki send` to it needs `--answer`. Reading gives the words, plain cards and file names; keys are covered. The friend's hub builds every message anew from
+link was pasted. A `kimaki send` to it is a question, and the answer comes back by itself. Reading gives the words, plain cards and file names; keys are covered. The friend's hub builds every message anew from
 named fields, without invisible characters, as it could hold anything, and says first that these are somebody else's words.
 
 A question to the owner is no message. It waits in `passes.db`, where no agent, search or transcript sees it, and stands at the
