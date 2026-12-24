@@ -1,5 +1,5 @@
 // Has he finished? The end of one person's turn, from the sound alone. Silero VAD finds the pause; after
-// 200 ms of silence Smart Turn scores whether the turn sounds finished, twice more while it does not, and the
+// 200 ms of silence Smart Turn scores whether the turn sounds finished, once more where it does not, and the
 // highest score is held for the rest of the pause. A long pause raises it to 1 by itself (1 s to 2.5 s), so a turn that sounds
 // unfinished still ends.
 
@@ -10,9 +10,9 @@ export const RATE = 16_000
 /** The step of the hearing: 80 ms. */
 export const FRAME = 1280
 const FRAME_S = FRAME / RATE
-// A pause is scored after this much silence, and again while it does not sound finished: of 218 sentences read aloud every
-// third waited the ramp out with one look, every sixth with three.
-const LOOKS_S = [0.2, 0.6, 1]
+// A pause is scored after this much silence, and once more where it did not sound finished: of 218 sentences read aloud every
+// third waited the ramp out with one look, every fifth with two. A look in between ends more pauses of 1.5 s too soon.
+const LOOKS_S = [0.2, 1]
 const SOUNDS_FINISHED = 0.7
 /** Silence after which the last word cannot grow any more. */
 export const LAST_WORD_S = 0.24

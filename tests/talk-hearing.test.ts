@@ -47,12 +47,12 @@ test('a turn that never sounds finished still ends, before it is forgotten', asy
 })
 
 test('a pause that does not sound finished is scored again as it goes on, and one that does is not', async () => {
-  const asked: number[] = [], said = [0.2, 0.6, 0.9]
+  const asked: number[] = [], said = [0.2, 0.9]
   const turn: Turn = new Turn({ ...models(0), finished: async () => (asked.push(turn.silence), said[asked.length - 1]!) })
   expect(await pause(turn, 3)).toBeLessThan(1.1)
-  expect(asked.map((s) => s.toFixed(1))).toEqual(['0.2', '0.6', '1.0'])
+  expect(asked.map((s) => s.toFixed(1))).toEqual(['0.2', '1.0'])
   for (let i = 0; i < 20; i++) await turn.step(silence())
-  expect(asked).toHaveLength(3)
+  expect(asked).toHaveLength(2)
   // The next turn begins anew.
   asked.length = 0
   turn.reset()
