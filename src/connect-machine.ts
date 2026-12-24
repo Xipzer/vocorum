@@ -23,7 +23,7 @@ export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
 type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; /** When this try was started. */ began?: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; /** Its disk has not the room for that. */ short: { freeMb: number; needMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -182,16 +182,18 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
 }
 
 export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>, general: string | null = null): Promise<LocalMachine> {
-  const { hasPrograms, PROGRAMS_SIZE } = await import('./kimaki-setup.ts')
+  const { hasPrograms, PROGRAMS_SIZE, tooLittleRoom } = await import('./kimaki-setup.ts')
   const { readJson } = await import('./discord/local.ts')
   const progress = readJson<Progress | null>(progressFile(paths), null)
   const stopped = progress !== null && busy(progress.stage) && !going(progress)
   const { here: already, byHand } = await known(paths)
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
+  // Not looked for at each look at a job that is going on.
+  const needs = going(progress) || (await hasPrograms(paths)) ? null : PROGRAMS_SIZE
   return {
     computer: machineName(),
-    // Not looked for at each look at a job that is going on.
-    needs: going(progress) || (await hasPrograms(paths)) ? null : PROGRAMS_SIZE,
+    needs,
+    short: needs && tooLittleRoom(paths),
     // Counted with npm's own notes about the files, which are a little more.
     gotMb: stopped || progress?.gotMb === undefined ? null : Math.min(progress.gotMb, PROGRAMS_SIZE.downloadMb),
     saved: stopped ? null : (progress?.saved ?? null),

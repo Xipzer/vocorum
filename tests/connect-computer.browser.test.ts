@@ -13,7 +13,7 @@ import { promised } from '../src/connect-machine.ts'
 import { memberDevice, pairedDevice, rewriteState } from './helpers.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
-type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; saved: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
+type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home = ''
 let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
@@ -36,6 +36,19 @@ const machine = async (p: Page, first: Partial<Local>) => {
   await rewriteState(p, (state) => ({ ...state, local_machine: s.local }))
   return s
 }
+
+// The disk was full, and it said to check the internet connection.
+test.skipIf(!behaviour)('a computer without room for the agent says so, before and after a try', async () => {
+  for (const first of [{ short: { freeMb: 300, needMb: 790 } }, { short: { freeMb: 300, needMb: 790 }, stage: 'failed', failed: 'install', machine: 'studio-pc' }]) {
+    const p = await f.page('desktop')
+    try {
+      await machine(p, first)
+      await f.go(p, `#/c/${home}`)
+      await expect.poll(() => p.locator('.welcome-connect').innerText()).toContain('There is not enough space on Studio-pc: your agent needs 790 MB, and 300 MB are free.')
+      expect(await p.locator('.welcome-connect').innerText()).not.toContain('internet')
+    } finally { await p.context().close() }
+  }
+})
 
 test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be tried again', async () => {
   const p = await f.page('desktop')

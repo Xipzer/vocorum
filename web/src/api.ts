@@ -610,7 +610,7 @@ export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
 // The hub's own computer as a machine (src/connect-machine.ts).
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
 /** An answer to a message, for what waits (writes.ts). */

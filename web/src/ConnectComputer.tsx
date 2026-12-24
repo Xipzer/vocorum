@@ -94,6 +94,7 @@ export function useConnectComputer(): Connecting | null {
   const line = failed ? 'The hub could not start this. Try again.'
       : working && local.saved != null ? `Kimaki is downloaded. Saving it on this computer: ${Math.floor(100 * local.saved)}%.`
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
+      : local.short && !stopped && (!again || local.failed === 'install') ? `There is not enough space on ${named}: your agent needs ${local.short.needMb} MB, and ${local.short.freeMb} MB are free.`
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
       : `${stopped ? `The agent on ${named} is not running.` : 'No agent is connected yet.'}${there}`
   return {

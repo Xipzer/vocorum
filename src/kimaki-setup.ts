@@ -10,6 +10,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { freeMb, LEAST_MB } from './disk-room.ts'
 import { readEnv, startAgent, WINDOWS } from './platform.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
@@ -102,6 +103,18 @@ export const ownPrograms = (paths: HubPaths) => path.join(paths.root, 'kimaki')
 /** Measured on Linux; the other computers differ by a few MB. */
 export const PROGRAMS_SIZE = { downloadMb: 190, diskMb: 600 }
 
+/** Of the files in this folder, whole ones and parts. */
+const sizeOf = (at: string): number => (fs.existsSync(at) ? fs.readdirSync(at, { withFileTypes: true }) : []).reduce((sum, e) => {
+  try { return sum + (e.isDirectory() ? sizeOf(path.join(at, e.name)) : fs.lstatSync(path.join(at, e.name)).size) } catch { return sum }
+}, 0)
+
+/** What is free, where that is too little to download and unpack them; what an earlier try left counts as done. Null: enough. */
+export function tooLittleRoom(paths: HubPaths): { freeMb: number; needMb: number } | null {
+  const free = freeMb(paths.root)
+  const needMb = PROGRAMS_SIZE.downloadMb + PROGRAMS_SIZE.diskMb
+  return free >= needMb || free + sizeOf(`${ownPrograms(paths)}.part`) / 1e6 >= needMb ? null : { freeMb: free, needMb }
+}
+
 /** This computer's Kimaki: the one on PATH, else the hub's own. Null: none. */
 export async function findKimaki(paths: HubPaths): Promise<string | null> {
   const found = await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => '')
@@ -146,17 +159,16 @@ export function npmCommand(): [string, string[]] {
 
 /** The same, up to a whole folder beside its place, which it returns. */
 export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<string> {
+  const short = tooLittleRoom(paths)
+  if (short) throw new Error(`There is not enough space in ${paths.root}: Kimaki and OpenCode need ${short.needMb} MB, and ${short.freeMb} MB are free.`)
   // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
   const dir = `${ownPrograms(paths)}.part`
   const cache = path.join(dir, 'download')
   fs.mkdirSync(dir, { recursive: true })
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(PROGRAMS, file), path.join(dir, file))
   // One folder of its own holds what has come in, whole files and parts, so its size is how far it is.
-  const size = (at: string): number => fs.readdirSync(at, { withFileTypes: true }).reduce((sum, e) => {
-    try { return sum + (e.isDirectory() ? size(path.join(at, e.name)) : fs.statSync(path.join(at, e.name)).size) } catch { return sum }
-  }, 0)
   let mb = 0
-  const timer = setInterval(() => { try { got(mb = Math.round(size(cache) / 1e6)) } catch {} }, 2_000)
+  const timer = setInterval(() => { try { got(mb = Math.round(sizeOf(cache) / 1e6)) } catch {} }, 2_000)
   const stop = new AbortController()
   const asked = setInterval(() => { if (cancelled()) stop.abort() }, 300)
   const [cmd, pre] = npmCommand()
@@ -185,7 +197,8 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
     })
     return dir
   } catch (error) {
-    if (stop.signal.aborted) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    // A full disk is worse with half of it there: the hub could save no message.
+    if (stop.signal.aborted || freeMb(paths.root) < LEAST_MB) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     throw error
   } finally {
     clearInterval(timer)

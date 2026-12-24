@@ -1,9 +1,13 @@
 // A disk without room: SQLite's own refusal, brought about with a database that may not grow.
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { SqliteDb } from '../src/sqlite.ts'
 import { diskFull } from '../src/disk-room.ts'
 import { reasonOf } from '../web/src/failure.ts'
+import { localMachine } from '../src/connect-machine.ts'
+import { fetchPrograms, ownPrograms } from '../src/kimaki-setup.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -40,4 +44,26 @@ test('what SQLite and the file system say of a full disk is known, and nothing e
   expect(diskFull(new Error('saving', { cause: Object.assign(new Error('write'), { code: 'ENOSPC' }) }))).toBe(true)
   expect(diskFull(Object.assign(new Error('UNIQUE constraint failed'), { errcode: 2067 }))).toBe(false)
   expect(diskFull(undefined)).toBe(false)
+})
+
+// It went on until npm had filled the disk, and the app then said to look at the internet connection.
+test('an agent that does not fit is not downloaded, and what an earlier try left counts', async () => {
+  const room = vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 300_000, bsize: 1000 } as never)
+  const PATH = process.env['PATH']
+  process.env['PATH'] = '/usr/bin:/bin'
+  const short = async () => (await localMachine(t.paths, true, await t.hub.sessions.computers())).short
+  const part = `${ownPrograms(t.paths)}.part`
+  try {
+    expect(await short()).toEqual({ freeMb: 300, needMb: 790 })
+    await expect(fetchPrograms(t.paths)).rejects.toThrow(/not enough space .* need 790 MB, and 300 MB are free/)
+    expect(fs.existsSync(part)).toBe(false)
+    fs.mkdirSync(part)
+    fs.writeFileSync(path.join(part, 'come-in'), '')
+    fs.truncateSync(path.join(part, 'come-in'), 500e6)
+    expect(await short()).toBeNull()
+  } finally {
+    room.mockRestore()
+    process.env['PATH'] = PATH
+    fs.rmSync(part, { recursive: true, force: true })
+  }
 })
