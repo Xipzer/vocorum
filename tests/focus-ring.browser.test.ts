@@ -150,6 +150,22 @@ test.skipIf(!behaviour)('an iPad, by keyboard, trackpad and finger in turns: the
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('Option with Tab, a Mac\'s way to every control, rings what it reaches', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  await kit(p)
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-history .message').first().waitFor()
+    await p.locator('.chat-title').first().focus()
+    expect(await now(p)).toEqual([])
+    // As WebKit moves it, which Chromium does not do for this pair of keys.
+    await p.keyboard.press('Alt+Tab')
+    expect(await p.evaluate(() => document.documentElement.hasAttribute('data-keys'))).toBe(true)
+    await p.locator('.chat-title').first().focus()
+    expect((await now(p)).length).toBeGreaterThan(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const [device, size, touch] of [['a phone', 'phone', true], ['a computer', 'desktop', false]] as const) {
   test.skipIf(!behaviour)(`${device}: nothing in view is ringed by a focus given after a ${touch ? 'tap' : 'click'}, and Tab rings what it reaches`, async () => {
     const p = await f.page(size, { theme: 'dark' }, { touch, ios: touch })

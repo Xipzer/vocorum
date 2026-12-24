@@ -263,7 +263,7 @@ export function keepTab(e: KeyboardEvent, root: HTMLElement | null) {
 // first; Shift+Tab the same way back. Any other Tab is the browser's.
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.metaKey) return
     // The whole document: a sheet or menu is drawn outside #root, and the browser's order runs through it.
     const active = document.activeElement
     const all = [...document.body.querySelectorAll<HTMLElement>(TABBABLE)].filter(focusable)

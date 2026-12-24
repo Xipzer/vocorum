@@ -35,9 +35,10 @@ export const ringed = (el: Element) => el.matches(':focus') && (Boolean(root?.ha
 export const byKey = () => key
 let key = false
 
+// On a Mac and an iPad Tab alone stops at fields, and Option with it at every control: that is Tab there.
 // Moves the focus from anywhere, or from anywhere but a field, where it moves the caret.
 const ALWAYS = ['Tab', 'F6', 'ContextMenu'], OUTSIDE = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']
-const moves = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing &&
+const moves = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && (!e.altKey || e.key === 'Tab') && !e.isComposing &&
   (ALWAYS.includes(e.key) || (e.shiftKey && e.key === 'F10') || (OUTSIDE.includes(e.key) && !typable(e.target)))
 /** Discord's shortcut for a file: it opens a menu from the keyboard. */
 export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
