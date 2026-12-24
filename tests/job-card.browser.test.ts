@@ -300,7 +300,7 @@ test.skipIf(!behaviour)('a detail that speaks of waiting is not read as the job 
     const row = p.locator('.waiting-jobs .job-line', { hasText: 'Queued build' })
     await row.waitFor()
     // A running job without a number says how long it runs, in the column of times.
-    expect(await row.innerText()).toMatch(/^Queued build\s+\d+[sm]$/)
+    expect((await row.innerText()).trim()).toMatch(/^Queued build\s+\d+[sm]$/)
     expect(await row.innerText()).not.toContain('Waiting')
   } finally {
     await p.context().close()

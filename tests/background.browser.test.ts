@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, shots, startFold, type Fold } from './fold-kit.ts'
+import { engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let epoch = '', seq = 0
@@ -26,7 +26,7 @@ const fresh = (): Item[] => [
 ]
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ classicScrollbars: true, args: engine === 'chromium' ? ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] : [] })
   at = f.demo.thread.id
   f.demo.bot.on('raw' as never, ((p: { t: string; d: { request: string; thread_id: string; open?: string; stop?: string } }) => {
     if (p.t !== 'THREAD_BACKGROUND') return
@@ -343,3 +343,34 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     expect(await p.locator('.strip-count').innerText()).toContain('4 running')
   } finally { await p.context().close() }
 })
+
+test.skipIf(!ready)('desktop: a row of either list ends at the same place, whether the list has a scrollbar or not', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Sort the beaches and wait' })
+  await thread.send('I leave them running.')
+  at = thread.id
+  // From here on this bot can hold messages back; the last test of the file, as that stays so.
+  epoch = ((await (await bot('/hub/hello', 'POST', { features: ['live', 'activity-v1', 'thread-background', 'delivery'] })).json()) as { activityEpoch: string }).activityEpoch
+  seq = 0
+  await expect.poll(() => f.hub.sessions.summaryOf(thread.id)?.sendChoice).toBe(true)
+  const p = await f.page('desktop')
+  try {
+    for (const [seq, n] of [2, 40].entries()) {
+      items = many(n)
+      await report()
+      expect((await bot(`/hub/queues/${thread.id}`, 'PUT', { seq: seq + 1, merge_auto: false, sleep: null, left: [], items: Array.from({ length: n }, (_, i) => ({ id: `q-${i}`, from: { kind: 'agent', name: 'Relay' }, text: `Check the photos ${i}`, queuedAt: ago(n - i) })) })).status).toBe(200)
+      await f.go(p, `#/c/${thread.id}`)
+      await p.locator('.strip-count', { hasText: `${n} waiting` }).click()
+      const lists = p.locator('.wait-panel[data-open] .queue-rows')
+      await expect.poll(() => lists.count()).toBe(2)
+      await expect.poll(() => lists.locator('.queue-row').count()).toBe(n)
+      await expect.poll(() => lists.locator('.work-row').count()).toBe(n)
+      expect(await lists.evaluateAll((all) => all.map((el) => {
+        const panel = el.closest('.wait-panel')!.getBoundingClientRect(), row = el.querySelector('.work-row, .queue-row')!.getBoundingClientRect()
+        return [Math.round(row.left - panel.left), Math.round(panel.right - row.right), el.scrollHeight > el.clientHeight]
+      }))).toEqual([[9, 9, n > 2], [9, 9, n > 2]])
+      await still(p, `both-lists-${n}`)
+      await p.keyboard.press('Escape')
+      await expect.poll(() => lists.count()).toBe(0)
+    }
+  } finally { await p.context().close() }
+}, 60_000)

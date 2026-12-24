@@ -176,6 +176,19 @@
   max-height: var(--rows-h);
 }
 .wait-panel .wait-body .waiting-jobs > .queue-head + .queue-rows { padding-top: 0; }
+/* On a computer the bar of a long list takes room. It stands in the inset beside the rows, a lane both lists keep
+   whether they scroll or not, so a row ends at the same place either way (as .channel-list, 52-accessibility.css). */
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) and (prefers-contrast: no-preference) {
+  @supports selector(::-webkit-scrollbar) {
+    .wait-panel:not([data-phone]) .wait-body :is(.waiting-jobs, .queue-list) .queue-rows {
+      overflow-y: scroll;
+      padding-inline-end: 0;
+      &::-webkit-scrollbar { width: var(--wait-inset); }
+      &::-webkit-scrollbar-track { margin-block: 4px; }
+      &::-webkit-scrollbar-thumb { border-width: 2px 3px 2px 1px; border-radius: 3px 5px 5px 3px / 4px; }
+    }
+  }
+}
 .wait-panel[data-open] > .wait-body { clip-path: inset(0 round 9px); transition-duration: var(--wait-t); transition-timing-function: var(--wait-ease); }
 .wait-sections { display: contents; }
 /* When a job expands, reveal its already laid-out rows through the moving
