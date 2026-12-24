@@ -56,7 +56,7 @@
 
 /* "4 waiting": opens the queue. Text only, as the sidebar's category names: hover and open brighten
    the words, with no fill that could reach over the box. The leading chevron turns from left to up.
-   Keep the former trailing icon and gap (14 + 2) as an inset so the text ends in the same place. */
+   The text ends 17px inside the box's edge, as the figures of the list it opens: its rule, its room, the row's own. */
 .strip-count {
   position: relative;
   z-index: 1;
@@ -65,15 +65,15 @@
   align-items: center;
   gap: 2px;
   height: 22px;
-  padding: 0 16px 0 8px;
+  padding: 0 17px 0 8px;
   font: 500 12px/16px var(--font);
   color: var(--text-muted);
   transition: color var(--t-fast), opacity var(--fast);
 }
 /* The count ends at the message box's edge on every device, its words its own end padding inside it. A wide window, an iPad's
-   too, insets the status line and its content by 8px each: the button takes that back. */
+   too, insets the status line and its content by 8px each: the button takes that back, up to the box's own rule. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .strip-count { margin-right: -16px; }
+  .strip-count { padding-right: 16px; margin-right: -16px; }
   /* The cap includes both 9px box edges. Centred already reaches 9px
      further right, including when the box is narrower than the cap. */
   .status-line[data-place='capped'] > .send-strip:has(> .strip-count) { max-width: calc(var(--row-cap) - 18px); }
@@ -235,7 +235,7 @@
 }
 /* The narrowest phones give the count less padding. */
 @media (max-width: 359px) {
-  .send-strip .strip-count { padding: 0 18px 0 6px; }
+  .send-strip .strip-count { padding-left: 6px; }
 }
 
 /* After a message's time: where a queued or fork send stands. */

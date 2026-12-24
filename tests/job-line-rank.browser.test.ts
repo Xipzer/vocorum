@@ -71,6 +71,8 @@ const layout = (p: Page) =>
     const innerEdge = rect(seen).right - parseFloat(getComputedStyle(seen).borderRightWidth)
     const words = [...line.querySelectorAll('.line-part .num')].find((el) => /is (working|typing)/.test(el.textContent ?? '')) as HTMLElement | undefined
     const count = line.querySelector('.strip-count')
+    const figures = document.createRange()
+    if (count) figures.selectNodeContents(count)
     return {
       // One rule for every device: the count ends at the box's edge (an iPad had it 16pt further in than a phone).
       line: { ...rect(line), end: innerEdge },
@@ -78,6 +80,7 @@ const layout = (p: Page) =>
       boxTop: Math.round(box.getBoundingClientRect().top),
       words: words && { ...rect(words), scroll: words.scrollWidth, client: words.clientWidth, text: words.textContent },
       count: count && rect(count),
+      figuresEnd: rect(seen).right - figures.getBoundingClientRect().right,
       label: count?.textContent,
     }
   })
@@ -87,6 +90,8 @@ async function checkCount(p: Page, queued: boolean) {
   await expect.poll(async () => (await layout(p)).label).toBe(label)
   const at = await layout(p)
   expect(at.count!.right).toBeCloseTo(at.line.end, 0)
+  // Where the figures of the list it opens end.
+  expect(at.figuresEnd).toBeCloseTo(17, 0)
   expect(await p.locator('.status-line .job-ring').count()).toBe(0)
   return at
 }
