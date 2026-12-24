@@ -3,7 +3,8 @@
 //
 //   listen ──he has finished──► onTurn ──► say() … endReply() ──► listen
 //                                            │
-//                  he speaks over it ──► cut off, onCutIn
+//                  he speaks over it ──► silent ──his words──► cut off, onCutIn
+//                                          └──a cough, "mhm", "yes"──► it goes on
 
 import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import { hear, SoundOut, VOICE_RATE, type HeardStats } from './audio.ts'
@@ -14,7 +15,7 @@ import { Mouth, type Voice } from './mouth.ts'
 
 // Said along with the reply, not over it. "No" is not among them: it is meant to stop the agent.
 const ALONG = /^(yeah|yep|yes|ok(ay)?|m*[-\s]?h+u?m+|mm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!,\s]*$/i
-// Of these, what says nothing even when it was so loud that it ended the reply. "Yes" and "yeah" do.
+// Of these, what is no answer either. "Yes" and "yeah" are one to a question, and where the reply was at its end.
 const NOTHING_SAID = /^(m*[-\s]?h+u?m+|mm+|uh-?huh|right|lol|haha+|nice|cool|i see|wow)[.!,\s]*$/i
 // Ends on a word or a comma that asks for more: the sentence is not finished.
 const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|on|at|to|of|for|with|from|into|about|the|a|an|my|your|our|their|this|that|these|those|is|are|was|were|be|which|who|if|when|then|than|basically|actually|just|also|maybe|i|we|you|it's|i'm|i've|i'd))\s*$/i
@@ -24,14 +25,18 @@ const SURE_MS = 500
 // The hearing ends every pause itself, some 3 s at most; this is for when it does not.
 const NO_END_MS = 5000
 const UNFINISHED_MS = 1500
-/** His voice over the reply cuts it off after this long, sooner than the words come. A cough is no voice, and
+/** His voice over the reply silences it after this long, sooner than the words come. A cough is no voice, and
  *  one in the background is not this loud (rms of 16 bit samples). */
 const CUT_IN_MS = 320
+/** So long is no "mhm", "yes" or cough: it ends the reply, whatever the words. */
+const TALKS_MS = 720
 const LOUD = 600
 /** Before that it gets quieter, so that he hears at once that he is heard. */
 const LOW_MS = 160
-/** A word is known this long after its sound, at most: a short one on its own takes the longest. */
-const WORD_AFTER_MS = 2500
+/** Where it goes on it says this much again: his device had it still to play, and he spoke over the last of it. */
+const AGAIN_S = 1
+/** With less than this left of a whole reply, his "yes" is the answer to it. */
+const AT_ITS_END_S = 2
 // A reply does not begin while he speaks, nor until the words of it must be in. A voice that brings no words for
 // so long is not his (a television): it holds nothing up.
 const WORDS_IN_MS = 1200
@@ -57,8 +62,10 @@ export class TalkLoop {
   private ending = false
   private endTimer: NodeJS.Timeout | null = null
   private unfinishedSince = 0
-  private firstWordAt = 0
-  private cutAt = -Infinity
+  /** He has heard a question since his last turn. */
+  private asked = false
+  /** The reply is silent and waits for what he says: `left` seconds of it, where it is whole. */
+  private silenced: { left: number } | null = null
   /** His last turn has had no sound yet. */
   private waiting = false
   private low = false
@@ -107,10 +114,9 @@ export class TalkLoop {
   onWord(word: string) {
     // The full stop of the turn before, heard only as he speaks again.
     if (!this.words.length && !/[\p{L}\p{N}]/u.test(word)) return
-    if (!this.words.length) this.firstWordAt = performance.now()
     this.words.push(word)
     this.unfinishedSince = 0
-    if (this.sounds && (this.words.length >= 2 || (!ALONG.test(word) && word.length > 3))) this.cutIn()
+    if ((this.sounds || this.silenced) && (this.words.length >= 2 || (!ALONG.test(word) && word.length > 3))) this.cutIn()
     this.endIn(this.ending ? SURE_MS : NO_END_MS)
   }
 
@@ -141,10 +147,13 @@ export class TalkLoop {
   private endTurn() {
     if (!this.words.length || this.stopped) return
     const text = this.words.join(' ').replace(/\s+([.,!?])/g, '$1').trim()
-    // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent. Nor is one so loud that
-    // it ended the reply.
-    const cut = this.firstWordAt - this.cutAt < WORD_AFTER_MS
-    if (cut || (this.waiting && !this.sounds) ? NOTHING_SAID.test(text) : this.sounds && ALONG.test(text)) return void (this.words = [])
+    // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent.
+    const over = this.sounds || this.silenced !== null
+    const answer = this.asked || (this.silenced?.left ?? Infinity) < AT_ITS_END_S
+    if (over && !answer ? ALONG.test(text) : (over || this.waiting) && NOTHING_SAID.test(text)) {
+      this.words = []
+      return this.goOn()
+    }
     // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.
     if (UNFINISHED.test(text)) {
       this.unfinishedSince ||= Date.now()
@@ -155,6 +164,7 @@ export class TalkLoop {
     this.finished = 0
     this.ending = false
     this.waiting = true
+    this.asked = false
     this.hooks.onTurn(text)
   }
 
@@ -169,11 +179,31 @@ export class TalkLoop {
     const low = ms >= LOW_MS && this.loudest > LOUD && this.sounds
     if (low !== this.low && (low || !ms)) this.hooks.onVoice?.((this.low = low) ? 'low' : 'full')
     if (!ms) this.loudest = 0
-    else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.sounds) this.cutIn()
+    else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.sounds) this.silence()
+    if (this.silenced && ms >= TALKS_MS) this.cutIn()
+    // A cough.
+    else if (this.silenced && !this.goesOn) this.goOn()
+  }
+
+  private silence() {
+    const { out } = this
+    this.silenced = { left: this.mouth ? Infinity : out!.seconds }
+    this.out = out!.rest(AGAIN_S * VOICE_RATE)
+    this.outState = 'held'
+    this.player.stop()
+    out!.cutOff()
+    this.low = false
+    this.hooks.onVoice?.('cut')
+  }
+
+  private goOn() {
+    if (!this.silenced) return
+    this.silenced = null
+    this.hooks.onVoice?.('full')
+    this.play()
   }
 
   private cutIn() {
-    this.cutAt = performance.now()
     this.cutOff()
     this.hooks.onCutIn()
   }
@@ -190,7 +220,7 @@ export class TalkLoop {
     const { Playing, Buffering } = voiceLib().AudioPlayerStatus
     const { status } = this.player.state
     // After a cut the player still sends a tenth of a second of silence.
-    return this.out !== null && ((this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering)
+    return this.out !== null && !this.silenced && ((this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering)
   }
 
   private get holdLeft(): number {
@@ -198,29 +228,23 @@ export class TalkLoop {
   }
 
   private beginReply(): Mouth {
-    const { AudioPlayerStatus, StreamType, createAudioResource } = voiceLib()
+    const { AudioPlayerStatus } = voiceLib()
     const goesOn = this.out?.reopen() ?? false
     if (!goesOn) {
       this.out = new SoundOut(this.pace)
       this.outState = 'new'
     }
-    const play = () => {
-      this.outState = 'playing'
-      this.waiting = false
-      this.hooks.onSound()
-      this.player.play(createAudioResource(this.out!, { inputType: StreamType.Opus }))
-    }
     const start = () => {
       if (this.outState !== 'new') return
       // The last sound of the reply before may still be playing, although all of it is handed over.
       const wait = () => this.holdLeft > 0 || this.goesOn || this.player.state.status !== AudioPlayerStatus.Idle
-      if (!wait()) return play()
+      if (!wait()) return this.play()
       this.outState = 'held'
       const { out } = this
       const poll = setInterval(() => {
         if (wait() && this.out === out) return
         clearInterval(poll)
-        if (this.out === out) play()
+        if (this.out === out) this.play()
       }, 20)
     }
     const mouth = new Mouth(this.parts.voice, (sound) => {
@@ -228,7 +252,7 @@ export class TalkLoop {
       if (this.outState === 'playing' && this.player.state.status === AudioPlayerStatus.Idle) {
         this.out!.cutOff()
         this.out = new SoundOut(this.pace)
-        play()
+        this.play()
       }
       this.out!.play(sound)
       start()
@@ -237,9 +261,21 @@ export class TalkLoop {
     return mouth
   }
 
+  private play() {
+    const { StreamType, createAudioResource } = voiceLib()
+    this.outState = 'playing'
+    this.waiting = false
+    this.hooks.onSound()
+    this.player.play(createAudioResource(this.out!, { inputType: StreamType.Opus }))
+  }
+
   /** `heard`: it was said to its end. */
   say(sentence: string, heard?: () => void) {
-    ;(this.mouth ?? this.beginReply()).say(sentence, heard && (() => this.out!.mark(heard)))
+    ;(this.mouth ?? this.beginReply()).say(sentence, () => {
+      // He may answer before its last word is out.
+      if (sentence.includes('?')) this.out!.mark(() => (this.asked = true), 0.5)
+      if (heard) this.out!.mark(heard)
+    })
   }
 
   /** Until it is said, or cut off. */
@@ -256,6 +292,7 @@ export class TalkLoop {
 
   cutOff() {
     const { sounds } = this
+    this.silenced = null
     this.mouth?.cancel()
     this.mouth = null
     const { out } = this

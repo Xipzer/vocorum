@@ -92,6 +92,7 @@ export class SoundOut extends Readable {
   private speech = new Stretch()
   private left = new Float32Array(0)
   private taken = 0
+  private all: Float32Array[] = []
   private marks: Array<{ at: number; played: () => void }> = []
   private encoder: OpusEncoder | null = null
   private pace: () => number
@@ -157,13 +158,14 @@ export class SoundOut extends Readable {
 
   play(sound: Float32Array) {
     this.speech.push(sound)
+    this.all.push(sound)
     this.taken += sound.length
     this.kick()
   }
 
-  /** Tells once all that is queued until now is played; never when it is cut off before. */
-  mark(played: () => void) {
-    this.marks.push({ at: this.taken, played })
+  /** Tells once all that is queued until now is played, or `before` seconds sooner; never when it is cut off before. */
+  mark(played: () => void, before = 0) {
+    this.marks.push({ at: this.taken - before * VOICE_RATE, played })
   }
 
   finish() {
@@ -171,10 +173,30 @@ export class SoundOut extends Readable {
     this.kick()
   }
 
+  /** What is not played yet, and `back` samples before it, as a new one. This one is then to be cut off. */
+  rest(back: number): SoundOut {
+    const rest = new SoundOut(this.pace)
+    const from = Math.max(0, this.taken - this.speech.waiting - this.left.length - back)
+    let at = 0
+    for (const sound of this.all) {
+      if (at + sound.length > from) rest.play(sound.subarray(Math.max(0, from - at)))
+      at += sound.length
+    }
+    rest.marks = this.marks.map((m) => ({ ...m, at: m.at - from }))
+    rest.ended = this.ended
+    return rest
+  }
+
+  /** Seconds not played yet. */
+  get seconds() {
+    return (this.speech.waiting + this.left.length) / VOICE_RATE
+  }
+
   /** Drops what is queued and ends cleanly: destroyed, the player would error and skip its silence, and
    *  the listener would hear the last syllable buzz on. */
   cutOff() {
     this.marks = []
+    this.all = []
     this.speech.clear()
     this.left = new Float32Array(0)
     this.finish()

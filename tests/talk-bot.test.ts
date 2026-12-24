@@ -112,8 +112,11 @@ beforeAll(async () => {
     hearing: (on) => {
       ears = on
       let ms = 0
-      const push = (sound: Float32Array) => on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0))
-      return { push, close: () => { earsClosed++; ears = null } }
+      let at = 0
+      const push = (sound: Float32Array) => (at = Date.now(), on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0)))
+      // In silence it goes on telling that he is silent.
+      const quiet = setInterval(() => { if (Date.now() - at > 160) on.speaking((ms = 0)) }, 80)
+      return { push, close: () => { clearInterval(quiet); earsClosed++; ears = null } }
     },
     beforeJoin: () => tls.setDefaultCACertificates([...usual, fs.readFileSync(t.hub.options.paths.voiceCert, 'utf8')]),
   }
@@ -188,7 +191,7 @@ test('speaking over the answer ends it, and the rest of it is not said', async (
   await waitFor(async () => (await messages()).some((m) => m.content === 'Tell me everything.'))
   await answers('The first part.')
   await waitFor(() => room.heard.frames > 25)
-  await room.loud(700)
+  await room.loud(900)
   await waitFor(() => Date.now() - room.heard.last > 400)
   // His device: quieter as he begins, and then it lets go of what it holds.
   expect(room.heard.voice).toEqual(['low', 'cut'])
@@ -217,31 +220,33 @@ test('"mhm" along with the answer neither ends it nor is posted', async () => {
   await room.leave()
 }, 60_000)
 
-test('a loud "mhm" may end the answer, but is not posted', async () => {
+test('a loud "mhm", "yes" or cough silences the answer, and it goes on; a "yes" to a question is posted', async () => {
   const room = await talk()
   says('What else did you change?')
   await posted('What else did you change?')
-  await answers('One thing. Another thing. A third thing.')
+  await answers('One thing. Another thing. A third thing. A fourth thing. A fifth thing. A sixth thing. A seventh thing.', FOOTER)
   await waitFor(() => room.heard.frames > 25)
-  await room.loud(450)
-  // A short word on its own is known late, and spelled in many ways.
-  await wait(1700)
-  says('MMHum')
-  await wait(1200)
-  expect((await messages()).some((m) => m.content === 'MMHum')).toBe(false)
+  for (const word of ['MMHum', 'Yes.', '']) {
+    const { frames } = room.heard
+    await room.loud(450)
+    await waitFor(() => Date.now() - room.heard.last > 300)
+    if (word) says(word)
+    await waitFor(() => room.heard.frames > frames + 60)
+  }
+  await waitFor(() => Date.now() - room.heard.last > 1500, { timeout: 25_000 })
+  expect((await messages()).filter((m) => m.talk).slice(-1).map((m) => m.content)).toEqual(['What else did you change?'])
   // Said on its own it is an answer.
-  await wait(800)
   says('Yes.')
   await posted('Yes.')
-  // One that says something is posted, also when it ended the reply.
+  // So it is to a question he has heard.
   const before = room.heard.frames
   await answers('Shall I delete the old ones? They are of no use. Nobody reads them.', HIS_FOOTER)
-  await waitFor(() => room.heard.frames > before + 25)
+  await waitFor(() => room.heard.frames > before + 90)
   await room.loud(450)
   says('Yeah.')
   await posted('Yeah.')
   await room.leave()
-}, 60_000)
+}, 90_000)
 
 test('"no" while the agent works or speaks reaches it', async () => {
   const room = await talk()
@@ -529,7 +534,7 @@ test('cut off from the voice and in again: his speed stays, and what he cut off 
   await waitFor(() => room.heard.frames > 25)
   room.send({ op: 'speed', rate: 1.5 })
   await waitFor(() => room.heard.speed!.rate === 1.5)
-  await room.loud(700)
+  await room.loud(900)
   type Inside = { rooms: Map<string, unknown>; close(room: unknown): void; joinOpenRooms(before: unknown): Promise<void>; paceIn(thread: string): number }
   const inside = bot as unknown as Inside
   const before = inside.rooms.get(thread)
@@ -598,7 +603,7 @@ test('with his next turn the agent learns what he has not heard, from where the 
     await waitFor(() => said.length === 3)
     await waitFor(() => room.heard.frames > 130 && Date.now() - room.heard.last < 100)
     await wait(2300)
-    await room.loud(700)
+    await room.loud(900)
     await answers('-# ┣ shell _Run the tests_', 'The shop is down since noon.', FOOTER)
     await wait(300)
     says('And what about the lamps?')
