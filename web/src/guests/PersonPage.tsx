@@ -12,6 +12,7 @@ import { Icon } from '../icons.tsx'
 import { focusHome } from '../live-rows.ts'
 import { LoadingMark } from '../LoadingRows.tsx'
 import { sessionActions } from '../session-actions.ts'
+import { Confirm } from '../SettingsKit.tsx'
 import { store } from '../store.ts'
 import { headTime } from '../text.ts'
 import { Waits } from '../WaitRing.tsx'
@@ -67,11 +68,20 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   }
   const [made, setMade] = useState<SignInCode | null>(null)
   const [making, setMaking] = useState<boolean | null>(false)
-  const make = async () => {
+  // On how many devices he is signed in, while it is asked whether a new code may sign them out.
+  const [stillOn, setStillOn] = useState<number | null>(null)
+  const make = async (again = false) => {
+    setStillOn(null)
     setMaking(true)
-    const now = await personApi.code(id).catch(() => null)
-    setMade(now)
-    setMaking(now ? false : null)
+    try {
+      setMade(await personApi.code(id, again))
+      setMaking(false)
+    } catch (e) {
+      // He signed in after this was read.
+      const on = !again && e instanceof ApiError && e.reason === 'signed-in' && (Number((e.body as { devices?: number }).devices) || 1)
+      if (on) setStillOn(on)
+      setMaking(on ? false : null)
+    }
   }
   // It stays until he leaves it: closed, Undo would have no place.
   if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
@@ -95,9 +105,10 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
     }>
       <div className="person-does">
         {guest && <button type="button" className="button medium primary" onClick={() => void looksAway().then(() => viewAs(id))}>View as {name}{talking && ' (ends your call)'}</button>}
-        {guest && !devices.length && <button type="button" className="button medium" disabled={making === true} onClick={() => void make()}><Waits on={making === true} failed={null}>New code</Waits></button>}
+        {guest && <button type="button" className="button medium" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
         <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>
+      {stillOn !== null && <Confirm text={`${name} is signed in on ${count(stillOn, 'device')}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onConfirm={() => void make(true)} onCancel={() => setStillOn(null)} />}
       {making === null && <FormError>There is no new code. Try again.</FormError>}
       {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}
       {/* Drawn for an empty list too: the last line he stopped still offers Undo in it. */}

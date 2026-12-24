@@ -244,7 +244,7 @@ check('a hub that has guests switched off shows nothing of it and asks nothing',
   await p.context().close()
 }, 60_000)
 
-check('nobody has signed in yet: a new code in one press, to send; signed in, there is none to ask for', async () => {
+check('nobody has signed in yet: a new code in one press, to send', async () => {
   const { p, page } = await open('desktop', { ...sam(), devices: [], last_seen: null, code: { expires_at: Date.now() - DAY } })
   let up = false, asked = 0
   await p.route(`**/client/users/${SAM}/welcome`, (r) => { asked++; return up ? r.fulfill({ json: { code: 'KITE-MOSS-42', expires_at: Date.now() + DAY } }) : r.fulfill({ status: 500, json: {} }) })
@@ -260,8 +260,27 @@ check('nobody has signed in yet: a new code in one press, to send; signed in, th
   await code.getByRole('button', { name: 'Done' }).click()
   await page.getByText('Guest · the code has run out').waitFor()
   await p.context().close()
-  const in_ = await open('desktop', sam())
-  await in_.page.getByRole('button', { name: 'End access' }).waitFor()
-  expect(await in_.page.getByRole('button', { name: 'New code' }).count()).toBe(0)
-  await in_.p.context().close()
+}, 60_000)
+
+check('signed in, a new code asks first: it signs his devices out; also when he signed in only now', async () => {
+  for (const devices of [[{ id: 'd1', name: 'Phone', last_seen: null }], []]) {
+    const { p, page } = await open(devices.length ? 'phone' : 'desktop', { ...sam(), devices })
+    const asked: unknown[] = []
+    await p.route(`**/client/users/${SAM}/welcome`, (r) => {
+      const { again } = r.request().postDataJSON() as { again: boolean }
+      asked.push(again)
+      return again ? r.fulfill({ json: { code: 'KITE-MOSS-42', expires_at: Date.now() + DAY } }) : r.fulfill({ status: 409, json: { error: 'signed in', reason: 'signed-in', devices: 1 } })
+    })
+    const press = page.locator('.person-does').getByRole('button', { name: 'New code' }), question = page.getByText('Sam is signed in on 1 device. A new code signs it out.')
+    await press.click()
+    await question.waitFor()
+    if (devices.length) await still(p, 'person-code-asks')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await question.waitFor({ state: 'detached' })
+    await press.click()
+    await page.locator('.settings-confirm').getByRole('button', { name: 'New code' }).click()
+    await p.getByRole('dialog', { name: 'Code for Sam' }).getByText('KITE-MOSS-42').first().waitFor()
+    expect(asked).toEqual(devices.length ? [true] : [false, false, true])
+    await p.context().close()
+  }
 }, 60_000)
