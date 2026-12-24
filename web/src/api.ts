@@ -430,13 +430,14 @@ import { guestOrNothing } from './guests/unclear.ts'
 const answered = new Set<() => void>()
 
 // This page belongs to an account that is no longer the one signed in here (another tab took its place): the hub takes
-// nothing from it any more. Said where he pressed, and once for the page, with the way on (store.ts).
+// nothing from it any more. Said where he pressed, and once for the page, with the way on (store.ts). 412, not the hub's 409:
+// that one says at many calls that the thing itself is otherwise (already sent, a name that is taken), and the page reads anew.
 const OTHER_ACCOUNT = 'Another account is signed in here now.'
 const outlived = new Set<(words: string) => void>()
 export const onOutlived = (listener: (words: string) => void) => void outlived.add(listener)
 function otherAccount() {
   for (const heard of outlived) heard(OTHER_ACCOUNT)
-  return new ApiError(409, OTHER_ACCOUNT, 'other-account')
+  return new ApiError(412, OTHER_ACCOUNT, 'other-account')
 }
 export function onAnswered(listener: () => void) {
   answered.add(listener)
@@ -481,7 +482,7 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
   if (writer() && path.startsWith('/client/') && !path.startsWith('/client/auth/') && init.method && !['GET','HEAD'].includes(init.method)) {
     if (!currentInput()) throw otherAccount()
     // Asked for by the account this page had before.
-    if (owner !== writer()) throw new ApiError(409, OTHER_ACCOUNT)
+    if (owner !== writer()) throw new ApiError(412, OTHER_ACCOUNT)
     headers.set('x-vocorum-input', writer()!)
   }
   const lost = () => { throw new ApiError(0, LOST) }

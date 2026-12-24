@@ -72,6 +72,23 @@ for (const who of ['the hub', 'the page'] as const) test.skipIf(!behaviour)(`ano
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('another account is signed in here: a refused delete is no changed chat, and nothing is read as that account', async () => {
+  const p = await page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator(`#m-${mine[1]}`).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Select Messages' }).click()
+    await p.evaluate(() => localStorage.setItem('input:active', 'another:account'))
+    const reads: string[] = []
+    p.on('request', (r) => { if (r.url().includes(`/channels/${f.demo.website.id}/messages`)) reads.push(r.url()) })
+    await p.getByRole('region', { name: 'Message selection' }).getByRole('button', { name: 'Delete', exact: true }).click()
+    await p.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await p.getByRole('region', { name: 'Message selection' }).getByRole('alert').filter({ hasText: 'Another account is signed in here now.' }).waitFor()
+    await p.waitForTimeout(500)
+    expect(reads).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('messages that are gone on the hub leave the selection by themselves', async () => {
   const p = await page('desktop')
   try {

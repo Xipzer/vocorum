@@ -5,7 +5,7 @@ type View = { who: string; native: boolean; readonly over: boolean; onOver: (f: 
 export const view = typeof window === 'undefined' ? undefined : (window as { vocorumView?: View }).vocorumView
 
 // Without that script the rest would run with his own rights and his own memory under this address.
-if (typeof window !== 'undefined' && !view && /^\/view-as\/|[?&]view=\d/.test(location.pathname + location.search)) {
+if (typeof location !== 'undefined' && !view && /^\/view-as\/|[?&]view=\d/.test(location.pathname + location.search)) {
   location.replace('/')
   throw new Error('View as did not start.')
 }
