@@ -115,6 +115,7 @@ const toSchedules = (result: ResultSet): Schedule[] => result.rows.map((r) => ({
     kind: String(r['kind']) as ScheduleKind,
     channel_id: String(r['channel_id']),
     message_id: r['message_id'] == null ? null : String(r['message_id']),
+    ...(r['ping'] === 0 && { ping: false as const }),
     content: String(r['content']),
     flags: Number(r['flags'] ?? 0),
     delivery: deliveryOf(r['delivery']),
@@ -171,6 +172,7 @@ export class Schedules {
     await this.hub.store.addColumn('schedules', 'flags', 'INTEGER NOT NULL DEFAULT 0')
     await this.hub.store.addColumn('schedules', 'zone', 'TEXT')
     await this.hub.store.addColumn('schedules', 'delivery', 'TEXT')
+    await this.hub.store.addColumn('schedules', 'ping', 'INTEGER')
     // When a failed one was due: its send's receipt is kept by that time (occurrence).
     await this.hub.store.addColumn('schedules', 'due_at', 'INTEGER')
     await this.db.execute(REVISIONS)
@@ -307,7 +309,8 @@ export class Schedules {
       // schedule moved on) posts nothing new.
       const { nonce } = occurrence(s)
       try {
-        const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, nonce, enforce_nonce: true, ...(s.delivery && { delivery: s.delivery }) })
+        const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, nonce, enforce_nonce: true, ...(s.delivery && { delivery: s.delivery }),
+          ...(s.message_id && { message_reference: { message_id: s.message_id }, allowed_mentions: { replied_user: s.ping !== false } }) })
         return `posted ${message.id}`
       } catch (error) {
         if (error instanceof HttpError && error.status === 410) return 'posted, and deleted since'
@@ -491,8 +494,8 @@ export class Schedules {
     }
     const id = crypto.randomUUID()
     const revision = await this.writePending(v.userId, { insert: {
-      sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-      args: [id, v.userId, kind, channelId, messageId, content, flags, delivery, cron, zone, next, Date.now()],
+      sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, ping, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+      args: [id, v.userId, kind, channelId, messageId, messageId && body['ping'] === false ? 0 : null, content, flags, delivery, cron, zone, next, Date.now()],
     } })
     this.arm()
     this.changed(v.userId, id)

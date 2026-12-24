@@ -94,6 +94,23 @@ test('a scheduled message is posted as its author at the time, and the agent rec
   expect(posted.flags).toBe(4096)
 })
 
+test('a scheduled reply is posted as one, with its mention as he set it; the message gone, his words go without', async () => {
+  const at = Date.now() + 3_600_000
+  const plan = async (content: string, more: object) => owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content, at, ...more } })
+  const asked = await general.send('Which of the two?'), gone = await general.send('And which colour?')
+  expect(await plan('the first', { message_id: asked.id })).toMatchObject({ message_id: asked.id })
+  expect(await plan('the first, quietly', { message_id: asked.id, ping: false })).toMatchObject({ message_id: asked.id, ping: false })
+  expect(await plan('red', { message_id: gone.id })).not.toHaveProperty('ping')
+  await gone.delete()
+  await t.hub.schedules.runDue(at)
+  const posted = async (words: string) => (await owner.json(`/client/channels/${general.id}/messages`)).messages.find((m: { content: string }) => m.content === words)
+  expect(await posted('the first')).toMatchObject({ type: 19, message_reference: { message_id: asked.id }, mentions: [{ id: bot.user!.id }] })
+  expect(await posted('the first, quietly')).toMatchObject({ type: 19, message_reference: { message_id: asked.id }, mentions: [] })
+  const red = await posted('red')
+  expect(red).toMatchObject({ type: 0 })
+  expect(red.message_reference ?? null).toBeNull()
+})
+
 test('a recurring message keeps its next time after each run; cancelling stops it', async () => {
   const s = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'weekly check', cron: '0 9 * * 1' } })
   const first = s.next_at as number

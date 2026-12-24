@@ -96,3 +96,28 @@ test.skipIf(!behaviour)('phone: a reply met again does not open the keyboard', a
     expect(await p.evaluate(() => document.activeElement?.tagName)).not.toBe('TEXTAREA')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a reply that is scheduled is kept as one, also where its cancelling is undone, and the bar goes with the words', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Later reply' })
+  const asked = await th.send('Which logo?')
+  const p = await f.page('desktop')
+  const plans = () => p.evaluate(async (id) => ((await (await fetch('/client/schedules')).json()).schedules as Array<Record<string, unknown>>).filter((s) => s['channel_id'] === id && s['status'] === 'pending').map((s) => [s['content'], s['message_id'], s['ping']]), th.id)
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await reply(p, asked.id)
+    await bar(p).getByRole('button', { name: '@ ON' }).click()
+    await p.locator('.composer textarea').fill('the round one')
+    await p.getByRole('button', { name: 'Add to message' }).click()
+    await p.getByRole('menuitem', { name: 'Schedule message' }).click()
+    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    const kept = [['the round one', asked.id, false]]
+    await expect.poll(plans).toEqual(kept)
+    await expect.poll(() => bar(p).count()).toBe(0)
+    expect(await p.locator('.composer textarea').inputValue()).toBe('')
+    await p.getByRole('button', { name: /1 scheduled/i }).or(p.locator('.scheduled-link')).first().click()
+    await p.getByRole('button', { name: 'Cancel scheduled message' }).first().click()
+    await expect.poll(plans).toEqual([])
+    await p.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(plans).toEqual(kept)
+  } finally { await p.context().close() }
+}, 60_000)

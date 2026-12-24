@@ -4,7 +4,10 @@ export type Schedule = {
   user_id: string
   kind: ScheduleKind
   channel_id: string
+  /** What a reminder is about; of a message, the one it answers. */
   message_id: string | null
+  /** That answer does not mention who wrote it: the @ beside the reply was off. */
+  ping?: false
   content: string
   /** The IANA time zone the cron is read in; null is UTC. */
   zone: string | null

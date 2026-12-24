@@ -161,8 +161,8 @@ async function cancel(row: Schedule, target: Target) {
 // and where it was not taken its words stay in the list, to be read and copied.
 async function scheduleAgain(row: Schedule, viewer: () => boolean) {
   if (!viewer()) return
-  const { channel_id, content, cron, next_at } = row
-  const { flags, zone, delivery } = row as Schedule & { flags?: number; zone?: string | null; delivery?: ScheduleRequest['delivery'] | null }
+  const { channel_id, content, cron, next_at, message_id } = row
+  const { flags, zone, delivery, ping } = row as Schedule & { flags?: number; zone?: string | null; delivery?: ScheduleRequest['delivery'] | null; ping?: false }
   const keep = (why: string) => {
     edits.set(row.id, { viewer, channel: channel_id, was: content, text: content })
     changed()
@@ -170,7 +170,8 @@ async function scheduleAgain(row: Schedule, viewer: () => boolean) {
   }
   if (!cron && !(next_at && next_at > Date.now())) return keep('Not scheduled again: its time has passed.')
   try {
-    await api.schedule({ channel_id, content, ...(flags && { flags }), ...(cron ? { cron, ...(zone && { zone }) } : { at: next_at! }), ...(delivery && { delivery }) } as ScheduleRequest)
+    await api.schedule({ channel_id, content, ...(flags && { flags }), ...(cron ? { cron, ...(zone && { zone }) } : { at: next_at! }), ...(delivery && { delivery }),
+      ...(message_id && { message_id, ...(ping === false && { ping }) }) } as ScheduleRequest)
   } catch (error) {
     if (!viewer()) return
     if (error instanceof ApiError && error.status >= 400 && error.status < 500) keep(because('Not scheduled again.', error))

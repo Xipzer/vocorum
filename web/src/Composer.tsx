@@ -1705,6 +1705,7 @@ export function Composer({
   })
   const scheduleSheet = (at: SheetAt, origin = scheduleOrigin()): SheetSpec => {
     const content = text, { revision, field, peer, saved } = origin
+    const answers = replyTo && { message_id: replyTo.id, ...(!replyPing && { ping: false as const }) }, answered = replyRevision.current
     const owned = () => sameViewer() && currentInput() && draftOf(channelId) === draftKey
     const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
       const { body, flags } = quiet(sentWords(content, guildId))
@@ -1713,7 +1714,7 @@ export function Composer({
       const request: ScheduleRequest = {
         channel_id: channelId, content: expanded, ...(flags && { flags }),
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
-        ...deliveryFields(when),
+        ...deliveryFields(when), ...answers,
       }
       const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }
       let s
@@ -1732,6 +1733,7 @@ export function Composer({
         // write, and never replace an edit queued ahead of this update.
         setEntry(previous => previous === entry ? { key: draftKey, text: '', revision: 0 } : previous)
       }
+      if (answers && replyRevision.current === answered) onCancelReply()
       store.upsertScheduled(s)
       store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindSaid(when.at)}.`)
     }
