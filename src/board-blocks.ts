@@ -1,15 +1,7 @@
-// Typed blocks inside a Workspace Board, shared by the hub (validated and canonicalised on
-// publish) and the web client (drawn by Vocorum's own components). A block is a fenced code
-// block whose info string is `board:<kind>` and whose body is one JSON object. Anything that
-// does not validate stays the text it was, so the same file still reads as Markdown on Discord.
-// Only data is accepted: no HTML, scripts, styles, SVG, iframes or remote media.
-// The protocol, with every cap, is in docs/workspace-board-blocks.md.
+// Typed blocks inside a Workspace Board, read so an old Board can be written out as Markdown
+// (board-text.ts). A block is a fenced code block whose info string is `board:<kind>` and whose body
+// is one JSON object. Anything that does not validate stays the text it was.
 
-// One cap for every producer and the hub: the whole file, header included, per version, and
-// the sum kept per thread across its retained versions (older versions go first).
-export const BOARD_BYTES = 1024 * 1024
-export const BOARD_TOTAL_BYTES = 16 * 1024 * 1024
-export const BOARD_VERSIONS = 20
 // Typed blocks drawn per board; later ones stay text.
 export const BOARD_BLOCKS = 200
 // A block's JSON body, before parsing, in UTF-8 bytes.
@@ -55,9 +47,6 @@ export type Block = Common & (
 export type Kind = Block['kind']
 
 export const BLOCK_KINDS: readonly Kind[] = ['step', 'steps', 'status', 'progress', 'files', 'diff', 'tests', 'table', 'chart', 'image', 'preview', 'log', 'actions', 'requests']
-// Kinds that read better across the whole plane than in a column.
-export const WIDE: ReadonlySet<Kind> = new Set<Kind>(['step', 'steps', 'diff', 'table', 'chart', 'log', 'preview', 'actions', 'requests'])
-
 export const CAPS = {
   label: 120, detail: 200, tool: 40, statusItems: 12, statusLabel: 40, statusValue: 120, progressItems: 6,
   files: 60, path: 240, steps: 40, patch: 12_000, patchLines: 400, patchLine: 400, failures: 20, failure: 400,
@@ -342,12 +331,6 @@ export function splitBoard(markdown: string): Segment[] {
   return out
 }
 
-// The canonical form the hub stores: a fence and the validated block as compact JSON.
-export function blockText(block: Block) {
-  const { kind, ...rest } = block
-  return '```board:' + kind + '\n' + JSON.stringify(rest) + '\n```'
-}
-
 // Decide, in document order, which fences draw as blocks: valid, within the per-board count,
 // and with an id no earlier block took. Shared so the hub and every client agree.
 export function admit(parsed: Parsed, state: { blocks: number; ids: Set<string> }): Parsed {
@@ -360,29 +343,6 @@ export function admit(parsed: Parsed, state: { blocks: number; ids: Set<string> 
   return parsed
 }
 
-// How long a choice the bot did not acknowledge is shown as failed before it goes, on the hub
-// (the version's `pending`) and in the client (its own notice).
-export const ACTION_FAILED_MS = 5000
-
-// Why the hub refused a choice, for clients to act on without reading the message.
-export type ChoiceRefusal = 'stale' | 'chosen' | 'waiting' | 'unknown'
-
-// Phase 2. Kinds a writer may replace between publishes, one block at a time by its id.
-export const LIVE_KINDS: ReadonlySet<Kind> = new Set<Kind>(['step', 'steps', 'log', 'progress'])
-
-// The custom_id a board option click carries to the bot, as a Discord button would. Two forms,
-// chosen by the board's header (`actions: 2`):
-//   1 (default)  board:<block id>:<option id>               at most 71 characters
-//   2            board:<version>:<block id>:<option id>     at most 88 characters
-// Ids hold no colon and a version is digits, so the number of parts tells the forms apart.
-export type ActionForm = 1 | 2
-export const actionCustomId = (block: string, option: string, v?: number) => (v === undefined ? `board:${block}:${option}` : `board:${v}:${block}:${option}`)
-// What a custom_id says, in either form; null when it is not a board action.
-export function parseActionId(customId: string): { block: string; option: string; v?: number } | null {
-  const m = new RegExp(`^board:(?:([1-9]\\d{0,15}):)?(${ID}):(${ID})$`).exec(customId)
-  return m ? { block: m[2]!, option: m[3]!, ...(m[1] !== undefined && { v: Number(m[1]) }) } : null
-}
-
 // A board body as the segments that draw: each fence with its block when it is one (valid,
 // within the per-board count, id not taken), or why it stays text. The hub and the client both
 // decide with this, so a block one of them accepts is a block the other draws.
@@ -392,21 +352,3 @@ export function readBoard(markdown: string): Part[] {
   return splitBoard(markdown).map((segment) => (segment.fence ? { ...segment, parsed: admit(parseBlock(segment.fence.kind, segment.fence.body), state) } : segment))
 }
 export const blockOf = (part: Part): Block | null => (part.parsed && 'block' in part.parsed ? part.parsed.block : null)
-
-// The block with this id among the blocks a board body draws, or null.
-export function findBlock(markdown: string, id: string): Block | null {
-  for (const part of readBoard(markdown)) if (blockOf(part)?.id === id) return blockOf(part)
-  return null
-}
-
-// The thread attachments a block names: an image, a preview's shots, a full patch, report or log.
-export function blockFiles(block: Block): string[] {
-  if (block.kind === 'image') return [block.file]
-  if (block.kind === 'preview') return block.shots
-  return (block.kind === 'diff' || block.kind === 'tests' || block.kind === 'log') && block.file !== undefined ? [block.file] : []
-}
-
-// The messages a block names: a requests item's message.
-export function blockMessages(block: Block): string[] {
-  return block.kind === 'requests' ? block.items.flatMap((i) => (i.message ? [i.message] : [])) : []
-}

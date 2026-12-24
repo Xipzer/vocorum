@@ -1,6 +1,6 @@
 // A change of a message that only the app hears of (a link preview, what became of a queued one)
 // comes after what the app was told of the message before, with all of it in it.
-import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -30,17 +30,16 @@ test('a link preview does not reach the app before the edit it came after', asyn
   // The hub is slow with the edit's event.
   let release = () => {}
   const held = new Promise<void>((resolve) => { release = resolve })
-  const real = t.hub.boards.isCarrier.bind(t.hub.boards)
-  const spy = vi.spyOn(t.hub.boards, 'isCarrier').mockImplementationOnce(async (row) => { await held; return real(row) })
+  const events = t.hub.events as unknown as { queue: Promise<void> }
+  events.queue = events.queue.then(() => held)
   await owner.json(`/client/channels/${channel}/messages/${sent.id}`, { method: 'PATCH', json: { content: 'Second words' } })
-  await expect.poll(() => spy.mock.calls.length).toBeGreaterThan(0)
   await t.hub.twin.prisma.message.update({ where: { id: sent.id }, data: { embeds: JSON.stringify([{ type: 'link', url: 'https://news.example/story' }]), extra: JSON.stringify({ inbox: { state: 'private' } }) } })
-  await t.hub.events.messageChanged(sent.id)
+  const changed = t.hub.events.messageChanged(sent.id)
   await new Promise((resolve) => setTimeout(resolve, 200))
   release()
+  await changed
   const updates = () => frames.filter((f) => f.t === 'MESSAGE_UPDATE' && f.d.id === sent.id)
   await expect.poll(() => updates().length).toBe(2)
   expect(updates().map((f) => [f.d.content, f.d.embeds?.length])).toEqual([['Second words', 0], ['Second words', 1]])
   expect(updates()[1]!.d.inbox).toBeUndefined()
-  spy.mockRestore()
 })

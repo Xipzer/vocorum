@@ -86,7 +86,7 @@ import './thread-bulk.ts'
 import { WhenHost } from './When.tsx'
 import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
-import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, setBoardLocation } from './board-route.ts'
+import { WORKSPACE_OPEN, boardForLocation, setBoardLocation } from './board-route.ts'
 import { clearAsked, markAsked } from './board-asks.ts'
 import { copyUserId, profileSheet, selfSheet, userMenu } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
@@ -3247,17 +3247,6 @@ function Main() {
   }, [account])
   const currentRef = useRef(current)
   currentRef.current = current
-  // The agent asked to show a new board version: the request marks the thread's Workspace
-  // button, and nothing opens by itself. The Workspace opens only from his click.
-  useEffect(() => {
-    if (!account) return
-    const ask = (e: Event) => {
-      const { thread } = (e as CustomEvent<{ thread: string; v: number }>).detail
-      if (boardForLocation(account) !== thread) markAsked(thread)
-    }
-    window.addEventListener(BOARD_AUTO_OPEN, ask)
-    return () => window.removeEventListener(BOARD_AUTO_OPEN, ask)
-  }, [account])
   // "Open in Workspace" on a file in a chat: the Workspace of the chat it is in, at that file.
   useEffect(() => {
     if (!account) return

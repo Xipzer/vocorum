@@ -358,12 +358,7 @@ export class Hub {
       users: [{ id: config.ownerUserId, username: config.ownerUsername }],
       ...(config.publicUrl && { gatewayUrlOverride: `${config.publicUrl.replace(/^http/, 'ws')}/gateway` }),
       storeAttachment: async (file) => {
-        const board = file.filename === BOARD_FILE
-        // Refused by where it goes (not a thread, not the writer) before its text is read and masked.
-        if (board && file.to) await this.boards.refuse(this.activeBotTokens.get(file.to.clientKey), file.to)
-        const saved = await this.attachments.save(board
-          ? { ...file, data: this.boards.accept(file.id, file.data), contentType: 'text/markdown', uploadedBy: BOARD_UPLOAD }
-          : { ...file, uploadedBy: 'bot' })
+        const saved = await this.attachments.save({ ...file, uploadedBy: 'bot' })
         return { url: saved.url, size: saved.size, width: saved.width, height: saved.height }
       },
       extension: {
@@ -372,7 +367,7 @@ export class Hub {
           await this.inbox.refuseSend(input, machine)
           // What another computer's agent sent there does not make the chat that computer's.
           if (!envelopeSource(input.embeds ?? '')) await this.sessions.posted(input.channelId, machine)
-          return this.boards.write(machine, input, write)
+          return write()
         },
         messageWriter: async ({ clientKey, channelId, content, embeds }) => {
           const machine = this.activeBotTokens.get(clientKey)
@@ -380,17 +375,14 @@ export class Hub {
           return machine ? this.writers.of({ machine, channelId, content, embeds }).catch((error) => { console.error('[writer]', error); return null }) : null
         },
         channelMessageDelete: async (input, remove) => {
-          const answer = await this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove)
+          const answer = await remove()
           await this.store.deletedHere([input.messageId])
           return answer
         },
-        beforeListen: () => this.boards.expireWaiting(),
-        // A click on a board's carrier, and its token, go to the board's writer alone; nobody else
-        // edits or deletes the carrier through an interaction.
-        // A queue action goes to the bot of the machine whose list it is (agent-queues.ts).
         beforeChannelDelete: (channelId) => this.workspace.mail.refuseWhileOnItsWay(channelId),
         botDeletedChannel: (channelId, guildId) => this.store.channelDeletedHere(channelId, guildId),
-        interactionAudience: async ({ channelId, messageId, customId }) => {
+        // A queue action goes to the bot of the machine whose list it is (agent-queues.ts).
+        interactionAudience: async ({ channelId, customId }) => {
           const queue = this.queues.clickAudience(channelId, customId)
           if (queue) return this.queues.tokensOf(queue, this.activeBotTokens)
           // A Workspace page's action: to the machine that published the item, or to nobody.
@@ -399,11 +391,8 @@ export class Hub {
           // Resume after a failed run: to the machine whose thread it is, when the hub knows it.
           const runs = customId?.startsWith(RESUME) ? this.sessions.summaryOf(channelId)?.machine : null
           if (runs) return this.queues.tokensOf(runs.toLowerCase(), this.activeBotTokens)
-          const machine = await this.boards.writerOf(messageId)
-          return machine === null ? null : new Set([...this.activeBotTokens].flatMap(([key, m]) => (m === machine ? [key] : [])))
+          return null
         },
-        interactionMessageWrite: (input, write) => this.boards.viaInteraction(input.clients && [...input.clients].map((key) => this.activeBotTokens.get(key)), input, write),
-        // The board writer's partial updates: PUT /api/v10/channels/{thread}/board/blocks/{id}.
         apiRoute: async ({ clientKey, authorId, method, pathname, body }) => {
           // A machine bot with its own user sets its picture (discord.js client.user.setAvatar).
           if (method === 'PATCH' && /^\/api\/v10\/users\/(?:@|%40)me$/i.test(pathname)) {
@@ -416,17 +405,7 @@ export class Hub {
               throw error
             }
           }
-          const m = /^\/api\/v10\/channels\/(\d{1,20})\/board\/blocks\/([^/]{1,64})$/.exec(pathname)
-          if (!m) return null
-          if (method !== 'PUT') return Response.json({ message: '405: Method Not Allowed', code: 0 }, { status: 405 })
-          try {
-            return Response.json(await this.boards.updateBlock(this.activeBotTokens.get(clientKey), authorId, m[1]!, m[2]!, body))
-          } catch (error) {
-            if (error instanceof Response) return error
-            if (error instanceof HttpError) return Response.json({ message: error.message }, { status: error.status })
-            console.error('[board]', error)
-            return Response.json({ message: 'Internal error' }, { status: 500 })
-          }
+          return null
         },
         privateReply: (userId, message, removed) => {
           const { id, channel_id } = message

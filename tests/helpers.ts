@@ -372,3 +372,18 @@ export async function tips(p: Page, on = true) {
   if (status !== 204) throw new Error(`tips: ${status}`)
   await p.waitForTimeout(300)
 }
+
+/** A thread's Board as a hub from before December 2026 kept it, carried by this message of a bot's: hidden from the
+ *  chat, the thread left on its last other message, and its document in the Workspace. */
+export async function oldBoard(hub: Hub, carrier: { id: string; channelId: string }, { title = 'Status', markdown = 'Local evidence', v = 1, machine = 'fixture', attachment = `9${carrier.id}`, at = '2026-12-01T10:00:00.000Z' } = {}) {
+  await hub.events.flush()
+  const { id, channelId: thread } = carrier
+  await hub.store.db.batch([
+    { sql: 'INSERT INTO panels VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v', args: [thread, machine, 'bot', id, v] },
+    { sql: 'INSERT INTO panel_versions VALUES(?,?,?,?,?,?)', args: [thread, v, title, markdown, at, attachment] },
+  ])
+  const last = await hub.twin.prisma.message.findFirst({ where: { channelId: thread, id: { not: id } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true } })
+  await hub.twin.prisma.channel.updateMany({ where: { id: thread, lastMessageId: id }, data: { lastMessageId: last?.id ?? null } })
+  await hub.boards.init()
+  await hub.boards.documents()
+}

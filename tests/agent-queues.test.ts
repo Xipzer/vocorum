@@ -7,7 +7,6 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { BOARD_FILE } from '../src/workspace-board.ts'
 import { QUEUE_CAPS } from '../src/agent-queues.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
@@ -408,12 +407,12 @@ test('competing queue mutations cannot pass a pending lookup or follow a cleared
     void i.deferUpdate()
   }
   bot!.on('interactionCreate', onClick)
-  const original = t.hub.boards.carriers.bind(t.hub.boards)
-  const lookup = vi.spyOn(t.hub.boards, 'carriers')
+  const messages = t.hub.twin.prisma.message, original = messages.findMany
+  const lookup = vi.spyOn(messages, 'findMany')
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   try {
-    lookup.mockImplementationOnce(async ids => { await gate; return original(ids) })
+    lookup.mockImplementationOnce(((args: Parameters<typeof original>[0]) => gate.then(() => original(args))) as never)
     const merge = act(thread.id, { action: 'merge', item: 'all' })
     await waitFor(() => lookup.mock.calls.length > 0)
     const other = await pairedDevice(t.hub, 'queue-peer')
@@ -569,20 +568,6 @@ test('a scheduled message keeps its delivery, and is refused when it comes due w
   expect(await t.hub.twin.prisma.message.count({ where: { channelId: thread.id, content: 'not as an interrupt' } })).toBe(0)
   bot = await connect(token)
   expect((await hello()).status).toBe(200)
-})
-
-test("a requests block links only messages of its own thread", async () => {
-  const thread = await session('requests')
-  const asked = (await send(thread.id, { content: 'please fix the footer' }).then((r) => r.json())) as Sent
-  const elsewhere = await ((await bot!.channels.fetch(parent.id)) as TextChannel).send('a message in the project channel')
-  const block = { id: 'req', items: [
-    { id: 'i1', at: new Date().toISOString(), words: 'please fix the footer', message: asked.id, asks: [{ id: 'a1', text: 'Fix the footer', state: 'doing' }] },
-    { id: 'i2', at: new Date().toISOString(), words: 'elsewhere', message: elsewhere.id, asks: [{ id: 'a2', text: 'Something', state: 'waiting-you', note: 'Which page?' }] },
-  ] }
-  const text = `---\npanel: board\ntitle: Requests\nv: 1\n---\n\`\`\`board:requests\n${JSON.stringify(block)}\n\`\`\`\n`
-  await thread.send({ content: 'Board updated', files: [{ name: BOARD_FILE, attachment: Buffer.from(text) }] })
-  const view = await waitFor(async () => (await owner.json(`/client/threads/${thread.id}/panels`)).board)
-  expect(view.messages).toEqual([asked.id])
 })
 
 test('in a server where several machines post through the hub, a thread is the machine that posted in it', async () => {

@@ -675,10 +675,9 @@ export class Sessions {
 
   // The thread's recent conversation, oldest first.
   private async recent(channelId: string): Promise<LiteMessage[]> {
-    // A board carrier is not part of the conversation; its thread's writes settle first.
-    await this.hub.boards.settled(channelId)
     const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
-    const carriers = await this.hub.boards.carriers(found.map((r) => r.id))
+    // A board carrier is not part of the conversation.
+    const carriers = this.hub.boards.carriers(found.map((r) => r.id))
     // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
     // One that asks for keys counts while it waits for them.
     const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{') && askState(r.extra) !== 'over')

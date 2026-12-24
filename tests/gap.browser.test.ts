@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { askOlder, LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
+import { askOlder, LOGIN, oldBoard, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -404,9 +404,9 @@ test.skipIf(!ready)('a state reload that fails at the reconnect does not hold ba
 // loaded at the sleep, the gap is recorded after a message with no row of its own.
 test.skipIf(!ready)('the newest loaded message is a hidden board carrier: what was missed still loads by itself, under the last message on screen', async () => {
   const { th, sent } = await thread(60)
-  const carrier = await th.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Plan\nv: 1\n---\n## Now\nWorking.\n') }] })
+  const carrier = await th.send('Board updated')
+  await oldBoard(hub, carrier)
   const probe = await pairedDevice(hub, `probe-${++n}`)
-  await waitFor(async () => (await probe.json(`/client/threads/${th.id}/panels`)).board?.versions.at(-1)?.v === 1)
   const d = await device(DESKTOP, th.id)
   const { page } = d
   try {

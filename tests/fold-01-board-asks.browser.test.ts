@@ -1,9 +1,9 @@
-// Row 1 of the fold defaults: an agent's board published with `open: true` marks the thread's
+// Row 1 of the fold defaults: a document an agent asks to show (`show: true`) marks the thread's
 // Workspace button instead of opening the Workspace. Since the Workspace became a popover it opens
 // only from his click: the old "Open it" choice in Settings opens nothing either. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Message, ThreadChannel } from 'discord.js'
+import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
@@ -11,36 +11,37 @@ import { rewriteState } from './helpers.ts'
 import { snowflake } from '../src/config.ts'
 
 let f: Fold
-let carrier: Message
 let work: ThreadChannel
-const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
-const board = (v: number, open: boolean) => ({
-  name: 'board.panel.md',
-  attachment: Buffer.from(`---\npanel: board\ntitle: Footer fix\nv: ${v}\n${open ? 'open: true\n' : ''}---\n## Now\n${fence('step', { id: 'now', label: v > 1 ? 'Ready for your review' : 'Reading the reducer' })}\n\n## Facts\nShort turns lost their footer.\n`),
-})
+let quiet: ThreadChannel
+const publish = async (text: string, show: boolean, to = work.id) => {
+  const res = await fetch(`${f.hub.localUrl}/hub/workspace/${to}/items/notes`, { method: 'PUT', body: text,
+    headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'Footer%20fix', ...(show && { 'x-ws-show': '1' }) } })
+  expect(res.status).toBe(200)
+}
 
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   work = await f.demo.kimaki.threads.create({ name: 'Review the footer fix' })
   for (let i = 1; i <= 14; i++) await work.send(`Checked case ${i} of the footer: it shows after a short turn as it should.`)
-  carrier = await work.send({ content: 'Board updated', files: [board(1, false)] })
+  await publish('Reading the reducer.', false)
+  // Never asked in by a card.
+  quiet = await f.demo.kimaki.threads.create({ name: 'Nothing published here' })
+  await quiet.send('Checked case 14 of the footer.')
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
 const thread = () => `#/c/${work.id}`
 const region = (p: Page) => p.getByRole('complementary', { name: 'Workspace' })
 const button = (p: Page) => p.locator('.chat-header .chat-actions button[aria-label^="Workspace"]:visible')
-let version = 1
 async function ask(p: Page) {
-  version++
-  await carrier.edit({ content: 'Board updated', attachments: [], files: [board(version, true)] })
+  await publish('Ready for your review.', true)
   await f.hub.events.flush()
   await p.waitForTimeout(800)
 }
 const chatWidth = (p: Page) => p.locator('.app > .chat').evaluate((el) => el.getBoundingClientRect().width)
 
-test.skipIf(!behaviour)('a board the agent asks to show marks the Workspace button and opens nothing; opening it clears the mark', async () => {
+test.skipIf(!behaviour)('a document the agent asks to show marks the Workspace button and opens nothing; opening it clears the mark', async () => {
   const p = await f.page()
   await f.go(p, thread())
   await p.locator('.composer textarea').focus()
@@ -75,29 +76,33 @@ for (const change of ['me', 'device'] as const) test.skipIf(!behaviour)(`Workspa
   if (engine === 'webkit') await pairedEvents(f, p)
   const next = snowflake()
   let replaced = false
+  // The request as it arrives, for a document he has looked at: its card in the chat marks the button until then.
+  const live = () => f.hub.events.send('WORKSPACE_ITEM', { thread_id: quiet.id, id: 'notes', kind: 'doc', title: 'Footer fix', v: 1, show: true }, { channelId: quiet.id, history: true })
   try {
     await rewriteState(p, s => {
       if (replaced) s[change].id = next
       return s
     })
-    await f.go(p, thread())
+    await f.go(p, `#/c/${quiet.id}`)
     await button(p).waitFor()
+    await publish('Ready for your review.', false, quiet.id)
+    expect(await p.evaluate(async (path) => (await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"v":1}' })).ok, `/client/threads/${quiet.id}/workspace/notes/seen`)).toBe(true)
     const mark = () => button(p).getAttribute('aria-label')
-    await ask(p)
+    live()
     await expect.poll(mark).toBe('Workspace: the agent asks you to look')
     replaced = true
     f.hub.events.send('ACCESS_CHANGED', { guild_id: work.guildId })
-    await expect.poll(() => new URL(p.url()).hash.startsWith(thread())).toBe(false)
-    await p.evaluate(hash => { location.hash = hash }, thread())
+    await expect.poll(() => new URL(p.url()).hash.startsWith(`#/c/${quiet.id}`)).toBe(false)
+    await p.evaluate(hash => { location.hash = hash }, `#/c/${quiet.id}`)
     await p.locator('.message', { hasText: 'Checked case 14 of' }).waitFor()
     expect(await mark()).toBe('Workspace')
     expect(await region(p).count()).toBe(0)
-    await ask(p)
+    live()
     await expect.poll(mark).toBe('Workspace: the agent asks you to look')
   } finally { await p.context().close() }
 }, 30_000)
 
-test.skipIf(!stills)('stills: the agent asks to show its board while he reads the chat', async () => {
+test.skipIf(!stills)('stills: the agent asks to show its document while he reads the chat', async () => {
   const p = await f.page()
   await f.go(p, thread())
   await p.locator('.composer textarea').focus()

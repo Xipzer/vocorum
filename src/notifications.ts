@@ -323,8 +323,6 @@ export class Notifications {
     if (!message.author || message.origin === 'discord') return
     // @silent (SUPPRESS_NOTIFICATIONS): unread and mention badges only, never a push, like Discord.
     if (((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS) !== 0) return
-    // The message carrying a Workspace Board is shown there, not in the chat: no push.
-    if (await this.hub.boards.isCarrier(message)) return
     const where = await this.chain(message.channel_id)
     if (!where) return
     const news = await this.news(message, where)
@@ -482,7 +480,7 @@ export class Notifications {
     const rows = await this.hub.twin.prisma.message.findMany({
       where: { channelId: owed.channelId, ...(compareSnowflakes(owed.about, read) > 0 ? { id: { gte: owed.about } } : { id: { gt: read } }) }, orderBy: { id: 'desc' }, take: COUNTED,
     })
-    const [carriers, origins] = [await this.hub.boards.carriers(rows.map((r) => r.id)), await this.hub.mirror.origins(rows.map((r) => r.id))]
+    const [carriers, origins] = [this.hub.boards.carriers(rows.map((r) => r.id)), await this.hub.mirror.origins(rows.map((r) => r.id))]
     let newest: News | null = null
     let count = 0
     for (const row of rows) {

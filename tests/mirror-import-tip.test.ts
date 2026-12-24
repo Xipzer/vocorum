@@ -8,8 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
-import { BOARD_FILE } from '../src/workspace-board.ts'
-import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { oldBoard, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let bot: Client
@@ -19,7 +18,6 @@ const frames: Array<{ t: string; d: any }> = []
 let socket: WebSocket
 let barrier = 0
 
-const board = (v: number) => ({ name: BOARD_FILE, attachment: Buffer.from(`---\npanel: board\ntitle: Status\nv: ${v}\n---\nLocal evidence ${v}`) })
 function incoming(channel_id: string, n: number) {
   const ms = Date.UTC(2026, 10, 2, 11, 0, n)
   return { channel_id, id: String((BigInt(ms) - 1420070400000n) << 22n), timestamp: new Date(ms).toISOString(),
@@ -76,7 +74,7 @@ const settled = (n: number, preview: string | null) => ({ stored: n, physical: n
 async function shown(id: string) {
   const db = t.hub.twin.prisma
   const stored = await db.message.findMany({ where: { channelId: id }, orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] })
-  const hidden = await t.hub.boards.carriers(stored.map((m) => m.id))
+  const hidden = t.hub.boards.carriers(stored.map((m) => m.id))
   const visible = stored.filter((m) => !hidden.has(m.id))
   const channel = await db.channel.findUniqueOrThrow({ where: { id } })
   return { newest: visible.at(-1)?.content ?? null, tipIsNewest: channel.lastMessageId === (visible.at(-1)?.id ?? null), tipIsCarrier: hidden.has(channel.lastMessageId ?? '') }
@@ -176,8 +174,8 @@ test('duplicate fresh ids refuse the whole insert, even across chats', async () 
 test('a hidden board carrier is never chosen as the preview', async () => {
   const a = await thread('Carrier'), b = await thread('Only a board')
   await a.send('Visible bot text')
-  await a.send({ content: 'Board A', files: [board(1)] })
-  await b.send({ content: 'Board B', files: [board(1)] })
+  await oldBoard(t.hub, await a.send('Board A'))
+  await oldBoard(t.hub, await b.send('Board B'))
   await flush()
   await t.hub.mirror.bulk([incoming(a.id, 45), incoming(b.id, 46)])
   expect(await shown(a.id)).toEqual({ newest: 'Visible bot text', tipIsNewest: true, tipIsCarrier: false })

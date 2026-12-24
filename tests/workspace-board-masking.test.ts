@@ -1,15 +1,16 @@
-// How the time to mask a board grows with its size. Masking runs on the hub's only thread, so
-// a board at the size limit must cost about eight times one an eighth of its size, whatever it
+// How the time to mask a text grows with its size. Masking runs on the hub's only thread, so
+// a text at the size limit must cost about eight times one an eighth of its size, whatever it
 // is made of. The tests compare times with each other, not with a limit in milliseconds, so a
 // busy machine does not fail them.
 import { expect, test } from 'vitest'
-import { BLOCK_BYTES, BOARD_BYTES, parseBlock } from '../src/board-blocks.ts'
+import { BLOCK_BYTES, parseBlock } from '../src/board-blocks.ts'
 import { findSecrets } from '../src/discord/local.ts'
 import { PLAIN_MAX, plainText } from '../src/sessions.ts'
-import { safeBoardUpload } from '../src/workspace-board.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
+import { maskBlocks as masked } from './masked-blocks.ts'
 
-const header = '---\npanel: board\ntitle: t\nv: 1\n---\n'
+// The largest text the hub masks at once.
+const TEXT_BYTES = 1024 * 1024
 // `unit` repeated to `size` characters, between a start and an end.
 type Shape = (size: number) => string
 const fill = (unit: string, start = '', end = 'x\n'): Shape => (size) => start + unit.repeat(Math.max(1, Math.floor((size - start.length - end.length) / unit.length))) + end
@@ -42,8 +43,6 @@ function growth(work: (text: string) => void, shape: Shape, large: number) {
   return whole / eighths
 }
 
-const board = (body: string) => { try { safeBoardUpload(Buffer.from(header + body)) } catch (error) { if (!(error instanceof Response)) throw error } }
-const masked = (body: string) => safeBoardUpload(Buffer.from(header + body)).toString().slice(header.length)
 const name = (n: number) => 'A'.repeat(n)
 const fenced = (unit: string, start: string, end: string, kind = 'log') => fill(unit, '```board:' + kind + '\n' + start, end + '\n```\n')
 
@@ -337,13 +336,8 @@ const hostile: Record<string, Shape> = {
   'a block that is one long escaped string': fenced('\\u0041', '{"label":"', '"}', 'step'),
 }
 
-test('the board is measured at its cap: 1 MiB, and a block at 256 KiB', () => {
-  expect([BOARD_BYTES, BLOCK_BYTES]).toEqual([1024 * 1024, 256 * 1024])
-})
-
 test.each(Object.entries(hostile))('masking time grows with the size of the board, not its square: %s', (_, shape) => {
-  expect(Buffer.byteLength(header + shape(BOARD_BYTES - header.length))).toBeLessThanOrEqual(BOARD_BYTES)
-  expect(growth(board, shape, BOARD_BYTES - header.length)).toBeLessThan(NEAR_LINEAR)
+  expect(growth((text) => void masked(text), shape, TEXT_BYTES)).toBeLessThan(NEAR_LINEAR)
 }, 600_000)
 
 // A log has no cap of its own: one line of four megabytes, without a line end in it.
@@ -362,7 +356,7 @@ test('validating a block grows with its size, whatever its text is made of', () 
 
 test('the import scanner grows with the size of a message', () => {
   for (const unit of ['TOKEN', 'KEY_', 'eyJ', 'A', 'KEY\n', 'PASS \n', 'A_KEY_', 'MNO']) {
-    expect(growth((content) => void findSecrets({ content }), fill(unit, '', '\n'), BOARD_BYTES)).toBeLessThan(NEAR_LINEAR)
+    expect(growth((content) => void findSecrets({ content }), fill(unit, '', '\n'), TEXT_BYTES)).toBeLessThan(NEAR_LINEAR)
   }
 }, 600_000)
 

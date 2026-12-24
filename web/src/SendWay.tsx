@@ -13,7 +13,6 @@ import { LoadingMark } from './LoadingRows.tsx'
 import { useFades } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
-import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { runningCount, WorkLines } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
@@ -355,6 +354,8 @@ type RowNote = { kind: 'waiting' | 'failed' | 'started'; text: string; item: Que
 const DONE: Record<QueueAction, string> = { remove: 'removed', first: 'moved', retry: 'sent again' }
 // How long "Already started" stays on a row that has in fact left the queue.
 const STARTED_MS = 4000
+// How long an action that was not done says so.
+const ACTION_FAILED_MS = 5000
 
 function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: string; width?: number; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void; phone: boolean }) {
   const queue = useThreadQueue(channelId, true)

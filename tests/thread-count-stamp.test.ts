@@ -10,7 +10,6 @@ import WebSocket from 'ws'
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import path from 'node:path'
 import { Hub } from '../src/hub.ts'
-import { BOARD_FILE } from '../src/workspace-board.ts'
 import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -170,47 +169,6 @@ test('a removed thread forgets its revision, and stamps start again from 0', asy
   await th.delete()
   await flush()
   expect(t.hub.counts.stamps()(th.id).count_revision).toBe(0)
-})
-
-test('a board carrier raises a count without itself, sent or edited into one', async () => {
-  const board = (v: number) => ({ name: BOARD_FILE, attachment: Buffer.from(`---\npanel: board\ntitle: Status\nv: ${v}\n---\nLocal evidence ${v}`) })
-  for (const edited of [false, true]) {
-    const th = await parent.threads.create({ name: edited ? 'Edited board' : 'Sent board' })
-    await th.send('Visible')
-    const second = edited ? await th.send('Second') : undefined
-    await flush()
-    const mark = mine.length
-    if (second) await second.edit({ content: 'Board', attachments: [], files: [board(1)] })
-    else await th.send({ content: 'Board', files: [board(1)] })
-    await t.hub.boards.settled(th.id)
-    await flush()
-    const frames = counts(mine, th.id, mark)
-    const last = frames.reduce((a, b) => (b.count_revision > a.count_revision ? b : a))
-    expect(last.message_count).toBe(1)
-    expect(await stateRow(th.id)).toMatchObject({ message_count: 1, count_revision: last.count_revision })
-  }
-})
-
-// Second Reviewer: a carrier edited to drop its board stays a row, so the count goes back up with a new revision.
-test('a carrier edited out of its board raises the count with itself', async () => {
-  const board = (v: number) => ({ name: BOARD_FILE, attachment: Buffer.from(`---\npanel: board\ntitle: Status\nv: ${v}\n---\nLocal evidence ${v}`) })
-  const th = await parent.threads.create({ name: 'Board dropped' })
-  await th.send('Visible')
-  const carrier = await th.send({ content: 'Board', files: [board(1)] })
-  await t.hub.boards.settled(th.id)
-  await flush()
-  const before = await stateRow(th.id)
-  expect(before.message_count).toBe(1)
-  const mark = mine.length
-  await carrier.edit({ content: 'No board now', attachments: [] })
-  await t.hub.boards.settled(th.id)
-  await flush()
-  const frames = counts(mine, th.id, mark)
-  expect(frames.length).toBeGreaterThan(0)
-  const last = frames.reduce((a, b) => (b.count_revision > a.count_revision ? b : a))
-  expect(last.count_revision).toBeGreaterThan(before.count_revision)
-  expect(last.message_count).toBe(2)
-  expect(await stateRow(th.id)).toMatchObject({ message_count: 2, count_revision: last.count_revision })
 })
 
 // Hub review: the frame must not depend on the count change being the last thing queued.

@@ -267,14 +267,15 @@ test('two devices race the same Briefing: one accepted payload and one mock turn
     await i.deferUpdate()
   }
   bot.on('interactionCreate',take)
-  const carriers=t.hub.boards.carriers.bind(t.hub.boards)
+  const messages=t.hub.twin.prisma.message,find=messages.findMany
   const gate=Promise.withResolvers<void>()
   let visits=0
-  const pause=vi.spyOn(t.hub.boards,'carriers').mockImplementation(async ids=>{
+  // Each send looks for the message to click: neither goes on before both have come this far.
+  const pause=vi.spyOn(messages,'findMany').mockImplementation(((args:Parameters<typeof find>[0])=>{
+    if (args?.take!==20) return find(args)
     if (++visits===2) gate.resolve()
-    await gate.promise
-    return carriers(ids)
-  })
+    return gate.promise.then(()=>find(args))
+  }) as never)
   const send=(d:TestDevice,text:string)=>d.fetch(`/client/threads/${thread.id}/workspace/sheet/actions`,{method:'POST',json:{name:'briefing',v:1,data:{briefing:'questions',picks:{a:{text}},answers:[{id:'a',title:'Question',state:'answered',answer:text}],text}}})
   try {
     const both=await Promise.all([send(owner,'first'),send(other,'second')])

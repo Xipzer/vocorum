@@ -56,7 +56,6 @@ import { UpdateRefused } from './updates.ts'
 import { PROGRAMS_FEATURE } from './started-programs.ts'
 import { SERVICE_LOG_FEATURE } from './service-log.ts'
 import { MayHaveSent, SCHEDULE_EDIT_FEATURE, ScheduleChanged } from './schedules.ts'
-import { ChoiceRefused } from './workspace-board.ts'
 import { ADD_FEATURE, FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery, type Outcome } from './agent-queues.ts'
 import { COORDINATOR_OFFER } from './channel-coordinator.ts'
 import { DELIVERY_STATE_FEATURE } from './inbox.ts'
@@ -298,36 +297,6 @@ export class ClientApi {
       return endJson(res, 200, this.checkpoints.reply(state, own, v.userId, v.device.id, typeof since === 'string' && /^v[12](?:-|$)/.test(since) ? since : undefined))
     }
     if (method === 'GET' && pathname === '/client/threads/touched') return send(200, await this.threadsTouched(v))
-    if (method === 'GET' && (params = match('/client/threads/:id/panels', pathname))) {
-      const id = params['id']!
-      if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
-      const snapshot = await this.hub.boards.read(id, device.id)
-      if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
-      // File links are relative, as in message lists; the board's own text is sent as stored.
-      if (snapshot.board) snapshot.board.files = JSON.parse(this.hub.relativize(JSON.stringify(snapshot.board.files))) as typeof snapshot.board.files
-      return sendJson(res, 200, snapshot)
-    }
-    if (method === 'POST' && (params = match('/client/threads/:id/panels/board/seen', pathname))) {
-      const id = params['id']!
-      if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
-      const body = await readJson(req)
-      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !('v' in body)) throw new HttpError(400, 'Expected {v}')
-      if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
-      await this.hub.boards.seen(id, device.id, body.v)
-      return send(204, undefined)
-    }
-    // A choice on a board's actions block: delivered to the bot as a button click on the carrier.
-    if (method === 'POST' && (params = match('/client/threads/:id/panels/board/actions', pathname))) {
-      const id = params['id']!
-      if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
-      try {
-        return send(200, await this.boardAction(v, id, await readJson(req)))
-      } catch (error) {
-        // A refusal names its reason, so a client need not read the message.
-        if (error instanceof ChoiceRefused) return send(error.status, { error: error.message, reason: error.reason })
-        throw error
-      }
-    }
     // Every item in every thread this person can read (pages, documents, sites), newest first.
     if (method === 'GET' && pathname === '/client/workspace') return send(200, await this.hub.workspace.sites.list(v.userId))
     // Kept beside the thread, so a person reads it (and acts on it) where they may read its earlier messages.
@@ -1489,7 +1458,7 @@ export class ClientApi {
     const origins = await this.hub.mirror.origins(rows.map((row) => row.id))
     const ballots = await this.hub.store.pollCounts(rows.filter(row => row.extra?.includes('"poll"') && !origins.has(row.id)).map(row => row.id), v.userId)
     // The Workspace shows the board; the chat leaves out the message that carries it.
-    const carriers = await this.hub.boards.carriers(rows.map((row) => row.id))
+    const carriers = this.hub.boards.carriers(rows.map((row) => row.id))
     // Where the viewer's own messages to an agent stand (inbox.ts); nobody else's.
     const inboxes = await this.hub.inbox.forAuthor(v.userId, rows)
     // The thread started from a message rides on it, as on Discord.
@@ -2175,33 +2144,6 @@ export class ClientApi {
     const modal = row.type === 9 ? (data as { custom_id?: unknown } | null)?.custom_id : undefined
     if (by && typeof modal === 'string') await this.hub.store.modalOpened(by, channel, modal)
     return { interactionId, acknowledged: true, type: row.type, data }
-  }
-
-  // The same rights as a button on a message in the thread. The hub runs nothing itself: the
-  // writer's bot gets an INTERACTION_CREATE (a button, custom_id board:<block>:<option>, or
-  // board:<v>:<block>:<option> when the board's header asks for it) on the
-  // carrier, as from Discord, and acts on it, or not.
-  async boardAction(v: Viewer, threadId: string, body: Body) {
-    if (this.hub.dms.get(threadId)) throw new HttpError(400, 'Agents do not take direct messages')
-    await this.channel(v, threadId)
-    const choice = await this.hub.boards.choose(v.userId, threadId, body as { v?: unknown; block?: unknown; option?: unknown },
-      (carrier, customId) => this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: carrier, customId }))
-    const started = choice.sent
-    // Discord's 3 s: not acknowledged by then, the interaction expires (a late acknowledgement
-    // gets Unknown interaction) and the choice is released, unless it was acknowledged just now.
-    // Whatever happens while it waits, the choice settles: it never stays "waiting".
-    let acknowledged = false
-    try {
-      const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'board' }, v.userId)
-      acknowledged = ack.acknowledged || !(await this.hub.twin.expireInteraction(started.id))
-      return { custom_id: choice.customId, chosen_at: choice.at, ...ack, acknowledged, ...(!acknowledged && { released: true }) }
-    } catch (error) {
-      // Not known to be acknowledged: expire it, so the bot cannot act on a choice that is let go.
-      acknowledged = !(await this.hub.twin.expireInteraction(started.id).catch(() => true))
-      throw error
-    } finally {
-      await choice.settle(acknowledged)
-    }
   }
 
   // A Workspace page's action, clicked to the item's machine; the answer says whether its agent took it.

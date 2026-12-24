@@ -5,16 +5,14 @@
 
 import { once } from 'node:events'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { ButtonStyle, ChannelType, Client, ComponentType, GatewayIntentBits, type ForumChannel, type TextChannel, type ThreadChannel } from 'discord.js'
-import { BOARD_FILE } from '../src/workspace-board.ts'
-import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { ButtonStyle, ChannelType, Client, ComponentType, GatewayIntentBits, type ForumChannel, type TextChannel } from 'discord.js'
+import { oldBoard, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let bot: Client
 let parent: TextChannel
 let owner: TestDevice
 
-const board = (v: number) => ({ name: BOARD_FILE, attachment: Buffer.from(`---\npanel: board\ntitle: Status\nv: ${v}\n---\nLocal evidence ${v}`) })
 function incoming(channel_id: string, n: number) {
   const ms = Date.UTC(2026, 10, 2, 11, 0, n)
   return { channel_id, id: String((BigInt(ms) - 1420070400000n) << 22n), timestamp: new Date(ms).toISOString(),
@@ -88,38 +86,19 @@ test('the mirror removing a copied message takes it off the count', async () => 
   expect(await stored(th.id)).toBe(1)
 })
 
-async function settled(th: ThreadChannel) {
-  await t.hub.boards.settled(th.id)
-  await t.hub.events.flush()
-}
-
-test('a board carrier is not counted, whether sent as one, edited into one, or removed', async () => {
-  const sent = await parent.threads.create({ name: 'Sent board' })
-  await sent.send('Visible')
-  const carrier = await sent.send({ content: 'Board', files: [board(1)] })
-  await settled(sent)
-  expect(await shown(sent.id)).toEqual([1, 1, 1])
-  await carrier.delete()
-  await settled(sent)
-  expect(await shown(sent.id)).toEqual([1, 1, 1])
-
-  const edited = await parent.threads.create({ name: 'Edited board' })
-  await edited.send('Ordinary')
-  const second = await edited.send('Second')
-  await second.edit({ content: 'Board edit', attachments: [], files: [board(1)] })
-  await settled(edited)
-  expect(await shown(edited.id)).toEqual([1, 1, 1])
-})
-
-test('a thread update names the count without its carrier', async () => {
-  const th = await parent.threads.create({ name: 'Renamed board' })
+test('an old board carrier is not counted, and nothing changes when it goes', async () => {
+  const th = await parent.threads.create({ name: 'Old board' })
   await th.send('Visible')
-  await th.send({ content: 'Board', files: [board(1)] })
-  await settled(th)
-  const renamed = await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { name: 'Renamed board, again' } })
+  const carrier = await th.send('Board updated')
+  await oldBoard(t.hub, carrier)
+  expect(await shown(th.id)).toEqual([1, 1, 1])
+  const renamed = await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { name: 'Old board, again' } })
   // A rename adds its own system line, which is a chat message; the carrier is not.
   expect(renamed.message_count).toBe(await rows(th.id) - 1)
-  expect(await shown(th.id)).toEqual([renamed.message_count, renamed.message_count, renamed.message_count])
+  expect(await shown(th.id)).toEqual([2, 2, 2])
+  await carrier.delete()
+  await t.hub.events.flush()
+  expect(await shown(th.id)).toEqual([2, 2, 2])
 })
 
 test('one mirrored message and its count commit together', async () => {

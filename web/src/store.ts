@@ -15,7 +15,6 @@ import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
 import { unclear } from './guests/unclear.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
-import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { facesRead } from './kept-faces.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
@@ -3226,9 +3225,6 @@ class Store {
           }
           this.receiveMentions(d.mentions, replay ? d.before : undefined)
         }
-        break
-      case 'PANEL_UPDATE':
-        if (d?.slot === 'board' && typeof d.thread_id === 'string' && d.open === true && typeof d.v === 'number') window.dispatchEvent(new CustomEvent(BOARD_AUTO_OPEN, { detail: { thread: d.thread_id, v: d.v } }))
         break
       case 'ROUTINES_UPDATE': {
         const m = d as MachineRoutines

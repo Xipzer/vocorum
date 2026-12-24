@@ -1,7 +1,7 @@
 // The shared Board block validator: strict JSON, capped schemas, text fallback, bounded work.
 import { expect, test } from 'vitest'
-import { BLOCK_BYTES, BLOCK_KINDS, BOARD_BLOCKS, CAPS, admit, blockText, fenceOf, parseBlock, splitBoard, type Block } from '../src/board-blocks.ts'
-import { safeBoardUpload } from '../src/workspace-board.ts'
+import { BLOCK_BYTES, BLOCK_KINDS, BOARD_BLOCKS, CAPS, admit, fenceOf, parseBlock, splitBoard, type Block } from '../src/board-blocks.ts'
+import { blockText, maskBlocks as stored } from './masked-blocks.ts'
 
 const ok = (kind: string, value: unknown) => {
   const r = parseBlock(kind, JSON.stringify(value))
@@ -13,12 +13,6 @@ const bad = (kind: string, body: unknown) => {
   expect('invalid' in r, JSON.stringify(body).slice(0, 120)).toBe(true)
   return 'invalid' in r ? r.invalid : ''
 }
-const header = (body: string) => `---\npanel: board\ntitle: Blocks\nv: 1\n---\n${body}`
-const stored = (body: string) => {
-  const out = safeBoardUpload(Buffer.from(header(body))).toString()
-  return out.slice(out.indexOf('\n---\n') + 5)
-}
-
 test('every kind validates its documented example and drops nothing it was given', () => {
   const examples: Record<string, unknown> = {
     step: { id: 'now', label: 'Running the suite', state: 'running', tool: 'bash', started: '2026-11-28T10:00:00Z', detail: '1,204 tests' },
@@ -188,7 +182,7 @@ test('splitting keeps text exact; only a whole board fence is a block, ids are u
   expect('invalid' in admit(parseBlock('step', '{"label":"x"}'), state)).toBe(true)
 })
 
-test('on publish the hub stores valid blocks canonically, masks secrets in every kind and keeps invalid blocks as masked text', () => {
+test('masking keeps valid blocks canonical, masks secrets in every kind and keeps invalid blocks as masked text', () => {
   const token = 'sk-' + 'a'.repeat(32), escaped = 'sk-\\u0061' + 'a'.repeat(31)
   const out = stored([
     '## Work',
@@ -219,36 +213,6 @@ test('on publish the hub stores valid blocks canonically, masks secrets in every
   expect(stored(out)).toBe(out)
 })
 
-test('no schema change: a hub from before blocks upgrades in place and its rows still read after a rollback', async () => {
-  const { default: fs } = await import('node:fs'), { default: os } = await import('node:os'), { default: path } = await import('node:path')
-  const { HubStore } = await import('../src/store.ts'), { WorkspaceBoards } = await import('../src/workspace-board.ts')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-upgrade-')), store = new HubStore(`file:${path.join(dir, 'hub.db')}`)
-  // The tables exactly as the previous release created them, with a board it stored.
-  await store.db.batch([
-    'CREATE TABLE panels(thread TEXT PRIMARY KEY,machine TEXT NOT NULL,author TEXT NOT NULL,message TEXT NOT NULL,v INTEGER NOT NULL)',
-    'CREATE TABLE panel_versions(thread TEXT NOT NULL,v INTEGER NOT NULL,title TEXT NOT NULL,markdown TEXT NOT NULL,updated_at TEXT NOT NULL,attachment TEXT NOT NULL UNIQUE,PRIMARY KEY(thread,v))',
-    'CREATE TABLE panel_seen(device TEXT NOT NULL,thread TEXT NOT NULL,v INTEGER NOT NULL,PRIMARY KEY(device,thread))',
-    "INSERT INTO panels VALUES('1','m','2','3',1)",
-    { sql: "INSERT INTO panel_versions VALUES('1',1,'Old',?,'2026-11-01T00:00:00.000Z','4')", args: ['## Now\n```board:step\n{ "label": "written before blocks existed" }\n```'] },
-  ])
-  const schema = async () => (await store.db.execute("SELECT name, sql FROM sqlite_master WHERE name LIKE 'panel%' ORDER BY name")).rows.map(r => [r['name'], r['sql']])
-  const before = await schema()
-  const boards = new WorkspaceBoards({ store } as never)
-  await boards.init(); await boards.init()
-  // The tables the previous release made are untouched; phase 2 only adds its own.
-  const after = await schema()
-  expect(after.filter(([name]) => before.some(([n]) => n === name))).toEqual(before)
-  expect(after.map(([name]) => name).filter(n => !before.some(([b]) => b === n)).filter(n => !String(n).startsWith('sqlite_'))).toEqual(['panel_actions', 'panel_blocks', 'panel_choices', 'panel_documents', 'panel_open'])
-  const read = await boards.read('1', 'device')
-  const old = read.board!.versions[0]!.markdown as string
-  expect(parseBlock('step', splitBoard(old).find(p => p.fence)!.fence!.body)).toEqual({ block: { kind: 'step', label: 'written before blocks existed', state: 'running' } })
-  // What this release writes uses the same columns, so the previous release's statements still work.
-  await store.db.execute({ sql: 'INSERT INTO panel_versions VALUES(?,?,?,?,?,?)', args: ['1', 2, 'New', stored(fence('status', { items: [{ label: 'a', value: 'b' }] })), '2026-11-28T00:00:00.000Z', '5'] })
-  const prior = await store.db.execute({ sql: 'SELECT v,title,markdown,updated_at FROM panel_versions WHERE thread=? ORDER BY v', args: ['1'] })
-  expect(prior.rows.map(r => r['v'])).toEqual([1, 2])
-  expect(await boards.carriers(['3', '4'])).toEqual(new Set(['3']))
-  store.close(); fs.rmSync(dir, { recursive: true, force: true })
-})
 const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
 
 test('PASS, KEY and SEED count only as a whole part of a name; the longer words anywhere; in plain text and every block kind', () => {

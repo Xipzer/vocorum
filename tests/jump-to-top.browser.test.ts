@@ -6,6 +6,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { oldBoard } from './helpers.ts'
 
 let f: Fold
 let long = { thread: '', first: '' }
@@ -18,7 +19,8 @@ beforeAll(async () => {
   const first = await thread.send('Where it began')
   for (let n = 0; n < 130; n++) await thread.send(`Update ${n}`)
   const withBoard = await f.demo.website.threads.create({ name: 'Board first' })
-  const carrier = await withBoard.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Plan\nv: 1\n---\n## Now\nWorking.\n') }] })
+  const carrier = await withBoard.send('Board updated')
+  await oldBoard(f.hub, carrier)
   const shown = await withBoard.send('The first line anyone reads')
   for (let n = 0; n < 130; n++) await withBoard.send(`Step ${n}`)
   await f.hub.events.flush()
@@ -76,8 +78,6 @@ test.skipIf(!ready)("a computer: Jump To Top in a thread whose first message is 
   try {
     await f.go(p, `#/c/${boarded.thread}`)
     await p.locator('.chat-history [id^="m-"]').first().waitFor()
-    // The hub knows the carrier for what it is.
-    await expect.poll(() => p.evaluate(async (id) => (await (await fetch(`/client/threads/${id}/panels`)).json()).board?.versions?.length ?? 0, boarded.thread), { timeout: 15_000 }).toBeGreaterThan(0)
     await p.locator('#m-' + boarded.first).waitFor({ state: 'detached' })
     await p.locator('.chat-header [aria-label="More"]').first().click()
     await p.locator('.sheet-layer .sheet .sheet-item', { hasText: 'Jump To Top' }).first().click()

@@ -84,7 +84,3 @@ export function setBoardLocation(account: string, thread: string, open: boolean,
     return { push: true, url, state: { vocorumBoard: { account, thread, open } } }
   }, () => window.dispatchEvent(new Event('hashchange')))
 }
-
-// A version an agent published with `open: true`: it marks the thread's Workspace button (App.tsx), and
-// nothing opens by itself. The Workspace opens only from his click.
-export const BOARD_AUTO_OPEN = 'vocorum:board-auto-open'

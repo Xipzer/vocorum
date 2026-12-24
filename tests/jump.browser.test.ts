@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
+import { LOGIN, oldBoard, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -312,8 +312,7 @@ test.skipIf(!ready)('from the bottom, a jump to a message near the end keeps the
   const th = await demo.kimaki.threads.create({ name: 'Jumps near the end' })
   const sent = []
   for (let i = 0; i < 40; i++) sent.push(await th.send(`Near ${i}\nThe second line of near ${i}.\nAnd a third line.`))
-  await th.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Plan\nv: 1\n---\n## Now\nWorking.\n') }] })
-  await waitFor(async () => (await owner.json(`/client/threads/${th.id}/panels`)).board?.versions.at(-1)?.v === 1)
+  await oldBoard(hub, await th.send('Board updated'))
   const page = await open({ width: 1584, height: 991 }, false, th.id)
   try {
     await atBottom(page)

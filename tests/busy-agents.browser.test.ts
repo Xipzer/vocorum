@@ -1,5 +1,5 @@
 // Messages to a busy agent, in headless Chromium: the send choice on the working line, the
-// agent's queue, the tags on queued messages, the sleep, and the request ledger on the board.
+// agent's queue, the tags on queued messages, and the sleep.
 //
 // The hub here has none of the new fields. What it will send (web/src/busy-contract.ts) is played
 // by `HubFields` below, which only edits the hub's answers and events on their way to the page
@@ -23,7 +23,6 @@ import { chromium, type Browser, type BrowserContext, type Locator, type Page } 
 import sharp from 'sharp'
 import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
-import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route } from 'playwright-core'
 import { holdRow } from './hold-in-view.ts'
 
@@ -289,7 +288,7 @@ let device: TestDevice
 let origin: string
 let alice: string
 let project: TextChannel
-type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked' | 'spoken' | 'retrying'
+type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked' | 'spoken' | 'retrying'
 const ids = {} as Record<Key, string>
 const sent: Record<string, string> = {}
 
@@ -302,55 +301,6 @@ function run(kimakiDir: string, threadId: string, ago: number) {
   db.close()
   const started = NOW - ago
   fs.appendFileSync(path.join(kimakiDir, 'session-events', `${threadId}.jsonl`), JSON.stringify({ at: started, event: { id: `evt_${threadId}`, type: 'session.execution.started', created: started, durable: { aggregateID: session, seq: 1, version: 1 }, data: { sessionID: session } } }) + '\n')
-}
-
-// The owner's asks, as the ledger holds them: four messages, every state.
-const LEDGER = [
-  { id: 'm4', at: NOW - 6 * MIN, words: 'Before you ship: get the cold start under two seconds, and tell me which plugins you had to defer to do it. Also, can the splash screen go? It only hides the wait and I would rather see the window.', asks: [
-    { id: 'm4-start', text: 'Get the cold start under two seconds', state: 'doing', note: 'At 2.6 s, down from 4.1 s. Deferring the plugin scan now.' },
-    { id: 'm4-plugins', text: 'Say which plugins were deferred', state: 'waiting-agent', note: 'Waits on Laptop: it is measuring the scan on battery.' },
-    { id: 'm4-splash', text: 'Remove the splash screen', state: 'waiting-you', note: 'Your pick: remove it, or keep it under 300 ms.' },
-  ] },
-  { id: 'm3', at: NOW - 27 * MIN, words: 'Use the new settings store for the window size, not the JSON file. And do not touch the keybindings format.', asks: [
-    { id: 'm3-size', text: 'Read the window size from the settings store', state: 'done', note: 'Commit 4e1c9a2. settings.test.ts passes.' },
-    { id: 'm3-keys', text: 'Leave the keybindings format alone', state: 'done', note: 'No keybinding file changed.' },
-  ] },
-  { id: 'm2', at: NOW - 112 * MIN, words: 'Can you also make the installer smaller and sign the Mac build?', asks: [
-    { id: 'm2-size', text: 'Make the installer smaller', state: 'open' },
-    { id: 'm2-sign', text: 'Sign the Mac build', state: 'waiting-you', note: 'Needs the signing certificate on this machine.' },
-  ] },
-  { id: 'm1', at: NOW - 20 * HOUR - 35 * MIN, words: 'Add a --profile flag that prints the start timeline. Skip Windows for now.', asks: [
-    { id: 'm1-flag', text: 'Add a `--profile` flag that prints the start timeline', state: 'done', note: 'Merged. docs/cli.md lists it.' },
-    { id: 'm1-win', text: 'The same flag on Windows', state: 'not-doing', note: 'You said to skip Windows for now.' },
-  ] },
-] as const
-const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
-const clockOf = (ms: number) => new Date(ms).toISOString().slice(11, 16)
-const STATE_WORD: Record<string, string> = { open: 'Open', doing: 'Doing', done: 'Done', 'waiting-you': 'Waiting on you', 'waiting-agent': 'Waiting on the agent', 'not-doing': 'Not doing' }
-const board = (title: string, body: string) => ({ name: 'board.panel.md', attachment: Buffer.from(`---\npanel: board\ntitle: ${title}\nv: 1\n---\n${body}\n`) })
-const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
-// The ledger with the blocks every hub has today: a heading and a table for each message.
-const ledgerToday = () => ['## Requests', '9 asks: 3 done, 1 doing, 2 waiting on you, 1 waiting on the agent, 1 open, 1 not doing.',
-  ...LEDGER.flatMap((m) => ['', `## ${m.at < NOW - 12 * HOUR ? 'Yesterday ' : ''}${clockOf(m.at)}`, `> ${m.words}`, fence('table', { columns: ['Ask', 'State', 'Note'], rows: m.asks.map((a) => [a.text, STATE_WORD[a.state]!, 'note' in a ? a.note : null]) })])].join('\n')
-const ledgerBlock = (message: string) => ['## Requests', fence('requests', { id: 'ledger', items: LEDGER.map((m) => ({ ...m, at: iso(m.at), ...(m.id === 'm4' && { message }), ...(m.id === 'm2' && { message: '1234567890123456789' }) })) })].join('\n')
-// At the caps: 40 messages, the first with 12 asks, words of 200 characters and notes of 160,
-// trimmed as it was to fit the old 24 KiB block; one block now holds 256 KiB.
-function ledgerAtCaps() {
-  const words = 'Please look at the export again: it drops the archived rows when the filter is on, the totals no longer match the report, and the file name should carry the date range the person picked in the dialog.'.slice(0, CAPS.words)
-  const note = 'Waits on the nightly import to finish on the other machine, which holds the only copy of the archived rows; it will report the count here once the run has ended.'.slice(0, CAPS.note)
-  const states = ['done', 'doing', 'waiting-you', 'waiting-agent', 'open', 'not-doing'] as const
-  const items = Array.from({ length: CAPS.requests }, (_, i) => ({
-    id: `m${i}`, at: iso(NOW - i * 37 * MIN), words: i % 3 === 0 ? words : words.slice(0, 90),
-    asks: Array.from({ length: i === 0 ? CAPS.asks : i % 5 === 1 ? 3 : 2 }, (_, j) => {
-      const state = i === 0 ? states[j % states.length]! : i % 5 === 1 ? states[(i + j) % states.length]! : j ? 'not-doing' : 'done'
-      const waits = state === 'waiting-you' || state === 'waiting-agent'
-      return { id: `m${i}-${j}`, text: `Keep the archived rows in the export, part ${j + 1}`, state, ...((waits || (i === 0 && j < 3)) && { note: i < 4 ? note : note.slice(0, 44) }) }
-    }),
-  }))
-  const body = JSON.stringify({ id: 'ledger', items })
-  expect(Buffer.byteLength(body)).toBeLessThan(BLOCK_BYTES)
-  expect(parseBlock('requests', body)).toHaveProperty('block')
-  return ['## Requests', '```board:requests', body, '```'].join('\n')
 }
 
 beforeAll(async () => {
@@ -480,17 +430,6 @@ beforeAll(async () => {
     at(6 * MIN)
     await th.send('-# ┣ grep -rn "Studio" src/onboarding')
   })
-  // The ledger's thread: his newest ask is a message here, so the ledger can open it.
-  await thread('ledger', 25 * HOUR, 'Ship the desktop app', 'Get the desktop app ready to ship this week.', async (th) => {
-    await th.send(`Here is where it stands.\n${FOOTER}`)
-    at(6 * MIN)
-    sent['ask'] = (await say(th.id, LEDGER[0].words)).id
-    at(5 * MIN)
-    await th.send(`On it. The ledger on the board has every ask.\n${FOOTER}`)
-    await th.send({ content: 'Board updated', files: [board('What you asked for', stage === 'before' ? ledgerToday() : ledgerBlock(sent['ask']))] })
-  })
-  await thread('long', 26 * HOUR, 'Fix the report export', 'The report export is wrong in three ways.', (th) => (stage === 'before' ? th.send(`Looking at it.\n${FOOTER}`) : th.send({ content: 'Board updated', files: [board('What you asked for', ledgerAtCaps())] })))
-
   vi.setSystemTime(NOW)
   // Which threads take a queued send, what waits in them, and who sleeps.
   for (const key of ['asleep', 'working', 'queue', 'tags', 'scratch', 'calm', 'calm2', 'waking', 'spoken', 'retrying'] as const) fields.support(ids[key])
@@ -1782,7 +1721,6 @@ test.skipIf(!after || !shots)('pairs: before and after side by side', async () =
   const pairs: Array<[out: string, name: string, each: number]> = [
     ['v1-desktop', 'v1-busy-queue-desktop', 990], ['v1-phone', 'v1-busy-queue-phone', 780],
     ['v2-desktop', 'v2-list-desktop', 990], ['v2-phone', 'v2-list-phone', 780],
-    ['v3-desktop', 'v3-ledger-desktop', 990], ['v3-phone', 'v3-ledger-phone', 780],
   ]
   for (const [out, name, each] of pairs) {
     const before = path.join(shots!, `before-${name.replace('v2-list', 'v2-strip')}.png`)

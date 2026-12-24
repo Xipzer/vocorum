@@ -80,12 +80,9 @@ in the search box to clear the search.
   that could not be delivered.
 - A run that failed shows one row with the error and the agent's **Resume**
   controls. Tries that failed again fold into "Retried N times".
-- **Workspace**: an agent can show its steps, tables, charts, logs and choices
-  beside the chat. Open it with the Workspace button in the thread's header; a dot
-  on the button means the agent asked you to look. In Settings > Appearance you
-  choose whether that ask only marks the button or opens the Workspace by itself,
-  and on a screen 3200 px wide or more, whether every session opens with it beside
-  the chat. For bot authors: [the Workspace board](workspace-board-blocks.md).
+- **Workspace**: an agent can put a page, a document or a site beside the chat. Open
+  it with the Workspace button in the thread's header; a dot on the button means the
+  agent asked you to look. For bot authors: [Workspace items](workspace-items.md).
 
 ## When two windows act on the same item
 

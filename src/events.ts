@@ -675,7 +675,7 @@ export class ClientEvents {
     if (!thread || !THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted) return
     // A thread can have one hidden Workspace carrier above its last real reply.
     const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true, components: true, extra: true } })
-    const carriers = await this.hub.boards.carriers(rows.map(row => row.id))
+    const carriers = this.hub.boards.carriers(rows.map(row => row.id))
     const last = rows.find(row => !carriers.has(row.id))
     const id = last?.id ?? null
     const saved = await db.channel.updateMany({ where: { id: channelId, lastMessageId: deleted }, data: { lastMessageId: id } })
@@ -739,7 +739,7 @@ export class ClientEvents {
       if (!guildId || (data as { application_id?: string }).application_id !== this.hub.options.config.botUserId) return
       data = { guild_id: guildId, commands: await this.hub.twin.getRegisteredCommands({ guildId }) } as Data
     }
-    if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
+    if (event === 'MESSAGE_UPDATE' && data.id && this.hub.boards.carriers([data.id]).has(data.id)) data = { ...data, board_carrier: true }
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = (await this.hub.boards.withoutCarriers([{ ...data, id: data.id, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }]))[0]!
     // A DM's deletion says what its list line shows now; only its two sides hear it.
     if ((event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK') && data.channel_id && this.hub.dms.get(data.channel_id)) data = { ...data, last_message: await this.hub.dms.lastMessage(data.channel_id) }

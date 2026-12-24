@@ -1,7 +1,7 @@
 // What hangs on a guest's message beside its words (src/guests.ts): links that open files, and the message a board hangs on.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { TestDevice, pairedDevice, startTestHub } from './helpers.ts'
+import { TestDevice, pairedDevice, startTestHub, oldBoard } from './helpers.ts'
 let t: any, owner: TestDevice, sam: TestDevice, id = '', thread = ''
 const post = (where: string, content: string, more: object = {}) => owner.json(`/client/channels/${where}/messages`, { method: 'POST', json: { content, ...more } })
 const upload = async (name: string) => { const form = new FormData(); form.append('file', new Blob(['words'], { type: 'text/plain' }), name); return (await owner.json('/client/uploads', { method: 'POST', body: form })).id as string }
@@ -29,9 +29,7 @@ test('the message that carries a board is not counted, is not the newest, and it
   const last = await post(thread, 'last')
   const file = await upload('board.json')
   const c = await post(thread, '', { attachmentIds: [file] })
-  const cols = (await t.hub.boards.db.execute('PRAGMA table_info(panels)')).rows
-  const vals = cols.map((r: any) => r.name === 'thread' ? thread : r.name === 'message' ? c.id : r.name === 'attachment' ? file : r.type === 'INTEGER' ? 1 : 'x')
-  await t.hub.boards.db.execute({ sql: `INSERT INTO panels (${cols.map((r: any) => r.name)}) VALUES (${cols.map(() => '?')})`, args: vals })
+  await oldBoard(t.hub, { id: c.id, channelId: thread }, { attachment: file })
   const [row] = (await sam.json('/client/state')).threads
   const { messages } = await sam.json(`/client/channels/${thread}/messages`)
   expect.soft(messages.at(-1).id).toBe(last.id)
