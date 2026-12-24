@@ -16,7 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { generateSnowflake } from 'discord-digital-twin/src'
@@ -712,9 +712,11 @@ test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the
   const loud = () => page.evaluate(() => (window as unknown as { loud(): number }).loud())
   // A hiccup: 0.8 s at once, and from then on as it is spoken.
   frames(40)
+  // A timer that outlives a red test sends for a bot that is gone, in the tests after it.
   const speech = setInterval(() => frames(1), 20)
-  await vi.waitFor(async () => expect(await loud()).toBeGreaterThan(0.1), 5000)
-  const full = await loud()
+  onTestFinished(() => clearInterval(speech))
+  let full = 0
+  await vi.waitFor(async () => { full = await loud(); expect(full).toBeGreaterThan(0.1) }, 5000)
   hub.voice.talkVoice(demo.thread.id, 'low')
   await page.waitForTimeout(250)
   expect(await loud()).toBeLessThan(full * 0.4)
@@ -727,6 +729,7 @@ test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the
   expect(await loud()).toBeLessThan(0.01)
   // The next answer is as loud as ever.
   const next = setInterval(() => frames(1), 20)
+  onTestFinished(() => clearInterval(next))
   await page.waitForTimeout(700)
   expect(await loud()).toBeGreaterThan(full * 0.8)
   clearInterval(next)
