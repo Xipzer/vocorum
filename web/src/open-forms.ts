@@ -8,7 +8,7 @@ import { byId, useStore } from './store.ts'
 const NONE: OpenForm[] = []
 const read = new WeakMap<OpenForm[], { threads: HubState['threads']; forms: OpenForm[] }>()
 // One in a thread closed meanwhile waits for nobody: it takes no answers there. An email that may have gone still does.
-function openForms(state: HubState | null | undefined): OpenForm[] {
+export function openForms(state: HubState | null | undefined): OpenForm[] {
   if (!state?.forms?.length) return NONE
   let kept = read.get(state.forms)
   if (!kept || kept.threads !== state.threads) {

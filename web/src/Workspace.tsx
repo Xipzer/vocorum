@@ -2,9 +2,8 @@
 // outputs and their versions, one output at full size, and whether something there waits on him.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { speaksTo } from '../../src/own-words.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
-import type { Attachment, Component, Message } from './api.ts'
+import type { Attachment, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
 import { onBack } from './hub-away.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
@@ -17,12 +16,8 @@ import { PanelError } from './ErrorNote.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
-import { perMessage } from './per-message.ts'
 import { listen } from './perf.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
-import { useAsked } from './board-asks.ts'
-import { useFormWaits } from './open-forms.ts'
-import { useUnseenAsk } from './workspace-items.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -55,10 +50,6 @@ export const stem = (name: string) =>
     .replace(/^spoiler_/, '')
     .replace(/\.[a-z0-9]+$/, '')
     .replace(/(?:[-_ ](?:v?\d{1,3}|copy|final|new)|\s\(\d+\))+$/, '')
-
-function hasOpen(components: Component[] | undefined): boolean {
-  return (components ?? []).some((c) => ((c.type === 2 && c['style'] !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4) ? !c['disabled'] : hasOpen(c['components'])))
-}
 
 const time = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 export const ago = (id: string) => agoAt(time(id))
@@ -451,23 +442,4 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
     </>
   )
   return { version, tools, body }
-}
-
-const asksFor = (me: string | undefined) => perMessage((m) => m.author.bot && (hasOpen(m.components) || Boolean(me && speaksTo(m.content, me))))
-let asking = { me: undefined as string | undefined, of: asksFor(undefined) }
-
-export function workspaceWaiting(list: Message[] | undefined, me: string | undefined) {
-  if (asking.me !== me) asking = { me, of: asksFor(me) }
-  return (list ?? []).some(asking.of)
-}
-
-/** The Workspace's dot, wherever the way to it is drawn (its button, the phone's title, the channel
- *  page's More): something there waits on him, or the agent asked to show its board, on this page
- *  just now or by a card in the chat whose version he has not opened since, or a form there is not sent. */
-export function useWorkspaceWaiting(thread: string, list: Message[] | undefined, me: string | undefined) {
-  const askedNow = useAsked(thread)
-  const askedBefore = useUnseenAsk(thread, list)
-  const asked = askedNow || askedBefore
-  const form = useFormWaits(thread)
-  return { asked, waiting: workspaceWaiting(list, me) || asked || form }
 }

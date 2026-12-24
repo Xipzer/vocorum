@@ -40,7 +40,7 @@ import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './Wor
 import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
-import { dismissForm, pageSrc, seen, setShowing, unseen, useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
+import { dismissForm, firstWaiting, pageSrc, seen, setShowing, unseen, useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { WaitLine } from './WaitRing.tsx'
 
 type Mode = 'panel' | 'cover' | 'full'
@@ -247,6 +247,9 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   }
   const address = useAddress()
   const want = parse(address)
+  // Chosen once: looked at, it waits no more.
+  const opensAt = useRef<string | null>(null)
+  if (!want && itemsRead.known && opensAt.current === null) opensAt.current = firstWaiting(channelId, published) ?? ''
   // The asked-for item, else the newest. An attachment ("Open in Workspace") names its file.
   const byAttachment = want?.id.startsWith('a:') ? items.find((i) => !i.hub && i.output!.versions.some((x) => x.attachment.id === want.id.slice(2))) : undefined
   // An older, extensionless file link can name a chat attachment. Never
@@ -254,7 +257,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const target = byAttachment ?? (want ? items.find(i => i.id === want.id) ??
     (!want.v && !want.id.includes('.') ? items.find(i => !i.hub && i.id.replace(/\.[a-z0-9]+$/, '') === want.id) : undefined) :
     // Opened without one, it waits for the agent's own: they stand first, and it would stay on a picture from the chat.
-    itemsRead.known || itemsRead.retry ? items[0] : undefined)
+    itemsRead.known || itemsRead.retry ? items.find((i) => i.hub && i.id === opensAt.current) ?? items[0] : undefined)
   const v = !target ? 0 : byAttachment ? byAttachment.output!.versions.findIndex((x) => x.attachment.id === want!.id.slice(2))
     : want?.v && target.hub && !target.hub.site ? target.hub.versions.findIndex((x) => x.v === want.v)
     : want?.v && want.v <= versionsOf(target) ? want.v - 1 : versionsOf(target) - 1

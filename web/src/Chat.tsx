@@ -43,7 +43,6 @@ import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
 import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
-import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -119,6 +118,7 @@ import { EditBox } from './EditBox.tsx'
 import { SecretAskCard } from './SecretAsk.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
+import { useWorkspaceWaiting } from './workspace-items.ts'
 import { waitsTurn } from './turns.ts'
 import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
@@ -2598,7 +2598,7 @@ export function Chat({
   const mayRead = historyGiven(channel)
   const keptEntry = useMemo(() => { const list = mayRead ? keptPage(channel.id) : undefined; return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id, mayRead])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
-  const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list, state.me.id)
+  const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list)
   const { replyTo, replyPing } = useReply(channel.id, entry?.list, Boolean(entry && !entry.loading && !entry.initialPending))
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
   const [drawing, setDrawing] = useState<{ message: Message; url: string; name: string } | null>(null)
@@ -2708,7 +2708,7 @@ export function Chat({
   const header = useRef<HTMLElement>(null)
   // At its place in a computer's toolbar, and beside Talk on a phone and an iPad.
   const workspaceButton = (where: string) => onWorkspace && !dm && !guest && (
-    <button className={`icon-button ${where}${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label={asked ? 'Workspace: the agent asks you to look' : 'Workspace'} title={asked ? 'Workspace: the agent asks you to look at its board' : 'Workspace: what this thread made and what it waits on'}>
+    <button className={`icon-button ${where}${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label={asked ? 'Workspace: the agent asks you to look' : 'Workspace'} title={asked ? 'Workspace: the agent asks you to look' : 'Workspace: what this thread made'}>
       <Icon name="sidebar" />
     </button>
   )

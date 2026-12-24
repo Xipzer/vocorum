@@ -6,8 +6,9 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ApiError, call, type Message } from './api.ts'
 import type { Answer, Picks } from '../../src/briefing.ts'
 import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
-import { markAsked } from './board-asks.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
+import { useAsked } from './board-asks.ts'
+import { openForms, useOpenForms } from './open-forms.ts'
 import { store } from './store.ts'
 
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
@@ -34,6 +35,16 @@ const FEATURE = 'workspace-items'
 const NONE: WorkspaceItem[] = []
 const lists = new Map<string, WorkspaceItem[]>()
 const asked = new Set<string>()
+/** What agents asked him to look at while this page is open, by thread and item: the version. Until he looks, or it is closed. */
+const asks = new Map<string, ReadonlyMap<string, number>>()
+function ask(thread: string, id: string, v: number | null) {
+  const was = asks.get(thread)
+  if (v === null ? !was?.has(id) : was?.get(id) === v) return
+  const now = new Map(was)
+  if (v === null) now.delete(id); else now.set(id, v)
+  if (now.size) asks.set(thread, now); else asks.delete(thread)
+  tell()
+}
 /** Whose list could not be read, and was not there before. */
 const unread = new Set<string>()
 const listeners = new Set<() => void>()
@@ -97,6 +108,7 @@ if (typeof window !== 'undefined') store.onViewerChange(() => {
   pending.clear()
   lists.clear()
   asked.clear()
+  asks.clear()
   unread.clear()
   launched = null
   showing = null
@@ -115,15 +127,17 @@ if (typeof window !== 'undefined')
     if (type === 'THREAD_DELETE' || type === 'CHANNEL_DELETE') {
       pending.get(listPath(data.id))?.abort()
       asked.delete(data.id)
+      asks.delete(data.id)
       if (lists.delete(data.id)) tell()
     }
     // A form was sent, closed, opened or dismissed, here or on another device: its item says so.
     if (type === 'WORKSPACE_FORM' && asked.has(data.thread_id)) read(data.thread_id)
     if (type !== 'WORKSPACE_ITEM' && type !== 'WORKSPACE_ITEM_CLOSED') return
-    const d = data as { thread_id: string; id: string; show?: boolean }
+    const d = data as { thread_id: string; id: string; v: number; show?: boolean }
     // The agent asks him to look: the thread's Workspace button is marked, and nothing opens.
-    if (type === 'WORKSPACE_ITEM' && d.show && !shownNow(d.thread_id, d.id)) markAsked(d.thread_id)
+    if (type === 'WORKSPACE_ITEM' && d.show && !shownNow(d.thread_id, d.id)) ask(d.thread_id, d.id, d.v)
     if (type === 'WORKSPACE_ITEM_CLOSED') {
+      ask(d.thread_id, d.id, null)
       const list = lists.get(d.thread_id)
       if (list?.some((i) => i.id === d.id)) {
         lists.set(d.thread_id, list.filter((i) => i.id !== d.id))
@@ -138,6 +152,7 @@ let showing: { thread: string; item: string } | null = null
 const shownNow = (thread: string, item: string) => showing?.thread === thread && showing.item === item && document.visibilityState === 'visible'
 export function setShowing(next: { thread: string; item: string } | null) {
   showing = next
+  if (next) ask(next.thread, next.item, null)
 }
 
 /** A thread's items, newest change first; empty until read and on a hub without them. */
@@ -166,16 +181,39 @@ function useItemsWhen(thread: string, wanted: boolean): WorkspaceItem[] {
   return useSyncExternalStore(subscribe, () => feature ? lists.get(thread) ?? NONE : NONE)
 }
 
-/** Whether the agent asked him to look at a version he has not looked at since: one of its cards
- *  in the chat names a version newer than the hub has him seeing. It marks the Workspace button
- *  after a reload and on his other devices too, until he opens that item. */
-export function useUnseenAsk(thread: string, messages: Message[] | undefined): boolean {
-  const cards = useMemo(() => (messages ?? []).flatMap((m) => (m.workspace ? [m.workspace] : [])), [messages])
-  const items = useItemsWhen(thread, cards.length > 0)
-  return useMemo(() => cards.some((card) => {
-    const item = items.find((i) => i.id === card.item)
-    return Boolean(item) && card.v <= item!.v && (item!.seen_v ?? 0) < card.v
-  }), [cards, items])
+// There to be opened: its file may be gone, and then the Workspace does not list it.
+const opens = (item: WorkspaceItem, v: number) => item.site ? item.v >= v : item.versions.some((x) => x.v >= v)
+const cardsIn = (messages: Message[] | undefined) => (messages ?? []).flatMap((m) => (m.workspace ? [m.workspace] : []))
+/** The items of a thread that wait for him: those its agent asked him to look at (just now, or by a card in the chat) and
+ *  he has not since, and those with a form he has not sent. Only what the Workspace shows when he opens it. */
+function waitingIn(items: WorkspaceItem[], cards: ReturnType<typeof cardsIn>, now: ReadonlyMap<string, number> | undefined, forms: OpenForm[]) {
+  const asked = items.filter((item) => {
+    const v = now?.get(item.id)
+    return (v !== undefined && opens(item, v)) || cards.some((card) => card.item === item.id && card.v <= item.v && (item.seen_v ?? 0) < card.v && opens(item, card.v))
+  })
+  return { asked, forms: items.filter((item) => forms.some((form) => form.id === item.id && opens(item, form.v))) }
+}
+/** The dot of the Workspace, wherever the way to it is drawn (its button, the menus that take its place). An open
+ *  question or a mention in the chat has its own signs and lights nothing here. */
+export function useWorkspaceWaiting(thread: string, messages: Message[] | undefined): { asked: boolean; waiting: boolean } {
+  const cards = useMemo(() => cardsIn(messages), [messages])
+  const now = useSyncExternalStore(subscribe, () => asks.get(thread))
+  const open = useOpenForms()
+  const forms = useMemo(() => open.filter((f) => f.thread_id === thread), [open, thread])
+  const items = useItemsWhen(thread, cards.length > 0 || now !== undefined || forms.length > 0)
+  const { known } = useWorkspaceRead(thread)
+  // A board an agent keeps in a file of the chat, which the Workspace lists with the others.
+  const board = useAsked(thread)
+  return useMemo(() => {
+    const there = waitingIn(items, cards, now, forms), asked = board || there.asked.length > 0
+    // The hub names its open forms before the items are read here.
+    return { asked, waiting: asked || (known ? there.forms.length > 0 : forms.length > 0) }
+  }, [items, cards, now, forms, known, board])
+}
+/** What the Workspace opens at when nothing is named: what waits for him, before the newest. */
+export function firstWaiting(thread: string, items: WorkspaceItem[]): string | undefined {
+  const { asked, forms } = waitingIn(items, cardsIn(store.data.messages[thread]?.list), asks.get(thread), openForms(store.data.state).filter((f) => f.thread_id === thread))
+  return (asked[0] ?? forms[0])?.id
 }
 
 /** The newest version of an item he has looked at, kept by the hub for all his devices. */

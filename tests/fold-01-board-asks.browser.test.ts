@@ -30,7 +30,7 @@ afterAll(async () => { if (ready) await f.stop() })
 
 const thread = () => `#/c/${work.id}`
 const region = (p: Page) => p.getByRole('complementary', { name: 'Workspace' })
-const button = (p: Page) => p.locator('.chat-header .chat-actions button[aria-label^="Workspace"]')
+const button = (p: Page) => p.locator('.chat-header .chat-actions button[aria-label^="Workspace"]:visible')
 let version = 1
 async function ask(p: Page) {
   version++

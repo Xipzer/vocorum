@@ -7,13 +7,15 @@ import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
-// The demo thread asks him a question with buttons: its Workspace waits on him.
+// The agent of the demo thread asked him to look at a paper: its Workspace waits on him.
 const thread = () => `#/c/${f.demo.thread.id}`
 const NARROW = { width: 900, height: 900 }
 
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  const put = await fetch(`${f.hub.localUrl}/hub/workspace/${f.demo.thread.id}/items/plan`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'The%20plan', 'x-ws-show': '1' }, body: '# The plan' })
+  if (!put.ok) throw new Error(await put.text())
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
@@ -25,7 +27,7 @@ test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone a
   await p.locator('.composer textarea').waitFor()
   // A 900px window leaves the chat under 640px: the Workspace button leaves the toolbar.
   await expect.poll(() => p.locator('.chat-header').getByRole('button', { name: /^Workspace/ }).count()).toBe(0)
-  // The question comes with the chat's messages, which may be a moment behind the box.
+  // The card comes with the chat's messages, which may be a moment behind the box.
   await expect.poll(() => dot(p, '.chat-header button[aria-label="More"]')).toBe(true)
   await p.getByRole('button', { name: 'More', exact: true }).click()
   await p.getByRole('menuitem', { name: 'Workspace · needs you' }).waitFor()

@@ -84,7 +84,7 @@ test.skipIf(!behaviour)('while the list is read nothing is called gone, and it o
   await linked.p.context().close()
 
   const { p, line } = await open('desktop', LISTS)
-  await p.locator('.chat-header [aria-label*="Workspace"]').first().click()
+  await p.locator('.chat-header [aria-label*="Workspace"]:visible').click()
   await waits(p, 'Loading the Workspace')
   await line.free()
   await p.frameLocator('.wsp-frame').getByText('Oak posts').waitFor()
@@ -93,7 +93,7 @@ test.skipIf(!behaviour)('while the list is read nothing is called gone, and it o
 
 test.skipIf(!behaviour)('cut while the list is read, the pictures of the chat still open', async () => {
   const { p, line, pop } = await open('desktop', LISTS)
-  await p.locator('.chat-header [aria-label*="Workspace"]').first().click()
+  await p.locator('.chat-header [aria-label*="Workspace"]:visible').click()
   await line.cut()
   await pop.locator('img.look-image:not([data-arriving])').waitFor()
   await p.context().close()

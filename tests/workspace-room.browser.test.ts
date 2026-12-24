@@ -17,7 +17,7 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
     try {
       await f.go(p, `#/c/${t.id}`)
       const inline = p.locator(`#m-${post.id}`).locator('button.text-file-name')
-      const header = p.locator('.chat-header [aria-label^="Workspace"]').first()
+      const header = p.locator('.chat-header [aria-label^="Workspace"]:visible')
       const pop = p.locator('.workspace-pop')
       const draft = p.locator('.app > .chat .composer textarea').first()
       const text = 'First line\nSecond line\nKeep this draft'
