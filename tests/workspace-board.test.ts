@@ -82,25 +82,26 @@ test('its message is no part of the chat: history and a live edit say so, the th
   expect(live(plain.id)!.d.board_carrier).toBeUndefined()
 })
 
-test('it goes with its message or its thread, file and rows; another message takes nothing with it', async () => {
-  for (const by of ['message', 'thread'] as const) {
-    const file = generateSnowflake()
-    await t.hub.attachments.save({ id: file, filename: BOARD_FILE, contentType: 'text/markdown', data: Buffer.from('Local evidence'), uploadedBy: BOARD_UPLOAD })
-    const { th, plain, carrier } = await boarded(`goes with its ${by}`, { attachment: file })
-    const kept = path.join(t.hub.options.paths.attachments, file, BOARD_FILE)
-    await plain.delete()
+test('it goes with its thread, file and rows; its message, which no chat shows, takes nothing with it', async () => {
+  const file = generateSnowflake()
+  await t.hub.attachments.save({ id: file, filename: BOARD_FILE, contentType: 'text/markdown', data: Buffer.from('Local evidence'), uploadedBy: BOARD_UPLOAD })
+  const { th, plain, carrier } = await boarded('goes with its thread', { attachment: file })
+  const kept = path.join(t.hub.options.paths.attachments, file, BOARD_FILE)
+  const before = await items(th.id)
+  expect(before).toHaveLength(1)
+  for (const message of [plain, carrier]) {
+    await message.delete()
     await t.hub.events.flush()
-    expect((await items(th.id)).length).toBe(1)
+    expect((await items(th.id)).map((i) => i.title)).toEqual(before.map((i) => i.title))
     expect(fs.existsSync(kept)).toBe(true)
-    if (by === 'message') await carrier.delete()
-    else await th.delete()
-    await t.hub.events.flush()
-    expect(await panels(th.id)).toBe(0)
-    expect(fs.existsSync(kept)).toBe(false)
-    expect(await t.hub.store.getAttachment(file)).toBeNull()
-    expect(t.hub.boards.carriers([carrier.id]).size).toBe(0)
-    if (by === 'message') expect(await items(th.id)).toEqual([])
   }
+  expect(t.hub.boards.carriers([carrier.id]).size).toBe(0)
+  expect((await owner.fetch(`/attachments/${file}/${BOARD_FILE}`)).status).toBe(200)
+  await th.delete()
+  await t.hub.events.flush()
+  expect(await panels(th.id)).toBe(0)
+  expect(fs.existsSync(kept)).toBe(false)
+  expect(await t.hub.store.getAttachment(file)).toBeNull()
 })
 
 test('its file opens for who may read the thread, and for the bots of that server', async () => {

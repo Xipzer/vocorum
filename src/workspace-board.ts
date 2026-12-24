@@ -114,10 +114,13 @@ export class WorkspaceBoards {
     return result.rows[0] ? String(result.rows[0].thread) : null
   }
 
-  // A Board goes with its message or its thread: its document, its rows and its files.
+  // A Board goes with its thread: its document, its rows and its files. Its message takes nothing with it: no chat
+  // shows that message, so whoever deletes it does not mean the document, and no Board can be made again.
   async removed(thread: string, message?: string) {
-    if (message !== undefined && this.carrying.get(message) !== thread) return
-    if (message === undefined && ![...this.carrying.values()].includes(thread)) return
+    if (message !== undefined) {
+      if (this.carrying.delete(message)) await this.db.execute({ sql: 'DELETE FROM panels WHERE message=?', args: [message] })
+      return
+    }
     await this.serial(thread, async () => {
       const [files, made] = await this.db.batch([
         { sql: 'SELECT attachment FROM panel_versions WHERE thread=?', args: [thread] },
