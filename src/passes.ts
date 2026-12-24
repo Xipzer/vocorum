@@ -35,9 +35,9 @@ const ENDED = 'This pass has ended. The user can ask for a new one'
 const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
 const LINK = /vocorum-pass:([A-Za-z0-9_-]{40,600})/g
 // What is copied: the link, with words for a person who gets it in a messenger. The friend's hub takes both out (`take`).
-const passText = (link: string) => `A pass to one of my agent’s threads. Paste this whole message into a chat with your own agent in Vocorum. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
+const passText = (link: string) => `A pass to one of my agents. Paste this whole message into a chat with your own agent in Vocorum. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
 // A messenger may have changed the quote and the line ends, or drawn the address as a link.
-const WORDS = /A pass to one of my agent.s threads\.\s+Paste this whole message (?:(?!vocorum-pass:)[^]){0,300}#get-started\S{0,80}\s*(?=vocorum-pass:)/g
+const WORDS = /A pass to one of my agents\.\s+Paste this whole message (?:(?!vocorum-pass:)[^]){0,300}#get-started\S{0,80}\s*(?=vocorum-pass:)/g
 
 type Why = 'time' | 'you' | 'two' | 'left' | 'gone' | 'off'
 type Line = { at: number; what: 'took' | 'read' | 'asked' | 'answered' | 'declined' | 'stopped'; text?: string }
@@ -396,7 +396,7 @@ export class Passes {
     if (links.length > 3) throw new HttpError(400, 'Three passes in one message at most')
     await this.hub.api.writable(v, channelId)
     const { machine } = await this.hub.inbox.machineIn(channelId)
-    if (machine && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} is too old for a pass: it needs an update. Nothing was sent.`)
+    if (machine && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a pass yet: it lacks the part that asks another thread. A later update brings it. Nothing was sent.`)
     let text = content.replace(WORDS, '')
     for (const [link, parts] of links) {
       if (!parts || !this.relays.includes(parts.relay)) throw new HttpError(409, parts ? 'This pass uses a way this Vocorum does not know. Nothing was sent.' : 'This pass is not whole. Copy it again. Nothing was sent.')

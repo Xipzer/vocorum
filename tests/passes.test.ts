@@ -322,10 +322,10 @@ test('the words that come with a link go out with it, as a messenger gives them 
   for (const [given, kept] of [
     [text, `<#${n}>`],
     [`${text}\nask when it closes`, `<#${n}>\nask when it closes`],
-    [`ask him: ${text.replace('’', "'").replace(/\n+/g, ' ')}`, `ask him: <#${n}>`],
+    [`ask him: ${text.replace(/\n+/g, ' ')}`, `ask him: <#${n}>`],
     [text.replace(/(https:\S+)/, '$1 <$1>').replace(/\n/g, '\r\n'), `<#${n}>`],
     // Words of his own stay.
-    [`A pass to one of my agent’s threads. Look: ${link}`, `A pass to one of my agent’s threads. Look: <#${n}>`],
+    [`A pass to one of my agents. Look: ${link}`, `A pass to one of my agents. Look: <#${n}>`],
   ]) expect((await write(mia, chat, given!)).body.content).toBe(kept)
 })
 
@@ -333,7 +333,7 @@ test('a computer whose Kimaki cannot ask a friend’s agent says so at the paste
   const id = await thread(sam, 'Too old'), { link } = await make(sam, id), chat = await thread(mia, 'Old Kimaki'), before = (await rows(mia, chat)).length
   await mia.t.hub.questions.hello(mia.bot.machine, [])
   try {
-    for (const where of [chat, mia.project]) expect((await write(mia, where, `ask ${link}`)).body.error).toBe(`The Kimaki on ${mia.bot.machine} is too old for a pass: it needs an update. Nothing was sent.`)
+    for (const where of [chat, mia.project]) expect((await write(mia, where, `ask ${link}`)).body.error).toBe(`The Kimaki on ${mia.bot.machine} cannot use a pass yet: it lacks the part that asks another thread. A later update brings it. Nothing was sent.`)
     expect((await rows(mia, chat)).length).toBe(before)
   } finally { await mia.t.hub.questions.hello(mia.bot.machine, ['questions-v1']) }
   // The link was not used up.

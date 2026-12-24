@@ -66,7 +66,7 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   await p.getByText('Pass copied.', { exact: true }).waitFor()
   expect(await p.locator('.snackbar').getByRole('button', { name: 'Change' }).count()).toBe(0)
   const link = await copied(p)
-  expect(link).toMatch(/^A pass to one of my agent’s threads\. [^]+\n\nvocorum-pass:[\w-]+$/)
+  expect(link).toMatch(/^A pass to one of my agents\. [^]+\n\nvocorum-pass:[\w-]+$/)
   await p.getByText('A pass for this thread is out.').waitFor()
   await still(p, 'pass-copied-desktop')
   const sent = await send(`go talk to this one: ${link}`)
