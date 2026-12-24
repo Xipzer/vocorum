@@ -79,3 +79,34 @@ for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop',
     await still(p, `one-service-${size}-${theme}`)
     await p.context().close()
   }, 60_000)
+
+test.skipIf(!behaviour)('a restart under way has its ring in the button pressed, and a refusal is said on its page, or where he is by then', async () => {
+  const p = await open('desktop')
+  try {
+    const waiting: Array<() => void> = []
+    await p.route('**/client/services/*/restart', async (r) => {
+      await new Promise<void>((go) => waiting.push(go))
+      await r.fulfill({ status: 403, json: { error: 'Refused here.' } })
+    })
+    const restart = panel(p).locator('.service-actions').getByRole('button', { name: /^Restart/ })
+    const ask = async () => {
+      await restart.click()
+      await p.getByRole('menuitem', { name: /^Restart/ }).click()
+      await expect.poll(() => waiting.length).toBe(1)
+    }
+    await row(p, 'shop-worker-03').click()
+    await ask()
+    await restart.locator('.send-mark').waitFor()
+    // Back and in again: it is still under way.
+    await panel(p).getByRole('button', { name: 'All services' }).click()
+    await row(p, 'shop-worker-03').click()
+    await restart.locator('.send-mark').waitFor()
+    waiting.shift()!()
+    await panel(p).locator('.service-detail').getByRole('alert').filter({ hasText: 'It did not restart. Refused here.' }).waitFor()
+    await ask()
+    await panel(p).getByRole('button', { name: 'All services' }).click()
+    await panel(p).locator('.service-find').waitFor()
+    waiting.shift()!()
+    await p.locator('.snackbar').filter({ hasText: 'shop-worker-03 did not restart. Refused here.' }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

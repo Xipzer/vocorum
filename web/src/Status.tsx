@@ -104,7 +104,8 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
         close()
       }
     } catch (e) {
-      setError(failureText(e, 'Your status was not saved.'))
+      if (mounted.current) setError(failureText(e, 'Your status was not saved.'))
+      else if (store.settingsViewer() === viewer) store.failed(e)
     } finally {
       setSaving(false)
     }

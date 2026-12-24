@@ -105,6 +105,7 @@ function question(s: Service, verb: ServiceVerb, job: boolean): { title: string;
   return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s machine.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
 }
 type Doing = { verb: ServiceVerb; target: string }
+const pressOf = (d: Pick<Doing, 'verb' | 'target'>) => d.verb + d.target
 const NOT_DONE: Record<ServiceVerb, string> = { start: 'did not start', stop: 'did not stop', restart: 'did not restart', clear: 'was not cleared' }
 function doings(s: Service, all: readonly Service[], clears: boolean): Array<Doing & { label: string; name: string; icon: 'pause' | 'stop' | 'play' | 'retry' | 'clear'; disabled?: boolean }> {
   const make = (verb: ServiceVerb, target = s.unit) => {
@@ -182,7 +183,7 @@ function useQuestion(all: Service[] | null, act: (s: Service, d: Doing) => void)
 }
 
 // ---- the list ----
-type Tools = { machineName: (name: string) => string; all: readonly Service[]; clears: boolean; open: (unit: string) => void; ask: (s: Service, d: Doing, from: Element) => void; agent: (s: Service, from: Element) => void }
+type Tools = { machineName: (name: string) => string; all: readonly Service[]; clears: boolean; /** What is under way (pressOf). */ doing: ReadonlySet<string>; open: (unit: string) => void; ask: (s: Service, d: Doing, from: Element) => void; agent: (s: Service, from: Element) => void }
 
 function whenOf(s: Service, status: Service['status'], { all, machineName }: Pick<Tools, 'all' | 'machineName'>): string {
   if (s.awaits) return `waits for ${machineName(s.awaits)}`
@@ -207,8 +208,8 @@ function BrokenService({ service: s, status, tools }: { service: Service; status
       </button>
       <span className="service-does" data-row-action="">
         {first && (oneOff(s)
-          ? <button type="button" className="button small" onClick={(e) => tools.ask(s, first, e.currentTarget)}>{first.label}</button>
-          : <button type="button" className="button small service-do" disabled={first.disabled} aria-label={first.name} title={first.label} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Icon name={first.icon} size={18} /><span>{first.label}</span></button>)}
+          ? <button type="button" className="button small" disabled={tools.doing.has(pressOf(first))} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Waits on={tools.doing.has(pressOf(first))} failed={null}>{first.label}</Waits></button>
+          : <button type="button" className="button small service-do" disabled={first.disabled || tools.doing.has(pressOf(first))} aria-label={first.name} title={first.label} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Waits icon={first.icon} size={18} on={tools.doing.has(pressOf(first))} failed={null} /><span>{first.label}</span></button>)}
         {!(oneOff(s) && first) && <AskButton onAsk={(from) => tools.agent(s, from)} />}
       </span>
     </div>
@@ -218,7 +219,7 @@ function BrokenService({ service: s, status, tools }: { service: Service; status
 function ServiceRow({ service: s, status, tools }: { service: Service; status: Service['status']; tools: Tools }) {
   const memory = (jobOf(s, tools.all) ?? s).memory
   const actions: RowAction[] = [
-    ...doings(s, tools.all, tools.clears).map((d): RowAction => ({ id: `${d.verb}:${d.target}`, label: d.label, name: d.name, icon: d.icon, disabled: d.disabled, tone: d.icon === 'stop' ? 'destructive' : 'neutral', costly: true, run: (row) => tools.ask(s, d, row) })),
+    ...doings(s, tools.all, tools.clears).map((d): RowAction => ({ id: `${d.verb}:${d.target}`, label: d.label, name: d.name, icon: d.icon, disabled: d.disabled || tools.doing.has(pressOf(d)), tone: d.icon === 'stop' ? 'destructive' : 'neutral', costly: true, run: (row) => tools.ask(s, d, row) })),
     { id: 'ask', label: 'Ask agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => tools.agent(s, row) },
   ]
   return (
@@ -315,15 +316,34 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   // An action from the list opens that service, where what came of it is said. A cleared one-off is gone: the list is where that shows.
   const question = useQuestion(all, (s, d) => {
     if (d.verb !== 'clear') open(s.unit)
-    setOutcome(null)
-    store.controlService(d.target, d.verb).then((did) => { if (did) setOutcome({ unit: s.unit, did }) }, (e: unknown) => store.fail(because(`${short(d.target)} ${NOT_DONE[d.verb]}.`, e)))
+    control(s.unit, d)
   })
+  // Wherever it was pressed, its button has the ring until the hub answers. Refused, that is said on the service's page,
+  // or where he is by then.
+  const [doing, setDoing] = useState<ReadonlySet<string>>(new Set()), [done, setDone] = useState(0)
+  const [refused, setRefused] = useState<{ unit: string; words: string } | null>(null)
+  const looksAt = useRef<string | null>(null)
+  useEffect(() => { looksAt.current = unit; setRefused((was) => (was?.unit === unit ? was : null)); return () => { looksAt.current = null } }, [unit])
+  const control = (of: string, d: Doing) => {
+    const same = store.viewerGuard(), press = pressOf(d)
+    setOutcome(null)
+    setRefused(null)
+    setDoing((all) => new Set(all).add(press))
+    store.controlService(d.target, d.verb)
+      // A quick job can finish with the same status. Its request still belongs in History, even without another list event.
+      .then((did) => { if (did) setOutcome({ unit: of, did }); setDone((n) => n + 1) }, (e: unknown) => {
+        if (!same()) return
+        if (looksAt.current === of) setRefused({ unit: of, words: because(`It ${NOT_DONE[d.verb]}.`, e) })
+        else store.fail(because(`${short(d.target)} ${NOT_DONE[d.verb]}.`, e))
+      })
+      .finally(() => setDoing((all) => new Set([...all].filter((p) => p !== press))))
+  }
   const status = (s: Service) => (s.kind === 'timer' ? scheduled(s, services ?? []) : s.status)
   const list = useMemo(() => (services ?? []).filter((s) => !s.timer), [services])
   const selected = unit ? services?.find((s) => s.unit === unit) : undefined
-  if (unit && services) return <ServiceDetail unit={unit} signal={target.signal} service={selected} all={services} clears={Boolean(host)} outcome={outcome?.unit === unit ? outcome.did : null} onOutcome={(did) => setOutcome(did && { unit, did })} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
+  if (unit && services) return <ServiceDetail unit={unit} signal={target.signal} service={selected} all={services} clears={Boolean(host)} outcome={outcome?.unit === unit ? outcome.did : null} doing={doing} done={done} refused={refused?.unit === unit ? refused.words : null} onControl={(d) => control(unit, d)} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
 
-  const tools: Tools = { machineName, all: services ?? [], clears: Boolean(host), open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
+  const tools: Tools = { machineName, all: services ?? [], clears: Boolean(host), doing, open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
   const attention = list.filter((s) => serviceBroken(status(s)))
   const rest = list.filter((s) => !serviceBroken(status(s)))
   const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => serviceBroken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped', 'by agents': () => false }
@@ -469,25 +489,21 @@ function ServiceLog({ unit, threads }: { unit: string; threads: string[] }) {
   return <div className="panel-body logs-tab"><Logs logs={logs} of={{ threads, from: `From the log of ${short(unit)}`, read: `More of it: journalctl --user -u ${unit} -n 300` }} /></div>
 }
 
-type DetailProps = { unit: string; signal: AbortSignal; service?: Service; all: Service[]; clears: boolean; outcome: ServiceOutcome | null; onOutcome: (did: ServiceOutcome | null) => void; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }
-function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome, onBack, onClose, onOpen }: DetailProps) {
+type DetailProps = { unit: string; signal: AbortSignal; service?: Service; all: Service[]; clears: boolean; outcome: ServiceOutcome | null; doing: ReadonlySet<string>; done: number; refused: string | null; onControl: (doing: Doing) => void; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }
+function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: under, done, refused, onControl, onBack, onClose, onOpen }: DetailProps) {
   const machineName = useMachineName()
   const [events, setEvents] = useState<ServiceEvent[] | null>(null)
   const [cpu, setCpu] = useState<number | null>(null)
   const [sheet, setSheet] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [pressed, setPressed] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const logged = useStore((d) => d.state?.features?.includes(SERVICE_LOG_FEATURE) === true)
   const [reading, setReading] = useState(false)
   const threads = useStore((d) => d.state?.threads)
   const asking = useAskAgent()
   const job = service && jobOf(service, all)
-  const [refresh, setRefresh] = useState(0)
   useLayoutEffect(() => {
     setSheet(null)
     setEvents(null)
-    setBusy(false)
     setError(null)
   }, [unit, signal, service?.runs, job?.unit])
   useEffect(() => {
@@ -502,7 +518,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
       (e: Error) => { if (live && !signal.aborted) setError(because('What it did was not read.', e)) },
     )
     return () => { live = false }
-  }, [unit, signal, job?.unit, refresh])
+  }, [unit, signal, job?.unit, done])
   // What it takes now, again every 15 s while it is looked at.
   const runs = service?.kind === 'service' && service.status === 'running'
   useEffect(() => {
@@ -514,6 +530,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
     }, 15_000)
     return () => { live = false; off() }
   }, [unit, runs])
+  const presses = service ? doings(service, all, clears) : [], busy = presses.some((d) => under.has(pressOf(d)))
   const act = (doing: Doing, at: SheetAt) => {
     if (!service) return
     const q = question(service, doing.verb, doing.target !== unit)
@@ -533,17 +550,8 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
             costly: true,
             run: () => {
               if (signal.aborted) return
-              setBusy(true)
-              setPressed(doing.verb + doing.target)
               setError(null)
-              onOutcome(null)
-              store
-                .controlService(doing.target, doing.verb)
-                // A quick job can finish with the same status. Its request
-                // still belongs in History, even without another list event.
-                .then((did) => { onOutcome(did ?? null); if (!signal.aborted) setRefresh(n => n + 1) })
-                .catch((e: Error) => { if (!signal.aborted) setError(because(`It ${NOT_DONE[doing.verb]}.`, e)) })
-                .finally(() => { if (!signal.aborted) setBusy(false) })
+              onControl(doing)
             },
           },
         ],
@@ -586,14 +594,14 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
             )}
             {service.description && <p className="service-desc">{service.description}</p>}
             <div className="service-actions">
-              {doings(service, all, clears).map((d) => (
+              {presses.map((d) => (
                 <button key={d.verb + d.target} type="button" className={`button${d.verb === 'start' ? ' success' : ''}`} disabled={busy || d.disabled} onClick={(e) => act(d, below(e.currentTarget, 'start'))}>
-                  <Waits icon={d.icon} on={busy && pressed === d.verb + d.target} failed={!!error}>{d.label}</Waits>
+                  <Waits icon={d.icon} on={under.has(pressOf(d))} failed={!!refused}>{d.label}</Waits>
                 </button>
               ))}
               <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />
             </div>
-            <FormError>{error}</FormError>
+            <FormError>{refused ?? error}</FormError>
             <dl className="service-facts num" data-count={facts.filter(Boolean).length}>
               {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>
