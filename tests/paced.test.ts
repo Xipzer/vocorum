@@ -1,7 +1,7 @@
 import http2 from 'node:http2'
 import net from 'node:net'
 import { afterEach, expect, test } from 'vitest'
-import { paced } from '../src/paced.ts'
+import { Pace, paced } from '../src/paced.ts'
 
 const ends: Array<() => void> = []
 afterEach(() => { for (const end of ends.splice(0)) end() })
@@ -167,3 +167,31 @@ test.each([['as much on its way as at first', 0], ['the least on its way', 1]])(
   await new Promise((resolve) => first.on('data', (part: Buffer) => parts.push(part)).on('end', resolve))
   expect(Buffer.concat(parts).equals(big)).toBe(true)
 }, 60_000)
+
+test('many pieces that leave at once ask for more pings than Node lets out, and the line goes on', async () => {
+  // As Node does: past ten that are out a ping is refused, and `done` is told so before it returns.
+  const out: Array<(answered: boolean) => void> = []
+  const pace = new Pace((done) => {
+    if (out.length >= 10) {
+      done(false)
+      return false
+    }
+    out.push(done)
+    return true
+  })
+  const inside: Array<Parameters<Pace['out']>[0]> = []
+  let went = 0
+  const give = (many: number) => { for (let i = 0; i < many; i++) pace.take(16 * 1024, () => 0, (piece) => { went++; inside.push(piece) }) }
+  const leave = () => { for (const piece of inside.splice(0)) pace.out(piece) }
+  const answered = () => { for (const done of out.splice(0)) done(true) }
+  // Forty wait for their readers, on a line that carries the least.
+  while (went < 40) { give(8); answered(); answered() }
+  pace.limit = 32 * 1024
+  leave()
+  while (out.length) answered()
+  const before = went
+  pace.limit = 32 * 1024
+  give(30)
+  for (let i = 0; i < 40; i++) { leave(); answered() }
+  expect(went - before).toBe(30)
+})

@@ -94,10 +94,17 @@ export class Pace {
   private look() {
     const [flushed, there, under, at] = [this.flushed, this.there, this.under, performance.now()]
     const nth = ++this.asked
+    let out = true
+    const back = () => {
+      if (out) this.pings--
+      out = false
+    }
+    this.pings++
     const asked = this.ping((answered) => {
-      this.pings--
+      back()
       const ms = Math.max(performance.now() - at, 0.1)
-      if (!answered) return this.open()
+      // Refused, as too many are out: the answers of those go on with it.
+      if (!answered) return void (this.pings || this.open())
       this.there = Math.max(this.there, flushed)
       this.hold(nth)
       this.base = Math.min(this.base, ms)
@@ -120,9 +127,12 @@ export class Pace {
       this.next()
       if (!this.pings && this.waiting.length) this.look()
     })
-    if (!asked) return void (this.pings || this.open())
-    this.pings++
-    this.pinged = flushed
+    if (asked) {
+      this.pinged = flushed
+      return
+    }
+    back()
+    if (!this.pings) this.open()
   }
 
   private next() {
