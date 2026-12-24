@@ -6,6 +6,7 @@ import './last-input.ts'
 import './stylesheets.ts'
 import './own-press.ts'
 import { App } from './App.tsx'
+import { installAppMenu } from './app-menu.ts'
 import { call } from './api.ts'
 import { applyDisplay, savedDisplay } from './display.ts'
 import { installEmojiCopy } from './emoji.tsx'
@@ -37,6 +38,7 @@ installKeyboardOverlay()
 installStatusTap()
 installStill()
 installStraySelection()
+installAppMenu()
 installHubFresh()
 installAppLock()
 markDesktop()

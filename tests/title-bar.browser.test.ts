@@ -180,3 +180,29 @@ check('the app is told the window title and the chat in front once the page stan
   expect(started).toBeLessThan(ended)
   await context.close()
 }, 60_000)
+
+check('the web view\'s own menu comes only where he types, on what he marked and on a link outside', async () => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' })
+  try {
+    const k = owner.cookie!.indexOf('=')
+    await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    await context.addInitScript(bridge)
+    const p = await context.newPage()
+    p.setDefaultTimeout(5000)
+    await p.goto(`${owner.origin}/#/c/${channelId}`)
+    await p.locator('.titlebar-place').waitFor()
+    await p.locator('.composer textarea, .composer [contenteditable="true"]').first().waitFor()
+    // Nobody but the page decides last: the window's listener has run once this one, added after it, is asked.
+    const shows = (at: string) => p.evaluate((at) => new Promise<boolean>((done) => {
+      const el = at === 'marked' ? document.querySelector('#said')! : document.querySelector(at)!
+      const marked = getSelection()!
+      marked.removeAllRanges()
+      if (at === 'marked') marked.selectAllChildren(el)
+      window.addEventListener('contextmenu', (e) => { done(!e.defaultPrevented); e.preventDefault() }, { once: true })
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+    }), at)
+    await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="extra"><a id="out" href="https://example.com">x</a><a id="in" href="#/c/1">y</a><input id="word"><input id="tick" type="checkbox"><p id="said" style="user-select:text">words</p></div>'))
+    for (const at of ['.titlebar', '.messages', '.composer', '#in', '#tick', '#said', 'body']) expect(await shows(at), at).toBe(false)
+    for (const at of ['.composer textarea, .composer [contenteditable="true"]', '#word', '#out', 'marked']) expect(await shows(at), at).toBe(true)
+  } finally { await context.close() }
+}, 30_000)
