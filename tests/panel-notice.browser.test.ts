@@ -1,5 +1,5 @@
 // What is said about a row he put away (Dismissed, Undo) in a panel, a sheet or a page: whole, on room of its own at the
-// foot, in one look. In the Inbox it was a bare line under the tabs, at the very edge (Xipz, 23 Dec: "chopped").
+// foot, in one look. In the Inbox it was a bare line under the tabs, at the very edge.
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'

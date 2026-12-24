@@ -1,4 +1,4 @@
-// Files waiting in the message box on a computer, drawn as Discord's (desktop capture 2026-12-05 h-03,
+// Files waiting in the message box on a computer, drawn as Discord's (desktop capture h-03,
 // 1x, Dark). The card is #242429 with a #3b3b41 rule; its tools are a 98 x 34 bar of three 32px buttons
 // in #2c2d32, the bin in the light red of Discord's warnings (#f87e7a); a picture taller than the card's
 // room stands on a #323237 panel. Ours had the card #2e2e33 with a #35353b rule, a 94 x 34 bar of 28px

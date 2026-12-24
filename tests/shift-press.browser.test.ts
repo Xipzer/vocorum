@@ -1,5 +1,5 @@
 // Shift held as he presses: on Discord it deletes a message at once. A browser takes the same Shift for "select from the
-// caret to here", and lit up half the chat with its box as he right-clicked (his report, 23 Dec 2026).
+// caret to here", and lit up half the chat with its box as he right-clicked.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'

@@ -1,9 +1,9 @@
-// What he reads stays where it is when rows above it change by themselves (coordinator, 19 Dec 23:39, from his
-// complaint of a chat that moves under him). Chromium anchors scrolling by itself; WebKit, the engine of his iPhone
+// What he reads stays where it is when rows above it change by themselves: the chat
+// does not move under him. Chromium anchors scrolling by itself; WebKit, the engine of the iPhone
 // and of the Mac app, does not, and a reader who had scrolled up was moved by every change of height above him:
 // a message edited, a row deleted, an embed or a picture that came late, rows read again from the hub. Each of
 // those here, on a phone as the app, scrolled up, with no hand on the list. And what must still move him: his
-// own scroll, and the end kept at the end. Synthetic chats on a test hub (FOLD_ENGINE=webkit for his engine).
+// own scroll, and the end kept at the end. Synthetic chats on a test hub (FOLD_ENGINE=webkit for that engine).
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -227,7 +227,7 @@ test.skipIf(!behaviour)('a phone, as the app: what changes below what he reads, 
 
 // A change above him while the list still coasts from his fling: the hold writes nothing then (a write of the offset
 // during a coast loses to it on iOS) and puts nothing back once the coast is over: a jump of a list at rest would be
-// worse than a shift inside motion he made (ruled 19 Dec 23:52). The coast is modelled: after a finger's drag the
+// worse than a shift inside motion he made. The coast is modelled: after a finger's drag the
 // offset is written every frame along its own path, whatever else writes it.
 test.skipIf(!behaviour)('a phone, as the app: a row above him that grows while the list coasts from his fling: nothing is written against the coast, and nothing put back after it', async () => {
   const { sent, p } = await open()
@@ -323,7 +323,7 @@ test.skipIf(!behaviour)('a phone, as the app, scrolled up: the messages of an ou
   } finally { await p.context().close() }
 }, 300_000)
 
-// An iPad's trackpad (his report, 20 Dec 12:02): its two-finger scroll is a stream of small wheel events with no
+// An iPad's trackpad: its two-finger scroll is a stream of small wheel events with no
 // touch, and a write of the offset by script during it ends the native glide on iOS. A row above him that grows
 // while it runs is his scroll's to carry: the hold writes nothing until the stream has stopped (follow.handOn).
 test.skipIf(!behaviour)('an iPad with a trackpad, scrolling: a row above that grows meanwhile brings no write of the offset', async () => {

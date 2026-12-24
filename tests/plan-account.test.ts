@@ -54,7 +54,7 @@ afterAll(async () => {
 test('the owner acts on a line: each machine is asked by its own id and answered apart', async () => {
   expect((await owner.json('/client/state')).features).toContain('plan-account')
   const line = ((await owner.json('/client/usage/plans')) as { accounts: Array<{ id: string; machines: string[] }> }).accounts
-  // Which machine runs on it, not only that one does (Xipz 16 and 19 Dec: which login belongs to which device).
+  // Which machine runs on it, not only that one does (which login belongs to which device).
   expect(line).toMatchObject([{ id: 'claude:someone@example.com', machines: ['desk', 'laptop', 'mac'], active: true, active_on: ['desk', 'mac'] }])
   const done = await act('claude:someone@example.com', 'activate')
   expect(done.status).toBe(200)

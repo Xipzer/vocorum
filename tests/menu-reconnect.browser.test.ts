@@ -1,5 +1,5 @@
 // An open menu is his: a connection that drops and comes back, with the check of his rights that follows, leaves
-// it under his finger and what it offers still works. It closes once his rights are another (Xipz's rows: a menu of
+// it under his finger and what it offers still works. It closes once his rights are another (before, a menu of
 // a queued message closed by itself just after the app came back).
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'

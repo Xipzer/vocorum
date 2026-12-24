@@ -1,6 +1,6 @@
 // A thread's Model and Reasoning sheets come at once, even while the bot that answers /model is far
-// away: on his phone the sheet came a median 3.5 s after he tapped Model, and he gave up 6 times in
-// 9. The sheet opens on what the app already knows (the thread's model, ticked, and its level), and
+// away: on a phone the sheet came a median 3.5 s after a tap on Model, and 6 openings in
+// 9 were given up. The sheet opens on what the app already knows (the thread's model, ticked, and its level), and
 // the bot's list fills it in place. The model chip under a finished reply opens the same sheets for
 // its thread instead of running /model in the chat. Here the bot's every answer is held 1.5 s.
 import type { Locator, Page } from 'playwright-core'

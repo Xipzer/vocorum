@@ -480,7 +480,7 @@ async function leaveTalk(page: import('playwright-core').Page) {
 }
 
 // Muted at rest, as Discord's bar (you-bar-parity), but a talk to an agent opens with the mic live, for
-// talking is its point (Xipz, 20 Dec); leaving it, the bar is muted again and nothing of the talk is kept.
+// talking is its point; leaving it, the bar is muted again and nothing of the talk is kept.
 test.skipIf(!ready)('a talk opens with the mic live though the bar rests muted, and the bar is muted again after', async () => {
   const { context, page } = await open('desktop')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
@@ -560,7 +560,7 @@ test.skipIf(!ready)('the word for what the call is doing reads on every theme', 
 
 // The call shows whom he called as the chat does: the machine's picture and name, not the bot's own. Its screen
 // comes out of the circle and goes back into it; with reduced motion it is simply there.
-// In WebKit too, the engine of his iPhone and iPad.
+// In WebKit too, the engine of the iPhone and iPad.
 const engines = [['desktop', 'chromium'], ['phone', 'chromium'], ['desktop', 'webkit'], ['phone', 'webkit']] as const
 for (const [view, engine] of engines) {
   test.skipIf(!ready || (engine === 'webkit' && !fs.existsSync(webkitRun)))(`${view}, ${engine}: a call has its machine's picture and name, and its screen comes out of the circle and goes back`, async () => {

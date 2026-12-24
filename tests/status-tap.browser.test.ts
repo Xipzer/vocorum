@@ -162,7 +162,7 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await page.locator('.sidebar.open').waitFor()
   await probe(page, '.sidebar.open', 'list', 200)
   await expectTop('[data-probe="list"]', 'the channel list')
-  // The Inbox, many mentions in it: a phone's is Discord's Notifications page (19 Dec), no tabs or grouping.
+  // The Inbox, many mentions in it: a phone's is Discord's Notifications page, no tabs or grouping.
   await page.locator('.user-panel .inbox-button').tap()
   await page.locator('.inbox-panel .notif', { hasText: 'Note 0 ' }).first().waitFor()
   await expectTop('.inbox-panel .panel-body.notifications', 'Notifications')

@@ -77,7 +77,7 @@ for (const theme of ['vocorum', 'dark'])
   }, 90_000)
 
 // Every picture with a dot, on a phone and a computer: the hole is where the dot is, wider than it on every side.
-// His own bar on a phone had a larger dot than the hole was cut for, and hid it (Xipz, 22 Dec).
+// His own bar on a phone had a larger dot than the hole was cut for, and hid it.
 for (const size of ['phone', 'desktop'] as const)
   test.skipIf(!behaviour)(`his own picture is cut away around its light, in his bar and on his card, on a ${size}`, async () => {
     const p = await f.page(size, { theme: 'dark' }, { touch: size === 'phone' })

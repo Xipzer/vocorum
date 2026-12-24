@@ -1,4 +1,4 @@
-// The live strip while a voice note is recorded, as Discord iPhone draws it (his 12 Dec screen
+// The live strip while a voice note is recorded, as Discord iPhone draws it (from a screen
 // film; web/src/waveform.ts liveHeight): a level for each 100ms of sound, a 2px dot up to -45 dBFS,
 // then up to 19px by -20 dBFS, in a 22px strip, in whole device pixels. The row glides left one bar
 // over each 100ms, and a new bar rises past its height and settles; with reduced motion it stands
@@ -137,7 +137,7 @@ test.skipIf(!runs)('desktop with reduced motion: the strip stands still and only
 // 20 s and more of a changing voice, frame by frame: every bar keeps the height it was drawn at,
 // and the row only ever goes left, a bar's pitch per 100ms. A bar that stepped right for a frame and
 // back (the row reset before its new bar was drawn), or took another's height, is the jitter seen
-// on his iPhone (20 Dec). The page is kept as busy as a phone's: a few ms of work every frame or two.
+// on an iPhone. The page is kept as busy as a phone's: a few ms of work every frame or two.
 test.skipIf(!runs)('desktop: over 22 s of changing sound, no bar steps right and none changes height', async () => {
   const { ctx, page } = await open('desktop')
   try {

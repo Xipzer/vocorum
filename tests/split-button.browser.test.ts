@@ -1,5 +1,5 @@
-// The muted mic on a computer's user bar, as Discord's (Xipz, 21 Dec: its red is better, "including that
-// subtle divide"): two halves with a 1px gap where the bar shows through, a red ink that reads on the
+// The muted mic on a computer's user bar, as Discord's, with its red and its
+// subtle divide: two halves with a 1px gap where the bar shows through, a red ink that reads on the
 // tint in every theme, and a glyph of Discord's size and weight. Read from the pixels.
 // SPLIT_SHOTS takes stills.
 import fs from 'node:fs'

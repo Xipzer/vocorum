@@ -1,4 +1,4 @@
-// The ring of a button that works comes in from the left edge and shoves the words out at the right (Xipz, 23 Dec).
+// The ring of a button that works comes in from the left edge and shoves the words out at the right.
 import { expect, test } from 'vitest'
 import { shoved } from '../web/src/shove-way.ts'
 

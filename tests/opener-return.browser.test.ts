@@ -31,7 +31,7 @@ test.skipIf(!ready)('a profile opened from a member row that moved returns focus
 
 // A member row says what is live about him (a device, where it is, away): drawn anew while his profile
 // is open (he moved group) with his presence changed too, its words were not the ones noted, and focus
-// went to the page's body (Theme Chrome, 20 Dec, 2 of 2). The row is found again by who it is, not by
+// went to the page's body. The row is found again by who it is, not by
 // what it says.
 test.skipIf(!ready)('a profile opened from a member row whose presence changed returns focus to that row', async () => {
   const f = await startFold()

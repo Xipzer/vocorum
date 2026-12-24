@@ -1,4 +1,4 @@
-// Mobile polish (Astra's phone audit, 18 Dec). M1: his own profile's Settings bar floats over the
+// Mobile polish (the phone audit). M1: his own profile's Settings bar floats over the
 // rows with nothing between them; what passes under it fades into the sheet. M4: a member's picture
 // on the Members card was the card's own grey, a bare letter with no circle.
 import fs from 'node:fs'

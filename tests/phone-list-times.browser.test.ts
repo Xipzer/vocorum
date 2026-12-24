@@ -1,5 +1,5 @@
 // On a phone the time of every row of ours stands straight after the words before it, on their line, never
-// alone at the row's far end (Xipz, 13 and 19 Dec). Agents, Dashboard and Queue rows are measured in
+// alone at the row's far end. Agents, Dashboard and Queue rows are measured in
 // row-times; here is every other list. Notifications and Messages are Discord's own: the time ends the line.
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'

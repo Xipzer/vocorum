@@ -35,7 +35,7 @@ const dots = (p: Page) =>
       const ring = Number(/(\d+(?:\.\d+)?)px(?: inset)?$/.exec(getComputedStyle(dot).boxShadow)?.[1] ?? 0)
       const where = `${dot.className} in .${[...(dot.parentElement?.classList ?? [])].join('.')} of .${[...(dot.closest('aside, nav, header, section, dialog, .sheet, .user-panel')?.classList ?? [])].join('.')}`
       seen.push(where)
-      // The picture's own cut lies about the dot's middle (his screenshot, 22 Dec: 4 px too high in a member's row).
+      // The picture's own cut lies about the dot's middle (it was 4 px too high in a member's row).
       const holder = dot.closest<HTMLElement>('.member-avatar, .dm-avatar, .title-avatar, .profile-avatar')
       const face = holder?.querySelector<HTMLElement>(':scope > .avatar')
       if (holder && face) {

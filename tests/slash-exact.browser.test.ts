@@ -1,5 +1,5 @@
 // An exact command name sent (Enter, or Send on a phone) runs the command; it never goes as a message. On a fresh install
-// (20 Dec) "/login" and Enter was posted to the thread as text: the bot's commands had not reached the
+// "/login" and Enter was posted to the thread as text: the bot's commands had not reached the
 // app yet, so the name matched nothing and the box sent it. While the list has not come, the send is
 // held with a line that says so, and the command runs when the list comes. With the list here, the
 // name typed and the list put away (Escape) still runs it. A name no command has is said so, and

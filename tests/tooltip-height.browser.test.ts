@@ -1,5 +1,5 @@
 // A one-line tooltip on a computer is 34 tall, as Discord's: 16px of text with 8px above and below inside a
-// 1px edge (desktop captures e-04 "Pinned Messages" over the header, 84 to 117, and 2026-12-05 h-04
+// 1px edge (desktop captures e-04 "Pinned Messages" over the header, 84 to 117, and h-04
 // "Modify Attachment" over a waiting file's pencil, 655 to 688). Ours was 32: the edge was counted in
 // Discord's 8px.
 

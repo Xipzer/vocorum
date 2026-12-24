@@ -187,7 +187,7 @@ test.skipIf(!ready)('phone chat: the scene, measured', async () => {
   }
 }, 120_000)
 
-// Discord's iPhone (5 Dec, capture 022: 45pt from one two-line message to the next) and iPad (12 Dec, both ways up: 24 from
+// Discord's iPhone (capture 022: 45pt from one two-line message to the next) and iPad (both ways up: 24 from
 // one line to the next, a face 19 under the words before it) set the same rows. Ours stood 6 apart on the phone, and the
 // iPad had the computer's rows.
 for (const [name, size] of [['phone', phone], ['iPad', { width: 1032, height: 1376 }]] as const) {

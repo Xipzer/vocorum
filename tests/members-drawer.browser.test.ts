@@ -1,4 +1,4 @@
-// A phone's member list is a drawer, as Discord's iPhone app (his film, 12 Dec 17:19, item 107):
+// A phone's member list is a drawer, as Discord's iPhone app (item 107):
 // a tap on the chat's name brings its page (Members first) up from the foot of the screen as a
 // sheet at its whole height, the chat kept under it, dimmed, its head in view above the sheet's
 // top; dragged down it goes, Back closes it, and a member tapped in it opens their profile over

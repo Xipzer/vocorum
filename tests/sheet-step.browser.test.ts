@@ -1,5 +1,5 @@
 // A phone's menu that leads to another (Model, then a maker's models): one sheet that changes what it holds. It closed
-// all the way before the next came up, and the chat flashed bright in between (the coordinator, 23 Dec, in pictures at 60 a second).
+// all the way before the next came up, and the chat flashed bright in between (seen in pictures at 60 a second).
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'

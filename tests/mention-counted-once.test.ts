@@ -1,5 +1,5 @@
 // A mention is counted once, whenever a device reads its state: the answer has every mention up to the newest message it
-// names, and none after it; the app adds those it is told of later (store.ts). 23 December 2026: a page that opened while
+// names, and none after it; the app adds those it is told of later (store.ts). Before, a page that opened while
 // a mention landed showed the chat unread without its number.
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { startDemoBot } from './demo-bot.ts'

@@ -1,8 +1,8 @@
 // How fast a phone's pop-up sheet comes and goes, as the iPhone app, filmed frame by frame (every
 // animation frame, read in the page). Discord's iPhone app runs its sheets (the long-press message
 // sheet, action sheets, the attach hold preview) about twice as fast as its drawers: 90% of the way
-// up in about 110 ms, and off the screen in about 160 ms (measured from its films, 12 Dec, item 92:
-// "these mobile drawers are a bit slower than discord"). Ours ran on the drawers' 440 ms clock, and
+// up in about 110 ms, and off the screen in about 160 ms (measured from its films, item 92).
+// Ours ran on the drawers' 440 ms clock, and
 // a closing sheet was taken away while still 85% of the way down: its last 81 pt went in one frame.
 // The + drawer already moves as Discord's does and keeps its clock.
 
@@ -65,7 +65,7 @@ async function openMessageSheet(p: Page) {
 // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
 test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the message sheet comes up as fast as Discord\'s, and goes all the way down before it is taken away', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
-  // On his phone the sheet moves: its motion is what is measured here.
+  // On a phone the sheet moves: its motion is what is measured here.
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -81,7 +81,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the message
     expect.soft(open.rested, 'opening: at rest at').toBeLessThanOrEqual(400)
     await p.waitForTimeout(300)
 
-    // Closing, as on his phone: there the slide down starts some 250 ms after the tap (iOS runs it
+    // Closing, as on a phone: there the slide down starts some 250 ms after the tap (iOS runs it
     // once the busy page has handed it over), and the sheet was taken away on a clock started at
     // the tap, at 85% of the way down. Here its motions, started by the tap, wait as long before
     // they run. The sheet still goes all the way down, its last frame at 95% of the way or further,

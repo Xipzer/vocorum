@@ -217,7 +217,7 @@ const PAGES: Array<[name: string, open: (p: Page, mode: Mode) => Promise<unknown
   ['a channel', async (p) => { await f.go(p, `#/c/${f.demo.kimaki.id}`); await p.locator('.app > .chat .composer textarea').waitFor() }],
   ['the channel list', async (p) => { await f.go(p, `#/c/${f.demo.kimaki.id}`); await p.locator('.chat-header .chat-title').waitFor(); await list(p) }],
   ['the Terminal', async (p) => { await f.go(p, NO_CHAT); await p.locator('.chat.terminal-page .chat-title').waitFor() }],
-  // A phone's Inbox is Discord's Notifications page (19 Dec): the Mentions address opens it too.
+  // A phone's Inbox is Discord's Notifications page: the Mentions address opens it too.
   ['Mentions', async (p) => { await f.go(p, '#/inbox'); await p.locator('.inbox-panel .notif').first().waitFor() }],
   ['the inbox', drawer('.inbox-button', 'Notifications')],
   ['Services', dashboard('Services')],

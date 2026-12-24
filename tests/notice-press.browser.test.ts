@@ -14,7 +14,7 @@ afterAll(async () => { if (ready) await f.stop() })
 
 // Chromium only: the banner is held with the browser's own touch, through a CDP session, which WebKit
 // has none of (there both ended as "CDP session is only available in Chromium"). The shared hold kit
-// (events made in the page) does not carry these two over as it did the picture cases, 19 Dec: as a
+// (events made in the page) does not carry these two over as it did the picture cases: as a
 // browser the banner's hold does not come of it (no sheet), and as the app the hold fires and the kit's
 // lift then looks for the banner, which the hold has just closed.
 for (const [mode, app] of MODES) test.skipIf(!behaviour || engine !== 'chromium')(`phone: a long press on the banner is its place's notification settings; a tap still opens it (as ${mode})`, async () => {

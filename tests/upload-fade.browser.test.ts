@@ -1,5 +1,5 @@
 // Measure the rendered message in the space next to a pending image: the files' row is a strip of
-// the box's own, and the chat ends above it (his iPhone, 19 Dec: the chat ran on behind the pictures
+// the box's own, and the chat ends above it (on an iPhone the chat ran on behind the pictures
 // and faded there, and a message's words showed through and round them). Computed style alone
 // doesn't tell us where the chat is cut.
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -92,7 +92,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 390]) {
         expect.soft(await box.inputValue()).toBe(caption)
         const raw = contrast[0]!
         expect.soft(raw).toBeGreaterThan(190)
-        // Whole 60px above the pictures, then fading out as Discord's (his iPhone, 20 Dec 14:04) over
+        // Whole 60px above the pictures, then fading out as Discord's does over
         // the line above the strip, and none of it from 18px above the pictures down: over the remove
         // marks' room, beside the pictures, and on to the box.
         expect.soft(contrast[10]!).toBeGreaterThan(raw * 0.94)

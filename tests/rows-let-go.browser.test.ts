@@ -17,7 +17,7 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await f?.stop() })
 
-/** The demo's file is told as a voice note, as his phone sends one. */
+/** The demo's file is told as a voice note, as a phone sends one. */
 const asNote = (p: Page) => p.route(`**/client/channels/${noted}/messages?*`, async (r) => {
   const json = await (await r.fetch()).json()
   for (const m of json.messages) if (m.attachments?.length) { m.flags = 1 << 13; Object.assign(m.attachments[0], { content_type: 'audio/ogg', duration_secs: 3, waveform: 'AAAA' }) }

@@ -1,4 +1,4 @@
-// His recording of 23 Dec (R167), his own profile on the iPad. Scrolled, his round picture and "Set a custom status"
+// His own profile on the iPad (R167). Scrolled, his round picture and "Set a custom status"
 // stood still over the tabs and the rows that went by under them: both were placed by the sheet, not by the box in it
 // that scrolls. And held, his name opened a small menu loose over the chat, where Discord's is a sheet from the foot.
 import { afterAll, beforeAll, expect, test } from 'vitest'

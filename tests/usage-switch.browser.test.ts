@@ -1,4 +1,4 @@
-// Machines > Usage by machine (Xipz, 22 Dec: B of upgrade-21dec/usage), on an iPhone: each machine by its picture with
+// Machines > Usage by machine (B of upgrade-21dec/usage), on an iPhone: each machine by its picture with
 // a line for each login or key it runs on, then what is saved and not in use. A tap on a machine's line lists what else
 // that machine has for the provider, the one in use ticked, each with its room, and a pick makes it the one there. When
 // the one in use runs out a usable one saved there is offered.

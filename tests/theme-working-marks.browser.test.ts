@@ -1,4 +1,4 @@
-// "changed themes and the active agent indicators disappeared lol?" (Xipz, 6 Dec). A working thread's
+// A change of theme once took the marks of working agents away. A working thread's
 // mark in the channel list (its pink pip, data-thread-activity) stays drawn, in its colour and apart from
 // the list behind it, through every theme and colour theme picked in Appearance, and after Settings
 // closes. Synthetic threads on a test hub; a computer, both engines.

@@ -1,6 +1,6 @@
 // A turn of the wheel under a resting pointer: no message has the bar or the light while the list moves,
-// and the one then under the pointer has both 200 ms after its last move, as in Discord (Chat Touch, read
-// from films of its computer app, 25 Nov). Built for each message that passed, they made scrolling dear.
+// and the one then under the pointer has both 200 ms after its last move, as in Discord (read
+// from films of its computer app). Built for each message that passed, they made scrolling dear.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'

@@ -1,5 +1,5 @@
-// The + drawer with the photo grid in the iPhone and iPad app, as Discord's there (his recording of
-// 12 Dec, item 69): the bar of actions stays at the screen's foot in every frame while a finger draws
+// The + drawer with the photo grid in the iPhone and iPad app, as Discord's there
+// (item 69): the bar of actions stays at the screen's foot in every frame while a finger draws
 // the drawer up to full height and back down, the grid opens with the photos already in it the
 // second time, the bar is never gone as they arrive, a second finger never leaves the drawer
 // between its places, and the box is lifted over it once per opening.
@@ -57,7 +57,7 @@ const app = async (size: 'phone' | typeof IPAD, storage: Record<string, string> 
 }
 const plus = (p: Page) => p.getByRole('button', { name: 'Add to message' })
 
-// No keyboard was seen yet (his iPad has a keyboard of its own): it stands as high as Discord's all the same.
+// No keyboard was seen yet (an iPad with a keyboard of its own): it stands as high as Discord's all the same.
 for (const size of [IPAD, { width: 1032, height: 1376 }]) test.skipIf(!behaviour || Boolean(stage))(`an iPad ${size.width}x${size.height}: the drawer is 498 high, as Discord's`, async () => {
   const p = await app(size as typeof IPAD)
   try {

@@ -389,7 +389,7 @@ for (const theme of ['vocorum', 'dark']) {
   })
 
   // The thumb's place on Queue's top edge, and where it rolls to as it leaves: the gap above it, and Fork.
-  // It sent nothing, or a fork (his report of 13 Dec: "Queue turns into Fork").
+  // Before, it sent nothing, or a fork.
   for (const [onto, by] of [['the gap', 5], ['Fork', 9]] as const) test.skipIf(!ready)(`a thumb settled on Queue that rolls onto ${onto} as it lifts queues ${theme}`, async () => {
     const f = await phone(theme)
     try {
@@ -467,7 +467,7 @@ for (const theme of ['vocorum', 'dark']) {
 }
 
 // Its name kept the colour it has on the sheet: dark on the accent, in a light theme. Then all of it was white,
-// as the send arrow is on every accent: 1.8 to 1 on cyan (the launch film, 23 Dec).
+// as the send arrow is on every accent: 1.8 to 1 on cyan.
 const LIT: Array<[theme: string, accent?: string]> = [['light'], ['dark'], ['vocorum'], ...Object.keys(ACCENT_PRESETS).map((a): [string, string] => ['dark', a])]
 for (const [theme, accent] of LIT) test.skipIf(!ready)(`${theme}${accent ? `, ${accent}` : ''}: the way under the thumb can be read on the accent`, async () => {
   const f = await phone(theme, false, false, false, accent)

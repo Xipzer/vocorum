@@ -176,8 +176,8 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
       }))
       expect.soft(texts.filter((t) => !(t.ellipsis && t.cut && t.inRow && t.inPanel)), state).toEqual([])
 
-      // Under a finger the row's one control is Delete, the quick button he named for a queued message (Xipz, 19 Dec
-      // 12:17: the most used one or two stand on the row, a hold opens the full set), beside the words and over
+      // Under a finger the row's one control is Delete, the quick button of a queued message (the most
+      // used one or two actions stand on the row, a hold opens the full set), beside the words and over
       // none; the row is a finger's height or more.
       expect.soft(await rowActions(item), state).toEqual(['Delete'])
       const quick = await box(p, '.wait-panel .queue-top .hold-row-quick > button')
@@ -321,7 +321,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834, 1440]) {
       }
       if (stage === 'before') { await shot('actions'); return }
       expect(await sideways(p)).toEqual(fitsAcross)
-      // The row has Delete once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on the row).
+      // The row has Delete once, as its quick button (the most used action stands on the row).
       expect(await rowActions(second)).toEqual(['Delete'])
       // A hold opens the row's menu. (A drag across a row is the page's now, a swipe to the members
       // or Back: hold-rows checks it moves nothing on the row.)

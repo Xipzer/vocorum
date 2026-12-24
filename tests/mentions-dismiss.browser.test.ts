@@ -147,7 +147,7 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   await p.context().close()
 }, 90_000)
 
-// A phone has no Mentions page now (Discord Notifications, 19 Dec): a row has no actions on it, its hold has
+// A phone has no Mentions page now (Discord Notifications): a row has no actions on it, its hold has
 // Remove Notification (and no Undo, as Discord's). Nothing leaves on the hold; the choice takes that one away.
 test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissing it, then dismiss it', async () => {
   const p = await f.page('phone', { mentionsDensity: 'all' })
@@ -188,7 +188,7 @@ test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissin
   expect([sent[0]!.what, sent[0]!.ids.length]).toEqual(['dismiss', 1])
   expect(await p.locator('.inbox-panel .notif').count()).toBeGreaterThan(0)
   expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  // A slip is undone where agents' alerts are (the coordinator's ruling, 19 Dec; Discord has none):
+  // A slip is undone where agents' alerts are (Discord has none):
   // the Undo line puts the row back in its place and tells the hub.
   const status = p.locator('.inbox-panel .cm-toast')
   await expect.poll(async () => (await status.innerText()).trim()).toMatch(/^Notification removed\s*Undo$/)

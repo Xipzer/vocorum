@@ -2277,7 +2277,7 @@ test.skipIf(!ready)('Agents on a phone: the row\'s Actions menu offers Dismiss a
     expect(await age.innerText()).toBe('now')
     await expect.poll(readable).toBe(true)
     expect(await actions.getAttribute('aria-expanded')).toBe('false')
-    // The row has Dismiss once, as its quick button beside the age (Xipz, 19 Dec 12:17: the most used action stands
+    // The row has Dismiss once, as its quick button beside the age (the most used action stands
     // on the row); a hold opens it in the menu too.
     expect(await item.getByRole('button', { name: 'Dismiss', exact: true }).count()).toBe(1)
     const before = await age.boundingBox()

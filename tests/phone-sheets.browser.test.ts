@@ -516,7 +516,7 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   expect(early.dim).toBeGreaterThan(0)
   expect(early.dim).toBeLessThan(late.dim)
   expect(late.dim).toBeLessThan(end.dim)
-  // Discord's iPhone and iPad leave a fifth of the chat behind every sheet (5 and 12 Dec: 251 to 50, 26 to 5).
+  // Discord's iPhone and iPad leave a fifth of the chat behind every sheet (251 to 50, 26 to 5).
   expect(end.dim).toBeCloseTo(0.8, 2)
   expect(early.top).toBeGreaterThan(end.top)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
@@ -593,7 +593,7 @@ test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the 
     ])
     expect(await sheet.locator('.sheet-item', { hasText: 'Delete Message' }).evaluate((el) => el.classList.contains('red'))).toBe(true)
     expect(await sheet.locator('.sheet-item', { hasText: 'Create Reminder' }).locator('.sheet-more').count()).toBe(1)
-    // Lines for Reply, Forward and Bookmark, solid shapes for the rest, as captured (007 of 5 Dec).
+    // Lines for Reply, Forward and Bookmark, solid shapes for the rest, as in capture 007.
     const solid = (name: string) => sheet.locator('.sheet-item', { hasText: name }).locator('svg').first().evaluate((el) => el.getAttribute('fill') === 'currentColor')
     for (const [name, is] of [['Reply', false], ['Forward', false], ['Bookmark Message', false], ['Copy Text', true], ['Mark Unread', true], ['Create Reminder', true], ['Delete Message', true]] as const) expect(await solid(name), name).toBe(is)
     if (process.env['SHEET_SHOTS']) for (const theme of ['vocorum', 'dark']) {

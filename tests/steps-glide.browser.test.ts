@@ -1,4 +1,4 @@
-// What a working agent adds at the end of a chat carries it up as a new message does, once (Xipz's glide, 23 Dec):
+// What a working agent adds at the end of a chat carries it up as a new message does, once:
 // its next step, several, a tool as it runs, the run as it folds. A thought grows by its own lines, and the chat goes
 // with them without a move of its own (web/src/Chat.tsx goes, web/src/follow.ts rise).
 import type { Page } from 'playwright-core'

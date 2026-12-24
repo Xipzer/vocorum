@@ -1,6 +1,6 @@
 // The row an Undo brings back takes focus only within 10 s of the Undo (focus-return.ts, used by Notifications.tsx). Those 10 s
 // are counted on the page's monotonic clock: a wall clock that steps (a time sync, a timezone change on
-// his phone) neither ends them early nor stretches them (Date.now sweep, 20 Dec).
+// the phone) neither ends them early nor stretches them.
 import { afterEach, expect, test, vi } from 'vitest'
 import { focusWhenBack, takeReturn } from '../web/src/focus-return.ts'
 

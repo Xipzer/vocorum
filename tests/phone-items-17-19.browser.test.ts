@@ -1,4 +1,4 @@
-// On his iPhone (9 Dec): the Overview opened by itself each time the app started with a session
+// On an iPhone the Overview opened by itself each time the app started with a session
 // waiting on him, and his own profile sheet stood off the screen's foot and sides. A start goes
 // where it is sent, as Discord's; a sheet is placed on the screen whatever it was opened from.
 

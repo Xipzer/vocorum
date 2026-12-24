@@ -288,17 +288,17 @@ test.skipIf(!behaviour)('a server list from an account not known to be his asks 
   }
 }, 60_000)
 
-// The page as it reads on his hub today (rows from its own checks, 20 Dec), both themes, both sizes.
+// The page as it reads on a hub long in use, both themes, both sizes.
 const HIS = { checked_at: Date.now(), rows: [
-  { id: 'discord-import', group: 'discord', state: 'todo', title: 'Discord history', line: '377 files not copied yet; 8084 files Discord had already deleted.' },
+  { id: 'discord-import', group: 'discord', state: 'todo', title: 'Discord history', line: '12 files not copied yet; 340 files Discord had already deleted.' },
   { id: 'bots', group: 'machines', state: 'done', title: 'Machines', line: 'Connected: alpha, beta, gamma, talk.' },
-  { id: 'kimaki-projects', group: 'machines', state: 'done', title: 'Project folders', line: '50 project folders exist.' },
+  { id: 'kimaki-projects', group: 'machines', state: 'done', title: 'Project folders', line: '6 project folders exist.' },
   { id: 'security-level', group: 'security', state: 'done', title: 'Security level', line: "Level 4 of 4, paired devices that are also on your Tailscale account (or a friend's)." },
-  { id: 'devices', group: 'security', state: 'done', title: 'Your devices', line: '5 paired.' },
+  { id: 'devices', group: 'security', state: 'done', title: 'Your devices', line: '3 paired.' },
   { id: 'agent-access', group: 'security', state: 'done', title: 'Who can drive agents', line: 'Only you can drive agents.' },
   { id: 'hub', group: 'hub', state: 'done', title: 'Hub running', line: 'Answers in 20 ms.' },
   { id: 'service', group: 'hub', state: 'done', title: 'Starts with the computer', line: 'The hub comes back by itself after a restart.' },
-  { id: 'certificate', group: 'hub', state: 'done', title: 'Certificate', line: 'Valid 371 more days.' },
+  { id: 'certificate', group: 'hub', state: 'done', title: 'Certificate', line: 'Valid 300 more days.' },
   { id: 'https', group: 'hub', state: 'done', title: 'Secure connection', line: 'Devices reach the hub over HTTPS.' },
 ] }
 for (const size of ['desktop', 'phone'] as const)

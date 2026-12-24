@@ -123,8 +123,8 @@ for (const { id, name, file } of THEMES) {
   })
 }
 
-// Discord's --shadow-high, read from its web styles and measured on its message menu, emoji picker and Threads
-// (23 Dec 2026): ours was four times as dark beside a menu.
+// Discord's --shadow-high, read from its web styles and measured on its message menu, emoji picker and Threads:
+// ours was four times as dark beside a menu.
 test("what floats casts Discord's shadow in every dark theme, and so does a side panel over the chat", () => {
   const shadow = '0 12px 24px rgb(0 0 0 / 0.24)'
   expect(new Map(declarations('styles/01-tokens-base.css')).get('--shadow-float')).toBe(shadow)

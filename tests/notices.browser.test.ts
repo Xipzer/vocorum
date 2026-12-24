@@ -144,7 +144,7 @@ check('a short result covers a failure he can act on only while it is said', asy
   } finally { await p.context().close() }
 }, 60_000)
 
-// What is done and offers nothing to press hid the newest message for 3 s, over the box (the film agent, 23 Dec).
+// What is done and offers nothing to press hid the newest message for 3 s, over the box.
 check('a thing that is done is said at the head, clear of the newest message and of the box', async () => {
   for (const kind of ['desktop', 'phone'] as const) {
     const p = await f.page(kind, {}, { touch: kind === 'phone' })

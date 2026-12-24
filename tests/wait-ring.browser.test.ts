@@ -1,5 +1,5 @@
-// Everything that waits has one ring. In a button it comes in from the left edge and shoves the words out at the right
-// (Xipz, 23 Dec); in the middle it becomes the tick, or the red cross, and the words come back the opposite way. The button
+// Everything that waits has one ring. In a button it comes in from the left edge and shoves the words out at the right;
+// in the middle it becomes the tick, or the red cross, and the words come back the opposite way. The button
 // keeps its width, and what is over at once shows no ring at all. Where it failed the button flashes red.
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,5 +1,5 @@
-// A phone's menu sheets head and group as Discord's iPhone sheets (his film of 12 Dec, 416.3 and
-// 536.0): a title in words alone is bold, 18pt and centred, its line under it centred too; rows of
+// A phone's menu sheets head and group as Discord's iPhone sheets: a
+// title in words alone is bold, 18pt and centred, its line under it centred too; rows of
 // one kind share one card, so no card holds a lone row beside others of its kind.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'

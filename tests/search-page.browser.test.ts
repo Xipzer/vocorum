@@ -78,7 +78,7 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   expect(await field(p).inputValue()).toBe('flamingo')
   await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   await field(p).fill('')
-  // On touch the row has Remove once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on the
+  // On touch the row has Remove once, as its quick button (the most used action stands on the
   // row); a hold on it offers Remove From Recent too, and searches nothing.
   expect(await p.getByRole('button', { name: 'Remove heron' }).count()).toBe(1)
   await holdRow(p.locator('.search-recent', { hasText: 'heron' }))
@@ -448,7 +448,7 @@ for (const theme of ['vocorum', 'og'] as const)
     await p.context().close()
   }, 90_000)
 
-// His report (12 Dec): with a long channel as the scope, the in: chip took the whole field; what he typed sat in a few
+// Before, with a long channel as the scope, the in: chip took the whole field; what he typed sat in a few
 // pixels after it (only the caret showed), Search was clipped, there were two ×, and the tabs began at Members, chosen,
 // with his words' messages under it. As Discord's: one line that scrolls (the chip goes off to the left as he types),
 // one × for the field, the placeholder whole, and Messages (n) first and chosen once he types.
@@ -566,7 +566,7 @@ test.skipIf(!behaviour)('a computer: in the header’s field, a long channel as 
   } finally { await p.context().close() }
 }, 90_000)
 
-// Stills of his report: a phone as the app with the keyboard up, a long channel as the scope, empty and typing.
+// Stills: a phone as the app with the keyboard up, a long channel as the scope, empty and typing.
 for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: a long scope, empty and typing, phone as the app, ${theme} theme`, async () => {
     const id = await longChannel()

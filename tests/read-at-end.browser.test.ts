@@ -1,5 +1,5 @@
-// A chat he has read to the end is read (Xipz, 21 Dec 2026, on Windows): the hub had restarted, he went
-// through his threads to the end of each, and they stayed white with their white dot. While the newest
+// A chat he has read to the end is read. Before, once the hub had restarted, threads
+// read to their end stayed white with their white dot. While the newest
 // page was still to come, reaching the end read nothing, and nothing asked again once it had come.
 // The end reads what is known to be whole: up to the newest message loaded when the hub went away, never
 // past one that may be missing, and the rest by itself when the newest page is in.

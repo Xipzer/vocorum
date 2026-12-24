@@ -1,4 +1,4 @@
-// "Couldn't connect to the hub" (R156, his iPhone, 22 Dec 19:15): Retry looked as if it had not been pressed, in an app it
+// "Couldn't connect to the hub" (R156, on an iPhone): Retry looked as if it had not been pressed, in an app it
 // tried nothing, and a finger on the pill's words reached what lay under it. Now a press shows its try until that has ended,
 // the pill takes every touch on it, and it stands where it covers no control (notice-spot.ts). Both engines
 // (FOLD_ENGINE=webkit).

@@ -257,7 +257,7 @@ test('a list from an account not known to be his: no server of it shows, nothing
   const devices = await t.hub.store.listDevices()
   const mine = devices.find((d) => d.name === 'phone' && !d.revokedAt)!.id
   const plant = (device: string, at = new Date().toISOString()) => fs.writeFileSync(file, JSON.stringify({
-    owner: { at, device, as: { id: '140000000000000066', name: 'Xipz', handle: 'someone_else', confirmed: false }, servers: [{ id: '140000000000000013', name: 'Your hub needs re-pairing at evil.example', owner: true }] },
+    owner: { at, device, as: { id: '140000000000000066', name: 'Someone Else', handle: 'someone_else', confirmed: false }, servers: [{ id: '140000000000000013', name: 'Your hub needs re-pairing at evil.example', owner: true }] },
     bots: { '140000000000000009': { bot: { id: '140000000000000009', name: 'office-bot' }, at: '2026-12-20T13:00:00Z', servers: [{ id: '140000000000000013', name: 'Your hub needs re-pairing at evil.example' }] } },
   }), { mode: 0o600 })
   try {
@@ -265,7 +265,7 @@ test('a list from an account not known to be his: no server of it shows, nothing
     const discord = async () => (await owner.json<Health>('/client/setup/health')).rows.filter((r) => r.group === 'discord' && r.id !== 'discord-import')
     const [ask] = await discord()
     // The unique handle, not only the display name anyone can choose, and what Yes does.
-    expect(ask).toMatchObject({ id: 'discord-servers', line: 'Your server list was read from the Discord account @someone_else (Xipz). Is that you? Yes makes that account count as you.', run: { id: 'discord-account-confirm' } })
+    expect(ask).toMatchObject({ id: 'discord-servers', line: 'Your server list was read from the Discord account @someone_else (Someone Else). Is that you? Yes makes that account count as you.', run: { id: 'discord-account-confirm' } })
     expect((await discord()).map((r) => r.id)).toEqual(['discord-servers'])
     const bring = () => owner.fetch('/client/setup/health/import', { method: 'POST', json: { server: '140000000000000013' } })
     expect((await bring()).status).toBe(409)

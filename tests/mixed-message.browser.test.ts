@@ -506,7 +506,7 @@ for (const theme of ['vocorum', 'dark']) {
 
     // Chromium only, as every case here that shows a player: the test WebKit on this machine loses its
     // page the moment a message with a video is drawn (the page's `crash` event; a real mp4 and a missing
-    // file alike, 19 Dec), so the case ended as "Target page, context or browser has been closed". The
+    // file alike), so the case ended as "Target page, context or browser has been closed". The
     // spoiler's recheck is the page's own code, the same in both engines.
     test.skipIf(!behaviour || engine !== 'chromium')(`a video replacement rechecks spoiler state and owns its controls: ${theme} ${size === 'phone' ? 'phone' : 'tablet'}`, async () => {
       const { p, row, edit, show, shot, box } = await scene(theme, size, 'Video', { attachments: [asset(20, 'clip.webm')] })

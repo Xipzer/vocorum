@@ -1,5 +1,5 @@
 // The Workspace's list (web/src/WorkspaceList.tsx): the forms that wait for him on top with how many questions, then
-// what is new, then the rest by day, each with a small copy of what it opens. He missed two forms in the menu it was (22 Dec).
+// what is new, then the rest by day, each with a small copy of what it opens. In the menu it was before, forms were missed.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'

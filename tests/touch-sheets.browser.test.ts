@@ -1,5 +1,5 @@
-// The rule for whatever comes up over the page on a phone (his rulings of 12, 14 and 15 Dec: they
-// "are essentially the same surface"): no X on it, a flick down from any row of it takes it away, a tap on
+// The rule for whatever comes up over the page on a phone (they are all
+// essentially the same surface): no X on it, a flick down from any row of it takes it away, a tap on
 // what shows above it takes it away and presses nothing there, and Back takes it away and it alone.
 // It was fixed one drawer at a time and came back on the next (upgrade-21dec/recurring.md 7): so every
 // one of them is here, and a new one is one line. As the app on a phone, in both engines.

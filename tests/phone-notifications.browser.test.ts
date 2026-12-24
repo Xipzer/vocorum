@@ -1,4 +1,4 @@
-// A phone's Inbox is Discord's iPhone Notifications page (his shots, 19 Dec, ref/notifications-1219):
+// A phone's Inbox is Discord's iPhone Notifications page (shots in ref/notifications-1219):
 // "Notifications" with Bookmarks, Reminders and More in its head and no tabs; Recent Activity, each
 // row a round 48 avatar, one sentence with the verb bold, how long ago at its end, and what was said
 // as a quote clamped to ten lines; no buttons on a row (ours had Jump, > and X there: chopped). A tap
@@ -126,7 +126,7 @@ const question = async (name: string) => {
 }
 
 // An agent that asks him by name sent one message and got two rows under each other, one waiting and
-// one a mention, the first with its text cut to a line (Chat Touch on his real threads, 22 Dec).
+// one a mention, the first with its text cut to a line.
 test.skipIf(!behaviour)('a phone: a question that names him is one row, whole, and is removed and brought back as one', async () => {
   const starter = await f.hub.twin.simulateUserMessage({ channelId: f.demo.kimaki.id, userId: f.owner, content: 'Start the orchard' })
   const thread = await f.demo.kimaki.threads.create({ name: 'Prune the orchard', startMessage: starter.id })
@@ -292,7 +292,7 @@ test.skipIf(!behaviour)('a computer keeps its Inbox: its tabs and cards', async 
   } finally { await p.context().close() }
 }, 60_000)
 
-// An iPad's is the same page over the whole window, as Discord's iPad app (his report, 20 Dec; it was a
+// An iPad's is the same page over the whole window, as Discord's iPad app (it was a
 // popover from the bell): Back at the start of its head gives focus back to the bell; Bookmarks and
 // Reminders push inside it, with their back arrow at the start of their head.
 for (const [width, height] of [[820, 1180], [1180, 820]] as const)
@@ -306,7 +306,7 @@ for (const [width, height] of [[820, 1180], [1180, 820]] as const)
       await page.locator('.notif').first().waitFor()
       await settle(p)
       if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/${process.env['STAGE'] ?? 'after'}-ipad-${width}-${engine}.png` })
-      // The whole window, as Discord's iPad app (his report, 20 Dec): no popover, no column.
+      // The whole window, as Discord's iPad app: no popover, no column.
       const box = (await page.boundingBox())!
       expect([Math.round(box.x), Math.round(box.y), Math.round(box.width), Math.round(box.height)]).toEqual([0, 0, width, height])
       expect(await page.evaluate((el) => [el.classList.contains('whole-page'), el.classList.contains('popout')])).toEqual([true, false])

@@ -1,4 +1,4 @@
-// The chat's header on a phone and an iPad is one and the same, as Discord's (iPhone 5 Dec 008 and 024, iPad 12 Dec,
+// The chat's header on a phone and an iPad is one and the same, as Discord's (iPhone captures 008 and 024, an iPad
 // upright): the name's line over a second line, "● 3 Online" or the thread's channel, both from one edge; a channel's and
 // a thread's names start at one place, a thread's two points higher; the glyph in the name's ink. An iPad showed no
 // second line and a grey glyph.
@@ -53,7 +53,7 @@ for (const [name, size] of [['an iPhone', 'phone'], ['an iPad', { width: 1180, h
     } finally { await p.context().close() }
   }, 60_000)
 
-// Xipz, 24 Dec: the Workspace in the bar, beside Talk. The name gives way, never a button.
+// The Workspace stands in the bar, beside Talk. The name gives way, never a button.
 for (const [size, large] of [[{ width: 320, height: 640 }, false], [{ width: 375, height: 812 }, false], [{ width: 440, height: 956 }, false], [{ width: 375, height: 812 }, true], [{ width: 1024, height: 768 }, false]] as const)
   test.skipIf(!behaviour)(`${size.width}${large ? ', large text' : ''}: Talk, Workspace and Search stand whole at the right, 44 each, and a long name ends in …`, async () => {
     const long = await f.demo.website.threads.create({ name: 'A long name that no phone and no tablet has the room to show whole, however wide it may be held in the hand' })

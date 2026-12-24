@@ -1,4 +1,4 @@
-// A screen with no mouse has no column grip (mobile sweep, 18 Dec: the landscape phone's desktop-only
+// A screen with no mouse has no column grip (mobile sweep: the landscape phone's desktop-only
 // affordances). The grip, an invisible 8px edge over the chat, took a finger scrolling the chat there
 // and widened the channel list instead.
 import { afterAll, beforeAll, expect, test } from 'vitest'

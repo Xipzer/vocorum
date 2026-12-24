@@ -1,4 +1,4 @@
-// A chat that moved on since he last read it, as Discord's iPhone app opens one (his recording of 19 Dec): at the
+// A chat that moved on since he last read it, as Discord's iPhone app opens one: at the
 // message he read last, its top at the top of the list under the room of the bar of what is new, the New messages
 // line after it and what is new below. Nothing is read that he has not come to, and the newest is never shown first.
 // What is new and fits the view leaves him at the newest.
@@ -263,7 +263,7 @@ test.skipIf(!behaviour)('phone: a start into a chat with more new than one page 
   } finally { release(); await p.context().close() }
 }, 90_000)
 
-// The film of 23 Dec: a chat opened from an alert came in with the New messages line, which went a tenth of a second after
+// Before, a chat opened from an alert came in with the New messages line, which went a tenth of a second after
 // it had arrived, and all above it dropped by the line's height.
 for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${size}: opened at a new message, as from an alert, the New messages line stays while he is there`, async () => {
   const { th, p } = await left(size, 30)

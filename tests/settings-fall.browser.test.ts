@@ -1,4 +1,4 @@
-// A phone's Settings, closed, falls as Discord's does on the iPhone (its film of 5 Dec, 60 fps): off at
+// A phone's Settings, closed, falls as Discord's does on the iPhone (filmed at 60 fps): off at
 // once and a soft landing, and what it was opened over comes forward and clears with it, not after it.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'

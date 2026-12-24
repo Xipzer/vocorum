@@ -1,6 +1,6 @@
 // The red number on Machines says where it comes from: the tab it counts carries the same number, and the press opens
-// there while something went wrong that he has not seen (as Agents does for what waits). It opened on Stats, where
-// nothing was red (seen while filming, 23 Dec). FOLD_SHOTS takes stills.
+// there while something went wrong that he has not seen (as Agents does for what waits). It used to open on Stats, where
+// nothing was red. FOLD_SHOTS takes stills.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { Service } from '../web/src/api.ts'

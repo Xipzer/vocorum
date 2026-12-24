@@ -1,4 +1,4 @@
-// Two small motions, as Discord web's own code draws them (read 22 Dec): the status dot on a picture widens to 2.5 times
+// Two small motions, as Discord web's own code draws them: the status dot on a picture widens to 2.5 times
 // while that person types (Avatar.tsx StatusDot), and a reaction that is refused shakes once (ReactionPill).
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'

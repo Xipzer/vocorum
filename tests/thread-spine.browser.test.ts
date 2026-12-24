@@ -1,4 +1,4 @@
-// A thread's card against Discord's desktop app (his side-by-side capture of 12 Dec, the same server and
+// A thread's card against Discord's desktop app (a side-by-side capture, the same server and
 // channel in two 2560 windows, 1:1 CSS pixels):
 // - a message that started a thread has a spine: a 2px line in the reply spine's colour from 4px under the
 //   author's avatar, centred on it, down and round an 8px corner into the card, ending 3px short of the

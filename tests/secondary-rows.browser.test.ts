@@ -117,7 +117,7 @@ for (const theme of ['vocorum', 'dark']) {
       await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel > .inbox-button').tap()
       const panel = p.locator('.inbox-panel')
-      // A phone's Inbox is Discord's Notifications page (19 Dec): bookmarks are a page its head opens, and
+      // A phone's Inbox is Discord's Notifications page: bookmarks are a page its head opens, and
       // it has no Mentions page to group: its notification row keeps its labels, and its hold's actions take a finger.
       await panel.locator('.panel-head').getByRole('button', { name: 'Bookmarks', exact: true }).tap()
       const saved = panel.locator('.reminder-row')

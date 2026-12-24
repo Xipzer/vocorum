@@ -119,7 +119,7 @@ test.skipIf(!behaviour)('as the app on a phone, the first tap after a swipe to r
   } finally { await p.context().close() }
 }, 60_000)
 
-// Six swipes back that began on a code block did nothing (his iPhone, 22 Dec): code and tables kept every
+// Swipes back that began on a code block did nothing on an iPhone: code and tables kept every
 // swipe by their name. They keep the ones they scroll with.
 test.skipIf(!behaviour)('as the app on a phone, code and tables keep a swipe only while they scroll with it', async () => {
   const room = await f.demo.kimaki.threads.create({ name: 'Code and a table' })

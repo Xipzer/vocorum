@@ -1,5 +1,5 @@
-// The + drawer tapped fast and again, in the iPhone app, as his film of 12 Dec shows him doing
-// (17:16:47 to 17:16:53, item 110). Discord's drawer and keyboard take turns under a box that never
+// The + drawer tapped fast and again, in the iPhone app
+// (item 110). Discord's drawer and keyboard take turns under a box that never
 // moves: however fast + is tapped, it stays under the finger, each tap lands on it, and the drawer
 // ends open or closed by the last tap. Ours let the box fall to the foot of the screen when + was
 // tapped again while the drawer was still on its way out, the drawer open under it, off the screen:
@@ -52,7 +52,7 @@ const app = async (theme = 'vocorum') => {
   await p.context().addInitScript(bridge)
   await p.context().addInitScript(keyboard)
   await p.context().route('**/app/photos/thumb/**', (route) => route.fulfill({ contentType: 'image/png', body: icon }))
-  // On his phone the drawer and the box move: their motion is what is filmed here.
+  // On a phone the drawer and the box move: their motion is what is filmed here.
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.composer textarea').waitFor()
@@ -241,7 +241,7 @@ test.skipIf(!behaviour)('phone, as the app: + tapped while the drawer goes to th
   } finally { await p.context().close() }
 }, 60_000)
 
-// His film, 204.70: a double tap meant for a layer that had just closed reacted to the message
+// Before, a double tap meant for a layer that had just closed reacted to the message
 // behind it. A layer on its way out still holds a finger that comes down on what is drawn of it.
 test.skipIf(!behaviour)('phone, as the app: a double tap on a sheet sliding away does not react to the message behind it', async () => {
   for (let i = 0; i < 14; i++) await f.demo.kimaki.send(`Line ${i} of a chat long enough to fill the screen behind the sheet.`)

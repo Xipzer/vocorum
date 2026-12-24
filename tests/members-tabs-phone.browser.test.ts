@@ -1,4 +1,4 @@
-// Discord's members page on iPhone and iPad (12 Dec): the distances between the kind, tab
+// Discord's members page on iPhone and iPad: the distances between the kind, tab
 // label, rule, group heading and first card are the same. Measure the text at its middle.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'

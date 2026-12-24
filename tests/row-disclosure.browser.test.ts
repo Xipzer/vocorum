@@ -80,8 +80,8 @@ async function gestures(p: Page, row: Locator) {
 }
 
 // The row draws the action once, as its quick button, whole to a finger at this size too (each action
-// asked for here is one he named: Dismiss, Cancel Message, Cancel Reminder, a queued message's Delete;
-// Xipz, 19 Dec 12:17). From its Actions button Enter opens the menu, and the arrow keys reach the action.
+// asked for here is a quick one: Dismiss, Cancel Message, Cancel Reminder, a queued message's
+// Delete). From its Actions button Enter opens the menu, and the arrow keys reach the action.
 async function focusAction(p: Page, row: Locator, name: string, steps = 1) {
   expect(await row.getByRole('button', { name, exact: true }).count()).toBe(1)
   expect.soft(await hit(row.getByRole('button', { name, exact: true }))).toBe(true)
@@ -236,7 +236,7 @@ for (const theme of ['vocorum', 'dark']) {
       await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel > .inbox-button').tap()
       const panel = p.locator('.inbox-panel')
-      // A phone's Inbox is Discord's Notifications page (19 Dec): no tabs, only due reminders on it; the
+      // A phone's Inbox is Discord's Notifications page: no tabs, only due reminders on it; the
       // rest are on the Reminders page its head opens, and a mention's row has no actions but its hold's sheet.
       await panel.locator('.panel-head').getByRole('button', { name: 'Reminders' }).tap()
       const row = panel.locator('.reminder-row:not(.due)')

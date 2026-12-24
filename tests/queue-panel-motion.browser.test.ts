@@ -3,11 +3,11 @@
 // out of the count in one motion with its rows drawn from the first frame (never an empty
 // see-through box with the rows fading in after it), its top moving one way in even steps; it
 // answers the tap at once, moving in its first frame and slowing into place (not on the sheets'
-// 440 ms clock: Xipz, 12 Dec, "stupidly slow"); it goes back the same way, starting from where it stands; and "Merge by themselves" changes the
+// 440 ms clock, too slow here); it goes back the same way, starting from where it stands; and "Merge by themselves" changes the
 // rows in place while the panel's height eases to its new one, never in one frame. There is never
 // a second panel on the screen. Pressing Merge says it waits for the agent without moving a row
 // or the panel's top in one frame, and what the list becomes while the panel goes back into the
-// count starts from where the panel stands. Xipz's item 80, measured from his films (frame-study.md).
+// count starts from where the panel stands. Item 80, measured from films (frame-study.md).
 // The list is the hub's own: the demo bot says it takes queued sends and reports the items.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -107,8 +107,8 @@ const steps = (frames: Frame[]) => {
 // A jump: one frame carrying most of the move at once (a step over 45% of the whole way, or over
 // STEP for a short move), at 60 fps: a frame the browser skipped under load counts as the frames it
 // stood for, so a busy machine's dropped frames are not a jump the page drew. A fast start is not
-// one: what answers a tap moves in its first frame and slows into place (--panel-in, --ease-out),
-// as Xipz wants; it was 440 ms slow out of its start.
+// one: what answers a tap moves in its first frame and slows into place (--panel-in, --ease-out);
+// before, it was 440 ms slow out of its start.
 const jumps = (frames: Frame[]) => {
   const tops = frames.filter((f) => f.top !== null).map((f) => f.top!)
   const way = tops.length ? Math.abs(tops.at(-1)! - tops[0]!) : 0
@@ -155,7 +155,7 @@ async function openThread(p: Page) {
 test.skipIf(!behaviour)('phone, as the app: the waiting panel grows from the count in one motion with its rows, goes back the same way, and Merge by themselves eases its height', async () => {
   await report(three(Date.now()), false)
   const p = await f.page('phone', {}, { touch: true, ios: true })
-  // On his phone the panel moves: its motion is what is measured here.
+  // On a phone the panel moves: its motion is what is measured here.
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   // What the agent answers to the switch: the bot merges what waits (or stops merging), says so in
   // its report, and then the press is answered, as a bot's queue:merge:<what> button is.

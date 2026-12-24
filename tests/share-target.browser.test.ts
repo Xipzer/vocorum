@@ -131,7 +131,7 @@ test.skipIf(!ready)('Cancel drops the shared files on a phone', async () => {
   await page.close()
 }, 120_000)
 
-// His own names (22 Dec): "Vocorum Onboa…" and "Vocorum coordi…", each cut for a project and a server that every row repeats.
+// Chats' names were cut short to make room for a project and a server that every row repeats.
 test.skipIf(!ready)('a chat keeps its whole name; its project and server give way', async () => {
   const page = await context.newPage()
   await page.setViewportSize({ width: 440, height: 956 })

@@ -285,7 +285,7 @@ test.skipIf(!behaviour)('Privacy: the felt-wrong marks that could not be read sa
   await note.scrollIntoViewIfNeeded()
   if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${shots}/after-felt-unread.png`, animations: 'disabled' })
   const at = Date.now()
-  answer = { status: 200, json: { marks: [{ device: 'phone', name: 'His phone', app: '0.2.92', at, sent: at, session: 's', size: [390, 844], dropped: 0, felt: 'wrong', events: [{ k: 'scroll', at: at - 900, ms: 48, c: 3 }] }] } }
+  answer = { status: 200, json: { marks: [{ device: 'phone', name: 'A phone', app: '0.2.92', at, sent: at, session: 's', size: [390, 844], dropped: 0, felt: 'wrong', events: [{ k: 'scroll', at: at - 900, ms: 48, c: 3 }] }] } }
   await note.getByRole('button', { name: 'Retry' }).tap()
   await layer.getByText('scroll: 48 ms to the first change, 3 frames lost').waitFor()
   if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${shots}/after-felt-marks.png`, animations: 'disabled' })

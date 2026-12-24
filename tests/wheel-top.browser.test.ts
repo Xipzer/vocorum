@@ -1,4 +1,4 @@
-// His iPad's trackpad on a chat with short pages (Devices' recording, 21 Dec 22:23). The system keeps the
+// An iPad's trackpad on a chat with short pages. The system keeps the
 // offset of its own glide, past the top and back, and writes it over the page's. A page of older messages put in as the
 // list met its top was drawn for one frame; then the view stood at the top of that page, which asked for the
 // next one: a single stroke went through the whole chat and he had lost his place.

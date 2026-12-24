@@ -1,5 +1,5 @@
 // Sizes against Discord's own: no measured control or text style here is drawn larger than
-// Discord's. Each limit names its row in the parity size table of 6 Dec 2026 (Discord's desktop
+// Discord's. Each limit names its row in the parity size table (Discord's desktop
 // stylesheets at default density; its iPhone app captured at 440x956 pt, 1pt = 1 CSS px, cited
 // as crawl/shot). A computer at 1440x900, a phone at 390x844 with touch.
 // Needs `pnpm build:web` and a Playwright Chromium.
@@ -43,12 +43,12 @@ const DISCORD = {
     settingsNavHead: { size: 14, line: 18, weight: 500 }, // settings-nav.md 3, cap B/2 "Billing"
     settingsSubRow: { height: 20, size: 16, line: 20, weight: 400 }, // settings-nav.md 4, cap B/2 pitch 36
     settingsSearch: { height: 40, radius: 8 }, // settings-nav.md 1: cap B/2 (18,87)-(237,126)
-    modalTitle: { size: 20, weight: 600 }, // cap 2026-11-25/d-01 (583,242)-(725,268)
+    modalTitle: { size: 20, weight: 600 }, // cap d-01 (583,242)-(725,268)
     dmRow: { height: 42, size: 16, weight: 400 }, // cap i-02 (89,432)-(374,473); name i-01 (140,310)-(180,332)
     threadCard: { height: 56, radius: 4 }, // cap 02-text-channel (455,326)-(952,381)
-    switcherRow: { height: 34, radius: 4, size: 16, weight: 400 }, // cap 2026-11-25/g-05 (481,438)-(1119,471); names (515,444)-(640,500)
+    switcherRow: { height: 34, radius: 4, size: 16, weight: 400 }, // cap g-05 (481,438)-(1119,471); names (515,444)-(640,500)
     dayDivider: { size: 12, weight: 600 }, // cap 02-text-channel (797,251)-(899,261)
-    panel: { height: 58, name: 16 }, // As tall as the message box beside it (Xipz, 22 Dec); Discord's is 56, H15 .container_g6VwXp; name cap e-01 (16 on screen)
+    panel: { height: 58, name: 16 }, // As tall as the message box beside it; Discord's is 56, H15 .container_g6VwXp; name cap e-01 (16 on screen)
   },
   phone: {
     headerTitle: { size: 18 }, // 2130/002, chat header title 18 bold

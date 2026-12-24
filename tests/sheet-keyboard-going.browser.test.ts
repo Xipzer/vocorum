@@ -1,4 +1,4 @@
-// A sheet opened while the keyboard goes down, in the iPhone app (his iPhone, 19 Dec 12:24: typing,
+// A sheet opened while the keyboard goes down, in the iPhone app (typing,
 // then the new thread's model pill: the picker showed high, sank with the box and came up again).
 // There the keyboard lies over the page (html[data-kb-overlay]): the chat's foot is a moved box, and
 // a phone's sheet layer rises with the keyboard. Two things were wrong, each for every sheet of its kind:
@@ -11,7 +11,7 @@
 // as the keyboard goes opens from the screen's edge at once (keyboard.ts sheetOpens). Each drawn frame
 // is read here: the layer covers the screen and is never lifted, and the sheet only rises to its place.
 // The keyboard is the app's, standing in: it goes a few frames after the field lets go, on its own
-// clock, as his does. Both ways a tap can leave the focus: with the box until the page lets go (an
+// clock, as the real one does. Both ways a tap can leave the focus: with the box until the page lets go (an
 // iPhone's buttons take no focus), and gone already when the sheet opens.
 // And what says the keyboard stayed after a field let go of it: a field taking the focus again, never
 // time. The app's word that it went can come late (a busy bridge): put back over the keyboard after

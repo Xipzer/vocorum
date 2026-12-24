@@ -1,5 +1,5 @@
 // A phone: one touch is one gesture (web/src/gesture.ts), and a layer that is open owns every
-// touch (web/src/layers.ts). Each case here is one Xipz saw on his iPhone: a finger held a little
+// touch (web/src/layers.ts). Each case here was seen on an iPhone: a finger held a little
 // too long on its way into a swipe opened the message's sheet, selected its words and started the
 // navigation, all at once; and with a sheet open, what was behind it was still scrolled, swiped,
 // selected and pressed.

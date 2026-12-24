@@ -233,7 +233,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(await page.locator('.composer-box .upload-thumb').count()).toBe(0)
       const [row, box, a, b, file] = [await rect(page, '.upload-row'), await rect(page, '.composer-box'), await rect(page, '.upload-thumb', 0), await rect(page, '.upload-thumb', 1), await rect(page, '.upload-thumb', 2)]
       // Discord's numbers: 60pt squares with 16pt corners, 8pt apart, the first 20pt from the
-      // screen's edge, 12pt above the box (his iPhone beside Discord's, 20 Dec 14:04); the box where
+      // screen's edge, 12pt above the box (ours beside Discord's on an iPhone); the box where
       // it was, one line tall.
       expect([a.w, a.h, a.x, b.x - a.right, Math.round(box.y - a.bottom)]).toEqual([60, 60, 20, 8, 12])
       expect([box.x, box.w, box.h, box.bottom]).toEqual([16, viewport.width - 32, 58, empty.bottom])
@@ -369,7 +369,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
   }, 90_000)
 }
 
-// His iPhone beside Discord's (20 Dec 14:04, a picture attached, nothing on the line): Discord's
+// Ours beside Discord's on an iPhone (a picture attached, nothing on the line): Discord's
 // thumbnail is 12pt above the box, and the chat fades out over about 20pt above the strip, whole
 // above that and gone at its edge; ours sat 35pt above (the empty line's 24pt under it) and the chat
 // was cut. In each theme the chat's own text is read off the screen, a band at a time.
@@ -417,7 +417,7 @@ for (const theme of ['vocorum', 'dark']) {
   }, 90_000)
 }
 
-// Discord's order, his choice on 20 Dec 14:11 over his 2 Dec one (162c26485, the line between the
+// Discord's order, in place of our earlier one (162c26485, the line between the
 // row and the box): the line that says what waits or works stays above the files' row, in the chat's
 // fade, and the row is 12pt above the box.
 test.skipIf(!ready)('a phone: the line that says what waits or works is above the files, in the fade; the row is 12pt above the box; the chat gives up only the row', async () => {

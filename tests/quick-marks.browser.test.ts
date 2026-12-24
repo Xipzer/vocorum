@@ -1,9 +1,9 @@
 // A touch row's one or two most used actions stand on the row as buttons a finger reaches (44pt), and
-// the hold menu keeps them with the rest (Xipz, 19 Dec 12:17; HoldRow's `quick`). Which rows, as he
-// named them: Agents Waiting, Failed and Done (Dismiss, the one row and its one action), a bookmark (Remind Me, Remove Bookmark), a reminder
+// the hold menu keeps them with the rest (HoldRow's `quick`). The rows
+// that have them: Agents Waiting, Failed and Done (Dismiss, the one row and its one action), a bookmark (Remind Me, Remove Bookmark), a reminder
 // (Cancel Reminder), a scheduled message (Cancel Message), a queued prompt (Delete, and Edit before it
-// on his own message), a job (Cancel Job), a recent search and a shared attachment (Remove). Rows he
-// did not name keep none: a Running row (it has Stop), and every kind that is Discord's own, which a
+// on his own message), a job (Cancel Job), a recent search and a shared attachment (Remove). The other
+// rows have none: a Running row (it has Stop), and every kind that is Discord's own, which a
 // hold alone opens: a channel, a thread, a direct message, a message, a notification, a member.
 
 import type { Locator, Page } from 'playwright-core'
@@ -73,7 +73,7 @@ const menuItems = (p: Page) => p.locator('.sheet-layer .sheet-item').allInnerTex
 const tapQuick = (row: Locator, action: string) => row.locator(`.hold-row-quick > button[data-action="${action}"]`).tap()
 
 for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad', { width: 820, height: 1180 }]] as const)
-  test.skipIf(!behaviour)(`${name}: the rows he named show their quick actions, 44pt and clear of the words, and the hold menu keeps them`, async () => {
+  test.skipIf(!behaviour)(`${name}: the rows with quick actions show them, 44pt and clear of the words, and the hold menu keeps them`, async () => {
     const phone = size.width < 768
     // `agents`: the Agents lists are given to the page as the hub's answer (the hub's own keeps the thread's queue and job).
     const open = async (hash = `#/c/${f.demo.kimaki.id}`, drawer = true, agents = false) => {

@@ -1,6 +1,6 @@
 // A finger leaves no hover behind. iOS keeps the last tapped element under :hover until something
 // else is tapped, so a button that opened a sheet stayed lit after the sheet went by a swipe, Escape
-// or Back (Xipz, 21 Dec: his own button in the list's bar). Each way out returns every opener in the
+// or Back (as his own button in the list's bar did). Each way out returns every opener in the
 // bar and the header to how it looked before the tap, as the app on a phone, keyboard over the page.
 // Swiping is Chromium's alone (touches moved through its devtools protocol).
 import type { CDPSession, Locator, Page } from 'playwright-core'

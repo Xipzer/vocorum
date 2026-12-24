@@ -126,11 +126,11 @@ check('group actions preserve each model or level; Stop addresses only selected 
   } finally { await p.context().close() }
 }, 60_000)
 
-// A run's row on touch, as every row with actions (Xipz, 19 Dec: no swipe trays, a long press opens the
+// A run's row on touch, as every row with actions (no swipe trays, a long press opens the
 // row's full set, one hold menu per row): a hold opens its menu, which has what its tray had (Dismiss)
 // and Select, which starts a selection with that run. A hold by itself selects nothing. The other way
 // in stays in view at the section's head: Select, then a tap on each run.
-// Xipz, 20 Dec: an error stands on the thing that failed, in the app's one style, with Retry.
+// An error stands on the thing that failed, in the app's one style, with Retry.
 for (const phone of [false, true]) check(`a Stop the bot refuses is said under that run, and goes again from there${phone ? ', on a phone' : ''}`, async () => {
   const { p, list, sessions } = await dashboard(phone)
   try {

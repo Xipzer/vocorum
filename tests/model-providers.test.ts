@@ -1,6 +1,6 @@
 // The Model sheet lists every provider the bot has. Its /model autocomplete answers one page of 25,
 // so with more models the sheet asks a page per provider; a provider never picked on this device
-// was left out (20 Dec: a local model server and two others never showed). A bot that can, names
+// was left out (a local model server never showed). A bot that can, names
 // its providers (":providers:"); an older one is asked as before.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api, ApiError, type HubStateIn } from '../web/src/api.ts'

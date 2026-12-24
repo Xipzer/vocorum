@@ -501,7 +501,7 @@ test.skipIf(!ready)('overlay: the + sheet takes the keyboard\'s place with the b
   expect(rise.some((r) => r.box < rest - 20 && r.box > up + 20), 'frames with the box on its way up').toBe(true)
   for (let i = 1; i < rise.length; i++) expect(rise[i]!.box).toBeLessThanOrEqual(rise[i - 1]!.box + 0.5)
   // The photo drawer rises to its half height and never past it: drawn before its half was known
-  // it once stood at its full height and slid down to half as it opened (his 7 Dec item 6).
+  // it once stood at its full height and slid down to half as it opened.
   const half = rise.at(-1)!.drawer!
   for (const r of rise) if (r.drawer !== null) expect(r.drawer, 'the drawer above its half height').toBeGreaterThanOrEqual(half - 0.5)
   // The footer and the list keep their sizes all the way: the room at the list's end is traded once, at the end.

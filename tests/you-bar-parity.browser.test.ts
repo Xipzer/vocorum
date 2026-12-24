@@ -1,4 +1,4 @@
-// The user bar and Home as Discord shows them (Xipz, 20 Dec): the mic muted and red before any
+// The user bar and Home as Discord shows them: the mic muted and red before any
 // call, Discord's tooltips on the bar's controls, Settings' cog turning on hover as Discord's does
 // (still with reduced motion), and Home on the rail as our own mark, as Discord's is its logo.
 // YOU_BAR_PARITY_SHOTS takes stills in both themes.

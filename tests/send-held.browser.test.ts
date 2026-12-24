@@ -1,5 +1,4 @@
-// What could not reach the hub goes again by itself, or waits on this device until he sends it: his choice
-// (Xipz, 12 Dec: "we can decide whether or not we want to auto retry or not or resume on our own action").
+// What could not reach the hub goes again by itself, or waits on this device until he sends it, as he chooses.
 import path from 'node:path'
 import { build } from 'esbuild'
 import type { Page } from 'playwright-core'

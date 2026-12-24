@@ -5,7 +5,7 @@
 // KNOWN LIMIT, kept as the first case, skipped: a step given up after LAND_MS that lands later (a busy
 // WKWebView) undoes the page that went on in its place, and Back then leaves the chat. Its landing
 // cannot be told from his own Back onto that entry, and the app never overrides a move of his
-// (coordinator, 20 Dec, J1): a late landing is the system's race, rarer than his Back, and stands.
+// (J1): a late landing is the system's race, rarer than his Back, and stands.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'

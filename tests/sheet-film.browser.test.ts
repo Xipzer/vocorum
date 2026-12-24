@@ -1,5 +1,5 @@
-// The long-press message sheet against Discord's, frame by frame from film 1 (12 Dec,
-// evidence/astra-film-01-2026-12-12: both apps on the same iPhone, four opens and closes of
+// The long-press message sheet against Discord's, frame by frame from film 1
+// (both apps on the same iPhone, four opens and closes of
 // Discord's message sheet, five of ours; rows X073 X074 X075 X076 X077).
 // - Coming up, Discord's drawn frames are 26/43/59/72/80/88/95/98% of the way, then it passes its
 //   place by about 2.3% and settles back. Ours were a frame ahead (37/52/65/76%: on the iPhone the

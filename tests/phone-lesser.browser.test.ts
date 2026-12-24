@@ -1,4 +1,4 @@
-// Astra's phone audit (18 Dec), its lesser points. 1, a finger's 44pt: a channel page tab
+// The phone audit's lesser points. 1, a finger's 44pt: a channel page tab
 // drawn round a short word (Pins, 26 wide), the Inbox tabs (30 tall) and the + of Direct messages
 // (24) answered only where they were drawn. Each now answers 44 each way round its middle.
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -33,7 +33,7 @@ const every44 = (all: { name: string; across: number; down: number }[]) => {
   for (const c of all) expect({ ...c, across: Math.min(c.across, 44), down: Math.min(c.down, 44) }, c.name).toEqual({ name: c.name, across: 44, down: 44 })
 }
 
-// A phone's Inbox has no tabs now (Discord Notifications, 19 Dec): its head's buttons are what a finger meets there.
+// A phone's Inbox has no tabs now (Discord Notifications): its head's buttons are what a finger meets there.
 test.skipIf(!ready)('phone: the channel page tabs, the Inbox head and the + of Direct messages answer 44pt', async () => {
   const p = await f.page('phone', { theme: 'dark' }, { ios: true })
   try {
@@ -85,10 +85,10 @@ for (const width of [390, 320]) {
 }
 
 // Lesser point 4 (the Inbox's head changing shape per tab on a phone) is retired: no touch surface
-// has Inbox tabs now (Discord Notifications, 19 Dec; an iPad's in the bell's popover, Navigation's iPad
+// has Inbox tabs now (Discord Notifications; an iPad's in the bell's popover, Navigation's iPad
 // policy), and its one head (Bookmarks, Reminders, More) is phone-notifications.browser.test.ts's.
 
-// Chat Touch's button audit (19 Dec): a machine's Log and Terminal (.db-machine-acts) were 32 tall in a phone's
+// A machine's Log and Terminal (.db-machine-acts) were 32 tall in a phone's
 // Machines panel, and answered only there. Each now answers 44 round its middle and looks the same.
 test.skipIf(!ready)('phone: a machine\'s Log and Terminal answer 44pt in the Machines panel', async () => {
   const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })

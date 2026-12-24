@@ -75,7 +75,7 @@ test.skipIf(!ffmpeg)('an older note gets the waveform of its audio, in its row a
   expect(await rebuildOldWaveforms(t.hub, (line) => lines.push(line))).toBe(0)
 }, 60_000)
 
-// A note as the mirror kept it from 2 Dec: its row owned by mirror-voice, no levels in the row or in
+// A note as the mirror once kept it: its row owned by mirror-voice, no levels in the row or in
 // its message.
 async function mirrored() {
   const made = await note(Buffer.from(Array.from({ length: 20 }, () => 150)).toString('base64'))

@@ -1,4 +1,4 @@
-// His quick Model menu over a connection that drops and comes back (23 Dec, on a copy of his hub): it stood open, but
+// His quick Model menu over a connection that drops and comes back (seen on a copy of a real hub): it stood open, but
 // every pick was refused with "The thread changed", and one whose list was still on its way said "The catalogue
 // changed" until he pressed Retry. What was read stands, and what was on its way is read again by itself.
 import type { Page } from 'playwright-core'

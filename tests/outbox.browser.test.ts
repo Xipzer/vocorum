@@ -68,7 +68,7 @@ const sends = (page: Page, onPost: (route: import('playwright-core').Route) => P
 // What a case's wait had before it when it gave up, added to its failure: the rows with these words as
 // the page draws them, the sends its storage keeps, what the hub has, the box, and what the case adds
 // (`more`: what its stub did). A red that comes once in many runs then says what was wrong, where it
-// said only "one row" or "not visible" (two such, 19 Dec, and nothing to tell them apart by).
+// said only "one row" or "not visible" (two such, and nothing to tell them apart by).
 const held = async (page: Page, owner: TestDevice, mark: string, more: Record<string, unknown> = {}) => JSON.stringify({
   rows: await page.locator('.messages .message').evaluateAll((rows, mark) => rows.filter((row) => (row.textContent ?? '').includes(mark))
     .map((row) => `${row.className}: ${(row.textContent ?? '').slice(0, 100)}`), mark),

@@ -1,5 +1,5 @@
 // One of several answers pressed: only that button changes. The ones beside it dimmed with it at once, and as most
-// answers come within a third of a second, every one of them seemed pressed (Xipz, 23 Dec). They cannot be pressed
+// answers come within a third of a second, every one of them seemed pressed. They cannot be pressed
 // meanwhile, keep their look for a second, and then go quiet softly.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -84,7 +84,7 @@ check('the same where the buttons are not a bot\'s row: a request to run somethi
   await p.context().close()
 }, 60_000)
 
-// Kimaki had posted one question again and again; one press answered every copy within a second (63 rows, 23 Dec).
+// Kimaki had posted one question again and again; one press answered every copy within a second (63 rows).
 check('one press that answers many copies of a question plays only where he pressed, and folds only what he sees', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Asked again' })
   const copies = []

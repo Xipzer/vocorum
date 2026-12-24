@@ -1,6 +1,6 @@
 // A role's menu (Edit, Duplicate, Delete, Copy ID) opened only on a right click. iOS sends no
 // contextmenu for a long press, so on an iPhone or an iPad Duplicate and Copy ID had no way in
-// (mobile sweep, 18 Dec: right-click-only menus). A hold opens it, as on every other row.
+// (a right-click-only menu). A hold opens it, as on every other row.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ready, startFold, type Fold } from './fold-kit.ts'

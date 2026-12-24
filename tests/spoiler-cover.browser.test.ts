@@ -1,5 +1,5 @@
-// A spoilered file of any kind is covered in the chat until he asks for it, as Discord's (Navigation's
-// find, 19 Dec): a picture and a video already were; a document, a text file, audio and a file no
+// A spoilered file of any kind is covered in the chat until he asks for it, as Discord's:
+// a picture and a video already were; a document, a text file, audio and a file no
 // longer available showed their names at once (in the row, its title, its Download's label and link),
 // and a text file was fetched and shown. Covered, nothing of the file is in the page: not its name, in
 // words or in an attribute, nor its address; a text file is not fetched. A tap shows it as any file.
@@ -23,7 +23,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 const NAMES = ['SPOILER_budget-2027.pdf', 'SPOILER_notes-on-robin.txt', 'SPOILER_call-with-lawyer.mp3', 'SPOILER_old-contract.zip']
 // The audio file is in the message in Chromium only: the test WebKit on this machine loses its page
-// the moment a player is drawn (the page's `crash` event, for audio as for video, 19 Dec), so its
+// the moment a player is drawn (the page's `crash` event, for audio as for video), so its
 // cover could be checked there but never opened. The cover is the same one for every kind.
 const AUDIO = engine === 'chromium'
 const SECRET = /budget|robin|lawyer|contract/i
@@ -63,7 +63,7 @@ for (const size of ['phone', 'desktop'] as const) {
       expect.soft(fetched.filter((u) => SECRET.test(u)), 'fetched while covered').toEqual([])
       for (const words of await covers.allInnerTexts()) expect.soft(words.trim()).toMatch(/^spoiler$/i)
       // A cover is a card wherever it stands: outside a message nothing says a card's colours, and
-      // it was a glyph and two bars on bare ground there (Navigation's find in the Workspace, 19 Dec).
+      // it was a glyph and two bars on bare ground there (in the Workspace).
       const bare = await p.evaluate(() => {
         const cover = document.createElement('button')
         cover.className = 'spoiler-file'

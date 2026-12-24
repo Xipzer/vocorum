@@ -1,6 +1,6 @@
 // A thread's member list (GET /client/channels/:id/thread-members) is for everyone who may read the
-// thread, as on Discord, not only for those who joined it: 19 Dec, he had joined 97 of 1,055 threads,
-// so nine in ten showed "Member list unavailable". Someone who may not read the thread still gets 404.
+// thread, as on Discord, not only for those who joined it: an owner joins few of his threads,
+// so most showed "Member list unavailable". Someone who may not read the thread still gets 404.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'

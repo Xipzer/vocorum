@@ -1,6 +1,6 @@
 // On touch a row's time stands straight after its header's words, on the same line, never at the row's
-// far edge or beside its buttons (Xipz, 19 Dec 20:08; the Inbox's age after its title, inbox-ages, since
-// 6 Dec). Every row of ours with a header and a time, on a phone and an iPad: an Agents row (Running,
+// far edge or beside its buttons (as the Inbox's age stands after its title,
+// inbox-ages). Every row of ours with a header and a time, on a phone and an iPad: an Agents row (Running,
 // Waiting, Failed, Done) in the Agents panel and on the Dashboard page, and a queued message. A title
 // shorter than its place (project, machine) keeps its time beside it all the same.
 

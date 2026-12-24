@@ -1,5 +1,5 @@
 // The chat says "using Claude Opus 5.6 high"; everywhere else that shows the same message said the model's id
-// ("using anthropic/claude-opus-5-6", 23 Dec 2026, a thread's card in a film). One rule (modelWords) for them all.
+// ("using anthropic/claude-opus-5-6", on a thread's card). One rule (modelWords) for them all.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 

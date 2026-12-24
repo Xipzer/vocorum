@@ -1,6 +1,6 @@
 // A thread with unread messages has Discord's white pip at the left edge of its row in the channel
 // list, the channel's own unread pip: 4 by 8, the theme's strongest text, at the list's edge (as
-// measured from his iPhone's Discord, 12 Dec). A read thread has none. On a computer and on a phone
+// measured from Discord's iPhone app). A read thread has none. On a computer and on a phone
 // as the app. FOLD_SHOTS takes the stills (fold-kit.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'

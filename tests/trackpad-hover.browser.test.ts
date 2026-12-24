@@ -1,7 +1,7 @@
 // An iPad has a finger and a trackpad, and one answer to `(hover: hover)`: no. Its trackpad lit nothing, and
 // where hover was let through for it, a finger's tap stayed lit. Hover follows the pointer last used
 // (web/src/last-input.ts): what the trackpad is over is lit, and a finger's touch puts every such light out.
-// Read from the real iPad, 21 Dec: the trackpad's moves and presses say "mouse", a finger's press "touch".
+// Read from a real iPad: the trackpad's moves and presses say "mouse", a finger's press "touch".
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -55,8 +55,8 @@ test.skipIf(!behaviour)('an iPad: the trackpad lights what it is over, and a fin
   } finally { await p.context().close() }
 }, 60_000)
 
-// But not in a message, his ruling of 22 Dec with a film of Discord's iPad: "the desktop row highlight/quick-access
-// toolbar for messages appears on iPad ... disruptive, to be honest, as it can interfere with scrolling".
+// But not in a message, as on Discord's iPad: the desktop's row highlight and quick-access
+// toolbar for messages are disruptive there, as they can interfere with scrolling.
 test.skipIf(!behaviour)("an iPad: a message is the same under the trackpad, and its actions are in its sheet, by a right click", async () => {
   const chat = await f.demo.kimaki.threads.create({ name: 'Under the trackpad' })
   const one = await chat.send('A line with a [link](https://example.com) and a block\n```ts\nconst a = 1\n```')

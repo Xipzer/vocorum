@@ -2,8 +2,8 @@
 // chat) casts a shadow from its edge, and that shadow belongs to it. Filmed
 // frame by frame (every animation frame, read in the page) while it leaves: in no frame is the
 // shadow stronger than what is left of the layer on the screen allows, and once the layer has
-// gone off the screen there is no shadow at all. On his iPhone the chat's shadow stayed on the
-// right edge for a moment after the chat had gone (Xipz, item 127): it was worn for the whole
+// gone off the screen there is no shadow at all. On an iPhone the chat's shadow stayed on the
+// right edge for a moment after the chat had gone (item 127): it was worn for the whole
 // slide and taken off only once the page had caught up with it.
 
 import fs from 'node:fs'
@@ -31,7 +31,7 @@ afterAll(async () => { if (ready) await f.stop() })
 
 async function phone(storage: Record<string, string> = {}) {
   const p = await f.page('phone', storage, { touch: true, ios: true })
-  // On his phone things move: their motion is what is filmed.
+  // On a phone things move: their motion is what is filmed.
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await f.go(p, `#/c/${chat}`)
   await p.locator('.chat-history .message', { hasText: 'The last note' }).waitFor()
@@ -149,7 +149,7 @@ for (const theme of ['vocorum', 'dark'] as const)
     } finally { await p.context().close() }
   }, 90_000)
 
-// His most common move, the swipe back: on his iPhone the chat stood still for four frames as the finger set off. The
+// The most common move, the swipe back: on an iPhone the chat stood still for four frames as the finger set off. The
 // blur of its edge shadow was as large as the screen and was worked out in the first of them. What comes up with the
 // finger is cheap to draw, and the shadow on the list is the one it was: its strength at each distance from the edge.
 test.skipIf(!behaviour)('phone: under a finger the chat casts the shadow it always did, and nothing on the move has a blur as large as the screen', async () => {

@@ -1245,7 +1245,7 @@ test.skipIf(!ready || older)('a live viewer change interrupts recording without 
 test.skipIf(!ready || older)('a note whose file the hub lost goes up again from this device and is sent, by itself', async () => {
   const { context, p, sends, uploads, record, posted, kept, box, waiting, failed } = await noteSender()
   try {
-    // What a machine going down left on 11 Dec: the upload was answered, and the file is empty.
+    // What a machine going down can leave: the upload was answered, and the file is empty.
     let emptied = 0
     await p.route('**/client/uploads', async (route) => {
       const response = await route.fetch(), file = (await response.json()) as { id: string; filename: string }

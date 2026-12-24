@@ -20,7 +20,7 @@ const routes = ['Bookmarks', 'Reminders', 'Scheduled Messages', 'Notification Se
 type Destination = typeof routes[number]
 const check = test.skipIf(!behaviour)
 
-// A phone's Inbox is Discord's Notifications page (19 Dec): its rows, no tabs; Bookmarks and Reminders
+// A phone's Inbox is Discord's Notifications page: its rows, no tabs; Bookmarks and Reminders
 // open from More or from its head.
 async function start(destination: Destination, filtered = false, via: 'more' | 'head' = 'more') {
   const p = await f.page('phone', { theme: filtered ? 'vocorum' : 'dark' }, { ios: true })

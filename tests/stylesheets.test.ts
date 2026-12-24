@@ -99,24 +99,24 @@ test('no rule styles or restyles the whole page', () => {
 })
 
 // The app moves at five speeds, named in styles/01-tokens-base.css: thirty one-off times had grown there
-// (motion index, 21 Dec 2026). A new motion takes one of them. A time that stays its own is listed here
+// (motion index). A new motion takes one of them. A time that stays its own is listed here
 // with why; a loop's round, a wait before a motion and a thing that only waits and is then there (1ms) are not speeds.
 test('a motion takes one of the shared speeds', () => {
   const own: Record<string, string> = {
     'last-read.css: last-read 1420ms linear': 'a tint that fades on one clock for every row',
     'last-read.css: 1420ms !important': 'the same, with reduced motion: a tint is not motion',
-    'composer.css: rec-rise 500ms ease-out both': "Discord's film, 12 Dec",
+    'composer.css: rec-rise 500ms ease-out both': "Discord's film",
     'composer.css: translate 300ms cubic-bezier(0.32, 0.72, 0, 1)': 'the recorder, let go of by a finger',
     'composer.css: translate 300ms cubic-bezier(0.32, 0.72, 0, 1), scale 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease': 'the recorder, let go of by a finger',
-    'send-choices.css: hold-fade 140ms ease-out': "Xipz's ruling: the hold on Send stays as it is",
-    'send-choices.css: scale 120ms': "Xipz's ruling: the hold on Send stays as it is",
+    'send-choices.css: hold-fade 140ms ease-out': "the hold on Send stays as it is, by choice",
+    'send-choices.css: scale 120ms': "the hold on Send stays as it is, by choice",
     'send-choices.css: background-color 90ms, scale 120ms cubic-bezier(0.34, 1.56, 0.64, 1)': "Xipz's choice of 22 Dec: the hold on Send as it was first",
     'send-choices.css: hold-fade 160ms 120ms ease-out both': "Xipz's choice of 22 Dec: the hold on Send as it was first",
     'send-choices.css: hold-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both': "Xipz's choice of 22 Dec: the hold on Send as it was first",
-    'send-choices.css: hold-fade 160ms ease-out': "Xipz's ruling: the hold on Send stays as it is",
+    'send-choices.css: hold-fade 160ms ease-out': "the hold on Send stays as it is, by choice",
     'send-way.css: queue-why 900ms var(--ease-out)': 'a flash that points at a line, not a move',
-    'styles/31-reactions.css: reaction-refused 500ms': "Discord's own shake, read from its web styles, 22 Dec",
-    'styles/32-emoji-picker.css: emoji-ring 250ms ease-out both': "Discord's own ring, read from its web styles, 23 Dec",
+    'styles/31-reactions.css: reaction-refused 500ms': "Discord's own shake, read from its web styles",
+    'styles/32-emoji-picker.css: emoji-ring 250ms ease-out both': "Discord's own ring, read from its web styles",
     'styles/03-user-panel.css: you-cog 1100ms linear both': "Discord's film of the cog",
     'styles/36-loading.css: mark-draw 0.6s var(--ease-out) var(--mark-wait, 0s) forwards': 'the loading mark draws itself once',
     'styles/53-offline-skeleton-gaps.css: history-edge-pull 360ms ease-out': 'one bounce that says more is coming',
@@ -146,7 +146,7 @@ test('a motion a script runs takes a shared speed too', () => {
   const own: Record<string, string> = {
     'App.tsx: 600': "how long Discord's Inbox button swells, from its stylesheet",
     'text.ts: 580': "Discord's paging and Jump to present on a computer, 60 fps captures",
-    'text.ts: 300': "where a tap sends the list, nine jumps of Discord's iPhone app, 20 Dec",
+    'text.ts: 300': "where a tap sends the list, nine jumps of Discord's iPhone app",
     'sheet-move.ts: 1000': 'a scale a finger moves along, never played',
     'Settings.tsx: Math.max(120, speed.ms * (gone ? 1 - dx / w : dx / w))': 'Page, over the way that is left',
     'TabPages.tsx: speed.ms && Math.max(120, speed.ms * Math.abs(goal - from))': 'Page, over the way that is left',
@@ -224,7 +224,7 @@ test('a control that hovering brings up is brought up only where there is hover'
 
 // The same for what hovering paints: a fill, ring or underline. iOS keeps the last tapped element
 // under :hover until something else is tapped, so a button that opened a sheet stayed lit after the
-// sheet was swiped away (Xipz, 21 Dec: his own button in the list's bar). A press, focus or open
+// sheet was swiped away (as his own button in the list's bar did). A press, focus or open
 // state written beside the hover stays where it is; only the hover moves under `(hover: hover)`.
 test('a fill that hovering paints is painted only where there is hover', () => {
   const split = (selector: string) => {
@@ -302,7 +302,7 @@ test('every token a sheet reads is set somewhere, or has a fallback', () => {
 })
 
 // `.unread` was a part's own class for an hour, the room of a value on its way, and every unread chat, server and direct
-// message was drawn as that room: a grey block that breathes (22 Dec 2026).
+// message was drawn as that room: a grey block that breathes.
 test('a word that marks many kinds of element is no part\'s own class', () => {
   const marks = new Map<string, Set<string>>(), own = new Map<string, string>()
   const plain = String.raw`(?:::?[\w-]+(?:\([^)]*\))?)*`
@@ -336,13 +336,13 @@ test('a word an element gets only at times is styled with its element, not by it
   const states = new Set<string>()
   for (const file of files.filter((f) => f.endsWith('.tsx'))) for (const [, words] of fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/[?:&|]\s*'\s([a-z][\w -]*)'/g)) for (const word of words!.split(' ')) if (word) states.add(word)
   expect(states.has('unread')).toBe(true)
-  // Of one part each, or a kind of its own that another takes on: looked through on 22 Dec 2026. Not to be added to.
+  // Of one part each, or a kind of its own that another takes on: all looked through. Not to be added to.
   const known = ['category', 'channel', 'dashboard-scrim', 'drop-after', 'drop-before', 'mention-row', 'muted', 'spoiler', 'spoiler-block']
   expect([...alone()].filter(([name]) => states.has(name) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
 })
 
 test('a part takes no class name that another sheet has already', () => {
-  // The numbered sheets share theirs. These parts add to them on purpose, as of 22 Dec 2026; a new part finds a name of its own.
+  // The numbered sheets share theirs. These parts add to them on purpose; a new part finds a name of its own.
   const known = ['author', 'button', 'channel', 'channel-start', 'composer', 'composer-box', 'dm-add', 'embed-card', 'ephemeral', 'file-link', 'footer', 'message', 'message-body', 'message-head', 'meta-line',
     'notice', 'panel-subhead', 'relay', 'sheet', 'subtext', 'text-file-body', 'titlebar-controls', 'update-progress', 'voice-strip-channel']
   expect([...alone()].filter(([name, sheets]) => sheets.size > 1 && [...sheets].some((f) => !f.startsWith('styles/')) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
@@ -356,7 +356,7 @@ test('the room for the clock at the top of the screen is asked for by one name',
 
 test('a place counted from the end names the elements it counts', () => {
   // Without a tag or a class of its own, `:nth-last-child(2)` is asked of every element of the app, wherever its rule means it,
-  // and WebKit then styles all rows of a chat again for each message that comes: a third more work with 480 rows (23 Dec 2026).
+  // and WebKit then styles all rows of a chat again for each message that comes: a third more work with 480 rows.
   const bare = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[\s>+~,(])\*?:nth-last-(?:child|of-type)[^{;]*\{/gm)].map((m) => `${file}: ${m[0].trim()}`))
   expect(bare).toEqual([])
 })

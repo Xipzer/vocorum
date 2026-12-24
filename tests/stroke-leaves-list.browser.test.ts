@@ -1,6 +1,6 @@
 // A short stroke of a trackpad on an iPad: the fingers are up again before the page has answered, and the system
-// glides on by itself. Whatever the page changes about the list then is changed under that glide (Xipz, 23 Dec: "scrolling
-// still isn't fixed on the iPad": 3 to 10 px a stroke in a chat). So neither the chat nor the channel list is touched.
+// glides on by itself. Whatever the page changes about the list then is changed under that glide (a chat then
+// went only 3 to 10 px a stroke). So neither the chat nor the channel list is touched.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { startFold, type Fold } from './fold-kit.ts'
 

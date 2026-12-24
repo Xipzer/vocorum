@@ -1,11 +1,11 @@
 // Holding the mic on a phone, as the iPhone app, with motion on, filmed every animation frame
-// (item 109, his film of 12 Dec). Discord shows the recording the moment the mic is grabbed: the
+// (item 109). Discord shows the recording the moment the mic is grabbed: the
 // bar, its red dot and "Release to Send" come with the press, whatever the microphone is doing;
-// ours showed "Opening microphone…" and no dot at 0:00 for 1.1 to 2 s on his iPhone (film 61.4 s
-// to 62.5 s), while the microphone opened. A flick between the bar and the lock showed the shut
-// lock and Send's square half faded on clocks of their own (the "shadow" he saw), and a hold of
+// ours showed "Opening microphone…" and no dot at 0:00 for 1.1 to 2 s on an iPhone,
+// while the microphone opened. A flick between the bar and the lock showed the shut
+// lock and Send's square half faded on clocks of their own (seen as a "shadow"), and a hold of
 // about a second, let go as the microphone was still opening or just after, ended in a red
-// "Nothing was recorded. Check the microphone" (item 109b, 17:32): an error on a correct hold,
+// "Nothing was recorded. Check the microphone" (item 109b): an error on a correct hold,
 // blaming a microphone that was only slow. A tap only shows how; a hold of any length ends in a
 // note or quietly in nothing; a microphone that really fails still says so.
 
@@ -129,7 +129,7 @@ async function film(p: Page) {
   return () => p.evaluate(() => { window.film.on = false; return window.film })
 }
 
-// On his phone the hold moves: its motion is what is measured, unless a test asks for it `reduced`.
+// On a phone the hold moves: its motion is what is measured, unless a test asks for it `reduced`.
 async function phone(ios = true, theme?: string, previous?: number, lengths = [182], motion: true | 'reduced' = true) {
   const p = await f.page(previous ? { width: previous, height: previous === 440 ? 956 : 740 } : 'phone', theme ? { theme } : ios ? {} : { theme: 'dark' }, { touch: true, ios, motion })
   await p.context().addInitScript(microphone)
@@ -902,8 +902,8 @@ test.skipIf(!fingers)('phone, as the app (X008): lifted towards the lock, Send i
   } finally { await p.context().close() }
 }, 120_000)
 
-// The mic held with the keyboard up (Devices, 20 Dec: in the Simulator, the keyboard went down at the press
-// and the mic moved from y 570 to 893 within 0.35 s while the finger stayed at 570; his device run of 19 Dec
+// The mic held with the keyboard up (in the Simulator, the keyboard went down at the press
+// and the mic moved from y 570 to 893 within 0.35 s while the finger stayed at 570; a run on a device
 // slid left along the old height, never reached the bin, and SENT). The hold must not move what is held:
 // the keyboard stays up for the length of it and the mic stays under the finger; a slide left past the
 // line then cancels, and nothing is sent. Here the app's keyboard goes down when the field loses the focus,

@@ -1,5 +1,5 @@
-// A person's card on a computer ends in Discord's "Message @name" field (his capture 2026-11-25
-// 06m), not a Message button: what he types there is sent to them in a direct message, which
+// A person's card on a computer ends in Discord's "Message @name" field,
+// not a Message button: what he types there is sent to them in a direct message, which
 // opens. Copy User ID stays neutral; a phone keeps its Message button. Both themes. (PROF-001)
 
 import { afterAll, beforeAll, expect, test } from 'vitest'

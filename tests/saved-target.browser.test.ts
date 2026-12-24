@@ -102,7 +102,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      // A phone's Inbox is Discord's Notifications page (19 Dec): no tabs, only due reminders on it; every
+      // A phone's Inbox is Discord's Notifications page: no tabs, only due reminders on it; every
       // reminder and the bookmarks are on the pages its head opens.
       const head = (name: string) => panel.locator('.panel-head').getByRole('button', { name, exact: true })
       if (size === 'phone') await head('Reminders').click()

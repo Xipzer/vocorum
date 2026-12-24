@@ -1,6 +1,6 @@
 // The way out of every phone and iPad sheet and page (SheetDismiss): a page pushed in from the side goes
 // back by the arrow at the start of its head, a full 44pt target. A drawer or bottom sheet on a touch
-// screen draws no X (Xipz, 18 Dec: redundant there): it goes by a pull, its grabber, a tap on the dim or
+// screen draws no X (redundant there): it goes by a pull, its grabber, a tap on the dim or
 // Back; an iPad's form sheets and popovers too (Panels.tsx panelForm). Settings keeps its own close, the
 // ringed one with Esc on its full page. Synthetic channels on a test hub; the phone and the iPad opened as
 // the apps, Discord Dark, in both engines.
@@ -102,8 +102,8 @@ for (const s of SURFACES) test.skipIf(!ready)(`${s.tablet ? 'an iPad' : 'a phone
     if (chat) expect(want).toMatchObject([{ glyph: 'arrow', end: 'start' }])
     expect(got.map(({ glyph, end, w, h }) => ({ glyph, end, w, h }))).toEqual(want)
     const host = p.locator(s.host).filter({ visible: true }).first()
-    // Settings' full page keeps its ringed close; a touch screen has no Esc key to name under it
-    // (Xipz, 19 Dec), and the user's Settings is that page too, as Discord's iPad app.
+    // Settings' full page keeps its ringed close; a touch screen has no Esc key to name under
+    // it, and the user's Settings is that page too, as Discord's iPad app.
     if (s.mode === 'ring') {
       expect(await host.locator('.settings-close').count()).toBe(1)
       expect(await host.locator('.settings-layer.dialog').count()).toBe(0)

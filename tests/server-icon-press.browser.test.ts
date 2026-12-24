@@ -71,7 +71,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on a serve
     const g = (await icon.locator('.rail-guild').boundingBox())!
     expect(c.x).toBeGreaterThanOrEqual(g.x + g.width)
     expect(c.x + c.width).toBeLessThanOrEqual(390)
-    // Discord's card (iPhone 5 Dec, 009): 12 beside the icon and level with it, 220 wide, the name 44 over a rule of 4,
+    // Discord's card (iPhone capture 009): 12 beside the icon and level with it, 220 wide, the name 44 over a rule of 4,
     // rows 44 with a hair between; an envelope, a bell and a wheel, solid and in the words' own ink.
     expect([c.x - g.x - g.width, c.y - g.y, c.width]).toEqual([12, 0, 220])
     expect(await card.evaluate((el) => ({ high: ['.sheet-head', ...[1, 2, 3].map((n) => `.sheet-item:nth-of-type(${n})`)].map((q) => el.querySelector(q)!.getBoundingClientRect().height), solid: [...el.querySelectorAll('.sheet-item > svg')].every((s) => s.getAttribute('fill') === 'currentColor'), ink: [...el.querySelectorAll('.sheet-item > svg')].every((s) => getComputedStyle(s).color === getComputedStyle(s.parentElement!).color) })))
@@ -98,7 +98,7 @@ test.skipIf(!behaviour || engine !== 'chromium')("an iPad: the held icon's card 
   } finally { await p.context().close() }
 }, 60_000)
 
-// Discord's iPhone app, 6 Dec, 120 fps: one spring both ways, from half its size at the icon.
+// Discord's iPhone app, 120 fps: one spring both ways, from half its size at the icon.
 test.skipIf(!behaviour || engine !== 'chromium')('phone: the menu grows out of the held icon and goes back into it, and a row of it opens its sheet at once', async () => {
   const p = await f.page('phone', { 'developer-mode': '1' })
   try {

@@ -547,7 +547,7 @@ test('the lines of a real page: an object of numbers, an element asked for by na
     ["const key = f('hunter2')", 'hunter2'], ['key: `hunter2hunter:${id}`', 'hunter2'], ['dbPass: `hunter:${id}`', 'hunter'], ['KEYS=keys.abcdefghij', 'abcdef']] as const) expect(masked(`## Now\n${line}\n`), line).not.toContain(secret)
 })
 
-// The rule of the round of 23 Dec: a literal beside a secret's name never shows, wherever in the line it stands; when in
+// The rule: a literal beside a secret's name never shows, wherever in the line it stands; when in
 // doubt it is hidden. Every name, in every line of code below, with every literal in the place of @, and then with what may show there.
 const spots = ['N = @', 'const N = @;', 'let N = opts.N || @', 'N = opts.N ?? @;', 'const N = f(a, @)', 'const N = f(a, @, b).c;', 'const N = await load(@)', 'N: @,', '{ size: 1, N: opts.N || @ }', 'const N = ok ? a.b : @', 'const N = ok ? @ : a.b;', 'const N = a.b + @ + c.d;', 'const N = [a.b, @]',
   'N = N + @', 'const N = (x) => @', 'N: (x) => f(x, @),', 'const N = function () { return @ }', 'const N = { prod: @ }', 'const N = { a: b.c, prod: { x: @ } }', 'const N = Math.max(a, @)', 'const N = new Map([[a, @]])', 'function f(N = @) {', 'f({ N: g(@) })',

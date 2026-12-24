@@ -56,7 +56,7 @@ test.skipIf(!behaviour)('desktop: the new-messages bar and line sit and read as 
   } finally { await p.context().close() }
 }, 240_000)
 
-// Discord's iPhone app (captures 013, 010 and 025 of 5 Dec at 3x, Dark): the words 176 to 263 of 440, 18 under the text
+// Discord's iPhone app (captures 013, 010 and 025 at 3x, Dark): the words 176 to 263 of 440, 18 under the text
 // before them and 16 over the name after them; the rules from 13 inside each edge to 9 short of the words, (110 42 47)
 // on (26 26 30); a reaction 6 under its message's words, the next name 20 under it.
 test.skipIf(!behaviour)('phone: the New messages line and a reaction stand where Discord\'s do', async () => {

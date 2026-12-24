@@ -1,5 +1,5 @@
-// Notifications, Search and what else has a Back of its own are Discord's second kind of page (his iPad
-// film of 22 Dec and its iPhone films): what a page was opened from goes with it, from 30% of the screen
+// Notifications, Search and what else has a Back of its own are Discord's second kind of page (as filmed on iPad
+// and iPhone): what a page was opened from goes with it, from 30% of the screen
 // to the left, under a finger and by itself, and it lands softly over 370 ms. Ours came in 180 ms over a
 // list that lay still, and on an iPad a page was there at once and no swipe took it off.
 

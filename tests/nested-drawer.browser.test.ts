@@ -1,5 +1,5 @@
 // Fresh phone documents: real PanelFrame, Sheet, HoldRow and browser history, synthetic mentions.
-// A phone's Inbox is Discord's Notifications page (19 Dec): its rows are `.notif-open`, with no buttons or
+// A phone's Inbox is Discord's Notifications page: its rows are `.notif-open`, with no buttons or
 // swipe on them; a hold (or the menu key) opens the row's menu, Remove Notification first.
 import fs from 'node:fs'
 import os from 'node:os'

@@ -1,4 +1,4 @@
-// A held message's sheet as Discord's iPhone (5 Dec, captures 006 and 007) and iPad (12 Dec, both ways up) draw it: a
+// A held message's sheet as Discord's iPhone (captures 006 and 007) and iPad (both ways up) draw it: a
 // fifth of the chat left behind it, a row's glyph in the ink of its words, six reactions and Add on a phone, seven and
 // Add on an iPad, 48 wide and 12 apart, the first card 46 under them. Ours left two fifths of the chat, its glyphs were
 // grey, and Reply, Forward and Bookmark wore solid shapes.

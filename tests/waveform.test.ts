@@ -94,7 +94,7 @@ test("a sent note on a phone, as Discord's: about 2.1 bars a second, at least 8,
   expect(phoneBarCount(35.2, 29)).toBe(29)
   expect(phoneBarCount(0, 29)).toBe(29)
   const at = (byte: number) => phoneBarHeight(byte / 255)
-  // Discord's heights for these bytes on his iPad (Devices, 20 Dec), in points.
+  // Discord's heights for these bytes on an iPad, in points.
   expect([0, 32, 64, 96, 128, 160, 192, 224, 255].map(at)).toEqual([3, 5, 8, 11, 14, 17, 20, 23, 26])
   for (let b = 1; b < 256; b++) expect(at(b)).toBeGreaterThanOrEqual(at(b - 1))
   // A bar takes the byte at the start of its eighth, not their mean: 40 rising bytes as 8 bars.

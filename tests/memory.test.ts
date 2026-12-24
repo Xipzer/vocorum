@@ -14,7 +14,7 @@ const built = fs.existsSync(DIST)
 // Idle with a large history; measured 135 MB on a real 370k-message hub.
 const BUDGET_MB = 160
 // What the hub holds itself (heap used): where a leak or a heavy addition shows. Measured 32 to 37
-// MB on 12 Dec with every landing of the day in.
+// MB.
 const HEAP_BUDGET_MB = 60
 const MESSAGES = 60_000
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -66,7 +66,7 @@ test.skipIf(!built)('the built hub idles under its memory budget on a large hist
   await new Promise((r) => setTimeout(r, 15_000))
   const stats = async () => (await (await fetch(`${base}/admin/stats`, { headers: admin })).json()) as { rss: number }
   // At rest, not at a moment: one reading swings about 10 MB with allocation timing (147 to 158 MB
-  // for one build on 12 Dec), so the lowest of three readings 2 s apart is checked.
+  // for one build), so the lowest of three readings 2 s apart is checked.
   const readings: Array<Record<string, number>> = []
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise((r) => setTimeout(r, 2_000))

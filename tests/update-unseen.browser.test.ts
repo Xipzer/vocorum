@@ -1,4 +1,4 @@
-// An update restarts the hub several times a day (11 times in one evening, 23 Dec 2026): nobody may see it. What is known
+// Updates can restart the hub several times a day: nobody may see it. What is known
 // at the stop is carried to the start (src/carried.ts) and stands until each bot has spoken for itself.
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,4 +1,4 @@
-// The model a new thread starts on, picked above a project channel's box (Xipz, 19 Dec): the provider
+// The model a new thread starts on, picked above a project channel's box: the provider
 // bubble and the model pill show the channel's model (the bot's first /model choice), a pick goes with
 // the first message as /new-session's model and variant, and the channel default goes as a plain
 // message. Attachments, and a bot whose /new-session takes no model, show the channel's model, read-only.
@@ -168,7 +168,7 @@ test.skipIf(!runnable)('phone: the picker is a sheet, and a local model shows it
   await p.context().close()
 }, 60_000)
 
-// A thread's Model sheet opened at once on what it knew; this one waited for the bot with nothing to see (22 Dec).
+// A thread's Model sheet opened at once on what it knew; this one waited for the bot with nothing to see.
 for (const size of ['desktop', 'phone'] as const)
   test.skipIf(!runnable)(`${size}: the picker is there at the press while the bot is slow, fills in place, and says so when it does not answer`, async () => {
     const p = await f.page(size, { theme: 'dark' })
@@ -215,7 +215,7 @@ for (const size of ['desktop', 'phone'] as const)
     await menu.waitFor({ state: 'detached' })
 
     // He picks from the list at hand and opens the picker again before the bot has answered: the pick
-    // holds, and nothing says it failed (his iPhone, 22 Dec: "Model not changed: The catalogue changed").
+    // holds, and nothing says it failed (before, an iPhone said "Model not changed: The catalogue changed").
     refuse = false
     hold = new Promise((r) => { go = r })
     const open = async () => { await pill.click(); await menu.getByRole('menuitem', { name: /^Google/ }).waitFor({ timeout: 2000 }) }

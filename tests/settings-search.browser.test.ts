@@ -55,7 +55,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
 }, 120_000)
 
 // A heading over a row that says the same, and paragraphs about what a control's own name tells
-// (Xipz, 22 Dec: one heading or one row, one short line). What is recorded and why something cannot be
+// (the rule: one heading or one row, one short line). What is recorded and why something cannot be
 // done here may take two.
 const LONGER = /^(?:Taps, clicks, scrolls, screens|This browser can’t receive push)/
 const said = (p: Page) => p.locator('.settings-content').first().evaluate((page) => {

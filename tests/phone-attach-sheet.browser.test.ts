@@ -460,7 +460,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       // Discord's bar: 68pt tall with 16pt corners, a 24pt glyph over a 12pt label. As Discord's: no
       // Camera in the bar (it is the grid's first tile), Photos before Files. With no grid under it the
       // bar spans the sheet, 8 in from each edge, its actions sharing the width: Discord's 68pt-wide
-      // card alone in the middle of a full-width drawer looked unfinished (Astra's phone audit, 18 Dec,
+      // card alone in the middle of a full-width drawer looked unfinished (the phone audit's
       // lesser point 10). Over the grid it keeps Discord's 68pt actions.
       expect(await bar(page).getByRole('button').allInnerTexts()).toEqual(['Photos', 'Files', 'Schedule', 'Voice'])
       expect([tools.h, tools.w, Math.round(tools.x + tools.w / 2)]).toEqual([68, viewport.width - 16, viewport.width / 2])
@@ -1120,7 +1120,7 @@ test.skipIf(!ready)('full photo drawer: a cancelled hold keeps the draft and a s
     expect(await shellState(page, s => s.uploads.length)).toBe(1)
     // The send is answered before the page goes. Closed with the hub's answer still on its way through
     // the stub above, the run ended with an unhandled "route.fulfill: Fetch response has been disposed"
-    // (seen at a machine load of 25, 19 Dec).
+    // (seen at a machine load of 25).
     await expect.poll(() => answered).toBe(1)
   } finally { await context.close() }
 }, 35_000)
@@ -1283,7 +1283,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a cancelled librar
   } finally { await context.close() }
 })
 
-// His 65 s screen recording, 19 Dec 13:12: the hub restarted for an update with the file on its way.
+// The hub restarted for an update with the file on its way.
 // The app's shell gives that as words ("Can't reach the hub…"), and the page took any words from the shell
 // for a refusal: a red Retry, nothing more by itself, and the message never went. A file the app could
 // not get to the hub waits, as a page's own upload does: it goes again by itself, and its message with it. A reason of the hub's own is still a refusal.

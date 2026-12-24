@@ -267,7 +267,7 @@ check('the arrow is there only when a press does something he needs', async () =
 
 // A hub on automatic updates installs its own pending versions; an app update waits only while the
 // hub is actually restarting. On a busy hub something is nearly always pending, and holding the app for
-// it kept the owner's open desktop app on an old version for hours (18 Dec, Mac on 0.2.82).
+// it kept an open desktop app on an old version for hours.
 check('a hub that updates itself does not hold the app: Restart to update installs it', async () => {
   const p = await open({ mode: 'auto', checked: checked() }, { app: APP })
   await actionsAre(p, ['Restart to update'])
@@ -352,8 +352,8 @@ check('past the grace, the title bar dialog lets Restart to update through too',
   await p.context().close()
 })
 
-// The grace and the "did not start" wait are counted on the page's monotonic clock (Date.now sweep,
-// 20 Dec): his wall clock stepping (a time sync) neither ends them early nor stretches them.
+// The grace and the "did not start" wait are counted on the page's monotonic clock, not on
+// Date.now: his wall clock stepping (a time sync) neither ends them early nor stretches them.
 check('a wall clock step does not end the grace of a run the hub stops confirming', async () => {
   const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)

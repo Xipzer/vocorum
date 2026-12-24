@@ -1,4 +1,4 @@
-// Astra's phone audit (18 Dec), lesser points 6, 8 and 10: Onyx alone on a second row of themes, a
+// The phone audit's lesser points 6, 8 and 10: Onyx alone on a second row of themes, a
 // person whose name and username are the same listed twice in the @ list ("owner owner"), and the +
 // sheet's bar a short card in the middle of an empty drawer when there is no photo grid.
 import { afterAll, beforeAll, expect, test } from 'vitest'

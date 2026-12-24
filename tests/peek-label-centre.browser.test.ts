@@ -1,7 +1,7 @@
-// "the text label sits slightly above vertical center relative to the badge... in the thread hover
-// thumbnail" (Xipz, 15 Dec). In the hover card's model line the model's name is drawn on the middle of
+// In a thread's hover card the model's name sat slightly above the middle of the badge beside
+// it. In the card's model line the name is now drawn on the middle of
 // its maker's mark and of its level box: half way up its capitals, within half a point of their
-// middles. Synthetic threads on a test hub; a computer, both themes he uses, both engines.
+// middles. Synthetic threads on a test hub; a computer, two themes, both engines.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold } from './fold-kit.ts'

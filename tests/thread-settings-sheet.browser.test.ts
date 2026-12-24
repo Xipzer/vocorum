@@ -1,4 +1,4 @@
-// A thread's settings on a phone, as Discord's Thread Settings (his film of 12 Dec): a sheet over
+// A thread's settings on a phone, as Discord's Thread Settings: a sheet over
 // the page they came from (the sheets' surface, its rounded top a little way under the status bar),
 // titled "Thread Settings" with Back to the page, and their rows grouped in cards, each with its
 // glyph. A computer keeps its "Channel settings" layer.

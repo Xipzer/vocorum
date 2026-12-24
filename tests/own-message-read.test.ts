@@ -1,5 +1,5 @@
 // His own message is no news to him. One the hub posts for him (a scheduled message, one whose files came in with the
-// phone put away) or that he sends from somewhere else turned the chat unread for himself (seen while filming, 23 Dec).
+// phone put away) or that he sends from somewhere else used to turn the chat unread for him.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'

@@ -1,10 +1,10 @@
-// The first hold of the mic after a pause (his iPhone, 19 Dec 12:17): the page froze for one frame
-// of 753 ms with no script of ours in it (his device's stall log, "mic-hold"), and holds right after
+// The first hold of the mic after a pause (on an iPhone): the page froze for one frame
+// of 753 ms with no script of ours in it (the device's stall log, "mic-hold"), and holds right after
 // were smooth. On a phone the system opens a closed microphone on the page's main thread; the
 // recorder asked for it in the press's own task, so the frame that shows the press (the recording
 // bar) waited for the microphone. A microphone kept warm from the last take (recorder.ts WARM_MS)
 // needs no opening, so holds right after were not touched by it.
-// Here the microphone's opening holds the main thread as his did (700 ms, only when no microphone is
+// Here the microphone's opening holds the main thread as it did there (700 ms, only when no microphone is
 // open). The bar must be drawn within a frame or two of the press, on a first hold after a pause
 // and on a hold right after; the recording then starts, and the device's own log times both.
 import { afterAll, beforeAll, expect, test } from 'vitest'

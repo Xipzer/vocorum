@@ -1,6 +1,6 @@
 // Every SVG under web/public is drawn by a browser as an image (an <img>, a CSS url(), a tab's
 // icon). WebKit paints an SVG <filter> inside such an image at one pixel per CSS pixel, so on a 3x
-// screen the whole drawing goes soft (Xipz, 21 Dec: Satin and Mercury blurred on his iPhone). None
+// screen the whole drawing goes soft (Satin and Mercury blurred on an iPhone). None
 // may carry a filter; scripts/app-icons.mjs draws its shadows without one.
 import fs from 'node:fs'
 import path from 'node:path'

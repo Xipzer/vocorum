@@ -26,7 +26,7 @@ async function open(withIndirect = false) {
   await p.locator('.chat-header .menu').first().tap()
   await p.locator('.inbox-button:visible').first().tap()
   const panel = p.locator('.inbox-panel')
-  // A phone's Inbox is Discord's Notifications page (19 Dec): each mention a row, tapped or held.
+  // A phone's Inbox is Discord's Notifications page: each mention a row, tapped or held.
   const row = panel.locator('.notif-open', { hasText: 'Spring planting' }).first()
   await row.waitFor({ timeout: 2500 })
   return { p, panel, row }

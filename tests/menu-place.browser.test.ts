@@ -1,4 +1,4 @@
-// A menu with more rows than there is room for (Xipz's picture of 22 Dec: the Workspace's list lay under the title bar of
+// A menu with more rows than there is room for (before, the Workspace's list lay under the title bar of
 // the app for Windows, its first row cut, and over the message box). It hangs from its control, whole, and scrolls.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, type Message, type ThreadChannel } from 'discord.js'

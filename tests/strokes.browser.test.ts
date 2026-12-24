@@ -1,5 +1,5 @@
 // The stroke log (web/src/strokes.ts): what a list did under his wheel or finger, and what happened to it on the
-// way, so a glide that ends short on his iPad names what came just before.
+// way, so a glide that ends short on an iPad names what came just before.
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -60,7 +60,7 @@ test('a stroke says what was asked and what the list did', async () => {
   } finally { await p.context().close() }
 })
 
-// His iPad's strokes came turned by 90 degrees (Xipz, 23 Dec): the list stood still, and the log had no word of why.
+// An iPad's strokes came turned by 90 degrees: the list stood still, and the log had no word of why.
 test('a stroke that asks only for sideways is kept too', async () => {
   const { p, told } = await open()
   try {

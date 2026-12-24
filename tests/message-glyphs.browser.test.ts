@@ -53,7 +53,7 @@ for (const [name, size, how, across] of [['computer', 'desktop', {}, 16], ['phon
   } finally { await p.context().close() }
 }, 60_000)
 
-// One set for every device (Xipz, 23 Dec): a menu's row wears the same drawing on a computer, an iPad and a phone, solid
+// One set for every device: a menu's row wears the same drawing on a computer, an iPad and a phone, solid
 // but for what has nothing to fill, and the bookmark is a line until something is saved.
 test.skipIf(!behaviour)('a computer, an iPad and a phone draw a message and a channel menu with the same icons', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'One set' })
@@ -86,7 +86,7 @@ test.skipIf(!behaviour)('a computer, an iPad and a phone draw a message and a ch
   for (const label of ['Mark Unread', 'Notification Settings', 'Edit Channel', 'Copy Text']) expect(computer[label]).toMatch(/^solid/)
 }, 90_000)
 
-// The bolt is Interrupt's alone beside the message box (Xipz, 23 Dec): Machines wears a server, on its button and its panel.
+// The bolt is Interrupt's alone beside the message box: Machines wears a server, on its button and its panel.
 for (const [name, size, how] of [['computer', 'desktop', {}], ['phone', { width: 440, height: 956 }, { touch: true }]] as const) test.skipIf(!behaviour)(`Machines wears the same server on its button and its panel, a ${name}`, async () => {
   const p = await f.page(size, {}, how)
   const drawn = (at: Locator) => at.locator('svg path').first().getAttribute('d')

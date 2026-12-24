@@ -1,6 +1,6 @@
 // A channel row's gear and invite are a mouse's: a wide screen with a pointer shows them on the open
-// row and on hover. A touch screen shows neither on any row, as Discord's rows have none (Xipz's
-// ruling of 19 Dec, which replaces "the open row keeps its gear" on an iPad): a hold on the row opens
+// row and on hover. A touch screen shows neither on any row, as Discord's rows have none (on an
+// iPad too, where the open row once kept its gear): a hold on the row opens
 // its menu, and the menu's Edit Channel opens what the gear opened.
 import type { Page } from 'playwright-core'
 import { expect, test } from 'vitest'

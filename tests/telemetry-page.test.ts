@@ -110,7 +110,7 @@ test('a sheet let go of is kept as it was measured, rounded, told as it is done,
     expect(r.at).toBeGreaterThanOrEqual(before)
     expect(Number.isInteger(r.m) && r.m >= 0).toBe(true)
   }
-  // Told to who listens (telemetry.ts sends it while his recording is on), not after it stopped listening.
+  // Told to who listens (telemetry.ts sends it while the recording is on), not after it stopped listening.
   expect(told).toEqual(kept.slice(0, 2))
   // As the page sends it (telemetry.ts `felt`), the hub keeps every field of it.
   const [first] = kept

@@ -1,4 +1,4 @@
-// Machines on a phone and an iPad (Xipz, 19 Dec: every control a finger uses has a 44pt reach):
+// Machines on a phone and an iPad (every control a finger uses has a 44pt reach):
 // a machine's Log and Terminal, the log's machine tabs and its Expand log are drawn small, as the
 // panel's density wants, and each still takes a finger 21px off its centre, up or down.
 

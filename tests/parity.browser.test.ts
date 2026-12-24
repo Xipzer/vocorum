@@ -108,7 +108,7 @@ test.skipIf(!ready)('the app icon and tab title follow the same inbox count with
     Object.assign(navigator, { setAppBadge: async (n: number) => void w.badges.push(n), clearAppBadge: async () => void w.badges.push(null) })
   })
   const last = () => p.evaluate(() => (window as unknown as { badges: Array<number | null> }).badges.at(-1))
-  // The icon counts each thing once, as the user panel does (lesser point 2, 19 Dec): the bell's
+  // The icon counts each thing once, as the user panel does (lesser point 2): the bell's
   // count and the robot's (agents waiting on him) together.
   const icon = (kind: string) => p.locator(`.${kind}-button`).evaluate(button => Number(button.querySelector('.num')?.textContent ?? 0))
   const inbox = async () => (await icon('inbox')) + (await icon('agents'))

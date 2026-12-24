@@ -1,5 +1,5 @@
 // The phone and iPad thread header's back control reads as Discord's: a whole left arrow, and the count of what
-// waits elsewhere in a pill over its tail, cut out of it by a ring of the header's own ground (captures of 5 Dec, 008
+// waits elsewhere in a pill over its tail, cut out of it by a ring of the header's own ground (captures 008
 // and 024: the arrow from 19, the pill from 27 and 32 down, 16 tall). Checked as a browser and as the app: nothing clips
 // the arrow, and its head and the end of its shaft stay clear of the pill.
 

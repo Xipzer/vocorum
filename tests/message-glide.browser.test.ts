@@ -1,4 +1,4 @@
-// What others and agents write comes up into the chat instead of jumping there (Xipz, 23 Dec; web/src/follow.ts rise). The
+// What others and agents write comes up into the chat instead of jumping there (web/src/follow.ts rise). The
 // list is at its newest message at once and stays there; only the rows in view move, and only where he is there to see it.
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
@@ -182,7 +182,7 @@ test.skipIf(!behaviour)('what he presses on the way stays under his finger, and 
   } finally { await p.context().close() }
 }, 60_000)
 
-// A place written under a trackpad ends his iPad's own glide (R138).
+// A place written under a trackpad ends an iPad's own glide (R138).
 test.skipIf(!behaviour)('a wheel on the way takes the list as it is: no place is written under it', async () => {
   const { thread, last } = await talk('Under his wheel')
   const p = await look(thread.id, last, { size: 'desktop' })

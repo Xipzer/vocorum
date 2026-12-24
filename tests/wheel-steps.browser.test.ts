@@ -1,4 +1,4 @@
-// A trackpad on an iPad (Xipz, 21 Dec 20:23: "basically unusable ... just the trackpad is chopped"). There a
+// Scrolling with a trackpad on an iPad was choppy. There a
 // position written by script ends the system's own glide, so while a wheel moves a list the app writes none:
 // not to follow an answer that grows, nor to hold its place as rows come and go above it.
 import type { Locator, Page } from 'playwright-core'

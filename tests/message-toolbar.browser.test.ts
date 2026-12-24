@@ -63,7 +63,7 @@ for (const theme of ['dark', 'vocorum'] as const) {
   }, 60_000)
 }
 
-// Shift held over a message, as Discord's (MES0093, Devices' capture of 21 Dec: walk/MSG-011/
+// Shift held over a message, as Discord's (MES0093, walk/MSG-011/
 // before-discord-win-classic-dark-hover-other-shift.png): the quick reactions and More give way to
 // Copy Message ID (Developer Mode), Copy Message Link, Mark Unread, Bookmark, Pin, then Add Reaction,
 // Reply, Forward and a red Delete, nine on a 28px pitch with no rule. Let go of Shift, the usual bar.

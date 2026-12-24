@@ -1,5 +1,5 @@
-// The channel list on a phone, against Discord's iPhone app (item 65; his capture of 12 Dec on a
-// 440pt phone, sizes in the parity ledger's size-phone-discord.md), with his rulings of 12 Dec:
+// The channel list on a phone, against Discord's iPhone app (item 65; captured on a
+// 440pt phone, sizes in the parity ledger's size-phone-discord.md):
 // - the You bar has Discord's form: a card tucked inside the screen (24pt each side, 56pt tall,
 //   16pt corners), his 60pt picture on its left end standing 2pt over it, his name with a chevron
 //   and a line under it. The bar carries Agents, Machines, Inbox, Scheduled and Services;

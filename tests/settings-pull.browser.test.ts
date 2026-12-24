@@ -1,5 +1,5 @@
 // A phone's thread or channel settings go with one pull down, as Discord's Thread Settings in its
-// sheet (his film of 12 Dec: Discord's whole sheet gone in 217 ms; ours took a close, then Back):
+// sheet (Discord's whole sheet is gone in 217 ms; ours took a close, then Back):
 // opened from the channel's page, the pull takes the page with it, back to the chat. A light pull
 // springs back.
 

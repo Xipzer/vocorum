@@ -1,5 +1,5 @@
 // Phone swipes, as Discord's app: right still goes back, and nothing fights a sideways scroller.
-// Left on a chat pulls no member list in (Xipz, 19 Dec: Members only from the header; on a
+// Left on a chat pulls no member list in (Members only from the header; on a
 // message it is swipe to reply, swipe-reply.browser.test.ts).
 // In the image viewer a vertical swipe throws the picture away.
 import fs from 'node:fs'
@@ -312,7 +312,7 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
   expect(mid.length, 'points with the chat on its way out').toBeGreaterThan(3)
   for (const { list, chat, top } of mid) {
     expect(top).toBe('chat')
-    // The list beneath stays still (Discord's films, 9 Dec): only the chat moves.
+    // The list beneath stays still (as in Discord's films): only the chat moves.
     expect(Math.abs(list)).toBeLessThanOrEqual(2)
   }
   expect([Math.round((await box(page, '.sidebar'))!.x), Math.round((await box(page, '.app > .chat'))!.x)]).toEqual([0, 0])
@@ -352,7 +352,7 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
 
 test.skipIf(!ready)('a row tapped while Back is still sliding the list in opens its chat, and the list does not come back over it', async () => {
   const page = await phone()
-  // His report: tap a channel and its chat dismisses itself at once. Back, then a row while the
+  // The fault: tap a channel and its chat dismisses itself at once. Back, then a row while the
   // list is still on its way in (the list was said open when that slide ended, over the new chat).
   // (From 150 ms the row is out from under the chat sliding off, where a finger can tap it.)
   for (const delay of [150, 220, 300]) {
