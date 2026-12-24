@@ -9,6 +9,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { HUB_NODE_FLAGS, type HubPaths } from './config.ts'
 import { runningPid, writePid } from './folder-owner.ts'
+import { writeWhole } from './whole-file.ts'
 
 export { runningPid }
 
@@ -275,6 +276,8 @@ export function readEnv(file: string): Record<string, string> {
 // stays as it is (the person may have changed it).
 export async function startAgent(service: AgentService, root: string, { keep = false, service: managed = true } = {}): Promise<string> {
   const manager = managed ? await serviceManager() : null
+  // From here on the manager starts it.
+  if (manager) fs.rmSync(startFile(service.pid), { force: true })
   if (manager === 'launchd' || manager === 'task') return installAgentService(service, root, keep)
   if (manager === 'systemd') {
     const file = systemdFile(service.name)
@@ -325,8 +328,30 @@ WantedBy=default.target
     child.unref()
     pid = child.pid!
     writePid(service.pid, pid)
+    writeWhole(startFile(service.pid), JSON.stringify(service))
   }
   return `in the background (pid ${pid}); it does not start after a reboot by itself`
+}
+
+// How an agent with no service manager was started, beside its process id: nothing else on this
+// computer knows it after a reboot. Its secrets stay in its env file.
+const startFile = (pid: string) => pid.replace(/pid$/, 'start.json')
+
+/** Starts the agents in these folders that ran in the background and ended with the computer. One that was stopped stays so. One that does not start is said, and stops nothing: the hub is back without it. */
+export async function startAgentsAgain(...roots: string[]): Promise<string[]> {
+  const started: string[] = []
+  for (const root of roots) for (const name of fs.existsSync(root) ? fs.readdirSync(root).filter((file) => file.endsWith('.start.json')) : []) {
+    try {
+      const service = JSON.parse(fs.readFileSync(path.join(root, name), 'utf8')) as AgentService
+      // In a folder that was copied or moved by hand it names the agent of the old place.
+      if (startFile(service.pid) !== path.join(root, name) || runningPid(service.pid)) continue
+      await startAgent(service, root, { service: false })
+      started.push(service.description)
+    } catch (error) {
+      console.error(`The agent of ${path.join(root, name)} did not start: ${(error as Error).message}`)
+    }
+  }
+  return started
 }
 
 // Stops it and waits until it has ended; its definition stays, so it starts again with startAgent or
@@ -348,6 +373,7 @@ export async function stopAgent(service: { name: string; pid: string; port: numb
   }
   if (manager === 'launchd') await gone(async () => (await launchdState(service.name)) === null, 20_000)
   if (manager === 'task') await gone(async () => (await pidOnPort(service.port)) === null, 10_000)
+  fs.rmSync(startFile(service.pid), { force: true })
   const pid = runningPid(service.pid)
   if (!pid) return
   process.kill(pid)

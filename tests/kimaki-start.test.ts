@@ -5,11 +5,12 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
 import { kimakiSetup } from '../src/kimaki-setup.ts'
 import { uninstall } from '../src/leave.ts'
-import { runningPid } from '../src/platform.ts'
+import { awayHere } from '../src/connect-machine.ts'
+import { runningPid, startAgent, startAgentsAgain } from '../src/platform.ts'
 import { startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -85,6 +86,56 @@ test.skipIf(!linux)('a number the computer has given to another program since is
   } finally { other.kill() }
 })
 
+// With no service manager only `vocorum restart` runs then (the @reboot line), and it started the hub alone.
+test.skipIf(!linux)('after a reboot the agent starts again with the hub, once, and is named while it is away', async () => {
+  const before = pid()
+  process.kill(before)
+  await expect.poll(pid).toBeNull()
+  expect(await startAgentsAgain(t.paths.root, path.join(t.paths.root, 'talk'))).toEqual(['Kimaki on Vocorum (desk)'])
+  expect(pid()).toBeGreaterThan(0)
+  expect(pid()).not.toBe(before)
+  expect(await startAgentsAgain(t.paths.root)).toEqual([])
+  expect(await awayHere({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.localUrl).port) }, t.paths, ['laptop', 'desk'])).toBe('desk')
+  expect(await awayHere(loadConfig(t.paths)!, t.paths, ['laptop'])).toBeNull()
+})
+
+test.skipIf(!linux)('one that cannot start stops neither the others nor the hub, and one of another folder is not started', async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const here = path.join(t.paths.root, 'kimaki.start.json'), other = path.join(t.paths.root, 'talk'), copied = path.join(t.paths.root, 'copied')
+  const service = JSON.parse(fs.readFileSync(here, 'utf8'))
+  try {
+    for (const dir of [other, copied]) fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(other, 'half.start.json'), '{"pid":')
+    fs.writeFileSync(path.join(other, 'talk.start.json'), JSON.stringify({ ...service, name: 'talk', pid: path.join(other, 'talk.pid'), command: ['/no/such/node'] }))
+    process.kill(pid())
+    await expect.poll(pid).toBeNull()
+    // A folder that was copied names the agent of the first one, with its key.
+    fs.copyFileSync(here, path.join(copied, 'kimaki.start.json'))
+    expect(await startAgentsAgain(copied)).toEqual([])
+    expect(pid()).toBeNull()
+    expect(await startAgentsAgain(other, t.paths.root)).toEqual(['Kimaki on Vocorum (desk)'])
+    expect(said.mock.calls.map(([line]) => String(line).slice(0, String(line).indexOf(' did not start'))).sort()).toEqual([`The agent of ${path.join(other, 'half.start.json')}`, `The agent of ${path.join(other, 'talk.start.json')}`])
+  } finally {
+    said.mockRestore()
+    for (const dir of [other, copied]) fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Else each `vocorum restart` would start a second one beside the service's.
+test.skipIf(!linux)('once a service manager keeps an agent, nothing else starts it', async () => {
+  const dir = path.join(t.paths.root, 'managed')
+  fs.mkdirSync(dir)
+  const service = { ...JSON.parse(fs.readFileSync(path.join(t.paths.root, 'kimaki.start.json'), 'utf8')), name: 'managed-try', pid: path.join(dir, 'kimaki.pid') }
+  fs.writeFileSync(path.join(dir, 'kimaki.start.json'), JSON.stringify(service))
+  const none = fs.readFileSync(path.join(bin, 'systemctl'), 'utf8')
+  systemctl('exit 0')
+  try {
+    expect(await startAgent(service, dir)).toContain('systemd user unit')
+    expect(await startAgentsAgain(dir)).toEqual([])
+    expect(runningPid(service.pid)).toBeNull()
+  } finally { fs.writeFileSync(path.join(bin, 'systemctl'), none, { mode: 0o755 }) }
+})
+
 test.skipIf(!linux)('uninstall names the Kimaki that runs in the background, and stops it', async () => {
   const running = pid()
   const steps = async (execute: boolean) => (await uninstall(null, t.paths, { execute, deleteData: false, repo: '/nowhere' })).steps.filter((s) => s.step === 'process')
@@ -93,4 +144,6 @@ test.skipIf(!linux)('uninstall names the Kimaki that runs in the background, and
   await steps(true)
   expect(pid()).toBeNull()
   expect(await steps(false)).toEqual([])
+  // Stopped on purpose: it stays so.
+  expect(await startAgentsAgain(t.paths.root)).toEqual([])
 })

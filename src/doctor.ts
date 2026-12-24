@@ -12,6 +12,7 @@ import { promisify } from 'node:util'
 import { createClient } from '@libsql/client'
 import { openSqlite } from './sqlite.ts'
 import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { awayHere } from './connect-machine.ts'
 import { drivers } from './full-access.ts'
 import { folderOwner } from './folder-owner.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
@@ -249,7 +250,9 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     const twin = fs.existsSync(paths.twinDb) ? openSqlite(paths.twinDb) : null
     try {
       const bots = (await hubDb.execute('SELECT machine FROM bots WHERE revoked_at IS NULL').catch(() => ({ rows: [] }))).rows.map((r) => String(r['machine']))
-      add('bots', bots.length ? 'ok' : 'warn', bots.length ? `active: ${bots.join(', ')}` : 'no bots yet', bots.length ? undefined : 'vocorum kimaki setup <machine> (a Kimaki on this machine), or vocorum bots add <machine> --out <file> for another bot')
+      const away = typeof latency === 'number' ? await awayHere(config, paths, bots) : null
+      if (away) add('bots', 'warn', `active: ${bots.join(', ')}, but ${away} is not connected now`, 'vocorum kimaki connect')
+      else add('bots', bots.length ? 'ok' : 'warn', bots.length ? `active: ${bots.join(', ')}` : 'no bots yet', bots.length ? undefined : 'vocorum kimaki setup <machine> (a Kimaki on this machine), or vocorum bots add <machine> --out <file> for another bot')
       if (!listener && config.localAccess === 'open') add('devices', 'ok', 'this computer needs no pairing')
       else add('devices', devices ? 'ok' : 'warn', `${devices} paired`, devices ? undefined : 'vocorum pair phone')
       if (twin) {

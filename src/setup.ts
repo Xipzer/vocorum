@@ -16,7 +16,7 @@ import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
-import { cmdPath, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
+import { cmdPath, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
 
 export { serviceManager }
 
@@ -125,7 +125,10 @@ export async function restartHub(paths: HubPaths, repo: string, within = 30, las
     latency = await hubLatency(config, paths)
   }
   if (typeof latency !== 'number') throw new Error(`The hub did not come back within ${within} s. ${installed && manager === 'systemd' ? `journalctl --user -u ${unit} -n 50` : `See the end of ${path.join(paths.root, 'hub.log')}`}`)
-  return { unit, seconds: Math.round(performance.now() - started) / 1000 }
+  const seconds = Math.round(performance.now() - started) / 1000
+  // After a reboot nothing else starts the agents that no service manager keeps.
+  await startAgentsAgain(paths.root, path.join(paths.root, 'talk'))
+  return { unit, seconds }
 }
 
 // Why a hub that did not start says it stopped: the last error it logged since `from` (a byte count),
@@ -489,6 +492,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
           await new Promise((r) => setTimeout(r, 500))
           latency = await hubLatency(config, paths)
         } while (latency === null && backgroundPid(paths) && performance.now() - began < wait * 1000)
+        if (typeof latency === 'number') await startAgentsAgain(paths.root, path.join(paths.root, 'talk'))
         log({ step: 'start', status: typeof latency === 'number' ? 'done' : 'failed', detail: typeof latency === 'number' ? `in the background, answering in ${latency} ms (log: ${path.join(paths.root, 'hub.log')})` : backgroundPid(paths) ? `the hub is still starting after ${wait} s` : ['the hub did not start', lastWords(paths, from)].filter(Boolean).join(': '), ...(typeof latency !== 'number' && { fix: `tail -50 ${path.join(paths.root, 'hub.log')}` }) })
       }
     } else log({ step: 'start', status: 'already', detail: typeof latency === 'number' ? `answering in ${latency} ms` : `starting (pid ${starting?.pid})` })

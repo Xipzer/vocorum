@@ -118,6 +118,13 @@ const refuseByHand = (machine: string) => new HttpError(409, `This computer is a
 export const runs = (config: HubConfig, paths: HubPaths, machine: string) => fetch(`http://127.0.0.1:${config.port}/admin/machines`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
   .then(async (r) => ((await r.json()) as { online: string[] }).online.includes(machine), () => false)
 
+/** The agent the hub set up on this computer, when it does not answer the hub now. Another computer may just be asleep. */
+export async function awayHere(config: HubConfig, paths: HubPaths, machines: string[]): Promise<string | null> {
+  const ours = (name: string) => { try { return /^# kimaki: /m.test(fs.readFileSync(path.join(paths.root, `${name}.env`), 'utf8')) } catch { return false } }
+  const here = machines.find((name) => name !== ADMIN_MACHINE && name !== TALK_MACHINE && ours(name))
+  return here && !(await runs(config, paths, here)) ? here : null
+}
+
 export async function connectMachine(config: HubConfig, paths: HubPaths, options: { machine?: string; log?: (line: string) => void } = {}) {
   const { hasPrograms, installPrograms, kimakiSetup } = await import('./kimaki-setup.ts')
   const { readJson, writeJson } = await import('./discord/local.ts')
