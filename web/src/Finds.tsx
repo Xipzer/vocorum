@@ -17,7 +17,7 @@ import { Empty } from './Empty.tsx'
 import { when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
-import { failureText } from './failure.ts'
+import { couldNotRead } from './failure.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { keepFrom, scrollerOf, usePlaceBack } from './list-place.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
@@ -91,7 +91,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     } catch (e) {
       const denied = refused(e)
       if (denied) kept.drop(query)
-      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: failureText(e, "Couldn't load the results.") })
+      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: couldNotRead("Couldn't load the results.", e) })
     }
   }, [query, order, within, context, access, keep])
   useEffect(() => {

@@ -10,7 +10,7 @@ import { capped, MachineFace, limitMoney, spendText } from '../Accounts.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
-import { because } from '../failure.ts'
+import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName } from '../store.ts'
@@ -179,7 +179,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
             },
             (e: Error) => {
               if (refused(e)) kept.drop('')
-              if (live) (refused(e) && setAccounts(null), setError(because('Couldn’t load the limits.', e)))
+              if (live) (refused(e) && setAccounts(null), setError(couldNotRead('Couldn’t load the limits.', e)))
             },
           )
         : setAccounts([])

@@ -8,7 +8,7 @@ import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { because } from './failure.ts'
+import { couldNotRead } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { PressButton } from './PressButton.tsx'
@@ -152,7 +152,7 @@ export function SecretsPage() {
   const load = () => {
     const viewer = store.viewerGuard()
     setUnread(null)
-    void api.secrets().then((r) => { if (viewer()) setSecrets(r.secrets) }, (e) => setUnread(because("Couldn't load your secrets.", e)))
+    void api.secrets().then((r) => { if (viewer()) setSecrets(r.secrets) }, (e) => setUnread(couldNotRead("Couldn't load your secrets.", e)))
   }
   const { here } = useConfirmers()
   // eslint-disable-next-line react-hooks/exhaustive-deps

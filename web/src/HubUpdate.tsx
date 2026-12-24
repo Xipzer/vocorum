@@ -5,7 +5,7 @@ import { api, type DeviceInfo, type HubUpdate } from './api.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { deviceIcon } from './device-icon.ts'
-import { because } from './failure.ts'
+import { couldNotRead } from './failure.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
@@ -118,6 +118,8 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const restart = !first && !loading && !hubError && !!app
   const error = hubError || appError || failed
   const waiting = first || restart
+  // The label says that it could not check; under it, why, unless the hub is away: the bar above says that.
+  const why = hubError && couldNotRead('', hubError)
   const canCheck = desktopUpdates || (owner && !manual && hub?.mode !== 'off')
   // A hub on automatic updates keeps its installs apart, and says when the next one may start.
   const alone = hub?.mode === 'auto' && hub.kept_until && hub.kept_until > Date.now() ? clock(new Date(hub.kept_until)) : null
@@ -159,7 +161,7 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     {manual && <p className="settings-note">{checked.reason}</p>}
     {blocked && <ErrorNote className="settings-feedback bad">{blocked}</ErrorNote>}
     {failed && !hubError && <ErrorNote className="settings-feedback bad">The hub kept its previous version. {run.error}</ErrorNote>}
-    {hubError && <ErrorNote className="settings-feedback bad">{hubError}</ErrorNote>}
+    {why && <ErrorNote className="settings-feedback bad">{why}</ErrorNote>}
     {appError && <ErrorNote className="settings-feedback bad">{appError}</ErrorNote>}
     {!installing && hub?.agent && <AgentVersion agent={hub.agent} />}
     {!installing && <ChangeList days={changes(status)} />}
@@ -249,7 +251,7 @@ function Devices({ status }: { status: Status }) {
       if (!live || !viewer()) return
       setDevices(r.devices)
       setError(null)
-    }, e => { if (live) setError(because("Couldn't load your devices.", e)) })
+    }, e => { if (live) setError(couldNotRead("Couldn't load your devices.", e)) })
     return () => { live = false }
   }, [hub?.checked, latest?.seq, retry])
   const apps = devices?.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current))

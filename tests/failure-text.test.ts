@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { appSaid, because, failureText, reasonFor } from '../web/src/failure.ts'
+import { appSaid, because, couldNotRead, failureText, reasonFor } from '../web/src/failure.ts'
 
 const refused = (status: number, message: string, reason?: string) => Object.assign(new Error(message), { status, reason })
 
@@ -28,6 +28,11 @@ test('a hub that is away says so in the app too, and what it could not reach its
   expect(because('The message was not pinned.', away)).toBe("The message was not pinned. Can't reach the hub. Check the connection and try again.")
   expect(failureText(refused(504, 'The machine did not answer in time'))).toBe('The machine did not answer in time')
   for (const raw of ['Bad gateway', 'connect ECONNREFUSED 127.0.0.1:41999', 'Could not check for updates: fetch failed']) expect(failureText(refused(502, raw))).toBe('That didn’t work.')
+})
+
+test('what could not be loaded gives a refusal as its reason, and not once more that the hub is away', () => {
+  for (const away of [refused(502, "Can't reach the hub. Check the connection and try again."), refused(0, "Can't reach the hub."), new TypeError('Failed to fetch')]) expect(couldNotRead("Couldn't load your devices.", away)).toBe("Couldn't load your devices.")
+  expect(couldNotRead("Couldn't load your devices.", refused(403, 'Missing permissions'))).toBe("Couldn't load your devices. You don’t have permission.")
 })
 
 test('a browser\'s own error says nothing of its own, whatever its name', () => {

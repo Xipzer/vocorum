@@ -15,7 +15,7 @@ import { authorName, store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
 import { together } from './text.ts'
-import { failureText } from './failure.ts'
+import { couldNotRead } from './failure.ts'
 
 export type ReactionSummary = { emoji: string; count: number; me: boolean }
 
@@ -119,7 +119,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
     setFailed(null)
     api.reactors(channelId, messageId, emoji, after, PAGE).then(
       (page) => mine === job.current && setShown((s) => ({ of: messageId, emoji, users: after && s?.of === messageId && s.emoji === emoji ? [...s.users, ...page] : page })),
-      (e: Error) => mine === job.current && setFailed(failureText(e)),
+      (e: Error) => mine === job.current && setFailed(couldNotRead("Couldn't load who reacted.", e)),
     ).finally(() => mine === job.current && (busy.current = false))
   }
   // The summary is a new object whenever this emoji's reactions change: its people are read again.

@@ -8,7 +8,7 @@ import { FormError } from '../ErrorNote.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../LoadingRows.tsx'
-import { because, failureText } from '../failure.ts'
+import { couldNotRead, failureText } from '../failure.ts'
 import { Icon } from '../icons.tsx'
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { Switch } from '../Switch.tsx'
@@ -164,7 +164,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
         (e: unknown) => {
           if (refused(e)) kept.drop(range)
           // Not the numbers of the range he came from.
-          if (live) (setReport(kept.get(range) ?? null), setUnread(true), setError(because('Couldn’t load the counts.', e)))
+          if (live) (setReport(kept.get(range) ?? null), setUnread(true), setError(couldNotRead('Couldn’t load the counts.', e)))
         },
       )
     return () => void (live = false)

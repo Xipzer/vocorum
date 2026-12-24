@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { onIncoming, store, useStore } from './store.ts'
 import { api, type Message } from './api.ts'
-import { because } from './failure.ts'
+import { couldNotRead } from './failure.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
 
 const pending = new Map<string, readonly string[]>()
@@ -80,7 +80,7 @@ export function usePins(channelId: string, key = '', acknowledge = false) {
     }, (e: unknown) => {
       if (!live) return
       if (refused(e)) lists.drop(channelId)
-      setView({ channelId, access, error: because('Couldn’t load the pinned messages.', e) })
+      setView({ channelId, access, error: couldNotRead('Couldn’t load the pinned messages.', e) })
     })
     return () => { live = false; off() }
   }, [channelId, access, key, acknowledge, attempt])

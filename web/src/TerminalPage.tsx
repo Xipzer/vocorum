@@ -22,7 +22,7 @@ import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Outlines, Unread } from './LoadingRows.tsx'
-import { because } from './failure.ts'
+import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string } | null }
@@ -53,7 +53,7 @@ function useStatus(machine: string) {
   const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s); setProblem((was) => (was?.unread ? null : was)) }, (e) => {
     // It has a category here, but no bot of it has ever come.
     if (e instanceof ApiError && e.status === 404) setStatus(ABSENT)
-    else setProblem((was) => (was && !was.unread ? was : { words: (e instanceof ApiError && e.reason && REASON[e.reason]) || because("Couldn't load its state.", e), unread: true }))
+    else setProblem((was) => (was && !was.unread ? was : { words: (e instanceof ApiError && e.reason && REASON[e.reason]) || couldNotRead("Couldn't load its state.", e), unread: true }))
   }), [machine])
   useEffect(() => {
     void read()

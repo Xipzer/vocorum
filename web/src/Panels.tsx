@@ -38,7 +38,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
 import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
-import { failureText, because } from './failure.ts'
+import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
@@ -727,7 +727,7 @@ function useMentions(guildId?: string, channelId?: string) {
     const current = () => live && access === store.data.accessVersion
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
       if (current()) setMentions(r.mentions.filter(m => !dismissed.has(m.message.id)))
-    }, (e: Error) => { if (current()) setError(because("Couldn't load your mentions.", e)) }).finally(() => {
+    }, (e: Error) => { if (current()) setError(couldNotRead("Couldn't load your mentions.", e)) }).finally(() => {
       if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
     })
     return () => { live = false }
@@ -2421,7 +2421,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   // The last exchange and who answered move with every message in these threads: read again then.
   const lasts = useLasts()
   const activity = [channelId, ...(links ?? []).map((l) => l.id)].map((id) => (threads?.some((t) => t.id === id) && lasts[id]) || '').join()
-  const load = () => void store.loadLinks(channelId).then(() => setError(null), (e: Error) => setError(because('The linked sessions were not read.', e)))
+  const load = () => void store.loadLinks(channelId).then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the linked sessions.", e)))
   useEffect(load, [channelId, activity])
   const own = threads?.find((t) => t.id === channelId)
   const names = (text: string) =>

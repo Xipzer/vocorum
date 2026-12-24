@@ -55,3 +55,8 @@ export const failureText = (error: unknown, fallback = 'That didn’t work.') =>
 
 /** `what` was not done, and why where there is a reason for him: "The message was not pinned. It is no longer there." */
 export const because = (what: string, error: unknown) => stopped(error) ? (error as Error).message : `${what} ${reasonOf(error)}`.trim()
+
+const AWAY = /\b(reach|connect to) the hub\b/i
+/** `what` could not be loaded, for NotLoaded.tsx. A hub that is away is no reason of its own: the app says that once, above
+ *  everything, and Retry stands beside this. A refusal is ("You don’t have permission."). */
+export const couldNotRead = (what: string, error: unknown) => AWAY.test(reasonOf(error)) ? what : because(what, error)

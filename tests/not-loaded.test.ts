@@ -7,7 +7,7 @@ import { expect, test } from 'vitest'
 const root = path.resolve(import.meta.dirname, '../web/src')
 const files = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.tsx$/.test(f)).map((f) => ({ f, text: fs.readFileSync(path.join(root, f), 'utf8') }))
 // "Couldn't load the messages.", "Could not be shown": what a read says when nothing comes of it.
-const UNREAD = /(?:[Cc]ould(?:n(?:['’]|&apos;)t| not)) (?:be )?(?:load|read|show)(?:ed|n)?\b/
+const UNREAD = /(?:[Cc]ould(?:n(?:['’]|&apos;)t| not)) (?:be )?(?:load|read|show)(?:ed|n)?\b|\b(?:was|were) not (?:read|loaded)\b/
 
 test('nothing that could not be loaded is a red note', () => {
   const red = files.flatMap(({ f, text }) => [...text.matchAll(/<(ErrorNote|FormError)\b[\s\S]*?<\/\1>/g)].filter((m) => UNREAD.test(m[0])).map((m) => `${f}: ${m[0].slice(0, 120)}`))

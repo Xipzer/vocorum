@@ -2,7 +2,7 @@
 // submenus (Discord's nested menus, opening to the right), and for many threads one dialog that
 // sets both. Every change is the bot's own /model (models.ts).
 
-import { because } from './failure.ts'
+import { because, couldNotRead } from './failure.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { Outlines } from './LoadingRows.tsx'
 import { api, botAnswered, type ThreadModel } from './api.ts'
@@ -97,7 +97,7 @@ function nowRow(model: ThreadModel | undefined): SheetAction[] {
   return model ? [{ label: modelName(model), sub: model.effort && model.effort !== 'default' ? levelName(model.effort) : undefined, art: <ProviderMark model={model} size={18} />, radio: true, checked: true, run: () => {} }] : []
 }
 export const waiting = (label: string): SheetAction[] => [{ label, loading: true, disabled: true, run: () => {} }]
-export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: because("Couldn't load.", e), failed: true, run: () => {} }]] })
+export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: couldNotRead("Couldn't load.", e), failed: true, run: () => {} }]] })
 
 /** A thread's Model sheet, open at once on the model the app knows; the bot's list fills it in
  *  place (his bot is on another machine: waiting for it before the sheet, he gave up). */
@@ -226,7 +226,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
     const load = () => current() && void commonModels(ready, query.trim()).then(models => {
       if (active && current()) setList(models)
     }, e => {
-      if (active && viewer()) setError(because('The models were not read.', e))
+      if (active && viewer()) setError(couldNotRead("Couldn't load the models.", e))
     })
     const timer = window.setTimeout(load, query ? 180 : 0)
     return () => { active = false; window.clearTimeout(timer) }
@@ -244,7 +244,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       const level = levels.find(l => l.value === usual)?.value ?? levels.find(l => l.value === 'none')?.value ?? levels[0]!.value
       setPick(current => current === request ? { model, levels, level } : current)
     } catch (e) {
-      const error = because('The reasoning levels were not read.', e)
+      const error = couldNotRead("Couldn't load the reasoning levels.", e)
       setPick(current => current === request ? { ...request, error } : current)
     }
   }

@@ -27,7 +27,7 @@ import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { useAwaySaid } from './hub-away.ts'
-import { because } from './failure.ts'
+import { because, couldNotRead } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
 const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
@@ -306,7 +306,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const [error, setError] = useState<string | null>(null)
   // What the last action from here did, shown on that service's page.
   const [outcome, setOutcome] = useState<{ unit: string; did: ServiceOutcome } | null>(null)
-  const load = () => void store.loadServices().then(() => setError(null), (e: Error) => setError(because("Couldn't load the services.", e)))
+  const load = () => void store.loadServices().then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the services.", e)))
   useEffect(load, [])
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
@@ -496,6 +496,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
   const [events, setEvents] = useState<ServiceEvent[] | null>(null)
   const [cpu, setCpu] = useState<number | null>(null)
   const [sheet, setSheet] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
+  const [reads, setReads] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const logged = useStore((d) => d.state?.features?.includes(SERVICE_LOG_FEATURE) === true)
   const [reading, setReading] = useState(false)
@@ -513,13 +514,14 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
     Promise.all([api.serviceEvents(unit), job ? api.serviceEvents(job.unit) : Promise.resolve({ events: [] })]).then(
       ([a, b]) => {
         if (!live || signal.aborted) return
+        setError(null)
         setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at))
         setCpu(a.usage?.cpu ?? null)
       },
-      (e: Error) => { if (live && !signal.aborted) setError(because('What it did was not read.', e)) },
+      (e: Error) => { if (live && !signal.aborted) setError(couldNotRead("Couldn't load what it did.", e)) },
     )
     return () => { live = false }
-  }, [unit, signal, job?.unit, done])
+  }, [unit, signal, job?.unit, done, reads])
   // What it takes now, again every 15 s while it is looked at.
   const runs = service?.kind === 'service' && service.status === 'running'
   useEffect(() => {
@@ -602,7 +604,8 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
               ))}
               <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />
             </div>
-            <FormError>{refused ?? error}</FormError>
+            <FormError>{refused}</FormError>
+            {error && !refused && <NotLoaded line reads={() => setReads((n) => n + 1)}>{error}</NotLoaded>}
             <dl className="service-facts num" data-count={facts.filter(Boolean).length}>
               {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>

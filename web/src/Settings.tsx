@@ -52,7 +52,7 @@ import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { because } from './failure.ts'
+import { couldNotRead } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, canArrange, channelIcon, P } from './perms.ts'
@@ -849,7 +849,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     api.devices().then((result) => {
       if (current() && request === revision.current) setDevices(result.devices.map(d => ({ ...d, name: names.current.get(d.id) ?? d.name })))
     }, (e: unknown) => {
-      if (current() && request === revision.current) setUnread(because("Couldn't load your devices.", e))
+      if (current() && request === revision.current) setUnread(couldNotRead("Couldn't load your devices.", e))
     })
     // The page is keyed by access revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
