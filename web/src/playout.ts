@@ -56,6 +56,8 @@ function gapBefore(p: Playout, now: number, frame: number): Gap | null {
     p.lost = 0
   }
   if (dry) p.begun = { gap: now - p.next, from: now, came: 0, ahead: 0 }
+  // Let go of while there was still something to play: no part of a gap that comes later.
+  else if (!p.begun) p.lost = 0
   if (p.begun) {
     p.begun.ahead = Math.max(p.begun.ahead, p.begun.came - (now - p.begun.from))
     p.begun.came += frame

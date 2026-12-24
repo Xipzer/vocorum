@@ -249,6 +249,15 @@ test('a voice that stood still is told, for how long and why; a pause of the spe
   expect(app.told).toHaveLength(1)
   expect((app.told[0] as { ms: number }).ms).toBeGreaterThan(2800)
 
+  // The app let go of some while there was still sound to play: the pause after it is the speaker's.
+  const earlier = run()
+  earlier.speak(50)
+  droppedInApp(earlier.p, 100)
+  earlier.speak(50)
+  earlier.f.ctx.currentTime += 1.5
+  earlier.speak(50)
+  expect(earlier.told).toEqual([])
+
   // The sound comes, and the device's clock does not move.
   const stuck = run()
   stuck.speak(50)
