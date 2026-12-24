@@ -192,6 +192,22 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await general.send({ content: 'a silent status line', flags: MessageFlags.SuppressNotifications })
   await general.send('now every message counts')
   expect((await expectPush('message')).payload.body).toBe('now every message counts')
+  // Without its marks, and with names: an agent writes nearly every message this way.
+  const vault = await bot.guilds.cache.first()!.channels.create({ name: 'vault' })
+  const say = `**Done.** See \`run_all.ts\` and [the page](https://example.com/a) in <#${general.id}>, not <#${vault.id}>, says <@${t.config.botUserId}>`
+  await laterOn()
+  await general.send(say)
+  expect((await expectPush('message')).payload.body).toBe('Done. See run_all.ts and the page in #general, not #vault, says @Kimaki')
+  await laterOn()
+  await general.send('```sh\npnpm test\n```')
+  expect((await expectPush('message')).payload.body).toBe('pnpm test')
+  // A channel he may not see is not named to him.
+  const can = t.hub.access.can.bind(t.hub.access)
+  t.hub.access.can = async (user, channel, perm) => channel !== vault.id && can(user, channel, perm)
+  await laterOn()
+  await general.send(say)
+  expect((await expectPush('message')).payload.body).toContain('in #general, not #channel, says')
+  t.hub.access.can = can
   // A run's model by name, as the chat has it.
   await laterOn()
   await general.send('Tests pass\n-# *kimaki ⋅ 12s ⋅ 4% ⋅ claude-opus-5-6#high*')

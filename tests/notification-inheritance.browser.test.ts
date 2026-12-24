@@ -26,7 +26,7 @@ const label = { mentions: 'Only @mentions', nothing: 'Nothing', all: 'All messag
 async function notices(levels: Levels, gap: number) {
   const hub = {
     options: { config: { ownerUserId: viewers[0] } }, guildIds: new Set([guild.id]), guilds: [guild],
-    boards: { isCarrier: async () => false }, dms: { get: () => null },
+    boards: { isCarrier: async () => false }, guests: { alerted: () => [], tells: () => true, place: (_: string, where: object) => where, is: () => false }, dms: { get: () => null },
     access: { can: async () => true, listed: async () => true, isCurrent: () => true,
       view: async () => ({ listed: new Map([[channel.id, 1n]]) }) }, presence: { doNotDisturb: () => false },
     store: { notificationSettings: async (id: string) => settings(levels, id), notificationSettingsNow: (id: string) => settings(levels, id),
@@ -34,6 +34,7 @@ async function notices(levels: Levels, gap: number) {
     twin: { prisma: {
       channel: { findUnique: async () => ({ id: channel.id, name: channel.name, guildId: guild.id, parentId: null }) },
       guildMember: { findMany: async () => members },
+      user: { findMany: async () => viewers.map((id) => ({ id, username: `Reader ${id}`, globalName: null })) },
       message: { findUnique: async ({ where }: { where: { id: string } }) => ({
         channelId: channel.id, authorId: '103', components: '[]', type: 0, flags: 0,
         content: where.id === '201' ? '<@101> <@102>' : '<@&130>',

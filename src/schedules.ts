@@ -315,7 +315,7 @@ export class Schedules {
     // A reminder: only about something the person can still see.
     if (!(await this.hub.access.listed(s.user_id, s.channel_id))) throw new Error('The channel is no longer visible')
     const { payload, excerpt } = await this.reminder(s)
-    await this.hub.notifications.pushAll(payload, { userId: s.user_id, reminderExcerpt: excerpt, refreshExcerpt: async () => (await this.withMessages(s.user_id, [s]))[0]?.message?.content, about: s.id })
+    await this.hub.notifications.pushAll(payload, { userId: s.user_id, reminderExcerpt: excerpt, refreshExcerpt: async () => (await this.reminder(s)).payload.body, about: s.id })
     this.hub.events.send('REMINDER_DUE', { reminder: { ...reminderOf(s), due: true } }, { userId: s.user_id })
     return 'reminded'
   }
@@ -324,7 +324,8 @@ export class Schedules {
     const where = await this.hub.notifications.chain(s.channel_id)
     // The excerpt the list shows, under the same checks: a note the person wrote wins.
     const [row] = !s.content && s.message_id ? await this.withMessages(s.user_id, [s]) : []
-    const body = s.content || row?.message?.content || 'Reminder'
+    const said = row?.message?.content
+    const body = s.content || (said && (await (await this.hub.notifications.worded(said))(s.user_id))) || 'Reminder'
     const payload = { kind: 'reminder' as const, title: 'Reminder', body, tag: `reminder-${s.id}`, url: `/?channel=${s.channel_id}${s.message_id ? `&message=${s.message_id}` : ''}`, channel_id: s.channel_id, guild_id: where?.guildId ?? null, message_id: s.message_id }
     return { payload, excerpt: !!row?.message }
   }

@@ -14,7 +14,7 @@ import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleRes
 import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
 import { rehearsal } from './rehearsal.ts'
-import type { SessionSummary } from './sessions.ts'
+import { plainText, type SessionSummary } from './sessions.ts'
 import { askWords } from './ask-words.ts'
 import { runWords } from './run-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
@@ -327,30 +327,50 @@ export class Notifications {
     if (!where) return
     const news = await this.news(message, where)
     for (const userId of [...(await this.readers(message.channel_id)), ...this.hub.guests.alerted(message)]) {
-      const n = told.has(userId) || !this.hub.guests.tells(userId, message) ? null : news(userId)
+      const n = told.has(userId) || !this.hub.guests.tells(userId, message) ? null : await news(userId)
       if (!n) continue
       const { sent, failed } = await this.deliver(userId, where, { ...n, source: { current, check: () => this.sameMessage(message) } })
       if (sent + failed) told.add(userId)
     }
   }
 
+  /** A message's words as an alert has them, for each person: the marks off, as every list has them, and people and
+   *  channels by name, those he may see. Never `**Done** <@123> <#456>`, nor a spoiler's words: a lock screen shows them
+   *  to whoever holds the phone. */
+  async worded(content: string): Promise<(userId: string) => Promise<string>> {
+    // A block of code is left out beside other words, as in every list; alone it is what was said.
+    const text = (plainText(content) || hideSpoilers(content).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim()).replace(/<a?:(\w+):\d+>/g, ':$1:')
+    const named = (tag: RegExp) => ({ id: { in: [...new Set([...text.matchAll(tag)].map((m) => m[1]!))] } })
+    const [users, channels] = await Promise.all([
+      text.includes('<@') ? this.hub.twin.prisma.user.findMany({ where: named(/<@!?(\d+)>/g), select: { id: true, username: true, globalName: true } }) : [],
+      text.includes('<#') ? this.hub.twin.prisma.channel.findMany({ where: named(/<#(\d+)>/g), select: { id: true, name: true } }) : [],
+    ])
+    const people = new Map(users.map((u) => [u.id, u.globalName ?? u.username]))
+    return async (userId) => {
+      const rooms = new Map<string, string | null>()
+      for (const c of channels) if (await this.hub.access.can(userId, c.id, 0n)) rooms.set(c.id, c.name)
+      return text.replace(/<@!?(\d+)>/g, (_, id: string) => `@${id === userId ? 'you' : people.get(id) ?? 'someone'}`)
+        .replace(/<#(\d+)>/g, (_, id: string) => `#${rooms.get(id) ?? 'channel'}`)
+    }
+  }
+
   // What a message is to a person, if it is news to them at all.
-  private async news(message: MessageData, where: Where): Promise<(userId: string) => News | null> {
+  private async news(message: MessageData, where: Where): Promise<(userId: string) => Promise<News | null>> {
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
     // Who is told goes by the message itself; what is told, for a run that stopped, by its cause.
     const words = runWords(message.components, getMessageVisibleText({ content: message.content ?? '', components: coverBoxes(message.components ?? []) }))
+    const worded = await this.worded(words)
     const author = message.author?.global_name ?? message.author?.username ?? 'someone'
     const direct = this.hub.dms.get(message.channel_id) !== null
     const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))
-    return (userId) => {
+    return async (userId) => {
       if (userId === message.author?.id) return null
       // A call's line is news once the call is over, to whoever was not in it. Its ringing is `calling`.
       if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${author}`, body: '', message_id: message.id } : null
       const you = new RegExp(`<@!?${userId}>`, 'g')
       const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
-      // A lock screen shows the body to whoever holds the phone: a spoiler's words are not in it.
-      const body = clip(hideSpoilers(words).replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)
+      const body = clip((await worded(userId)) || '(attachment)', 180)
       return { kind: mention ? 'mention' : 'message', title: direct ? author : `${author} in #${where.name}`, body, message_id: message.id }
     }
   }
@@ -402,7 +422,7 @@ export class Notifications {
     else if (owed.kind === 'needs_you') n = await this.questionAgain(owed)
     else {
       const row = await this.hub.twin.prisma.message.findUnique({ where: { id: owed.about } })
-      n = row && (await this.news(await this.asMessage(row), where))(owed.userId)
+      n = row && (await (await this.news(await this.asMessage(row), where))(owed.userId))
     }
     if (!n) return n
     return (await this.wanted(owed.userId, where, n.kind)) ? this.payloadOf(where, n) : null
@@ -452,7 +472,7 @@ export class Notifications {
     for (const row of rows) {
       const from = origins.get(row.id)
       if (row.flags & SUPPRESS_NOTIFICATIONS || carriers.has(row.id) || (from && 'origin' in from)) continue
-      const n = (await this.news(await this.asMessage(row), where))(owed.userId)
+      const n = await (await this.news(await this.asMessage(row), where))(owed.userId)
       if (n?.kind !== 'message') continue
       newest ??= n
       count++

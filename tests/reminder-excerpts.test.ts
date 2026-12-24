@@ -133,6 +133,8 @@ test.each(['mention', 'reminder', 'excerpt', 'note'])('access changes during the
   } finally { lookup.mockRestore() }
 })
 
+// The list's excerpt keeps its marks for the page to read; the notice has the words alone.
+const noticed: Record<string, string> = { 'escaped marks': '||literal|| and ||literal||', 'inline code': '||literal|| and Spoiler', 'fenced code': '||literal||' }
 const nearCut = 'a'.repeat(144) + ' '
 test.each([
   ['ordinary', 'Read ||hidden line|| later', 'Read Spoiler later'],
@@ -156,6 +158,6 @@ test.each([
   const done = await waitFor(() => updates.find(u => u.id === r.id && u.status === 'done'))
   expect(saved.content).toBe(note)
   expect(await t.hub.twin.prisma.message.findUnique({ where: { id: target.id } })).toMatchObject({ content })
-  expect.soft(bodies(target.id)).toEqual([note || expected])
+  expect.soft(bodies(target.id)).toEqual([note || (noticed[_case] ?? expected)])
   for (const excerpt of [saved.message, pending.message, moved.message, done.message]) expect.soft(excerpt).toMatchObject({ content: expected })
 })
