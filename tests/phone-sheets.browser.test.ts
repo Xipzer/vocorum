@@ -360,9 +360,11 @@ test.skipIf(!ready)('a phone: tapping himself opens his profile as a sheet, as D
   // The custom status bubble opens its dialog; Settings in the bar opens settings.
   await page.locator('.user-panel-me').tap()
   await sheet.locator('.profile-bubble').tap()
-  await page.getByRole('dialog').filter({ hasText: /custom status/i }).first().waitFor()
+  const words = page.getByRole('dialog', { name: 'Set a custom status' })
+  await words.waitFor()
   await page.keyboard.press('Escape')
-  await page.locator('.user-panel-me').tap()
+  await words.waitFor({ state: 'detached' })
+  // The dialog lay over his card and leads back to it.
   await sheet.locator('.profile-dock button').tap()
   await page.locator('.settings-phone-list').waitFor()
   await page.context().close()

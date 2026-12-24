@@ -149,7 +149,9 @@ for (const category of [true, false]) for (const step of category ? cases : [...
       if (firstDrag || step.includes('reopen')) await open()
       if (!single) {
         if (lastDrag) await drop(disjoint ? others[2]! : d, disjoint ? others[0]! : b)
-        else await press(disjoint ? others[2]! : !firstDrag || edge ? c : b)
+        // At the top from the drop on, before the hub has answered: nothing above it to change places with.
+        else if (edge) await expect.poll(() => button(`Move ${c.name} up`).isDisabled(), { timeout: 1600 }).toBe(true)
+        else await press(disjoint ? others[2]! : !firstDrag ? c : b)
         if (disjoint) await expect.poll(() => writes.length, { timeout: 1800 }).toBe(2)
         else expect.soft(writes).toHaveLength(1)
       }
