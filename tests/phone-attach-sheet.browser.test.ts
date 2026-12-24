@@ -1314,9 +1314,10 @@ test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits 
       expect.soft(await goingUp(page).getByRole('alert').count(), said).toBe(0)
       expect.soft(await line.getByRole('button').allInnerTexts(), said).toEqual(['Retry', 'Cancel'])
       expect(await thumbs.count()).toBe(0)
-      // The hub is back: it goes again by itself (3 s at the latest), and the message is sent with it.
+      // The hub is back: it goes again by itself, and the message is sent with it. 3 s at the latest; 10 s where the
+      // machine was so slow that the second try came before this line and missed too.
       await page.evaluate(() => { delete window.__shell.fail['P000-L0-001'] })
-      await expect.poll(withPhotos, { message: `${said}: sent by itself`, timeout: 8000 }).toBe(++sent)
+      await expect.poll(withPhotos, { message: `${said}: sent by itself`, timeout: 14_000 }).toBe(++sent)
       await expect.poll(() => goingUp(page).count()).toBe(0)
       // It went up twice: the one that could not reach the hub, and the one the page sent after it by itself.
       const tries = await shellState(page, (s) => s.uploads.filter((u) => u.id === 'P000-L0-001').map((u) => u.state))
