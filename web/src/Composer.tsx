@@ -47,7 +47,7 @@ import { draftFiles, sendFiles } from './uploads.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
 import { deliveryFields, joiningOffered, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
-import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
+import { keepCaret, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
 import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
@@ -297,7 +297,7 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
         )}
         {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
       </button>
-      <button className="upload-thumb-remove" data-row-action="" aria-label={`Remove ${upload.name}`} onClick={onRemove}>
+      <button className="upload-thumb-remove" data-row-action="" aria-label={`Remove ${upload.name}`} onMouseDown={keepCaret} onClick={onRemove}>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="m6 6 8 8M14 6l-8 8" />
         </svg>
@@ -2414,6 +2414,8 @@ export function Composer({
         {dropping && (takesFiles || command) && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
           <div
             className={`composer${dragging ? ' dropping' : ''}${recorded && !recording ? ' rec-back' : ''}`}
+            // Send, and a tap that misses it, keep the caret and its keyboard, as on Discord.
+            onMouseDown={desktop ? undefined : keepCaret}
             onDragOver={(e) => {
               if (![...e.dataTransfer.types].includes('Files')) return
               e.preventDefault()
@@ -2664,8 +2666,6 @@ export function Composer({
                 </button>
               ) : (
               <button key={localInput ? 'local' : 'draft'} className="icon-button send" onPointerDownCapture={() => { pressedLocal.current = localInput }} {...(sendHold.props ?? { ...sendPress, onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-                // Send keeps the box's caret and its keyboard up, as on Discord: a touch does not take the focus.
-                if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault()
                 pressOrigin.current = { entry, origin: scheduleOrigin() }
                 sendPress.onPointerDown(e)
               } })} onClick={e => {

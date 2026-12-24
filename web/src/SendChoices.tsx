@@ -189,8 +189,6 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
     ? {
         onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
           if (e.pointerType === 'mouse') { consumed.current = false; return }
-          // The box keeps the caret, and the keyboard stays up.
-          e.preventDefault()
           // A second finger is not a new hold.
           if (press.current || !e.isPrimary) return
           consumed.current = false

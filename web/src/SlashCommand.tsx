@@ -796,7 +796,7 @@ export function useSlashCommand({
   const backdrop = command || /^\/[\w-]+(?:\s|$)/.test(text)
     ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} miss={wanting?.name ?? null} />
     : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
-  const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} textarea={textarea} run={run} />
+  const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} run={run} />
   // Review: the kept run goes back in the box, as it was, for him to look at and run again (the same
   // attempt, which the hub knows: it is not run twice). Retry: the same, and it runs.
   const review = async (form: RecoveredCommand, andRun: boolean) => {
@@ -860,7 +860,7 @@ export function useSlashCommand({
   return { header: recovery || header, backdrop, send, keyDown, pick, run, takeFile, populated }
 }
 
-function RunCommand({ desktop, disabled, textarea, run }: { desktop: boolean; disabled: boolean; textarea: RefObject<HTMLTextAreaElement | null>; run: () => void }) {
+function RunCommand({ desktop, disabled, run }: { desktop: boolean; disabled: boolean; run: () => void }) {
   const soft = useSyncExternalStore(watchKeyboard, softwareReturn)
   if (desktop && !soft) return null
   return (
@@ -870,7 +870,6 @@ function RunCommand({ desktop, disabled, textarea, run }: { desktop: boolean; di
       disabled={disabled}
       aria-label="Run command"
       title={soft ? 'Run' : 'Run (Enter)'}
-      onPointerDown={(e) => { if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault() }}
       onClick={() => void run()}
     >
       <Icon name="sendKey" size={22} />
@@ -911,7 +910,6 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
       type="button"
       className={`slash-pill${focused === o ? ' on' : ''}${miss?.name === o.name ? ' missing' : ''}${inBox(o) ? ' set' : ''}`}
       aria-pressed={focused === o}
-      onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onPill(o)}
     >

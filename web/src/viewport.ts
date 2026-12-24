@@ -126,6 +126,13 @@ function letGo(el: HTMLElement) {
   el.blur()
 }
 
+/** A press on what lies beside a field (Send, a file's cross, the box's own ground) leaves the caret in the field and the
+ *  keyboard up, as Discord's. For `onMouseDown` alone: the focus goes with the mouse press a browser makes of a tap. On
+ *  iPhone a refused `pointerdown` ends that press before it is asked, and the field lost its keyboard all the same. */
+export const keepCaret = (e: { target: EventTarget; preventDefault: () => void }) => {
+  if (document.activeElement?.matches(FIELD) && e.target instanceof Element && !e.target.closest(FIELD)) e.preventDefault()
+}
+
 // What waits for the box to let go (a sheet's focus, onceLetGo).
 const afterDrop: Array<() => void> = []
 /** Runs `run` once the message box the page is sending the keyboard down from has let go, at once
