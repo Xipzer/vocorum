@@ -54,7 +54,7 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
     const r = e.currentTarget.getBoundingClientRect()
     if (r.width) seek(((e.clientX - r.left) / r.width) * total)
   }
-  if (failed && alone) return <PanelError retry={() => setFailed(false)}>Couldn't play this file.</PanelError>
+  if (failed && alone) return <PanelError reads={() => setFailed(false)}>Couldn't play this file.</PanelError>
   if (failed) return <span className="voice-unavailable" role="status">Could not play this file here. <a href={url} download={name}>Download</a></span>
   return (
     <div className="audio-player" role="group" aria-label={name}>

@@ -25,7 +25,6 @@ import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindSaid, remindTime } from './remind.ts'
 import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
-import { onBack } from './hub-away.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
 import { clock, summary, untilTime } from './text.ts'
@@ -410,8 +409,7 @@ function LinksCard({ channelId, close }: Ctx) {
     void store.loadLinks(channelId).catch(() => setLost(true))
   }, [channelId])
   useEffect(read, [read])
-  useEffect(() => (lost ? onBack(read) : undefined), [lost, read])
-  if (!links) return lost ? <FormError retry={read}>Couldn't load the linked sessions.</FormError> : <Outlines of="line" rows={3} label="Loading linked sessions" />
+  if (!links) return lost ? <FormError reads={read}>Couldn't load the linked sessions.</FormError> : <Outlines of="line" rows={3} label="Loading linked sessions" />
   return (
     <>
       {links.length ? (

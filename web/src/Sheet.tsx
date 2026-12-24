@@ -3,7 +3,6 @@
 
 import { Outlines } from './LoadingRows.tsx'
 import { PanelError } from './ErrorNote.tsx'
-import { useWhenBack } from './hub-away.ts'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -153,12 +152,6 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const stepTo = (to: SheetSpec) => setStep({ of: opening, spec: { ...to, at: spec.at, of: spec.of, tablet: spec.tablet, ...(spec.signal && { signal: spec.signal }) } })
   const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} onStep={stepTo} />)
   return nested ? createPortal(cards, document.body) : cards
-}
-
-// Rows that could not be read: read again by a press, and by itself once the hub or he is back.
-function RowsUnread({ retry, children }: { retry?: (() => void) | false; children: string }) {
-  useWhenBack(Boolean(retry), () => { if (retry) retry() })
-  return <PanelError retry={retry || undefined}>{children}</PanelError>
 }
 
 function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetProps & { onLeaving: () => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
@@ -607,7 +600,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
   const item = (action: SheetAction, depth: number, lined: boolean) => {
     // Rows on their way, or that could not be read: neither is a choice.
     if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
-    if (action.failed) return <RowsUnread key={action.label} retry={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</RowsUnread>
+    if (action.failed) return <PanelError key={action.label} reads={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</PanelError>
     const toggle = Boolean(action.toggle || action.check)
     const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)

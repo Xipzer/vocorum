@@ -9,7 +9,7 @@ import { confirmSecret } from './secret-confirm.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
-import { knownSecrets, useKnown, useWhenBack } from './known.ts'
+import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { Switch } from './Switch.tsx'
 import { machineName, store, useStore } from './store.ts'
@@ -153,14 +153,13 @@ export function SecretsPage() {
     setUnread(null)
     void api.secrets().then((r) => { if (viewer()) setSecrets(r.secrets) }, (e) => setUnread(because("Couldn't load your secrets.", e)))
   }
-  useWhenBack(Boolean(unread), load)
   const { here } = useConfirmers()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
   return (
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
-        {unread && <FormError className="settings-feedback bad" retry={load}>{unread}</FormError>}
+        {unread && <FormError className="settings-feedback bad" reads={load}>{unread}</FormError>}
         {!secrets && !unread && <Outlines of="setting" rows={1} label="Loading your secrets" />}
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">

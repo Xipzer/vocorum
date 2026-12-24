@@ -371,7 +371,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
-        {error && <PanelError retry={load}>{error}</PanelError>}
+        {error && <PanelError reads={load}>{error}</PanelError>}
         {!all && !error && <ServicesUnread />}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {list.length + started.length + away.length > 0 && (

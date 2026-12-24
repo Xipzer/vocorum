@@ -16,7 +16,7 @@ import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlines } from './LoadingRows.tsx'
-import { knownDevices, useKnown, useWhenBack } from './known.ts'
+import { knownDevices, useKnown } from './known.ts'
 import { createPortal } from 'react-dom'
 import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme } from './themes.ts'
@@ -866,7 +866,6 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     reload()
     return () => { mounted.current = false; renamed.delete(update) }
   }, [reload])
-  useWhenBack(Boolean(unread), reload)
   const [busy, setBusy] = useState(false)
   const revoke = (targets: DeviceInfo[], done: string) => {
     if (busy || !current()) return
@@ -938,7 +937,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   return (
     <Page title="Devices">
       <Group note="A device you sign out needs a new pairing code to come back.">
-        {unread && <FormError className="settings-feedback bad" retry={reload}>{unread}</FormError>}
+        {unread && <FormError className="settings-feedback bad" reads={reload}>{unread}</FormError>}
         {!devices && !unread && <Outlines of="setting" label="Loading your devices" />}
         {/* As Discord: the one in his hand first, then the rest. */}
         {([['Current device', true], ['Other devices', false]] as const).map(([title, current]) => {
@@ -1505,7 +1504,7 @@ function FeltWrong() {
     api.feltMarks().then((answer) => live.current && setMarks(answer.marks), (e) => live.current && setError(message(e)))
   }
   useEffect(() => { live.current = true; read(); return () => void (live.current = false) }, [])
-  if (error !== null) return <Group title="Felt wrong"><ErrorNote retry={read} detail={error}>Couldn't read the marks.</ErrorNote></Group>
+  if (error !== null) return <Group title="Felt wrong"><ErrorNote reads={read} detail={error}>Couldn't read the marks.</ErrorNote></Group>
   if (!marks?.length) return null
   return (
     <Group title="Felt wrong" note="The ten seconds before each shake of your phone.">

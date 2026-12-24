@@ -69,7 +69,7 @@ import { bellSheet, effective } from './notify.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { Outlines } from './LoadingRows.tsx'
-import { known, refused, useWhenBack } from './known.ts'
+import { known, refused } from './known.ts'
 import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
@@ -1396,11 +1396,10 @@ function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; on
 
 function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
   const { failed, retry } = useUnreadFailed()
-  useWhenBack(failed, retry)
   if (!chats.length) return <Empty done icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
   return (
     <>
-      {failed && <PanelError retry={retry}>Couldn't load the unread messages.</PanelError>}
+      {failed && <PanelError reads={retry}>Couldn't load the unread messages.</PanelError>}
       {chats.slice(0, UNREAD_CHATS).map((c) => (
         <UnreadChat key={c.id} channel={c} onJump={onJump} />
       ))}
@@ -2400,7 +2399,6 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   const activity = [channelId, ...(links ?? []).map((l) => l.id)].map((id) => (threads?.some((t) => t.id === id) && lasts[id]) || '').join()
   const load = () => void store.loadLinks(channelId).then(() => setError(null), (e: Error) => setError(because('The linked sessions were not read.', e)))
   useEffect(load, [channelId, activity])
-  useWhenBack(Boolean(error), load)
   const own = threads?.find((t) => t.id === channelId)
   const names = (text: string) =>
     sessionLine(
@@ -2419,7 +2417,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   return (
     <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
       <div className="panel-body links-body">
-        {error && <PanelError retry={load}>{error}</PanelError>}
+        {error && <PanelError reads={load}>{error}</PanelError>}
         {!links && !error && <Outlines of="card" label="Loading linked sessions" />}
         {links?.length === 0 && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}
         {LINK_GROUPS.map(({ id, title }) => {

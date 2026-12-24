@@ -162,7 +162,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           )
         })}
         {failed ? (
-          <li><ErrorNote retry={() => current && load(current.emoji)}>{failed}</ErrorNote></li>
+          <li><ErrorNote reads={() => current && load(current.emoji)}>{failed}</ErrorNote></li>
         ) : (
           current && !list && (
             <li className="reactions-loading"><Outlines of="person" rows={Math.min(current.count, 8)} label="Loading reactions" /></li>

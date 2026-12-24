@@ -16,7 +16,6 @@ import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { accessName } from './model-order.ts'
 import { FormError } from './ErrorNote.tsx'
-import { useWhenBack } from './hub-away.ts'
 import { Waits } from './WaitRing.tsx'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
@@ -232,7 +231,6 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
     return () => { active = false; window.clearTimeout(timer) }
   }, [ready.join(), query, available, reads])
 
-  useWhenBack(Boolean(error), () => setReads(n => n + 1))
   // Each click (including Retry) owns its level choices. A late answer must
   // never replace the next pick, even when switching from A to B and back.
   const choose = async (model: string) => {
@@ -299,7 +297,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       )}
     >
       {behind > 0 && <p className="field-description">{behind} {behind === 1 ? 'thread is' : 'threads are'} left out: {behind === 1 ? 'its bot' : 'their bot'} can only change models from its own menu.</p>}
-      <FormError retry={() => setReads(n => n + 1)}>{error}</FormError>
+      <FormError reads={() => setReads(n => n + 1)}>{error}</FormError>
       <div className="field">
       <div className="field-label" id="bulk-model-list">Model</div>
       <input type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}

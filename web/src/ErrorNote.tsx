@@ -8,6 +8,7 @@
 // stays out of the line (it is the note's title, for a pointer resting on it).
 
 import type { MouseEvent, ReactNode } from 'react'
+import { useWhenBack } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { Waits } from './WaitRing.tsx'
 
@@ -15,9 +16,11 @@ export { reasonFor } from './failure.ts'
 
 export type ErrorAction = { label: string; run: (e: MouseEvent<HTMLElement>) => void; danger?: boolean; href?: string; download?: string; disabled?: boolean }
 
-export function ErrorNote({ children, retry, actions = [], detail, className, role = 'alert', busy, onDismiss }: {
+export function ErrorNote({ children, reads, retry = reads, actions = [], detail, className, role = 'alert', busy, onDismiss }: {
   /** What failed, in a few words. */
   children: ReactNode
+  /** It could not be read: reads it again, by Retry and by itself once the hub or he is back. */
+  reads?: () => void
   /** Tries it again: the note's first button, "Retry". */
   retry?: () => void
   /** What else can be done (Save audio, Delete), after Retry. */
@@ -32,6 +35,7 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
   /** A note he can put away: its X. */
   onDismiss?: () => void
 }) {
+  useWhenBack(Boolean(reads), () => reads?.())
   const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: retry, disabled: busy }] : []), ...actions]
   return (
     <div className={`error-note${className ? ` ${className}` : ''}`} data-edge="failed" role={role === 'none' ? undefined : role} title={detail}>

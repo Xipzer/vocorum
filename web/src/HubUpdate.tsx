@@ -6,7 +6,7 @@ import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { deviceIcon } from './device-icon.ts'
 import { because } from './failure.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { knownDevices, useKnown, useWhenBack } from './known.ts'
+import { knownDevices, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows } from './device-ui.ts'
@@ -228,7 +228,6 @@ function Devices({ status }: { status: Status }) {
   useKnown(knownDevices, '', devices)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
-  useWhenBack(Boolean(error), () => setRetry(n => n + 1))
   const { hub, app } = status
   const [local, setLocal] = useState<LocalApp | null>(null)
   const [ready, setReady] = useState<number | null>(null)
@@ -256,7 +255,7 @@ function Devices({ status }: { status: Status }) {
   if (!error && !apps) return <Group title="Devices"><Outlines of="setting" label="Loading your devices" /></Group>
   if (!error && !apps?.length) return null
   return <Group title="Devices">
-    {error && <FormError className="settings-feedback bad" retry={() => setRetry(n => n + 1)}>{error}</FormError>}
+    {error && <FormError className="settings-feedback bad" reads={() => setRetry(n => n + 1)}>{error}</FormError>}
     {!!apps?.length && <div className="update-devices">
       {apps.map(d => {
         const here = d.current ? local : null
