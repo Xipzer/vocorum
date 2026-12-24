@@ -197,3 +197,13 @@
   --step-web: #e5a50a;
   --step-agent: #ff7ab8;
 }
+/* On a phone and an iPad a sheet and the cards on it are one step apart, by the same two steps as in Dark
+   (theme-discord-dark.css), where they are measured: the card is the hover's fill on the sheet, its rule Discord's
+   faintest on the card. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
+  :root[data-theme='onyx'] {
+    --sheet: #0a0a0c;
+    --group: #1b1b1e;
+    --group-line: #2a2a2d;
+  }
+}

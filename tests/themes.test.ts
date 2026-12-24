@@ -157,3 +157,17 @@ for (const { id, file } of THEMES) {
     }
   })
 }
+
+// Dark's are measured on Discord's iPhone. A card that is hardly another colour than its sheet (Light's was 251 on 255)
+// leaves a menu's groups unseen, and one darker than the sheet looks sunk into it.
+for (const { id, file } of THEMES) {
+  test(`${id}: on a phone and an iPad a card stands out from its sheet, its rule from the card, and its words are readable`, () => {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8'), block = /@media \(max-width: 767px\)[^{]*\(min-height: 600px\) \{([\s\S]*?)\n\}/.exec(css)![1]!
+    const at = (name: string) => new RegExp(`${name}: (#[0-9a-f]{6});`).exec(block)![1]!, on = values(file, id)
+    const [sheet, card, rule] = [at('--sheet'), at('--group'), at('--group-line')]
+    expect(contrast(sheet, card)!).toBeGreaterThanOrEqual(1.1)
+    expect(contrast(card, rule)!).toBeGreaterThanOrEqual(1.1)
+    if (id !== 'light') expect(luminance(card)!).toBeGreaterThan(luminance(sheet)!)
+    for (const ink of ['--text-strong', '--text', '--text-muted']) expect(contrast(on.get(ink)!, card)!, ink).toBeGreaterThanOrEqual(4.5)
+  })
+}

@@ -172,7 +172,7 @@
   --emoji-rail-filter: grayscale(1) brightness(0.55);
   --emoji-rail-opacity: 0.75;
   --avatar-bg: #e4e4e6;
-  --avatar-raised: #e4e4e6;
+  --avatar-raised: #dcdcde;
   /* Text in the warning colour is Discord's warning text for this theme (#945300, 5.8:1 on the chat;
      the amber itself is 1.9:1). Words on a green count badge are white (5.4:1; dark ink is 3.6:1). A text
      file's preview sits on the code block's colour. */
@@ -210,4 +210,14 @@
   --step-agent: #d60064;
   /* Native controls, scrollbars and form fields draw for a light page. */
   color-scheme: light;
+}
+/* On a phone and an iPad a sheet and the cards on it are one step apart, by the same two steps as in Dark
+   (theme-discord-dark.css), where they are measured: the card is the hover's fill on the sheet, its rule Discord's
+   faintest on the card. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
+  :root[data-theme='light'] {
+    --sheet: #ffffff;
+    --group: #f2f2f3;
+    --group-line: #d9d9db;
+  }
 }
