@@ -34,7 +34,8 @@ export const BRIEFING_CAPS = {
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/
-const PICTURE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
+// Or its address, once the hub has taken it out of the page it was published in (src/page-parts.ts).
+const PICTURE = /^(?:data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*|\/w\/\d+\/[\w.%-]+\/\d+\?ex=[0-9a-f]+&hm=[0-9a-f]+)$/
 const TONES                  = ['ok', 'warn', 'bad', 'info', 'accent']
 
 class Invalid extends Error {}

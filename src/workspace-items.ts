@@ -11,6 +11,7 @@ import type http from 'node:http'
 import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { P } from './access.ts'
+import { askedRange } from './attachments.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { InStatement } from './sqlite.ts'
@@ -22,6 +23,7 @@ import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
 import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
 import type { ItemMail } from './form-types.ts'
 import { readJson } from './http.ts'
+import { signed } from './page-sign.ts'
 import { askItems, BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
 
 export const WORKSPACE_FEATURE = 'workspace-items'
@@ -454,6 +456,8 @@ export class WorkspaceItems {
       { sql: 'INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at', args: [thread, id, kind, title, machine, v, at] },
       { sql: 'INSERT INTO workspace_versions (thread, id, v, attachment, at) VALUES (?, ?, ?, ?, ?)', args: [thread, id, v, file.id, at] },
     ], 'write')
+    // Its films and large pictures are taken out now, not when he opens it.
+    if (kind === 'html') void this.hub.attachments.pages.small(file)
     if (kind === 'html') await this.forms.keep({ thread, id, v, at, form: briefing ? (askItems(briefing).length ? briefing : null) : await this.forms.read(file.id) })
     const show = req.headers['x-ws-show'] === '1'
     await this.announce({ thread, id, kind, title, v, machine, at, show })
@@ -517,7 +521,8 @@ export class WorkspaceItems {
     this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: 'site', title: String(row['title']), v: Number(row['v']), machine: String(row['machine']), updated_at: new Date(Number(row['updated_at'])).toISOString(), site }, { channelId: thread, history: true })
   }
 
-  // GET /w/:file/:name (a page, shown live) and /kit/... (the starter kit pages build on). Neither
+  // GET /w/:file/:name (a page, shown live), .../frame (what the app writes a page into as it comes, page-frame.ts),
+  // .../:n (a film or picture of that page, page-parts.ts) and /kit/... (the starter kit pages build on). Neither
   // takes a session: the page link is signed, and a sandboxed page has no cookies to send for the
   // kit. The network gate (the private listener or a proxy on loopback) has already passed.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
@@ -558,14 +563,43 @@ export class WorkspaceItems {
       return void res.end(req.method === 'HEAD' ? undefined : data)
     }
     const url = new URL(req.url ?? '/', 'http://localhost')
-    const [, , id = '', rawName = ''] = pathname.split('/')
+    const [, , id = '', rawName = '', of, ...more] = pathname.split('/')
     let filename = ''
     try { filename = decodeURIComponent(rawName) } catch { return plain(404) }
     const row = /^\d{1,20}$/.test(id) ? await this.hub.store.getAttachment(id) : null
     if (!row || row.filename !== filename || row.contentType !== 'text/html' || !row.uploadedBy.startsWith('workspace:') || !this.hub.attachments.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm'))) return plain(404)
-    const data = await fs.promises.readFile(path.join(this.hub.options.paths.attachments, id, filename)).catch(() => null)
+    if (more.length) return plain(404)
+    const pages = this.hub.attachments.pages
+    if (of !== undefined && of !== 'frame') {
+      // Under the page's own signed link, so whoever may open the page may, and nobody else.
+      const part = await pages.part(id, of)
+      const size = part && (await fs.promises.stat(part.file).catch(() => null))?.size
+      if (!part || !size) return plain(404)
+      const range = askedRange(req.headers.range, size)
+      if (range === 'none') return void res.writeHead(416, { 'content-range': `bytes */${size}` }).end()
+      const [from, to] = range ?? [0, size - 1]
+      res.writeHead(range ? 206 : 200, {
+        'content-type': part.type,
+        'content-length': to - from + 1,
+        'accept-ranges': 'bytes',
+        ...(range && { 'content-range': `bytes ${from}-${to}/${size}` }),
+        'content-security-policy': "default-src 'none'; sandbox",
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'cross-origin-resource-policy': 'cross-origin',
+        'cache-control': 'private, max-age=31536000, immutable',
+      })
+      if (req.method === 'HEAD') return void res.end()
+      return void fs.createReadStream(part.file, { start: from, end: to }).on('error', () => res.destroy()).pipe(res)
+    }
+    const small = of ? null : await pages.small(row)
+    const data = of ? await fs.promises.readFile(path.join(this.hub.api.webDir, 'page-frame.js'), 'utf8').then((lines) => Buffer.from(`<!doctype html><meta charset="utf-8"><title></title><script>${lines}</script>`), () => null)
+      : small ? await fs.promises.readFile(small, 'utf8').then((text) => Buffer.from(signed(text, `ex=${url.searchParams.get('ex')}&hm=${url.searchParams.get('hm')}`)), () => null)
+      : await fs.promises.readFile(path.join(this.hub.options.paths.attachments, id, filename)).catch(() => null)
     if (!data) return plain(404)
     const kits = origins.map((origin) => `${origin}/kit/`).join(' ')
+    // Its own films and pictures, and no other page's. By name: WebKit gives a page with no origin no 'self'.
+    const own = origins.map((origin) => `${origin}/w/${id}/`).join(' ')
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'content-length': data.length,
@@ -575,7 +609,7 @@ export class WorkspaceItems {
       // sandboxed page has no origin, its policy still knows that address), so the kit loads by
       // path wherever the page is served, also through an app's own copy of this origin; nothing
       // else answers there for a page with no session.
-      'content-security-policy': `sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'self' 'unsafe-inline' blob: ${kits}; style-src 'self' 'unsafe-inline' ${kits}; img-src 'self' data: blob: ${kits}; font-src 'self' data: ${kits}; media-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${[...origins, ...APP_ORIGINS].join(' ')}`,
+      'content-security-policy': `sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'self' 'unsafe-inline' blob: ${kits}; style-src 'self' 'unsafe-inline' ${kits}; img-src 'self' data: blob: ${own} ${kits}; font-src 'self' data: ${kits}; media-src data: blob: ${own} ${kits}; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${[...origins, ...APP_ORIGINS].join(' ')}`,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'cross-origin-resource-policy': 'cross-origin',

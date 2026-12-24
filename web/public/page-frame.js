@@ -1,0 +1,153 @@
+// What a Workspace page's frame loads first (/w/:file/:name/frame, src/workspace-items.ts puts these lines in it): a few lines, under the page's own policy, that write
+// the page as its words come. The app asks for them in parts (web/src/page-arrival.ts), because its web view is given a
+// file only when its last byte is there, and a browser starts one again from nothing after a break. The frame can reach
+// nothing by itself, with these lines as without them: it is handed words, and it writes them down.
+//
+// They stay for what a page cannot do for itself: a picture or film of its own (page-parts.ts) that a break took is asked
+// for again, and where the web view cannot play a film from the hub, the app hands it over whole.
+
+// It is told: { words } the next of the page, { end } that was all, { hand } films are handed over (this web view cannot play
+// them from their address), { again } the hub is back, { film, file } one that was asked for, or no file: it is not coming.
+
+(() => {
+  const base = location.pathname.replace(/frame$/, '')
+  const partOf = (address) => {
+    const at = address ? new URL(address, location.href) : null
+    const n = at?.origin === new URL(location.href).origin && at.pathname.startsWith(base) ? at.pathname.slice(base.length) : ''
+    return /^\d+$/.test(n) ? n : null
+  }
+  const PUT_BY = 'data-film-src'
+  addEventListener('message', (e) => {
+    const port = e.ports[0]
+    if (e.source !== parent || !port) return
+    let begun = false
+    const lost = new Map()
+
+    const again = (el) => {
+      if (el instanceof HTMLImageElement) el.src = el.src
+      else if (el instanceof HTMLMediaElement) {
+        const at = el.currentTime, played = !el.paused
+        el.addEventListener('loadedmetadata', () => { el.currentTime = at }, { once: true })
+        el.load()
+        if (played) el.play().catch(() => {})
+      }
+    }
+    // The page's own hearing of it comes after, and only when it is not coming.
+    const failed = (e) => {
+      const el = e.target
+      if (!(el instanceof HTMLImageElement || el instanceof HTMLMediaElement) || !partOf(el.currentSrc || el.src)) return
+      const tries = lost.get(el) ?? 0
+      lost.set(el, tries + 1)
+      if (tries < 6) setTimeout(() => again(el), 500 * 2 ** tries)
+    }
+
+    // Films handed over. The element says the address it was given; it plays the Blob made of what came.
+    const files = new Map()
+    const waits = new Map()
+    const hand = () => {
+      const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')
+      const { play, load } = HTMLMediaElement.prototype
+      const { setAttribute, removeAttribute } = Element.prototype
+      const give = (el, n) => {
+        const file = files.get(n)
+        if (file) return src.set.call(el, file)
+        removeAttribute.call(el, 'src')
+        waits.set(el, { n, play: el.autoplay })
+        port.postMessage({ film: n })
+      }
+      Object.defineProperty(HTMLMediaElement.prototype, 'src', {
+        ...src,
+        set(address) {
+          waits.delete(this)
+          const n = partOf(String(address))
+          if (n) give(this, n)
+          else src.set.call(this, address)
+        },
+      })
+      HTMLMediaElement.prototype.setAttribute = function (name, value) {
+        if (name.toLowerCase() === 'src') this.src = value
+        else setAttribute.call(this, name, value)
+      }
+      HTMLMediaElement.prototype.removeAttribute = function (name) {
+        if (name.toLowerCase() === 'src') waits.delete(this)
+        removeAttribute.call(this, name)
+      }
+      HTMLMediaElement.prototype.load = function () { if (!waits.has(this)) load.call(this) }
+      HTMLMediaElement.prototype.play = function () {
+        const wait = waits.get(this)
+        if (!wait) return play.call(this)
+        wait.play = true
+        return Promise.resolve()
+      }
+      HTMLMediaElement.prototype.pause = new Proxy(HTMLMediaElement.prototype.pause, {
+        apply(pause, el) {
+          const wait = waits.get(el)
+          if (wait) wait.play = false
+          Reflect.apply(pause, el, [])
+        },
+      })
+      // Those in the page's own words, whose address `quiet` put by.
+      new MutationObserver((changes) => {
+        for (const { addedNodes } of changes) for (const node of addedNodes) {
+          if (!(node instanceof Element)) continue
+          for (const el of [node, ...node.querySelectorAll('video, audio, source')]) {
+            const media = el instanceof HTMLMediaElement ? el : el instanceof HTMLSourceElement && el.parentElement instanceof HTMLMediaElement ? el.parentElement : null
+            const n = media && partOf(el.getAttribute(PUT_BY))
+            if (n) el.removeAttribute(PUT_BY)
+            if (n && !waits.has(media)) give(media, n)
+          }
+        }
+      }).observe(document, { childList: true, subtree: true })
+    }
+
+    // The reader of a page asks for a film the moment it reads its tag, before anything here hears of it. So the address
+    // stands under another name in the words written, and a tag is written when it is whole.
+    let rest = ''
+    const quiet = (words, end) => {
+      const all = rest + words, open = end ? -1 : all.lastIndexOf('<')
+      const cut = open >= 0 && all.length - open < 4000 && !all.includes('>', open) ? open : all.length
+      rest = all.slice(cut)
+      return all.slice(0, cut).replace(/(<(?:video|audio|source)\b[^>]*?\s)src(?=\s*=\s*["']?\/w\/)/gi, `$1${PUT_BY}`)
+    }
+
+    // Until there is something to see, the app shows that the page is coming.
+    let drawn = false
+    const look = () => {
+      if (drawn || !document.body?.querySelector('img, svg, video, canvas') && !document.body?.innerText.trim()) return
+      drawn = true
+      requestAnimationFrame(() => port.postMessage({ drawn }))
+    }
+
+    let hands = false
+    port.onmessage = ({ data }) => {
+      if ('hand' in data) hands = true
+      else if ('words' in data) {
+        if (!begun) {
+          begun = true
+          document.open()
+          addEventListener('error', failed, true)
+          if (hands) hand()
+        }
+        document.write(hands ? quiet(data.words) : data.words)
+        look()
+      } else if ('end' in data) {
+        if (rest) document.write(quiet('', true))
+        document.close()
+        drawn = true
+        port.postMessage({ drawn })
+      }
+      else if ('again' in data) for (const el of lost.keys()) { lost.set(el, 0); if (el.isConnected) again(el) }
+      else if ('film' in data) {
+        if (data.file) files.set(data.film, URL.createObjectURL(data.file))
+        for (const [el, wait] of waits) {
+          if (wait.n !== data.film) continue
+          waits.delete(el)
+          el.src = files.get(wait.n) ?? ''
+          if (wait.play) el.play().catch(() => {})
+        }
+      }
+    }
+  })
+  // At its end, not before: a page still being read is not written anew.
+  addEventListener('load', () => setTimeout(() => parent.postMessage({ vocorum: 'frame' }, '*')), { once: true })
+})()

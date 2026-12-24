@@ -1,6 +1,8 @@
 // The Workspace's items (src/workspace-items.ts): a machine's hub bot publishes a page or a document
 // by sending the file; the thread's readers get the list with every version, an event on each
 // change and a signed link to each file. Text that holds a secret is refused whole.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
@@ -9,7 +11,7 @@ import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { LOGIN, TestDevice, memberDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
-type Item = { id: string; kind: string; title: string; v: number; machine: string; versions: Array<{ v: number; size: number; content_type: string; filename: string; url: string }>; seen_v: number | null }
+type Item = { id: string; kind: string; title: string; v: number; machine: string; versions: Array<{ v: number; size: number; content_type: string; filename: string; url: string; page_url?: string }>; seen_v: number | null }
 const machine = 'fixture-runner'
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice
 let bot: Client<true>, token: string, peer: string, parent: TextChannel, socket: WebSocket
@@ -106,6 +108,40 @@ test('a page and a document are published, versioned, listed with signed links a
   await owner.json(`/client/threads/${thread.id}/workspace/deploy-dash/seen`, { method: 'POST', json: { v: 1 } })
   expect((await items(thread.id)).find((i) => i.id === 'deploy-dash')!.seen_v).toBe(2)
   expect((await owner.fetch(`/client/threads/${thread.id}/workspace/deploy-dash/seen`, { method: 'POST', json: { v: 9 } })).status).toBe(400)
+})
+
+test('the films and pictures of a page are under its own signed link, in ranges, and go with it', async () => {
+  const thread = (await session('Clips')).id
+  const film = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), crypto.randomBytes(20_000)])
+  const html = `<!doctype html><title>Clips</title><video src="data:video/mp4;base64,${film.toString('base64')}"></video>`
+  const page = (title: string) => put(thread, title, html, { 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': title })
+  expect((await page('one')).status).toBe(200)
+  expect((await page('two')).status).toBe(200)
+  const list = await items(thread), at = (id: string) => list.find((i) => i.id === id)!.versions[0]!
+  const get = (path: string, headers: Record<string, string> = {}) => fetch(`${t.origin()}${path}`, { headers: { 'tailscale-user-login': LOGIN, ...headers } })
+  const shown = await get(at('one').page_url!), words = await shown.text()
+  const address = /src="([^"]+)"/.exec(words)![1]!
+  expect(words.length).toBeLessThan(1000)
+  expect(address).toBe(at('one').page_url!.replace('?', '/0?'))
+  // The page may ask for its own files, not for another's.
+  const id = /\/w\/(\d+)\//.exec(address)![1]!
+  expect(shown.headers.get('content-security-policy')).toMatch(new RegExp(`media-src data: blob: (?:\\S+/w/${id}/ ?)+ `))
+  const whole = await get(address)
+  expect([whole.status, whole.headers.get('content-type'), Buffer.from(await whole.arrayBuffer()).equals(film)]).toEqual([200, 'video/mp4', true])
+  const some = await get(address, { range: 'bytes=100-199' })
+  expect([some.status, some.headers.get('content-range'), Buffer.from(await some.arrayBuffer()).equals(film.subarray(100, 200))]).toEqual([206, `bytes 100-199/${film.length}`, true])
+  // Not without the link's signature, with another page's, for a part it does not have, or by a way out of its folder.
+  const other = at('two').page_url!.split('?')[1]!
+  for (const no of [address.split('?')[0]!, address.replace(/\?.*/, `?${other}`), address.replace('/0?', '/1?'), address.replace('/0?', '/types.json?'), address.replace('/0?', '/0/0?'), address.replace('/0?', '/..%2Fpage.html?')]) expect((await get(no)).status, no.split('?')[0]).toBe(404)
+  // What is downloaded, and what its source shows, is the page as it was published.
+  expect(await (await owner.fetch(at('one').url)).text()).toBe(html)
+  expect((await (await owner.fetch(`${at('one').url}&page=1`)).text()).length).toBeLessThan(1000)
+  expect((await get(`${at('one').url.split('?')[0]}?part=0`)).status).not.toBe(200)
+  const folder = path.join(t.paths.attachments, id)
+  expect(fs.existsSync(folder)).toBe(true)
+  await fetch(`${t.origin()}/hub/workspace/${thread}/items/one`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  expect(fs.existsSync(folder)).toBe(false)
+  expect((await get(address)).status).toBe(404)
 })
 
 test('looked at on one of his devices is looked at on all of them, and on nobody else’s', async () => {

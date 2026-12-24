@@ -4,7 +4,7 @@
 // or load it with <script type="module" src="/kit/v3/kit.js"> and use window.vk.
 
 import { bindPictures, openViewer } from './viewer.js'
-import { answered, answersOf, askItems, asks, barSection, carryPicks, checkBriefing, marks, NEWEST_ONLY, tally } from './briefing.js'
+import { answered, answersOf, askItems, asks, barSection, carryPicks, checkBriefing, marks, NEWEST_ONLY, tally } from './briefing.js?parts'
 
 const SVG = 'http://www.w3.org/2000/svg'
 const PROTOCOL = '2026-01-26'

@@ -1,0 +1,65 @@
+// A page an agent publishes, taken apart by the hub: its films and large pictures leave it where an address does the same,
+// and stay where the page may read them.
+import crypto from 'node:crypto'
+import { expect, test } from 'vitest'
+import { briefingPage, checkBriefing, type Briefing } from '../src/briefing.ts'
+import { takeApart } from '../src/page-parts.ts'
+import { signed, UNSIGNED } from '../src/page-sign.ts'
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(30_000)])
+const FILM = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), crypto.randomBytes(40_000)])
+const picture = `data:image/jpeg;base64,${JPEG.toString('base64')}`
+const film = `data:video/mp4;base64,${FILM.toString('base64')}`
+const apart = (html: string) => takeApart(html, '/w/7/page.html/')
+
+test('pictures and films in tags, in a background, in a script and in its data become addresses, and nothing else changes', () => {
+  const page = (a: string, b: string, early = '') => `<!doctype html><!-- <style> ${picture} -->${early}<style>.a{color:red;background:#000 url("${a}") center}</style>
+<img alt="<b>" src="${a}"><video controls poster='${a}' src='${b}'></video><div style="background-image:url(${a})">x</div>
+<script>const all = { one: "${a}", two: '${b}' }; img.src = all.one</script><script type="application/json">{"p":"${a}"}</script><i>é</i>`
+  const taken = apart(page(picture, film))!
+  expect(taken.parts.every((p) => p.data.equals(p.type === 'video/mp4' ? FILM : JPEG))).toBe(true)
+  // Whatever number each got, the words around them are the page's own.
+  const words = (text: string) => text.replaceAll(picture, 'PICTURE').replaceAll(film, 'FILM').replace(/\/w\/7\/page\.html\/\d+\?ex=0{8}&hm=0{32}/g, 'ADDRESS')
+  expect(words(taken.page)).toBe(words(page('ADDRESS', 'ADDRESS', '<link rel="preload" as="image" href="ADDRESS">')))
+  // The same picture in six places is one.
+  expect(taken.parts.map((p) => p.type).sort()).toEqual(['image/jpeg', 'video/mp4'])
+  expect(signed(`/w/7/page.html/3?${UNSIGNED}`, 'ex=1&hm=2')).toBe('/w/7/page.html/3?ex=1&hm=2')
+})
+
+test('a film as text in a block of its own leaves too, where the page only makes a Blob of it', () => {
+  const page = (reads: string) => `<body><script>const b = atob(${reads}); const u = URL.createObjectURL(new Blob([b]))</script><script type="text/plain" id="f">${FILM.toString('base64')}</script>`
+  const taken = apart(page(`document.querySelector('#f').textContent.trim()`))!
+  expect(taken.parts).toHaveLength(1)
+  expect(taken.parts[0]!.data.equals(FILM)).toBe(true)
+  expect(taken.page).toContain(`id="f">${Buffer.from('vocorum-part:0').toString('base64')}</script>`)
+  // Read in any other way, it stays.
+  for (const other of ['f.textContent.slice(4)', 'a + f.textContent', 'part(f.textContent)']) expect(apart(page(other)), other).toBeNull()
+})
+
+test('the pictures of a Briefing leave its data, and the kit takes them by their address', () => {
+  const at = `/w/7/page.html/0?${UNSIGNED}`
+  const told = { title: 'Where it "data:" stands', sections: [{ title: 'Screens', items: [{ id: 'a', title: 'This one?', choices: [{ label: 'Yes' }, { label: 'No' }], pictures: [{ src: picture, caption: 'New' }] }] }] }
+  const taken = apart(briefingPage((checkBriefing(told) as { briefing: Briefing }).briefing, 'Screens'))!
+  expect(taken.parts).toHaveLength(1)
+  const spec = JSON.parse(/data-vk-briefing>(.*?)<\/script>/s.exec(taken.page)![1]!)
+  expect(JSON.stringify(spec)).toContain(at)
+  // The kit checks it as it draws, and the app as it is sent.
+  expect(checkBriefing(JSON.parse(signed(JSON.stringify(spec), `ex=6b54d689&hm=${'a'.repeat(32)}`)))).not.toHaveProperty('invalid')
+  expect(checkBriefing(JSON.parse(JSON.stringify(spec).replace(at, 'https://example.com/a.png')))).toHaveProperty('invalid')
+  // A browser draws with the kit it kept: this page names one it has not.
+  expect(taken.page).toContain('src="/kit/v3/kit.js?parts"')
+})
+
+test('a page that may read the bytes keeps them', () => {
+  const img = `<img src="${picture}">`
+  for (const reads of ['ctx.getImageData(0, 0, 1, 1)', 'canvas.toDataURL()', 'new FileReader()']) expect(apart(`${img}<script>${reads}</script>`), reads).toBeNull()
+  for (const cuts of ["s.startsWith('data:image')", "s.split(',')[1]", "'data:image/jpeg;base64,' + rest"]) {
+    const taken = apart(`${img}<script>const s = "${picture}"; ${cuts}</script>`)!
+    expect(taken.parts, cuts).toHaveLength(1)
+    expect(taken.page.includes(`const s = "${picture}"`), cuts).toBe(true)
+  }
+  // A mask is drawn only from an address that says anybody may read it.
+  expect(apart(`<style>.a{mask-image:url(${picture})}</style>`)).toBeNull()
+  expect(apart('<p>No picture</p>')).toBeNull()
+  expect(apart(`<img src="data:image/png;base64,${'A'.repeat(400)}">`)).toBeNull()
+})

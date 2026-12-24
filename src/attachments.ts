@@ -17,6 +17,7 @@ import { previewSize } from './preview-widths.ts'
 import { soundFormat, soundWaves } from './sound-waves.ts'
 import { UploadParts } from './upload-parts.ts'
 import { COPY_TYPE, VIDEO_FORMATS, VideoCopies } from './video-copies.ts'
+import { Pages } from './page-parts.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
 // Sized previews (?width=), like Discord's media proxy: a 4000 px photo shown at
@@ -112,10 +113,12 @@ export class AttachmentStore {
     private readonly baseUrl: () => string,
   ) {
     this.videos = new VideoCopies(dir)
+    this.pages = new Pages(dir)
     this.parts = new UploadParts(path.join(dir, '.incoming', 'parts'), this)
   }
 
   readonly videos: VideoCopies
+  readonly pages: Pages
   readonly parts: UploadParts
 
   private previews = new Map<string, Promise<string | null>>()
@@ -387,6 +390,8 @@ export class AttachmentStore {
   // webp at most that wide, without the original's metadata) or a video still; never the original,
   // which stays on the named address with everything else.
   // `?playable=1` on the named address: the video's copy that every app can play (video-copies.ts), or 404.
+  // `?page=1` on the named address of a page: its words without its large pieces (page-parts.ts), or the page itself where none
+  // are taken out. `?part=n`: one of those pieces.
   // `?waves=1` on the named address: a sound's loudness bytes (sound-waves.ts), or 404, never the sound.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -403,7 +408,14 @@ export class AttachmentStore {
     }
     // Only one that is there: making it is asked for apart (POST …/playable).
     const copy = !byId && !width && url.searchParams.get('playable') === '1' ? this.videos.fileOf(id) : null
-    const preview = copy ?? (width ? await this.preview(row, width, { always: byId }) : null)
+    const paged = !byId && !width && !copy && row.contentType === 'text/html' && row.uploadedBy.startsWith('workspace:')
+    const part = paged && url.searchParams.has('part') ? await this.pages.part(id, url.searchParams.get('part')!) : null
+    if (paged && url.searchParams.has('part') && !part) {
+      res.writeHead(404, { 'cache-control': 'no-store' }).end()
+      return
+    }
+    const words = paged && url.searchParams.get('page') === '1' ? await this.pages.small(row) : null
+    const preview = part?.file ?? words ?? copy ?? (width ? await this.preview(row, width, { always: byId }) : null)
     // A missing encoder or invalid clip must never turn a poster request into a video download.
     if ((typeof width === 'string' || byId) && !preview) {
       res.writeHead(404, { 'cache-control': 'no-store' }).end()
@@ -423,20 +435,14 @@ export class AttachmentStore {
     const pdf = !preview && !media && url.searchParams.get('inline') === '1' && row.contentType.split(';')[0]!.trim().toLowerCase() === 'application/pdf' && (await startsWith(file, '%PDF-'))
     const inline = media || pdf
     // A long video or a large file is read in parts (seeking, resuming): one byte range per request.
-    const asked = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
-    let range: [number, number] | null = null
-    if (asked && (asked[1] || asked[2])) {
-      const start = asked[1] ? Number(asked[1]) : Math.max(0, stat.size - Number(asked[2]))
-      const end = asked[1] && asked[2] ? Math.min(Number(asked[2]), stat.size - 1) : stat.size - 1
-      if (start > end || start >= stat.size) {
-        res.writeHead(416, { 'content-range': `bytes */${stat.size}` }).end()
-        return
-      }
-      range = [start, end]
+    const range = askedRange(req.headers.range, stat.size)
+    if (range === 'none') {
+      res.writeHead(416, { 'content-range': `bytes */${stat.size}` }).end()
+      return
     }
     res.writeHead(range ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': copy ? COPY_TYPE : waves ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
@@ -451,6 +457,15 @@ export class AttachmentStore {
     }
     fs.createReadStream(file, range ? { start: range[0], end: range[1] } : {}).on('error', () => res.destroy()).pipe(res)
   }
+}
+
+// The one range of bytes a request asks for, both ends counted; null: all of it; 'none': past the file's end.
+export function askedRange(header: string | undefined, size: number): [number, number] | 'none' | null {
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(String(header ?? ''))
+  if (!asked || (!asked[1] && !asked[2])) return null
+  const start = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2]))
+  const end = asked[1] && asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1
+  return start > end || start >= size ? 'none' : [start, end]
 }
 
 let ffmpegPath: Promise<string | null> | null = null
