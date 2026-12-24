@@ -7,6 +7,7 @@ import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { mediaType } from '../../src/media-type.ts'
 import { modelWords } from '../../src/thread-model.ts'
+import { WRITTEN } from '../../src/source-line.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
@@ -145,7 +146,7 @@ export function linksOf(message: Pick<Message, 'content' | 'embeds' | 'component
 // One line for a message where only text fits (a reply, a mention, a bookmark): its text,
 // else the text inside its components, else what it carries.
 export function summary(message: Pick<Message, 'content' | 'attachments' | 'flags' | 'components'> & { author?: Pick<Message['author'], 'writer'> }, userName?: (id: string) => string | null, channelName?: (id: string) => string | null): string {
-  return plain(message.author?.writer ? agentWords(message.content) : message.content, userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
+  return plain(lineWords(message.content, message.author?.writer), userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
 }
 
 // A project's wallpaper hue, from a fixed set that keeps clear of the status colours.
@@ -178,6 +179,9 @@ export const displayName = (u: { username: string; global_name?: string | null }
  *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. */
 export const agentWords = (content: string) => !content.startsWith('-# » ') ? content : content.split('\n')
   .filter((line) => !/^-# (Queued at position \d|from .+ · (thread|session) )/.test(line)).map((line) => line.replace(/^-# /, '')).join('\n').replace(/^» (\*\*[^*\n]+:\*\*)?\s*/, '')
+
+/** The words of a message for one line: another agent's without the marks of the bot that wrote them out, also when it is not known which one it was. */
+export const lineWords = (content: string, writer?: object) => (writer || WRITTEN.test(content) ? agentWords(content) : content)
 
 // Scrolls glide unless reduced motion is asked for.
 export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')

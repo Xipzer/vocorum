@@ -124,7 +124,7 @@ import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
-import { foldEnded, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
+import { foldEnded, lineWords, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
 import { useMessageAge, useThreadAge } from './message-age.ts'
@@ -2608,7 +2608,7 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   const name = (id: string) => { const u = users && userById(users, id); return u ? displayName(u) : null }
   const who = last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')
   if (last.call) return <span className="dm-last"><E>{missed(last.call, me) ? `You missed a call from ${who}` : `${who} started a call`}</E></span>
-  const text = plain(last.content) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
+  const text = plain(lineWords(last.content, last.writer)) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
   if (!text) return null
   return <span className="dm-last"><E>{`${who}: ${text}`}</E></span>
 }

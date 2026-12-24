@@ -221,6 +221,13 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
   await expect.poll(() => byline.textContent()).toContain('Home PC')
   await call(home, `/api/v10/channels/${card}/messages/${own}`, undefined, 'DELETE')
   await expect.poll(() => byline.textContent()).toContain('Studio PC')
+  // Written out by the bot, with or without the thread it is from: only its words, live and as the hub gives them.
+  const last = page.locator('.message', { hasText: `The brakes, ${view}` }).locator('.thread-card-last')
+  const { id: echoed } = await post(home, card, '-# » **CLI:** Another one here: go **on**.\n-# And quickly.')
+  await expect.poll(() => last.textContent()).toBe('Another one here: go on. And quickly.')
+  await page.reload()
+  await expect.poll(() => last.textContent()).toBe('Another one here: go on. And quickly.')
+  await call(home, `/api/v10/channels/${card}/messages/${echoed}`, undefined, 'DELETE')
   await post(home, card, 'Yes, please.', { message_reference: { message_id: asked } })
   await page.evaluate(async ([channel, message]) => {
     await fetch(`/client/channels/${channel}/pins/${message}`, { method: 'PUT' })

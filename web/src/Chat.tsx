@@ -65,7 +65,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, fullStamp, headDay, headTime, lineWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
 import { Following, fromEnd, isEnd, listTop, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
@@ -2137,7 +2137,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
   // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
   const content = (author && tip?.content) || session?.lastStep || ''
   // Use the same non-interactive, spoiler-safe text as the DM list.
-  const words = plain(content, ctx.userName, ctx.channelName)
+  const words = plain(lineWords(content, author?.writer), ctx.userName, ctx.channelName)
   return (
     <>
     {/* Discord's spine: from under the avatar (or the "started a thread" glyph) round into the card. */}
