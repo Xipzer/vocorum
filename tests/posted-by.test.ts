@@ -56,3 +56,21 @@ test('the owner sees which computer wrote it, at once, after an edit and in the 
   expect(by(await listed(owner, thread))).toMatchObject({ [guest.id]: 'laptop', [home.id]: undefined })
   expect(JSON.stringify(await listed(friend, thread))).not.toContain('posted_by')
 }, 30_000)
+
+test('in a channel of nobody, the thread stays with the computer that works in it, whoever writes there', async () => {
+  const feed = t.hub.sessions.activity, seq = { desk: 0, laptop: 0 }, epochs = { desk: feed.hello('desk'), laptop: feed.hello('laptop') }
+  const runs = (machine: 'desk' | 'laptop', ...ids: string[]) => feed.report(machine, { epoch: epochs[machine], seq: ++seq[machine], threads: ids.map((id) => ({ id, running: true, workers: false, waiting: false })) })
+  runs('desk')
+  runs('laptop')
+  const { id: lobby } = await api('desk', `/guilds/${t.config.guildId}/channels`, { name: 'lobby', type: 0 })
+  // The laptop's agent begins it with a question; the desk's takes it and answers.
+  const { id: thread } = await api('laptop', `/channels/${lobby}/threads`, { name: 'Till roll', type: 11 })
+  await api('laptop', `/channels/${thread}/messages`, { content: 'How many are left?' })
+  runs('desk', thread)
+  const answer = await api('desk', `/channels/${thread}/messages`, { content: 'Four.' })
+  runs('desk')
+  const asked = [await api('laptop', `/channels/${thread}/messages`, { content: 'And at the back?' }), await api('laptop', `/channels/${thread}/messages`, { content: 'Hello?' })]
+  expect((await t.hub.inbox.machineIn(thread)).machine).toBe('desk')
+  const by = Object.fromEntries((await listed(owner, thread)).map((m) => [m.id, m.posted_by]))
+  expect([by[answer.id], ...asked.map((m) => by[m.id])]).toEqual([undefined, 'laptop', 'laptop'])
+}, 30_000)

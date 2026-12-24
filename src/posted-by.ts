@@ -23,7 +23,7 @@ export class PostedBy {
     const find = (id: string) => this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { type: true, name: true, parentId: true, guildId: true } })
     let at = await find(channelId)
     while (at && at.type !== 4 && at.parentId) at = await find(at.parentId)
-    return (at?.type === 4 ? this.hub.sessions.machineOf(at.name ?? '', at.guildId) : null) ?? (await this.hub.inbox.machineIn(channelId)).machine
+    return (at?.type === 4 ? this.hub.sessions.machineOf(at.name ?? '', at.guildId) : null) ?? this.hub.sessions.worksIn(channelId) ?? (await this.hub.inbox.machineIn(channelId)).machine
   }
 
   async of(viewer: string, ids: readonly string[]): Promise<Map<string, { posted_by: string }>> {

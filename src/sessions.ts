@@ -543,13 +543,20 @@ export class Sessions {
   }
 
   // A machine's hub credential posts in a channel (before the message is written, so the state
-  // worked out from it already knows whose thread it is). Kept for threads only.
+  // worked out from it already knows whose thread it is). Kept for threads only. A machine whose Kimaki says what it
+  // runs takes a thread over from another only while it runs it: else it is an agent's word to the one that works there.
   async posted(channelId: string, machine: string | undefined) {
     if (!machine || this.postedBy.get(channelId) === machine) return
+    if (this.worksIn(channelId) && this.activity.get(machine, channelId)?.running === false) return
     const channel = await this.prisma.channel.findUnique({ where: { id: channelId }, select: { id: true, type: true } })
     if (!channel || !this.hub.agentChats.has(channel)) return
     this.postedBy.set(channelId, machine)
     await this.hub.store.db.execute({ sql: 'INSERT INTO thread_machines (thread, machine, at) VALUES (?, ?, ?) ON CONFLICT(thread) DO UPDATE SET machine = excluded.machine, at = excluded.at', args: [channelId, machine, Date.now()] })
+  }
+
+  /** Whose credential wrote here as the one that works here. */
+  worksIn(channelId: string): string | null {
+    return this.registered(this.postedBy.get(channelId))
   }
 
   summaryOf(id: string): SessionSummary | undefined {

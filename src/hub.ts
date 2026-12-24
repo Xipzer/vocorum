@@ -365,8 +365,8 @@ export class Hub {
       extension: {
         channelMessage: async (input, write) => {
           const machine = this.activeBotTokens.get(input.clientKey)
-          if (!input.edit) await this.postedBy.note(input.messageId, input.channelId, machine)
           await this.sessions.posted(input.channelId, machine)
+          if (!input.edit) await this.postedBy.note(input.messageId, input.channelId, machine)
           return this.boards.write(machine, input, write)
         },
         channelMessageDelete: async (input, remove) => {
