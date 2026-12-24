@@ -16,7 +16,7 @@ import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
-import { installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
+import { cmdPath, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
 
 export { serviceManager }
 
@@ -505,7 +505,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     const dir = path.join(process.env['LOCALAPPDATA'] ?? path.join(os.homedir(), 'AppData', 'Local'), 'Microsoft', 'WindowsApps')
     const shim = path.join(dir, 'vocorum.cmd')
     if (fs.existsSync(dir)) {
-      fs.writeFileSync(shim, `@"${process.execPath}" "${path.join(options.repo, 'bin', 'vocorum.js')}" %*\r\n`)
+      fs.writeFileSync(shim, `@"${cmdPath(process.execPath)}" "${cmdPath(path.join(options.repo, 'bin', 'vocorum.js'))}" %*\r\n`)
       log({ step: 'command', status: 'done', detail: shim })
     } else log({ step: 'command', status: 'skipped', detail: `run it as: node ${path.join(options.repo, 'bin', 'vocorum.js')}` })
   } else {

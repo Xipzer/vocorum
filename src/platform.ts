@@ -89,11 +89,11 @@ export const taskName = (service: string) => `\\Vocorum\\${service}`
 
 // wscript runs node with no window and starts it again 5 s after it fails, like systemd's
 // Restart=on-failure (Task Scheduler only retries a task that failed to start).
-function launcher(paths: HubPaths, repo: string) {
+export function launcher(paths: HubPaths, repo: string): Buffer {
   const quote = (s: string) => `""${s}""`
   const cmd = [process.execPath, ...HUB_NODE_FLAGS, path.join(repo, 'dist', 'hub.mjs'), 'start'].map(quote).join(' ')
   const log = path.join(paths.root, 'hub.log')
-  return `' Starts the Vocorum hub with no window. Written by vocorum setup.
+  return vbsFile(`' Starts the Vocorum hub with no window. Written by vocorum setup.
 Set shell = CreateObject("WScript.Shell")
 shell.Environment("Process")("VOCORUM_DIR") = "${paths.root}"
 shell.CurrentDirectory = "${repo}"
@@ -102,7 +102,20 @@ Do
   If code = 0 Then Exit Do
   WScript.Sleep 5000
 Loop
-`
+`)
+}
+
+// wscript reads a file as this Windows' old code page unless it starts as UTF-16 does: a hub in the folder
+// of somebody called Zoë never started.
+const vbsFile = (text: string) => Buffer.from(`\ufeff${text}`, 'utf16le')
+
+/** A path for a .cmd file, which cmd reads in yet another code page: the person's own folder by its variable, never by its letters. */
+export function cmdPath(file: string, env = process.env): string {
+  for (const name of ['LOCALAPPDATA', 'USERPROFILE']) {
+    const dir = env[name]
+    if (dir && file.toLowerCase().startsWith(`${dir.toLowerCase()}\\`)) return `%${name}%${file.slice(dir.length)}`
+  }
+  return file
 }
 
 const ps = (script: string) => out('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], 30_000)
@@ -110,7 +123,7 @@ const ps = (script: string) => out('powershell.exe', ['-NoProfile', '-NonInterac
 export async function installTask(paths: HubPaths, repo: string, service: string): Promise<{ changed: boolean; file: string }> {
   const file = path.join(paths.root, 'hub-service.vbs')
   const body = launcher(paths, repo)
-  const same = fs.existsSync(file) && fs.readFileSync(file, 'utf8') === body && (await taskState(service)) !== null
+  const same = fs.existsSync(file) && fs.readFileSync(file).equals(body) && (await taskState(service)) !== null
   if (same) return { changed: false, file }
   fs.writeFileSync(file, body)
   await registerTask(service, file, `Vocorum hub (${paths.root})`)
@@ -334,20 +347,32 @@ async function installAgentService(service: AgentService, root: string, keep: bo
   }
   if (WINDOWS) {
     const file = path.join(root, `${service.name}.vbs`)
-    const vbs = (s: string) => s.replace(/"/g, '""')
-    const quote = (s: string) => `""${vbs(s)}""`
-    const cmd = service.command.map(quote).join(' ')
-    const body = `' Starts ${vbs(service.description)} with no window. Written by vocorum.
+    fs.writeFileSync(file, agentLauncher(service))
+    await registerTask(service.name, file, service.description)
+    await out('schtasks', ['/End', '/TN', taskName(service.name)])
+    await out('schtasks', ['/Run', '/TN', taskName(service.name)])
+    return `Task Scheduler task ${taskName(service.name)}`
+  }
+  throw new Error('No service manager here')
+}
+
+export function agentLauncher(service: Pick<AgentService, 'command' | 'cwd' | 'description' | 'env' | 'envFile' | 'log'>): Buffer {
+  const vbs = (s: string) => s.replace(/"/g, '""')
+  const quote = (s: string) => `""${vbs(s)}""`
+  const cmd = service.command.map(quote).join(' ')
+  return vbsFile(`' Starts ${vbs(service.description)} with no window. Written by vocorum.
 Set shell = CreateObject("WScript.Shell")
 Set env = shell.Environment("Process")
-Set files = CreateObject("Scripting.FileSystemObject")
-Set f = files.OpenTextFile("${vbs(service.envFile)}", 1)
-Do Until f.AtEndOfStream
-  line = f.ReadLine
+Set file = CreateObject("ADODB.Stream")
+file.Charset = "utf-8"
+file.Open
+file.LoadFromFile "${vbs(service.envFile)}"
+For Each text In Split(file.ReadText, vbLf)
+  line = Replace(text, vbCr, "")
   i = InStr(line, "=")
   If i > 1 And Left(line, 1) <> "#" Then env(Left(line, i - 1)) = Mid(line, i + 1)
-Loop
-f.Close
+Next
+file.Close
 ${Object.entries(service.env).map(([k, v]) => `env("${vbs(k)}") = "${vbs(v)}"`).join('\n')}
 shell.CurrentDirectory = "${vbs(service.cwd)}"
 Do
@@ -355,14 +380,7 @@ Do
   If code = 0 Then Exit Do
   WScript.Sleep 10000
 Loop
-`
-    fs.writeFileSync(file, body)
-    await registerTask(service.name, file, service.description)
-    await out('schtasks', ['/End', '/TN', taskName(service.name)])
-    await out('schtasks', ['/Run', '/TN', taskName(service.name)])
-    return `Task Scheduler task ${taskName(service.name)}`
-  }
-  throw new Error('No service manager here')
+`)
 }
 
 // "running" or another state, null when not installed.

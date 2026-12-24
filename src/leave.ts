@@ -167,7 +167,7 @@ async function onlyACopy(repo: string): Promise<boolean> {
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo }: { execute: boolean; deleteData: boolean; repo: string }) {
   const { serviceName, backgroundPid } = await import('./setup.ts')
-  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, WINDOWS } = await import('./platform.ts')
+  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
@@ -242,7 +242,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   // The file setup writes today, or the symlink it used to make.
   const ours = () => fs.lstatSync(link).isSymbolicLink() ? fs.readlinkSync(link) === cli : fs.readFileSync(link, 'utf8').includes('# Written by vocorum setup.') && fs.readFileSync(link, 'utf8').includes(cli)
   if (usual && fs.lstatSync(link, { throwIfNoEntry: false }) && ours()) await step('command', `remove ${link}`, () => fs.rmSync(link))
-  if (usual && WINDOWS && fs.existsSync(shim) && fs.readFileSync(shim, 'utf8').includes(repo)) await step('command', `remove ${shim}`, () => fs.rmSync(shim))
+  if (usual && WINDOWS && fs.existsSync(shim) && [repo, cmdPath(repo)].some((at) => fs.readFileSync(shim, 'utf8').includes(at))) await step('command', `remove ${shim}`, () => fs.rmSync(shim))
   if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (messages, files, keys, backups in it)`, async () => {
     // Not under a hub that still runs from it: one that was stopped above takes up to its 5 s to end.
     for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200))
