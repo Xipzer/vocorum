@@ -9,7 +9,7 @@ import { engine, ready, startFold } from './fold-kit.ts'
 
 const clip = (() => {
   try {
-    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-t', '20', '-c:v', 'libvpx', '-b:v', '200k', '-f', 'webm', 'pipe:1'], { timeout: 30_000 })
+    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-t', '60', '-c:v', 'libvpx', '-b:v', '200k', '-f', 'webm', 'pipe:1'], { timeout: 30_000, maxBuffer: 32e6 })
   } catch { return null }
 })()
 
@@ -18,14 +18,22 @@ const play = (video: Locator) => video.evaluate(async (el) => {
   const v = el as Held
   v.muted = true
   v.loads = 0
-  v.addEventListener('emptied', () => { v.loads++; delete (v as { getVideoPlaybackQuality?: unknown }).getVideoPlaybackQuality })
+  v.addEventListener('emptied', () => { v.loads++; for (const own of ['getVideoPlaybackQuality', 'requestVideoFrameCallback'] as const) delete (v as Partial<Held>)[own] })
   await v.play()
 })
 const stand = (video: Locator) => video.evaluate((el) => {
   const v = el as Held, now = v.getVideoPlaybackQuality()
   Object.defineProperty(v, 'getVideoPlaybackQuality', { configurable: true, value: () => now })
+  Object.defineProperty(v, 'requestVideoFrameCallback', { configurable: true, value: () => 1 })
   return v.currentTime
 })
+// As on an iPhone: the count of a film that runs well moves only every two seconds.
+const countsSlowly = (video: Locator, frames: boolean) => video.evaluate((el, frames) => {
+  const v = el as Held, count = v.getVideoPlaybackQuality.bind(v)
+  let told = count(), at = performance.now()
+  Object.defineProperty(v, 'getVideoPlaybackQuality', { configurable: true, value: () => { if (performance.now() - at >= 2000) { told = count(); at = performance.now() } return told } })
+  if (!frames) Object.defineProperty(v, 'requestVideoFrameCallback', { configurable: true, value: undefined })
+}, frames)
 const is = (video: Locator) => video.evaluate((el) => { const v = el as Held; return { at: v.currentTime, paused: v.paused, loads: v.loads, rate: v.playbackRate } })
 
 test.skipIf(!ready || !clip || engine === 'webkit')('a film whose picture stood while the hub was away goes on from there; one that ran, rests or is paused is left alone', async () => {
@@ -47,11 +55,20 @@ test.skipIf(!ready || !clip || engine === 'webkit')('a film whose picture stood 
     await p.waitForTimeout(3000)
     await back()
     expect(await is(video)).toMatchObject({ paused: false, loads: 0 })
+    for (const frames of [true, false]) {
+      await countsSlowly(video, frames)
+      for (let i = 0; i < 4; i++) { await p.waitForTimeout(700); await back() }
+      expect(await is(video)).toMatchObject({ paused: false, loads: 0 })
+    }
 
     await video.evaluate((v) => { (v as HTMLVideoElement).playbackRate = 1.5 })
     const stopped = await stand(video)
-    await p.waitForTimeout(3000)
-    expect((await is(video)).at).toBeGreaterThan(stopped + 3)
+    // Too short to tell, then long enough.
+    await p.waitForTimeout(1500)
+    await back()
+    expect(await is(video)).toMatchObject({ loads: 0 })
+    await p.waitForTimeout(5000)
+    expect((await is(video)).at).toBeGreaterThan(stopped + 6)
     await back()
     await expect.poll(async () => { const v = await is(video); return v.loads === 1 && !v.paused && v.at > stopped }).toBe(true)
     const on = await is(video)
@@ -60,7 +77,7 @@ test.skipIf(!ready || !clip || engine === 'webkit')('a film whose picture stood 
 
     // Paused by him, however long: nothing stood.
     await video.evaluate((v) => (v as HTMLVideoElement).pause())
-    await p.waitForTimeout(2500)
+    await p.waitForTimeout(6000)
     await back()
     expect(await is(video)).toMatchObject({ paused: true, loads: 1 })
   } finally { await f.stop() }
