@@ -76,14 +76,6 @@ async function counts(root: string): Promise<Manifest['counts']> {
   }
   const twin = path.join(root, 'twin.db')
   const hub = path.join(root, 'hub.db')
-  let sessions = 0
-  const kimaki = path.join(root, 'kimaki-data', 'kimaki.db')
-  if (fs.existsSync(kimaki)) {
-    const { createClient } = await import('@libsql/client')
-    const db = createClient({ url: `file:${kimaki}` })
-    sessions = await db.execute('SELECT count(*) AS n FROM thread_sessions').then((r) => Number(r.rows[0]?.['n'] ?? 0), () => 0)
-    db.close()
-  }
   return {
     messages: await one(twin, 'SELECT count(*) AS n FROM Message'),
     channels: await one(twin, 'SELECT count(*) AS n FROM Channel'),
@@ -92,7 +84,8 @@ async function counts(root: string): Promise<Manifest['counts']> {
     devices: await one(hub, 'SELECT count(*) AS n FROM devices WHERE revoked_at IS NULL'),
     bots: await one(hub, 'SELECT count(*) AS n FROM bots WHERE revoked_at IS NULL'),
     people: await one(twin, 'SELECT count(*) AS n FROM User WHERE bot = 0'),
-    kimaki_sessions: sessions,
+    // Not with Kimaki's own libsql, whose close leaves the file open for a while: Windows then renames no backup.
+    kimaki_sessions: await one(path.join(root, 'kimaki-data', 'kimaki.db'), 'SELECT count(*) AS n FROM thread_sessions'),
   }
 }
 
