@@ -354,3 +354,16 @@ test('his own words are what is left without quotes and code', () => {
   expect(ownWords('a\n>>> b\nc').trim()).toBe('a')
   expect(ownWords('a `b` ``c`d`` e\n```js\nf').replace(/\s+/g, ' ').trim()).toBe('a e')
 })
+
+test('a thread that went on in another channel here is found once, and by its old number read as it was', async () => {
+  const from = await thread(desk, 'who looks'), old = await thread(desk, 'Lamp Cellar Works', 'said before'), shop = desk.project
+  await project(desk, 'cellar')
+  const now = await thread(desk, 'Lamp Cellar Works', 'said since')
+  desk.project = shop
+  await t.hub.store.db.execute({ sql: 'INSERT INTO mirrored_channels (channel_id) VALUES (?)', args: [old] })
+  expect((await call(desk, '/hub/mirror/thread-copies', { copies: [{ copy: old, thread: now }] }, 'PUT')).status).toBe(200)
+  expect((await find(desk, 'lamp cellar works', from)).body.threads.map((x: any) => x.id)).toEqual([now])
+  expect(words(await read(desk, now, from))).toEqual(['said since'])
+  expect(words(await read(desk, old, from))).toEqual(['said before'])
+  await t.hub.store.db.execute('DELETE FROM thread_copies')
+})

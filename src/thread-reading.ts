@@ -136,6 +136,12 @@ export class ThreadReading {
     return this.prisma.channel.findUnique({ where: { id: (await this.hub.mirror.copyOf(id)) ?? id } })
   }
 
+  // To read: a thread that went on in another channel here has what was said before that, and nothing else has it.
+  private async toRead(id: string) {
+    const [own, now] = await Promise.all([this.prisma.channel.findUnique({ where: { id } }), this.channel(id)])
+    return own && own.parentId !== now?.parentId ? own : now
+  }
+
   // --- who asks, and what may be read there
 
   // The chat the agent works in, which must be one of its computer's own.
@@ -359,13 +365,13 @@ export class ThreadReading {
 
   private async chat(machine: string, from: string | null, id: string, page: { before: string | null; limit: number }) {
     if (this.hub.passes.carries(id)) return (await this.hub.passes.read(await this.worksIn(machine, from), id, page)) ?? refused()
-    const target = await this.channel(id), asking = await this.asking(machine, from)
+    const target = await this.toRead(id), asking = await this.asking(machine, from)
     if (!(await this.may(asking, target))) return refused(others(asking))
     const { rows, more } = page.limit ? await this.page(target!, page) : { rows: [], more: false }
     const messages = await this.written(rows)
     const project = await this.projectOf(target!)
     // Asked again: rights, or the message that pointed, can be gone since.
-    const now = await this.channel(id)
+    const now = await this.toRead(id)
     const again = await this.asking(machine, from), how = await this.may(again, now)
     if (!how) return refused(others(again))
     return { thread: this.about(now!, project, how === 'pointed'), messages, more }
@@ -423,10 +429,12 @@ export class ThreadReading {
       const { role_line, title_history } = this.hub.threadNames.fields(t.id, Boolean(t.archived))
       return { id: t.id, name: t.name ?? '', before: title_history.map((h) => h.name), beside: [project(t.parentId), role_line, this.hub.sessions.summaryOf(t.id)?.machine ?? null].filter((x) => x !== null), archived: Boolean(t.archived) }
     }))
-    const rows = []
+    const rows = [], had = new Set<string>()
     for (const { id, sure } of found) {
       const thread = await this.channel(id)
-      if (!thread || (await this.may(asking, thread)) !== 'all') continue
+      // One that went on in another channel is that one, and found by its own name already.
+      if (!thread || had.has(thread.id) || (await this.may(asking, thread)) !== 'all') continue
+      had.add(thread.id)
       // The last that somebody said: under an answer stand small lines of the bot (`-# `).
       const last = (await this.page(thread, { before: null, limit: 20 })).rows.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
       const unasked = !(await this.may(asking, thread, 'drive')) || !(await this.showsWhatIsAsked(asking, thread))
