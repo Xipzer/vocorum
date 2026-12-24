@@ -121,6 +121,11 @@ impl Pieces {
     }
   }
 
+  /// Something of it was read here, and not long ago.
+  pub fn played(&self, path: &str) -> bool {
+    lock(&self.0).kept.iter().any(|k| k.path == path && k.piece.come.borrow().head.is_some())
+  }
+
   fn has(&self, path: &str, index: u64) -> bool {
     lock(&self.0).kept.iter().any(|k| k.index == index && k.path == path && !k.piece.stale(index))
   }
@@ -342,6 +347,7 @@ mod tests {
     let waits = pieces.read("/a", 0, 199, hangs);
     tokio::pin!(waits);
     assert!(tokio::time::timeout(Duration::from_millis(20), &mut waits).await.is_err());
+    assert!(pieces.played("/a") && !pieces.played("/b"));
     pieces.renewed();
     assert!(tokio::time::timeout(Duration::from_secs(1), waits).await.expect("let go").is_none());
     assert_eq!(pieces.read("/a", 0, 199, gives(&film, &asked)).await.unwrap().1, film[..200]);

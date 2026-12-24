@@ -97,7 +97,7 @@ pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder:
   }
   let Some(home) = shell(app).of(page) else { return responder.respond(reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..])) };
   if path.starts_with("/client/") || path.starts_with("/attachments/") {
-    tauri::async_runtime::spawn(async move { responder.respond(proxy(&home, request).await) });
+    tauri::async_runtime::spawn(async move { responder.respond(asked(&home, request).await) });
     return;
   }
   if path == "/app/info" {
@@ -413,6 +413,40 @@ fn passed(status: StatusCode, headers: &HeaderMap) -> tauri::http::response::Bui
   RETURN.iter().filter_map(|name| Some((*name, headers.get(*name)?))).fold(Response::builder().status(status), |out, (name, value)| out.header(name, value.as_bytes()))
 }
 
+/// A film that plays asks for its next part while the hub is not there (a tunnel, an update of the hub): one refusal, and
+/// Apple's player never asks again, so the film stood for good. Its ask waits until the hub is back, for WAITS at most. Only
+/// for what played until now: a first Play with no hub is refused at once, and the page says so. `bytes=0-0` is the page's
+/// own look whether a file is there (media-export.tsx), and no player's.
+async fn asked(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+  let path = request.uri().path_and_query().map(|p| p.as_str()).unwrap_or_default();
+  let plays = playing(request.method(), request.uri().path(), request.headers()).is_some_and(|range| range != "bytes=0-0") && home.pieces.played(path);
+  if !plays {
+    return proxy(home, request).await;
+  }
+  let device = || home.hub().filter(|hub| !hub.config.signed_out).map(|hub| hub.config.device_id.clone());
+  let was = device();
+  until_there(WAITS, AGAIN, || proxy(home, request.clone()), || device() == was).await
+}
+
+const WAITS: Duration = Duration::from_secs(5 * 60);
+const AGAIN: Duration = Duration::from_secs(1);
+
+/// The first answer that is not "the hub is not there", or the last one after `waits`, or as soon as it is not `ours` to ask any more.
+async fn until_there<T, A: std::future::Future<Output = Response<T>>>(waits: Duration, again: Duration, ask: impl Fn() -> A, ours: impl Fn() -> bool) -> Response<T> {
+  let since = std::time::Instant::now();
+  loop {
+    let answer = ask().await;
+    let away = matches!(answer.status(), StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT);
+    if !away || since.elapsed() >= waits {
+      return answer;
+    }
+    tokio::time::sleep(again).await;
+    if !ours() {
+      return answer;
+    }
+  }
+}
+
 async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
   let path = request.uri().path().to_string();
   let path_and_query = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path.clone());
@@ -525,7 +559,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
 
 #[cfg(test)]
 mod tests {
-  use super::{capped_range, csp, features_on, passes, playing, HeaderMap, HeaderValue, EVERYWHERE};
+  use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
   use tauri::http::HeaderName;
 
   #[test]
@@ -604,6 +638,32 @@ mod tests {
     }
     assert_eq!(playing(&get, "/client/state", &asks(&[])), None);
     assert_eq!(playing(&reqwest::Method::HEAD, "/attachments/1/a.mp4", &asks(&[])), None);
+  }
+
+  #[tokio::test]
+  async fn a_film_waits_while_the_hub_is_away_and_no_longer_than_it_may() {
+    let asks = std::cell::Cell::new(0);
+    // Away for `away` asks, then there.
+    let hub = |away: u32| {
+      let asks = &asks;
+      asks.set(0);
+      move || {
+        asks.set(asks.get() + 1);
+        let status = [StatusCode::PARTIAL_CONTENT, StatusCode::BAD_GATEWAY, StatusCode::SERVICE_UNAVAILABLE][if asks.get() > away { 0 } else { 1 + asks.get() as usize % 2 }];
+        async move { Response::builder().status(status).body(()).unwrap() }
+      }
+    };
+    let (long, short) = (Duration::from_secs(20), Duration::from_millis(1));
+    assert_eq!(until_there(long, short, hub(5), || true).await.status(), 206);
+    assert_eq!(asks.get(), 6);
+    assert_eq!(until_there(Duration::ZERO, short, hub(5), || true).await.status(), 503);
+    assert_eq!(asks.get(), 1);
+    // Signed out, or paired anew, meanwhile.
+    until_there(long, short, hub(5), || asks.get() < 3).await;
+    assert_eq!(asks.get(), 3);
+    // What the hub itself says goes to the page as it is.
+    let gone = until_there(long, short, || async { Response::builder().status(404).body(()).unwrap() }, || true).await;
+    assert_eq!(gone.status(), 404);
   }
 
   #[test]
