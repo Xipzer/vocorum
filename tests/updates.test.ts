@@ -921,7 +921,17 @@ test('a hub installed with git takes a version in which only the app is new and 
     machine.restart = async () => { if (git(repo, 'rev-parse', 'HEAD') === one) throw new Error('The hub did not come back.') }
     expect(await apply(t.paths, repo)).toMatchObject({ status: 'failed' })
     expect([git(repo, 'rev-parse', 'HEAD'), git(repo, 'status', '--porcelain')]).toEqual([before, ''])
+    // A file somebody changed while it was built is theirs, and stops it before anything moves.
     machine.restart = async () => {}
+    const build = machine.pnpm
+    machine.pnpm = (args, cwd) => {
+      if (args[0] === 'build') fs.writeFileSync(path.join(repo, 'app.txt'), 'by hand')
+      return build!(args, cwd)
+    }
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'failed', error: expect.stringContaining('changed by hand') })
+    expect([git(repo, 'rev-parse', 'HEAD'), fs.readFileSync(path.join(repo, 'app.txt'), 'utf8')]).toEqual([before, 'by hand'])
+    git(repo, 'checkout', '-q', '--', 'app.txt')
+    machine.pnpm = build
     expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(one)
     startedFrom('Hub of the new history')

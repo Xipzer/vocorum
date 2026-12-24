@@ -178,6 +178,8 @@ const madeAt = async (repo: string, commit: string) => Number(await git(repo, ['
 
 async function stillAt(repo: string, commit: string) {
   if ((await git(repo, ['rev-parse', 'HEAD'])) !== commit) throw new Error('The checkout was moved while the new version was being built, so it is left as it is.')
+  const changed = await changedByHand(repo)
+  if (changed) throw new Error(changed)
 }
 
 // The checkout from one version to the next, also to one whose history was written anew. Git moves nothing when a file
@@ -279,7 +281,7 @@ const gitCheckout: UpdateSource = {
       // The running hub's build is kept until the new one answers.
       fs.rmSync(kept, { recursive: true, force: true })
       for (const out of outputs) if (fs.existsSync(path.join(repo, out))) fs.cpSync(path.join(repo, out), path.join(kept, out), { recursive: true })
-      // Before anything is undone for a failure: what somebody put in the checkout meanwhile is theirs.
+      // Before a failure can undo anything: what somebody did in the checkout meanwhile is theirs.
       await stillAt(repo, found.current.commit)
       switched = true
       await moveTo(repo, found.current.commit, found.target)
