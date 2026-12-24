@@ -1585,6 +1585,8 @@ pub fn run() {
       #[cfg(not(target_os = "ios"))]
       // Closing the window frees it entirely; the tray and the alert socket stay.
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
+        #[cfg(any(target_os = "macos", windows))]
+        lock::ended(app);
         for home in shell(app).all() {
           home.place.unloaded();
           #[cfg(desktop)]

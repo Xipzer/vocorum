@@ -284,6 +284,11 @@ mod imp {
     lock(app).gate().leave(system::now());
   }
 
+  /// The main window ended: the next one does not take over that this one filled the screen.
+  pub fn ended(app: &AppHandle) {
+    lock(app).full.store(false, Ordering::SeqCst);
+  }
+
   /// The screen is open again. Within the time the main window returns, without taking the keyboard; after
   /// it, the cover stays, and asks when it comes to the front.
   pub fn back(app: &AppHandle) {
