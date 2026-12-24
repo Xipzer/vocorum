@@ -49,7 +49,8 @@ test('what arrived of a part that was cut stays, also over a restart of the hub,
   expect((await put(id, 2_000_000, Buffer.concat([file.subarray(2_000_000), Buffer.from('x')]))).status).toBe(400)
   expect(await of(put(id, 2_000_000, file.subarray(2_000_000)))).toEqual({ status: 200, have: file.length })
   const [one, two] = await Promise.all([done(id), done(id)].map(async (answer) => (await answer).json() as Promise<{ id: string; url: string; size: number; filename: string; content_type: string }>))
-  expect(two).toEqual(one)
+  // The address is signed to the second, and the two answers can lie on either side of one.
+  expect({ ...two!, url: one!.url }).toEqual(one)
   expect(one).toMatchObject({ size: file.length, filename: 'my photo.jpg', content_type: 'image/jpeg' })
   expect(Buffer.from(await (await device.fetch(one!.url)).arrayBuffer()).equals(file)).toBe(true)
   expect(await of(put(id, 2_000_000, file.subarray(2_000_000)))).toEqual({ status: 409, have: file.length })
