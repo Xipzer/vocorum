@@ -500,7 +500,8 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     // The chat ends above it, the newest message still in view.
     const foot = async () => { const b = (await list.boundingBox())!; return b.y + b.height }
     expect(await atEnd()).toBeLessThanOrEqual(1)
-    expect(await foot()).toBeLessThanOrEqual(rest)
+    // It glides up with what comes (foot-grows.ts): where it comes to rest is what counts.
+    await expect.poll(foot).toBeLessThanOrEqual(rest)
     await list.evaluate(el => { el.scrollTop = 80 })
     await jump.waitFor()
     expect(await checkNotice()).toBeCloseTo(rest, 0)
@@ -527,9 +528,9 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     await notice.waitFor({ state: 'detached', timeout: 10_000 })
     expect(Date.now() - started).toBeGreaterThanOrEqual(7900)
     await s.frames()
-    // Its room goes with it, once it has faded.
+    // Its room goes with it, once it has faded, and the chat glides back into it.
     await expect.poll(room).toBe('')
-    expect(await position()).toEqual(initial)
+    await expect.poll(position).toEqual(initial)
     expect(s.posts).toEqual([])
     await s.release()
   }, 30_000)
