@@ -96,6 +96,19 @@ test('asked, taken, answered: once, and the answer stands in the thread that ask
   expect((await t.hub.store.db.execute({ sql: 'SELECT answer FROM questions WHERE id = ?', args: [id] })).rows[0]!['answer']).toBeNull()
 })
 
+test('question and answer show who wrote them, and are contacts of both threads', async () => {
+  const [from, to] = await pair('faces')
+  const writer = async (channel: string) => (await owner.json(`/client/channels/${channel}/messages`)).messages.at(-1).author.writer
+  const links = async (id: string) => (await owner.json(`/client/channels/${id}/links`)).links.map((l: { id: string }) => l.id)
+  const { id } = (await ask(desk, from, to)).body
+  expect(await writer(to)).toEqual({ machine: 'desk', thread: from })
+  await waitFor(async () => (await links(to)).includes(from) && (await links(from)).includes(to))
+  await report(laptop, id, { state: 'answered', text: 'nearly' })
+  expect(await writer(from)).toEqual({ machine: 'laptop', thread: to })
+  await ask(desk, from, to, 'just so you know', { answer: false })
+  expect(await writer(to)).toEqual({ machine: 'desk', thread: from })
+})
+
 test('the same key gives the same question; a key is one computer’s own', async () => {
   const [from, to] = await pair('key')
   const first = await ask(desk, from, to, 'once', { key: 'the-same-key' }), again = await ask(desk, from, to, 'once', { key: 'the-same-key' })
@@ -211,6 +224,7 @@ test('the answer is asked for anew: a pointing holds for a question that takes l
   await write(friend, from, 'and now?')
   await report(laptop, third, { state: 'failed', reason: 'person' })
   expect((await last(from)).content).toBe('The other agent did not answer "a third": the user took over there.')
+  expect((await rows(from)).at(-1)!.extra).toBe('{"writer":{}}')
 })
 
 test('six rounds without a person, then both stop; who reads only one of them does not count', async () => {

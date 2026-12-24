@@ -5,6 +5,7 @@
 // into the message, which counts only from a fully trusted computer. In one of these ways an agent's words come into another chat:
 //
 //   its own bot, over the hub     an envelope: the words, and {sourceThreadId} in the footer of the first embed
+//   the hub, for a question       the same envelope, with {asker: {thread}} or {answers: {thread}} (questions.ts)
 //   that chat's bot, for it       the words written out, `-# » **CLI:** …`, and under them `-# from laptop · thread 123 · session ses_…`
 //
 // links.ts reads the same marks for the contacts between threads.
@@ -30,7 +31,8 @@ export function envelopeSource(embeds: string): Source | null {
     if (typeof text !== 'string' || !text.startsWith(RELAY_FOOTER)) return null
     // A footer that was cut is still an envelope's.
     const options = ((): Record<string, unknown> => { try { return (JSON.parse(text.slice(RELAY_FOOTER.length)) as { options?: Record<string, unknown> }).options ?? {} } catch { return {} } })()
-    const { sourceThreadId: thread, sourceMachine: machine, sourceSessionId: session } = options
+    const { sourceMachine: machine, sourceSessionId: session, asker, answers } = options as { [key: string]: unknown; asker?: { thread?: unknown }; answers?: { thread?: unknown } }
+    const thread = options['sourceThreadId'] ?? asker?.thread ?? answers?.thread
     return { ...(typeof machine === 'string' && { machine }), ...(typeof thread === 'string' && SNOWFLAKE.test(thread) && { thread }), ...(typeof session === 'string' && { session }) }
   } catch {
     return null

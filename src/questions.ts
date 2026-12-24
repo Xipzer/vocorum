@@ -17,6 +17,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { covered } from './guests.ts'
 import type { Hub } from './hub.ts'
+import { RELAY_FOOTER, type Writer } from './writers.ts'
 import { match, readJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
 import { LONGEST_MS } from './thread-reading.ts'
@@ -144,7 +145,7 @@ export class Questions {
     const words = masked(text), message = generateSnowflake()
     if (!wantsAnswer) {
       // As one computer's Kimaki names itself to another's when it sends by itself.
-      await this.envelope({ thread: threads.to.id, behind: threads.from.id, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine } })
+      await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine } })
       return { message, computer: other, online: this.hub.inbox.online(other) }
     }
     if ((await this.rows("from_thread = ? AND state IN ('waits', 'answering')", [threads.from.id])).length >= QUESTION_LIMITS.open) throw new Declined(`${QUESTION_LIMITS.open} questions of this thread are still open`, 'too-many')
@@ -162,7 +163,7 @@ export class Questions {
       sql: `INSERT INTO questions (id, key, from_machine, to_machine, from_thread, to_thread, text, state, round, message, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'waits', ?, ?, ?)`,
       args: [question.id, key, machine, other, question.from, question.to, words, round, message, question.askedAt],
     })
-    await this.envelope({ thread: question.to, behind: question.from, message, content: words, options: { asker: await this.about(question.from, machine), question: question.id } })
+    await this.envelope({ thread: question.to, behind: question.from, writer: { machine, thread: question.from }, message, content: words, options: { asker: await this.about(question.from, machine), question: question.id } })
     this.changed(question)
     return this.standing(question)
   }
@@ -180,11 +181,11 @@ export class Questions {
     return { thread, name: await this.nameOf(thread), computer }
   }
 
-  // `behind`: the thread its words come from.
-  private async envelope({ thread, behind, message, content, options }: { thread: string; behind: string; message: string; content: string; options: Record<string, unknown> }) {
+  // `behind`: the thread its words come from. `writer`: its agent, as the chat shows it.
+  private async envelope({ thread, behind, writer, message, content, options }: { thread: string; behind: string; writer: Writer; message: string; content: string; options: Record<string, unknown> }) {
     await this.hub.threadReading.standBehind(behind, thread)
-    const footer = `kimaki-send-v2:${JSON.stringify({ requestId: crypto.randomBytes(8).toString('hex'), options })}`
-    await this.hub.twin.simulateUserMessage({ id: message, channelId: thread, userId: this.hub.options.config.botUserId, content, embeds: [{ footer: { text: footer } }] })
+    const footer = `${RELAY_FOOTER}${JSON.stringify({ requestId: crypto.randomBytes(8).toString('hex'), options })}`
+    await this.hub.twin.simulateUserMessage({ id: message, channelId: thread, userId: this.hub.options.config.botUserId, content, embeds: [{ footer: { text: footer } }], extra: { writer } })
   }
 
   private standing({ id, state, toMachine, round, message, reason }: Question) {
@@ -208,20 +209,21 @@ export class Questions {
   }
 
   // Its name goes where its words may go.
-  private async answerer({ fromMachine, from, to, askedAt }: Question) {
-    return (await this.hub.threadReading.mayHear(fromMachine, from, to, askedAt)) ? `**${await this.nameOf(to)}**` : 'The other agent'
+  private async answerer({ fromMachine, toMachine, from, to, askedAt }: Question): Promise<{ name: string; writer: Writer }> {
+    if (!(await this.hub.threadReading.mayHear(fromMachine, from, to, askedAt))) return { name: 'The other agent', writer: {} }
+    return { name: `**${await this.nameOf(to)}**`, writer: { machine: toMachine, thread: to } }
   }
 
   private async tell(question: Question, answer: string | null, quiet: boolean) {
     if (!question.told || !(await this.hub.twin.prisma.channel.findUnique({ where: { id: question.from }, select: { id: true } }))) return
     const asked = `"${line(question.text, 160)}"`
-    const name = await this.answerer(question)
+    const { name, writer } = await this.answerer(question)
     // It says who it is from first, so no answer that begins with ! or / is a command.
     const content = question.state === 'answered' && answer ? `${name} answers ${asked}:\n\n${answer}`
       : question.state === 'stopped' ? `The question to ${name} was stopped: ${asked}`
       : question.reason === 'unshown' ? `The question ${asked} is over. Its answer may not be shown in this chat: others read here too.`
       : `${name} did not answer ${asked}: ${WHY[question.reason ?? 'error']}.`
-    await this.envelope({ thread: question.from, behind: question.to, message: question.told, content, options: { answers: { id: question.id, thread: question.to, state: question.state, ...(question.reason && { reason: question.reason, again: await this.wasTakenBefore(question) }) }, ...(quiet && { quiet: true }) } })
+    await this.envelope({ thread: question.from, behind: question.to, writer, message: question.told, content, options: { answers: { id: question.id, thread: question.to, state: question.state, ...(question.reason && { reason: question.reason, again: await this.wasTakenBefore(question) }) }, ...(quiet && { quiet: true }) } })
     // It stands in S now, and only there.
     await this.db.execute({ sql: 'UPDATE questions SET answer = NULL WHERE id = ?', args: [question.id] })
   }
@@ -243,7 +245,8 @@ export class Questions {
         if (!rowsAffected) return over()
         const now: Question = { ...question, state: 'answering', forPerson: body['for_person'] === true, asleepUntil: until }
         if (until && until - Date.now() > HOUR_MS && until !== question.asleepUntil) {
-          await this.envelope({ thread: question.from, behind: question.to, message: generateSnowflake(), content: `${await this.answerer(question)} is still working on "${line(question.text, 160)}", asleep until ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC. The answer comes by itself.`, options: { answers: { id, thread: question.to, state: 'answering' }, quiet: true } })
+          const { name, writer } = await this.answerer(question)
+          await this.envelope({ thread: question.from, behind: question.to, writer, message: generateSnowflake(), content: `${name} is still working on "${line(question.text, 160)}", asleep until ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC. The answer comes by itself.`, options: { answers: { id, thread: question.to, state: 'answering' }, quiet: true } })
         }
         this.changed(now)
         return this.standing(now)
