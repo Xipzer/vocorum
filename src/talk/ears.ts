@@ -2,10 +2,20 @@
 // One stream for the whole talk: silence fills the gaps, so both go on in real time.
 
 import { log } from './libs.ts'
-import { Recognizer, type RecognizerModels } from './recognizer.ts'
 import { FRAME, LAST_WORD_S, NEW_TURN_AFTER_S, RATE, Turn, type TurnModels } from './turn.ts'
 
-export type HearingModels = { words: RecognizerModels; turn: TurnModels }
+/** The words of one talk. Its two makers: recognizer.ts on the processor, nemo.ts on a graphics card. */
+export type Words = {
+  /** 16 kHz sound; the pieces of words heard since. One that begins a word begins with a space. `must`: he spoke
+   *  and is silent, and no word of it is spelled yet. */
+  read(sound: Float32Array, must: boolean): Promise<string[]>
+  /** Seconds of sound the words are read from so far. */
+  readonly at: number
+  /** A new turn: what is spelled next does not lean on the last one. */
+  reset(): void
+  close(): void
+}
+export type HearingModels = { words(): Words; turn: TurnModels }
 export type EarsEvents = {
   word(text: string): void
   /** Every 80 ms from when he speaks until his turn is long over: how sure it is that he has finished, 0 to 1;
@@ -26,7 +36,7 @@ const MOST_WAITING = 10_000 / FRAME_MS
 export class Ears {
   private hearing: HearingModels
   private on: EarsEvents
-  private recognizer: Recognizer
+  private recognizer: Words
   private turn: Turn
   private ticker: NodeJS.Timeout
   private waiting = new Float32Array(0)
@@ -40,7 +50,7 @@ export class Ears {
   constructor(hearing: HearingModels, on: EarsEvents) {
     this.hearing = hearing
     this.on = on
-    this.recognizer = new Recognizer(hearing.words)
+    this.recognizer = hearing.words()
     this.turn = new Turn(hearing.turn)
     this.ticker = setInterval(() => this.tick(), FRAME_MS)
   }
@@ -54,6 +64,7 @@ export class Ears {
 
   close() {
     clearInterval(this.ticker)
+    this.recognizer.close()
     this.frames.length = 0
   }
 
@@ -75,7 +86,8 @@ export class Ears {
     if (this.frames.length > MOST_WAITING) {
       log('talk: this computer is too busy to listen in time, so some of what was said is lost')
       this.frames.length = 0
-      this.recognizer = new Recognizer(this.hearing.words)
+      this.recognizer.close()
+      this.recognizer = this.hearing.words()
       this.turn = new Turn(this.hearing.turn)
       this.endWord()
       this.spelled = false

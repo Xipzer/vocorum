@@ -5,6 +5,7 @@
 // three and a half times as much in all: more than many computers have.)
 
 import fs from 'node:fs'
+import type { Words } from './ears.ts'
 import { onnx, openModel, type Model } from './libs.ts'
 import { mel, spectrum } from './mel.ts'
 
@@ -42,7 +43,7 @@ export async function recognizerModels(files: { encoder: string; decoder: string
 const bands = mel(MELS, FFT, RATE)
 const hann = Float64Array.from({ length: WINDOW }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (WINDOW - 1)))
 
-export class Recognizer {
+export class Recognizer implements Words {
   private models: RecognizerModels
   // Sound not yet made into frames; it begins with the half window before the first one.
   private sound = new Float32Array(WINDOW / 2 - HOP / 2)
@@ -50,7 +51,6 @@ export class Recognizer {
   private memory: { channel: Data; time: Data; length: Data }
   private state!: { out: Data; a: Data; b: Data }
   private fresh = true
-  /** Seconds of sound the words are read from so far. */
   at = 0
 
   constructor(models: RecognizerModels) {
@@ -63,14 +63,13 @@ export class Recognizer {
     }
   }
 
-  /** A new turn: what is spelled next does not lean on the last one. */
   reset() {
     this.fresh = true
   }
 
-  /** 16 kHz sound; the pieces of words heard since. One that begins a word begins with a space. `must`: he spoke
-   *  and is silent, and no word of it is spelled yet. Of a "no" on its own the model is long in doubt, and of
-   *  some it never says a thing. */
+  close() {}
+
+  /** `must`: of a "no" on its own the model is long in doubt, and of some it never says a thing. */
   async read(sound: Float32Array, must = false): Promise<string[]> {
     const all = new Float32Array(this.sound.length + sound.length)
     all.set(this.sound)

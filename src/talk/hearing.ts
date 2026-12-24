@@ -5,7 +5,7 @@
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { Ears, type EarsEvents } from './ears.ts'
 import { loadFrom } from './libs.ts'
-import { recognizerModels } from './recognizer.ts'
+import { Recognizer, recognizerModels } from './recognizer.ts'
 import { turnModels } from './turn.ts'
 
 type Files = Parameters<typeof recognizerModels>[0] & Parameters<typeof turnModels>[0]
@@ -43,7 +43,8 @@ export async function openHearing(programs: string, files: Files, ended: (error:
 if (!isMainThread && workerData?.talkHearing) {
   const { programs, files } = workerData as { programs: string; files: Files }
   loadFrom(programs)
-  const [words, turn] = await Promise.all([recognizerModels(files), turnModels(files)])
+  const [models, turn] = await Promise.all([recognizerModels(files), turnModels(files)])
+  const words = () => new Recognizer(models)
   const open = new Map<number, Ears>()
   parentPort!.on('message', ({ talk, ...order }: Order) => {
     if (order.open) {

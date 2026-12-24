@@ -49,9 +49,10 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
   let ears: Ears
   const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
   const hearing = (on: EarsEvents) => {
-    ears = new Ears({ words: { encoder: null, decoder: null, joiner: null, pieces: [] } as never, turn: { vad: vad as never, finished: async () => 0.1 } }, on)
+    ears = new Ears({ words: () => new Recognizer({ encoder: null, decoder: null, joiner: null, pieces: [] } as never), turn: { vad: vad as never, finished: async () => 0.1 } }, on)
     let told = false
     const recognizer = {
+      close() {},
       at: 0,
       reset() {},
       async read() {
@@ -139,12 +140,12 @@ test('a word he said on its own is heard, also when the hearing is in doubt; in 
 test('a word spelled again after his turn is forgotten does not begin his next one', async () => {
   const heard: string[] = []
   const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
-  const ears = new Ears({ words: { encoder: null, decoder: null, joiner: null, pieces: [] } as never, turn: { vad: vad as never, finished: async () => 1 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {} })
+  const ears = new Ears({ words: () => new Recognizer({ encoder: null, decoder: null, joiner: null, pieces: [] } as never), turn: { vad: vad as never, finished: async () => 1 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {} })
   ears.close()
   // Voice until 0.8 s, silence until 6 s, voice again. "No" is spelled at 1.6 s, and once more at 5.6 s.
   const spells: Record<number, string[]> = { 20: [' No'], 70: [' No'], 85: [' Go'], 88: [' on'] }
   let frame = 0
-  Object.assign(ears, { recognizer: { at: 0, reset() {}, read: async function (this: { at: number }) { return (this.at += 0.08), spells[frame] ?? [] } } })
+  Object.assign(ears, { recognizer: { at: 0, reset() {}, close() {}, read: async function (this: { at: number }) { return (this.at += 0.08), spells[frame] ?? [] } } })
   const step = (ears as unknown as { step(f: Float32Array): Promise<void> }).step.bind(ears)
   for (; frame < 120; frame++) await step(new Float32Array(1280).fill(frame < 10 || (frame >= 75 && frame < 90) ? 0.5 : 0))
   expect(heard).toEqual(['No', 'Go', 'on'])
