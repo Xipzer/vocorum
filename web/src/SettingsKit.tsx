@@ -13,6 +13,8 @@ import { store } from './store.ts'
 import { weekdayTime } from './text.ts'
 import { haptic } from './haptics.ts'
 import { useWish } from './wish.ts'
+import { PressButton, usePressed } from './PressButton.tsx'
+import { Waits } from './WaitRing.tsx'
 export { Switch } from './Switch.tsx'
 
 const PENDING = 'Coming with the hub update'
@@ -575,9 +577,9 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
         ) : (
           <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}
-        {changed && (
+        {(changed || pending !== null) && (
           <button className="button medium success" data-save={id} disabled={!valid || disabled} onClick={() => void save()}>
-            Save
+            <Waits on={pending !== null && !changed} failed={feedback.text?.ok === false}>Save</Waits>
           </button>
         )}
       </div>
@@ -586,8 +588,10 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
   )
 }
 
-// `primary`: it takes nothing away.
-export function Confirm({ text, children, action, primary, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; primary?: boolean; onConfirm: () => void; onCancel: () => void }) {
+// `primary`: it takes nothing away. Where `onConfirm` returns a promise the question stays, with the ring in its button,
+// until the hub has answered.
+export function Confirm({ text, children, action, primary, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; primary?: boolean; onConfirm: () => unknown; onCancel: () => void }) {
+  const { on, failed, press } = usePressed()
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => ref.current?.focus(), [])
   return (
@@ -595,11 +599,11 @@ export function Confirm({ text, children, action, primary, onConfirm, onCancel }
       <span>{text}</span>
       {children}
       <div className="settings-actions">
-        <button ref={ref} className="button small" onClick={onCancel}>
+        <button ref={ref} className="button small" aria-disabled={on || undefined} onClick={() => !on && onCancel()}>
           Cancel
         </button>
-        <button className={`button small ${primary ? 'primary' : 'danger'}`} onClick={onConfirm}>
-          {action}
+        <button className={`button small ${primary ? 'primary' : 'danger'}`} aria-disabled={on || undefined} onClick={() => void press(onConfirm)}>
+          <Waits on={on} failed={failed}>{action}</Waits>
         </button>
       </div>
     </div>
@@ -608,12 +612,13 @@ export function Confirm({ text, children, action, primary, onConfirm, onCancel }
 
 export const IMAGE_LIMIT = 4 * 1024 * 1024
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
-export function ImagePicker({ label, onPick, disabled, size = 'medium' }: { label: string; onPick: (file: File) => void; disabled?: boolean; size?: 'small' | 'medium' }) {
+export function ImagePicker({ label, onPick, disabled, size = 'medium' }: { label: string; onPick: (file: File) => unknown; disabled?: boolean; size?: 'small' | 'medium' }) {
   const input = useRef<HTMLInputElement>(null)
+  const { on, failed, press } = usePressed()
   return (
     <>
-      <button className={`button ${size}`} disabled={disabled} onClick={() => input.current?.click()}>
-        {label}
+      <button className={`button ${size}`} disabled={disabled} aria-disabled={on || undefined} onClick={() => !on && input.current?.click()}>
+        <Waits on={on} failed={failed}>{label}</Waits>
       </button>
       <input
         ref={input}
@@ -623,7 +628,7 @@ export function ImagePicker({ label, onPick, disabled, size = 'medium' }: { labe
         onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (file) onPick(file)
+          if (file) void press(() => onPick(file))
         }}
       />
     </>

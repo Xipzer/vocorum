@@ -1090,6 +1090,11 @@ select.settings-input {
   background: var(--bg-3);
   font: 500 14px/18px var(--font);
 }
+/* Asked, and on its way: it cannot be taken back, which shows only where the answer takes long. */
+.settings-confirm .button[aria-disabled='true']:first-child {
+  opacity: var(--disabled-opacity);
+  transition: opacity var(--fast) 1s;
+}
 /* A phone: the question takes the width, its buttons a row under it. */
 .settings-layer.phone .settings-confirm > span {
   flex-basis: 100%;

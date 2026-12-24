@@ -412,10 +412,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         {!everyone && editable && (
           <Group title="Delete role" note="Members lose what this role gave them. Channel overrides for it go too.">
             {deleting ? (
-              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => {
-                setDeleting(null)
-                void feedback.run(() => ctx.removeRole(role))
-              }} />
+              <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
             ) : (
               <button className="button medium soft-danger" onClick={() => setDeleting(role)}>
                 Delete role
@@ -563,10 +560,7 @@ export function RolesPage({ state }: { state: HubState }) {
         </button>
       </div>
     </RoleRow>
-    {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => {
-      setDeleting(null)
-      void feedback.run(() => ctx.removeRole(r))
-    }} />}
+    {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />}
     </Fragment>
   )
   return (
@@ -927,7 +921,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       guild.owner_id !== member.user_id && (me || can(P.MANAGE_GUILD, null, guild.id))
   }
   const remove = () =>
-    void feedback.run(async () => {
+    feedback.run(async () => {
       if (!removing?.current()) return
       const result = await api.removeMember(ctx.guild.id, member.user_id).catch(error => {
         if (removing.current()) throw error

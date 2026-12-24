@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
 import { call } from './api.ts'
+import { PressButton } from './PressButton.tsx'
 import { copyText, showCopyResult } from './clipboard.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
@@ -109,10 +110,11 @@ function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spe
 }
 
 function Question({ pass, question: q }: { pass: Pass; question: PassQuestion }) {
-  const [text, setText] = useState<string | null>(null), [busy, setBusy] = useState(false)
+  const [text, setText] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null)
   const card = useRef<HTMLElement>(null)
   const who = pass.calls ?? 'Your friend', draft = text ?? (q.state === 'draft' ? q.answer ?? '' : null)
-  const say = (body: object) => { setBusy(true); void call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { setText(null); return loadPasses() }, orSay('That did not reach the hub.')).finally(() => setBusy(false)) }
+  const say = (body: { act: string; text?: string }) => { setBusy(body.act); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { setText(null); return loadPasses() }, (e) => { orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
+  const beside = (act: string) => busy !== null && busy !== act
   // His own answer: the box takes the keys, and it and its Send stand whole over the message box.
   const own = text !== null
   useLayoutEffect(() => {
@@ -132,11 +134,11 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
       {q.state === 'waits' && q.reason && draft === null && <p className="pass-note">Your agent did not answer. You can ask it again.</p>}
       <div className="pass-buttons">
         {draft !== null
-          ? <button className="button small primary" disabled={busy || !draft.trim()} onClick={() => say({ act: 'send', text: draft })}>Send to {who}</button>
-          : q.state === 'waits' && <button className="button small primary" disabled={busy} onClick={() => say({ act: 'agent' })}>Let my agent answer</button>}
-        {draft === null && <button className="button small" disabled={busy} onClick={() => setText('')}>Answer myself</button>}
-        {text !== null && q.state !== 'draft' && <button className="button small" disabled={busy} onClick={() => setText(null)}>Back</button>}
-        <button className="button small" disabled={busy} onClick={() => say({ act: 'decline' })}>Don’t answer</button>
+          ? <PressButton key="send" className="button small primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {who}</PressButton>
+          : q.state === 'waits' && <PressButton key="agent" className="button small primary" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
+        {draft === null && <button className="button small" disabled={busy !== null} onClick={() => setText('')}>Answer myself</button>}
+        {text !== null && q.state !== 'draft' && <button className="button small" disabled={busy !== null} onClick={() => setText(null)}>Back</button>}
+        <PressButton className="button small" disabled={beside('decline')} onPress={() => say({ act: 'decline' })}>Don’t answer</PressButton>
       </div>
     </section>
   )
@@ -179,10 +181,10 @@ export function PassesPage() {
   if (!all) return <Page title="Passes"><Group>{failed ? <FormError className="settings-feedback bad" reads={() => void loadPasses()}>Couldn't load your passes.</FormError> : <Outlines of="setting" label="Loading your passes" />}</Group></Page>
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? `${p.calls}’s agent, until ${untilTime(p.ends_at)}` : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
-    {!p.ended_at && <button className="button small soft-danger" onClick={() => void feedback.run(() => end(p.id), 'Ended.')}>End</button>}
+    {!p.ended_at && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
   </Item>
   const friend = (f: FriendPass) => <Item key={f.id} label={`${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : `Until ${untilTime(f.ends_at)}`}>
-    {f.state !== 'ended' && <button className="button small soft-danger" onClick={() => void feedback.run(() => end(f.id), 'Stopped.')}>Stop</button>}
+    {f.state !== 'ended' && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
   </Item>
   return (
     <Page title="Passes">

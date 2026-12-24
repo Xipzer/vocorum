@@ -39,7 +39,9 @@ import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
+import { Waits } from './WaitRing.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { PressButton, usePressed } from './PressButton.tsx'
 import { arranged, holdMoves, useArranged } from './arrange.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
@@ -711,8 +713,8 @@ function AccountPage({ state }: { state: HubState }) {
     setColor(picked => picked === color ? null : picked)
   })
   const upload = (file: File) => {
-    if (file.size > IMAGE_LIMIT) return avatar.set({ ok: false, text: 'Pick an image under 4 MB.' })
-    void setAvatar(file)
+    if (file.size > IMAGE_LIMIT) return void avatar.set({ ok: false, text: 'Pick an image under 4 MB.' })
+    return setAvatar(file)
   }
   return (
     <Page title="My account">
@@ -733,9 +735,7 @@ function AccountPage({ state }: { state: HubState }) {
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
-              <button className="button medium soft-danger" onClick={() => void setAvatar(null)}>
-                Remove
-              </button>
+              <PressButton className="button medium soft-danger" onPress={() => setAvatar(null)}>Remove</PressButton>
             )}
             <ImagePicker label={me?.avatar ? 'Change avatar' : 'Upload avatar'} onPick={upload} />
           </div>
@@ -745,14 +745,10 @@ function AccountPage({ state }: { state: HubState }) {
           <div className="settings-actions">
             <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
             {color !== null && color !== current && (
-              <button className="button medium success" onClick={() => void setNameColour(color)}>
-                Save colour
-              </button>
+              <PressButton className="button medium success" onPress={() => setNameColour(color)}>Save colour</PressButton>
             )}
             {current && (
-              <button className="button medium" onClick={() => void setNameColour(null)}>
-                Reset
-              </button>
+              <PressButton className="button medium" onPress={() => setNameColour(null)}>Reset</PressButton>
             )}
           </div>
         </Item>
@@ -872,8 +868,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     if (busy || !current()) return
     setBusy(true)
     const request = ++revision.current
-    dismiss()
-    void feedback.run(async () => {
+    return feedback.run(async () => {
       for (const device of targets) {
         if (!current() || revision.current !== request) return
         const result = await api.revokeDevice(device.id)
@@ -881,7 +876,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         if (result.signed_out && device.current) return location.reload()
         setDevices(list => list?.filter(d => d.id !== device.id) ?? null)
       }
-    }, done).finally(() => setBusy(false))
+    }, done).finally(() => { if (current() && revision.current === request) dismiss(); setBusy(false) })
   }
   // Every other device he paired (an open-access computer signs straight back in, so it stays).
   const others = devices?.filter((d) => !d.current && !d.open) ?? []
@@ -1466,7 +1461,7 @@ function UseRecording({ state }: { state: HubState }) {
       </Item>
       {state.telemetry === true && <TouchDisplay />}
       {erasing ? (
-        <Confirm text="Erase everything recorded so far? This can’t be undone." action="Erase" onCancel={() => setErasing(false)} onConfirm={() => void feedback.run(async () => {
+        <Confirm text="Erase everything recorded so far? This can’t be undone." action="Erase" onCancel={() => setErasing(false)} onConfirm={() => feedback.run(async () => {
           await api.eraseTelemetry()
           setErasing(false)
         }, 'What was recorded is erased.')} />
@@ -1574,7 +1569,7 @@ function ServerPage({ state }: { state: HubState }) {
     // A rename reply may carry an earlier icon. Omit it from the event.
     store.apply('GUILD_UPDATE', { id: guild.id, name })
   }
-  const setIcon = (file: File | null) => void icon.run(async () => {
+  const setIcon = (file: File | null) => icon.run(async () => {
     const before = current().icon
     const access = store.data.viewerVersion
     const request = ++imageRequest.current
@@ -1586,8 +1581,8 @@ function ServerPage({ state }: { state: HubState }) {
     store.apply('GUILD_UPDATE', { id: guild.id, name: live.name, icon: reply.icon })
   }, file ? 'Icon updated.' : 'Icon removed.')
   const upload = (file: File) => {
-    if (file.size > IMAGE_LIMIT) return icon.set({ ok: false, text: 'Pick an image under 4 MB.' })
-    setIcon(file)
+    if (file.size > IMAGE_LIMIT) return void icon.set({ ok: false, text: 'Pick an image under 4 MB.' })
+    return setIcon(file)
   }
   return (
     <Page title="Server overview">
@@ -1600,9 +1595,7 @@ function ServerPage({ state }: { state: HubState }) {
           </div>
           <div className="settings-actions">
             {guild.icon && allowed && (
-              <button className="button small soft-danger" onClick={() => setIcon(null)}>
-                Remove
-              </button>
+              <PressButton className="button small soft-danger" onPress={() => setIcon(null)}>Remove</PressButton>
             )}
             <ImagePicker label={guild.icon ? 'Change icon' : 'Upload icon'} onPick={upload} disabled={!allowed} size="small" />
           </div>
@@ -2482,9 +2475,9 @@ function ArchivePage({ channel }: { channel: Channel }) {
     <Page title="Archive">
       <Group title="This thread" note="An archived thread comes back when someone posts.">
         <Item label={archived ? 'Archived' : 'Active'}>
-          <button className="button medium" onClick={() => void feedback.run(() => orNotDone(api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
+          <PressButton className="button medium" onPress={() => feedback.run(() => orNotDone(api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
             {archived ? 'Unarchive' : 'Archive now'}
-          </button>
+          </PressButton>
         </Item>
         <Feedback text={feedback.text} />
       </Group>
@@ -2519,13 +2512,14 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
   const home = channel.guild_id ?? state.guild.id
   const next = thread ? channel.parent_id : state.channels.filter((c) => c.type === 0 && c.id !== channel.id && (c.guild_id ?? state.guild.id) === home)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]?.id
-  const remove = () =>
-    void feedback.run(async () => {
+  const deleting = usePressed()
+  const remove = () => void deleting.press(() =>
+    feedback.run(async () => {
       await api.deleteChannel(channel.id)
       for (const t of threads) store.apply('THREAD_DELETE', { id: t.id })
       store.apply('CHANNEL_DELETE', { id: channel.id })
       if (location.hash === `#/c/${channel.id}` || threads.some((t) => location.hash === `#/c/${t.id}`)) goTo(next ? `#/c/${next}` : '#')
-    })
+    }))
   return (
     <Page title={`Delete ${kind}`}>
       <Group>
@@ -2543,8 +2537,8 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
         </label>
         <Feedback text={feedback.text} />
         <div className="settings-actions">
-          <button className="button medium danger" disabled={typed !== name} onClick={remove}>
-            Delete {kind}
+          <button className="button medium danger" disabled={typed !== name} aria-disabled={deleting.on || undefined} onClick={remove}>
+            <Waits on={deleting.on} failed={deleting.failed}>Delete {kind}</Waits>
           </button>
         </div>
       </Group>

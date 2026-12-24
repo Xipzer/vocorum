@@ -11,6 +11,7 @@ import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
+import { PressButton } from './PressButton.tsx'
 import { Switch } from './Switch.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { dateTime } from './text.ts'
@@ -54,7 +55,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
   if (removing)
     return (
       <div className="settings-list-row">
-        <Confirm text={`Remove ${secret.name}? Agents can no longer use it.`} action="Remove" onCancel={() => setRemoving(false)} onConfirm={() => void feedback.run(() => api.removeSecret(secret.name).then(() => onChanged()))} />
+        <Confirm text={`Remove ${secret.name}? Agents can no longer use it.`} action="Remove" onCancel={() => setRemoving(false)} onConfirm={() => feedback.run(() => api.removeSecret(secret.name).then(() => onChanged()))} />
       </div>
     )
   return (
@@ -79,10 +80,10 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
               <button className="button small" onClick={() => setEditing(false)}>
                 Cancel
               </button>
-              <button
+              <PressButton
                 className="button small success"
-                onClick={() =>
-                  void feedback.run(async () => {
+                onPress={() =>
+                  feedback.run(async () => {
                     onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
                     setEditing(false)
                     setValue('')
@@ -90,7 +91,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
                 }
               >
                 Save
-              </button>
+              </PressButton>
             </div>
           </div>
         )}
@@ -98,9 +99,9 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
       </div>
       {!editing && (
         <div className="settings-actions">
-          {here && <><button className="button small" onClick={() => (shown !== null ? setShown(null) : void feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value)))}>
+          {here && <><PressButton className="button small" onPress={() => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value)))}>
             {shown !== null ? 'Hide' : 'Show'}
-          </button>
+          </PressButton>
           <button className="button small" onClick={() => (setAllowed(secret.machines), setEditing(true))}>
             Change
           </button></>}
@@ -120,7 +121,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
   const feedback = useFeedback()
   const clean = name.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
   const add = () =>
-    void feedback.run(async () => {
+    feedback.run(async () => {
       await api.addSecret({ name: clean, value, machines: allowed })
       setName('')
       setValue('')
@@ -133,9 +134,9 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
         <input className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
-          <button className="button small success" disabled={!NAME.test(clean) || !value} onClick={add}>
+          <PressButton className="button small success" disabled={!NAME.test(clean) || !value} onPress={add}>
             Add
-          </button>
+          </PressButton>
         </div>
       </div>
       <Feedback text={feedback.text} />
