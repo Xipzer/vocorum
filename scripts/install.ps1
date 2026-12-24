@@ -130,7 +130,13 @@ if ($again) {
     if ($LASTEXITCODE -ne 0) { Write-Host 'The new version did not go in. Going on with the one you have.' }
   } else {
     git pull --quiet --ff-only
-    if ($LASTEXITCODE -ne 0) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
+    $got = $LASTEXITCODE -eq 0
+    # A history begun anew has nothing to go forward from: followed where this clone has no work of its own.
+    if (-not $got -and "$(git merge-base --fork-point '@{u}' HEAD)" -eq "$(git rev-parse HEAD)") {
+      git merge-base --is-ancestor HEAD '@{u}'
+      if ($LASTEXITCODE -eq 1) { git reset --quiet --keep '@{u}'; $got = $LASTEXITCODE -eq 0 }
+    }
+    if (-not $got) { Write-Host "Could not get the newest version. Going on with the one in $HomeDir." }
   }
 }
 & $Node bin\vocorum.js setup --open --again 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host

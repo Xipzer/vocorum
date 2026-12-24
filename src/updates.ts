@@ -174,6 +174,20 @@ async function fetchVersion(repo: string, from: { remote: string; branch: string
   if (!(await here())) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, commit], 300_000)
 }
 
+const madeAt = async (repo: string, commit: string) => Number(await git(repo, ['log', '-1', '--format=%ct', commit]))
+
+async function stillAt(repo: string, commit: string) {
+  if ((await git(repo, ['rev-parse', 'HEAD'])) !== commit) throw new Error('The checkout was moved while the new version was being built, so it is left as it is.')
+}
+
+// The checkout from one version to the next, also to one whose history was written anew. Git moves nothing when a file
+// it would write was changed or put there by hand.
+export async function moveTo(repo: string, from: string, to: string) {
+  await stillAt(repo, from)
+  if (await git(repo, ['merge-base', '--is-ancestor', from, to]).then(() => true, () => false)) await git(repo, ['merge', '--ff-only', '--quiet', to])
+  else await git(repo, ['reset', '--keep', '--quiet', to])
+}
+
 async function changedByHand(repo: string): Promise<string | null> {
   const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
   return changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or give your agent the task in docs/update-with-an-agent.md: it keeps them.` : null
@@ -211,10 +225,14 @@ const gitCheckout: UpdateSource = {
     await fetchVersion(repo, from, target)
     // The remote is behind this checkout: nothing to install.
     if (await ancestor(target, 'HEAD')) return found
-    // The remote's branch was written over. Asked again at every look: it may be put right.
-    if (!(await ancestor('HEAD', target))) return published ? { ...found, blocked: `What ${from.remote} publishes now does not continue from the version this hub runs, so nothing is installed. The hub looks again by itself.` } : own
+    // The remote's branch was written over. Followed when the publisher signed what stands there now, and never back
+    // in time: an old signature, of the history before, stays valid for ever. Else asked again at every look.
+    const continues = await ancestor('HEAD', target)
+    const ours = await madeAt(repo, 'HEAD')
+    const anew = !continues && published && newest.signed !== undefined && (await madeAt(repo, target)) > ours
+    if (!continues && !anew) return published ? { ...found, blocked: `What ${from.remote} publishes now does not continue from the version this hub runs, so nothing is installed. The hub looks again by itself.` } : own
     if (!published) await noteInstalled(repo, current.commit)
-    return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked: await changedByHand(repo) }
+    return { ...found, target, available: await history(repo, `HEAD..${target}`, ...(anew ? [`--max-age=${ours + 1}`] : [])), blocked: await changedByHand(repo) }
   },
 
   // Builds the new version beside the running one and tries it on a copy of the data; only then
@@ -261,8 +279,10 @@ const gitCheckout: UpdateSource = {
       // The running hub's build is kept until the new one answers.
       fs.rmSync(kept, { recursive: true, force: true })
       for (const out of outputs) if (fs.existsSync(path.join(repo, out))) fs.cpSync(path.join(repo, out), path.join(kept, out), { recursive: true })
+      // Before anything is undone for a failure: what somebody put in the checkout meanwhile is theirs.
+      await stillAt(repo, found.current.commit)
       switched = true
-      await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+      await moveTo(repo, found.current.commit, found.target)
       await install(repo)
       // The last call before the new build is put in place, not after: the running hub reads its
       // web files from there, and would hand out the new app against its old self for as long as
@@ -408,7 +428,7 @@ async function newApp(paths: HubPaths, repo: string, stage: string, found: Found
   for (const dir of [next, old]) fs.rmSync(dir, { recursive: true, force: true })
   fs.cpSync(path.join(stage, 'web/dist'), next, { recursive: true })
   step('app', 'Putting the new app in place')
-  await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+  await moveTo(repo, found.current.commit, found.target)
   let served = false
   try {
     fs.renameSync(app, old)

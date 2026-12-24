@@ -108,7 +108,10 @@ if [ "${again:-}" = yes ]; then
   say "Vocorum is already in $HOME_DIR: getting the newest version and setting it up again (your messages stay)."
   # A hub that is set up updates as its own Update button does: a backup first, and back if it fails.
   if [ -f "${VOCORUM_DIR:-$HOME/.vocorum}/config.json" ]; then "$NODE" bin/vocorum.js update --yes || say "The new version did not go in. Going on with the one you have."
-  else git pull --quiet --ff-only || say "Could not get the newest version. Going on with the one in $HOME_DIR."
+  # A history begun anew has nothing to go forward from: followed where this clone has no work of its own.
+  elif git pull --quiet --ff-only 2>/dev/null; then :
+  elif [ "$(git merge-base --fork-point '@{u}' HEAD 2>/dev/null)" = "$(git rev-parse HEAD)" ] && ! git merge-base --is-ancestor HEAD '@{u}' && git reset --quiet --keep '@{u}'; then :
+  else say "Could not get the newest version. Going on with the one in $HOME_DIR."
   fi
 fi
 log=$(mktemp)

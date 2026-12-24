@@ -76,6 +76,31 @@ test.skipIf(!unix)('run again, it gets the newest version before setting up', ()
   expect(install()).toMatchObject({ code: 0, said: expect.stringContaining('second ran setup --open') })
 })
 
+test.skipIf(!unix)('a history begun anew is followed by a clone with no work of its own, also when the first try was cut off', () => {
+  version('first')
+  install()
+  const clone = path.join(home, 'vocorum')
+  const anew = (name: string) => {
+    git('checkout', '-q', '--orphan', name)
+    version(name)
+    git('branch', '-M', 'main')
+  }
+  git('branch', '-M', 'main')
+  execFileSync('git', ['-C', clone, 'branch', '-q', '-M', 'main'])
+  execFileSync('git', ['-C', clone, 'fetch', '-q'])
+  execFileSync('git', ['-C', clone, 'branch', '-q', '-u', 'origin/main'])
+  anew('second')
+  execFileSync('git', ['-C', clone, 'fetch', '-q'])
+  expect(install().said).toContain('second ran setup --open')
+  fs.writeFileSync(path.join(clone, 'mine.txt'), 'mine')
+  execFileSync('git', ['-C', clone, 'add', '-A'])
+  execFileSync('git', ['-C', clone, '-c', 'user.name=T', '-c', 'user.email=t@example.org', 'commit', '-qm', 'mine'])
+  anew('third')
+  const { said } = install()
+  expect(said).toContain('Could not get the newest version')
+  expect(said).toContain('second ran setup --open')
+})
+
 test.skipIf(!unix)('a hub that is set up updates with its own update, which backs up first', () => {
   version('first')
   install()

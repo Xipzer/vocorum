@@ -67,6 +67,13 @@ cd ../vocorum-next
 git merge "$NEW"
 ```
 
+If git refuses because the histories are unrelated, Vocorum began its history anew. Then the person's
+commits are put on the new one instead, and the same rules hold for a conflict:
+
+```bash
+git rebase --onto "$NEW" "$(git merge-base --fork-point origin/main HEAD)"
+```
+
 On a conflict, read both sides and keep what each was for. If they cannot both stay, ask the
 person which one wins. Never settle a whole file with "ours" or "theirs".
 

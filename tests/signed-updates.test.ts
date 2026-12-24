@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest'
 import { hubPaths } from '../src/config.ts'
 import { handOver, KEYS, provesItself, signText, trust, UPDATE, type Pair } from '../src/update-trust.ts'
-import { apply, check, publisherSilent, toMerge } from '../src/updates.ts'
+import { apply, check, moveTo, publisherSilent, toMerge } from '../src/updates.ts'
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-signed-'))
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -91,6 +91,64 @@ test('a hub takes the newest signed version, not the tip, and finds the next one
   // An older one is not taken, however well signed.
   put(version(two))
   expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: null })
+})
+
+// The page's history is written anew, over the old branch: every version so far with its own date, then the next one.
+const beginAnew = (title: string) => {
+  const dates = git(writer, 'log', '--reverse', '--format=%ct').split('\n').map(Number)
+  git(writer, 'checkout', '-q', '--orphan', `anew-${++n}`)
+  for (const [i, at] of [...dates, dates.at(-1)! + 60].entries()) {
+    const name = i < dates.length ? `Version ${i} without what was taken out` : title
+    fs.writeFileSync(path.join(writer, 'notes.txt'), `${name}\n`)
+    git(writer, 'add', '-A')
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', name], { cwd: writer, env: { ...process.env, GIT_COMMITTER_DATE: `${at} +0000` } })
+  }
+  git(writer, 'push', '-q', '--force', 'origin', 'HEAD:main')
+  return git(writer, 'rev-parse', 'HEAD')
+}
+
+test('a history begun anew is followed when it is signed, and only then; the old one never comes back', async () => {
+  const old = git(hub, 'rev-parse', 'HEAD')
+  put(version(old))
+  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: null })
+  const anew = beginAnew('Begun anew')
+  trust.required = false
+  git(page, 'branch', '-D', 'signed')
+  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringContaining('does not continue') })
+  put(version(anew, thief))
+  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringContaining('not from Vocorum') })
+  put(version(anew))
+  expect(await check(paths(), hub)).toMatchObject({ target: anew, blocked: null, available: [{ title: 'Begun anew' }] })
+
+  // What was put beside the code stays, and a file somebody changed since the look stops it with nothing moved.
+  fs.writeFileSync(path.join(hub, 'mine.txt'), 'mine\n')
+  fs.writeFileSync(path.join(hub, 'notes.txt'), 'by hand\n')
+  await expect(moveTo(hub, old, anew)).rejects.toThrow()
+  expect(git(hub, 'rev-parse', 'HEAD')).toBe(old)
+  git(hub, 'checkout', '-q', '--', 'notes.txt')
+  await expect(moveTo(hub, anew, anew)).rejects.toThrow(/moved/)
+  await moveTo(hub, old, anew)
+  expect(git(hub, 'rev-parse', '--abbrev-ref', 'HEAD', 'HEAD~0').split('\n')[0]).toBe('main')
+  expect([git(hub, 'rev-parse', 'HEAD'), git(hub, 'status', '--porcelain'), fs.readFileSync(path.join(hub, 'notes.txt'), 'utf8')]).toEqual([anew, '?? mine.txt', 'Begun anew\n'])
+
+  // Whoever holds the page shows the last signature of the old history again.
+  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: null })
+  put(version(old, key, new Date(Date.now() + 5000).toISOString()))
+  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringContaining('does not continue') })
+})
+
+test('a copy with commits of its own is left alone when the history begins anew, and its commits can be carried over', async () => {
+  put(version(git(hub, 'rev-parse', 'HEAD')))
+  fs.writeFileSync(path.join(hub, 'mine.txt'), 'mine\n')
+  git(hub, 'add', '-A')
+  git(hub, 'commit', '-q', '-m', 'Mine')
+  const anew = beginAnew('Begun anew')
+  put(version(anew))
+  expect(await check(paths(), hub)).toMatchObject({ supported: false })
+  // docs/update-with-an-agent.md
+  expect(await toMerge(hub)).toEqual({ commit: anew, checked: true })
+  git(hub, 'rebase', '-q', '--onto', anew, git(hub, 'merge-base', '--fork-point', 'origin/main', 'HEAD'))
+  expect(git(hub, 'log', '--format=%s').split('\n')).toEqual(['Mine', 'Begun anew', 'Version 0 without what was taken out'])
 })
 
 test('what is not signed, signed by somebody else, for something else, or changed is not installed, and none of its words are shown', async () => {

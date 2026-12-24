@@ -5,7 +5,7 @@
 // stand-ins, and git moves a real checkout.
 
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,6 +14,7 @@ import { hubPaths } from '../src/config.ts'
 import { updateSources } from '../src/extensions.ts'
 import { backstage } from '../src/git.ts'
 import { PutOff } from '../src/put-off.ts'
+import { signText, trust, UPDATE } from '../src/update-trust.ts'
 import { apply, AUTO_APART, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
 import { claimFolder, releaseFolder } from '../src/folder-owner.ts'
 import { portOpening } from '../src/switch-fence.ts'
@@ -822,6 +823,7 @@ test('a hub installed with git takes a version in which only the app is new and 
   const { initHub } = await import('../src/config.ts')
   const t = await startTestHub()
   initHub(t.paths, { port: t.hub.port })
+  const keys = trust.keys
   const source = path.join(work, 'app-upstream')
   const published = path.join(work, 'app-origin.git')
   const repo = path.join(work, 'app-hub')
@@ -897,7 +899,38 @@ test('a hub installed with git takes a version in which only the app is new and 
     release('Third hub', 'hub')
     git(source, 'push', '-q', 'origin', 'main')
     expect(await check(t.paths, repo)).toMatchObject({ supported: true, blocked: null, available: [{ title: 'Third hub' }] })
+
+    // The published history is written anew and signed: both kinds go in the same way, and one that fails goes back.
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    trust.keys = { pair: 0, key: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64'), spare: null }
+    const later = Math.floor(Date.now() / 1000)
+    const anew = (n: number) => {
+      git(source, 'checkout', '-q', '--orphan', `anew-${n}`)
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qam', `Anew ${n}`], { cwd: source, env: { ...process.env, GIT_COMMITTER_DATE: `${later + n * 60} +0000` } })
+      git(source, 'push', '-q', '--force', 'origin', 'HEAD:main')
+      const commit = git(source, 'rev-parse', 'HEAD')
+      const { text, signature } = signText(UPDATE, { commit, at: new Date().toISOString() }, privateKey)
+      const signed = ['update.txt', 'update.sig'].map((name, i) => `100644 blob ${execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: source, input: [text, signature][i], encoding: 'utf8' }).trim()}\t${name}`).join('\n')
+      const tree = execFileSync('git', ['mktree'], { cwd: source, input: signed, encoding: 'utf8' }).trim()
+      git(source, 'push', '-q', '--force', 'origin', `${git(source, 'commit-tree', tree, '-m', 'Signed')}:refs/heads/signed`)
+      return commit
+    }
+    const before = git(repo, 'rev-parse', 'HEAD')
+    fs.writeFileSync(path.join(source, 'hub.txt'), 'Hub of the new history')
+    const one = anew(1)
+    machine.restart = async () => { if (git(repo, 'rev-parse', 'HEAD') === one) throw new Error('The hub did not come back.') }
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'failed' })
+    expect([git(repo, 'rev-parse', 'HEAD'), git(repo, 'status', '--porcelain')]).toEqual([before, ''])
+    machine.restart = async () => {}
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(one)
+    startedFrom('Hub of the new history')
+    fs.writeFileSync(path.join(source, 'app.txt'), 'App of a newer history')
+    const two = anew(2)
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'app' })
+    expect([await page(), git(repo, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'refs/vocorum/installed')]).toEqual(['App of a newer history', two, two])
   } finally {
+    trust.keys = keys
     machine.pnpm = machine.restart = null
     await t.cleanup()
   }
