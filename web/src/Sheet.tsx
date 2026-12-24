@@ -289,11 +289,16 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
   }
 
   // Its Back entry (layers.ts): Back closes it, a phone's bottom sheet sliding down first; closed
-  // from inside, it has already slid.
+  // from inside, it has already slid. A sheet that came out of another stands over that one's old
+  // entry, which is stepped over in the same Back: its slide is not cut short by that.
+  const backed = useRef(false)
   const entry = useBackEntry(true, () => {
     const el = layer.current
-    if (el?.matches('.phone, .pop') && el.dataset['leaving'] === undefined) slideAway(end)
-    else end()
+    if (backed.current) return
+    if (el?.matches('.phone, .pop') && el.dataset['leaving'] === undefined) {
+      backed.current = true
+      slideAway(end)
+    } else end()
   }, spec.place)
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
   // right-clicked message stays focused under its menu and takes the same keys for itself:
