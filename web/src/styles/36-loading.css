@@ -34,16 +34,15 @@
   place-items: center;
   padding: 24px;
 }
-/* Where more of a list is on its way (LoadingRows.tsx Fetching): in the middle of what he sees of that room. It lies
-   over it and takes none: 45% down the list, as far as the room reaches, and is cut there: an iPhone moves it by itself
-   while the list glides. A list's own edge has one only while a
-   page is asked for (data-prepending). */
+/* In the empty room where more of a list is on its way (LoadingRows.tsx Fetching): in the middle of that room, part of it as
+   the list moves, and cut where it ends. Never sticky: held to a place of the screen it ran over what stood there. A list's
+   own edge has one only while a page is asked for (data-prepending). */
 .fetching-room { position: relative; }
-.fetching { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
-.fetching > .fetching-mark.quiet { position: sticky; top: calc(45% - 24px); width: 48px; height: 48px; margin: 8px auto; }
+.fetching { position: absolute; inset: 0; overflow: clip; pointer-events: none; display: grid; place-items: center; }
+.fetching > .fetching-mark.quiet { width: 48px; height: 48px; }
 .fetching:not([data-seen]) > .fetching-mark.quiet { display: none; }
 /* No taller than the edge, and not over its words, which a keyboard brings up. */
-.at-edge > .fetching > .fetching-mark.quiet { width: min(48px, var(--control)); height: min(48px, var(--control)); margin-block: 0; }
+.at-edge > .fetching > .fetching-mark.quiet { width: min(48px, var(--control)); height: min(48px, var(--control)); }
 .chat-history:not([data-prepending]) .at-edge > .fetching, .at-edge:has(button:focus-visible) > .fetching { display: none; }
 /* The page failed: the note in the V's place, no wider than its words need. */
 .history-edge > .panel-pad { width: min(100%, 460px); padding: 8px 16px; }

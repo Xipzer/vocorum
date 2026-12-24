@@ -1,15 +1,15 @@
-// What he meets as he scrolls up, read from the device itself: how long the V stood in his view in the room of messages
+// What he meets as he scrolls up, read from the device itself: how long outlines, or the V, stood in his view for messages
 // still to come, and how older messages went in. Numbers only: never which chat, or a word of it.
 
-/** `at`: the page's clock. `ms` of a wait: how long the V was in view. `ms` of a landing: how long until the list moved
- *  again, none if not within MOVE_MS. `c`: how many messages went in. `s`: where the V stood, or whether the list was
+/** `at`: the page's clock. `ms` of a wait: how long they were in view. `ms` of a landing: how long until the list moved
+ *  again, none if not within MOVE_MS. `c`: how many messages went in. `s`: where they stood, or whether the list was
  *  resting or its glide was ended at its top for them. */
 export type HistoryRecord =
   | { k: 'history-wait'; at: number; s: 'top' | 'gap'; ms: number }
   | { k: 'history-landing'; at: number; s: 'edge' | 'rest'; c: number; ms?: number }
 const MOVE_MS = 5000
-// The V is drawn only after a moment (outlines.css): in view for less, he saw none.
-const DRAWN_MS = 200
+// The V is drawn only after a moment (outlines.css), and outlines gone sooner were no wait.
+const FELT_MS = 200
 
 const listeners = new Set<(r: HistoryRecord) => void>()
 export function onHistory(fn: (r: HistoryRecord) => void) {
@@ -18,7 +18,7 @@ export function onHistory(fn: (r: HistoryRecord) => void) {
 }
 const tell = (r: HistoryRecord) => { for (const fn of listeners) fn(r) }
 
-/** The room with the V came into his view: returns what to call as it leaves it. */
+/** The room of messages to come came into his view: returns what to call as it leaves it. */
 export function waitSeen(s: 'top' | 'gap') {
   const at = performance.now()
   // With the app put away he waits for nothing.
@@ -33,8 +33,8 @@ export function waitSeen(s: 'top' | 'gap') {
     if (told) return
     told = true
     document.removeEventListener('visibilitychange', turned)
-    const ms = Math.round((left ?? performance.now()) - at - away) - DRAWN_MS
-    if (ms > 0) tell({ k: 'history-wait', at, s, ms })
+    const ms = Math.round((left ?? performance.now()) - at - away)
+    if (ms > FELT_MS) tell({ k: 'history-wait', at, s, ms })
   }
 }
 

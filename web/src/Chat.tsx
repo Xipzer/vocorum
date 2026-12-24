@@ -135,7 +135,7 @@ import { byWords, foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
-import { Fetching, LoadingRows, type OutlineRow } from './LoadingRows.tsx'
+import { Fetching, LoadingRows, useWait, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { MessagePlace } from './video-copy.ts'
@@ -410,6 +410,8 @@ const PageFailed = ({ what, cut, retry }: { what: string; cut: boolean; retry: (
   <div className="history-edge">{cut ? <button onClick={retry}><span>{what} Try again</span></button> : <PanelError retry={retry}>{what}</PanelError>}</div>
 )
 const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} />
+// The same, of messages between or above those he reads.
+const HistoryRoom = ({ label }: { label?: string }) => <div ref={useWait<HTMLDivElement>()}><HistorySkeleton label={label} /></div>
 // The newest run of steps at the bottom of a chat whose agent is still working keeps its
 // latest step outside the fold, so the owner sees what is happening now. It folds in when
 // the agent writes text (a checkpoint) or stops working.
@@ -3876,10 +3878,10 @@ export function Chat({
   // What a gap shows until its messages are in: their outlines, as older history shows while it
   // loads (it loads by itself: useMessageHistory). A page that failed: one quiet line to try again.
   const gapBar = (gap: Gap) => (
-    <div key={`gap-${gap.after}`} className="history-gap fetching-room" data-gap={gap.after}>
+    <div key={`gap-${gap.after}`} className="history-gap" data-gap={gap.after}>
       {history.failed === gap.after
         ? <PageFailed what="Couldn't load the messages." cut={history.cut} retry={history.retry} />
-        : <><Fetching key={gap.before} /><HistorySkeleton label="Loading messages" /></>}
+        : <HistoryRoom key={gap.before} label="Loading messages" />}
     </div>
   )
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
@@ -4230,9 +4232,9 @@ export function Chat({
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
           {from === 0 && <>
-          {entry?.hasMore && entry.list.length > 0 && <div className={`fetching-room${earlier ? '' : ' at-edge'}`}>
-            {history.state !== 'error' && <Fetching key={entry.list[0]!.id} />}
-            {earlier ? <HistorySkeleton />
+          {entry?.hasMore && entry.list.length > 0 && <div className={earlier ? undefined : 'fetching-room at-edge'}>
+            {!earlier && history.state !== 'error' && <Fetching key={entry.list[0]!.id} />}
+            {earlier ? <HistoryRoom key={entry.list[0]!.id} />
               : history.state === 'error' ? <PageFailed what="Couldn't load earlier messages." cut={history.cut} retry={() => void history.older()} />
               : <div className="history-edge quiet"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
                 <Icon name="back" size={14} /><span>Load earlier messages</span>

@@ -81,8 +81,9 @@ and is never sent anywhere else.
 - **A voice that stood still:** when the sound of a voice in a call or a talk stops in the middle and goes on, one event
   `voice-gap` (`web/src/playout.ts`), as it goes on: `ms`, for how long, and `s`, whether its sound came `late` to the page
   or the device's own output was `stuck`. A pause of the speaker is none. Never a sound, a word, or whose voice.
-- **Older messages as he scrolls up:** each time the V for messages still to come has stood in his view, one event
-  `history-wait` (`web/src/history-record.ts`): `ms`, for how long, and `s`, whether at the `top` of the list or in a `gap`.
+- **Older messages as he scrolls up:** each time outlines, or the V, have stood in his view for messages still to come, one event
+  `history-wait` (`web/src/history-record.ts`): `ms`, for how long (none under 200 ms), and `s`, whether at the `top` of the list or in a `gap`.
+  One wait is told in parts: anew as a page lands, and as the V at the edge gives way to outlines.
   As older messages go in, one event `history-landing`: `c`, how many, `s`, whether the list was at `rest` or its glide was
   ended for them at its top (`edge`), and `ms`, how long until it moved again, left out after five seconds. Never which chat.
 - **How a film ran:** each stretch he plays of a film with controls is one event `film` (`web/src/film-watch.ts`), at the

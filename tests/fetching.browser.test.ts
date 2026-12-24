@@ -1,6 +1,6 @@
-// The V spinner (R157) shows in the empty room that appears for a moment while
-// the prior chat is fetched. The V stands in the room that is there already, in the middle of what he sees of it; it
-// moves no row, is not seen on a fast answer, and where the page failed the note with Retry stands in its place.
+// While an older page is on its way: at the list's edge the V, in the middle of the room that is there already; once the
+// outlines stand there, they alone. Neither moves a row, the V is not seen on a fast answer, and where the page failed
+// the note with Retry stands in its place.
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -61,22 +61,20 @@ const y = (p: Page, id: string) => p.locator(`#m-${id}`).evaluate((el) => el.get
 const row = (p: Page) => pane(p).evaluate((el) => el.querySelectorAll('[id^="m-"]')[3]!.id.slice(2))
 const oldest = (p: Page) => pane(p).evaluate((el) => el.querySelector('[id^="m-"]')!.id.slice(2))
 
-for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 'computer'}: the V stands in the room above the oldest message until the page is there, and moves no row`, async () => {
+for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 'computer'}: the outlines stand above the oldest message until the page is there, with no V among them, and move no row`, async () => {
   const t = await open(`Older ${phone}`, phone), { p } = t
   try {
     // Asked for ahead of him: nothing is drawn for what he does not see.
     expect(await v(p)).toBeNull()
     await up(p)
     await pane(p).locator('.history-skeleton').first().waitFor()
-    await expect.poll(() => v(p)).toMatchObject({ x: 0, inside: true, seen: true, turns: 'mark-flip' })
+    expect(await v(p)).toBeNull()
     await up(p)
     const first = await oldest(p), read = await row(p), before = await y(p, read)
     await p.waitForTimeout(400)
     expect(Math.abs(await y(p, read) - before)).toBeLessThanOrEqual(1)
-    // In the middle of the list as the room fills it.
-    const at = await v(p), high = await pane(p).evaluate((el) => el.clientHeight)
-    expect(at!.top + 24).toBeGreaterThan(high * 0.3)
-    expect(at!.top + 24).toBeLessThan(high * 0.6)
+    expect(await v(p)).toBeNull()
+    expect(await pane(p).locator('.skeleton-message').first().isVisible()).toBe(true)
     await t.free()
     await expect.poll(() => oldest(p)).not.toBe(first)
     expect(Math.abs(await y(p, read) - before)).toBeLessThanOrEqual(1)
@@ -127,8 +125,8 @@ test.skipIf(!behaviour)('a fast answer shows no V', async () => {
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour || engine !== 'chromium')('phone: under a finger the page waits, and the V stands at the edge he has come to', async () => {
-  const t = await open('Finger', true, {}, '\nOne\nTwo\nThree\nFour'), { p } = t
+for (const less of [false, true]) test.skipIf(!behaviour || engine !== 'chromium')(`phone: under a finger the page waits, and the V ${less ? 'stands still, with less motion,' : 'turns'} at the edge he has come to`, async () => {
+  const t = await open(`Finger ${less}`, true, less ? { 'reduce-motion': 'on' } : {}, '\nOne\nTwo\nThree\nFour'), { p } = t
   try {
     const cdp = await p.context().newCDPSession(p), box = (await pane(p).boundingBox())!
     const touch = (type: string, y?: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: y === undefined ? [] : [{ x: box.x + 200, y }] })
@@ -137,7 +135,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: under a finger the page
     await pane(p).evaluate((el) => { el.scrollTop = 300 })
     for (let i = 1; i <= 60 && await pane(p).evaluate((el) => el.scrollTop) > 14; i++) { await touch('touchMove', box.y + 120 + i * 8); await p.waitForTimeout(16) }
     expect(await pane(p).locator('.history-skeleton').count(), 'nothing is put in under his finger').toBe(0)
-    await expect.poll(() => v(p)).toMatchObject({ x: 0, seen: true, inside: true })
+    await expect.poll(() => v(p)).toMatchObject({ x: 0, seen: true, inside: true, turns: less ? 'none' : 'mark-flip' })
     const first = await oldest(p), at = await y(p, first)
     await p.waitForTimeout(300)
     expect(await y(p, first)).toBe(at)
@@ -149,7 +147,7 @@ test.skipIf(!behaviour)('a page that failed: the note with Retry in its place, n
   const t = await open('Failed', true), { p } = t
   try {
     await up(p)
-    await expect.poll(() => v(p)).toMatchObject({ seen: true })
+    await pane(p).locator('.history-skeleton').first().waitFor()
     const first = await oldest(p), before = await y(p, first)
     await t.refuse()
     const note = pane(p).locator('.fetching-room .error-note')
@@ -163,16 +161,6 @@ test.skipIf(!behaviour)('a page that failed: the note with Retry in its place, n
     await note.getByRole('button', { name: 'Retry' }).tap()
     await expect.poll(() => oldest(p)).not.toBe(first)
     expect(await note.count()).toBe(0)
-  } finally { await p.context().close() }
-}, 90_000)
-
-test.skipIf(!behaviour)('with less motion it stands still, and goes at once', async () => {
-  const t = await open('Still', false, { 'reduce-motion': 'on' }), { p } = t
-  try {
-    await up(p)
-    await expect.poll(() => v(p)).toMatchObject({ seen: true, turns: 'none' })
-    await t.free()
-    await expect.poll(() => v(p)).toBeNull()
   } finally { await p.context().close() }
 }, 90_000)
 

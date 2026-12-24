@@ -343,7 +343,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const el = scroller.current
     if (paused() || !filling || !el?.clientHeight || !entry || anchor.current || fillRead.current || (entry.loading && !entry.kept)) return
     // What the messages take, without the skeleton that stands in for the page on its way.
-    const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap > *)')?.offsetHeight ?? 0)
+    const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap *)')?.offsetHeight ?? 0)
     // A saved page can already fill the view while its refresh is in flight.
     // Drop the top placeholder now, while still following the saved tail. If
     // we wait for a gap to open below it, removing it moves the reader too.

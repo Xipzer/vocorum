@@ -116,7 +116,7 @@ export const STROKE = ['wheel-stroke', 'touch-stroke'] as const
 export const GLIDE = ['native-glide'] as const
 export const GLIDE_STATES = new Set(['end', 'next', 'cancel', 'gone'])
 export const WHYS = ['write', 'height', 'pane', 'rows', 'under', 'around', 'refused', 'next', 'across', 'class', 'style', 'data-scrolling', 'data-wheeling', 'data-prepending', 'data-held', 'data-lit-waits', 'attribute'] as const
-// Older messages as he scrolls up (web/src/history-record.ts): how long the V stood in his view, at the top or in a gap
+// Older messages as he scrolls up (web/src/history-record.ts): how long outlines or the V stood in his view, at the top or in a gap
 // (s, ms), and, as messages went in, how many (c), whether the list rested or its glide was ended at its top (s) and how
 // long until it moved again (ms). Never which chat.
 export const HISTORY = ['history-wait', 'history-landing'] as const
