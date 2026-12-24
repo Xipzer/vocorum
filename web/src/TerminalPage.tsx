@@ -21,7 +21,7 @@ import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { Outlines, Unread } from './LoadingRows.tsx'
-import { because, failureText } from './failure.ts'
+import { because } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string } | null }
@@ -38,7 +38,8 @@ const REASON: Record<string, string> = {
   not_private: 'Open the app over your private network to use the terminal.',
 }
 // A passkey he put away himself is not a failure.
-const said = (e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error && /^(NotAllowed|Abort)Error$/.test(e.name) ? null : failureText(e))
+/** `what` was not done, and why; a refusal of the hub's own says it alone, and a passkey he put away says nothing. */
+const said = (what: string, e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error && /^(NotAllowed|Abort)Error$/.test(e.name) ? null : because(what, e))
 
 /** What a terminal event is about, whatever the case of the machine's name. */
 const about = (machine: string, data: unknown) => (data as { machine?: string } | undefined)?.machine?.toLowerCase() === machine.toLowerCase()
@@ -78,13 +79,13 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const [busy, setBusy] = useState(false)
   const level = status && status !== ABSENT ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
   useEffect(() => { if (level !== undefined) onLevel(level ? level.split('\n').filter((c) => c.trim()) : null) }, [level, onLevel])
-  const act = async (run: () => Promise<unknown>) => {
+  const act = async (undone: string, run: () => Promise<unknown>) => {
     setBusy(true)
     setProblem(null)
-    try { await run() } catch (e) { setProblem(said(e)) } finally { setBusy(false); void read() }
+    try { await run() } catch (e) { setProblem(said(undone, e)) } finally { setBusy(false); void read() }
   }
   const url = terminalUrl(machine)
-  const turn = (on: boolean) => act(() => on
+  const turn = (on: boolean) => act(on ? 'Not turned on.' : 'Not turned off.', () => on
     ? confirmed(`${url}/confirm`, { action: 'switch' }, { route: url, method: 'PUT', body: { on } })
     : call(url, { method: 'PUT', json: { on } }))
   const off = !status?.hub_on || (status.switches && !status.machine_on)
@@ -101,7 +102,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
         <b>{name}</b>
         <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
       </span>
-      {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
+      {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
       <FormError className="tm-problem" retry={unread ? () => void read() : undefined}>{problem}</FormError>

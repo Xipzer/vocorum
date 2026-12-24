@@ -66,6 +66,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     const logs = await show('Logs')
     await expect.poll(() => logs.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining("Couldn't load the log.")])
     expect(await logs.locator('.log-frame').count()).toBe(0)
+    // It stands as high as on the other tabs.
+    expect(await logs.locator('.error-note').evaluate((el) => el.getBoundingClientRect().top - el.closest('.panel-body')!.getBoundingClientRect().top)).toBe(16)
     down.delete('log')
     await press(logs.getByRole('button', { name: 'Retry' }))
     await logs.getByText('A line of studio').waitFor()
@@ -177,6 +179,11 @@ test.skipIf(!behaviour)('Terminal names the machines it could not ask, and does 
     expect(await page.getByRole('alert').count()).toBe(0)
     await page.getByRole('button', { name: 'What ran' }).click()
     await studio.getByText('Ready').waitFor()
+    // A press the hub could not follow says what was not done.
+    down.add('terminal')
+    await studio.getByRole('button', { name: 'Turn off on Studio' }).click()
+    await studio.getByText('Not turned off.').waitFor()
+    down.clear()
     // A refusal says its own reason, not that it could not be read.
     await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ status: 403, json: { error: 'refused', reason: 'not_private' } }))
     await p.reload()
