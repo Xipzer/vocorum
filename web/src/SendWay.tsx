@@ -443,19 +443,20 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
     }
   }
 
-  const told = (item: QueueItem) => {
+  // `by`: the person whose words or press it is.
+  const told = (item: QueueItem): { who?: string; label?: string; text: string | null; person: boolean; fork: boolean; by?: string } => {
     const message = item.messageId ? messages?.find((m) => m.id === item.messageId) : undefined
     if (item.messageId) {
       // Not loaded on this device: the hub sends the message's author and text with the item.
-      if (!message) return item.text !== undefined ? { who: item.from?.userId === me ? 'You' : queueName(item.from) ?? 'Message', label: item.from?.kind === 'agent' ? 'agent' : undefined, text: plain(item.text) || 'Attachment', person: item.from?.kind !== 'agent', fork: false } : { who: 'Message', text: null, person: true, fork: false }
+      if (!message) return item.from && item.text !== undefined ? { who: item.from?.userId === me ? 'You' : queueName(item.from) ?? 'Message', label: item.from?.kind === 'agent' ? 'agent' : undefined, text: plain(item.text) || 'Attachment', person: item.from?.kind !== 'agent', fork: false, by: item.from?.userId } : { who: 'Message', text: null, person: true, fork: false }
       const mine = message.author.id === me
-      return { who: mine ? 'You' : message.author.writer ? queueName({ kind: 'agent', name: '', writer: message.author.writer })! : authorName(bots, message.author, machine), label: message.author.bot ? 'agent' : undefined, text: plain(message.content) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork' }
+      return { who: mine ? 'You' : message.author.writer ? queueName({ kind: 'agent', name: '', writer: message.author.writer })! : authorName(bots, message.author, machine), label: message.author.bot ? 'agent' : undefined, text: plain(message.content) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork', ...(!message.author.bot && !message.author.writer && { by: message.author.id }) }
     }
     const from = item.from
     const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : queueName(from)
     // A merged item says what it holds; its parts are listed under it.
-    if (item.parts?.length) return { who, label: 'merged', text: `${item.parts.length} messages as one`, person: from?.kind === 'person', fork: false }
-    return { who, label: from?.kind === 'agent' ? 'agent' : from?.kind === 'button' ? 'button' : undefined, text: plain(item.text ?? ''), person: from?.kind === 'person', fork: false }
+    if (item.parts?.length) return { who, label: 'merged', text: `${item.parts.length} messages as one`, person: from?.kind === 'person', fork: false, by: from?.userId }
+    return { who, label: from?.kind === 'agent' ? 'agent' : from?.kind === 'button' ? 'button' : undefined, text: plain(item.text ?? ''), person: from?.kind === 'person', fork: false, by: from?.userId }
   }
   // Merging: what waits now into one message, or by themselves from now on. The list says what
   // came of it (the merged items leave as delivered, one new item takes their place); until then
@@ -488,30 +489,34 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
   const switching = merging && merging.what !== 'all' ? merging : null
 
   const all = rows.map((item) => ({ item, ...told(item) }))
-  // What Merge takes, said before the press. The agent's bot folds what waits in the agent's own
-  // queue into one (docs/agent-queues.md): not what never reached it (not delivered), not what is
-  // on its way to a fork, not what has already started. Counted from the items listed here; past
-  // the first fifty the list only has a number, so the count is then a least.
+  // What Merge takes, said before the press: what the agent's bot folds into one (docs/agent-queues.md). Not what never
+  // reached it (not delivered), what is on its way to a fork or what has already started, and only neighbours of one
+  // person: two people's words are never one message. Counted from the items listed here; past the first fifty the list
+  // only has a number, so the count is then a least. Nothing can go as one: no button. So too where they merge by
+  // themselves, as the bot has done it by then, and pressed for what it left apart it does nothing.
   const take = (() => {
-    let go = 0, undelivered = 0, fork = 0, added = 0
+    let undelivered = 0, fork = 0, added = 0
+    const groups: Array<{ by?: string; n: number }> = []
     for (const r of all) {
       if (!items.includes(r.item) || notes[r.item.id]?.kind === 'started') continue
       if (r.item.undelivered) undelivered++
       else if (r.fork) fork++
       else if (r.item.add) added++
-      else go++
+      else {
+        const last = groups.at(-1)
+        if (last && !(r.by && last.by && r.by !== last.by)) Object.assign(last, { by: last.by ?? r.by, n: last.n + 1 })
+        else groups.push({ by: r.by, n: 1 })
+      }
     }
+    const go = groups.reduce((sum, g, i) => sum + (g.n > 1 || (more > 0 && i === groups.length - 1) ? g.n : 0), 0)
     const out = [added > 0 && `${added} going after this step`, undelivered > 0 && `${undelivered} not delivered`, fork > 0 && `${fork} going to a fork`].filter(Boolean).join(', ')
     const leftOut = out ? ` Left out: ${out}.` : ''
-    // Offered with two or more in the list; off, with the reason, when fewer than two of them can go.
-    const offered = items.length >= 2
-    const can = offered && !stale && go + more >= 2
+    const offered = !mergeAuto && go > 0
     const says = !offered || stale ? null
-      : !can ? `Nothing to merge${go === 1 ? ': only 1 can go' : ''}.${leftOut}`
       : more > 0 ? `At least ${go} will go as one. ${more} more are not listed here.${leftOut}`
       : out ? `${go} will go as one.${leftOut}`
       : null
-    return { go, offered, can, says, label: can ? `Merge ${go}${more > 0 ? '+' : ''}` : 'Merge', why: stale ? `Can't merge now. ${stale}` : !can ? says : null }
+    return { go, offered, can: offered && !stale, says, label: stale ? 'Merge' : `Merge ${go}${more > 0 ? '+' : ''}`, why: stale ? `Can't merge now. ${stale}` : null }
   })()
   // His rows come first; the first row that is not a person's opens the rest.
   const firstOther = all.findIndex((r) => !r.person)

@@ -121,30 +121,8 @@ function readWriter(v: unknown): { writer?: Writer } {
   return { writer: { ...(machine && { machine }), ...(thread && { thread }) } }
 }
 
-function readItem(v: unknown): QueueItem | null {
-  const o = raw(v)
-  const id = text(o['id'], 64)
-  const queuedAt = time(o['queuedAt'])
-  if (!id || !Number.isFinite(queuedAt)) return null
-  const messageId = text(o['messageId'], 32)
-  const from = raw(o['from'])
-  const kind = from['kind']
-  const undelivered = text(o['undelivered'], 80)
-  return {
-    id,
-    queuedAt,
-    ...(messageId
-      ? { messageId }
-      : {
-          ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '', ...readWriter(from['writer']) } }),
-          text: text(o['text'], 160) ?? '',
-        }),
-    ...(undelivered && { undelivered }),
-    ...(o['add'] === true && { add: true as const }),
-    ...(Array.isArray(o['parts']) && { parts: o['parts'].slice(0, 50).map(readPart).filter((p): p is QueuePart => p !== null) }),
-  }
-}
-// A merged item's part: who and what ride on it (the hub reads them from its message when it has one).
+// One that waits, or a part of a merged one: who and what ride on it (the hub reads them from its message when it has one,
+// which this device need not have loaded).
 function readPart(v: unknown): QueuePart | null {
   const o = raw(v)
   const id = text(o['id'], 64)
@@ -160,6 +138,16 @@ function readPart(v: unknown): QueuePart | null {
     ...(messageId && { messageId }),
     ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '', ...(userId && { userId }), ...readWriter(from['writer']) } }),
     text: text(o['text'], 160) ?? '',
+  }
+}
+function readItem(v: unknown): QueueItem | null {
+  const o = raw(v), part = readPart(v)
+  const undelivered = text(o['undelivered'], 80)
+  return part && {
+    ...part,
+    ...(undelivered && { undelivered }),
+    ...(o['add'] === true && { add: true as const }),
+    ...(Array.isArray(o['parts']) && { parts: o['parts'].slice(0, 50).map(readPart).filter((p): p is QueuePart => p !== null) }),
   }
 }
 /** A thread's queue as the hub sends it, in the read or the event; null if it is not one. */

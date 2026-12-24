@@ -22,13 +22,13 @@ let thread: string
 let longThread: string
 let seq = 0
 
-type Part = { id: string; from: { kind: 'agent' | 'person' | 'routine'; name: string }; text: string; queuedAt: number }
+type Part = { id: string; from: { kind: 'agent' | 'person' | 'routine'; name: string; userId?: string }; text: string; queuedAt: number }
 type Item = Part & { undelivered?: string; parts?: Part[] }
 
 const fromBot = (route: string, method: string, body: unknown) =>
   fetch(`${f.hub.localUrl}${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-const report = async (items: Array<Item | { id: string; messageId: string; queuedAt: number }>) => {
-  const res = await fromBot(`/hub/queues/${thread}`, 'PUT', { seq: ++seq, items, left: [], sleep: null, merge_auto: true })
+const report = async (items: Array<Item | { id: string; messageId: string; queuedAt: number }>, auto = true) => {
+  const res = await fromBot(`/hub/queues/${thread}`, 'PUT', { seq: ++seq, items, left: [], sleep: null, merge_auto: auto })
   expect(res.status).toBe(200)
 }
 
@@ -210,12 +210,12 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
   }
 }, 90_000)
 
-inBoth('phone 440: Merge says how many it takes, leaves out what was not delivered, and is off with the reason when nothing can go', async (app) => {
+inBoth('phone 440: Merge says how many it takes, leaves out what was not delivered, and is not there when nothing can go as one', async (app) => {
   const p = await f.page(PHONE, {}, { touch: true, ...app })
   try {
     // Four wait; one never reached the agent, so three go as one.
     const now = Date.now()
-    await report([merged(now), ...plain(now), failed(now)])
+    await report([merged(now), ...plain(now), failed(now)], false)
     await openPanel(p, true)
     const list = p.locator('.wait-panel .queue-list')
     await expect.poll(() => list.locator('.queue-row').count()).toBe(4)
@@ -226,24 +226,54 @@ inBoth('phone 440: Merge says how many it takes, leaves out what was not deliver
     expect(await sideways(p)).toEqual(fitsAcross)
 
     // Everything can go: the count alone.
-    await report([merged(now), ...plain(now)])
+    await report([merged(now), ...plain(now)], false)
     await expect.poll(async () => (await merge.innerText()).trim()).toBe('Merge 3')
     await expect.poll(() => list.locator('.queue-row').count()).toBe(3)
     expect(await list.locator('.queue-merge-says').count()).toBe(0)
 
-    // Two wait and only one can go: off, and it says why; a press asks nothing of the agent.
-    await report([merged(now), failed(now)])
-    await expect.poll(() => merge.getAttribute('aria-disabled')).toBe('true')
-    expect((await merge.innerText()).trim()).toBe('Merge')
-    expect(await shownText(list.locator('.queue-merge-says'))).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
-    let asked = 0
-    p.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/queue/actions')) asked++ })
-    await merge.dispatchEvent('click')
-    await p.waitForTimeout(300)
-    expect(asked).toBe(0)
+    // Two wait and only one can go: nothing to press, and nothing to say.
+    await report([merged(now), failed(now)], false)
+    await expect.poll(() => merge.count()).toBe(0)
+    expect(await list.locator('.queue-row').count()).toBe(2)
+    expect(await list.locator('.queue-merge-says').count()).toBe(0)
     expect(await sideways(p)).toEqual(fitsAcross)
+
+    // Two people's words are never one message: what an agent sent goes with the words before it.
+    const said = (id: string, name: string, userId: string): Item => ({ id, from: { kind: 'person', name, userId }, text: `And look at ${id}`, queuedAt: now })
+    await report([said('one', 'Sam', '700000000000000001'), said('two', 'Robin', '700000000000000002')], false)
+    await expect.poll(() => list.locator('.queue-row').allInnerTexts()).toHaveLength(2)
+    await expect.poll(() => list.getByText('And look at two').count()).toBe(1)
+    expect(await merge.count()).toBe(0)
+    await report([said('one', 'Sam', '700000000000000001'), plain(now)[0]!, said('two', 'Robin', '700000000000000002')], false)
+    await expect.poll(async () => (await merge.innerText()).trim()).toBe('Merge 2')
+
+    // They merge by themselves: what still stands apart is what the agent's computer does not join.
+    await report([merged(now), ...plain(now)])
+    await expect.poll(() => list.getByRole('switch', { name: 'Merge by themselves' }).getAttribute('aria-checked')).toBe('true')
+    expect(await list.locator('.queue-row').count()).toBe(3)
+    expect(await merge.count()).toBe(0)
   } finally {
     await report([merged(Date.now())])
+    await p.context().close()
+  }
+}, 90_000)
+
+test.skipIf(!behaviour)('phone 440: a message that waits and is not loaded here is listed with its sender and its words', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'A long way up' })
+  const p = await f.page(PHONE, {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    const first = await p.evaluate(async (id) => (await (await fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'And then the **old** issue' }) })).json()) as { id: string }, th.id)
+    for (let i = 0; i < 90; i++) await th.send(`Step ${i + 1}`)
+    expect((await fromBot(`/hub/queues/${th.id}`, 'PUT', { seq: ++seq, items: [{ id: 'far', messageId: first.id, queuedAt: Date.now() }], left: [], sleep: null, merge_auto: false })).status).toBe(200)
+    await p.reload()
+    await p.locator('.chat-history .message', { hasText: 'Step 90' }).waitFor()
+    expect(await p.locator(`#m-${first.id}`).count()).toBe(0)
+    await p.locator('.strip-count').tap()
+    const row = p.locator('.wait-panel[data-open] .queue-row')
+    await expect.poll(() => shownText(row.locator('.queue-who'))).toBe('You')
+    expect(await shownText(row.locator('.queue-text'))).toBe('And then the old issue')
+  } finally {
     await p.context().close()
   }
 }, 90_000)
@@ -559,7 +589,7 @@ for (const theme of ['vocorum', 'dark']) {
       // Four wait and one was not delivered: what Merge says it takes.
       if (await more.count()) await more.tap()
       const now = Date.now()
-      await report([merged(now), ...plain(now), failed(now)])
+      await report([merged(now), ...plain(now), failed(now)], false)
       await expect.poll(() => p.locator('.wait-panel .queue-row').count()).toBe(4)
       await still(p, `queue-merge-count-${theme}`)
     } finally {
@@ -577,7 +607,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
   input[1]!.text = `**${words[1]}**`
   input[2]!.text = `- \`${words[2]}\``
   words[2] = `• ${words[2]}`
-  await report(input)
+  await report(input, false)
   const job = `/hub/jobs/${thread}/import`
   expect((await fromBot(job, 'PUT', { label: 'Import records', value: 2, max: 3 })).status).toBe(200)
   const p = await f.page(PHONE, {}, { touch: true, ...app })
@@ -587,7 +617,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
   await p.route(`**/client/threads/${thread}/queue/actions`, async route => {
     requests.push(route.request().postDataJSON())
     await answer
-    await report([{ ...merged(Date.now()), parts: input }])
+    await report([{ ...merged(Date.now()), parts: input }], false)
     await route.fulfill({ json: { result: 'done' } })
   })
   try {

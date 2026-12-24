@@ -1233,12 +1233,9 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
         // A message that went in says so where it was sent: Merged.
         await page.locator(`#m-${sent['queued']} .queue-tag`, { hasText: 'Merged' }).waitFor()
       }
-      // Two are listed and one can go: Merge is off and says why. The merged item has no message to
+      // Two are listed and one can go: nothing to merge, no button. The merged item has no message to
       // jump to, and Remove still works on it.
-      if (!older) {
-        expect([(await merge.innerText()).trim(), await merge.getAttribute('aria-disabled')]).toEqual(['Merge', 'true'])
-        expect(await shownText(list.locator('.queue-merge-says'))).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
-      }
+      if (!older) expect([await merge.count(), await list.locator('.queue-merge-says').count()]).toEqual([0, 0])
       expect(await merged.locator('.queue-main[role="button"]').count()).toBe(0)
       if (!phone) await merged.hover()
       else if (!older) await holdRow(merged.locator('.hold-row').first())
