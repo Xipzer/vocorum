@@ -41,6 +41,10 @@ test('the first thing said, as one line', () => {
   expect(firstLine('The door code is ||4711|| and it works')).not.toContain('4711')
   // Nor is a secret shown that the chat hides: joined to the line above it, its name no longer begins a line.
   expect(firstLine('The key stands in the file\nAPI_TOKEN=harbour22fence9931')).toBe('The key stands in the file ••••••')
+  // Nor a value that only the name above it or before it tells: out of its chat, that name may be left out.
+  for (const said of ['**Password**\n\nharbour22fence9931', '## Password\n\nharbour22fence9931', '**Wifi password:** harbour22fence9931', 'The new one is set, password: harbour22fence9931']) expect(firstLine(said), said).not.toContain('harbour')
+  // Words about a password are no secret.
+  expect(firstLine('The password field keeps what was typed')).toBe('The password field keeps what was typed')
   expect(firstLine('word '.repeat(80)).length).toBeLessThanOrEqual(160)
 })
 
@@ -93,10 +97,13 @@ test('what an extension knows to be in place stands for the thread; one that fai
   await say(roof, 'I believe the roof is on', FOOTER)
   await waitFor(() => row(roof.id))
   const at = Date.now()
-  t.hub.extensions.push({ id: 'broken', outcomes: async () => { throw new Error('no') } }, { id: 'yard', outcomes: async () => [{ thread: roof.id, at, text: 'The roof keeps the rain out', state: 'live' }, { thread: '1', at, text: 'nobody may see this chat', state: 'landed' }] })
+  t.hub.extensions.push({ id: 'broken', outcomes: async () => { throw new Error('no') } }, { id: 'yard', outcomes: async () => [{ thread: roof.id, at, text: 'The roof keeps the rain out', state: 'live' }, { thread: '1', at, text: 'nobody may see this chat', state: 'landed' }, { thread: roof.id, at: at - 1, text: 'The gate opens with password: harbour22fence9931', state: 'landed' }] })
   try {
     const all = await today()
-    expect(all.threads.find((r) => r.id === roof.id)).toMatchObject({ text: 'The roof keeps the rain out', state: 'live', runs: 2 })
+    expect(all.threads.find((r) => r.id === roof.id)).toMatchObject({ text: 'The roof keeps the rain out', state: 'live', runs: 3 })
+    const told = (await owner.json<{ runs: TodayRun[] }>(`/client/today/${roof.id}?since=${since}`)).runs.map((r) => r.text)
+    expect(told.some((text) => text.startsWith('The gate opens'))).toBe(true)
+    expect(told.join()).not.toContain('harbour')
     expect(JSON.stringify(all)).not.toContain('nobody may')
   } finally { t.hub.extensions.splice(-2) }
 })

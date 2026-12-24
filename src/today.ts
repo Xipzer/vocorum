@@ -12,6 +12,7 @@ import { HttpError } from './auth.ts'
 import { match } from './http.ts'
 import type { Hub } from './hub.ts'
 import { envelopeSource, withoutLines } from './writers.ts'
+import { maskSecrets } from './mask-secrets.ts'
 import { displayText } from './secret-patterns.ts'
 import { deliveryOf, FOOTER, isToolOnly, plainText, wordsOf, type LiteMessage } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
@@ -33,9 +34,10 @@ const snowflake = (ms: number) => String((BigInt(Math.max(0, Math.floor(ms) - 1_
 const timeOf = (id: string) => Number((BigInt(id) >> 22n) + 1_420_070_400_000n)
 
 /** The first thing said, as one line: its first sentence, not a heading, a table or code, unless there is nothing else.
- *  A secret is hidden before lines are joined and cut: only the whole message shows that it is one. */
+ *  A secret is hidden before lines are joined and cut: only the whole message shows that it is one. By the rules of what
+ *  leaves its chat (a step, a queue), which also know a value by the name before or above it. */
 export function firstLine(content: string): string {
-  const parts = hideSpoilers(withoutLines(displayText(content.replace(FOOTER, '')))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
+  const parts = hideSpoilers(withoutLines(displayText(maskSecrets(content.replace(FOOTER, ''))))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
   const read = (part: string) => plainText(part.replace(/^\s*[-*]\s+/, '')).replace(/^\d+\.\s+/, '')
   // A few words in bold by themselves (whom it is for, what follows) are a heading too.
   const heads = (p: string) => /^\s*(#|\||-#)/.test(p) || (/^\s*(\*\*|__)(?:(?!\1).)+\1:?\s*$/.test(p) && read(p).length < SHORT)
@@ -124,7 +126,7 @@ export class Today {
     if (one && !may.has(one)) throw new HttpError(404, 'Unknown thread')
     const [, outcomes] = await Promise.all([this.look(start), this.outcomes(start, may)])
     const ended = (id: string) => (this.runs.get(id) ?? []).filter((m) => m >= first)
-    const told = (o: Outcome): TodayRun => ({ at: o.at, text: o.text, state: o.state })
+    const told = (o: Outcome): TodayRun => ({ at: o.at, text: displayText(maskSecrets(o.text)), state: o.state })
     if (one) {
       const runs = (await Promise.all(ended(one).slice(-RUNS).map((m) => this.words(one, m)))).filter((r) => r !== null && r.text) as TodayRun[]
       return { runs: [...runs, ...(outcomes.get(one) ?? []).map(told)].sort((a, b) => b.at - a.at).slice(0, RUNS) }
