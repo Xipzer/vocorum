@@ -601,6 +601,23 @@ for (const [view, engine] of engines) {
       await screen.waitFor()
       return { at, ...(await page.evaluate(() => { const w = window as unknown as { began: string[]; start: { x: number; y: number; width: number } }; return { began: w.began, start: w.start } })) }
     }
+    // The ring round the face: from the face's middle to its inner and to its outer edge, on the screen.
+    const ringOf = (canvas: string) => page.locator(canvas).evaluate(async (el) => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const c = el as HTMLCanvasElement, ink = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, unit = c.getBoundingClientRect().width / c.width
+      const inked = (r: number, turn: number) => ink[(Math.round(c.height / 2 + Math.sin(turn) * r) * c.width + Math.round(c.width / 2 + Math.cos(turn) * r)) * 4 + 3]! > 40
+      const from: number[] = [], to: number[] = []
+      for (let i = 0; i < 90; i++) {
+        let r = c.width / 8
+        while (r < c.width / 2 - 1 && !inked(r, i)) r++
+        from.push(r * unit)
+        while (r < c.width / 2 - 1 && inked(r, i)) r++
+        to.push(r * unit)
+      }
+      const middle = (all: number[]) => all.sort((a, b) => a - b)[45]!
+      return [middle(from), middle(to)] as const
+    })
+    const ring = await ringOf('.voice-bubble-figure canvas')
     const { at, began, start } = await opened()
     expect(await screen.locator('.voice-figure-face').getAttribute('src')).toMatch(icon)
     expect(await screen.locator('.figure-words').innerText()).toContain(named)
@@ -622,8 +639,10 @@ for (const [view, engine] of engines) {
       }
       for (const a of moves) a.currentTime = end - 0.01
       const { x, y, width } = el.querySelector('.voice-figure-face')!.getBoundingClientRect()
-      for (const a of moves) { a.currentTime = 0; a.play() }
       return { both, end, moves: moves.length, last: { x, y, width } }
+    })
+    const again = () => page.evaluate(() => {
+      for (const a of document.querySelector('.talk-screen')!.getAnimations({ subtree: true })) if (/^(fade|talk-|from-circle|to-circle)/.test((a as CSSAnimation).animationName)) { a.currentTime = 0; a.play() }
     })
     // At rest it has no trace of the flight, and what is long still scrolls.
     await expect.poll(() => screen.getAttribute('data-flying')).toBeNull()
@@ -639,12 +658,16 @@ for (const [view, engine] of engines) {
     const hold = await page.addStyleTag({ content: '.talk-screen, .talk-screen *, .talk-screen::before { animation-play-state: paused !important }' })
     await opened()
     const { last: _there, ...comes } = await smear()
+    await again()
     expect(comes).toEqual({ both: [], end: 370, moves: 6 })
     await screen.getByRole('button', { name: 'Minimise' }).evaluate((b: HTMLElement) => b.click())
     const { last, ...goes } = await smear()
+    const lastRing = await ringOf('.talk-screen .voice-figure canvas')
+    await again()
     expect(goes).toEqual({ both: [], end: 200, moves: 6 })
     // Its last frame lies on the circle that then stands there: nothing jumps.
     for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(last[k] - at[k]), k).toBeLessThan(0.6)
+    for (const i of [0, 1] as const) expect(Math.abs(lastRing[i] - ring[i]), `ring ${lastRing} on ${ring}`).toBeLessThan(1)
     await hold.evaluate((s: HTMLElement) => s.remove())
     await face.waitFor()
     // Pressed twice at once, the second press is not the app's behind it (Home, or the list, is under Minimise).

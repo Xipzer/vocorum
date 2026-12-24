@@ -13,6 +13,8 @@ export type FigurePhase = 'offline' | 'asleep' | 'down' | 'away' | 'ready' | 'mu
 // Bars round each half of the ring, mirrored left and right.
 const HALF = 36
 const TAU = Math.PI * 2
+// The small figure's canvas and the face in it, in px (call-bubble.css); the large one's face is this share of its side.
+const SMALL = 96, SMALL_FACE = 64, FACE = 0.49
 
 // The figure: a square canvas around a face. Radii are fractions of its side.
 // `voiceOf`: whose voice the bars draw while speaking (their analyser on this device).
@@ -42,27 +44,35 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
     const moving = sound || (!still && (phase === 'thinking' || phase === 'working'))
     let frame = 0
     let timer = 0
-    let side = 0
+    let whole = 0
     let sampled = 0
     let shown = -1
 
     // The state's colour (voice-figure.css sets it by phase); read when the state or the size changes, not per frame.
     let tone = ''
 
+    // On its way from or to the circle (Talk.tsx) the large figure is drawn between its own proportions and the
+    // small one's, by how far it has shrunk: where they change places, the ring and the marks are the same.
+    const flying = () => !small && root.getAnimations().length > 0
     const paint = (t: number) => {
-      const c = side / 2
-      const ring = side * (small ? 0.355 : 0.29)
+      const c = whole / 2
+      const px1 = (whole * FACE) / SMALL_FACE
+      const near = flying() && px1 > 1 ? Math.min(1, Math.max(0, (1 - new DOMMatrix(getComputedStyle(root).transform).a) / (1 - 1 / px1))) : 0
+      const between = (a: number, b: number) => a + (b - a) * near
+      const px = between(1, px1)
+      const side = between(whole, SMALL * px1)
+      const ring = side * (small ? 0.355 : between(0.29, 0.355))
       const edge = side * 0.495
       let level = 0
       g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-      g.clearRect(0, 0, side, side)
+      g.clearRect(0, 0, whole, whole)
       g.lineCap = 'round'
       g.strokeStyle = tone
       g.fillStyle = tone
       const circle = (r: number, width: number, alpha: number, dash: number[] = []) => {
         g.globalAlpha = alpha
-        g.lineWidth = width
-        g.setLineDash(dash)
+        g.lineWidth = width * px
+        g.setLineDash(dash.map((d) => d * px))
         g.beginPath()
         g.arc(c, c, r, 0, TAU)
         g.stroke()
@@ -80,15 +90,15 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
         const a = voiceOf ? analyser(voiceOf) : null
         if (a) a.getByteFrequencyData(bins)
         else bins.fill(0)
-        const reach = edge - ring - side * 0.03 - 2
-        g.lineWidth = Math.max(2, side * 0.011)
+        const reach = edge - ring - side * 0.03 - 2 * px
+        g.lineWidth = Math.max(2 * px, side * 0.011)
         for (let i = 0; i < HALF; i++) {
           const v = bins[1 + Math.floor((i * 30) / HALF)]! / 255
           // Speech falls away with pitch: lift the high bars so the whole ring moves.
           const e = Math.min(1, v ** 1.6 * (1 + (1.6 * i) / HALF))
           level += e
           g.globalAlpha = 0.45 + 0.55 * e
-          for (const turn of [-1, 1]) spoke(-Math.PI / 2 + (turn * (i + 0.5) * Math.PI) / HALF, ring + side * 0.03, ring + side * 0.03 + 2 + e * reach)
+          for (const turn of [-1, 1]) spoke(-Math.PI / 2 + (turn * (i + 0.5) * Math.PI) / HALF, ring + side * 0.03, ring + side * 0.03 + 2 * px + e * reach)
         }
         level /= HALF
         circle(ring, 2, 0.9)
@@ -100,11 +110,11 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
           envelope.current[0] = micLevel()
         }
         const reach = edge - ring - side * 0.06
-        g.lineWidth = Math.max(2, side * 0.011)
+        g.lineWidth = Math.max(2 * px, side * 0.011)
         for (let i = 0; i < HALF; i++) {
           const e = Math.min(1, envelope.current[i]! * 7)
           g.globalAlpha = (0.35 + 0.65 * e) * (1 - (0.6 * i) / HALF)
-          for (const turn of [-1, 1]) spoke(-Math.PI / 2 + (turn * (i + 0.5) * Math.PI) / HALF, edge, edge - 2 - e * reach)
+          for (const turn of [-1, 1]) spoke(-Math.PI / 2 + (turn * (i + 0.5) * Math.PI) / HALF, edge, edge - 2 * px - e * reach)
         }
         level = Math.min(1, envelope.current[0]! * 7)
         circle(ring, 2, 0.6)
@@ -113,7 +123,7 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
         const turn = still ? 0 : (t / 7000) * TAU
         circle(ring, 2, 0.3)
         g.globalAlpha = 0.95
-        g.lineWidth = Math.max(3, side * 0.014)
+        g.lineWidth = Math.max(3 * px, side * 0.014)
         for (let k = 0; k < 3; k++) {
           g.beginPath()
           g.arc(c, c, ring + side * 0.06, turn + (k * TAU) / 3, turn + (k * TAU) / 3 + 1.15)
@@ -123,7 +133,7 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
         // A ring of dashes with a light running round it; one dot outside per finished step.
         const head = still ? 0 : (t / 2600) * TAU
         const from = ring + side * 0.045
-        g.lineWidth = Math.max(2, side * 0.011)
+        g.lineWidth = Math.max(2 * px, side * 0.011)
         for (let i = 0; i < 48; i++) {
           const angle = -Math.PI / 2 + (i * TAU) / 48
           const behind = (((head - (i * TAU) / 48) % TAU) + TAU) % TAU
@@ -135,7 +145,7 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
         for (let k = 0; k < Math.min(done.current, 24); k++) {
           const angle = -Math.PI / 2 + (k * TAU) / 24
           g.beginPath()
-          g.arc(c + Math.cos(angle) * (from + side * 0.085), c + Math.sin(angle) * (from + side * 0.085), Math.max(2.5, side * 0.011), 0, TAU)
+          g.arc(c + Math.cos(angle) * (from + side * 0.085), c + Math.sin(angle) * (from + side * 0.085), Math.max(2.5 * px, side * 0.011), 0, TAU)
           g.fill()
         }
       } else if (phase === 'ready') circle(ring, 2, 0.75)
@@ -151,13 +161,13 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
 
     const fit = () => {
       tone = getComputedStyle(el).color
-      side = root.clientWidth
-      el.width = el.height = Math.round(side * devicePixelRatio)
+      whole = root.clientWidth
+      el.width = el.height = Math.round(whole * devicePixelRatio)
       paint(performance.now())
     }
     const loop = (t: number) => {
       paint(t)
-      if (!moving || document.hidden) return
+      if (!(moving || flying()) || document.hidden) return
       // Sound still shows with reduced motion, as a meter that steps a few times a second.
       if (still) timer = window.setTimeout(() => loop(performance.now()), 120)
       else frame = requestAnimationFrame(loop)
@@ -173,9 +183,11 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
     fit()
     wake()
     document.addEventListener('visibilitychange', wake)
+    root.addEventListener('animationstart', wake)
     return () => {
       sizes.disconnect()
       document.removeEventListener('visibilitychange', wake)
+      root.removeEventListener('animationstart', wake)
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
     }
