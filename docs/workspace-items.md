@@ -150,6 +150,14 @@ frame, so a page opened in a browser tab has no origin either: no cookies, no st
 hub, and no network at all. What a page needs is inline or comes from the kit. Only an item's own
 signed link opens it; a document is never served as a page.
 
+A browser that comes over the private network gets pages from an address of their own:
+`pages_origin` in `/client/state`, `https://<private address>:<the last site port>` (47999 by default).
+That one port answers `/w/`, `/kit/` and `/reach`, and nothing else of the hub. It is open only on the
+private address, behind the same network gate and certificate as a site, and never on the internet. So a page
+would not be on the hub's origin even if its policy were ever lost. A browser first frames `/reach`, after each start; until it
+answers, or where the port is closed on the way, pages come from the hub's own address as before. The apps
+do not need it: they give pages an address of their own on the device.
+
 ## The starter kit
 
 `GET /kit/v<N>/<file>` serves the built kit (`web/workspace-kit`), only files its manifest lists,
@@ -167,7 +175,7 @@ on that port) or `unknown` (not tried yet). A status change comes as `WORKSPACE_
 new `site`; nothing becomes unread. `x-ws-show: 1` posts one card, as for pages.
 
 The hub gives each site a port of its own on its private address (from `privateListener.sitePorts`,
-default 47500 to 47999), kept for good for that thread and id: `url`
+default 47500 to 47999; the last is for pages), kept for good for that thread and id: `url`
 (`https://<private address>:<site port><path>`) never changes, whatever port the site moves to on
 the machine, across restarts and after the agent's session is compacted. A DELETE stops serving
 it; publishing the same id again brings back the same link. The site port answers only people

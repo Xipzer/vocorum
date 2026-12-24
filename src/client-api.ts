@@ -294,7 +294,9 @@ export class ClientApi {
       const pieces = typeof since === 'string' && /^v3(?:$|[-.])/.test(since) ? since : undefined
       // Nothing of the state is in this: only that its last answer is not known here.
       if (pieces && this.checkpoints.lost(pieces, v.userId, v.device.id)) return sendJson(res, 200, { checkpoint: { v: 3, lost: true } satisfies Pieces })
-      const { state, own } = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
+      const shared = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
+      const { state } = shared, pages_origin = this.hub.workspace.pages.originFor(req)
+      const own = { ...shared.own, ...(pages_origin && { pages_origin }) }
       if (pieces) return endJson(res, 200, this.checkpoints.replyPieces(state, own, v.userId, v.device.id, pieces))
       return endJson(res, 200, this.checkpoints.reply(state, own, v.userId, v.device.id, typeof since === 'string' && /^v[12](?:-|$)/.test(since) ? since : undefined))
     }

@@ -16,6 +16,7 @@ import type { Hub } from './hub.ts'
 import type { InStatement } from './sqlite.ts'
 import { encodedRuns, maskSecrets } from './mask-secrets.ts'
 import { pageSecrets, textSecrets } from './page-secrets.ts'
+import { PageAddress } from './page-address.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
 import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
 import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
@@ -90,11 +91,13 @@ export class WorkspaceItems {
   private sending = new Set<string>()
 
   readonly sites: WorkspaceSites
+  readonly pages: PageAddress
   readonly forms: WorkspaceForms
   readonly mail: WorkspaceMail
 
   constructor(private readonly hub: Hub) {
     this.sites = new WorkspaceSites(hub)
+    this.pages = new PageAddress(hub)
     this.forms = new WorkspaceForms(hub)
     this.mail = new WorkspaceMail(hub)
   }

@@ -158,6 +158,8 @@ export class WorkspaceSites {
       // The first port of the range that no site has and nothing else on this computer holds.
       const [first, last] = listener.sitePorts
       const taken = new Set((await this.db.execute('SELECT port FROM workspace_sites')).rows.map((r) => Number(r['port'])))
+      // The one the pages have.
+      if (this.hub.workspace.pages.wanted !== null) taken.add(this.hub.workspace.pages.wanted)
       let given = false
       for (let port = first; port <= last && !given; port++) {
         if (taken.has(port)) continue
@@ -174,6 +176,11 @@ export class WorkspaceSites {
     const [row] = await this.rows('WHERE thread = ? AND id = ?', [thread, id])
     await this.listen(row!)
     return this.info(row!)
+  }
+
+  /** A site has this port, open or closed: its link stays its own. */
+  async holds(port: number) {
+    return (await this.rows('WHERE port = ?', [port])).length > 0
   }
 
   // The item closed: its port stops answering but stays its own, so the same id publishes to the same link.

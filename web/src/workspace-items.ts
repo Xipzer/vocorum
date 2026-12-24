@@ -9,6 +9,7 @@ import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
 import { useAsked } from './board-asks.ts'
 import { openForms, useOpenForms } from './open-forms.ts'
+import { pagesOrigin } from './page-address.ts'
 import { store } from './store.ts'
 
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
@@ -277,11 +278,11 @@ export async function decideMail(thread: string, item: WorkspaceItem, what: Mail
   }
 }
 
-/** Where a page is shown from: the hub's content origin before the version's path; inside the app, the app's own way to it. */
-export const pageSrc = (version: ItemVersion) => (version.page_url ? workspaceUrl(store.data.state?.workspace_origin ?? '', version.page_url) : null)
+/** Where a page is shown from: the pages' own address, or the hub's content origin, before the version's path; inside the app, the app's own way to it. */
+export const pageSrc = (version: ItemVersion) => (version.page_url ? workspaceUrl(pagesOrigin() ?? store.data.state?.workspace_origin ?? '', version.page_url) : null)
 
 /** The page's address on the hub, for a browser outside the app. */
-export const pageLink = (version: ItemVersion) => (version.page_url ? `${store.data.state?.workspace_origin || shareOrigin()}${version.page_url}` : null)
+export const pageLink = (version: ItemVersion) => (version.page_url ? `${pagesOrigin() || store.data.state?.workspace_origin || shareOrigin()}${version.page_url}` : null)
 
 // The app fetches pages from the hub itself (its web view does not trust the hub's CA), so it is
 // told where the hub serves them: once it has said what it can do, and whenever that place changes.

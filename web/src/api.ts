@@ -207,6 +207,8 @@ export type HubState = {
   passes?: Record<string, { name: string; owner: string; state: string; ends_at: number }>
   // Where Workspace pages and the kit are served from; empty for the hub's own origin.
   workspace_origin?: string
+  /** The pages' own address on the private network, for a browser that came over it (page-address.ts). */
+  pages_origin?: string
   /** The forms agents put beside their threads that still wait for his answers, oldest first (open-forms.ts). */
   forms?: OpenForm[]
   voice_states?: VoiceState[]

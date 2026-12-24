@@ -26,7 +26,7 @@ export type PrivateListenerConfig = {
   names: string[]
   // Peers outside these networks are dropped before TLS.
   allowedCidrs: string[]
-  // Ports a Workspace site may be given, [first, last] (default 47500-47999): one each, kept for good.
+  // Ports a Workspace site may be given, [first, last] (default 47500-47999): one each, kept for good. The last is for agents' pages (page-address.ts).
   sitePorts?: [number, number]
   // An open hub's: on loopback, for the Vocorum app on this computer only (vocorum pair --here).
   localApp?: true
