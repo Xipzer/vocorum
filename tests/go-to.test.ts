@@ -45,6 +45,7 @@ test('only layers.ts writes a new address into history, but for the rewrites in 
 // step on its way once (layers.ts). These are the app's own.
 const LINKS: Array<[string, string]> = [
   ['App.tsx', 'rail-item unread'],
+  ['Chat.tsx', 'className="writer-thread"'],
   ['Chat.tsx', 'href={`#/c/${id}`}'],
   ['Chat.tsx', 'crumb-parent'],
   ['Chat.tsx', 'Open in full view'],
