@@ -3,7 +3,7 @@
 // a second of waiting audio instead of being started again over what is still queued, and frames
 // that arrive at real-time pace play back to back without a gap.
 import { expect, test } from 'vitest'
-import { newPlayout, playFrame, type PlayoutContext } from '../web/src/playout.ts'
+import { EASE, newPlayout, playFrame, type PlayoutContext } from '../web/src/playout.ts'
 
 const FRAME = 960 / 48000
 const BOUND = 1.0
@@ -55,9 +55,10 @@ function expectNoOverlap(sources: Source[]) {
 
 const ahead = (sources: Source[], now: number) => Math.max(0, ...heard(sources).map((s) => s.to - now))
 
-function deliver(f: ReturnType<typeof fakeContext>, p: ReturnType<typeof newPlayout>, frames: number) {
+const SOUND = new Float32Array(960).fill(0.1), SILENCE = new Float32Array(960)
+function deliver(f: ReturnType<typeof fakeContext>, p: ReturnType<typeof newPlayout>, frames: number, samples = SOUND) {
   for (let i = 0; i < frames; i++) {
-    playFrame(f.ctx, p, {} as AudioNode, new Float32Array(960))
+    playFrame(f.ctx, p, {} as AudioNode, samples)
     expect(ahead(f.sources, f.ctx.currentTime)).toBeLessThanOrEqual(BOUND + FRAME + 1e-9)
   }
 }
@@ -110,7 +111,7 @@ test('the frames a burst let go are counted for each speaker', () => {
   const f = fakeContext()
   const p = newPlayout()
   deliver(f, p, 42)
-  expect(p.stats).toEqual({ dropped: 0, bursts: 0, largest: expect.closeTo(0.06 + 41 * FRAME, 9), appDropped: 0, appBursts: 0 })
+  expect(p.stats).toEqual({ dropped: 0, bursts: 0, largest: expect.closeTo(0.06 + 41 * FRAME, 9), appDropped: 0, appBursts: 0, eased: 0 })
   deliver(f, p, 120 - 42)
   const played = heard(f.sources).length
   expect(p.stats.bursts).toBeGreaterThanOrEqual(1)
@@ -118,4 +119,50 @@ test('the frames a burst let go are counted for each speaker', () => {
   // Frames let go never play; the one playing when the bound was hit fades out, so it was heard.
   expect(p.stats.dropped + played).toBe(120)
   expect(p.stats.largest).toBeLessThanOrEqual(BOUND + FRAME + 1e-9)
+})
+
+// Speech as it comes: words of 0.6 s with a pause of 0.3 s after each. `clock` is how far the audio
+// clock moves for each 20 ms the speaker sends.
+function talk(f: ReturnType<typeof fakeContext>, p: ReturnType<typeof newPlayout>, seconds: number, clock = FRAME) {
+  let late = 0, sound = 0
+  for (let i = 0; i < seconds / FRAME; i++) {
+    const quiet = i % 45 >= 30
+    if (!quiet) sound++
+    deliver(f, p, 1, quiet ? SILENCE : SOUND)
+    f.ctx.currentTime += clock
+    late = ahead(f.sources, f.ctx.currentTime)
+  }
+  return { late, sound }
+}
+
+test('a long talk on an audio clock that runs 3% slow is worked off in the pauses, and no word is let go', () => {
+  const f = fakeContext()
+  const p = newPlayout()
+  const { late } = talk(f, p, 120, FRAME * 0.97)
+  expect(late).toBeLessThan(EASE + 0.1)
+  expect(p.stats.largest).toBeLessThan(EASE + 0.1)
+  expect(p.stats).toMatchObject({ dropped: 0, bursts: 0 })
+  expect(p.stats.eased).toBeGreaterThan(0)
+  expectNoOverlap(f.sources)
+})
+
+test('after a stall he is near live again within a few pauses, in place of late to the end', () => {
+  const f = fakeContext()
+  const p = newPlayout()
+  talk(f, p, 2)
+  f.ctx.currentTime += 0.7 // the link stood still, then all of it comes at once
+  deliver(f, p, 35)
+  expect(ahead(f.sources, f.ctx.currentTime)).toBeGreaterThan(0.7)
+  expect(talk(f, p, 6).late).toBeLessThan(EASE + 0.1)
+  expect(p.stats).toMatchObject({ dropped: 0, bursts: 0 })
+})
+
+test('with a small queue her pauses are left whole, and a stop inside a word always is', () => {
+  const f = fakeContext()
+  const p = newPlayout()
+  talk(f, p, 60)
+  expect(p.stats.eased).toBe(0)
+  deliver(f, p, 20)
+  for (let i = 0; i < 20; i++) { deliver(f, p, 3, SILENCE); deliver(f, p, 5); f.ctx.currentTime += 8 * FRAME }
+  expect(p.stats.eased).toBe(0)
 })

@@ -63,8 +63,8 @@ test("the app's late audio notice is counted for that speaker, apart from the pa
   app.channel!.onmessage({ __voice: 'late', user_id: 'robin', dropped: 3, kept: 50 })
 
   expect(voice.playoutStats()).toEqual({
-    sam: { dropped: 0, bursts: 0, largest: 0, appDropped: 47, appBursts: 2 },
-    robin: { dropped: 0, bursts: 0, largest: 0, appDropped: 3, appBursts: 1 },
+    sam: { dropped: 0, bursts: 0, largest: 0, appDropped: 47, appBursts: 2, eased: 0 },
+    robin: { dropped: 0, bursts: 0, largest: 0, appDropped: 3, appBursts: 1, eased: 0 },
   })
   voice.leave()
 })
