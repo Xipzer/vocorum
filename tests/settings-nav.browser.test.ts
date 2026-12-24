@@ -55,6 +55,20 @@ test.skipIf(!behaviour)('Server settings (a full-screen layer): a page with sect
   }
 }, 60_000)
 
+test.skipIf(!behaviour)("a channel's Permissions: the list names its sections, not the role that is open in one", async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator(`.channel[data-nav="${f.demo.website.id}"]`).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Edit Channel' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Permissions$/ }).click()
+    await p.locator('.settings-overwrite-head', { hasText: '@everyone' }).waitFor()
+    await expect.poll(() => shownTexts(p.locator('.settings-subnav-item'))).toEqual(['Category permissions', 'Advanced permissions'])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the settings nav on Appearance, ${theme} theme`, async () => {
     const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})

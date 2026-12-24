@@ -251,7 +251,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const held = useRef(false)
   // The page settings opened on shows its sections at once; one picked later opens them.
   const firstSection = useRef(section)
-  const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content .settings-heading') ?? [])]
+  const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content h3.settings-heading') ?? [])]
   // What scrolls the page: the dialog's body, or the full-screen layer's main column.
   const scroller = () => {
     const page = layer.current?.querySelector<HTMLElement>('.settings-content')
