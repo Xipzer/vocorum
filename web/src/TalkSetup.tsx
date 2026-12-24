@@ -55,7 +55,7 @@ export function TalkSetup() {
           { id: 'none' as const, label: 'Off' },
         ]}
       />
-      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" onConfirm={() => void choose(asked)} onCancel={() => setAsked(null)} />}
+      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void choose(asked)} onCancel={() => setAsked(null)} />}
       <Feedback text={feedback.text} />
     </Group>
   )

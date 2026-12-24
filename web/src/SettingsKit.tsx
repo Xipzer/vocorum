@@ -571,7 +571,8 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
   )
 }
 
-export function Confirm({ text, children, action, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; onConfirm: () => void; onCancel: () => void }) {
+// `primary`: it takes nothing away.
+export function Confirm({ text, children, action, primary, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; primary?: boolean; onConfirm: () => void; onCancel: () => void }) {
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => ref.current?.focus(), [])
   return (
@@ -582,7 +583,7 @@ export function Confirm({ text, children, action, onConfirm, onCancel }: { text:
         <button ref={ref} className="button small" onClick={onCancel}>
           Cancel
         </button>
-        <button className="button small danger" onClick={onConfirm}>
+        <button className={`button small ${primary ? 'primary' : 'danger'}`} onClick={onConfirm}>
           {action}
         </button>
       </div>
