@@ -74,6 +74,29 @@ test.skipIf(!behaviour)('a name is enough: folder, agent and channel are made, a
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a computer that did not answer, or a hub that was away, is asked again without a change of the name', async () => {
+  const { p, d, name, create, line } = await opened()
+  try {
+    let away = true
+    await p.route('**/client/machines/maple/projects/check*', (r) => (away ? r.abort() : r.fallback()))
+    await name.fill('harbour')
+    await d.getByText('Did not answer').waitFor()
+    expect(await create.isDisabled()).toBe(true)
+    away = false
+    await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
+    await expect.poll(() => create.isDisabled()).toBe(false)
+    expect(await shownText(line)).toMatch(/Projects\/harbour$/)
+    // The hub is there and the computer alone is silent: it is asked again by itself.
+    away = true
+    await name.fill('harbour-two')
+    await d.getByText('Did not answer').waitFor()
+    away = false
+    await expect.poll(() => create.isDisabled(), { timeout: 12_000 }).toBe(false)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('what he types looks for folders; only a row he presses is taken', async () => {
   for (const dir of ['tide-api', 'tide-old', 'site']) maple.folders.add(`/srv/Projects/${dir}`)
   const { p, d, name, line, create } = await opened()

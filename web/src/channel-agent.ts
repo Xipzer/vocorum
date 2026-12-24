@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { projectSlug } from '../../src/project-slug.ts'
 import { api, ApiError, type AgentFolder, type Channel, type FolderLook, type MachineProjects, type MachineSummary, type Overwrite } from './api.ts'
+import { useWhenBack } from './hub-away.ts'
 import { machineName, machineOf, nameOfChannel, nameOfUser, store, useStore } from './store.ts'
 
 /** What he changed himself. `null`: nothing, so the computer comes from the category and the folder from the name. */
@@ -13,6 +14,7 @@ export type AgentPlan = { machine: string | null; folder: AgentFolder | null } |
 export type Refusal = 'offline' | 'silent' | 'elsewhere'
 
 const LOOK_MS = 250
+const AGAIN_MS = 5000
 const slashed = (dir: string) => (dir.includes('\\') && !dir.includes('/') ? '\\' : '/')
 /** The folder and the one it is in: what tells it apart, and fits. */
 export const shortPath = (dir: string) => dir.split(/[\\/]/).filter(Boolean).slice(-2).join(slashed(dir))
@@ -92,6 +94,14 @@ export function useChannelAgent({ on, guildId, parent, copy, name, overwrites, p
   }, [key, ask])
 
   const now = answer?.key === key ? answer : null
+  // Create stays shut without an answer: asked again by itself, and at once when the hub or he is back.
+  const silent = now?.refused === 'silent'
+  useWhenBack(silent, () => void ask(true))
+  useEffect(() => {
+    if (!silent) return
+    const timer = window.setTimeout(() => void ask(true), AGAIN_MS)
+    return () => window.clearTimeout(timer)
+  }, [silent, answer, ask])
   const refused = blocked ?? now?.refused ?? null
   const root = agent && roots.get(agent.name)
   const directory = now?.look?.directory ?? (folder && 'path' in folder ? folder.path : folder && root ? `${root}${slashed(root)}${folder.new}` : folder ? `…/${folder.new}` : null)
