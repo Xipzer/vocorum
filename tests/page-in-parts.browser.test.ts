@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Frame, Page } from 'playwright-core'
+import type { Frame, Page, Request } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
@@ -17,7 +17,7 @@ let f: Fold, work: ThreadChannel, photo: string, own: string
 const film = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), crypto.randomBytes(3_000_000)])
 const plays = (() => {
   try {
-    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=15,noise=alls=60:allf=t', '-t', '6', '-c:v', 'libvpx', '-b:v', '1500k', '-f', 'webm', '-'], { maxBuffer: 1 << 25 })
+    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=15,noise=alls=60:allf=t', '-t', '3', '-c:v', 'libvpx', '-b:v', '1500k', '-f', 'webm', '-'], { maxBuffer: 1 << 25 })
   } catch { return null }
 })()
 
@@ -79,15 +79,20 @@ test.skipIf(!behaviour)('on a weak line its first words and pictures are there i
   const line = await slowLine(f.hub.port, WEAK)
   const p = await onLine(line)
   try {
-    const began = Date.now(), before = line.sent()
+    // The clock also counts how busy this computer is. What the line does is counted: how many times the way there and back
+    // one after another, and how much is carried.
+    const before = line.sent(), ended: number[] = [], began = new Map<Request, number>()
+    let nth = 0
+    const mine = (r: Request) => /\/workspace$|clips\.html/.test(new URL(r.url()).pathname)
+    p.on('request', (r) => { if (mine(r)) began.set(r, 1 + Math.max(0, ...ended)) })
+    p.on('requestfinished', (r) => { if (mine(r)) ended.push(began.get(r)!) })
+    p.on('request', (r) => { if (/clips\.html\/\d+$/.test(new URL(r.url()).pathname)) nth ||= began.get(r)! })
     await open(p, 'clips')
     await page(p).getByRole('heading', { name: 'Clips' }).waitFor()
     await expect.poll(async () => (await inside(p)).evaluate(() => [...document.images].filter((i) => i.naturalWidth).length), { interval: 30, timeout: 10_000 }).toBeGreaterThan(0)
-    const took = Date.now() - began
-    console.error('FIRST', took)
-    expect(took, 'first picture').toBeLessThan(2000)
-    // No film came with it.
-    expect(line.sent() - before).toBeLessThan(700_000)
+    const carried = line.sent() - before
+    expect(nth, 'the list, the words, the picture').toBe(3)
+    expect(nth * WEAK.delay + carried / WEAK.rate * 1000, 'first picture, ms on the line').toBeLessThan(1700)
     // WebKit on this machine ends a page that asks for a film.
     if (engine === 'webkit') return
     // A film is asked for when it is played, by the page's own link, and only then.
@@ -100,7 +105,6 @@ test.skipIf(!behaviour)('on a weak line its first words and pictures are there i
       await p.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop = 0 })
       return p.locator('.message', { hasText: 'Take 0.' }).count()
     }, { interval: 100, timeout: 15_000 }).toBe(1)
-    console.error('HIST', Date.now() - top)
     expect(Date.now() - top, 'the whole history, page by page').toBeLessThan(8000)
     expect(await p.locator('.wsp-frame').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
   } finally { await p.context().close(); await line.stop() }
@@ -126,6 +130,11 @@ test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, an
     line.mend()
     await page(p).getByText('Its last words').waitFor({ timeout: 20_000 })
     await coming.waitFor({ state: 'detached' })
+    // No part is more than the line carries in about a second, so what else is asked has its turn.
+    for (const range of asked) {
+      const [from, to] = /(\d+)-(\d+)/.exec(range)!.slice(1).map(Number) as [number, number]
+      expect(to - from, range).toBeLessThan(WEAK.rate)
+    }
     const first = Math.min(...asked.map((range) => Number(/bytes=(\d+)/.exec(range)![1])))
     expect(first / own.length * 100, 'goes on where it was').toBeGreaterThan(here - 1)
     expect(await (await inside(p)).evaluate(() => document.body.textContent!.length)).toBe(own.replace(/^.*?<body>/s, '').replace(/<[^>]*>/g, '').length)

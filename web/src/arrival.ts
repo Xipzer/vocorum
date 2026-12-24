@@ -7,11 +7,14 @@ import { onBack } from './hub-away.ts'
 import { store } from './store.ts'
 
 export const FIRST = 64 * 1024
-const PART = 256 * 1024
+/** A part is what comes in about a second: a small question asked meanwhile waits no longer than that. */
+const PART_MS = 1000
+const PART = 128 * 1024, MOST = 1024 * 1024
+/** Smaller only where one did not come at all: on a far line small parts are mostly waiting. */
 const LEAST = 32 * 1024
 /** Nothing of a part for so long: it is asked for again, a smaller one. */
 const LATE_MS = 25_000
-/** Two at a time: the next is on its way while one comes, and what else is asked of the hub still has its turn. */
+/** Two at a time: the next is on its way while one comes. */
 const ASKED = 2
 
 /** The hub's own no: he may not see it, or it is gone. */
@@ -131,10 +134,14 @@ export class Arrival {
   private async ask(from: number, to: number) {
     const ask = new AbortController()
     this.asks.add(ask)
+    const began = performance.now()
     try {
       const { bytes, total, type, whole } = await askPart(this.url, from, to, ask.signal)
       if (ask.signal.aborted) return
       this.type = type
+      // Never more than twice what was tried: a short part says little of a long one.
+      const second = bytes.length / Math.max(performance.now() - began, 1) * PART_MS
+      this.size = Math.round(Math.max(Math.min(PART, this.size * 2), Math.min(MOST, second, bytes.length * 2)))
       if (whole && from) throw new Error('Not in parts')
       this.total = total
       if (this.next > total) this.next = total
