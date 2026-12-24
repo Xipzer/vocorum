@@ -277,7 +277,7 @@ test.skipIf(!ready)('an agent working in another thread does not draw the open W
   await other.send('Starting on the other task')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
-  await page.getByLabel('Workspace', { exact: true }).click()
+  await page.locator('[aria-label="Workspace"]:visible').click()
   await page.locator('.workspace-pop').waitFor()
   // The popover may ask the hub for the thread's links as it opens; its draws settle before counting.
   await quiet()
