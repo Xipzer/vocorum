@@ -111,7 +111,7 @@ for (const [name, size] of sizes) {
       const before = await at()
       // Every way the keyboard's move gives a part of the page, as it is given.
       await p.evaluate(() => { const w = window as unknown as { ways: string[][] }, given = Element.prototype.animate; w.ways = []
-        Element.prototype.animate = function (frames, how) { if (typeof how === 'object' && how.id === 'kb-move') w.ways.push([this.classList.contains('chat-foot') ? 'box' : 'list', (frames as Keyframe[]).map((k) => k['translate']).join(' to ')]); return given.call(this, frames, how) } })
+        Element.prototype.animate = function (frames, how) { if (typeof how === 'object' && how.id === 'kb-move') w.ways.push([this.classList.contains('chat-foot') ? 'box' : 'list', [...new Set((frames as Keyframe[]).map((k) => k['translate']))].join(' to ')]); return given.call(this, frames, how) } })
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: r.y + 60 }] })
       for (let y = 70; y <= 100; y += 10) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: r.y + y }] }); await frames(p, 1) }
       await expect.poll(() => boxFocused(p)).toBe(false)

@@ -441,11 +441,34 @@ test.skipIf(!ready)('overlay: a close the page starts itself (the channel\'s pag
   const blurred = rows.findIndex(([, focused]) => !focused)
   expect(first, 'the box sets off').toBeGreaterThanOrEqual(0)
   expect(blurred, 'the box lets go after it has set off').toBeGreaterThan(first)
-  // The app's word that the keyboard went: nothing new starts.
-  const before = await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').length)
-  await page.evaluate(() => { document.documentElement.dataset['kbAt'] = String(Date.now()) })
-  await overlay(page, false)
-  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').length)).toBe(before)
+  // The app's word that the keyboard went: nothing new starts, and the box goes from that moment. Ahead of the
+  // keyboard it was behind it: seen at every 1/60 s of the way, its lower edge never comes under the keyboard's upper one.
+  const way = await page.evaluate(async ([curve, keyboard, screen]) => {
+    const moves = () => document.getAnimations().filter((a) => a.id === 'kb-move')
+    const before = moves().length, r = document.documentElement, from = performance.now()
+    r.dataset['kbAt'] = String(Date.now())
+    r.style.setProperty('--kb-duration', '250ms'); r.style.setProperty('--kb-curve', curve as string)
+    r.style.setProperty('--kb-height', '0px'); r.dataset['kb'] = 'closed'
+    const said = [from, performance.now()]
+    await Promise.resolve()
+    const runs = moves(), starts = runs.map((a) => Number(a.startTime))
+    const board = document.body.appendChild(document.createElement('div'))
+    const goes = board.animate([{ translate: '0 0' }, { translate: `0 ${keyboard}px` }], { duration: 250, easing: curve as string, fill: 'both' })
+    goes.pause()
+    const gaps: number[] = []
+    for (const a of runs) a.pause()
+    for (let t = 0; t <= 250; t += 1000 / 60) {
+      goes.currentTime = t
+      runs.forEach((a, i) => { a.currentTime = said[0]! + t - starts[i]! })
+      const top = (screen as number) - (keyboard as number) + parseFloat(getComputedStyle(board).translate.split(' ')[1] ?? '0')
+      gaps.push(Math.round(top - document.querySelector('.composer-box')!.getBoundingClientRect().bottom))
+    }
+    board.remove()
+    runs.forEach((a, i) => { a.startTime = starts[i]! })
+    return { before, after: runs.length, gaps }
+  }, [CURVE, KEYBOARD, SCREEN.height] as const)
+  expect(way.after).toBe(way.before)
+  expect(Math.min(...way.gaps), way.gaps.join(' ')).toBeGreaterThanOrEqual(5)
   await settle(page)
   await page.waitForTimeout(50)
   expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - HOME)

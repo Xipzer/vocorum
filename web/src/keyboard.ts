@@ -162,10 +162,11 @@ export const keyboardTakes = (chat: Element) => keyboardOverlay()
   ? parseFloat(getComputedStyle(chat).getPropertyValue('--kb-spacer')) || 0
   : keyboardUp() ? keyboardHeight() : 0
 /** The page is about to let go of the box itself (dropKeyboard): with the iPhone app's overlay the
- *  box sets off down now, and the blur comes two frames later (the caller), so the page's frame is
- *  already on screen when the keyboard sets off. Going down, a page frame reached the screen about
+ *  box's move is made now, and the blur comes two frames later (the caller), so the move is
+ *  already with the screen when the keyboard sets off. Going down, a page frame reached the screen about
  *  three frames after the keyboard had moved (Simulator films, Apps' trace), and the box stood,
- *  then jumped. False where nothing moves: blur at once. */
+ *  then jumped. Until the keyboard goes the box stands still in its move (LED): what it is ahead by,
+ *  it is behind the keyboard by. False where nothing moves: blur at once. */
 export const keyboardLeads = () => lead()
 /** The sheet's height while it is open, 0 when it closes (ignored while it waits for the keyboard). */
 export function keyboardStandIn(height: number, drawer?: Element) {
@@ -194,6 +195,10 @@ export function keyboardStandInYield() {
 }
 // How long before its first move the keyboard's curve, rising, is in effect begun (traces).
 const KEYBOARD_LEAD = 28
+// A close the page starts itself: how long the box can stand still in its move, and when it goes if the app
+// has not said yet when the keyboard went (two frames to the blur, then the app: 15 to 35 ms on an iPhone).
+const LED = 100
+const LED_GOES = 24
 
 // The iPhone app's overlay keyboard (its app info lists "keyboard-overlay"): asked for with a meta
 // the app reads, the web view keeps the whole screen (100dvh and the window stay as they are) and
@@ -226,6 +231,8 @@ export function installKeyboardOverlay() {
   let drawerChat: Element | null = null
   let keyboard = 0
   let move = 0
+  // The move made ahead of the keyboard, until the app says when that went.
+  let led: { runs: Animation[]; goes: number } | null = null
   const chats = () => [...document.querySelectorAll<HTMLElement>('.app .chat')]
   const lifted = (el: HTMLElement | null) => {
     const t = el ? getComputedStyle(el).translate : 'none'
@@ -386,7 +393,15 @@ export function installKeyboardOverlay() {
     // The keyboard has set off back over a sheet that was waiting for it.
     if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0; standFor = null }
     const height = Math.max(kb, stand)
-    if (kb === keyboard && (height === shown || (held && stand)) && standFor === drawerChat) return
+    if (kb === keyboard && (height === shown || (held && stand)) && standFor === drawerChat) {
+      const said = Number(root.dataset['kbAt']), ago = wall - said
+      if (led && !early && !kb && said > 0 && ago < LED && root.dataset['kb'] === 'closed') {
+        const at = heard - Math.max(0, ago)
+        if (Math.abs(at - led.goes) > 2) for (const a of led.runs) if (a.playState === 'running') a.startTime = at - LED
+        led = null
+      }
+      return
+    }
     held = null
     // The sheet's own move (the keyboard has not changed) runs on the sheet's clock.
     const own = kb === keyboard, rises = kb > keyboard
@@ -422,8 +437,15 @@ export function installKeyboardOverlay() {
       const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
       // The keyboard and the two layers share the fraction of travel, not a
       // constant gap. Their resting insets differ at the two ends.
-      if (foot) runs.push(foot.animate([from, to].map(lift => ({ translate: `0 ${-lift}px` })), timing))
-      if (list && way.some(Boolean)) runs.push(list.animate(way.map(above => ({ translate: `0 ${-above}px` })), timing))
+      const run = (el: HTMLElement, lifts: number[]) => {
+        const [first, last] = lifts.map(lift => ({ translate: `0 ${-lift}px` }))
+        if (!early) return runs.push(el.animate([first!, last!], timing))
+        // Standing still is a part of the move: one that has yet to begin (a delay) WebKit keeps for itself until it does.
+        const whole = LED + Number(timing.duration)
+        runs.push(el.animate([first!, { ...first, offset: LED / whole, easing: timing.easing! }, last!], { ...timing, duration: whole, easing: 'linear' }))
+      }
+      if (foot) run(foot, [from, to])
+      if (list && way.some(Boolean)) run(list, way)
     }
     if (rises && runs.length) cursor(document.activeElement)
     // The keyboard set off when the app announced it, some milliseconds before this page heard:
@@ -440,7 +462,12 @@ export function installKeyboardOverlay() {
     // same moment, so the box is never ahead of it. Going down the keyboard keeps to its
     // announcement, and so does the box. With no word within 150 ms it goes as announced.
     const waits = !own && runs.length > 0 && moves.some(m => m.to > m.from) && appCan('keyboard-moving') && said > 0 && !(Number(root.dataset['kbMoving']) >= said)
-    if (!waits) for (const a of runs) a.startTime = began
+    led = null
+    if (early) {
+      const goes = performance.now() + LED_GOES
+      for (const a of runs) a.startTime = goes - LED
+      if (runs.length) led = { runs, goes }
+    } else if (!waits) for (const a of runs) a.startTime = began
     else {
       for (const a of runs) { a.pause(); a.currentTime = 0 }
       const off = (moving: number | null) => {
