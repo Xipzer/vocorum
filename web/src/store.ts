@@ -923,6 +923,7 @@ class Store {
         for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
         this.refreshAfter.clear()
         this.currentReads.clear()
+        this.catchUpReads.clear()
         this.above.clear()
         this.readingHistory.clear()
         for (const id of this.catchUps.keys()) this.catchUpOver(id)
@@ -1713,10 +1714,15 @@ class Store {
       // connection missed: wait for it rather than read the same page again after it.
       const running = this.currentReads.get(channelId)
       if (running && running.connection === this.connection && running.snapshot === this.snapshots && running.gap === this.gaps) return running.done
-      const pending = this.initialPages.get(channelId)
-      if (!pending) { this.refreshAfter.add(channelId); return }
-      pending.abort()
-      this.initialPages.delete(channelId)
+      const pending = this.initialPages.get(channelId), asked = this.catchUpReads.get(channelId)
+      if (pending) {
+        pending.abort()
+        this.initialPages.delete(channelId)
+      } else if (asked && asked.connection !== this.connection && !pendingEarlier) {
+        // Asked before this connection: its answer can be lost with the line it was asked on (Wi-Fi to 5G).
+        this.catchUpReads.delete(channelId)
+        asked.abort.abort()
+      } else { this.refreshAfter.add(channelId); return }
     } else if (current && !older && !refresh) return
     if (older && (!current || !current.hasMore)) return
     // A greeting can retire the first read while the saved chat still
@@ -1757,6 +1763,9 @@ class Store {
     const initial = !older && !catchUp ? new AbortController() : undefined
     if (initial) this.initialPages.set(channelId, initial)
     const givenUp = catchUp && window.setTimeout(() => catchUp.abort(), CATCH_UP_MS)
+    const asking = catchUp && { connection: this.connection, abort: catchUp }
+    if (asking) this.catchUpReads.set(channelId, asking)
+    const replaced = () => Boolean(asking && this.catchUpReads.get(channelId) !== asking)
     const settled = this.settled
     let finish = () => {}
     const reading = catchUp && settled?.connection === this.connection && settled.snapshot === this.snapshots
@@ -1768,7 +1777,7 @@ class Store {
     // A second HELLO can land on either side of this response. Keep the
     // loading flag for its direct or queued replacement, even on rejection.
     const retired = (failed = false) => {
-      if (epoch !== this.accountEpoch || initial?.signal.aborted) return true
+      if (epoch !== this.accountEpoch || initial?.signal.aborted || replaced()) return true
       if (failed && !earlier) return false
       const owns = earlier && this.pendingEarlier.get(channelId) === earlier
       const eligible = owns && earlier.eligible()
@@ -1901,7 +1910,9 @@ class Store {
       if (initial && this.initialPages.get(channelId) === initial) this.initialPages.delete(channelId)
       if (reading && this.currentReads.get(channelId) === reading) this.currentReads.delete(channelId)
       finish()
-      if (epoch === this.accountEpoch && !initial?.signal.aborted) this.refreshQueued(channelId)
+      const over = initial?.signal.aborted || replaced()
+      if (asking && !over) this.catchUpReads.delete(channelId)
+      if (epoch === this.accountEpoch && !over) this.refreshQueued(channelId)
     }
   }
 
@@ -1934,6 +1945,7 @@ class Store {
 
 
   private initialPages = new Map<string, AbortController>()
+  private catchUpReads = new Map<string, { connection: number; abort: AbortController }>()
   private refreshAfter = new Set<string>()
   private currentReads = new Map<string, { connection: number; snapshot: number; gap: number; done: Promise<void> }>()
   private refreshQueued(channelId: string) {

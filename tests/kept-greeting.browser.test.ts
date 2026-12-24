@@ -263,7 +263,11 @@ for (const offline of [true, false]) {
     s.data.state = before
     s.data.pendingAccess = undefined
     next.resolve()
-    if (!offline) { await resume; await release() }
+    // With no wish for older messages left, the newest are asked for again at once: what the first question still brings
+    // changes nothing.
+    if (!offline && cancelled) await vi.waitFor(() => expect(cursors()).toEqual([undefined, undefined]))
+    else if (!offline) await resume
+    if (!offline) await release()
     await vi.waitFor(() => expect(cursors()).toEqual([undefined, undefined]))
     latest.resolve({ messages: [row('8'), row('11', 'fresh'), row('12')], hasMore: true })
     await resume
