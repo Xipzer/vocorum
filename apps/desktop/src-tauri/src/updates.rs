@@ -97,6 +97,7 @@ async fn ask(app: &AppHandle, hub: &Arc<Hub>, now: bool) -> Result<Option<Update
 // and the tray menu and waits for the person to choose "Restart to update", unless
 // they turned automatic updates on.
 pub fn start(app: AppHandle) {
+  after_failure(&app);
   if PUBKEY.is_none_or(str::is_empty) {
     return;
   }
@@ -110,7 +111,7 @@ pub fn start(app: AppHandle) {
         match check(&app, &hub, false).await {
           Ok(Some(update)) => {
             let fresh = offer(&app, update);
-            if !install_if_automatic(&app) && fresh {
+            if !install_if_automatic(&app) && fresh && !just_failed(&app) {
               announce(&app);
             }
           }
@@ -152,6 +153,9 @@ pub struct Resume {
   /// The app's own lock was shut (lock.rs): it is after the restart too.
   #[serde(default)]
   pub shut: bool,
+  /// The version that was being installed. An app of another one that reads this is the old one: it was not.
+  #[serde(default)]
+  to: Option<String>,
 }
 
 impl Resume {
@@ -167,22 +171,27 @@ impl Resume {
       let (at, size) = (w.outer_position().ok()?, w.inner_size().ok()?);
       Some((at.x, at.y, size.width, size.height))
     });
-    Resume { open: window.is_some(), focus, minimized, maximized, place, shut: false }
+    Resume { open: window.is_some(), focus, minimized, maximized, place, shut: false, to: None }
   }
 
   /// `frame`: how the last window was left. After an update it knows what a window that fills the screen does not say.
   pub fn with(resume: Option<Resume>, frame: Option<crate::frame::Frame>) -> Option<Resume> {
     let Some(frame) = frame else { return resume };
-    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, place: None, shut: false };
+    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, place: None, shut: false, to: None };
     let resume = resume.unwrap_or(opened);
     Some(Resume { place: resume.place.or(frame.place), ..resume })
   }
 
-  fn save(app: &AppHandle, focus: bool) {
-    let resume = Resume { shut: lock_is_shut(app), ..Self::of(app.get_webview_window(crate::MAIN).as_ref(), focus) };
+  fn save(app: &AppHandle, focus: bool, to: &str) {
+    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), ..Self::of(app.get_webview_window(crate::MAIN).as_ref(), focus) };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
       let _ = std::fs::write(Self::file(&shell(app).dir), bytes);
     }
+  }
+
+  /// The version that was to be installed when this app, still the old one, started again.
+  fn failed(&self, running: &str) -> Option<&str> {
+    self.to.as_deref().filter(|to| *to != running)
   }
 
   // Read once, at the start after the update.
@@ -264,7 +273,7 @@ pub fn set_automatic(app: &AppHandle, on: bool) -> Result<(), String> {
 // window open the page installs it once the person has been away from it for a while
 // (UpdateCheck.tsx), so a restart never interrupts someone. True when an install started.
 pub fn install_if_automatic(app: &AppHandle) -> bool {
-  if waiting(app).is_none() {
+  if waiting(app).is_none() || just_failed(app) {
     return false;
   }
   let unattended = std::env::var("VOCORUM_UPDATE_AUTO").is_ok_and(|v| v == "1");
@@ -337,6 +346,27 @@ pub fn waiting(app: &AppHandle) -> Option<String> {
   shell(app).update.lock().ok().and_then(|p| p.as_ref().map(|u| u.version.clone()))
 }
 
+/// The version whose install ended with the old app starting again (on Windows the installer runs once the app has ended,
+/// windows/hooks.nsh), and since when. A person may try again at once; the app does not end itself for it over and over.
+static FAILED: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+fn after_failure(app: &AppHandle) {
+  use tauri_plugin_notification::NotificationExt;
+  let running = app.package_info().version.to_string();
+  let Some(to) = shell(app).resume.lock().ok().and_then(|r| r.as_ref()?.failed(&running).map(String::from)) else { return };
+  crate::hub::note(&shell(app).dir, &format!("the update to {to} did not install: {running} started again"));
+  let _ = app.notification().builder().title("Update didn't install").body(format!("Vocorum is still on version {running}. Choose Restart to update to try again.")).show();
+  *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some((to, std::time::Instant::now()));
+}
+
+fn just_failed(app: &AppHandle) -> bool {
+  let failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+  failed.as_ref().is_some_and(|(version, at)| at.elapsed() < AGAIN && waiting(app).is_some_and(|w| w == *version))
+}
+
+/// After a failed install, one that nobody asked for waits this long.
+const AGAIN: Duration = Duration::from_secs(24 * 3600);
+
 const NOT_INSTALLED: &str = "The update didn't install. Check the connection to your hub and try again.";
 
 // What an install nobody asked for answers while the key store refuses.
@@ -402,6 +432,9 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     return Err(WAITS_FOR_KEY.into());
   }
   *WAITED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+  if !focus && just_failed(app) {
+    return Err("The update didn't install. Choose Restart to update to try again.".into());
+  }
   let Some(update) = shell(app).update.lock().ok().and_then(|mut p| p.take()) else {
     return Err("No update is waiting. Check again.".into());
   };
@@ -431,7 +464,7 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     use tauri_plugin_notification::NotificationExt;
     let _ = app.notification().builder().body(format!("Vocorum needs your password to install version {}.", update.version)).show();
   }
-  Resume::save(app, focus);
+  Resume::save(app, focus, &update.version);
   #[cfg(target_os = "macos")]
   let (keys, new_build) = {
     let mut keys = Vec::new();
@@ -494,7 +527,16 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
 
 #[cfg(test)]
 mod tests {
-  use super::{overdue, restart_keeps_hub, DAY};
+  use super::{overdue, restart_keeps_hub, Resume, DAY};
+
+  #[test]
+  fn the_old_app_started_again_after_an_install_knows_that_it_failed() {
+    let read = |to: &str| serde_json::from_str::<Resume>(&format!(r#"{{"open":true,"focus":true,"minimized":false,"maximized":false,"place":null{to}}}"#)).unwrap();
+    assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.0"), Some("0.3.1"));
+    assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.1"), None);
+    // Written by a version that did not say it.
+    assert_eq!(read("").failed("0.3.0"), None);
+  }
 
   #[test]
   fn an_update_that_has_waited_a_day_for_the_key_store_says_so_once_a_day() {

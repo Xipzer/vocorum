@@ -35,7 +35,10 @@
     },
     "updater": {
       "pubkey": "",
-      "requireSignedVersion": true
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "quiet"
+      }
     }
   },
   "bundle": {
@@ -64,7 +67,8 @@
         "type": "skip"
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
       }
     },
     "linux": {

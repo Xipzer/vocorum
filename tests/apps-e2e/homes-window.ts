@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null; scale?: number }
 
-export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
+export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -160,6 +160,13 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     const [, , width, height] = kept()!.place!
     assert.deepEqual([width, height, kept()!.scale], [1000, 640, scale])
     await back()
+  })
+  await check('the old app started again after an install says that it failed', async () => {
+    await stop()
+    installing('999.0.0')
+    await open(true)
+    await signedIn()
+    await until('the word', () => notified('still on version'))
   })
   await check('one that filled the screen does so again, and gets its size back', async () => {
     await invoke('window_control', { action: 'toggle_maximize' })

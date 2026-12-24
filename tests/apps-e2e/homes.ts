@@ -148,7 +148,8 @@ try {
     const file = path.join(profile!, 'config/window.json')
     if (frame) fs.writeFileSync(file, JSON.stringify(frame))
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
-  }, locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
+  }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
+  locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
   await on('own', `(localStorage.setItem('mine', 'of A'), location.hash = '#/c/${work}', 1)`)
