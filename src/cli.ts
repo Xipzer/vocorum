@@ -183,6 +183,8 @@ Servers and settings
 
 Add --help to a command for its options. Setup, doctor, pair, config and discord take --json.`
 
+// Said wherever a computer is added.
+const ONLY_YOURS = 'Only for your own computers. The agents of every computer you add can run commands on the others.'
 const COMMAND_HELP: Record<string, string> = {
   init: 'vocorum init [--public-url URL|none] [--tailscale-login LOGIN] [--port N]\n\nCreates ~/.vocorum, or updates it. vocorum setup does this and more.',
   start: 'vocorum start\n\nRuns the hub in this terminal. The service does this for you after vocorum setup.',
@@ -196,6 +198,7 @@ vocorum bots services <machine> <NAME,...>|none
 vocorum bots user <machine> <NAME> | --shared
 
 add makes a bot login for a machine and prints it once (or writes it to --out).
+${ONLY_YOURS}
 guilds sets which servers the bot is in (default: Home for full, none for semi).
 trust semi removes Home, Admin and shared memberships. Only dedicated servers are allowed.
 The machine cannot join servers, set its Discord identity or start services for the hub.
@@ -385,6 +388,7 @@ async function main() {
         console.error(`Kimaki env for "${name}". Shown once; store it as a 0600 env file on that machine:\n`)
         console.log(env)
       }
+      if (machineTrust(config, name) === 'full') console.error(`\n${ONLY_YOURS}\nA friend's computer gets a server of its own: vocorum bots trust ${name} semi, and then vocorum bots guilds ${name} <that server>.`)
       await reload(config)
       return
     }

@@ -168,6 +168,16 @@ vocorum bots revoke <machine>
 vocorum machines icon <machine> avatar picture.png
 ```
 
+Only for your own computers. The agents of every computer you add can run commands on the others.
+
+A friend's computer, or one you cannot look after, gets a server of its own and sees nothing else:
+
+```bash
+vocorum guilds add 'Robin'
+vocorum bots trust <machine> semi
+vocorum bots add <machine> --guild 'Robin' --out ~/.vocorum/<machine>.env
+```
+
 ## Servers
 
 Keep projects apart the way you would with several Discord servers.
