@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 120_000)
@@ -260,3 +261,51 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!stills)(`stills: 
     await p.context().close()
   }
 }, 90_000)
+
+test.skipIf(!behaviour)('a save that does not get through keeps the keys and says so; one whose answer was lost is not saved twice, and the card ends as saved', async () => {
+  const { p, thread, id } = await asked('phone', ['LOST_KEY'])
+  const save = card(p).getByRole('button', { name: 'Save' }), note = card(p).getByRole('alert'), route = '**/secret-asks/*/save'
+  await value(p, 'LOST_KEY').fill('typed-value')
+  await p.route(route, (r) => r.abort())
+  await save.tap()
+  await note.waitFor()
+  expect(await note.innerText()).toMatch(/reach the hub/)
+  // Another chat and back: still there.
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await f.go(p, `#/c/${thread}`)
+  await card(p).waitFor()
+  expect(await value(p, 'LOST_KEY').inputValue()).toBe('typed-value')
+  // The hub takes it, and the word of it is lost on the way back.
+  let got = 0
+  await p.unroute(route)
+  await p.route(route, async (r) => { got++; await r.fetch(); await r.abort() })
+  await save.tap()
+  await card(p).getByText('1 key saved').waitFor()
+  expect(got).toBe(1)
+  await expect.poll(() => card(p).locator('input').count()).toBe(0)
+  expect(await note.count()).toBe(0)
+  expect((await hub('secret-asks/ended')).asks.find((a: { id: string }) => a.id === id)?.state).toBe('saved')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('Settings, Secrets: a value that is shown is covered as the app is put away', async () => {
+  const p = await f.page('phone')
+  await p.addInitScript(() => {
+    const bytes = new Uint8Array([1]).buffer
+    Object.assign(window, { PublicKeyCredential: class {} })
+    Object.defineProperty(navigator, 'credentials', { value: { get: async () => ({ id: 'AQ', rawId: bytes, type: 'public-key', getClientExtensionResults: () => ({}), response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null } }) } })
+  })
+  await rewriteState(p, (s) => ({ ...s, confirm_on: [{ id: s.device.id, name: s.device.name, here: true }] }))
+  await p.route('**/client/secrets/SHOWN_KEY/confirm', (r) => r.fulfill({ json: { challengeId: 'c', options: { challenge: 'AQ', allowCredentials: [] } } }))
+  await p.route('**/client/secrets/SHOWN_KEY/reveal', (r) => r.fulfill({ json: { value: 'made-up-value' } }))
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await own(p, 'SHOWN_KEY')
+  await p.evaluate(() => { location.hash = '#/settings/secrets' })
+  const row = p.locator('.settings-secret', { hasText: 'SHOWN_KEY' })
+  await row.getByRole('button', { name: 'Show', exact: true }).tap()
+  await row.getByText('made-up-value').waitFor()
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) })
+  await expect.poll(() => row.getByText('made-up-value').count()).toBe(0)
+  await row.getByRole('button', { name: 'Show', exact: true }).waitFor()
+  await p.context().close()
+}, 60_000)

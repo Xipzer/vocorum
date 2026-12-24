@@ -42,6 +42,13 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
   const [allowed, setAllowed] = useState(secret.machines)
   const feedback = useFeedback()
   const { here } = useConfirmers()
+  // As in the card that asks for one (SecretAsk.tsx): the app put away takes it off the screen, and off the system's picture of it.
+  useEffect(() => {
+    if (shown === null) return
+    const cover = () => { if (document.hidden) setShown(null) }
+    document.addEventListener('visibilitychange', cover)
+    return () => document.removeEventListener('visibilitychange', cover)
+  }, [shown])
   const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
   const where = secret.machines.length ? `Agents on ${secret.machines.map(machineName).join(', ')}` : 'No agent may use it yet'
   if (removing)
