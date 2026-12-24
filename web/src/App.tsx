@@ -528,7 +528,7 @@ function UserPanel({ state }: { state: HubState }) {
     headings: ['Online Status'],
     groups: [[
       ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], art: <i className={`status-icon ${s}`} aria-hidden="true" />, radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.failed) })),
-    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set a custom status', art: <Icon name="smile" className="status-own" />, run: () => setCustomOpen(true) }]],
+    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set a custom status', art: <Icon name="smile" className="status-own" />, leads: true, run: () => setCustomOpen(true) }]],
   } : null
   const alertsTarget = useAlertsTarget()
   const alerts = !phone && alertsTarget
@@ -933,11 +933,11 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, leads: true, run: () => renameThread(thread.id, title) }] : []
     const link: SheetAction = { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) }
     const guest = isGuest(store.data.state)
-    const edit: SheetAction[] = guest ? [] : [{ label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }]
+    const edit: SheetAction[] = guest ? [] : [{ label: W.editThread, icon: 'gear', leads: true, run: () => sessionActions.channelSettings?.(thread.id) }]
     const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) })
     const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void store.setThreadClosed(thread.id, !thread.thread_metadata?.archived).catch(store.failed) }] : []
     // Asks first, on the thread's own Delete page: it cannot be undone.
-    const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
+    const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, leads: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
     const stop: SheetAction[] = state === 'busy' && session && supportsStop(session) ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => stopOrSay(session) }] : []
     onSheet({
       of: thread.id,
@@ -1238,7 +1238,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
     const read = readAction(channel.id, threads)
     // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
     const share: SheetAction[] = [
-      ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }] : []),
+      ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, leads: true, run: () => sessionActions.settings?.('invite') }] : []),
       ...favouriteActions(channel, pin),
       ...shareAction('channel', channel),
       { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
@@ -1246,18 +1246,22 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
     const alerts = store.data.state ? alertActions(store.data.state, channel, at, onSheet) : []
     const move = manage ? moveToActions(channel, at, onSheet) : []
     const edit: SheetAction[] = [
-      ...(manage || can(P.MANAGE_ROLES, channel) ? [{ label: W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }] : []),
-      ...(manage && guildId && canCopyChannel(channel, guildId, parentCategory) ? [{ label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) }] : []),
-      ...(manage && guildId && canMakeChannel(guildId, parentCategory) ? [{ label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) }] : []),
+      ...(manage || can(P.MANAGE_ROLES, channel) ? [{ label: W.editChannel, icon: 'gear' as const, leads: true, run: () => sessionActions.channelSettings?.(channel.id) }] : []),
+      ...(manage && guildId && canCopyChannel(channel, guildId, parentCategory) ? [{ label: W.duplicateChannel, icon: 'copy' as const, leads: true, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) }] : []),
+      ...(manage && guildId && canMakeChannel(guildId, parentCategory) ? [{ label: W.createTextChannel, icon: 'plus' as const, leads: true, run: () => onCreate({ guildId, category: false, parent: parentCategory }) }] : []),
     ]
     const view: SheetAction[] = [...outputActions(channel), ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)]
     // Its threads (not for a voice channel, which has none).
     const inside: SheetAction[] = channel.type === 2 ? [] : [
-      { label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } },
-      ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'threads' as const, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
+      { label: 'Threads', icon: 'threads', leads: true, run: () => {
+        // Held in a phone's list: its threads come over the list, and Back leads there. Opening the chat too took them away again.
+        if (!isPhone()) onOpen(channel.id)
+        sessionActions.threads?.(channel.id)
+      } },
+      ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'threads' as const, leads: true, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
     ]
     // Asks first, on the channel's own Delete page: it cannot be undone.
-    const remove: SheetAction[] = manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : []
+    const remove: SheetAction[] = manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, leads: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : []
     const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(channel.id) })
     onSheet({
       at,
@@ -2242,18 +2246,18 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const server = { id: gid, type: -1 } as Channel
     const notifications = () => bellSheet(state, server, { x: r.left + 8, y: r.bottom + 8 }, show)
     const there = (run: () => void) => { if (gid !== guild) onGuild(gid); run() }
-    const invite: SheetAction[] = canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite', run: () => there(() => sessionActions.settings?.('invite')) }] : []
-    const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', run: () => there(() => sessionActions.settings?.('server')) }] : []
+    const invite: SheetAction[] = canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite', leads: true, run: () => there(() => sessionActions.settings?.('invite')) }] : []
+    const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', leads: true, run: () => there(() => sessionActions.settings?.('server')) }] : []
     // As Discord's server menu, for people who can manage channels.
     const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', leads: true, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', leads: true, run: () => setCreating({ guildId: gid, category: true }) }] : []
     const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
-    const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }]
+    const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'eye', leads: true, run: () => there(() => sessionActions.settings?.('server-privacy')) }]
     const read: SheetAction = { label: W.markAsRead, icon: 'mail', run: () => store.markAllSeen(ids) }
-    const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
+    const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', leads: true, run: () => setMany({ guildId: gid }) }] : []
     const collapse: SheetAction = { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
     const it = guilds.find((x) => x.id === gid)
-    const leave: SheetAction[] = !isGuest(state) && it?.owner_id && it.owner_id !== state.me.id ? [{ label: W.leaveServer, icon: 'signout', red: true, run: () => setLeaving(it) }] : []
+    const leave: SheetAction[] = !isGuest(state) && it?.owner_id && it.owner_id !== state.me.id ? [{ label: W.leaveServer, icon: 'signout', red: true, leads: true, run: () => setLeaving(it) }] : []
     const hide: SheetAction = { label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.failed) }
     return {
       at,
@@ -2295,7 +2299,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       title: folder.name ?? 'Server folder',
       groups: [[
         { label: W.markFolderAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
-        { label: W.folderSettings, icon: 'gear', run: () => setFolderSettings(folder) },
+        { label: W.folderSettings, icon: 'gear', leads: true, run: () => setFolderSettings(folder) },
         ...(openFolders().length ? [{ label: W.closeAllFolders, icon: 'folder' as const, run: closeFolders }] : []),
       ]],
     }))
@@ -2474,7 +2478,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                         [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
                         ...(can(P.MANAGE_CHANNELS, category) ? [[
                           ...(canMakeChannel(guild, category) ? [{ label: W.createChannel, icon: 'plus' as const, leads: true, run: () => setCreating({ guildId: guild, category: false, parent: category }) }] : []),
-                          { label: W.editCategory, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(category.id) },
+                          { label: W.editCategory, icon: 'gear' as const, leads: true, run: () => sessionActions.channelSettings?.(category.id) },
                         ]] : []),
                         [
                           { label: hidden ? W.expandCategory : W.collapseCategory, icon: 'down', run: () => toggle(category.id) },
@@ -2482,7 +2486,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                         ],
                         shareAction('category', category),
                         alertActions(state, category, at, show),
-                        can(P.MANAGE_CHANNELS, category) ? [{ label: W.deleteCategory, icon: 'trash' as const, red: true, run: () => sessionActions.channelSettings?.(category.id, 'delete') }] : [],
+                        can(P.MANAGE_CHANNELS, category) ? [{ label: W.deleteCategory, icon: 'trash' as const, red: true, leads: true, run: () => sessionActions.channelSettings?.(category.id, 'delete') }] : [],
                         idItems({ label: W.copyCategoryId, icon: 'copyId' as const, run: () => void copyText(category.id) }),
                       ],
                     }), category.id)
@@ -2786,7 +2790,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
     groups: [
       people.length
         ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, art: <Avatar id={u.id} name={displayName(u)} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
-        : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }],
+        : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, leads: true, run: () => sessionActions.settings?.('invite') }],
     ],
   }
 }

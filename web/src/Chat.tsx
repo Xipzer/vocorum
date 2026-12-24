@@ -2795,7 +2795,7 @@ export function Chat({
         guest ? (isDesktop() || page ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()
           ? [
               // A thread's page has no Threads.
-              ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', run: onThreads }] : []),
+              ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', leads: true, run: onThreads }] : []),
               ...(page ? [] : [
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) },
               { label: W.pinnedMessages, icon: 'pin', run: onPins },
@@ -2804,10 +2804,10 @@ export function Chat({
               ]),
             ]
           : []) as SheetAction[],
-        schedulesOn && !guest ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
+        schedulesOn && !guest ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, leads: true, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && !guest && folded() ? [...(onWorkspace && isDesktop() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, run: onLinks }])] : []),
+          ...(!dm && !guest && folded() ? [...(onWorkspace && isDesktop() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
@@ -2817,7 +2817,7 @@ export function Chat({
         alerts,
         manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void store.setThreadClosed(channel.id, !channel.thread_metadata?.archived).catch(fail)) }] : [],
         [
-          ...(guest || (!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel)) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
+          ...(guest || (!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel)) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, leads: true, run: () => sessionActions.channelSettings?.(channel.id) }]),
           ...(dm ? [] : shareAction(isThread ? 'thread' : 'channel', channel)),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
           ...elsewhereRow(`#/c/${channel.id}`, open, at),

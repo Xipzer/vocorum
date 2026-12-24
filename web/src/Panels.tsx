@@ -1830,7 +1830,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
         { label: 'Scheduled Messages', icon: 'calendar', run: () => enter('scheduled'), disabled: store.data.reminders === null },
-        { label: W.notificationSettings, icon: 'bell', run: () => sessionActions.settings?.('notifications') },
+        { label: W.notificationSettings, icon: 'bell', leads: true, run: () => sessionActions.settings?.('notifications') },
       ]] } : { title: 'Filter mentions', at: filters, groups: [[
         filter('everyone', 'Include @everyone mentions'),
         filter('roles', 'Include @role mentions'),
