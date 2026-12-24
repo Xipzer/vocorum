@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { Client, GatewayIntentBits } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
-import { TAGGED } from '../src/auth.ts'
+import { HttpError, TAGGED } from '../src/auth.ts'
 import { backup, restore } from '../src/backup.ts'
 import { hubPaths, initHub, readSecret } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -124,6 +124,10 @@ test('run again it needs no code; removed on the hub it does, and it is told', a
   const key = () => readEnv(path.join(paths.root, `${joined(paths)!.machine}.env`))['KIMAKI_BOT_TOKEN']!
   const first = key()
   expect((await joins(paths, null, 'again')).online).toBe(true)
+  expect(key()).toBe(first)
+  // A hub that fails for a moment takes nothing from it.
+  vi.spyOn(hub.addComputer, 'handleBot').mockRejectedValueOnce(new HttpError(503, 'Starting'))
+  await expect(joins(paths, null, 'again')).rejects.toThrow('The hub answered 503')
   expect(key()).toBe(first)
   await owner.json('/client/computers/remove', { method: 'POST', json: { name: 'again' } })
   expect(await names()).not.toContain('again')

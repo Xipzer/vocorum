@@ -124,7 +124,10 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   const keep = () => writeWhole(file(paths), `${JSON.stringify(state, null, 1)}\n`)
   // Its own key still opens the hub: only the programs and the address may be new.
   let key = state.machine ? (readEnv(envFile())['KIMAKI_BOT_TOKEN'] ?? null) : null
-  if (key && (await call('GET', '/hub/computer', undefined, key)).status !== 200) {
+  const known = key ? await call('GET', '/hub/computer', undefined, key) : null
+  // A hub that starts just now, or fails, has not said that this computer was removed.
+  if (known && ![200, 401, 404].includes(known.status)) throw new Error(`${refused(known)} Run the line again in a moment.`)
+  if (known && known.status !== 200) {
     log('This computer was removed on the hub, so it needs a new code.')
     await stopHere(paths, state.machine!)
     fs.rmSync(envFile(), { force: true })
