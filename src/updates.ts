@@ -26,6 +26,7 @@ import { stillRuns, thisProcess } from './folder-owner.ts'
 import { backstage, CommandError, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { PutOff } from './put-off.ts'
 import { forgetCompressed } from './static.ts'
 import { handOver, SIGNED_BRANCH, signedFiles, signedVersion, trust } from './update-trust.ts'
 import { writeWhole } from './whole-file.ts'
@@ -618,13 +619,6 @@ export class UpdateRefused extends HttpError {
   }
 }
 
-// What install() throws when it changed nothing because somebody is in a call: no failure of this version, so it is
-// not noted as one, and is installed when the call has ended.
-export class PutOff extends Error {
-  constructor() {
-    super('Somebody is in a call. The update goes in by itself when it has ended.')
-  }
-}
 // How often a hub that waits for a call to end looks.
 const CALLS_EVERY = 15_000
 
