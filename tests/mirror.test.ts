@@ -5,7 +5,7 @@
 
 import { Readable } from 'node:stream'
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits, type Message, type TextChannel } from 'discord.js'
 import { initHub } from '../src/config.ts'
@@ -283,7 +283,13 @@ test('import: attachments are copied to the hub, and imported history is read fo
   expect(imported).toBeGreaterThan(beforeImport)
   expect(await version()).toBeGreaterThan(imported)
   // Finishing the import marks it read: no badge, and the inbox agrees with the badge.
+  // The windows read the server that came again, and not every other one with it.
+  await t.hub.store.addGuild('Another server')
+  await t.hub.reload()
+  const told = vi.spyOn(t.hub.events, 'send')
   expect((await admin('finish', JSON.stringify({ guild_id: GUILD, threads: [] }))).status).toBe(200)
+  expect(told.mock.calls.filter(([event]) => event === 'ACCESS_CHANGED').map(([, d]) => (d as { guild_id: string }).guild_id)).toEqual([GUILD])
+  told.mockRestore()
   expect((await phone.json('/client/state')).mentions[CH]).toBeUndefined()
   const inbox = await phone.json('/client/inbox')
   expect(inbox.mentions.filter((m: { read: boolean }) => !m.read)).toEqual([])

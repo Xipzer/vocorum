@@ -867,7 +867,10 @@ export class Mirror {
       }
       await this.hub.search.flush()
       this.hub.access.invalidate()
-      for (const guild of this.hub.guilds) this.hub.events.send('ACCESS_CHANGED', { guild_id: guild.id }, { guildId: guild.id })
+      // What came was written without a word to anyone: the windows read this server again, and no other. An import
+      // ends once for each server, and each end made every window read all of them.
+      const ended = typeof body['guild_id'] === 'string' ? body['guild_id'] : null
+      for (const { id } of this.hub.guilds) if (!ended || id === ended) this.hub.events.send('ACCESS_CHANGED', { guild_id: id }, { guildId: id })
       return { ok: true }
     }
     throw new HttpError(404, 'Not found')
