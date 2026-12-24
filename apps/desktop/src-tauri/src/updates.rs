@@ -153,7 +153,7 @@ pub struct Resume {
   /// The app's own lock was shut (lock.rs): it is after the restart too.
   #[serde(default)]
   pub shut: bool,
-  /// The version that was being installed. An app of another one that reads this is the old one: it was not.
+  /// The version that was being installed. An older app that reads this is the one from before: it was not.
   #[serde(default)]
   to: Option<String>,
 }
@@ -191,7 +191,7 @@ impl Resume {
 
   /// The version that was to be installed when this app, still the old one, started again.
   fn failed(&self, running: &str) -> Option<&str> {
-    self.to.as_deref().filter(|to| *to != running)
+    self.to.as_deref().filter(|to| crate::bundles::newer(to, running))
   }
 
   // Read once, at the start after the update.
@@ -534,6 +534,8 @@ mod tests {
     let read = |to: &str| serde_json::from_str::<Resume>(&format!(r#"{{"open":true,"focus":true,"minimized":false,"maximized":false,"place":null{to}}}"#)).unwrap();
     assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.0"), Some("0.3.1"));
     assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.1"), None);
+    // A newer one was installed by hand after it.
+    assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.2"), None);
     // Written by a version that did not say it.
     assert_eq!(read("").failed("0.3.0"), None);
   }
