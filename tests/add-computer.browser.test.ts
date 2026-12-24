@@ -144,7 +144,9 @@ test.skipIf(!ready)('no other device can connect yet: it leads there first; and 
   try {
     await machines(p)
     await p.getByRole('button', { name: 'Add a computer' }).click()
-    expect(await dialog(p).getByRole('link', { name: 'Let my devices connect' }).getAttribute('href')).toBe('#/settings/add-device')
+    await dialog(p).getByRole('button', { name: 'Let my devices connect' }).click()
+    await p.getByRole('dialog', { name: 'Settings' }).getByRole('heading', { name: 'Devices' }).first().waitFor()
+    expect(await dialog(p).count()).toBe(0)
   } finally { await p.context().close() }
   const other = await page('desktop', none, {}, false)
   try {

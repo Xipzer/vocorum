@@ -8,10 +8,12 @@ import { CommandLine } from './CommandLine.tsx'
 import { Confirm } from './Confirm.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
+import { LoadingMark } from './LoadingRows.tsx'
 import { appCan, native } from './native.ts'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
+import { sessionActions } from './session-actions.ts'
 import { store, useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { isMobile } from './viewport.ts'
@@ -106,11 +108,11 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   const open = line !== null && !came && !over && left > 0
   const foot = came ? came.connected && ((leave: () => void) => <button type="button" className="button primary" onClick={leave}>Done</button>)
     : open ? (leave: () => void) => <button type="button" className="button" disabled={ending} onClick={() => cancel(leave)}><Waits on={ending} failed={!!feedback.text}>Cancel</Waits></button>
-      : page && !page.reach ? <a className="button primary" href="#/settings/add-device" onClick={onClose}>Let my devices connect</a>
+      : page && !page.reach ? <button type="button" className="button primary" onClick={() => { onClose(); sessionActions.settings?.('add-device') }}>Let my devices connect</button>
         : page && can && <button type="button" className="button primary" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
   return (
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
-      {!page ? (loading.text ? <><Feedback text={loading.text} /><button type="button" className="button small" onClick={read}>Try again</button></> : <p><WaitLine>Loading</WaitLine></p>)
+      {!page ? (loading.text ? <><Feedback text={loading.text} /><button type="button" className="button small" onClick={read}>Try again</button></> : <LoadingMark />)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{came.name} is connected.</WaitLine> : <WaitLine>{came.name} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>
