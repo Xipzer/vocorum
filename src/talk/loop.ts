@@ -105,6 +105,8 @@ export class TalkLoop {
   // --- his turn
 
   onWord(word: string) {
+    // The full stop of the turn before, heard only as he speaks again.
+    if (!this.words.length && !/[\p{L}\p{N}]/u.test(word)) return
     if (!this.words.length) this.firstWordAt = performance.now()
     this.words.push(word)
     this.unfinishedSince = 0

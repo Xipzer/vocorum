@@ -97,6 +97,18 @@ test('each new word gives an unfinished sentence its longer wait anew', async ()
   expect(turns).toEqual(['Put it on the front of the page.'])
 }, 30_000)
 
+test('the full stop of the turn before, heard as he speaks again, does not begin his next one', async () => {
+  const turns: string[] = []
+  let ears: EarsEvents
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, close() {} }) })
+  loop.start()
+  for (const word of ['.', 'Yes', ',', 'please', '.']) ears!.word(word)
+  for (let i = 0; i < 5; i++) ears!.finished(1)
+  await wait(900)
+  loop.stop()
+  expect(turns).toEqual(['Yes, please.'])
+})
+
 test('two short replies before his first sound are both heard', async () => {
   const out = player()
   let ms = 0
