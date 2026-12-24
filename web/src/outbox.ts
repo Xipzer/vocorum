@@ -1003,7 +1003,9 @@ async function sendAll() {
         if (posted) claim(posted.id)
         settle(next, posted ?? new Gone('This send was cancelled.'))
         if (read().some(row => row.nonce === next.nonce)) return
-        store.dropNonce(next.channelId, next.nonce)
+        // Another window heard of it first and took it off the list: the hub has it, and here its live event may never come.
+        if (posted) store.confirmNonce(posted, next.nonce)
+        else store.dropNonce(next.channelId, next.nonce)
         continue
       }
       done(next, posted)
