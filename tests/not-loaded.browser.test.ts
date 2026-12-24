@@ -25,7 +25,7 @@ for (const [name, size, mode] of [['computer', 'desktop', {}], ['iPad', { width:
     const p = await f.page(size, {}, mode)
     try {
       let down = /\/messages(\?|$)/ as RegExp | null
-      await p.route(/\/client\/|\/attachments\//, (r) => (down?.test(r.request().url()) && r.request().method() === 'GET' ? (r.request().url().includes('/attachments/') ? r.abort() : r.fulfill({ status: 500, json: { message: 'no' } })) : r.fallback()))
+      await p.route(/\/client\/|\/attachments\//, (r) => (down?.test(r.request().url()) && r.request().method() === 'GET' ? r.fulfill({ status: r.request().url().includes('/attachments/') ? 403 : 500, json: { message: 'no' } }) : r.fallback()))
       await f.go(p, `#/c/${thread}`)
       await p.getByText("Couldn't load the messages.").waitFor()
       await p.waitForTimeout(500)
@@ -40,13 +40,14 @@ for (const [name, size, mode] of [['computer', 'desktop', {}], ['iPad', { width:
       down = /before=/
       await expect.poll(async () => { await p.locator('.chat-history').evaluate((el) => { el.scrollTop = 0 }); return p.getByText("Couldn't load earlier messages.").count() }, { timeout: 15_000 }).toBe(1)
       const line = p.locator('.history-edge .not-loaded')
-      expect(await line.evaluate((el) => [el.classList.contains('line'), el.querySelector('svg') === null, el.getBoundingClientRect().height <= 48])).toEqual([true, true, true])
-      expect(await line.getByRole('button').allTextContents()).toEqual(['Retry'])
+      // A scroll asks once more, and the line is away for that moment.
+      await expect.poll(() => line.evaluateAll((all) => all.map((el) => [el.classList.contains('line'), el.querySelector('svg') === null, el.getBoundingClientRect().height <= 48, [...el.querySelectorAll('button')].map((b) => b.textContent).join()]))).toEqual([[true, true, true, 'Retry']])
+      // The hub says no: a line that only broke goes on by itself (tests/workspace-loading.browser.test.ts).
       down = /\/attachments\//
       await p.evaluate((id) => { window.dispatchEvent(new CustomEvent('vocorum:workspace-open', { detail: { attachment: id } })) }, file)
-      await p.getByText("Couldn't load this file.").waitFor()
+      await p.getByText("You do not have access to this file.").waitFor()
       await p.waitForTimeout(500)
-      const doc = await middle(p, '.wsp-body', "Couldn't load this file.")
+      const doc = await middle(p, '.wsp-body', "You do not have access to this file.")
       expect(doc).toMatchObject({ buttons: ['Retry'], red: false })
       expect(doc.across).toBeLessThanOrEqual(2)
       expect(doc.down).toBeLessThanOrEqual(40)
