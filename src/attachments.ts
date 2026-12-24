@@ -558,16 +558,11 @@ async function startsWith(file: string, magic: string) {
   }
 }
 
-// Forces a file's bytes, or a folder's list of names, onto the disk (fsync). Windows cannot open a
-// folder for this; there a folder is left to the system.
+// Forces a file's bytes, or a folder's list of names, onto the disk (fsync). Windows does that for
+// files only, some versions of Node open a folder there and then fail; a folder is left to the system.
 export async function syncToDisk(target: string, folder = false): Promise<void> {
-  let handle: fs.promises.FileHandle
-  try {
-    handle = await fs.promises.open(target, folder ? 'r' : 'r+')
-  } catch (error) {
-    if (folder && process.platform === 'win32') return
-    throw error
-  }
+  if (folder && process.platform === 'win32') return
+  const handle = await fs.promises.open(target, folder ? 'r' : 'r+')
   try {
     await handle.sync()
   } finally {

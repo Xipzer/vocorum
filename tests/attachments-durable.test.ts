@@ -91,6 +91,19 @@ test('the disk refuses the sync: the upload fails, so the sender keeps the file'
   expect(fs.existsSync(path.join(root, 'attachments/1005'))).toBe(false)
 })
 
+test('Windows opens a folder and refuses to flush it: the upload is stored, and its bytes are still flushed', async () => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+  const open = fs.promises.open.bind(fs.promises)
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (target, ...rest) => {
+    const handle = await open(target, ...rest)
+    const folder = (await handle.stat()).isDirectory()
+    handle.sync = async () => { if (folder) throw Object.assign(new Error('EPERM: operation not permitted, fsync'), { code: 'EPERM' }); events.push('file') }
+    return handle
+  })
+  await store.save({ id: '1007', filename: 'a.bin', contentType: 'application/octet-stream', data: Buffer.alloc(5000, 1), uploadedBy: 'device:a' })
+  expect(events).toEqual(['file', 'row'])
+})
+
 test('a request cut off before its declared length: nothing is kept and there is no row', async () => {
   let outcome: Promise<unknown> | undefined
   const server = http.createServer((req, res) => {
