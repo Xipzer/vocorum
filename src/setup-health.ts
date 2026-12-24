@@ -33,7 +33,7 @@ const GROUP: Record<string, HealthGroup> = {
   bots: 'machines', 'kimaki-projects': 'machines',
   'discord-import': 'discord',
 }
-const QUIET_WHEN_OK = new Set(['node', 'openssl', 'config', 'memory', 'ca-fingerprint', 'name', 'public-url'])
+const QUIET_WHEN_OK = new Set(['node', 'openssl', 'config', 'disk', 'memory', 'ca-fingerprint', 'name', 'public-url'])
 
 type Words = { title: string; line?: (c: Check) => string | null; open?: { section: string; label: string } }
 const number = (text: string) => /\d+/.exec(text)?.[0] ?? ''
@@ -46,6 +46,7 @@ const WORDS: Record<string, Words> = {
   permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Other users on this computer can read some hub files.') },
   service: { title: 'Starts with the computer', line: (c) => (c.status === 'ok' ? 'The hub comes back by itself after a restart.' : 'The hub does not start by itself after a restart.') },
   hub: { title: 'Hub running', line: (c) => (c.status === 'ok' ? `Answers in ${number(c.detail)} ms.` : /^starting/.test(c.detail) ? 'Starting.' : /answers in/.test(c.detail) ? `Answers slowly (${number(c.detail)} ms), often while an import runs.` : /held by something else/.test(c.detail) ? 'Another program holds its port.' : 'The hub does not answer.') },
+  disk: { title: 'Disk', line: (c) => `${number(c.detail)} MB free on the hub computer. When its disk is full, no message can be saved.` },
   memory: { title: 'Memory', line: (c) => `Uses ${number(c.detail)} MB, more than usual.` },
   'security-level': { title: 'Security level', line: (c) => LEVELS[/^level (\d) of 4/.exec(c.detail)?.[1] ?? ''] ?? 'Nobody can get in yet: nothing is open and no device can connect.' },
   'local-access': { title: 'This computer', line: () => 'Opens the app with no sign-in.' },
@@ -55,7 +56,7 @@ const WORDS: Record<string, Words> = {
   https: { title: 'Secure connection', line: (c) => (c.status === 'ok' ? 'Devices reach the hub over HTTPS.' : 'Devices cannot reach the hub over HTTPS.') },
   name: { title: 'Hub name', line: () => 'Devices may not find the hub by its name.' },
   'public-url': { title: 'Hub address', line: () => "The hub's address in links is not its private address." },
-  bots: { title: 'Machines', line: (c) => (c.status === 'ok' ? `Connected: ${(c.detail.replace(/^active: /, '').match(/[a-z0-9][a-z0-9-]*/g) ?? []).join(', ')}.` : 'No machine is connected yet.') },
+  bots: { title: 'Machines', line: (c) => (c.status === 'ok' ? `Connected: ${(c.detail.replace(/^active: /, '').match(/[a-z0-9][a-z0-9-]*/g) ?? []).join(', ')}.` : /but \S+ is not connected/.test(c.detail) ? `The agent on ${/but (\S+) is/.exec(c.detail)![1]} is not running.` : 'No machine is connected yet.') },
   devices: { title: 'Your devices', open: { section: 'devices', label: 'Add a device' }, line: (c) => (/needs no pairing/.test(c.detail) ? 'This computer needs no pairing.' : c.status === 'ok' ? `${number(c.detail)} paired.` : 'No phone or other device is paired yet.') },
   'agent-access': { title: 'Who can drive agents', line: (c) => (c.status === 'ok' ? 'Only you can drive agents.' : 'Other people can drive agents on your machines.') },
   'kimaki-projects': { title: 'Project folders', line: (c) => (c.status === 'ok' ? `All ${number(c.detail)} project folders exist.` : `Missing project folders: ${c.detail.replace(/^[^:]*: /, '').split(', ').map((p) => path.basename(p)).join(', ')}.`) },

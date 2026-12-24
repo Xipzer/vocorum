@@ -1,0 +1,43 @@
+// A disk without room: SQLite's own refusal, brought about with a database that may not grow.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { SqliteDb } from '../src/sqlite.ts'
+import { diskFull } from '../src/disk-room.ts'
+import { reasonOf } from '../web/src/failure.ts'
+import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let phone: TestDevice
+
+beforeAll(async () => {
+  t = await startTestHub()
+  phone = await pairedDevice(t.hub)
+})
+afterAll(() => t.cleanup())
+
+test('a message that finds the disk full says so, and goes once there is room', async () => {
+  const db = t.hub.twin.prisma
+  const { id } = await db.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })
+  const say = (content: string) => phone.fetch(`/client/channels/${id}/messages`, { method: 'POST', json: { content } })
+  await db.$queryRawUnsafe('PRAGMA max_page_count = 1')
+  let refused: Response | undefined
+  for (let i = 0; i < 40 && !refused; i++) { const r = await say('x'.repeat(8000)); if (!r.ok) refused = r }
+  expect(refused?.status).toBe(507)
+  const { error, reason } = await refused!.json() as { error: string; reason: string }
+  expect(reason).toBe('disk_full')
+  // What the app reads out of it is the sentence itself.
+  expect(reasonOf(Object.assign(new Error(error), { status: 507 }))).toBe('The disk of the hub’s computer is full. Free some space there, then try again.')
+  await db.$queryRawUnsafe('PRAGMA max_page_count = 1000000')
+  expect((await say('there is room')).ok).toBe(true)
+})
+
+test('what SQLite and the file system say of a full disk is known, and nothing else is taken for it', async () => {
+  const db = new SqliteDb(':memory:')
+  await db.execute('CREATE TABLE a (b)')
+  await db.execute('PRAGMA max_page_count = 1')
+  const said = await db.execute({ sql: 'INSERT INTO a VALUES (?)', args: ['x'.repeat(100_000)] }).catch((error: unknown) => error)
+  expect(diskFull(said)).toBe(true)
+  expect(diskFull(new Error('saving', { cause: Object.assign(new Error('write'), { code: 'ENOSPC' }) }))).toBe(true)
+  expect(diskFull(Object.assign(new Error('UNIQUE constraint failed'), { errcode: 2067 }))).toBe(false)
+  expect(diskFull(undefined)).toBe(false)
+})

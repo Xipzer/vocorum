@@ -25,6 +25,7 @@ const CHECKS: Check[] = [
   { id: 'permissions', status: 'ok', detail: 'state folder 0700, secrets 0600' },
   { id: 'service', status: 'warn', detail: 'vocorum.service is inactive', fix: 'vocorum setup (installs and starts it), or systemctl --user start vocorum' },
   { id: 'hub', status: 'ok', detail: 'answers in 18 ms' },
+  { id: 'disk', status: 'ok', detail: '52000 MB free where the hub keeps its data' },
   { id: 'memory', status: 'ok', detail: '225 MB in use (heap 49 MB), up 0 h' },
   { id: 'security-level', status: 'ok', detail: 'level 1 of 4, open on this computer: no other device can connect (next: vocorum setup adds your devices)' },
   { id: 'local-access', status: 'ok', detail: 'open: http://localhost:47100 on this computer needs no code or passkey. Do not forward this port to other machines (ask for pairing here too: vocorum config set localAccess off)' },
@@ -53,7 +54,7 @@ test('every row is plain words in its group, with no command to type', () => {
   }
   const by = Object.fromEntries(rows.map((r) => [r.id, r]))
   // Things he would act on are there; workings that are fine are not (fingerprint, versions, names).
-  for (const hidden of ['node', 'openssl', 'config', 'ca-fingerprint', 'name desk.example.ts.net', 'memory', 'admin']) expect(by[hidden], hidden).toBeUndefined()
+  for (const hidden of ['node', 'openssl', 'config', 'ca-fingerprint', 'name desk.example.ts.net', 'disk', 'memory', 'admin']) expect(by[hidden], hidden).toBeUndefined()
   expect(by['service']).toMatchObject({ group: 'hub', state: 'todo' })
   expect(by['hub']).toMatchObject({ group: 'hub', state: 'done' })
   expect(by['security-level']).toMatchObject({ group: 'security', state: 'done' })
@@ -66,6 +67,8 @@ test('every row is plain words in its group, with no command to type', () => {
   // A row whose fix is a page of the app's own says which, only while it needs him.
   expect(by['devices']!.open).toBeUndefined()
   const todo = Object.fromEntries(healthRows([{ id: 'devices', status: 'warn', detail: '0 paired', fix: 'vocorum pair phone' }, { id: 'build', status: 'warn', detail: 'built before the newest commit' }]).map((r) => [r.id, r]))
+  expect(healthRows([{ id: 'disk', status: 'fail', detail: '120 MB free where the hub keeps its data', fix: 'Free some space' }, { id: 'bots', status: 'warn', detail: 'active: desk, laptop, but desk is not connected now', fix: 'vocorum kimaki connect' }]).map((r) => r.line))
+    .toEqual(['120 MB free on the hub computer. When its disk is full, no message can be saved.', 'The agent on desk is not running.'])
   expect(todo['devices']!.open).toEqual({ section: 'devices', label: 'Add a device' })
   expect(todo['build']!.open).toEqual({ section: 'updates', label: 'Update' })
   // Only words of the page's own: a check it has none for (a new one) says its state, never doctor's

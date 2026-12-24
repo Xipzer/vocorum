@@ -13,6 +13,7 @@ import { createClient } from '@libsql/client'
 import { openSqlite } from './sqlite.ts'
 import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { awayHere } from './connect-machine.ts'
+import { freeMb, LEAST_MB, LOW_MB } from './disk-room.ts'
 import { drivers } from './full-access.ts'
 import { folderOwner } from './folder-owner.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
@@ -181,6 +182,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     const state = await taskState(unit)
     add('service', state === 'Running' ? 'ok' : 'warn', state ? `Task Scheduler task ${taskName(unit)} is ${state.toLowerCase()}` : `no Task Scheduler task ${taskName(unit)}`, state === 'Running' ? undefined : `${again} (installs and starts it), or vocorum restart`)
   }
+  const room = freeMb(paths.root)
+  add('disk', room < LEAST_MB ? 'fail' : room < LOW_MB ? 'warn' : 'ok', `${room} MB free where the hub keeps its data`, room < LOW_MB ? 'Free some space on that disk: when it is full, no message can be saved' : undefined)
   const latency = await hubLatency(config, paths)
   // One that has the folder is starting: its port opens once it knows its bots and sign-ins.
   const starting = latency === null ? folderOwner(paths) : null

@@ -5,6 +5,7 @@ import zlib from 'node:zlib'
 import { settled } from 'discord-digital-twin/src/log-sync'
 import { writeRefused } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './auth.ts'
+import { diskFull, FULL } from './disk-room.ts'
 
 export const JSON_LIMIT = 1024 * 1024
 // What a person writes (a message, a post, a scheduled message) has no length limit on Vocorum;
@@ -97,6 +98,7 @@ export function sendError(res: http.ServerResponse, error: unknown) {
   // Whatever it was called on its way here: nothing is written while another computer may be in charge.
   const refused = writeRefused()
   if (refused) return sendJson(res, 503, { error: refused, reason: 'not_in_charge' })
+  if (diskFull(error)) return sendJson(res, 507, { error: FULL, reason: 'disk_full' })
   console.error('[hub]', error)
   sendJson(res, 500, { error: 'Internal error' })
 }
