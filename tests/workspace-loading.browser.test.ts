@@ -45,7 +45,7 @@ const open = async (size: 'desktop' | 'phone', url: RegExp, item?: string) => {
 const waits = (p: Page, label: string) => p.locator('.workspace-pop').getByRole('status', { name: label }).waitFor()
 
 for (const size of ['desktop', 'phone'] as const) {
-  test.skipIf(!behaviour)(`${size}: a page has its outline until it is there; cut, it waits for the line and is not called lost, and Try now brings it`, async () => {
+  test.skipIf(!behaviour)(`${size}: a page has its outline until it is there; cut, it waits for the line and is not called lost, and comes by itself`, async () => {
     const { p, line, pop } = await open(size, FILES, 'board')
     await waits(p, 'Loading the page')
     expect(await pop.locator('.wsp-frame').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
@@ -53,8 +53,7 @@ for (const size of ['desktop', 'phone'] as const) {
     await pop.locator('.wsp-coming', { hasText: 'Waiting for connection' }).waitFor()
     expect(await pop.getByRole('alert').count()).toBe(0)
     await line.free()
-    await pop.getByRole('button', { name: 'Try now' }).click()
-    await expect.poll(() => pop.locator('.wsp-arriving').evaluate((el) => [el.hasAttribute('data-waiting'), el.querySelectorAll('.outlines').length])).toEqual([false, 0])
+    await expect.poll(() => pop.locator('.wsp-arriving').evaluate((el) => [el.hasAttribute('data-waiting'), el.querySelectorAll('.outlines').length]), { timeout: 20_000 }).toEqual([false, 0])
     await p.frameLocator('.wsp-frame').getByText('Oak posts').waitFor()
     await p.context().close()
   }, 60_000)

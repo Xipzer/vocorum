@@ -143,13 +143,12 @@ const outside = (value: unknown) => {
 }
 
 /** Over the page while the rest of it, or a film of it, is still on its way. */
-function Coming({ what, share, away, retry }: { what: 'page' | 'film'; share: number; away: boolean; retry: () => void }) {
+function Coming({ what, share, away }: { what: 'page' | 'film'; share: number; away: boolean }) {
   return (
     <div className="wsp-coming" role="status">
       <WaitLine part={share || undefined}>
         <span className="num">{away ? 'Waiting for connection' : `Loading the ${what}`}{share ? `, ${Math.floor(share * 100)}%` : ''}</span>
       </WaitLine>
-      {away && <button type="button" className="link-button" onClick={retry}>Try now</button>}
     </div>
   )
 }
@@ -437,7 +436,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
             <>
               <iframe key={identity} ref={frame} className="wsp-frame" src={arrival.src!} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
               {!arrival.here && <Outlines of="page" label="Loading the page" />}
-              {arrival.coming && <Coming {...arrival.coming} retry={arrival.retry} />}
+              {arrival.coming && <Coming {...arrival.coming} />}
             </>
           )}
         </div>
