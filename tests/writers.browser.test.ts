@@ -276,3 +276,65 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
   }
   await context.close()
 }, 60_000)
+
+const WIDE = 'Second PC in the garden workshop'
+for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(process.env['WR_WEB']))(`${view}: a very long name stays on its line in every list, also with compact messages and large text`, async () => {
+  await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: WIDE })
+  try {
+    const { id: asked } = await post(home, login, `<@${t.config.ownerUserId}> may the horn be louder?`, over({ threadId: login, sourceThreadId: shop }))
+    await post(studio, login, 'I can do that.', { message_reference: { message_id: asked } })
+    const { page, context } = await open(view, login)
+    await page.evaluate(async ([channel, message]) => {
+      await fetch(`/client/channels/${channel}/pins/${message}`, { method: 'PUT' })
+      await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reminder', channel_id: channel, message_id: message, at: Date.now() + 3_600_000 }) })
+    }, [login, asked])
+    // Each place that shows the name: on more than one line, or a line that runs out of its message or the window.
+    const wrong = () => page.evaluate((name) => {
+      const out: string[] = [], seen: string[] = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const box = node.parentElement!, start = node.textContent!.indexOf(name)
+        if (start < 0 || !box.getBoundingClientRect().width) continue
+        const range = document.createRange()
+        range.setStart(node, start); range.setEnd(node, start + name.length)
+        const place = `${box.parentElement!.className} > ${box.className || box.tagName}`
+        seen.push(place)
+        if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) out.push(`breaks: ${place}`)
+        if (box.getBoundingClientRect().right > innerWidth) out.push(`leaves: ${place}`)
+      }
+      for (const head of document.querySelectorAll('.message-head')) if (head.getBoundingClientRect().right > head.parentElement!.getBoundingClientRect().right + 0.5) out.push(`leaves its message: ${head.textContent}`)
+      return { seen: new Set(seen).size, out }
+    }, WIDE)
+    const look = async (what: string, places: number) => {
+      await expect.poll(async () => (await wrong()).seen, { message: what }).toBeGreaterThanOrEqual(places)
+      expect((await wrong()).out, what).toEqual([])
+      if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, `walk-${view}-${what}.png`) }) }
+    }
+    const reload = async () => { await page.reload(); await page.locator('.message', { hasText: 'horn be louder' }).first().waitFor() }
+    for (const width of view === 'phone' ? [320, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      for (const [what, set] of [['plain', {}], ['compact', { messageDisplay: 'compact' }], ['large', { chatFont: '24' }], ['both', { messageDisplay: 'compact', chatFont: '24' }]] as const) {
+        await page.evaluate((all) => { for (const key of ['messageDisplay', 'chatFont']) localStorage.removeItem(key); for (const [k, v] of Object.entries(all)) localStorage.setItem(k, v) }, set)
+        await reload()
+        await look(`${what}-${width}`, 2)
+      }
+    }
+    await page.evaluate(() => { for (const key of ['messageDisplay', 'chatFont']) localStorage.removeItem(key) })
+    await reload()
+    if (view === 'desktop') {
+      await page.locator('.icon-button[aria-label^="Pinned"]').first().click()
+      await look('pins', 3)
+      await page.keyboard.press('Escape')
+      await page.locator('.strip-count').click()
+      await look('queue', 3)
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Control+i')
+      await look('inbox', 4)
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Control+Shift+F')
+    } else await page.locator('header button[aria-label^="Search"], .chat-header button[aria-label^="Search"]').first().tap()
+    await page.keyboard.type('horn')
+    await page.locator('.result', { hasText: 'horn' }).first().waitFor()
+    await look('search', view === 'desktop' ? 3 : 1)
+    await context.close()
+  } finally { await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Home PC' }) }
+}, 90_000)

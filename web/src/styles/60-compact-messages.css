@@ -11,6 +11,8 @@
 :root[data-messages='compact'] .message-head {
   position: relative;
   float: left;
+  /* A float is as wide as what it holds: without this the thread beside a long name ran off a phone. */
+  max-width: calc(100% - 4px);
   margin-right: 4px;
 }
 :root[data-messages='compact'] .message-head .author {
