@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
 import { Confirm, Feedback, Group, Radios, useFeedback } from './SettingsKit.tsx'
+import { hubAway } from './writes.ts'
 
 type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
@@ -36,7 +37,8 @@ export function useTalkSetup() {
     percent: loading ? percent : null,
     line: lost ? "The hub doesn't answer." : loading ? `Getting ${strength ? NAME[strength] : 'it'} ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? `Not working: ${why}` : state === 'on' ? why ?? 'On. Press the headphones in a thread.' : 'Off. Speak to a thread, and hear its answers.',
     async choose(to: Choice) {
-      const said = await api.talkSetup(to)
+      // Not known whether it was made: the hub says which it is.
+      const said = await api.talkSetup(to).catch((e) => { if (hubAway(e) && open.current) setAgain((n) => (n ?? 0) + 1); throw e })
       if (open.current) setNow(said)
     },
   }
@@ -50,13 +52,14 @@ export function TalkSetup() {
 /** The two strengths and Off, with the question before a download. */
 export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<ReturnType<typeof useTalkSetup>> }) {
   const [asked, setAsked] = useState<TalkStrength | null>(null)
-  const [saving, setSaving] = useState(false)
+  // What is on its way to the hub, also the one he was asked about first.
+  const [sent, setSent] = useState<Choice | null>(null)
   const feedback = useFeedback({ latestOnly: true, target: 'talk-setup' })
   const pick = async (to: Choice) => {
     setAsked(null)
-    setSaving(true)
+    setSent(to)
     await feedback.run(() => choose(to))
-    setSaving(false)
+    setSent(null)
   }
   const of = (id: TalkStrength) => now.options.find((o) => o.id === id)!
   const gb = (n: number) => `${n.toFixed(1)} GB`
@@ -65,8 +68,8 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
       <Radios<Choice>
         name="talk-setup"
         label="Talk"
-        value={asked ?? now.strength ?? (now.by_hand ? null : 'none')}
-        saving={saving}
+        value={asked ?? sent ?? now.strength ?? (now.by_hand ? null : 'none')}
+        saving={sent !== null}
         onChange={(to) => (to === 'none' || of(to).download_gb === 0 ? void pick(to) : setAsked(to))}
         options={[
           ...(['best', 'light'] as const).map((id) => {

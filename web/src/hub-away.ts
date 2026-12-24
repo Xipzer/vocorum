@@ -190,14 +190,20 @@ export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, w
     if ((!store.data.online && !(await back(hellos))) || Date.now() >= until) throw away()
     return act()
   }
-  for (;;) {
+  for (let alone = false; ;) {
     const seen = hellos, connected = store.data.online
     if (Date.now() >= until) throw away()
     try {
       return await act()
     } catch (error) {
       if (connected && hubAway(error) && !isCalledOff(error)) unsure?.()
-      if (!hubAway(error) || isCalledOff(error) || (!(await dropped(seen)) && (await inReach())) || !(await back(seen))) throw error
+      if (!hubAway(error) || isCalledOff(error)) throw error
+      // It failed by itself with the hub there: a connection that had died in the pool, or an answer cut off, and then
+      // it may well be done. Once more tells which; what fails twice is said.
+      if (!(await dropped(seen)) && (await inReach())) {
+        if (alone) throw error
+        alone = true
+      } else if (!(await back(seen))) throw error
     }
   }
 }

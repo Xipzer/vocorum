@@ -667,8 +667,8 @@ export const api = {
   hubUpdateCheck: () => call<HubUpdate>('/client/hub/update/check', { method: 'POST', json: {}, limit: 180_000 }),
   hubUpdateInstall: () => call<{ started: boolean }>('/client/hub/update', { method: 'POST', json: {} }),
   agentUpdateNow: () => call<HubUpdate>('/client/hub/update/agent', { method: 'POST', json: {} }),
-  hubUpdateMode: (mode: 'notify' | 'auto') => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { mode } }),
-  hubUpdateWhileBusy: (whileBusy: boolean) => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { whileBusy } }),
+  hubUpdateMode: (mode: 'notify' | 'auto') => repeated<HubUpdate>('/client/hub/update', { method: 'PUT', json: { mode } }),
+  hubUpdateWhileBusy: (whileBusy: boolean) => repeated<HubUpdate>('/client/hub/update', { method: 'PUT', json: { whileBusy } }),
   // A hub set up as open on this computer: no code or passkey.
   openSignIn: () => call('/client/auth/local', { method: 'POST', json: {} }),
   // name: what this device calls itself, used when the code left the name to the device.
@@ -835,12 +835,12 @@ export const api = {
     call<{ choices: Array<{ name: string; value: string | number }>; /** The bot gave no answer in time: not the same as none to choose from. */ unanswered?: boolean }>('/client/autocomplete', { method: 'POST', json: { channelId, name, options, focused }, signal }),
   me: () => call<Me>('/client/me'),
   /** The hub owner's colour for a machine's name (null: none). */
-  machineColor: (machine: string, color: number | null) => call<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
+  machineColor: (machine: string, color: number | null) => repeated<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
   patchMe: (body: { global_name?: string | null; color?: number | null; bio?: string | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
   setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
-  setLinkPreviews: (on: boolean) => call<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
+  setLinkPreviews: (on: boolean) => repeated<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
   // How the owner uses the app, recorded to his hub (docs/telemetry.md): his switch, and erasing what was kept.
-  setTelemetry: (on: boolean) => call<{ on: boolean; gen?: number }>('/client/telemetry/setting', { method: 'PUT', json: { on } }),
+  setTelemetry: (on: boolean) => repeated<{ on: boolean; gen?: number }>('/client/telemetry/setting', { method: 'PUT', json: { on } }),
   eraseTelemetry: () => call<{ erased: boolean; gen?: number }>('/client/telemetry', { method: 'DELETE' }),
   // His "felt wrong" marks, the latest first: each with the gestures of the seconds before it (telemetry.ts).
   feltMarks: () => call<{ marks: FeltMark[] }>('/client/telemetry/felt'),
@@ -848,7 +848,7 @@ export const api = {
   discordCopy: () => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy'),
   setDiscordCopy: (scope: string, copy: boolean | null) => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy', { method: 'PUT', json: { scope, copy } }),
   devices: () => call<{ devices: DeviceInfo[] }>('/client/devices'),
-  renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
+  renameDevice: (id: string, name: string) => repeated<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   /** Shows a place in the app (`#/c/…`) on another device of his, as a notice there. reached: that it has Vocorum open. */
   confirmElsewhere: (url: string) => call<{ devices: AskedOn[] }>('/client/confirm/elsewhere', { method: 'POST', json: { url } }),
   confirmOpened: (url: string) => call<{ waited: boolean }>('/client/confirm/opened', { method: 'POST', json: { url } }),
@@ -862,7 +862,7 @@ export const api = {
   newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => attempted<{ thread: Channel; message: Message }>(newPostsIn(forumId), body),
   welcome: (userId: string, again = false) => call<SignInCode>(`/client/users/${userId}/welcome`, { method: 'POST', json: { again } }),
   guildEmojis: (id: string, signal?: AbortSignal) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`, { signal }),
-  patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
+  patchGuild: (id: string, body: { name: string }) => repeated<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
   setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
   createServer: (name: string) => attempted<Guild>(newServers, { name }),
   createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[]; agent?: NewAgent }, begun?: (attempt: string) => void) => attempted<Channel>(newChannelsIn(guildId), body, { begun }),

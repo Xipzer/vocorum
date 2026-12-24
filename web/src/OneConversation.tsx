@@ -8,6 +8,7 @@ import { refused, useWhenBack } from './known.ts'
 import { Feedback, Group, Item, useFeedback } from './SettingsKit.tsx'
 import { machineName } from './store.ts'
 import { Switch } from './Switch.tsx'
+import { hubAway } from './writes.ts'
 
 const LABEL = 'One conversation'
 
@@ -32,7 +33,7 @@ export function OneConversation({ channel }: { channel: Channel }) {
   const choose = async (on: boolean) => {
     setSaving(true)
     await feedback.run(async () => {
-      const said = await api.channelConversation(channel.id, on)
+      const said = await api.channelConversation(channel.id, on).catch((e) => { if (hubAway(e) && open.current) read(); throw e })
       if (open.current) setNow(said)
     })
     if (open.current) setSaving(false)

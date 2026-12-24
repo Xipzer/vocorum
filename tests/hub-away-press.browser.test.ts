@@ -140,14 +140,14 @@ test.skipIf(!behaviour)('an answer lost as the hub leaves: what he did goes agai
   expect(got).toEqual({ 'a bookmark': once, 'a new forum post': once, 'a new channel': once })
 }, 60_000)
 
-test.skipIf(!behaviour)('a request that fails while the hub is there is said, and not made again', async () => {
+test.skipIf(!behaviour)('a request that fails while the hub is there goes once more, and is said when that fails too', async () => {
   const { p } = await open(f.demo.thread.id)
   let tries = 0
   await p.route(`**/client/channels/${f.demo.thread.id}`, (r) => (r.request().method() === 'PATCH' ? (tries++, r.abort()) : r.fallback()))
   await rename(p, 'Never said')
-  await unreached(p).first().waitFor({ timeout: 4000 })
+  await unreached(p).first().waitFor({ timeout: 6000 })
   await p.waitForTimeout(1500)
-  expect(tries).toBe(1)
+  expect(tries).toBe(2)
   await p.context().close()
 }, 60_000)
 

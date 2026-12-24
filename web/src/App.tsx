@@ -64,6 +64,7 @@ import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { framesOf, isGuest, useGuest } from './guests/frames.ts'
+import { useArranged } from './arrange.ts'
 import { giveAction } from './give-to-agent.tsx'
 import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
@@ -2053,13 +2054,14 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const column = railPick ? extensions.find((e) => e.id === railPick) : undefined
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild
   const guildName = guilds.find((g) => g.id === guild)?.name ?? state.guild.name
-  const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort(byChannelOrder)
+  const channels = useArranged(state.channels)
+  const categories = channels.filter((c) => c.type === 4 && inGuild(c)).sort(byChannelOrder)
   // Kimaki can make its own voice channel before an import brings Discord's of the same
   // name: one row for the two, unless the later one is open or has people in it.
   const inCall = new Set((state.voice_states ?? []).map((v) => v.channel_id))
   // A frame (guests/frames.ts) stands in the list as a heading of its threads.
   const frames = framesOf(state).filter((c) => c.guild_id === guild).map((c, i): Channel => ({ ...c, position: i, parent_id: null }))
-  const text = [...state.channels, ...frames]
+  const text = [...channels, ...frames]
     .filter((c) => (c.type === 0 || c.type === 2 || c.type === 5 || c.type === 15) && inGuild(c))
     .sort(byChannelOrder)
     .filter((c, i, all) => c.type !== 2 || c.id === current || inCall.has(c.id) || !all.slice(0, i).some((o) => o.type === 2 && o.name === c.name && o.parent_id === c.parent_id))
@@ -2172,11 +2174,11 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     onDragEnd: ended,
   } : {}
   const takesDrop = (id: string) => {
-    const to = state.channels.find((c) => c.id === id)
+    const to = channels.find((c) => c.id === id)
     if (!to || !drag) return false
     if (drag.category) return canArrange(categories)
     const parent = to.type === 4 ? to : categories.find((k) => k.id === to.parent_id)
-    return (!parent || can(P.MANAGE_CHANNELS, parent)) && canArrange(state.channels.filter((c) => inGuild(c) && c.type !== 4 && parentOf(c) === (parent?.id ?? null)))
+    return (!parent || can(P.MANAGE_CHANNELS, parent)) && canArrange(channels.filter((c) => inGuild(c) && c.type !== 4 && parentOf(c) === (parent?.id ?? null)))
   }
   const over = (e: React.DragEvent<HTMLElement>, id: string, box: Element, into = false) => {
     if (!takesDrop(id)) return
@@ -2191,15 +2193,15 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const place = (e: React.DragEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    const moving = drag, target = drop && state.channels.find((c) => c.id === drop.id)
+    const moving = drag, target = drop && channels.find((c) => c.id === drop.id)
     const dragged = moving && state.channels.find((c) => c.id === moving.id)
     ended()
     if (!arrange || !moving || !drop || !target || !dragged || target.id === dragged.id || !inGuild(target) || !inGuild(dragged)) return
     const parent = moving.category ? null : target.type === 4 ? target.id : parentOf(target)
-    const order = (source: Channel) => {
+    const order = (source: Channel, channels: Channel[]) => {
       // The preceding move can have changed the source's parent while
       // this drop was waiting. Rebuild one complete batch at dispatch.
-      const rows = store.data.state?.channels.filter(inGuild) ?? []
+      const rows = channels.filter(inGuild)
       const visibleParents = new Set(rows.filter(c => c.type === 4).map(c => c.id))
       const currentParent = (c: Channel) => c.parent_id && visibleParents.has(c.parent_id) ? c.parent_id : null
       const list = moving.category

@@ -234,7 +234,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                     </div>
                   </div>
                   <div className="settings-item-control">
-                    <Switch label="Count what I use" checked={on} disabled={busy || !state} onChange={toggle} />
+                    <Switch label="Count what I use" checked={on} disabled={!state} saving={busy} onChange={toggle} />
                   </div>
                 </div>
                 <div className="settings-item">

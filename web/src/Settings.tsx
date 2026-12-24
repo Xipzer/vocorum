@@ -40,6 +40,7 @@ import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, push
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
+import { arranged, holdMoves, useArranged } from './arrange.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
 import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
@@ -1461,7 +1462,7 @@ function UseRecording({ state }: { state: HubState }) {
   return (
     <Group title="How you use the app">
       <Item label="Record how I use the app" note="Taps, clicks, scrolls, screens and when your devices connect. Kept on your hub only; never typed text, messages or which thread.">
-        <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => void feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
+        <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
       {state.telemetry === true && <TouchDisplay />}
       {erasing ? (
@@ -1529,7 +1530,7 @@ function LinkPreviews({ state }: { state: HubState }) {
     <Group>
       {hubSide && (
         <Item label="Link previews" note="For every server on this hub. Your hub visits the page, never your devices.">
-          <Switch label="Link previews" checked={state.link_previews !== false} onChange={(v) => void feedback.run(() => api.setLinkPreviews(v).then(() => store.loadState()))} />
+          <Switch label="Link previews" checked={state.link_previews !== false} onChange={(v) => feedback.run(() => api.setLinkPreviews(v).then(() => store.loadState()))} />
         </Item>
       )}
       {notesHidden && (
@@ -1630,16 +1631,16 @@ function ChannelsPage({ state }: { state: HubState }) {
   const viewer = store.viewerGuard()
   const access = useStore(d => d.accessVersion)
   const checking = useStore(d => d.pendingAccess?.has(guild.id) || d.pendingAccess?.has('*'))
-  const { categories, groups } = channelGroups(state, guild.id)
+  const { categories, groups } = channelGroups({ ...state, channels: useArranged(state.channels) }, guild.id)
   const move = (channel: Channel, by: -1 | 1) => {
     if (!viewer() || checking || store.data.accessVersion !== access) return
     const parent = channel.type === 4 ? null : categories.find(c => c.id === channel.parent_id)?.id ?? null
     // A button means one place from this row's current position. A drop
     // or a refresh can change its neighbour while this action waits.
-    const step = (source: Channel) => {
+    const step = (source: Channel, channels: Channel[]) => {
       const live = store.data.state
       if (!live || currentGuild(live).id !== guild.id || source.parent_id !== channel.parent_id) return
-      const now = channelGroups(live, guild.id)
+      const now = channelGroups({ ...live, channels }, guild.id)
       const list = source.type === 4 ? now.categories : now.groups.find(g => (g.category?.id ?? null) === parent)?.list
       if (!list) return
       const index = list.findIndex(c => c.id === source.id)
@@ -2028,7 +2029,8 @@ export function channelParent(channel: Channel, guild: string) {
 }
 
 type ChannelMove = { id: string; position: number; parent_id?: string | null }
-type OrderChannels = (source: Channel) => ChannelMove[] | undefined
+/** `channels`: those of the state, or as they are shown with the moves still on their way. */
+type OrderChannels = (source: Channel, channels: Channel[]) => ChannelMove[] | undefined
 
 // Use listed rows only. A previously opened channel can still be cached
 // after a full snapshot removes it from the list.
@@ -2114,7 +2116,7 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
       positions.set(channel.id, channel)
       let planned: ChannelMove[] = []
       // The plan can be refused only once earlier moves settle; send says why.
-      try { planned = order(channel) ?? [] } catch { /* checked again in send */ }
+      try { planned = order(channel, store.data.state?.channels ?? []) ?? [] } catch { /* checked again in send */ }
       for (const move of planned) {
         const member = listedChannel(move.id)
         if (member) positions.set(member.id, member)
@@ -2217,7 +2219,7 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
       }
       if (!current() && !order) return
       const before = liveRow()
-      const moves = order?.(before)
+      const moves = order?.(before, store.data.state?.channels ?? [])
       if (order && !moves) throw new Error('The channel list changed. Move the channel again.')
       if (moves && !moves.length) return
       let result: Channel
@@ -2241,6 +2243,13 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
       // case its replacement is refused. Never copy unrelated receipt fields.
       if (!equal(value(live), wanted)) store.apply(tags ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', { ...live, ...pick })
     }
+    // Where it stands on the page meanwhile, from where the page shows it now.
+    const shownMoves = () => {
+      if (!order) return [{ id: channel.id, parent_id: parent }]
+      const shown = arranged(store.data.state?.channels ?? []), source = byId(shown, channel.id)
+      try { return (source && order(source, shown)) ?? [] } catch { return [] }
+    }
+    let release: (() => void) | undefined
     let error: string | undefined
     // Only the hub's own refusal says the change was not made.
     let refused = false
@@ -2250,6 +2259,7 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
         error = message(e)
         refused = e instanceof ApiError && e.status >= 400 && e.status < 500
       }).finally(() => {
+        release?.()
         snapshot()
         event()
         for (const scope of scopes) if (channelOrders.get(scope) === entry) channelOrders.delete(scope)
@@ -2265,6 +2275,7 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
       }),
     }
     granted = authority()
+    release = tags ? undefined : holdMoves(shownMoves())
     for (const scope of scopes) channelOrders.set(scope, entry)
     if (step) return entry.done.then(() => {
       if (!viewer()) return
@@ -2453,7 +2464,7 @@ function ChannelOutput({ channel }: { channel: Channel }) {
           name="output"
           label="Output view"
           value={output ? 'feed' : 'chat'}
-          onChange={(v) => void store.setOutput(channel, v === 'feed')}
+          onChange={(v) => store.setOutput(channel, v === 'feed')}
           options={[
             { id: 'chat', label: 'Conversation', note: 'Messages with a composer, like any channel.' },
             { id: 'feed', label: 'Output feed', note: 'A read-only stream of what bots post.' },

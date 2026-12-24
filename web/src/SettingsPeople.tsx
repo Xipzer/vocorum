@@ -21,6 +21,7 @@ import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } 
 import { isPhone } from './viewport.ts'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
+import { useWish } from './wish.ts'
 import { dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
 import { idItems } from './developer.ts'
@@ -432,7 +433,8 @@ export function RolesPage({ state }: { state: HubState }) {
   const panel = useRef<HTMLElement>(null)
   const [origin] = useState(() => ({ guild: ctx.guild.id, viewer: store.viewerGuard() }))
   const [creating, setCreating] = useState(false)
-  const [moving, setMoving] = useState(false)
+  // The order he asked for, shown until the hub has answered.
+  const [moving, setMoving] = useState<string[] | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const editorReturn = useEditorReturn()
   const edit = (id: string) => { editorReturn.leave(panel.current); setEditing(id) }
@@ -447,7 +449,8 @@ export function RolesPage({ state }: { state: HubState }) {
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
   if (editing && !role) { editorReturn.back(); setEditing(null) }
   if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => { editorReturn.back(); setEditing(null) }} />
-  const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => b.position - a.position)
+  const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => moving ? moving.indexOf(a.id) - moving.indexOf(b.id) : b.position - a.position)
+  const swapped = (a: Role, b: Role) => list.map((r) => (r === a ? b : r === b ? a : r).id)
   const count = (r: Role) => ctx.members.filter((m) => m.roles.includes(r.id)).length
   const create = (source?: Role) => {
     const el = panel.current
@@ -477,13 +480,13 @@ export function RolesPage({ state }: { state: HubState }) {
   const swap = (a: Role, b: Role, up: boolean) => {
     const list = panel.current
     if (!list || moving || !ctx.manageable(a) || !ctx.manageable(b)) return
-    setMoving(true)
+    setMoving(swapped(a, b))
     if (store.data.state?.features?.includes(ROLE_POSITIONS_FEATURE)) {
       // Two roles on one position (an older shell's single move) have no numbers to trade: ask for
       // two in the order wanted, and the hub numbers the rest around them.
       const p = a.position
       const [toA, toB] = a.position !== b.position ? [b.position, a.position] : up ? (p > 1 ? [p, p - 1] : [2, 1]) : (p > 1 ? [p - 1, p] : [1, 2])
-      void feedback.run(() => ctx.moveRoles([[a, toA], [b, toB]])).finally(() => setMoving(false))
+      void feedback.run(() => ctx.moveRoles([[a, toA], [b, toB]])).finally(() => setMoving(null))
       return
     }
     void feedback.run(async () => {
@@ -501,7 +504,7 @@ export function RolesPage({ state }: { state: HubState }) {
       if (!live || !ctx.sameServer() || !sameOrder || currentGuild(live).owner_id !== ctx.guild.owner_id ||
           JSON.stringify(actor(live)) !== JSON.stringify(actor(state))) throw roleChanged()
       await ctx.editRole(b, { position: a.position })
-    }).finally(() => setMoving(false))
+    }).finally(() => setMoving(null))
   }
   // A role's menu, as Discord's: Edit, Duplicate, Delete (asks first) and Copy ID. A right click
   // or a hold (RoleRow): iOS sends no contextmenu for a long press, so on an iPhone or an iPad
@@ -547,10 +550,10 @@ export function RolesPage({ state }: { state: HubState }) {
       <div className="settings-row-tools">
         {ctx.canRoles && (
           <>
-            <button className="icon-button" disabled={ctx.checking || moving || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!, true)} aria-label={`Move ${r.name} up`} title="Move up">
+            <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={ctx.checking || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!, true)} aria-label={`Move ${r.name} up`} title="Move up">
               <Icon name="down" size={16} className="settings-up" />
             </button>
-            <button className="icon-button" disabled={ctx.checking || moving || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!, false)} aria-label={`Move ${r.name} down`} title="Move down">
+            <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={ctx.checking || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!, false)} aria-label={`Move ${r.name} down`} title="Move down">
               <Icon name="down" size={16} />
             </button>
           </>
@@ -578,7 +581,7 @@ export function RolesPage({ state }: { state: HubState }) {
       >
         <Feedback text={feedback.text} />
       </Group>
-      <section ref={panel} className="settings-channel-group" aria-label="Roles" aria-busy={moving}>
+      <section ref={panel} className="settings-channel-group" aria-label="Roles" aria-busy={moving !== null}>
         {list.map(row)}
         {ctx.everyone && (
           <RoleRow onPress={(at) => roleMenu(at, ctx.everyone!)}>
@@ -1104,7 +1107,8 @@ const TRI: Array<{ id: Tri; label: string; path: string }> = [
   { id: 'allow', label: 'Allow', path: 'm6.5 12.5 3.5 3.5 7.5-8' },
 ]
 
-function TriState({ label, value, disabled, pending, onChange }: { label: string; value: Tri; disabled: boolean; pending: boolean; onChange: (v: Tri) => void }) {
+function TriState({ label, value: kept, disabled, pending: waits, onChange }: { label: string; value: Tri; disabled: boolean; pending: boolean; onChange: (v: Tri) => unknown }) {
+  const { value, held: pending, choose } = useWish(kept, onChange, waits)
   // A group is one Tab stop. Keep focus while a write is acknowledged,
   // but block further changes until access has settled.
   const move = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -1115,14 +1119,14 @@ function TriState({ label, value, disabled, pending, onChange }: { label: string
     if (disabled || pending || e.repeat) return
     const next = (i + step + TRI.length) % TRI.length
     e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
-    if (TRI[next]!.id !== value) onChange(TRI[next]!.id)
+    if (TRI[next]!.id !== value) choose(TRI[next]!.id)
   }
   return (
     <div className="settings-tri" role="radiogroup" aria-label={label}>
       {TRI.map((t, i) => (
         <button key={t.id} role="radio" aria-checked={value === t.id} aria-label={`${t.label} ${label}`} title={t.label} className={`settings-tri-${t.id}${value === t.id ? ' on' : ''}`}
           tabIndex={value === t.id ? 0 : -1} disabled={disabled} aria-disabled={pending || undefined}
-          onKeyDown={(e) => move(e, i)} onClick={() => !pending && value !== t.id && onChange(t.id)}>
+          onKeyDown={(e) => move(e, i)} onClick={() => !pending && value !== t.id && choose(t.id)}>
           <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={t.path} />
           </svg>
@@ -1210,9 +1214,9 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const viewer = store.viewerGuard()
   const visible = () => viewer() && panel.current?.isConnected && !panel.current.closest('[inert], [aria-hidden="true"], [data-leaving]')
   const run = (work: () => Promise<void>) => {
-    if (!editable || !visible()) return
+    if (!editable || !visible()) return undefined
     setReview(null)
-    void feedback.run(() => oneAtATime(writes, work))
+    return feedback.run(() => oneAtATime(writes, work))
   }
   const send = async (t: Subject, ask: () => ReturnType<typeof api.setOverwrite>) => {
     const live = store.data.state
@@ -1349,7 +1353,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
       </Group>}
       <Group>
         <Item label="Private channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only the roles and members you pick can see this channel.'}>
-          <Switch label="Private channel" checked={privateNow} disabled={!editable || !scope.grant(P.VIEW_CHANNEL)} onChange={setPrivate} />
+          <Switch label="Private channel" checked={privateNow} disabled={!scope.editable || !scope.grant(P.VIEW_CHANNEL)} saving={!editable} onChange={setPrivate} />
         </Item>
         {!scope.editable && <p className="settings-note">You need Manage roles in this channel to change its permissions.</p>}
         <Feedback text={feedback.text} />
@@ -1365,7 +1369,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
               </button>
             ))}
             {scope.editable && (missingRoles.length > 0 || missingMembers.length > 0) && (
-              <select className="settings-input settings-target-add" disabled={!editable} aria-label="Add a role or member" value="" onChange={(e) => e.target.value && add(e.target.value)}>
+              <select className="settings-input settings-target-add" aria-disabled={!editable || undefined} aria-label="Add a role or member" value="" onChange={(e) => e.target.value && add(e.target.value)}>
                 <option value="">Add a role or member…</option>
                 {missingRoles.length > 0 && (
                   <optgroup label="Roles">
@@ -1392,7 +1396,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
             <div className="settings-overwrite-head">
               <span className="settings-heading">{label(target)}</span>
               {scope.reachable(target) && target.id !== guildId && (
-                <button className="button small soft-danger" disabled={!editable || !scope.grant(deny)} onClick={() => run(async () => {
+                <button className="button small soft-danger" disabled={!scope.editable || !scope.grant(deny)} aria-disabled={!editable || undefined} onClick={() => run(async () => {
                   await write(target, null)
                 })}>
                   Remove
@@ -1403,7 +1407,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
               <div key={g.title} className="settings-bit-group">
                 <div className="settings-subheading">{g.title}</div>
                 {g.items.map((p) => (
-                  <Item key={p.label} label={p.label} note={p.note}>
+                  <Item key={`${selected} ${p.label}`} label={p.label} note={p.note}>
                     <TriState label={p.label} value={(allow & p.bit) !== 0n ? 'allow' : (deny & p.bit) !== 0n ? 'deny' : 'neutral'} disabled={!scope.reachable(target) || !scope.grant(p.bit)} pending={!editable} onChange={(v) => set(p.bit, v)} />
                   </Item>
                 ))}

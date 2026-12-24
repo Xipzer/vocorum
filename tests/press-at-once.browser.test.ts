@@ -1,0 +1,146 @@
+// What he presses shows at once what he chose, before the hub has answered, and goes back when the hub refuses it; the
+// controls around it keep their look and the focus. Here every change is held at the hub's door. An answer that got lost
+// on its way is asked for once more, so the page never says something is off that the hub turned on.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Locator, Page } from 'playwright-core'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+type Door = { writes: string[]; answer: (how: 'refuse' | 'let' | 'lose') => Promise<void> }
+async function door(p: Page, path: string): Promise<Door> {
+  const waiting: Array<(how: string) => void> = [], writes: string[] = []
+  await p.route(path, async (r) => {
+    if (r.request().method() === 'GET') return r.fallback()
+    writes.push(`${r.request().method()} ${r.request().postData()}`)
+    const how = await new Promise<string>((go) => waiting.push(go))
+    if (how === 'refuse') return r.fulfill({ status: 403, json: { error: 'Refused here.' } })
+    if (how === 'let') return r.fallback()
+    await r.fetch()
+    await r.abort()
+  })
+  return { writes, answer: async (how) => { await expect.poll(() => waiting.length).toBeGreaterThan(0); waiting.shift()!(how) } }
+}
+const serverSettings = async (p: Page, page: string) => {
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.locator('.side-title').first().click()
+  await p.getByRole('menuitem', { name: 'Server Settings' }).click()
+  await p.locator('.settings-nav-item', { hasText: new RegExp(`^${page}$`) }).click()
+}
+const look = (l: Locator) => l.evaluate((e) => ({ on: e.getAttribute('aria-checked'), quiet: Number(getComputedStyle(e).opacity) < 1, disabled: (e as HTMLButtonElement).disabled }))
+
+test.skipIf(!behaviour)('a switch of the hub: at once, one change however often he presses, back when refused, and right after a lost answer', async () => {
+  const p = await f.page('desktop')
+  try {
+    const at = await door(p, '**/client/link-previews')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Open settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Privacy$/ }).click()
+    const s = p.getByRole('switch', { name: 'Link previews' })
+    await s.click()
+    expect(await look(s)).toEqual({ on: 'false', quiet: false, disabled: false })
+    await s.click({ force: true })
+    await at.answer('refuse')
+    await expect.poll(async () => (await look(s)).on).toBe('true')
+    await p.locator('.settings-layer').getByRole('alert').filter({ hasText: 'Refused here.' }).waitFor()
+    expect(at.writes).toHaveLength(1)
+    await s.click()
+    await at.answer('lose')
+    await at.answer('let')
+    await expect.poll(() => s.getAttribute('data-saving')).toBe(null)
+    expect((await look(s)).on).toBe('false')
+    expect(await p.locator('.settings-layer').getByRole('alert').count()).toBe(0)
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)("a channel's permission: the pressed one is chosen at once, the others neither blink nor lose the focus", async () => {
+  const p = await f.page('desktop')
+  try {
+    const at = await door(p, '**/client/channels/*/permissions/*')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header .chat-title').first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Edit Channel' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Permissions$/ }).click()
+    const deny = p.getByRole('radio', { name: 'Deny Add reactions' }), beside = p.getByRole('radio', { name: 'Allow Attach files' })
+    await deny.click()
+    expect(await look(deny)).toEqual({ on: 'true', quiet: false, disabled: false })
+    expect(await look(beside)).toEqual({ on: 'false', quiet: false, disabled: false })
+    expect(await look(p.getByRole('switch', { name: 'Private channel' }))).toMatchObject({ quiet: false, disabled: false })
+    expect(await deny.evaluate((e) => document.activeElement === e)).toBe(true)
+    await expect.poll(async () => (await look(beside)).quiet).toBe(true)
+    await at.answer('refuse')
+    await expect.poll(() => look(deny)).toEqual({ on: 'false', quiet: false, disabled: false })
+    await deny.click()
+    await at.answer('let')
+    await expect.poll(() => deny.getAttribute('aria-disabled')).toBe(null)
+    expect((await look(deny)).on).toBe('true')
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a channel moved in the settings, and one dropped in the channel list: in its new place at once, and once', async () => {
+  const guild = f.demo.kimaki.guild
+  const parent = await guild.channels.create({ name: 'Places', type: 4 })
+  const ids: string[] = []
+  for (const name of ['aa-one', 'aa-two', 'aa-three']) ids.push((await guild.channels.create({ name, parent: parent.id })).id)
+  const p = await f.page('desktop')
+  try {
+    const at = await door(p, '**/client/guilds/*/channels')
+    await serverSettings(p, 'Channels')
+    const rows = async () => (await p.locator('.settings-channel .settings-label').allTextContents()).filter((n) => n.startsWith('aa-'))
+    const seen: string[] = []
+    await expect.poll(rows).toEqual(['aa-one', 'aa-two', 'aa-three'])
+    const down = p.getByRole('button', { name: 'Move aa-one down' })
+    await down.click()
+    expect(await rows()).toEqual(['aa-two', 'aa-one', 'aa-three'])
+    await down.click()
+    expect(await rows()).toEqual(['aa-two', 'aa-three', 'aa-one'])
+    await p.exposeFunction('seen', (s: string) => { if (seen.at(-1) !== s) seen.push(s) })
+    await p.evaluate(() => { const tick = () => { (window as any).seen([...document.querySelectorAll('.settings-channel .settings-label')].map((e) => e.textContent!).filter((n) => n.startsWith('aa-')).join()); requestAnimationFrame(tick) }; tick() })
+    await at.answer('let'); await at.answer('let')
+    await p.waitForTimeout(800)
+    expect(seen).toEqual(['aa-two,aa-three,aa-one'])
+    await down.waitFor()
+    await p.getByRole('button', { name: 'Move aa-one up' }).click()
+    expect(await rows()).toEqual(['aa-two', 'aa-one', 'aa-three'])
+    await at.answer('refuse')
+    await expect.poll(rows).toEqual(['aa-two', 'aa-three', 'aa-one'])
+    await p.keyboard.press('Escape')
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+    const listed = async () => (await p.locator('.sidebar .channel').allTextContents()).map((t) => /aa-\w+/.exec(t)?.[0]).filter(Boolean)
+    await expect.poll(listed).toEqual(['aa-two', 'aa-three', 'aa-one'])
+    const start = p.locator(`.sidebar [data-nav="${ids[0]}"]`), end = p.locator(`.sidebar [data-nav="${ids[1]}"]`)
+    if (engine === 'webkit') {
+      // Headless WebKit can finish dragTo without a dragstart.
+      const dataTransfer = await p.evaluateHandle(() => new DataTransfer())
+      await start.dispatchEvent('dragstart', { dataTransfer })
+      const point = await end.evaluate((el) => { const r = el.getBoundingClientRect(); return { clientX: r.x + 40, clientY: r.y + 4 } })
+      await end.dispatchEvent('dragover', { dataTransfer, ...point })
+      await expect.poll(() => end.evaluate((el) => !!el.closest('.drop-before'))).toBe(true)
+      await end.dispatchEvent('drop', { dataTransfer, ...point })
+      await start.dispatchEvent('dragend', { dataTransfer })
+    } else await start.dragTo(end, { targetPosition: { x: 40, y: 4 } })
+    await expect.poll(() => at.writes.length).toBe(4)
+    expect(await listed()).toEqual(['aa-one', 'aa-two', 'aa-three'])
+    await at.answer('refuse')
+    await expect.poll(listed).toEqual(['aa-two', 'aa-three', 'aa-one'])
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a role moved: above the other at once, back when refused', async () => {
+  const guild = f.demo.kimaki.guild
+  for (const name of ['Aster', 'Briar']) await guild.roles.create({ name })
+  const p = await f.page('desktop')
+  try {
+    const at = await door(p, '**/client/guilds/*/roles')
+    await serverSettings(p, 'Roles')
+    const rows = async () => (await p.locator('.settings-channel-group .settings-label').allTextContents()).filter((n) => /Aster|Briar/.test(n))
+    await p.getByRole('button', { name: 'Edit Briar' }).waitFor()
+    const was = await rows(), [first, second] = was as [string, string]
+    await p.getByRole('button', { name: `Move ${second} up` }).click()
+    expect(await rows()).toEqual([second, first])
+    await at.answer('refuse')
+    await expect.poll(rows).toEqual(was)
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)

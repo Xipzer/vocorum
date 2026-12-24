@@ -313,7 +313,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
   const [picker, setPicker] = useState<{ anchor: DOMRect; tag: string | null } | null>(null)
   const [adding, setAdding] = useState(false)
   const save = (change: (tags: ForumTag[]) => ForumTag[]) => run(() => saveTags(forum.id, change))
-  const edit = (id: string, change: Partial<ForumTag>) => void save((now) => now.map((t) => (t.id === id ? { ...t, ...change } : t)))
+  const edit = (id: string, change: Partial<ForumTag>) => save((now) => now.map((t) => (t.id === id ? { ...t, ...change } : t)))
   // The new tag's name and emoji stay in the form until the hub has them.
   const add = async () => {
     if (!name.trim() || disabled || adding) return
@@ -343,7 +343,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
             onBlur={(e) => {
               const next = e.target.value.trim()
               if (!next) e.target.value = t.name
-              else if (next !== t.name) edit(t.id, { name: next })
+              else if (next !== t.name) void edit(t.id, { name: next })
             }}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           />
@@ -377,7 +377,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
           guildId={forum.guild_id}
           onPick={(picked) => {
             if (picker.tag === null) setEmoji(tagEmoji(picked))
-            else edit(picker.tag, tagEmoji(picked))
+            else void edit(picker.tag, tagEmoji(picked))
             setPicker(null)
           }}
           onClose={() => setPicker(null)}

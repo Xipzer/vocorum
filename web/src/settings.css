@@ -1260,9 +1260,13 @@ select.settings-input {
   width: 32px;
   height: 32px;
 }
-.settings-row-tools .icon-button:disabled {
+.settings-row-tools .icon-button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.3;
   cursor: default;
+}
+/* As the switch: only an answer that takes long quiets it. */
+.settings-row-tools .icon-button[aria-disabled='true']:not(:disabled) {
+  transition: opacity var(--fast) 1s;
 }
 .settings-up {
   transform: rotate(180deg);
@@ -1825,6 +1829,15 @@ select.settings-input {
 .settings-tri button:is(:disabled, [aria-disabled='true']) {
   cursor: not-allowed;
   opacity: 0.6;
+}
+/* As the switch: only an answer that takes long quiets it. */
+.settings-tri button[aria-disabled='true']:not(:disabled) {
+  cursor: default;
+  transition: background var(--fast), color var(--fast), opacity var(--fast) 1s;
+}
+.settings-overwrites :is(.button, .settings-target-add)[aria-disabled='true'] {
+  opacity: var(--disabled-opacity);
+  transition: opacity var(--fast) 1s;
 }
 .settings-tri .settings-tri-deny.on {
   color: #fff;

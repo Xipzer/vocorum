@@ -188,7 +188,7 @@ export function PassesPage() {
     <Page title="Passes">
       <Group note="A pass lets one friend’s agent read one thread of yours, and ask about it. You copy it in the thread’s menu.">
         <Item label="Passes" note={all.on || all.switched ? 'While one is alive, whoever has its link can knock at one small, locked program on this hub. Off ends all of them.' : 'Off. Nobody can use a pass.'}>
-          <Switch label="Passes" checked={all.on} onChange={(on) => void feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
+          <Switch label="Passes" checked={all.on} onChange={(on) => feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
         </Item>
         <Feedback text={feedback.text} />
       </Group>
