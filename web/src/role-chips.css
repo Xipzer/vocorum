@@ -51,10 +51,21 @@
     color: var(--text-strong);
   }
 }
-.role-chip-add {
+/* A select is as wide as the longest role in it: this one is as wide as its own words. */
+.role-chip-give {
+  position: relative;
+}
+.role-chip-give > span {
   display: block;
-  height: 24px;
-  padding: 0 8px;
+  visibility: hidden;
+  padding: 0 12px;
+  font: 500 12px/24px var(--font);
+}
+.role-chip-add {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--r-inline);
   background: transparent;
@@ -73,9 +84,14 @@
   .role-chips.changes {
     gap: 8px;
   }
+  .role-chips.changes .role-chip {
+    min-height: 32px;
+  }
+  .role-chip-give > span {
+    line-height: 32px;
+  }
   .role-chips.changes .role-chip,
   .role-chip-add {
-    min-height: 32px;
     border-radius: var(--r-control);
   }
   .role-chip button {

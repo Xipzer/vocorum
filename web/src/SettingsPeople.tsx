@@ -91,7 +91,7 @@ export function useGuild(state: HubState, of?: string) {
   const viewer = store.viewerGuard()
   const access = store.data.viewerVersion
   const actor = members.find(m => m.user_id === state.me.id)
-  const canRoles = (owner || (known && !!actor)) && can(P.MANAGE_ROLES, null, guild.id)
+  const canRoles = Boolean(guild.id) && (owner || (known && !!actor)) && can(P.MANAGE_ROLES, null, guild.id)
   const sameServer = () => {
     const live = store.data.state
     return viewer() && live && open(live).id === guild.id && live.me.id === state.me.id && can(P.MANAGE_ROLES, null, guild.id)
@@ -888,7 +888,8 @@ export function RoleChips({ ctx, member, name, label, run }: { ctx: GuildCtx; me
         </li>
       ))}
       {addable.length > 0 && (
-        <li role="none">
+        <li role="none" className="role-chip-give">
+          <span aria-hidden="true">+ Role</span>
           <select className="role-chip-add" aria-label={`Add a role to ${name}`} disabled={ctx.sendingRoles(member)} value="" onChange={(e) => e.target.value && setRoles([...member.roles, e.target.value])}>
             <option value="">+ Role</option>
             {addable.map((r) => (

@@ -78,6 +78,11 @@ for (const viewer of ['owner', 'mod', 'robin', 'sam']) test.skipIf(!behaviour)(`
 for (const size of ['desktop', 'tablet', 'phone'] as const) test.skipIf(!behaviour)(`a role is taken and given on the card, ${size}; what the hub refuses says so and stands as it was`, async () => {
   const p = await as('owner', size), shown = await card(p, size, 'kim'), press = async (name: string) => { const b = shown.getByRole('button', { name }); await (size === 'desktop' ? b.click() : b.tap()) }
   const chips = shown.getByRole('list', { name: 'Roles' }).getByRole('listitem')
+  // As wide as its words, whatever the longest role in it.
+  const add = (await shown.getByLabel('Add a role to kim').boundingBox())!
+  const words = await shown.getByText('+ Role', { exact: true }).first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); const { x, width } = r.getBoundingClientRect(); return { x, width } })
+  expect([Math.round(words.x - add.x), Math.round(add.x + add.width - words.x - words.width)]).toEqual([12, 12])
+  expect(Math.round(add.height)).toBe(size === 'desktop' ? 24 : 32)
   await press('Remove Painters from kim')
   await expect.poll(() => chips.allTextContents()).toEqual(['Helpers', 'no-kimaki'])
   await expect.poll(() => held('kim')).toEqual(['Helpers', 'no-kimaki'])
