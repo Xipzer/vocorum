@@ -559,7 +559,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   }
   if (command === 'restore') {
     if (!sub) throw new Error('usage: vocorum restore <backup folder> [--replace]')
-    const { hubAnswers, isBackup, restore } = await import('./backup.ts')
+    const { agentWaits, hubAnswers, isBackup, restore } = await import('./backup.ts')
     isBackup(sub)
     // A hub that runs here makes room, its agents too; whichever is in the folder afterwards is started.
     const ran = flags['replace'] === true && (await hubAnswers(paths))
@@ -571,12 +571,26 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       const run = spawnSync(process.execPath, [cli, 'setup', '--open', '--again'], { stdio: ['ignore', json ? 2 : 'inherit', 'inherit'], windowsHide: true })
       if (run.status !== 0) process.exitCode = 1
     }
+    const { ADMIN_MACHINE } = await import('./admin.ts')
+    // Setup starts the hub and its agent, and neither of these.
+    const stayOff = () => {
+      const off = [fs.existsSync(path.join(paths.root, 'talk')) && 'vocorum talk setup', fs.existsSync(path.join(paths.root, `${ADMIN_MACHINE}.env`)) && 'vocorum admin setup'].filter(Boolean)
+      if (off.length) console.error(`Still stopped; start with: ${off.join(', ')}`)
+    }
     if (ran) {
+      const { runsByHand } = await import('./connect-machine.ts')
+      const byHand = await runsByHand(loadConfig(paths)!, paths)
+      if (byHand) throw new Error(`The agent ${byHand} on this computer was set up by hand and works in the folder that is to be moved. Stop it the way it was set up, then run this again.`)
       console.error('Stopping the hub that runs here.')
       await (await import('./leave.ts')).stopAll(loadConfig(paths), paths, repo)
     }
     const result = await restore(paths, path.resolve(sub), { replace: flags['replace'] === true }).catch((error: unknown) => {
-      if (ran) startAgain()
+      if (ran) {
+        // On a full disk the hub still starts, without its agent.
+        try { agentWaits(paths) } catch {}
+        startAgain()
+        stayOff()
+      }
       throw error
     })
     const os2 = await import('node:os')
@@ -595,7 +609,10 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         console.log('Once it works, wipe the old hub folder and any copy of this backup, or keep them offline: they hold the CA key, which stays valid.')
       } else if (!ran) console.log(`\nNext: ${typed} setup (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the CA).`)
     })
-    if (ran && !elsewhere) startAgain()
+    if (ran && !elsewhere) {
+      startAgain()
+      stayOff()
+    }
     if (result.problems.length) process.exitCode = 1
     return true
   }

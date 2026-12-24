@@ -377,8 +377,9 @@ export function isBackup(dir: string): string {
   return source
 }
 
-// Written by a restore: the agent whose login came back is started by the setup that follows (connect-machine.ts).
+// Written by a restore, and where one failed: the agent that was stopped, or whose login came back, is started by the setup that follows (connect-machine.ts).
 export const restoredFile = (paths: Pick<HubPaths, 'root'>) => path.join(paths.root, 'restored.json')
+export const agentWaits = (paths: Pick<HubPaths, 'root'>) => fs.writeFileSync(restoredFile(paths), JSON.stringify({ at: new Date().toISOString() }))
 
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = performance.now()
@@ -397,6 +398,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   hold()
   let movedAside: string | null = null
+  let begun = false
   let files: number
   let now: Manifest['counts']
   const problems: string[] = []
@@ -414,6 +416,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     }
     // Everything the backup holds. The stored files as links when it is on this disk (no extra
     // space): the hub never writes into one. The rest as copies of its own.
+    begun = true
     files = copyTree(source, root, { link: (parts) => LINKED.has(parts[0]!) })
     fs.rmSync(path.join(root, 'manifest.json'), { force: true })
     dropPasses(root)
@@ -435,9 +438,18 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (manifest?.talk_bot && !(await ownTalkBot(paths))) await revokeTalkBot(root, manifest.talk_bot).catch((error: unknown) => {
       problems.push(`the key of the Talk bot could not be taken back, so Talk cannot be turned on in the app (${String((error as Error).message)}). Run: vocorum talk setup --replace`)
     })
-    fs.writeFileSync(restoredFile(paths), JSON.stringify({ at: new Date().toISOString() }))
+    agentWaits(paths)
     // Only now: had anything failed, the folder moved aside would be the hub's again, with its passes.
     if (movedAside) dropPasses(movedAside)
+  } catch (error) {
+    // Half a restore is no hub: what was here is put back as it was, and an empty folder is empty again.
+    if (movedAside) {
+      const programs = path.join(root, PROGRAMS)
+      if (fs.existsSync(programs) && !fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(programs, path.join(movedAside, PROGRAMS))
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 })
+      fs.renameSync(movedAside, root)
+    } else if (begun) for (const name of fs.readdirSync(root)) if (name !== OWNER_FILE) fs.rmSync(path.join(root, name), { recursive: true, force: true, maxRetries: 10 })
+    throw error
   } finally {
     releaseFolder(paths, 'restore')
   }

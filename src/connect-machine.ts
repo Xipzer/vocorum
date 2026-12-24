@@ -229,6 +229,12 @@ export async function cancelConnect(paths: HubPaths): Promise<boolean> {
   return progress() === null
 }
 
+/** The agent of this computer, when it was set up by hand and runs: the hub cannot stop that one. */
+export async function runsByHand(config: HubConfig, paths: HubPaths): Promise<string | null> {
+  const { here, byHand } = await known(paths)
+  return byHand && here && (await runs(config, paths, here)) ? here : null
+}
+
 /** This computer's agent came with a restored backup, and nothing here has started it yet. */
 export async function cameBack(paths: HubPaths): Promise<boolean> {
   if (!fs.existsSync(restoredFile(paths))) return false

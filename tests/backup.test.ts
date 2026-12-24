@@ -134,6 +134,24 @@ test('on another computer the folders of the channels and routines are where the
   expect(movedPath(work, { root: '/nowhere', home: path.dirname(work) }, '/people/sam/.vocorum', '/people/sam')).toBe(work)
 })
 
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('a restore that fails half-way leaves the hub that was here as it was, and an empty folder empty', async () => {
+  const from = path.join(work, 'broken'), target = hubPaths(path.join(work, 'kept')), empty = hubPaths(path.join(work, 'still-empty'))
+  fs.cpSync(path.join(work, 'b1'), from, { recursive: true })
+  initHub(target, { port: 1 })
+  fs.mkdirSync(path.join(target.root, 'kimaki'))
+  fs.writeFileSync(path.join(target.root, 'mine.md'), 'only here')
+  const held = () => fs.readdirSync(target.root).sort()
+  const before = held()
+  fs.writeFileSync(path.join(from, 'zz-last'), 'x', { mode: 0o000 })
+  try {
+    await expect(restore(target, from, { replace: true })).rejects.toThrow(/EACCES/)
+    expect(held()).toEqual(before)
+    await expect(restore(empty, from)).rejects.toThrow(/EACCES/)
+    expect(fs.readdirSync(empty.root)).toEqual([])
+    expect(fs.readdirSync(work).filter((name) => name.startsWith('kept.before-restore-'))).toEqual([])
+  } finally { fs.rmSync(from, { recursive: true, force: true }) }
+})
+
 test('of the dock mailbox a backup holds the list of docks and their own devices, and a restore brings them back to compare lists first', async () => {
   const live = path.join(t.paths.root, 'dock.db')
   const store = await DockStore.open(live)
@@ -261,7 +279,7 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   const busy = hubPaths(path.join(work, 'busy'))
   initHub(busy, { port: 1 })
   await expect(restore(busy, path.join(work, 'b1'))).rejects.toThrow(/not empty/)
-  // A restore that fails has replaced nothing: what it moved aside is still the whole hub, with its passes.
+  // A restore that fails has replaced nothing: the hub is where it was, with its passes.
   const poor = hubPaths(path.join(work, 'poor')), broken = path.join(work, 'b-broken')
   initHub(poor, { port: 1 })
   fs.writeFileSync(path.join(poor.root, 'passes.db'), 'x')
@@ -269,7 +287,8 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   const copy = vi.spyOn(fs, 'copyFileSync').mockImplementation(() => { throw new Error('ENOSPC') })
   await expect(restore(poor, broken, { replace: true })).rejects.toThrow('ENOSPC')
   copy.mockRestore()
-  expect(fs.readdirSync(work).filter((name) => name.startsWith('poor.before-restore-')).map((name) => fs.existsSync(path.join(work, name, 'passes.db')))).toEqual([true])
+  expect(fs.readdirSync(work).filter((name) => name.startsWith('poor.before-restore-'))).toEqual([])
+  expect(fs.existsSync(path.join(poor.root, 'passes.db'))).toBe(true)
   // Passes and their keys stay in neither: not where the hub comes back, nor in what is moved aside.
   for (const side of ['', '-wal']) fs.writeFileSync(path.join(busy.root, `passes.db${side}`), 'x')
   const replaced = await restore(busy, path.join(work, 'b1'), { replace: true })

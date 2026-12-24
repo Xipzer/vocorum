@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
-import { cancelConnect, connectAtInstall, connectMachine, localMachine, machineName, promised, setsUpHere, startConnect } from '../src/connect-machine.ts'
+import { cancelConnect, connectAtInstall, connectMachine, localMachine, machineName, promised, runsByHand, setsUpHere, startConnect } from '../src/connect-machine.ts'
 import { runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { Client, GatewayIntentBits } from 'discord.js'
@@ -80,6 +80,16 @@ test('a Kimaki set up by hand is connected already: no second one is started wit
       expect(await connectAtInstall(t.paths, '/nowhere', 'linux')).toBe(false)
       expect(fs.existsSync(path.join(t.paths.root, 'connect.json'))).toBe(false)
       expect(fs.existsSync(path.join(t.paths.root, 'starts'))).toBe(false)
+      // A restore over this hub stops what it knows how to stop; this one it names, while it runs.
+      expect(await runsByHand(config(), t.paths)).toBeNull()
+      await t.hub.reload()
+      const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, retries: 0 } })
+      const ready = new Promise((resolve) => bot.once('clientReady', resolve))
+      try {
+        await bot.login(`${minted.clientId}:${minted.secret}`)
+        await ready
+        expect(await runsByHand(config(), t.paths)).toBe(name)
+      } finally { await bot.destroy() }
     } finally {
       fs.rmSync(env)
       await t.hub.store.revokeBot(name)
