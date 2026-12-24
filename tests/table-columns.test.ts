@@ -4,27 +4,27 @@ import { expect, test } from 'vitest'
 import { cellText, isNumericCell, isNumericColumn } from '../web/src/table-columns.ts'
 
 test('numbers, percentages, units, currencies and ranges are numbers', () => {
-  for (const cell of ['4.2%', '**4.2%**', '41%', '3.9 ms', '1,240', '99.98%', '93 / 62 Mbps (peak 135)', '**93 / 62 Mbps** (peak 135)', '16 / 10', '£180–£420', '$0.12', '3–10 s', '-3.2', '~5', '<1%', '1.2 GB', '12 ms', '88 minutes', '2m', '0.09%', '20 °C', '12k', '1.5x', '+12%', '1m 13s', '2 h 30 min'])
+  for (const cell of ['2.5%', '**2.5%**', '35%', '12.5 s', '1,240', '99.98%', '80 / 40 bags (peak 120)', '**80 / 40 bags** (peak 120)', '20 / 15', '£150–£250', '$0.12', '3–10 s', '-3.2', '~5', '<1%', '1.2 GB', '12 ms', '70 minutes', '2m', '0.09%', '20 °C', '12k', '1.5x', '+12%', '1m 20s', '2 h 30 min'])
     expect(isNumericCell(cell), cell).toBe(true)
 })
 
 test('words, labels, sentences and dates are not numbers', () => {
-  for (const cell of ['Last 5 h', '9 minutes, over 44 short drops', 'none', 'eu-west-2', 'team-gateway', 'Half a day', 'Low: easy to undo', 'RE650', 'v2.1.0', '2026-12-01', '01 Nov 08:00', '19:00', 'passed', '#1001', '2 or more', 'Raise the RE650 in the annex kitchen'])
+  for (const cell of ['Week one', '6 minutes, over 30 small trays', 'none', 'eu-west-2', 'team-gateway', 'Half a day', 'Low: easy to undo', 'AB120', 'v2.1.0', '2026-12-01', '03 Feb 07:30', '18:00', 'passed', '#1001', '2 or more', 'Put the AB120 in the second drawer'])
     expect(isNumericCell(cell), cell).toBe(false)
 })
 
 test('a column is numeric when most of its filled cells are numbers', () => {
-  expect(isNumericColumn(['**9 minutes**, over 44 short drops', '88 minutes', '63 minutes'])).toBe(true)
-  expect(isNumericColumn(['**93 / 62 Mbps** (peak 135)', '16 / 10', '25 / 17'])).toBe(true)
-  expect(isNumericColumn(['12%', '—', '', 'n/a'])).toBe(true)
-  expect(isNumericColumn(['12%', 'about half', 'most'])).toBe(false)
-  expect(isNumericColumn(['12%', 'about half'])).toBe(false)
+  expect(isNumericColumn(['**6 minutes**, over 30 small trays', '70 minutes', '50 minutes'])).toBe(true)
+  expect(isNumericColumn(['**80 / 40 bags** (peak 120)', '20 / 15', '30 / 10'])).toBe(true)
+  expect(isNumericColumn(['15%', '—', '', 'n/a'])).toBe(true)
+  expect(isNumericColumn(['15%', 'about half', 'most'])).toBe(false)
+  expect(isNumericColumn(['15%', 'about half'])).toBe(false)
   expect(isNumericColumn(['—', ''])).toBe(false)
   expect(isNumericColumn(['Low', 'Medium'])).toBe(false)
 })
 
 test('cell text drops markdown marks', () => {
-  expect(cellText('**4.2%**')).toBe('4.2%')
+  expect(cellText('**2.5%**')).toBe('2.5%')
   expect(cellText('`12 ms`')).toBe('12 ms')
   expect(cellText('[docs](https://example.com)')).toBe('docs')
   expect(cellText('_about_ 12')).toBe('about 12')
@@ -37,22 +37,22 @@ import { gridWidth, tableShape } from '../web/src/table-columns.ts'
 const records = (n: number, fields: string[], cell = (i: number, j: number) => `${i}${j}`) => Array.from({ length: n }, (_, i) => fields.map((_, j) => cell(i, j)))
 
 test('a handful of records with several fields stay as cards; a list to run the eye down is the grid', () => {
-  // Three machines, three fields.
-  const machines = ['Machine', 'Threads found', 'Titles the hub added']
-  expect(tableShape(machines, [['Workstation', '63', '53'], ['Laptop', '2', '2'], ['Server', '5', '5']])).toBe('cards')
-  expect(tableShape(machines, records(4, machines))).toBe('cards')
-  expect(tableShape(machines, records(5, machines))).toBe('grid')
+  // Three shops, three fields.
+  const shops = ['Shop', 'Loaves baked', 'Loaves the van took']
+  expect(tableShape(shops, [['Riverside', '40', '30'], ['Market', '4', '4'], ['Corner', '8', '8']])).toBe('cards')
+  expect(tableShape(shops, records(4, shops))).toBe('cards')
+  expect(tableShape(shops, records(5, shops))).toBe('grid')
   // Ten years of figures: the grid, however many fields.
-  const years = ['Year', 'CAGR', 'Vol', 'Sharpe', 'MaxDD', 'WinRate']
-  expect(tableShape(years, records(10, years, (i, j) => (j ? '+1.06%' : String(2017 + i))))).toBe('grid')
+  const years = ['Year', 'Rye', 'Oat', 'Barley', 'Spelt', 'Wheat']
+  expect(tableShape(years, records(10, years, (i, j) => (j ? '+2.50%' : String(2017 + i))))).toBe('grid')
 })
 
 test('two fields are a list of pairs: always the grid, from two records up; one record is a card', () => {
-  const pairs = ['Per 100g', 'Value']
-  expect(tableShape(pairs, [['Calories', '123'], ['Protein', '11.8g (high)']])).toBe('grid')
+  const pairs = ['Per loaf', 'Value']
+  expect(tableShape(pairs, [['Slices', '14'], ['Length', '22.5cm (long)']])).toBe('grid')
   expect(tableShape(pairs, records(12, pairs))).toBe('grid')
-  expect(tableShape(pairs, [['Calories', '123']])).toBe('cards')
-  expect(tableShape(['Machine', 'Threads', 'Titles'], [['Workstation', '63', '53']])).toBe('cards')
+  expect(tableShape(pairs, [['Slices', '14']])).toBe('cards')
+  expect(tableShape(['Shop', 'Baked', 'Taken'], [['Riverside', '40', '30']])).toBe('cards')
 })
 
 test('five to eight records whose grid would be too wide for the chat stay as cards; more than eight are the grid', () => {
@@ -64,6 +64,6 @@ test('five to eight records whose grid would be too wide for the chat stay as ca
   expect(tableShape(fields, records(9, fields, long))).toBe('grid')
   // The same six records with short cells fit: the grid.
   expect(tableShape(fields, records(6, fields))).toBe('grid')
-  // Marks do not count towards the width: "**4.2%**" is four characters.
-  expect(gridWidth(['A', 'B'], [['**4.2%**', '`x`']])).toBe(4 + 3 + 1 + 3)
+  // Marks do not count towards the width: "**2.5%**" is four characters.
+  expect(gridWidth(['A', 'B'], [['**2.5%**', '`x`']])).toBe(4 + 3 + 1 + 3)
 })

@@ -19,11 +19,11 @@ const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const webkitPath = process.env['PLAYWRIGHT_WEBKIT'] ?? (fs.existsSync(path.join(cache, 'webkit-2248/pw_run.sh')) ? path.join(cache, 'webkit-2248/pw_run.sh') : undefined)
 const ready = Boolean(webkitPath) && fs.existsSync(path.join(webDir, 'index.html'))
 
-const HEAD = ['Measure', 'Lost pings to the hub', 'Total time offline', 'Typical ping to the hub', 'Download / upload']
+const HEAD = ['Measure', 'Share of loaves burnt', 'Total time cooling', 'Typical wait at a table', 'Rye flour / sugar']
 const ROWS = [
-  ['Last 5 h', '**4.2%**', '**9 minutes**, over 44 short drops', '**3.9 ms**', '**93 / 62 Mbps** (peak 135)'],
-  ['Yesterday afternoon', '41%', '88 minutes', '7.9 ms', '16 / 10'],
-  ['Old 24 h baseline', '12%', '63 minutes', '5.4 ms', '25 / 17'],
+  ['Week one', '**2.5%**', '**6 minutes**, over 30 small trays', '**12.5 s**', '**80 / 40 bags** (peak 120)'],
+  ['Saturday market day', '35%', '70 minutes', '30.5 s', '20 / 15'],
+  ['Old recipe, small', '15%', '50 minutes', '20.5 s', '30 / 10'],
 ]
 const MARKDOWN = [`| ${HEAD.join(' | ')} |`, `|${HEAD.map(() => '---').join('|')}|`, ...ROWS.map((r) => `| ${r.join(' | ')} |`)].join('\n')
 const CONTAINER = {
@@ -32,14 +32,14 @@ const CONTAINER = {
 }
 
 // A two-column comparison sent as a container (titled groups), as on a phone: its number column
-// under a short header ("kWh a day") must stay as wide as the header, never a letter a line.
-const KWH = {
+// under a short header ("Rye a day") must stay as wide as the header, never a letter a line.
+const RYE = {
   flags: 1 << 15,
-  components: [{ type: 17, components: [['Occupied, 11 Apr to 27 Nov (231 days)', '45'], ['Empty, since 28 Nov', '10'], ['Difference (most you two can have used)', '34']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**kWh a day** ${value}` }]) }],
+  components: [{ type: 17, components: [['Big ovens, 3 Jan to 14 May (132 days)', '60'], ['Small, since 15 May', '25'], ['Difference (most a baker can have sold)', '35']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**Rye a day** ${value}` }]) }],
 }
 
 // As wide as a phone's message; and one far wider, in a file.
-const DAYS = ['| December | Hours | One | Two |', '|---|---|---|---|', ...[24, 26, 27, 28].map((d) => `| Day ${d} | 09:00 to 22:00 | €1${d} | €2${d} |`)].join('\n')
+const DAYS = ['| February | Hours | One | Two |', '|---|---|---|---|', ...[10, 12, 13, 14].map((d) => `| Day ${d} | 08:00 to 17:00 | €5${d} | €6${d} |`)].join('\n')
 const FILE = { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${MARKDOWN}`) }] }
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -55,7 +55,7 @@ beforeAll(async () => {
   hub = new Hub({ paths: t.paths, config: initHub(t.paths, { localAccess: 'open' }), port: 0, webDir })
   await hub.start()
   demo = await startDemoBot(hub)
-  for (const [name, message] of Object.entries({ markdown: MARKDOWN, container: CONTAINER, kwh: KWH, days: DAYS, file: FILE })) {
+  for (const [name, message] of Object.entries({ markdown: MARKDOWN, container: CONTAINER, rye: RYE, days: DAYS, file: FILE })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(message as never)
     threads[name] = thread.id
@@ -144,7 +144,7 @@ test.skipIf(!ready)('WebKit on a phone: a short header over a number column stay
   try {
     const p = await ctx.newPage()
     p.setDefaultTimeout(15_000)
-    await visit(p, `http://localhost:${hub.port}/#/c/${threads['kwh']}`)
+    await visit(p, `http://localhost:${hub.port}/#/c/${threads['rye']}`)
     const wrap = p.locator('.md-table-wrap').first()
     await wrap.waitFor()
     await p.evaluate(() => document.fonts.ready)
@@ -155,7 +155,7 @@ test.skipIf(!ready)('WebKit on a phone: a short header over a number column stay
       const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
       return { text: th.textContent, lines, text_w: range.getBoundingClientRect().width, cell: th.getBoundingClientRect().width, scroll: el.scrollWidth - el.clientWidth }
     })
-    expect(m.text).toBe('kWh a day')
+    expect(m.text).toBe('Rye a day')
     expect(m.lines).toBe(1)
     expect(m.cell).toBeGreaterThanOrEqual(m.text_w)
     expect(m.scroll).toBe(0)

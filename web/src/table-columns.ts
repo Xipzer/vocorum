@@ -11,8 +11,8 @@ export function cellText(cell: string): string {
 }
 
 // A number with an optional sign, currency and unit ("1m 13s" counts as one), or two of them as a
-// range or pair ("93 / 62 Mbps", "£180–£420", "3–10 s"), optionally with a short note in brackets
-// ("(peak 135)"). Dates and times are not numbers here: they read left to right.
+// range or pair ("80 / 40 bags", "£150–£250", "3–10 s"), optionally with a short note in brackets
+// ("(peak 120)"). Dates and times are not numbers here: they read left to right.
 const NUMBER = String.raw`[~≈<>≤≥±+\-−]?\s?[$£€¥]?(?:\d{1,3}(?:[,\u202f]\d{3})+|\d+)(?:[.,]\d+)?`
 const UNIT = String.raw`(?:\s?(?:%|‰|×|°[CF]?|[A-Za-zµμ]{1,9}(?:\/[A-Za-z]{1,4})?))?`
 const VALUE = String.raw`${NUMBER}${UNIT}(?:\s\d+(?:[.,]\d+)?\s?[A-Za-zµμ]{1,4}){0,2}`

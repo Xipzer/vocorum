@@ -19,14 +19,14 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
   .map(s => path.join(cache, s, 'chrome-linux64/chrome')).find(s => fs.existsSync(s)) : undefined)
 const ready = Boolean(executablePath) && fs.existsSync(path.join(webDir, 'index.html'))
 
-const NETWORK = [
-  "**It's much better since the fixes, but not perfect.** Over the last 5 hours:",
+const BAKES = [
+  "**The new oven is better than the old one, but not perfect.** Over the first week:",
   '',
-  '| Measure | Lost pings to the hub | Total time offline | Typical ping to the hub | Download / upload |',
+  '| Measure | Share of loaves burnt | Total time cooling | Typical wait at a table | Rye flour / sugar |',
   '|---|---|---|---|---|',
-  '| Last 5 h | **4.2%** | **9 minutes**, over 44 short drops | **3.9 ms** | **93 / 62 Mbps** (peak 135) |',
-  '| Yesterday afternoon | 41% | 88 minutes | 7.9 ms | 16 / 10 |',
-  '| Old 24 h baseline | 12% | 63 minutes | 5.4 ms | 25 / 17 |',
+  '| Week one | **2.5%** | **6 minutes**, over 30 small trays | **12.5 s** | **80 / 40 bags** (peak 120) |',
+  '| Saturday market day | 35% | 70 minutes | 30.5 s | 20 / 15 |',
+  '| Old recipe, small | 15% | 50 minutes | 20.5 s | 30 / 10 |',
 ].join('\n')
 
 const services = ['gateway', 'uploads', 'search', 'billing', 'auth', 'media']
@@ -40,11 +40,11 @@ const WIDE = [
 
 // The same table as Kimaki sends it (Discord cannot draw tables): a Components V2 container of
 // "**Header** value" groups, one per column, split by separators.
-const HEAD = ['Measure', 'Lost pings to the hub', 'Total time offline', 'Typical ping to the hub', 'Download / upload']
+const HEAD = ['Measure', 'Share of loaves burnt', 'Total time cooling', 'Typical wait at a table', 'Rye flour / sugar']
 const ROWS = [
-  ['Last 5 h', '**4.2%**', '**9 minutes**, over 44 short drops', '**3.9 ms**', '**93 / 62 Mbps** (peak 135)'],
-  ['Yesterday afternoon', '41%', '88 minutes', '7.9 ms', '16 / 10'],
-  ['Old 24 h baseline', '12%', '63 minutes', '5.4 ms', '25 / 17'],
+  ['Week one', '**2.5%**', '**6 minutes**, over 30 small trays', '**12.5 s**', '**80 / 40 bags** (peak 120)'],
+  ['Saturday market day', '35%', '70 minutes', '30.5 s', '20 / 15'],
+  ['Old recipe, small', '15%', '50 minutes', '20.5 s', '30 / 10'],
 ]
 const CONTAINER = {
   flags: 1 << 15,
@@ -52,20 +52,20 @@ const CONTAINER = {
 }
 
 // A two-column comparison sent as a container (titled groups), as on a phone: its number column
-// under a short header ("kWh a day") must stay as wide as the header, never a letter a line.
-const KWH = {
+// under a short header ("Rye a day") must stay as wide as the header, never a letter a line.
+const RYE = {
   flags: 1 << 15,
-  components: [{ type: 17, components: [['Occupied, 11 Apr to 27 Nov (231 days)', '45'], ['Empty, since 28 Nov', '10'], ['Difference (most you two can have used)', '34']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**kWh a day** ${value}` }]) }],
+  components: [{ type: 17, components: [['Big ovens, 3 Jan to 14 May (132 days)', '60'], ['Small, since 15 May', '25'], ['Difference (most a baker can have sold)', '35']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**Rye a day** ${value}` }]) }],
 }
 
-const PAIR = ['| Bucket | Alerts |', '|---|---|', '| 2 or more | 697 |', '| None | 8,018 |'].join('\n')
+const PAIR = ['| Basket | Orders |', '|---|---|', '| 2 or more | 512 |', '| None | 6,204 |'].join('\n')
 
 // Short values in four columns: as wide as a phone's message, not wider.
-const DAYS = ['| December | Hours | One | Two |', '|---|---|---|---|', ...[24, 26, 27, 28, 29, 30].map((d) => `| Day ${d} | 09:00 to 22:00 | €1${d} | €2${d} |`)].join('\n')
+const DAYS = ['| February | Hours | One | Two |', '|---|---|---|---|', ...[10, 12, 13, 14, 15, 16].map((d) => `| Day ${d} | 08:00 to 17:00 | €5${d} | €6${d} |`)].join('\n')
 const SENTENCES = ['| What was asked for there | What was done about it |', '|---|---|', '| The list keeps its place when a new message arrives below | It holds the first row he sees, and counts what came |', '| A long name does not push the time off the row | The name is cut with dots, the time stays |'].join('\n')
 
-const EMPTY = '| Checked at | Date | Option | Fare |\n|---|---|---|---|\n|  |  |  |  |'
-const HEADERS = ['| Computer | Typical ping to the hub | Longest time offline |', '|---|---|---|', '| Upstairs | 3 ms | 9 s |', '| Downstairs | 8 ms | 88 s |'].join('\n')
+const EMPTY = '| Counted at | Tray | Recipe | Cost |\n|---|---|---|---|\n|  |  |  |  |'
+const HEADERS = ['| Shop | Typical wait at a table | Longest time cooling |', '|---|---|---|', '| Old town | 4 min | 7 h |', '| Market row | 6 min | 66 h |'].join('\n')
 const MANY = Array.from({ length: 150 }, (_, n) => `Step ${n}\n\n| step | ms |\n|---|---|\n| build | ${n} |`).join('\n\n')
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -106,7 +106,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   origin = `http://localhost:${hub.port}`
   cookie = (await pairedDevice(hub, 'Table layout')).cookie!
-  for (const [name, text] of Object.entries({ network: NETWORK, wide: WIDE, pair: PAIR, container: CONTAINER, kwh: KWH, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, many: MANY, quoted: NETWORK.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${NETWORK}`) }] } })) {
+  for (const [name, text] of Object.entries({ bakes: BAKES, wide: WIDE, pair: PAIR, container: CONTAINER, rye: RYE, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, many: MANY, quoted: BAKES.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${BAKES}`) }] } })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(text as never)
     threads[name] = thread.id
@@ -122,7 +122,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-for (const [width, thread] of [[1440, 'network'], [3840, 'network']] as const) {
+for (const [width, thread] of [[1440, 'bakes'], [3840, 'bakes']] as const) {
   test.skipIf(!ready)(`at ${width}px headers and numbers stay on one line and number columns sit on the right (${thread})`, async () => {
     const p = await open(width, 900, thread)
     try {
@@ -139,7 +139,7 @@ for (const [width, thread] of [[1440, 'network'], [3840, 'network']] as const) {
         expect(Math.abs(c.right - c.cellRight), `"${c.text}" ends on the column's right edge`).toBeLessThan(1)
       }
       const labels = all.filter((c) => c.scope === 'row')
-      expect(labels.map((c) => c.text)).toEqual(['Last 5 h', 'Yesterday afternoon', 'Old 24 h baseline'])
+      expect(labels.map((c) => c.text)).toEqual(['Week one', 'Saturday market day', 'Old recipe, small'])
       for (const c of labels) expect(c.weight).toBeGreaterThanOrEqual(500)
       const wrap = await p.locator('.md-table-wrap').first().evaluate((el) => ({ more: el.dataset['more'] ?? null, scroll: el.scrollWidth - el.clientWidth, boxed: Boolean(el.closest('.container')), card: getComputedStyle(el.parentElement!).borderTopWidth }))
       // A markdown table has no card box around it.
@@ -171,7 +171,7 @@ test.skipIf(!ready)('a table sent as a container stays as Discord\'s cards: a re
     })))
     expect(cards).toHaveLength(4)
     for (const card of cards) {
-      expect(card.map((r) => r.label)).toEqual(['Measure', 'Last 5 h', 'Yesterday afternoon', 'Old 24 h baseline'])
+      expect(card.map((r) => r.label)).toEqual(['Measure', 'Week one', 'Saturday market day', 'Old recipe, small'])
       for (const r of card) expect([r.weight, r.sameLine, r.after]).toEqual([700, true, true])
     }
   } finally {
@@ -199,7 +199,7 @@ test.skipIf(!ready)('a table wider than its message scrolls sideways, and the hi
 })
 
 test.skipIf(!ready)('in a narrow message on a wide screen, each row of a table is a card; a two-column table stays a table', async () => {
-  for (const [thread, cards] of [['network', true], ['pair', false]] as const) {
+  for (const [thread, cards] of [['bakes', true], ['pair', false]] as const) {
     const p = await open(1440, 900, thread)
     try {
       const wide = await p.locator('.md-table tbody tr').first().evaluate((tr) => getComputedStyle(tr).display)
@@ -225,8 +225,8 @@ test.skipIf(!ready)('in a narrow message on a wide screen, each row of a table i
         continue
       }
       expect(m.display).toBe('grid')
-      expect(m.title).toBe('Last 5 h')
-      expect(m.label).toBe('"Lost pings to the hub"')
+      expect(m.title).toBe('Week one')
+      expect(m.label).toBe('"Share of loaves burnt"')
       expect(m.valueAlign).toBe('left')
       expect(m.value.top).toBeGreaterThanOrEqual(m.titleBottom)
       expect(m.scroll).toBe(0)
@@ -241,7 +241,7 @@ test.skipIf(!ready)('in a narrow message on a wide screen, each row of a table i
 const shapes = (p: Page) => p.locator('.md-table-wrap').evaluateAll((all) => all.map((el) => [getComputedStyle(el.querySelector('tbody tr')!).display, el.scrollWidth - el.clientWidth]))
 
 test.skipIf(!ready)('on a phone a table that fits stays a table, and one that does not is cards, in a message, a quote and a file', async () => {
-  for (const [thread, want] of [['days', [['table-row', 0]]], ['sentences', [['table-row', 0]]], ['headers', [['table-row', 0]]], ['empty', [['table-row', 0]]], ['network', [['grid', 0]]], ['quoted', [['grid', 0]]], ['file', [['table-row', 0], ['grid', 0]]]] as const) {
+  for (const [thread, want] of [['days', [['table-row', 0]]], ['sentences', [['table-row', 0]]], ['headers', [['table-row', 0]]], ['empty', [['table-row', 0]]], ['bakes', [['grid', 0]]], ['quoted', [['grid', 0]]], ['file', [['table-row', 0], ['grid', 0]]]] as const) {
     const p = await open(390, 844, thread)
     try { expect(await shapes(p), thread).toEqual(want) } finally { await p.context().close() }
   }
@@ -269,8 +269,8 @@ test.skipIf(!ready)('a table is asked again whether it fits when the screen turn
     await p.setViewportSize({ width: 390, height: 844 })
     await expect.poll(() => shapes(p)).toEqual([['table-row', 0]])
     const sent = (await demo.kimaki.threads.fetch(threads['days']!))!
-    const message = (await sent.messages.fetch({ limit: 5 })).find((m) => m.content.includes('December'))!
-    await message.edit(DAYS.replace('09:00 to 22:00', 'From nine in the morning until it closes at ten in the evening'))
+    const message = (await sent.messages.fetch({ limit: 5 })).find((m) => m.content.includes('February'))!
+    await message.edit(DAYS.replace('08:00 to 17:00', 'From eight in the morning until it closes at five in the evening'))
     await expect.poll(() => shapes(p)).toEqual([['grid', 0]])
     await message.edit(`${DAYS}\n\nAnd that is all of them.`)
     await p.getByText('And that is all of them.').waitFor()
@@ -299,7 +299,7 @@ test.skipIf(!ready)('a message with 150 tables is styled a few times as it opens
 })
 
 test.skipIf(!ready)('on a phone a short header over a number column stays on one line, the column as wide as it', async () => {
-  const p = await open(390, 844, 'kwh')
+  const p = await open(390, 844, 'rye')
   try {
     const m = await p.locator('.md-table-wrap').first().evaluate((el) => {
       const th = el.querySelector('thead th.num')!
@@ -309,7 +309,7 @@ test.skipIf(!ready)('on a phone a short header over a number column stays on one
       const right = el.getBoundingClientRect().right
       return { text: th.textContent, lines, textW: range.getBoundingClientRect().width, cell: th.getBoundingClientRect().width, inside: th.getBoundingClientRect().right <= right + 0.5, scroll: el.scrollWidth - el.clientWidth }
     })
-    expect(m.text).toBe('kWh a day')
+    expect(m.text).toBe('Rye a day')
     expect(m.lines).toBe(1)
     expect(m.cell).toBeGreaterThanOrEqual(m.textW)
     expect(m.inside).toBe(true)

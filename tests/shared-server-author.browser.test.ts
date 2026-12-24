@@ -46,7 +46,7 @@ beforeAll(async () => {
   const guild = runner.guilds.cache.get(t.config.guildId)!
   const plain = (await guild.channels.create({ name: 'Text Channels', type: ChannelType.GuildCategory })) as CategoryChannel
   const general = (await guild.channels.create({ name: 'general', type: ChannelType.GuildText, parent: plain.id })) as TextChannel
-  mine = (await general.threads.create({ name: 'annex network' })) as ThreadChannel
+  mine = (await general.threads.create({ name: 'harbour network' })) as ThreadChannel
   await mine.send('The DHCP fixes worked.')
   theirs = (await ((await peer.channels.fetch(general.id)) as TextChannel).threads.create({ name: 'backup queue' })) as ThreadChannel
   await theirs.send('The backup queue is clear.')

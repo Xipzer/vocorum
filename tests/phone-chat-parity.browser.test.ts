@@ -48,19 +48,19 @@ beforeAll(async () => {
   owner = await pairedDevice(t.hub, 'iphone'); demo = await startDemoBot(t.hub); browser = await chromium.launch({ executablePath: chrome })
   const ch = demo.website, me = t.hub.options.config.ownerUserId
   const say = (content: string, extra: Record<string, unknown> = {}) => t.hub.twin.simulateUserMessage({ channelId: ch.id, userId: me, content, ...extra })
-  m.first = await say('Can you check the meter readings and tell me what the empty flat uses a day?')
-  m.second = await say('The spreadsheet is in the evidence folder.')
-  m.answer = await ch.send('The empty flat uses **about 10.8 kWh a day**, not 20. The occupied months ran at 45 a day, so the difference is at most 34.\n\nI saved the chart next to the spreadsheet.\n-# *master ⋅ 1m 18s ⋅ 12% ⋅ claude-opus-5-5*')
-  m.reply = await say('Good. Which months were the highest?', { messageReference: { message_id: m.answer.id, channel_id: ch.id } })
+  m.first = await say('Can you check the oven log and tell me how many loaves the corner shop bakes?')
+  m.second = await say('The order list is in the recipes folder now.')
+  m.answer = await ch.send('The corner shop bakes **about 62 loaves a day**, not 90. The summer weeks ran at 75 a day, so the oven has room for 15.\n\nI saved the chart next to the order list.\n-# *master ⋅ 2m 05s ⋅ 20% ⋅ claude-opus-5-5*')
+  m.reply = await say('Good. Which weekdays are busiest now?', { messageReference: { message_id: m.answer.id, channel_id: ch.id } })
   m.pictures = await ch.send({ content: 'The three charts:', files: [picture('a.png', [40, 110, 170]), picture('b.png', [170, 80, 40]), picture('c.png', [50, 150, 80])] })
   m.link = await ch.send({ content: 'https://docs.example/guide', embeds: [{ title: 'Setting up the hub', url: 'https://docs.example/guide', description: 'How to set up the hub on one computer, then add phones and laptops over the private network.', color: 0x3ba55d }] })
-  m.reacted = await ch.send('January and February were the highest, both above 50 a day.')
-  m.quiet = await ch.send('-# prompt cache miss: 7k of 228k tokens cached, 49m 53s after the last request')
+  m.reacted = await ch.send('Fridays and Saturdays are the busiest, both above 80 a day.')
+  m.quiet = await ch.send('-# prompt cache miss: 5k of 140k tokens cached, 20m 10s after the last request')
   m.quoted = await say('Thanks, that is clear.', { messageReference: { message_id: m.answer.id, channel_id: ch.id } })
-  m.plain = await ch.send('-# Queued message sent\n-# The occupied months ran at 45 a day and the empty ones at about 10.8, so the most you two can have used is 34.\nNoted. I will put the chart in the case brief and tell you when it is filed.')
-  const starter = await say('Electricity figures for the case')
-  const created = await ch.threads.create({ name: 'Electricity and viewings dispute, figures for the case', startMessage: starter.id })
-  await created.send('The figures are in the case brief.')
+  m.plain = await ch.send('-# Queued message sent\n-# The summer weeks ran at 75 a day and the winter ones at about 62, so the oven can take another 15 a day at most.\nNoted. I will put the chart in the baking plan and tell you when it is done.')
+  const starter = await say('Loaf counts for the baking plan')
+  const created = await ch.threads.create({ name: 'Little rolls and tins of fruit, trays for a big market', startMessage: starter.id })
+  await created.send('The counts are in the baking plan.')
   thread = created
   const react = (id: string, emoji: string) => owner.json(`/client/channels/${ch.id}/messages/${id}/reactions/${encodeURIComponent(emoji)}`, { method: 'PUT' })
   await react(m.reacted.id, '👍'); await react(m.reacted.id, '👀')
@@ -154,7 +154,7 @@ test.skipIf(!ready)('phone chat: the scene, measured', async () => {
   }
   expect(threaded.sub!.top - threaded.title!.bottom).toBe(3)
   // A thread is named in quotes in the message box; a long name loses its end and the closing quote.
-  expect(threaded.placeholder).toBe('Message "Electricity and viewi…')
+  expect(threaded.placeholder).toBe('Message "Little rolls and tins…')
   expect(channel.placeholder).toBe('Message #website')
 
   // Rows: the avatar level with the top of the name line, the time on the name's baseline, the
