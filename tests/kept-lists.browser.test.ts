@@ -1,5 +1,5 @@
-// Without a connection a chat's pins, links and members are what they were last (Xipz, 22 Dec 19:12: "whenever
-// there's no connection, you don't show anything"), and they are read again by themselves when the hub is back.
+// Without a connection a chat's pins, links and members are what they were last (before, nothing
+// was shown), and they are read again by themselves when the hub is back.
 // Once his rights in the chat have changed nothing of them is shown.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'

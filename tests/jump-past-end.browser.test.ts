@@ -1,7 +1,7 @@
 // Jump to present in a long agent thread ends with the newest message at the bottom, never past it
-// (Xipz's iPhone, 12 Dec 20:50, item 126). He had read far back through the Vocorum coordinator
-// thread (1,181 rows loaded), came back to the app and tapped the down arrow: the whole chat went
-// blank, only the agent's working line and the message box showing, until he dragged the list.
+// (item 126, on an iPhone). Far back in a long agent
+// thread (1,181 rows loaded), after a return to the app, a tap on the down arrow turned the whole chat
+// blank, only the agent's working line and the message box showing, until the list was dragged.
 // Back at the newest, the list lets its old pages go (store.ts trimMessages, 1,181 rows to 200 in
 // one render): the list became far shorter than where its view stood. WebKit fits the view to a
 // shorter list only when no touch on it counts as under way (RenderLayerScrollableArea::
@@ -9,7 +9,7 @@
 // drawn there, and scrollTop reads past the end too. The list held itself at the end only when it
 // was short of it (follow.ts keep), so it left the view there.
 //
-// Chromium always fits the view, so these tests stand in for WebKit as his phone runs it: the
+// Chromium always fits the view, so these tests stand in for WebKit as a phone runs it: the
 // list's scrollTop is kept where it was when the list gets shorter under it, until the page places
 // the view itself or the reader moves it, as WebKit does while it counts a touch as under way.
 // Phone as the app (fold-kit's ios page), in Chromium.
@@ -79,7 +79,7 @@ const endGap = (p: Page) => history(p).evaluate((el) => {
   return Math.round(el.scrollTop + el.clientHeight - (last.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop))
 })
 
-// The thread opened on his phone, read back to its start (every page loaded), then down by hand to
+// The thread opened on a phone, read back to its start (every page loaded), then down by hand to
 // a screen in its newest stretch: the arrow is up and the list holds far more than it keeps there.
 // Its event socket can be held closed, as the app's is while it is in the background.
 async function readBack() {

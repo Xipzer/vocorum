@@ -1,4 +1,4 @@
-// A finger that holds the mic, and a browser that loses it. On his iPhone (22 Dec, 19:08) the page heard the
+// A finger that holds the mic, and a browser that loses it. On an iPhone the page heard the
 // finger leave and the button did not: the padlock and "Release to Lock" stood over a recording nobody held.
 // With no finger on the glass a hold is never shown, whatever the browser loses: let go on the lock it goes on
 // hands-free, let go on the bar it is sent, on the bin dropped, and an end nobody heard sends and drops nothing.
@@ -137,7 +137,7 @@ test.skipIf(!behaviour)('no word of the finger at all: the app saying it left, o
   } finally { await p.context().close() }
 }, 60_000)
 
-// Xipz, 23 Dec: "the voice memo haptics seem to stop after the first one". What the page asks for, each time; iOS's part
+// The voice memo haptics stopped after the first one. What the page asks for, each time; iOS's part
 // (it mutes them while a microphone is open, unless told not to) is the app's (Mic.swift).
 test.skipIf(!behaviour)('ten voice notes in a row: every hold, lock and bin asks for its tap, also one too fast to be seen on the lock', async () => {
   const p = await scene({ live: 40 })

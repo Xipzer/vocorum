@@ -198,8 +198,8 @@ test.skipIf(!ready)('phone: the new-messages bar is 45pt of medium 14 with a 12p
   }
 }, 60_000)
 
-// Discord's iPad bar is its iPhone's (his iPad crop of 25 Nov, read at its own scale: 44 to 47pt with
-// 14pt type; read as 2x it gave the 58pt of semibold 16 this bar had, which he saw as too large).
+// Discord's iPad bar is its iPhone's (an iPad crop, read at its own scale: 44 to 47pt with
+// 14pt type; read as 2x it gave the 58pt of semibold 16 this bar had, which was too large).
 test.skipIf(!ready)("tablet: the new-messages bar is the phone's, 45pt of medium 14, either way up", async () => {
   for (const viewport of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }, { width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) {
     const page = await open(`${unread}/${newest}`, { viewport, unfocused: true })

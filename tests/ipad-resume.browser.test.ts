@@ -1,4 +1,4 @@
-// Back in the app after another app was in front (his iPad, Smart Keyboard attached): whatever
+// Back in the app after another app was in front (an iPad, Smart Keyboard attached): whatever
 // the keyboard left (a docked height, a frame scrolled to show the box, the app's last word of a
 // keyboard that is gone) is measured again, and the chat's header, the box and the user panel are
 // on the screen.

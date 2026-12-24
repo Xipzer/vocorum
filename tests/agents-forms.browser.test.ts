@@ -1,5 +1,5 @@
 // The forms agents left beside their threads, in Agents under Waiting. A thread is one row and one in every count (the
-// button, the tab, the head of the list), whatever waits in it. He missed two of them for most of a day (22 Dec).
+// button, the tab, the head of the list), whatever waits in it. Before, the forms were easy to miss.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'

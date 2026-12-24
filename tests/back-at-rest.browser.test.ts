@@ -137,7 +137,7 @@ for (const [where, all] of [['in a chat', IN_CHAT], ['in the list', IN_LIST]] as
     } finally { await p.context().close() }
   }, 240_000)
 
-// A notification that comes while his finger holds the chat half way back (reported 9 and 12 Dec: a shadow stayed, and
+// A notification that comes while his finger holds the chat half way back (before, a shadow stayed, and
 // the chat stood half way). It changes the list under the chat and stands over both.
 test.skipIf(!behaviour || engine !== 'chromium')('as the app on a phone, a notification in mid swipe back leaves nothing behind, whether he goes back or gives it up', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })

@@ -1,5 +1,5 @@
 // Something on its way is shown by the loading mark or by outlines of its rows (LoadingRows.tsx), never by the word
-// Loading (Xipz, 24 Nov). The word is only heard, as a label.
+// Loading. The word is only heard, as a label.
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'

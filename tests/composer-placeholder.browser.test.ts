@@ -1,4 +1,4 @@
-// The message box's placeholder on a phone (his iPhone, 19 Dec, 12:05: a thread's box said only "M…").
+// The message box's placeholder on a phone (before, a thread's box said only "M…").
 // It is fitted to the field's width at a word, with an ellipsis, as a textarea's own text-overflow
 // cannot reach a placeholder (fit-line.ts). A voice note recorded or thrown away puts a new field in
 // the row; the old field's width was then read from a field no longer on the page (NaN), so nothing

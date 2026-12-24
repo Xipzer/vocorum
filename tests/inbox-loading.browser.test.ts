@@ -7,7 +7,7 @@ import { wholeState } from './helpers.ts'
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
-// A phone's Inbox has no tabs (Discord Notifications, 19 Dec): For you is its one page, so there is no tab to pick.
+// A phone's Inbox has no tabs (as Discord's Notifications): For you is its one page, so there is no tab to pick.
 const forYou = (panel: Locator, size: string) => size === 'phone' ? Promise.resolve() : panel.getByRole('tab', { name: 'For you' }).click()
 
 test.skipIf(!ready)('a reminder in an inaccessible channel cannot navigate away from the current draft', async () => {
@@ -330,7 +330,7 @@ for (const [size, endpoint, tab] of [
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.inbox-button').first().click()
       const panel = p.locator('.inbox-panel')
-      // A touch tablet's Inbox is the phone's page too, in the bell's popover (Navigation's iPad policy, 19 Dec).
+      // A touch tablet's Inbox is the phone's page too, in the bell's popover (Navigation's iPad policy).
       if (size === 'desktop') {
         await panel.getByRole('tab', { name: 'Mentions' }).click()
         await panel.getByText('No mentions').waitFor()
@@ -389,7 +389,7 @@ for (const size of ['desktop', 'phone', 'tablet'] as const) {
         }
       }
       // A phone's and a touch tablet's Inbox is For you alone (no tabs; the tablet's in the bell's popover,
-      // Navigation's iPad policy, 19 Dec): its page says pending, failed and empty itself.
+      // Navigation's iPad policy): its page says pending, failed and empty itself.
       const phone = size !== 'desktop'
       if (phone) await panel.locator('.panel-body.notifications').waitFor()
       else await panel.getByRole('tab', { name: 'For you', selected: true }).waitFor()

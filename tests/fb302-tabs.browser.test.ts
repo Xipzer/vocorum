@@ -37,7 +37,7 @@ for (const phone of [false, true]) {
       const drawers = [
         { ...agents, pick: 'Done', first: '' },
         { button: p.locator('.machines-button'), panel: p.locator('.machines-panel'), pick: 'Logs', first: '' },
-        // A phone's Inbox has no tabs to keep (Discord Notifications, 19 Dec): its one page every time.
+        // A phone's Inbox has no tabs to keep (as Discord's Notifications): its one page every time.
         ...phone ? [] : [{ button: p.locator('.inbox-button').first(), panel: p.locator('.inbox-panel'), pick: 'Unreads', first: '' }],
       ]
       // Its X where it has one (the Inbox dropdown on a computer has none), else Escape.

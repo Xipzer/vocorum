@@ -1,4 +1,4 @@
-// What a surface shows while it is read (Xipz, 22 Dec 19:12: "there's no loading indication"): nothing for a moment,
+// What a surface shows while it is read: nothing for a moment,
 // then the outline of what comes, in its place; never "nothing here" before that is known. Opened again it shows
 // what it held last at once. What could not be read says so, with Retry.
 import { afterAll, beforeAll, expect, test } from 'vitest'

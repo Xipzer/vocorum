@@ -154,7 +154,7 @@ test.skipIf(!behaviour)('a member keeps only the faces he may see, and none afte
   } finally { await context.close(); await owner.context().close() }
 }, 90_000)
 
-// His iPhone on the Underground: the hub is not refused, it never answers.
+// An iPhone on a train in a tunnel: the hub is not refused, it never answers.
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: with a hub that never answers, a face the device has is drawn and one it lacks is a letter, never an empty circle`, async () => {
   const p = await f.page(size)
   try {

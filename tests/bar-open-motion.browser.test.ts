@@ -1,6 +1,6 @@
 // What the list's bar opens comes in one way only, as Discord's iPhone app brings its pages up from
 // that bar. Settings opened straight on a section (Updates from the arrow, Invite) rose as a drawer
-// while the section was also pushed in from the right, so it came in diagonally (Xipz, 21 Dec, the
+// while the section was also pushed in from the right, so it came in diagonally (seen with the
 // Updates arrow). Measured frame by frame as the app on a phone, keyboard over the page, in both themes.
 import fs from 'node:fs'
 import path from 'node:path'

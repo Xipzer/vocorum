@@ -20,7 +20,7 @@ let f: Fold
 let work: ThreadChannel
 
 // A picture as the page carries it: inlined. BRIEFING_PICTURES names real before and after
-// stills for the screens sent to Xipz; the tests use drawn ones.
+// stills for the screens; the tests use drawn ones.
 async function picture(colour: string, label: string, file?: string) {
   const { default: sharp } = await import('sharp')
   const png = file && fs.existsSync(file)
@@ -224,7 +224,7 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   await p.context().close()
 }, 120_000)
 
-// His film, 22 Dec: two fingers slid the page sideways and it stayed there, its left edge cut off. Longer words than
+// Before, two fingers slid the page sideways and it stayed there, its left edge cut off. Longer words than
 // the screen, in every part that takes them.
 test.skipIf(!behaviour || !kit)("on a computer the page's own scrollbar is the app's narrow one, in every theme; a phone keeps its own", async () => {
   const bar = (p: Page) => p.frameLocator('.wsp-frame').locator('html').evaluate((el) => ({ width: getComputedStyle(el, '::-webkit-scrollbar').width, track: getComputedStyle(el, '::-webkit-scrollbar-track').backgroundColor }))
@@ -510,7 +510,7 @@ test.skipIf(!behaviour || !kit)("a page of kit v2 or later (a Briefing) is told 
   await p.context().close()
 }, 90_000)
 
-// Stills for Xipz: both themes, desktop and phone; fresh, answering, a picture, sent, an earlier version.
+// Stills: both themes, desktop and phone; fresh, answering, a picture, sent, an earlier version.
 for (const theme of ['vocorum', 'og'] as const) {
   for (const size of ['desktop', 'phone'] as const) {
     test.skipIf(!stills || !kit)(`stills: Briefing, ${theme}, ${size}`, async () => {

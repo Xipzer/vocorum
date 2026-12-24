@@ -1,6 +1,6 @@
-// Search on his iPad with its keyboard and trackpad (Xipz, 23 Dec 02:06): "back button highlight/container too
-// large here and that weird thing shows in the top left whilst dismissing the search, it says skip to the
-// conversation and disappears once I let go".
+// Search on an iPad with a keyboard and trackpad: the back button's highlight was too
+// large, and while the search was dragged away the skip link ("Skip to the
+// conversation") showed at the top left until it was let go.
 // The page under a dragged page goes along with it by a transform. The skip link and the notices lie beside the
 // panes, and got that transform too, in place of the one that keeps the link off the screen.
 import type { Page } from 'playwright-core'

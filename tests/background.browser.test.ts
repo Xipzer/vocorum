@@ -164,7 +164,7 @@ for (const motion of ['full', 'reduce'] as const) test.skipIf(!ready)(`${motion 
   } finally { await p.context().close() }
 })
 
-// Seen on his iPhone, six times on 23 Dec 2026: "working · 3m" fell to "working · 0s" as the run ended and its subagents went on.
+// Seen on an iPhone: "working · 3m" fell to "working · 0s" as the run ended and its subagents went on.
 test.skipIf(!ready)('the time of a run never begins anew as its subagents go on without it', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Compare the maps' })
   await thread.send('Two of them read along.')

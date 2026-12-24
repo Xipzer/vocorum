@@ -1,4 +1,4 @@
-// A short flick on the iPad's trackpad near the newest message runs on to its end (his film, 21 Dec: the
+// A short flick on the iPad's trackpad near the newest message runs on to its end (before, the
 // glide after it was missing). On an iPad a position the page writes ends the system's glide there, so while
 // the list moves the page writes none. A test browser has no glide of its own: the flick is 100 px in 0.15 s
 // and then the wheel events the system goes on sending, about 700 px in 1.1 s.

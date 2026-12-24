@@ -1,5 +1,5 @@
 // A long press is one thing, decided in one place (web/src/gesture.ts hold()), for every surface.
-// Xipz, on his iPhone: pinching and moving a picture about in the viewer fired a long press (the
+// On an iPhone, pinching and moving a picture about in the viewer fired a long press (the
 // haptic, and the picture's sheet with Copy Image) in the middle of the gesture. A hold ends the
 // moment a second finger lands, wherever it lands and even when both land together, and the
 // moment the finger moves past the slop; it never fires during a pinch or a pan, nor while one of
@@ -158,7 +158,7 @@ test.skipIf(!ready)('viewer: two fingers that land together, one on the picture 
   await page.context().close()
 }, 60_000)
 
-// Chromium sends fingers that land together as two touchstarts, one after the other; WebKit (his
+// Chromium sends fingers that land together as two touchstarts, one after the other; WebKit (an
 // iPhone) sends one touchstart that holds both. Its events, as WebKit orders them: the pointers
 // come down, then the one touchstart.
 test.skipIf(!ready)('viewer: two fingers in one touchstart, as WebKit sends fingers that land together, are a pinch and never a long press', async () => {

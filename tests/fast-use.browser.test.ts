@@ -1,4 +1,4 @@
-// Fast use (F111, Xipz: "many surfaces malfunction under real, fast use where Discord never breaks").
+// Fast use (F111): many surfaces malfunctioned under it.
 // The input surfaces driven as a hurried person drives them, on a phone as the app and on a desktop,
 // in Chromium and WebKit (FOLD_ENGINE=webkit): taps spammed and landing during animations, a second
 // send before the first is answered, the screen turned and the keyboard moved mid-gesture, and the
@@ -176,7 +176,7 @@ for (const mode of ['phone', 'desktop'] as const) {
     await p.context().close()
   }, 90_000)
 
-  // Xipz, 15 Dec: "infinite loop where the last character ... is restored". A keyboard on the glass sends
+  // The last character was restored in an infinite loop. A keyboard on the glass sends
   // edits and no Backspace key; one held down takes a word at a time, and its delete repeats on an empty box.
   test.skipIf(!behaviour)(`${mode}: a slash query deleted on the on-screen keyboard stays deleted`, async () => {
     const { p, errors } = await open(mode, `#/c/${f.demo.thread.id}`)

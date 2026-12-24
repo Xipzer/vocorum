@@ -1,9 +1,9 @@
-// Search on an iPad is Discord's iPad page however it was opened (Xipz, 22 Dec 00:24: "search on iPad may be
-// broken at the top? it's not even the correct UI/UX anyways"): the whole window, Back and the place he came
+// Search on an iPad is Discord's iPad page however it was
+// opened: the whole window, Back and the place he came
 // from in the field, which is ready to type; a thread's Search has only a thread's tabs.
 // Before, each opener had to say it was a page and only the channel page did: the chat's magnifier hung a
 // computer's panel, cut square at its top, in the middle of a dimmed app.
-// Numbers are Discord's (his still, 1376 x 1032, the bar 32). Synthetic messages on a test hub, both engines.
+// Numbers are Discord's (a still, 1376 x 1032, the bar 32). Synthetic messages on a test hub, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ready, screenBars, startFold, type Fold } from './fold-kit.ts'
@@ -61,7 +61,7 @@ test.skipIf(!ready)("an iPad: a thread's Search is Discord's page, line by line"
   } finally { await p.context().close() }
 }, 60_000)
 
-// A thread's page said one person, Search inside it four, everyone of the server (Chat Touch, 22 Dec).
+// A thread's page said one person, Search inside it everyone of the server.
 test.skipIf(!ready)("a thread's Search lists who is in the thread, as its own page does", async () => {
   const p = await open(f.demo.thread.id)
   try {

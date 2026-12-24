@@ -1,6 +1,6 @@
-// What an iPad shares with Discord's iPad app (Xipz, 22 Dec: "iPAD UI IS FUCKED IN MANY WAYS"), and had from the
+// What an iPad shares with Discord's iPad app, and had from the
 // computer: the part was asked for by the window's width where the question is whether a finger holds it.
-// Numbers are Discord's captures of 12 Dec (1376 x 1032, the bar 32). Synthetic data, both engines.
+// Numbers are Discord's captures (1376 x 1032, the bar 32). Synthetic data, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { ChannelType } from 'discord.js'
@@ -43,7 +43,7 @@ for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPad:
   } finally { await p.context().close() }
 }, 60_000)
 
-// The same on an iPhone: Discord's stands at 382 of 956 on his own (film of 6 Dec).
+// The same on an iPhone: Discord's stands at 382 of 956 there (read from a film).
 for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPhone: a ${kind}'s sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
   const p = await f.page({ width: 440, height: 956 }, { theme: 'dark' }, { touch: true, ios: true })
   try {

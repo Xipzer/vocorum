@@ -151,7 +151,7 @@ try {
     })
     // The hub ends an app's session after 12 h, and may at any time. The update check goes out by the
     // updater's own request, which does not repeat one the hub answers 401: before the app proved its
-    // token first, a check right after the end failed and waited for the next hour (19 Dec).
+    // token first, a check right after the end failed and waited for the next hour.
     await check('an ended session: the update check signs in again', async () => {
       const live = () => hub.hub.events.connections().filter((c) => c.kind === 'app')
       const old = new Set(live().map((c) => c.session?.token))

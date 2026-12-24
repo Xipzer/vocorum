@@ -100,7 +100,7 @@ test('a hub that undocked answers 410, and the other closes the dock too', async
   expect(await settle(async () => (await a.store.backupRows())[0]!['state'] === 'undocked', [a, b])).toBe(true)
 })
 
-// Hub's third read (22 Dec): neither the other hub nor strangers can hold this hub up, nor a late change the line.
+// Neither the other hub nor strangers can hold this hub up, nor a late change the line.
 async function peerThat(answer: (res: http.ServerResponse) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-peer-'))
   const tls = await ensureDockTls(dir)

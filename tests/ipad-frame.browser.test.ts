@@ -1,7 +1,7 @@
 // The frame of the app on an iPad, read off the drawn screen: the list and what is open beside it stand
 // on one card under the status bar, with the same line on every edge, and the two cards at its foot, his
-// panel and the message box, are one shape on one level (Xipz, 22 Dec: "borders missing, top areas dont
-// look right, input area and the profile area dont even align in height").
+// panel and the message box, are one shape on one level (before, borders were missing, the top did
+// not look right, and the message box and the panel did not align in height).
 // (The colour step between list and chat was their only edge. Discord's iPad list has the chat's own
 // colour, so the edge went the day ours got it too; and the card's top line and corner lay under the bar.)
 

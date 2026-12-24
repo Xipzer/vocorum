@@ -88,7 +88,7 @@ async function open(size: Size = { width: 2000, height: 1125 }, storage: Record<
   const p = await f.page(size, storage, touch === undefined ? {} : { touch })
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
   await f.go(p, '#/inbox')
-  // A phone's Inbox is Discord's Notifications page (19 Dec): its rows, not the Mentions page's.
+  // A phone's Inbox is Discord's Notifications page: its rows, not the Mentions page's.
   await p.locator('.mentions-page :is(.cm-row, .mention-row), .inbox-panel .notif').first().waitFor()
   return p
 }
@@ -326,8 +326,8 @@ test.skipIf(!behaviour)('old FYI fades below read ones, unread or not; questions
   await p.context().close()
 }, 60_000)
 
-// A phone's and a touch tablet's Inbox has no Mentions page and so no server chooser (Discord
-// Notifications, 19 Dec; the tablet's in the bell's popover, Navigation's iPad policy): the switch is
+// A phone's and a touch tablet's Inbox has no Mentions page and so no server chooser (as Discord's
+// Notifications; the tablet's in the bell's popover): the switch is
 // taken on a computer, and the touch surfaces keep the late read's half of it.
 const TABLET = { width: 820, height: 1180 }
 for (const size of ['desktop', 'tablet', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) {
@@ -379,7 +379,7 @@ test.skipIf(!behaviour)('the server chooser and the 14 days stay', async () => {
   await p.context().close()
 }, 60_000)
 
-// A phone's row is a Discord notification (19 Dec): who in its sentence with when beside it, what was
+// A phone's row is a Discord notification: who in its sentence with when beside it, what was
 // said under them; nothing to press on it (no Actions), the quote to the row's end.
 test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs off the side', async () => {
   const p = await open('phone')

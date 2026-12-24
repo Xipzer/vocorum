@@ -1,5 +1,5 @@
-// The arrow to the latest, pressed while the list is still moving from his own fling (Xipz, 19 Dec 21:47, on
-// his iPhone in a very long thread: "I pressed it multiple times here and it did random things each time":
+// The arrow to the latest, pressed while the list is still moving from his own fling (on
+// an iPhone in a very long thread, pressing it several times did something different each time:
 // an empty chat, then a window that is not the latest, a different one each press). On an iPhone a tap on
 // the arrow does not end a fling (the arrow is not on the list), and the list's deceleration goes on writing
 // its own scroll offset over whatever the page writes. The press cut the list to its newest messages and
@@ -96,11 +96,11 @@ test.skipIf(!behaviour)('a phone, as the app: the arrow pressed while the list s
   } finally { await p.context().close() }
 }, 300_000)
 
-// His film: a long thread opened fresh, so only its newest page is loaded (a short list, older history above it
+// A long thread opened fresh, so only its newest page is loaded (a short list, older history above it
 // not loaded). He is a screen or two above the end and flings toward OLDER messages; the arrow is pressed while
 // the list still moves. Nothing is cut here: the press glides to the end (580 ms). The fling's own motion went
 // on under the glide and after it, so the view was back on the fling's way, at the top of the loaded list.
-test.skipIf(!behaviour)('a phone, as the app: his film: the newest page alone, a fling toward older messages, the arrow pressed while it moves: the end, every press, and it stays', async () => {
+test.skipIf(!behaviour)('a phone, as the app: the newest page alone, a fling toward older messages, the arrow pressed while it moves: the end, every press, and it stays', async () => {
   const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
   const sent = []
   for (let i = 0; i < 160; i++) sent.push(await th.send(line(`Message ${i}`)))
@@ -141,7 +141,7 @@ test.skipIf(!behaviour)('a phone, as the app: his film: the newest page alone, a
   } finally { await p.context().close() }
 }, 300_000)
 
-// His record of 23 Dec, 21:48 (R006): a fling toward the newest messages of a thread where an agent worked, 3.1 s
+// A recorded case (R006): a fling toward the newest messages of a thread where an agent worked, 3.1 s
 // long, and three presses of the arrow while it ran: 3421, 2025 and 3372 px short a second later; the fourth, after
 // it, arrived. The page had stood still for more than the moment that parts one scroll of a fling from the next
 // (steps coming in), so the fling was taken to be over, and nothing ended it as he pressed. The iPhone runs a fling
@@ -173,7 +173,7 @@ for (const [name, far, stalls, grows] of [['toward the newest', 3000, 1, false],
       if (grows) await p.waitForTimeout(120)
       expect(await p.evaluate(() => (window as unknown as { __coast: { moving: boolean } }).__coast.moving)).toBe(true)
       await arrow.tap()
-      // As his phone measured it, a second after the press.
+      // As a phone measures it, a second after the press.
       await p.waitForTimeout(1000)
       await steps
       expect(await fromEnd(p), 'a second after the press').toBeLessThanOrEqual(3)
@@ -192,7 +192,7 @@ for (const [name, far, stalls, grows] of [['toward the newest', 3000, 1, false],
   })
 }
 
-// He catches a list that still glides, holds it, throws it on and presses the arrow (Devices, 23 Dec, in the iPhone
+// He catches a list that still glides, holds it, throws it on and presses the arrow (in the iPhone
 // Simulator: 7,500 to 20,000 px short). WebKit there tells the page nothing of that finger, so nothing said there was
 // a fling to end. And the same as the page stands still from the throw to the press: not one scroll of it was told.
 for (const [name, far, quiet] of [['toward the newest', 3000, false], ['toward older messages', -2600, false], ['toward older messages, the page standing still since', -2600, true]] as const) {

@@ -1,7 +1,7 @@
 // A code block's copy button is a small control in the chat, so it wears the theme's own control
 // fill at rest, hovered and pressed, and the icon colours of the other icon buttons: never a box
-// tinted with the accent unless the theme's own buttons carry it (Xipz, 21 Dec: "a navy
-// accent-tinted tile with a white icon on a grey code block"). Every theme, on a computer
+// tinted with the accent unless the theme's own buttons carry it (it was a navy
+// accent-tinted tile with a white icon on a grey code block). Every theme, on a computer
 // (hovered, pressed, copied, keyboard focus) and on a phone (shown at rest, and a tap leaves no
 // hover behind). CODE_SHOTS=1 keeps a still of each beside the run's traces. FOLD_WEB=<dist> runs it against another build.
 
@@ -155,7 +155,7 @@ for (const name of ['a computer', 'a phone'] as const) {
         return { top: b.top - card.top, right: card.right - b.right, foot: card.bottom - b.bottom, card: card.height }
       })
       const line = await gaps(one), more = await gaps(id)
-      // Discord's iPhone sets code at 15 on a 20 line, 4 inside its rule (5 Dec, capture 016): one line is 30 tall, a computer's 34.
+      // Discord's iPhone sets code at 15 on a 20 line, 4 inside its rule (capture 016): one line is 30 tall, a computer's 34.
       const [gap, card, type] = name === 'a phone' ? [3, 30, '15px/20px'] : [5, 34, '14px/18px']
       expect(line).toEqual({ top: gap, right: gap, foot: gap, card })
       expect({ top: more.top, right: more.right }).toEqual({ top: gap, right: gap })

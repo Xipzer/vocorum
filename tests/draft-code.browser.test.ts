@@ -46,7 +46,7 @@ for (const phone of [false, true]) {
   }, 30_000)
 }
 
-// His report of 15 Dec: a backtick made all of the draft's text larger, and closing the block left it so.
+// Before, a backtick made all of the draft's text larger, and closing the block left it so.
 for (const phone of [false, true]) {
   test.skipIf(!ready)(`${phone ? 'phone app' : 'desktop'}: code marks never change the size of the draft's text, open or closed`, async () => {
     const thread = await f.demo.kimaki.threads.create({ name: 'Write about code' })

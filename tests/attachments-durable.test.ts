@@ -1,4 +1,4 @@
-// A file is on the disk before anything says it is stored. 11 Dec 2026: a 10 MB voice note arrived
+// A file is on the disk before anything says it is stored. Once, a 10 MB voice note arrived
 // whole, its row and message were written, and the machine went down seconds later with the bytes
 // still in memory: an empty file under a message that claimed 10 MB, and the sender's copy already let go.
 
@@ -141,7 +141,7 @@ test('a message naming a file that is not whole on the hub is refused with file-
   const file = await owner.json<{ id: string; filename: string; size: number; url: string }>('/client/uploads', { method: 'POST', body: form })
   const onDisk = path.join(t.paths.attachments, file.id, file.filename)
   expect(fs.statSync(onDisk).size).toBe(file.size)
-  // What a machine going down left on 11 Dec: the row and its size, and an empty file.
+  // What a machine going down left behind: the row and its size, and an empty file.
   const bytes = fs.readFileSync(onDisk)
   fs.writeFileSync(onDisk, '')
   const send = () => owner.fetch(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: '', attachmentIds: [file.id], voice: true } })

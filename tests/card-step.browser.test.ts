@@ -1,5 +1,5 @@
-// A card over a card and the one beneath move as one (his film, 21 Dec 23:42: Settings pulled off his
-// profile, which stayed dark and small for 130 ms after Settings had gone, then jumped, and jumped
+// A card over a card and the one beneath move as one (before, Settings pulled off his
+// profile left the profile dark and small for 130 ms after Settings had gone, then it jumped, and jumped
 // again at its foot): under a finger the one beneath is as far forward as the top one is off; let go,
 // or closed by Back, both go on one clock, from one point, and the bar at its foot stays there.
 

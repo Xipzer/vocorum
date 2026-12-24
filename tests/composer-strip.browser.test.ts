@@ -1,4 +1,4 @@
-// The message box on a phone and an iPad (his iPhone, 19 Dec 13:09 to 13:16).
+// The message box on a phone and an iPad.
 // A: attached files' thumbnails sit in a strip of the box's own, and the chat ends above the strip.
 //    (The chat ran on behind the pictures and faded there: a message's words showed through and round
 //    them.) In a thread, a channel and a direct message, in a browser and as the app, keyboard up and down.
@@ -152,7 +152,7 @@ for (const [mode, app] of MODES) {
 // A start with a kept draft, the app's font still on its way (5G): the box is fitted in the font it has
 // then, and again when the font is in. It kept the first height: lines taller or shorter than its text.
 test.skipIf(!behaviour)('a phone, as the app: a kept draft is fitted again once the font it is drawn in has come', async () => {
-  // His phone's width: there this draft wraps differently in the two fonts.
+  // A phone's width where this draft wraps differently in the two fonts.
   const p = await f.page({ width: 440, height: 956 }, { theme: 'dark' }, { ios: true, touch: true })
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)

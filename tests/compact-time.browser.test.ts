@@ -1,6 +1,6 @@
 // Compact messages show the time alone beside a name, as Discord's: the line between the days says the day. An
 // older message said "Yesterday at 14:10" or the date there, 90 wide in a gutter of 64, and it ran under the name
-// (seen on an iPad, 22 Dec; a computer and a phone the same). Both engines.
+// (seen on an iPad; a computer and a phone the same). Both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 

@@ -1,7 +1,7 @@
 // Every touch row that has actions, on the iPhone and iPad apps, in the Vocorum and Discord (dark)
-// looks (Xipz, 19 Dec: rows open a menu on a hold, not a tray behind a swipe). At rest a row draws
-// each control once, of its menu's actions only the one or two he named as quick buttons (12:17 the
-// same day; `quick` below) and no Actions or More button. A finger held on
+// looks (rows open a menu on a hold, not a tray behind a swipe). At rest a row draws
+// each control once, of its menu's actions only the one or two that are its quick buttons
+// (`quick` below) and no Actions or More button. A finger held on
 // it lights the row before the menu comes, as a held message does, then the shared menu sheet
 // opens with the row's actions, with a haptic, and the row is lit no longer once the finger lifts.
 // A finger drawn across it moves nothing on it and uncovers nothing. The rows: Running and Waiting
@@ -50,7 +50,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 // `menu`: what its menu offers. `never`: names its controls must not have on touch (its menu's
 // actions drawn on the row as well). `quick`: the buttons that do stand on the row, by name and in
-// order, exactly: the actions he named for that row, and nothing on a row he did not name.
+// order, exactly: the actions chosen for that row, and nothing on a row for which none was chosen.
 type Surface = { name: string; menu: string[]; never: RegExp; quick?: string[]; open: (p: Page, phone: boolean) => Promise<Locator> }
 
 const agentsList = async (p: Page, phone: boolean, tab: 'Running' | 'Waiting') => {

@@ -152,7 +152,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and t
       })
       const drawn = await boxes(buttons)
       if (s.name === 'message-buttons' && size === 'phone') {
-        // His choice (5 Dec, from Discord's iPhone app): a message's buttons are Discord's, each as
+        // A message's buttons are those of Discord's iPhone app, each as
         // wide as its label and 32pt tall, side by side, on a phone too.
         const row = await p.locator('.message .action-row', { has: p.locator('.button') }).first().boundingBox()
         for (const b of drawn) {

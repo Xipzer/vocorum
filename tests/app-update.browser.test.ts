@@ -115,7 +115,7 @@ check('with automatic updates on, a waiting update installs after five minutes u
   await expect.poll(() => installs(page)).toEqual([{ quiet: true }])
 })
 
-// The five minutes are counted on the page's monotonic clock (Date.now sweep, 20 Dec): his wall clock
+// The five minutes are counted on the page's monotonic clock, not Date.now: his wall clock
 // stepping forward (a time sync) does not install while he is still at the keyboard.
 check('with automatic updates on, a wall clock step does not cut the five untouched minutes short', async () => {
   const page = await open(true, (p) => p.clock.install())

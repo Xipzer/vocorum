@@ -1,7 +1,7 @@
-// Jump to present, as he sees Discord do it (Xipz, 20 Dec 02:52: "It teleports you slightly before, and then
-// does a smooth scroll from that stage to the actual latest"). Measured on Discord's own films. On a computer
-// (25 Nov, 60 fps) from far back: one frame to 2020 px above the newest message in a pane of 842, then a glide of
-// about 550 ms that slows into place. On an iPhone (20 Dec): from far, one frame to 62 pt above it and a glide of
+// Jump to present, as Discord does it: the view is put a little before the newest message, and then
+// scrolls smoothly from there to the newest. Measured on Discord's own films. On a computer
+// (60 fps) from far back: one frame to 2020 px above the newest message in a pane of 842, then a glide of
+// about 550 ms that slows into place. On an iPhone: from far, one frame to 62 pt above it and a glide of
 // 300 ms, eased in and out; from 2 screens or so, the whole way in the same 300 ms. His hand stops it at once.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'

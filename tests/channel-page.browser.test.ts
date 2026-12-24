@@ -3,7 +3,7 @@
 // are Discord's: Members, Media, Pins, Threads, Links, Files; Members, Pins and Threads are the
 // panels themselves, shown under the page's head, and Members opens with Invite Members and crowns
 // the server's owner. One page for both: on a phone a drawer at the whole height over the chat, as
-// Discord's iPhone app (his film, 12 Dec; members-drawer.browser.test.ts), full screen on a touch
+// Discord's iPhone app (members-drawer.browser.test.ts), full screen on a touch
 // tablet. A computer's header keeps its own buttons.
 
 import fs from 'node:fs'
@@ -159,7 +159,7 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
   }, 90_000)
 }
 
-// Discord's iPad stills of 12 Dec and its iPhone film of the same day, which agree (HEAD-008, Chat Touch 23 Dec).
+// Discord's iPad stills and its iPhone film, which agree (HEAD-008).
 for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.phone], ['an iPad', { width: 1376, height: 1032 }, PAGE.ipad]] as const) {
   inBoth(`${name}: the page's head, tile, rule and Invite Members stand and are drawn as Discord's`, async (app) => {
     const p = await f.page(size, { theme: 'dark' }, { touch: true, ...app })

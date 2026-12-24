@@ -186,7 +186,7 @@ test.skipIf(!runs)('pieces that did not come are read from the app: the note has
 }, 60_000)
 
 // On iOS the process that has the page's Blobs can end while he speaks, and be away for seconds: a Blob made meanwhile
-// has no bytes and no size, and says nothing (seen in WebKit 26.4; the iOS Simulator lost 15 seconds of a note, 23 Dec).
+// has no bytes and no size, and says nothing (seen in WebKit 26.4; the iOS Simulator lost 15 seconds of a note).
 test.skipIf(!runs)('no Blob can be made for a while as he speaks: the note has no gap', async () => {
   const s = await scene()
   try {
@@ -231,7 +231,7 @@ test.skipIf(!runs)('the bin, and a finger lifted before any sound: nothing is se
   } finally { await s.p.context().close() }
 }, 60_000)
 
-// 22 Dec, his iPhone: the padlock stood over a recording nobody held (lost-finger.browser.test.ts has the rest).
+// On an iPhone the padlock stood over a recording nobody held (lost-finger.browser.test.ts has the rest).
 test.skipIf(!runs)('the button loses a real finger in the middle of a slide: let go on the lock, it goes on hands-free', async () => {
   const s = await scene()
   try {

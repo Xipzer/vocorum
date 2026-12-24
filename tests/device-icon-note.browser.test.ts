@@ -1,5 +1,5 @@
 // An installed app offers only the icons its build carries, so On device can list fewer than the
-// set (Xipz, 21 Dec: iPhone 0.2.89, six icons, "why are many On device icons missing?"). Then one
+// set (the iPhone app 0.2.89 carries six). Then one
 // muted line under the grid says more come with the next app update; no button, no link. Never in
 // a browser, never In app, never from an app that carries them all (or more). ICON_NOTE_SHOTS=1
 // keeps a still of each beside the run's traces.

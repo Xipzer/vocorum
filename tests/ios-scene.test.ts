@@ -1,5 +1,5 @@
 // An iPhone or iPad app that declares no scene makes its window before there is one, and a trackpad's strokes then
-// arrive turned by 90 degrees on an iPad held sideways: no list moved (20 to 23 Dec). Seen only with a real stroke in a
+// arrive turned by 90 degrees on an iPad held sideways: no list moved. Seen only with a real stroke in a
 // turned Simulator, so what makes it right is held here.
 import fs from 'node:fs'
 import { expect, test } from 'vitest'

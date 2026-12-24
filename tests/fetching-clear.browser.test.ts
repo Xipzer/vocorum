@@ -1,4 +1,4 @@
-// Xipz, 23 Dec 13:01 (R166), of the V in the room where more of a list is on its way: grey, the launch's whole
+// The V in the room where more of a list is on its way (R166): grey, the launch's whole
 // animation (it draws itself, then turns), and never over anything he reads, not for one frame.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'

@@ -1,4 +1,4 @@
-// Colour in an agent's reply (Xipz, 22 Dec): counted results and names in code, read easily in every theme
+// Colour in an agent's reply: counted results and names in code, read easily in every theme
 // and on every ground a message can have. His own words, quiet lines and links keep the colour they had.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'

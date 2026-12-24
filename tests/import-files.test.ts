@@ -1,5 +1,5 @@
 // The import's copy of a server's files: what Discord hands out is not always what its message says, and one file that
-// cannot be taken must not end the copy of the rest (22 December 2026: it ended both of two servers in a rehearsal).
+// cannot be taken must not end the copy of the rest (in a rehearsal it ended the copy of two servers out of two).
 import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'

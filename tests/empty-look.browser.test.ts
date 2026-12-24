@@ -1,4 +1,4 @@
-// Every screen with nothing on it has one look (Xipz, 22 Dec): a lit sign with three sparks, which comes in
+// Every screen with nothing on it has one look: a lit sign with three sparks, which comes in
 // once and then stands still; with Reduce motion it is there at once.
 import fs from 'node:fs'
 import path from 'node:path'

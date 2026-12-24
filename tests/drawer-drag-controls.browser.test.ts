@@ -1,7 +1,7 @@
 // A phone's drawer is dismissed by a finger held and flicked anywhere on it, a control included,
-// as Discord's are (his film of 12 Dec, 17:22:05 to 17:22:10, item 108: on the Notifications
-// drawer he held "Only @mentions" and "Use channel default" and drew down; ours stood still, the
-// row lit up as pressed under his finger). A press that moves past the slop is the drawer's drag
+// as Discord's are (item 108: on the Notifications
+// drawer a finger held "Only @mentions" or "Use channel default" and drew down; ours stood still, the
+// row lit up as pressed under the finger). A press that moves past the slop is the drawer's drag
 // and never a tap: the control's action does not run and no pressed look is left on it, and the
 // drawer follows the finger and goes on a flick. A tap on the control is still the control's.
 // Where the drawer's own list is scrolled, a finger drawn down scrolls it back first.
@@ -255,7 +255,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: a row the f
     expect(looks.slice(1), 'the row while the list scrolls').toEqual(looks.slice(1).map(() => resting))
 
     // Chromium's touch stand-in never shows a row as pressed (:active) under a finger, which WebKit,
-    // on his phone, does from the touch and kept while the list moved. So the row is held pressed
+    // on a phone, does from the touch and kept while the list moved. So the row is held pressed
     // for the engine here (CSS.forcePseudoState), as WebKit holds it: lit while the finger rests,
     // and not once the touch has moved past the slop, whatever the engine says of the press.
     const forced = await pressed(p, target)

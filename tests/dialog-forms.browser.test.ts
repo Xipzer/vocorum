@@ -1,7 +1,7 @@
 // MOD-002: how a dialog presents on a phone and an iPad, as iOS presents a form. On a phone, upright or on
 // its side, it is a sheet from the foot: the window's width, on its bottom edge, with its grab bar. On an
 // iPad, either way up, it is a form sheet: a card in the middle of the dimmed app, which a tap on the dim
-// puts away. Neither draws an X on a touch screen (Xipz, 18 Dec). With the keyboard up, the lowest field
+// puts away. Neither draws an X on a touch screen. With the keyboard up, the lowest field
 // and the dialog's own action stand above the keyboard, where a finger can reach them. The dialogs with
 // fields that a person opens most: Set a custom status, Create Channel, and a bot's form. Synthetic
 // channels on a test hub; each device opened as the iPhone or iPad app (its keyboard lies over the page).

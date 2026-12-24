@@ -386,7 +386,7 @@ test('the group of my own devices: restored, it opens once every one of its devi
   expect((await a.store.list()).filter((d) => d.role === 'self').map((d) => d.id)).toEqual([fresh])
 })
 
-// Hub's read of the group of my own devices (22 Dec 12:40), from his probe.
+// Cases from a review of the group of my own devices.
 const H = () => crypto.randomBytes(32).toString('base64url')
 const ownId = () => `self-${crypto.randomBytes(16).toString('base64url')}`
 const mineA = async (d: string) => d.startsWith('alice-')

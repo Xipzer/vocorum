@@ -209,7 +209,7 @@ test.skipIf(!behaviour)("desktop: the line above the box and its fade end above 
 }, 60_000)
 
 // Measured on Discord's desktop app with three files and a draft in its box (reference
-// 2026-12-05 h-03): cards 218px square and 24px apart, the first 11px from the box's left edge and
+// h-03): cards 218px square and 24px apart, the first 11px from the box's left edge and
 // 21px under its top; inside, 8px of padding, the picture 200px wide with 8px corners and no dark
 // well behind it, the name in 14px; the tools sit on the card's top edge and reach 16px past its right.
 test.skipIf(!behaviour)("desktop: files in the box are Discord's cards, to the pixel", async () => {

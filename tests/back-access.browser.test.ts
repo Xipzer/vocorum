@@ -60,7 +60,7 @@ for (const name of cases) test.skipIf(!ready)(`Back after access change: ${name}
     if (name === 'inbox') {
       await p.keyboard.press('Control+i')
       const panel = p.locator('.inbox-panel')
-      // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mention is a row of its one page.
+      // A phone's Inbox has no tabs (as Discord's Notifications): the mention is a row of its one page.
       await panel.locator('.notif-open', { hasText: `Middle note ${name}` }).first().click()
       await p.waitForFunction(id => location.hash === `#/c/${id}`, thread.id)
       await p.locator(`#m-${note.id}`).waitFor()

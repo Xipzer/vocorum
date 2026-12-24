@@ -1,4 +1,4 @@
-// A link card on a computer, as Discord's (MSG-026: Devices' capture of 21 Dec, a GitHub link in Discord's
+// A link card on a computer, as Discord's (MSG-026: a capture of a GitHub link in Discord's
 // Windows app, Dark, walk/MSG-026/before-discord-win-classic-dark-link-preview.png). Its coloured bar is the
 // card's left edge, 4px, with no grey line outside it; a 1px outline runs round the other three sides; the
 // corners are 4. Inside: 10 above the site name, 12 after the bar, 16 on the right and below the picture. The

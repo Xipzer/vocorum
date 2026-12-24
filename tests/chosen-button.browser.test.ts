@@ -111,7 +111,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     const clicked = line.locator('.clicked-marker')
     await clicked.waitFor()
     await shoot(p, 'answered', width)
-    // Xipz's pick (look B): a tick in the pressed button's colour, "Chose", the label bright, and when; no box.
+    // The chosen button (look B): a tick in the pressed button's colour, "Chose", the label bright, and when; no box.
     expect(await clicked.innerText()).toMatch(/^Chose\s+Approve and publish\s+\d{1,2}:\d{2}/)
     expect(await clicked.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(24)
     expect(await clicked.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow])).toEqual(['rgba(0, 0, 0, 0)', 'none'])

@@ -77,7 +77,7 @@ for (const form of FORMS) {
     await p.context().close()
   }, 60_000)
 
-  // Xipz, 20 Dec: an error is drawn one way, on the thing that failed, never as loose red text under it.
+  // An error is drawn one way, on the thing that failed, never as loose red text under it.
   for (const size of /^(New post|Your answer)$/.test(form.name) ? (['desktop', 'phone'] as const) : (['desktop'] as const)) test.skipIf(!behaviour)(`${form.name}, ${size}: refused, the form says why in the app's one error, all of it, and goes again`, async () => {
     const p = await f.page(size)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)

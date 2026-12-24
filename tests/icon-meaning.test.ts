@@ -6,7 +6,7 @@ const SRC = path.resolve(import.meta.dirname, '../web/src')
 const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && f !== 'icons.tsx')
 const having = (what: RegExp) => files.filter((f) => what.test(readFileSync(path.join(SRC, f), 'utf8'))).sort()
 
-// One icon, one meaning (Xipz, 23 Dec): a new surface takes a drawing of its own, not the nearest one of these.
+// One icon, one meaning: a new surface takes a drawing of its own, not the nearest one of these.
 test('the bolt is Interrupt, and nothing else wears it', () => {
   expect(having(/['"]bolt['"]/)).toEqual(['SendWay.tsx'])
 })

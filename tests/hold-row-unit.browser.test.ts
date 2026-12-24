@@ -4,7 +4,7 @@
 // back as it was; an open menu offers the row's actions as they are now; what keeps its own touch keeps
 // its own menu; a disabled row has none; a lift after a hold presses nothing under the finger; and a
 // confirmed action that draws its row anew (as Delete does a queue row) takes one Back step, not two.
-// And the quick buttons (his rulings, 19 Dec 12:17 and 20:08): the one or two most used stand on the row,
+// And the quick buttons: the one or two most used stand on the row,
 // sized to the row's own text, the ground drawn under a press a small box inside the row, 44 px to a finger;
 // the hold's menu still has them all.
 import fs from 'node:fs'
@@ -323,7 +323,7 @@ check('quick actions: the first two so marked stand on the row, sized to its tex
   await expect.poll(() => group.count()).toBe(0)
 })
 
-// The sizes come from the row (Xipz, 19 Dec 20:08: the glyphs were too large for their rows' text, and the
+// The sizes come from the row (the glyphs were too large for their rows' text, and the
 // ground a press drew was as tall as the row or taller). Two low rows, one under the other, one line each.
 check('quick actions follow the row\'s text: glyph and drawn box by its main line, inside the row with room, and no row made 44 px tall by its button', async () => {
   await launch()

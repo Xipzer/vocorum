@@ -1,8 +1,8 @@
-// An iPad's picture viewer is Discord's iPad app's (Xipz, 22 Dec: "iPAD UI IS FUCKED IN MANY WAYS"): solid
+// An iPad's picture viewer is Discord's iPad app's: solid
 // black, X at the left and the picture's menu at the right under the status bar, who posted it at the foot.
 // It was a computer's: its head stood at y 27, inside the status bar, so X lay under the battery, the chat
 // showed through, and a picture was put away by a small X alone, where a flick up or down does it on an iPhone
-// and in Discord. Numbers are Discord's capture of 12 Dec (1032 x 1376, the bar 32), both engines.
+// and in Discord. Numbers are Discord's capture (1032 x 1376, the bar 32), both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'

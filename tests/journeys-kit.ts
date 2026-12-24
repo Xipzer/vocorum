@@ -277,7 +277,7 @@ export async function background(p: Page, ms = 1500) {
 /** The keyboard as the app moves it (its height on screen; 0: down). */
 export const keyboard = (p: Page, height: number) => appKeyboard(p, height)
 
-/** A slow network as his phone has on the move: every request to the hub held `ms` first. */
+/** A slow network as a phone has on the move: every request to the hub held `ms` first. */
 export async function slowNetwork(p: Page, ms: number) {
   await p.route((url) => url.pathname.startsWith('/client/'), async (route) => { await new Promise((r) => setTimeout(r, ms)); await route.fallback() })
 }

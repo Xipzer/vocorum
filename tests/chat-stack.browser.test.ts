@@ -170,7 +170,7 @@ test.skipIf(!ready)('a chat not in memory slides in with its messages, not its s
   await page.locator('.chat-header .menu').first().tap()
   await page.locator('.sidebar.open').waitFor()
   await settled(page)
-  // The hub answers this chat's messages 180 ms late, as his iPhone's hub does a chat not in memory.
+  // The hub answers this chat's messages 180 ms late, as an iPhone's hub does a chat not in memory.
   await page.route(`**/client/channels/${more[5]}/messages*`, async (route) => { await new Promise((r) => setTimeout(r, 180)); await route.continue() })
   // Every frame from the tap: is the chat moving yet, and what does it show.
   await page.evaluate(() => {

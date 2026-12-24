@@ -69,7 +69,7 @@ test.skipIf(!ready)('a late Mentions response cannot reinsert a thread after acc
   } finally { release(); await f.stop() }
 }, 30_000)
 
-// A phone's Inbox is Discord's Notifications page (19 Dec): no Mentions tab, the mentions are its rows.
+// A phone's Inbox is Discord's Notifications page: no Mentions tab, the mentions are its rows.
 test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place after a new card arrives', async () => {
   const f = await startFold()
   try {

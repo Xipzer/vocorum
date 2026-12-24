@@ -48,7 +48,7 @@ for (const size of ['desktop', 'phone'] as const) {
       await counts(2)
       const review = panel.locator('.ov-item', { hasText: 'Review the cover' })
       if (phone) {
-        // The question's row has Dismiss once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on
+        // The question's row has Dismiss once, as its quick button (the most used action stands on
         // the row); a hold on the question offers Dismiss too, without opening or answering it.
         expect(await review.getByRole('button', { name: 'Dismiss' }).count()).toBe(1)
         await holdRow(review)

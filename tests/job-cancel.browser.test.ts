@@ -50,7 +50,7 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
       await p.locator('.strip-count').click()
       await list.waitFor()
       await capture('list', list)
-      // On touch the row has Cancel once, as its quick button (Xipz, 19 Dec 12:17: the most used action stands on the
+      // On touch the row has Cancel once, as its quick button (the most used action stands on the
       // row); a hold on it opens Cancel Job in the menu too, and neither sends nor opens the job.
       if (touch) {
         expect(await list.getByRole('button', { name: 'Cancel Review files' }).count()).toBe(1)

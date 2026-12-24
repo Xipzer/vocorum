@@ -65,7 +65,7 @@ test('a focus ring is drawn while he moves with the keyboard, and in a field he 
   expect(await built('.a:focus-within { top: 0 }')).toBe('.a:focus-within { top: 0 }')
 })
 
-// A rule on plain :focus would draw its ring after a tap too: the chat had one of its own (his picture, 21 Dec).
+// A rule on plain :focus would draw its ring after a tap too: the chat had one of its own.
 test('no stylesheet draws a ring on plain :focus, but on a field', async () => {
   const dir = path.resolve(import.meta.dirname, '../web/src')
   const drawn: string[] = []

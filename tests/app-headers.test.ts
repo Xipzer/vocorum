@@ -1,6 +1,6 @@
 // What the page sends to the hub goes through the app in the desktop, iPhone and iPad apps, and the app drops every
-// header it does not know (protocol.rs). A dropped one fails without a word: files in parts did, the evening they came
-// (22 Dec), and each start of an app read the whole state again.
+// header it does not know (protocol.rs). A dropped one fails without a word: files in parts did when they first came,
+// and each start of an app read the whole state again.
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'

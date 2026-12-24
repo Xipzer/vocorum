@@ -1,5 +1,5 @@
 // Every app icon tile is as sharp on a 3x phone screen as its own drawing painted at that size
-// (Xipz, 21 Dec: Satin and Mercury looked low resolution beside the flat tiles on his iPhone).
+// (Satin and Mercury looked low resolution beside the flat tiles on an iPhone).
 // Sharpness: the mean of the strongest 2% of steps between neighbouring device pixels, inside the
 // tile away from its rounded corners.
 import fs from 'node:fs'

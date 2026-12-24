@@ -3,7 +3,7 @@
 // private channel's says "private" in bold), Add members or roles and Edit Channel side by side for
 // who may manage it, and for a private channel who can see it: its members' pictures overlapping,
 // then each role let in as a pill in its colour, as many as fit on one line and "+N". Measured
-// against his pair of the same channel at 1:1 (parity walk DESK-main-view-pair, 12 Dec 2026). A phone
+// against a pair of captures of the same channel at 1:1 (parity walk DESK-main-view-pair). A phone
 // and an iPad keep Discord iOS's form, unchanged, in a browser and as the app.
 // FOLD_SHOTS=before|after takes stills of the private channel at 1440x900 and 2560x1440, Vocorum and Dark.
 
@@ -231,7 +231,7 @@ test.skipIf(!behaviour)('who can see it stays on one line: as many as fit, then 
   await p.context().close()
 }, 90_000)
 
-// The start of #kimaki as Discord's iPhone app draws one (capture 008 of 5 Dec), on a phone (390x844) and an iPad
+// The start of #kimaki as Discord's iPhone app draws one (capture 008), on a phone (390x844) and an iPad
 // (1376x1032): 12 in, a disc of 64, the title 17 under it, the line 8 under that, then the small link.
 const TOUCH_START: Record<string, number[][]> = {
   phone: [[12, 0, 366, 185], [12, 0, 64, 64], [12, 81, 366, 30], [12, 119, 366, 20], [11, 156, 98, 18]],

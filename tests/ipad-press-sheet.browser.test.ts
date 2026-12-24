@@ -42,7 +42,7 @@ for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }
     const cdp = await p.context().newCDPSession(p)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.messages .message').first().waitFor()
-    // Discord's iPad sheet is 500pt wide either way up (its stills of 12 Dec, 1376 and 1032 wide).
+    // Discord's iPad sheet is 500pt wide either way up (its stills, 1376 and 1032 wide).
     const wide = 500
     const shape = { card: true, width: wide, centre: size.width / 2, bottom: size.height, dim: true }
     // A channel's row: the server's picture and the channel's name at its head, Threads among its rows.
@@ -70,8 +70,8 @@ for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }
     await hold(p, cdp, '.messages .message .reaction')
     expect(await p.locator('.sheet.reactions-sheet').count()).toBe(1)
     expect(await card(p)).toMatchObject({ card: true, width: wide, centre: size.width / 2, dim: true })
-    // A menu opened from a control in a chat's own page fills the screen as that page does (his ruling,
-    // 20 Dec), over the page: Back is to the page. ipad-forms.browser has its rows.
+    // A menu opened from a control in a chat's own page fills the screen as that page does,
+    // over the page: Back is to the page. ipad-forms.browser has its rows.
     await p.keyboard.press('Escape')
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     await p.locator('.chat-header .chat-title').tap()

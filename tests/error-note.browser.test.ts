@@ -1,4 +1,4 @@
-// One error, drawn one way (Xipz, 20 Dec 13:14; ErrorNote.tsx): what failed in a few words on one line, in the
+// One error, drawn one way (ErrorNote.tsx): what failed in a few words on one line, in the
 // shared error style (the red bar inside a container's outline on a faint red tint) on the thing that failed,
 // never loose red text under it, and Retry built in where it can be tried again. Here: a message the hub
 // refused (as a voice note's), on a computer and on an iPad, and the hub out of reach.
@@ -78,7 +78,7 @@ test.skipIf(!behaviour)('the hub out of reach: one small pill on one line, and i
     // (Connecting at first, calm; once a try has failed, the error.)
     const note = p.locator('.offline-notice:not(.restarting):not(.leaving)')
     await note.waitFor({ timeout: 15_000 })
-    // Discord's pill, not the card other errors are (Xipz, 22 Dec).
+    // Discord's pill, not the card other errors are.
     expect(await note.evaluate((el: HTMLElement) => [el.offsetHeight, parseFloat(getComputedStyle(el).borderRadius), el.offsetWidth < 300, el.hasAttribute('data-edge')])).toEqual([32, 16, true, false])
     expect(await note.locator('.offline-words').innerText()).toBe('Couldn’t connect to the hub.')
     // Retry tries now, not when the doubling wait is due: refused from 0 to 9 s, the socket's next try of

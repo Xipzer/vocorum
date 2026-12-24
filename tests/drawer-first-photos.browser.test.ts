@@ -1,5 +1,5 @@
-// The + drawer's first opening since the app started comes up with his photos on it, as Discord's (film 1,
-// 12 Dec, X031): it rose with the camera alone, and the photos popped in once the library had answered.
+// The + drawer's first opening since the app started comes up with his photos on it, as Discord's (row
+// X031): before, it rose with the camera alone, and the photos popped in once the library had answered.
 // They are read as the message box takes the focus or a finger comes down on +, and only where he has
 // already given access: nothing is asked for before he opens the drawer. As the app on a phone, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'

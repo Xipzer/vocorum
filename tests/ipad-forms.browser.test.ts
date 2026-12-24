@@ -1,11 +1,11 @@
 // An iPad presents every panel by one rule (Panels.tsx panelForm), as Discord's iPad app does there: a
-// panel that is a whole page on it (the channel and thread page from the header's name, Search, Notifications:
-// his report, 20 Dec, and Discord's iPad stills of 12 Dec) fills the window with its Back at the start of
+// panel that is a whole page on it (the channel and thread page from the header's name, Search, Notifications,
+// as in Discord's iPad stills) fills the window with its Back at the start of
 // its head; else a popover hung from the button that opened it while that button is on the screen, else
-// a form sheet, a card in the middle of the dimmed app. Neither draws an X on a touch screen (Xipz, 18 Dec):
+// a form sheet, a card in the middle of the dimmed app. Neither draws an X on a touch screen:
 // a tap outside, on the dim for a form sheet, puts it away and gives focus back to what opened it.
 // Settings is the whole page with its ringed close and no "Esc" (a touch screen has no Esc key), the
-// user's as a server's or channel's, as Discord's iPad app (Xipz, 19 Dec). Synthetic channels on a test
+// user's as a server's or channel's, as in Discord's iPad app. Synthetic channels on a test
 // hub; the iPad opened as the app on its side and upright, Discord Dark, both engines.
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -115,8 +115,8 @@ for (const ipad of IPADS) for (const s of SURFACES) test.skipIf(!ready)(`an iPad
   } finally { await p.context().close() }
 }, 60_000)
 
-// What the whole page opens is a whole page too (Xipz, 20 Dec: "the menus inside there, for example,
-// settings etc. These are all full screen views"): its Search, its bell's Notification Settings and its
+// What the whole page opens is a whole page too, each menu inside it
+// a full screen view: its Search, its bell's Notification Settings and its
 // More. Each goes back to the page by its Back, and Back (the browser's, a swipe) closes the innermost first, then
 // the page (layers.ts). A jump to a message from the page's Search closes both, so the message shows.
 const inner = (p: Page, name: string) => p.locator('.channel-panel').filter({ visible: true }).first().getByRole('button', { name, exact: true }).filter({ visible: true }).first().tap()
@@ -217,7 +217,7 @@ for (const ipad of [IPADS[1]!, IPADS[2]!]) {
   }, 60_000)
 }
 
-// His own profile, from the user bar: Discord's iPad app shows it as a form card (its stills of 12 Dec):
+// His own profile, from the user bar: Discord's iPad app shows it as a form card (its stills):
 // 936pt wide in the middle (48pt either side where that is narrower), 32pt from the top and the foot,
 // over the dimmed app; it holds the phone's own profile, Settings at its foot. A tap outside puts it away.
 for (const ipad of IPADS) test.skipIf(!ready)(`an iPad ${ipad.side}: his own profile is Discord's form card`, async () => {

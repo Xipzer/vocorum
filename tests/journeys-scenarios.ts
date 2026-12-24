@@ -70,8 +70,8 @@ function phoneJourneys(hub: () => Journeys) {
   beforeAll(() => { j = hub() })
   const run = test.skipIf(!behaviour)
 
-  // 1. The loop that is most of his phone use: back to the list with a flick, tap an unread row,
-  // read, back again; agents keep finishing while he does. 81% of his row taps come this way.
+  // 1. The loop that is most of the use on a phone: back to the list with a flick, tap an unread row,
+  // read, back again; agents keep finishing while he does. Most row taps come this way.
   run('iPhone: back with a flick, tap an unread thread, read, and again, through a thousand threads', async () => {
     const { p, errors, hand } = await asApp(j.f, 'iphone')
     const J = journey('unread loop', 'iphone', p)
@@ -165,9 +165,9 @@ function phoneJourneys(hub: () => Journeys) {
     } finally { J.report(); await p.context().close() }
   }, 120_000)
 
-  // 4. The model and reasoning of a thread from a long press on its row (he no longer types /model).
-  // The bot answers over the network as his do; the sheet must still come at once: on his phone it
-  // took 3.5 s and he gave up 6 times in 9.
+  // 4. The model and reasoning of a thread from a long press on its row.
+  // The bot answers over the network as a real one does; the sheet must still come at once: on a phone it
+  // took 3.5 s and was often given up.
   // The sheets open at once on what the device knows (the last list and levels the bot gave) and fill
   // in place; the first Model on a device that has no list yet is its own journey below.
   knownRed(false)('iPhone: hold a thread, Model, pick, Reasoning, pick, Model again: the sheets come at once even while the bot is slow', async () => {

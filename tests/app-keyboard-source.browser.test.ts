@@ -80,7 +80,7 @@ test.skipIf(!ready)('landscape iPad in the app: a moment of the portrait height 
 
 // An iPad's docked keyboard in the app: the box stands lifted over it, and the list ends where the
 // lifted box begins, as it does at rest. (The list's box ran on under the lifted box, and its rows
-// showed in the gap between the box and the keyboard: seen on his iPad, 11 Dec.)
+// showed in the gap between the box and the keyboard: seen on an iPad.)
 test.skipIf(!ready)('iPad with its docked keyboard in the app: the list ends at the lifted box, none of it shows beneath', async () => {
   const p = await open({ width: 1376, height: 1032 })
   try {

@@ -3,8 +3,8 @@
 // (the touch cancelled, a second finger, the app sent to the background) settles it by itself
 // within a frame: it finishes or goes back by where it is and how fast it was going, as a lift
 // would. And a banner that drops in while the finger moves takes nothing from it: the swipe goes on
-// following the finger and settles on the lift. On his iPhone an in-app banner came in during a
-// swipe back and the chat stayed a fifth of the way across, over the list (Xipz, item 128).
+// following the finger and settles on the lift. On an iPhone an in-app banner came in during a
+// swipe back and the chat stayed a fifth of the way across, over the list (item 128).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
@@ -90,7 +90,7 @@ test.skipIf(!behaviour)('phone, as the app: a banner that drops in during a swip
       const said = `<@${f.owner}> a mention while you swipe ${to}`
       await f.demo.website.send(said)
       await p.locator('.notice', { hasText: `a mention while you swipe ${to}` }).waitFor()
-      // What came with it drew again what the finger is on (on his phone, a relay's preview of a
+      // What came with it drew again what the finger is on (on a phone, a relay's preview of a
       // message elsewhere): the node the touch began on is replaced by a new one, as a render does.
       await p.evaluate(({ x, y }) => { const el = document.elementFromPoint(x, y)!.closest('.message')!.querySelector('.markdown')!; el.replaceWith(el.cloneNode(true)) }, { x: 60 + 0.2 * W, y })
       await p.waitForTimeout(200)

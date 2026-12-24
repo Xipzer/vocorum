@@ -44,7 +44,7 @@ for (const short of [false, true]) test(`an explicitly supplied ${short ? 'short
 })
 
 // Discord names the webp it makes of a picture in the message (its type and size), and hands out the picture itself.
-// Measured 22 December 2026: of 800 files left, 62 were larger than their message says, some of the same type.
+// Measured: of 800 files left, 62 were larger than their message says, some of the same type.
 for (const [says, comes, size, takes] of [
   ['image/webp', 'image/png', 12, true],
   ['image/webp', 'image/png', 3, true],

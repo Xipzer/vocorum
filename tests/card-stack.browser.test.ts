@@ -1,4 +1,4 @@
-// Phone cards stack as iOS's do (his ruling, 18 Dec): Settings opened from his profile leaves the
+// Phone cards stack as iOS's do: Settings opened from his profile leaves the
 // profile in place, stepped back and dimmed (it showed at Settings' corners as it was); closing
 // Settings comes back to it with its scroll and focus. Two deep at most: a third takes the top
 // one's place, and closing it comes back to the first, to what opened the one it replaced.

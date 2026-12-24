@@ -1,6 +1,6 @@
 // An iPad shows Discord's iPad app, which is its iPhone app on a larger screen: a sheet's cards are
 // lighter than the sheet and its grip shows, and a whole page lies one step over the chat's ground, with
-// no line down the screen's edge (Discord's iPad stills of 12 and 22 Dec: sheet and page #242429, cards
+// no line down the screen's edge (Discord's iPad stills: sheet and page #242429, cards
 // #2d2d32, words #fbfbfb, times #96979e). Ours gave an iPad a computer's colours, whose cards are darker
 // than the sheet: a theme's touch colours were asked for by width. Discord's themes, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'

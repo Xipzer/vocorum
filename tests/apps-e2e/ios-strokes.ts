@@ -4,8 +4,8 @@
 //
 //   node --import tsx tests/apps-e2e/ios-strokes.ts [--mac mac] [--app '~/vocorum-staging.noindex/ios-sim/VocorumSimulator.app']
 //
-// And what the app tells its page arrives while a finger scrolls: the voice in a talk stood still with every stroke
-// (Xipz, 24 Dec), as nothing the app says was handed over while iOS followed the finger (crates/tao/UPSTREAM.md).
+// And what the app tells its page arrives while a finger scrolls: the voice in a talk stood still with every stroke,
+// as nothing the app says was handed over while iOS followed the finger (crates/tao/UPSTREAM.md).
 //
 // No hub is needed: a long list is laid over the sign-in screen, in the app's own web view.
 

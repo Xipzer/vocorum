@@ -1,4 +1,4 @@
-// Who may do a Dock act and with whose press (dock-protocol.md 6e, Reviewer 22 Dec 15:50): the store's key at the hub,
+// Who may do a Dock act and with whose press (dock-protocol.md 6e): the store's key at the hub,
 // the mark "may confirm for others", and a confirm given on another device.
 import crypto from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'

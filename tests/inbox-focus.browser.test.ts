@@ -40,7 +40,7 @@ for (const action of cases) test.skipIf(!ready)(`Inbox focus after ${action}`, a
     else await p.locator('.inbox-button:visible').first().click()
     const panel = p.locator('.inbox-panel')
     const tab = panel.getByRole('tab', { name: /^Mentions/ })
-    // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mention is a row of its one page.
+    // A phone's Inbox has no tabs (as Discord's Notifications): the mention is a row of its one page.
     if (action !== 'for you' && !phone) await tab.click({ timeout: 3000 })
     const row = panel.locator(phone ? '.notif-open' : '.cm-main', { hasText: text }).first()
     await row.waitFor({ timeout: 3000 })

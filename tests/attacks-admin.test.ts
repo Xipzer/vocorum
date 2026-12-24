@@ -1,5 +1,5 @@
 // Attacks on the admin agent, the Admin server, requests and friend pairing
-// (security review, 25 Nov): each test is an exploit that once worked and must keep failing.
+// (security review): each test is an exploit that once worked and must keep failing.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

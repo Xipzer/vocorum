@@ -1,7 +1,7 @@
-// Jump to present from far back in a long chat, and the new-messages bar on opening one (Xipz's
-// film of 12 Dec, items X112, X113 and X114). He opened a long agent thread that had run on for
-// hours since he last read it, scrolled up to its start and tapped the down arrow: each tap moved
-// one page of the missing hours, the button went after the first though he was hours from the
+// Jump to present from far back in a long chat, and the new-messages bar on opening one (items
+// X112, X113 and X114). In a long agent thread that had run on for
+// hours since it was last read, scrolled up to its start, each tap on the down arrow moved
+// one page of the missing hours, the button went after the first though the view was hours from the
 // newest, and every tap flashed blank and the old place before the list moved. Discord: one tap goes
 // straight to the newest messages, a little before the last of them, and glides there (jump-arrive): no
 // blank frame, and no frame of the old place once the new one is drawn. Opening a chat with new messages, its
@@ -62,7 +62,7 @@ async function longThread(mode: Mode, before: number, away: number) {
   await p.locator('.chat').getByText('Elsewhere.').waitFor()
   const missed = []
   for (let i = 0; i < away; i++) missed.push(await th.send(line(`Away ${i}`)))
-  // His hub is across the internet from his phone: a page of messages takes a moment to come.
+  // The hub is across the internet from the phone: a page of messages takes a moment to come.
   await p.route((u) => u.pathname === `/client/channels/${th.id}/messages`, async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue() })
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })

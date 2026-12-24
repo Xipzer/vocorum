@@ -102,7 +102,7 @@ try {
   await sleep(3000)
   check('the app runs it after moving', (await until('marker one', async () => (await marker()) === 'one', 20_000)) && (await info()).ui.running === 1, JSON.stringify({ marker: await marker().catch((e) => String(e)), ui: (await info().catch(() => null))?.ui }))
   // The page from a bundle is served under the same policy as the page built into the app: it may frame
-  // a Workspace site on this device's loopback (12 Dec: the bundle's policy had fallen behind).
+  // a Workspace site on this device's loopback (the bundle's policy had fallen behind).
   const policy = await run.eval<string | null>(`fetch('/', { cache: 'no-store' }).then((r) => r.headers.get('content-security-policy'))`)
   check('a page from a bundle carries the app\'s own policy', Boolean(policy?.includes('frame-src hubws: https://hubws.invalid http://127.0.0.1:*') && policy.includes("script-src 'self'")), String(policy).slice(0, 80))
   await sleep(2000)
@@ -126,7 +126,7 @@ try {
   const reports = () => hub.hub.uiBundles.kept()
   check('the hub hears that it runs', await until('a running report for 4', async () => reports().some((r) => r.seq === 4 && r.status === 'loaded'), 15_000), JSON.stringify(reports()))
 
-  // Started in the background, as at login (11 Dec: the Mac took a waiting bundle at such a start,
+  // Started in the background, as at login (a Mac took a waiting bundle at such a start,
   // gave it up after 20 s with no window, and refused it for good).
   publish(5, 'five')
   check('a bundle waits before the app is closed', await until('bundle 5 to be ready', async () => (await info()).ui.ready === 5))

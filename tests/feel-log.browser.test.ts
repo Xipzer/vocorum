@@ -1,5 +1,5 @@
-// How his gestures felt, from his own use (web/src/perf.ts mark, web/src/telemetry.ts, src/telemetry.ts):
-// on a phone opened as the iPhone app, with his recording on, a long press to a message's sheet, a
+// How the user's gestures felt, from his own use (web/src/perf.ts mark, web/src/telemetry.ts, src/telemetry.ts):
+// on a phone opened as the iPhone app, with the recording on, a long press to a message's sheet, a
 // drag of that sheet, the + drawer opened and closed and a scroll of the chat each reach the hub as
 // an event of its kind, with the time from the touch to the first changed frame and the frames lost,
 // and nothing that says what was touched. A "felt wrong" mark (the app's shake) sends the gestures
@@ -75,7 +75,7 @@ test.skipIf(!behaviour)('in the app: each gesture reaches the hub as its kind wi
       return { x: r.x, y: r.y }
     })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: m.x + 60, y: m.y + 12 }] })
-    // Another input while the finger rests (a key here; on his phone another finger, or the lift
+    // Another input while the finger rests (a key here; on a phone another finger, or the lift
     // of the tap that closed the last sheet): the press is still timed from its own touch (row X084:
     // timed from the last input, a 545 ms press read 72 ms).
     await p.waitForTimeout(380)
@@ -173,8 +173,8 @@ test.skipIf(!behaviour)('the owner sees the mark in Settings, each gesture with 
   }
 }, 120_000)
 
-// A sheet that stays after a flick on his phone is read from this record (GEST-005 on his iPhone,
-// 19 Dec: the sheet took the flick and stayed, and nothing said what the page had seen of the touch).
+// A sheet that stays after a flick on a phone is read from this record (GEST-005, on an iPhone:
+// the sheet took the flick and stayed, and nothing said what the page had seen of the touch).
 // The finger here keeps its own clock (touch-kit), so each speed and gap is the one written. That
 // clock is Chromium's (a CDP session), as is the touch of this file's first case: not run in WebKit.
 test.skipIf(!behaviour || engine === 'webkit')('in the app: a sheet let go of leaves what it did and what that was decided on: held, ended on a slow move or cut it stays; thrown up or drawn down it takes its other height; thrown it goes', async () => {

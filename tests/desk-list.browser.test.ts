@@ -1,4 +1,4 @@
-// The channel list against Discord's desktop app (his side-by-side capture of 12 Dec, the same server
+// The channel list against Discord's desktop app (a side-by-side capture, the same server
 // and channel in two 2560 windows):
 // - a private channel (one @everyone may not view) carries a lock on its glyph, on every form factor,
 //   as Discord's on a computer and on iOS: the # (a megaphone, a speaker) with a small lock at its top
@@ -6,7 +6,7 @@
 // - on a computer the list is a panel beside the rail: no gap between them, the rail outside it, a
 //   hairline along its top and left and a 12px top-left corner, as Discord's;
 // - channel rows 32 tall on a 34 pitch with 16px medium names, thread rows the same pitch with 14px
-//   names, and the "N older" row (kept, his ruling) at a thread row's size and pitch.
+//   names, and the "N older" row (kept) at a thread row's size and pitch.
 // FOLD_SHOTS takes the list at 1440x900 and 2560x1440 in both themes, as the Windows app draws it.
 
 import type { Page } from 'playwright-core'

@@ -14,7 +14,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const surfaces = [
-  // A phone's Inbox is Discord's Notifications page (19 Dec): its rows are `.notif-open`, with no swipe.
+  // A phone's Inbox is Discord's Notifications page: its rows are `.notif-open`, with no swipe.
   ['Notifications', 'inbox', '.notif-open'],
   ['Agents', 'agents', '.ov-main'],
   ['Machines', 'machines', '.db-machine-words'],

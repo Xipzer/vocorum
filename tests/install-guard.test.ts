@@ -1,5 +1,5 @@
 // vocorum setup and update install packages in the checkout they run from. A checkout whose
-// node_modules is a link to another checkout's would have that other one rewritten (20 Dec: a
+// node_modules is a link to another checkout's would have that other one rewritten (a
 // throwaway clone linked to the main checkout broke every test there). They refuse instead.
 
 import fs from 'node:fs'

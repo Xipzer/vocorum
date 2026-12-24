@@ -86,7 +86,7 @@ try {
   // the running app to the front: a vocorum:// link from outside the app now stops at iOS's "Open in
   // Vocorum?" question, which nobody answers in a headless Simulator). Settings
   // starts cold in a new Simulator, so the app leaves the front only some seconds into the wait:
-  // "away" is real but shorter than 8 s (1.7 s measured on 2 Dec).
+  // "away" is real but shorter than 8 s (1.7 s measured).
   ssh(`udid=$(cat /tmp/vocorum-ios-storage/udid); xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; sleep 8; xcrun simctl launch "$udid" ${BUNDLE} >/dev/null`)
   const back = await read('write', (r) => r.phase === 'write' && r.resumed.length > 0)
   const away = back?.resumed?.[0]?.hiddenMs

@@ -1,5 +1,5 @@
 // A hub is restarted many times a day (each update switches it). An upload that was arriving when
-// the restart came was cut: the person read "Can't reach the hub" and the file was gone (19 Dec,
+// the restart came was cut: the person read "Can't reach the hub" and the file was gone (seen in
 // a screen recording). The switch now makes a last call first (setup.ts restartHub → lastCall):
 // the hub goes on serving while the uploads it is receiving finish, for a bounded time, and only
 // then is it stopped. Its stop itself keeps its two seconds (stop.test.ts).

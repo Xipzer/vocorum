@@ -1,6 +1,6 @@
 // A jump to a message (one answered, a search result, a pin, a link) moves as Discord's does. On a computer
-// (06-jump-highlight, 25 Nov) from near it glides all the way in about 550 ms and rests with the message in the
-// middle. On an iPhone (20 Dec, three replies answering a message far back) it lands about half a screen past the
+// (06-jump-highlight) from near it glides all the way in about 550 ms and rests with the message in the
+// middle. On an iPhone (three replies answering a message far back) it lands about half a screen past the
 // message in one frame, glides 300 ms, eased in and out, and rests with the message at the top; a pin's page puts
 // it at the top too. A computer's far jump was not filmed: it lands short as Jump to present does there.
 import { afterAll, beforeAll, expect, test } from 'vitest'

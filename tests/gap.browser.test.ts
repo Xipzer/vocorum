@@ -1,6 +1,6 @@
 // Waking a device that was showing a thread which moved on: the reader's view stays, only the
 // newest page is fetched, and if it does not reach what was loaded, what lies between loads by
-// itself, page by page, without moving what he reads (Xipz, 12 Dec: no "Load more messages"
+// itself, page by page, without moving what he reads (no "Load more messages"
 // button and no hole, ever). Opening a thread never gaps.
 import fs from 'node:fs'
 import os from 'node:os'

@@ -1,5 +1,5 @@
 // A chat's settings on a phone, opened from its page, are the next page of that sheet, as Discord's Thread
-// Settings (his film of 12 Dec, 406.46 to 406.95): pushed in from the right over the page, which gives way to
+// Settings: pushed in from the right over the page, which gives way to
 // the left, and off again the same way, by Back or a finger from the edge. They used to be there in one frame
 // over an empty sheet and gone in one frame. Opened from anywhere else they come up from the foot and go down.
 import type { Page } from 'playwright-core'

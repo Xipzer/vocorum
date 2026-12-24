@@ -1,5 +1,5 @@
-// Xipz, 23 Dec 01:26 (R157): "maybe our V spinner should be added to that region, that void that temporarily appears as
-// it fetches the prior chat". The V stands in the room that is there already, in the middle of what he sees of it; it
+// The V spinner (R157) shows in the empty room that appears for a moment while
+// the prior chat is fetched. The V stands in the room that is there already, in the middle of what he sees of it; it
 // moves no row, is not seen on a fast answer, and where the page failed the note with Retry stands in its place.
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -84,7 +84,7 @@ for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 
   } finally { await p.context().close() }
 }, 90_000)
 
-// Seen on a copy of his hub: he read on while the page was on its way, and an answer further down, under what he sees,
+// Seen on a copy of a real hub: he read on while the page was on its way, and an answer further down, under what he sees,
 // got a line more as the page landed with the message it answers. All he read went up by that line.
 test.skipIf(!behaviour)('phone: a row under what he sees that grows as the page lands moves nothing he reads', async () => {
   const t = await open('Grows', true), { p } = t

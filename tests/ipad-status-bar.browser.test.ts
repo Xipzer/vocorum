@@ -106,7 +106,7 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['channel', 'thread'
   }, 60_000)
 }
 
-// Settings, the whole screen on an iPad (his 13:19, 20 Dec: "the search bar almost touches the top"):
+// Settings, the whole screen on an iPad:
 // its search field, its page and its close keep the room they have in a window with no bar (26, 60 and
 // 60 px) under the bar, as Discord's iPad pages start under it. It stood 2 px under a 24 px bar.
 for (const [size, bar] of [[{ width: 820, height: 1180 }, 24], [{ width: 1180, height: 820 }, 24], [{ width: 1376, height: 1032 }, 32]] as const) {

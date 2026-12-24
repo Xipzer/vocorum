@@ -1,4 +1,4 @@
-// Attacks on direct messages, schedules and routines (security review, 25 Nov):
+// Attacks on direct messages, schedules and routines (security review):
 // each test is an exploit that once worked and must keep failing.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'

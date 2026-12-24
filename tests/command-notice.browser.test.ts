@@ -1,4 +1,4 @@
-// A command the bot did not answer in 3 s (Xipz's friend, 20 Dec: /login on a fresh bot, which answered late and
+// A command the bot did not answer in 3 s (seen with /login on a fresh bot, which answered late and
 // worked; the hub still takes a late answer): it reads as still working for a while, then, once per command, as the
 // shared error (ErrorNote: red edge, one short line, Retry built in), never with the hub's raw interaction id on its
 // line, and the note goes when the command is known to have run: its late reply arrives, or a later run is answered.

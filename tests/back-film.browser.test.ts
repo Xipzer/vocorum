@@ -1,5 +1,5 @@
 // Leaving a conversation and the member list on a phone, against Discord's iPhone app frame by
-// frame (film 1, 12 Dec, evidence/astra-film-01-2026-12-12: both apps on the same iPhone; rows
+// frame (from a film of both apps on the same iPhone; rows
 // X106, X050).
 // - Back to the list: Discord's conversation goes off to the right on drawn frames of
 //   12/20/30/41/52/63/73/82/90/96% (six runs), at rest by about 200 ms. Ours was off in 4 to 7

@@ -1,4 +1,4 @@
-// The hub is away and he goes on writing on his phone: with the keyboard up the note that says so is still in sight,
+// The hub is away and he goes on writing on a phone: with the keyboard up the note that says so is still in sight,
 // clear of the box, and what he sends says on itself that it waits. As the app, whose keyboard lies over the page, and
 // as a browser, whose window it makes shorter. Both engines (FOLD_ENGINE=webkit).
 

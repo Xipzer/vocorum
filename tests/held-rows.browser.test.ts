@@ -1,4 +1,4 @@
-// He scrolls up a little and leaves the chat open while an agent writes on (his computer, 21 Dec: 2,601 rows and
+// He scrolls up a little and leaves the chat open while an agent writes on (on a computer: 2,601 rows and
 // 40,000 elements after 13 hours). What he has never seen is not all drawn, his view does not move for it, and on
 // the way down no row is missing, out of order or an empty stretch.
 import { afterAll, beforeAll, expect, test } from 'vitest'

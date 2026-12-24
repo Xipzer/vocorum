@@ -155,8 +155,8 @@ test.skipIf(!ready)('the threads list: Clear selection pressed by the keyboard g
   } finally { await p.context().close() }
 }, 60_000)
 
-// The same items gone by the MOUSE (his 20:04, 20 Dec: "the whole chat history sometimes gets the
-// accent ring"): a click is no keyboard's place to keep, so nothing takes the focus to keep it and
+// The same items gone by the MOUSE (the whole chat history sometimes got the
+// accent ring): a click is no keyboard's place to keep, so nothing takes the focus to keep it and
 // nothing shows a ring. The keyboard's cases above keep theirs.
 const ring = (p: Page) => p.evaluate(() => {
   const a = document.activeElement as HTMLElement | null

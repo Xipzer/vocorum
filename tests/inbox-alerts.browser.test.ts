@@ -88,12 +88,12 @@ async function fixture(theme: string, phone: boolean) {
     if (dir) await p.screenshot({ path: path.join(dir, `${theme}-${phone ? 'phone' : 'desktop'}-${name}.png`) })
     expect(unexpected).toEqual([])
   }
-  // A phone's Inbox is Discord's Notifications page (19 Dec): each session a row (no head count, no
+  // A phone's Inbox is Discord's Notifications page: each session a row (no head count, no
   // buttons on it, a question's named after its message); a hold opens its sheet, Remove Notification first, and More has Mark All as Read.
   const row = (title: string) => panel.locator(`.notif-open[aria-label*=" in ${title},"]`)
   const count = async (n: number) => {
     await expect.poll(() => panel.locator(phone ? '.notif[data-mention]' : '.result.thread-row').count(), { timeout: 3200 }).toBe(n)
-    // The bell counts each thing once, where it belongs (lesser point 2, 19 Dec): a session waiting on
+    // The bell counts each thing once, where it belongs (lesser point 2): a session waiting on
     // him is on the Agents icon, so the bell counts the listed sessions that are not waiting (the failed one).
     const listed = phone
       ? await panel.locator('.notif[data-mention]').evaluateAll(all => all.map(el => el.getAttribute('data-mention')!))

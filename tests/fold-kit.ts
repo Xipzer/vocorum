@@ -110,7 +110,7 @@ export async function safeArea(p: Page, insets: { top?: number; bottom?: number;
   const cdp = await p.context().newCDPSession(p)
   await (cdp.send as (method: string, params: object) => Promise<unknown>)('Emulation.setSafeAreaInsetsOverride', { insets })
 }
-/** The same bars in either engine, asked for before the page opens. WebKit, his iPad's own, has no such override:
+/** The same bars in either engine, asked for before the page opens. WebKit, an iPad's own, has no such override:
  *  there the stylesheets arrive with the bars' sizes written where they ask for them. */
 export async function screenBars(p: Page, { top, bottom }: { top: number; bottom: number }) {
   if (engine === 'chromium') return safeArea(p, { top, bottom })
@@ -263,7 +263,7 @@ export async function signedContext(context: BrowserContext, cookie: string, ori
 }
 
 // With motion reduced a jump or a glide is one cut, and what goes wrong on the way is never seen: a finger that
-// ended the glide of Jump to present for good stayed hidden in every test of it (21 Dec). A page that is jumped,
+// ended the glide of Jump to present for good stayed hidden in every test of it. A page that is jumped,
 // glided or drawn by a finger without motion on tells of it, and the file fails as it ends (stop).
 const MOVES = `(() => {
   const tell = (what) => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) window.movedWithoutMotion(what) }

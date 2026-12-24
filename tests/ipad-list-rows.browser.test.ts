@@ -1,4 +1,4 @@
-// A touch iPad's channel list, as Discord's iPad app (his crawl of 9 Dec, 001-home: a channel and a
+// A touch iPad's channel list, as Discord's iPad app (capture 001-home: a channel and a
 // thread row 38pt tall, 39pt apart, the phone app's own rows): it takes the phone's row, not the
 // desktop's 32px one a mouse works. A computer at the same width keeps the desktop row.
 
@@ -37,7 +37,7 @@ test.skipIf(!behaviour)('a computer at an iPad\'s width keeps the desktop\'s 32p
   } finally { await p.context().close() }
 }, 60_000)
 
-// The rows' own drawing, the same on an iPhone and an iPad (Discord's captures of 5 and 12 Dec): the marks 15.4 of ink
+// The rows' own drawing, the same on an iPhone and an iPad (Discord's captures): the marks 15.4 of ink
 // in a 20 box, a grey step under the names; a category's head over them; threads in the channels' type, every branch
 // round and the trunk ending inside the last bend; the rail's line as wide as its marks. An iPad wore a computer's.
 for (const [name, size] of [['an iPhone', 'phone'], ['an iPad', { width: 1180, height: 820 }]] as const)

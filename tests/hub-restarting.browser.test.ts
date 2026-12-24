@@ -1,5 +1,5 @@
-// A planned hub restart (film 1, X129): an update restarted the hub while he had a thread open on
-// his phone, and the app said "Can't reach the hub. Retrying." for a hub that was back two seconds
+// A planned hub restart (X129): an update restarted the hub while a thread was open on
+// a phone, and the app said "Can't reach the hub. Retrying." for a hub that was back two seconds
 // later. Now the hub says HUB_RESTARTING before it closes the sockets; the page shows no alarm for
 // that gap, after 10 s only a quiet "Restarting the hub" (or "Updating the hub"), and a browser
 // tries again every 300 ms until the hub's hello. A close the hub did not announce, or a restart

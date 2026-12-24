@@ -196,7 +196,7 @@ test.skipIf(!behaviour)('resting on a text channel with active threads previews 
     expect(shape.rows).toEqual([34, 34, 34, 34])
     expect(shape.pitch).toBe(36)
     expect(shape.firstTop).toBe(36)
-    // Rows end 8 from the card's edge, its rule counted (his picture of 7 Dec).
+    // Rows end 8 from the card's edge, its rule counted.
     expect(shape.inside).toEqual([8, 8, 8])
     expect(shape.lead).toEqual([[true, 16, 8], [true, 16, 8], [true, 16, 8], [true, 16, 8]])
     expect(shape.parts).toEqual(['threads-popout-name', 'threads-popout-dot', 'threads-popout-age'])

@@ -1,5 +1,5 @@
-// Everything that comes or goes whole at the end of a chat moves the chat in one glide, as a new message does (Xipz,
-// 23 Dec): what changes in the last message (web/src/Chat.tsx goes), and what stands over the box (web/src/foot-grows.ts).
+// Everything that comes or goes whole at the end of a chat moves the chat in one glide, as a new message does:
+// what changes in the last message (web/src/Chat.tsx goes), and what stands over the box (web/src/foot-grows.ts).
 import type { Page } from 'playwright-core'
 import type { Message, ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'

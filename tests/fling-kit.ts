@@ -1,4 +1,4 @@
-// A finger's fling on a list, as his iPhone and iPad make one. A test browser has no momentum of its
+// A finger's fling on a list, as an iPhone and an iPad make one. A test browser has no momentum of its
 // own, so the coast is modelled: the offset written along its path, whatever else writes it, with the
 // events a real one gives. A real coast sends scroll as it moves and a single scrollend, after its last
 // movement; an offset written by script is a scroll of its own, and the browser ends each one at once.

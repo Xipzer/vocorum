@@ -58,7 +58,7 @@ test.skipIf(!behaviour)('the rail keeps the servers; Agents, Machines and Inbox 
   await p.locator('.agents-button').waitFor()
   const names = await order(p)
   expect(names).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends', 'Add a Server'])
-  // The counts stay on the icons, each thing once, where it belongs (lesser point 2, 19 Dec): the
+  // The counts stay on the icons, each thing once, where it belongs (lesser point 2): the
   // three agents that need him (the demo's own question and two more) on the robot, and on the bell
   // the mention in each server only (it counted the three agents again, 5).
   await expect.poll(() => p.locator('.agents-button .count-badge').textContent()).toBe('3')
@@ -142,7 +142,7 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
   await p.goBack()
   await agents.waitFor({ state: 'detached' })
   await p.locator('.user-panel .inbox-button').tap()
-  // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mentions are rows of its one page.
+  // A phone's Inbox has no tabs (as Discord's Notifications): the mentions are rows of its one page.
   await p.locator('.inbox-panel .notif').first().waitFor()
   await p.context().close()
 }, 60_000)

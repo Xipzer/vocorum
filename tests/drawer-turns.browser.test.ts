@@ -1,4 +1,4 @@
-// The + pressed again and again (his films of 7 and 12 Dec: "spam loses control"): the space under the
+// The + pressed again and again (which used to lose control): the space under the
 // message box is one thing, taken by the keyboard or by the drawer, so however fast he turns between
 // them the box goes up once and stays there, the drawer hangs from the box in every frame, and what is
 // left at the end is what the last press asked for. As the app, whose keyboard lies over the page: here

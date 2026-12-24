@@ -1,5 +1,5 @@
-// The blue ring round the whole chat, on his iPhone (21 Dec, 21:44): he held a message, deleted it, and the
-// chat took its focus and drew a ring until he tapped the box. A ring says where the keyboard is. It shows
+// The blue ring round the whole chat, on an iPhone: a message was held and deleted, and the
+// chat took its focus and drew a ring until the box was tapped. A ring says where the keyboard is. It shows
 // while he moves with one (Tab, the arrows, F6) and never after a tap, a click or the trackpad, on any
 // element, whatever gave that element the focus (web/src/last-input.ts). Where the focus goes is as it was.
 import type { Locator, Page } from 'playwright-core'

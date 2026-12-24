@@ -1,11 +1,11 @@
-// Attacks on app sign-in, updates and installers (security review, 25 Nov):
+// Attacks on app sign-in, updates and installers (security review):
 // each test is an exploit that once worked and must keep failing.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-// Attacks on app sign-in, updates and installers (security review, 25 Nov):
+// Attacks on app sign-in, updates and installers (security review):
 // each test is an exploit that once worked and must keep failing.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'

@@ -1,4 +1,4 @@
-// The end of the channel list (item 95, his iPhone in the app, 12 Dec): scrolled as far as it goes,
+// The end of the channel list (item 95, on an iPhone in the app): scrolled as far as it goes,
 // the list stops when its last row reaches the room the You bar needs, as Discord's does. It kept
 // room at its foot as tall as it had ever been (scroll-anchor.ts), so after rows left while he was
 // scrolled down (threads going quiet into "N older") it scrolled on past its end by up to a screen.

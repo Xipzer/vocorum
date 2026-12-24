@@ -140,7 +140,7 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
 }, 90_000)
 
 // No touch surface has Actions, Jump or Dismiss on a mention's row now: a phone's and an iPad's Inbox is
-// Discord's Notifications page (19 Dec; the iPad's in the bell's popover, Navigation's iPad policy). The
+// Discord's Notifications page (the iPad's in the bell's popover, Navigation's iPad policy). The
 // row's time keeps clear of its end, a hold reveals Remove Notification without removing, a tap jumps.
 inBoth('on touch the mention keeps its time clear of the row\'s end; a hold reveals Remove Notification, a tap jumps', async (app, mode) => {
   // Each mode has a mention of its own to jump to.

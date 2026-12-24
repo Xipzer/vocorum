@@ -140,7 +140,7 @@ test.skipIf(!ready)('a missing mention restores the viewport without focusing th
     const origin = `#/c/${f.demo.kimaki.id}`
     await f.go(p, origin)
     const inbox = async () => {
-      // A phone's Inbox has no tabs (Discord Notifications, 19 Dec): the mentions are rows of its one page.
+      // A phone's Inbox has no tabs (as Discord's Notifications): the mentions are rows of its one page.
       await p.keyboard.press('Control+i')
       await p.locator('.inbox-panel .notif-open').first().waitFor()
     }

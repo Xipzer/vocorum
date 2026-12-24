@@ -255,7 +255,7 @@ for (const theme of ['vocorum', 'og'] as const)
       }
     }, 60_000)
 
-// A job with a number to reach that has not begun (Devices' "0.2.90 Desktop build", his 14:28, 20 Dec):
+// A job with a number to reach that has not begun (a "Desktop build" at 0 of 5):
 // the card showed no bar and no count while the Jobs dock showed the same job as an empty bar,
 // "0 done · 5 left". One reading for both (jobs.ts): a job with a max draws its track and its count,
 // the track empty at 0; only a job with no max keeps the clock. Waiting is the bot's word alone

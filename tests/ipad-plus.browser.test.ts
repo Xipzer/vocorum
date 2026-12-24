@@ -1,6 +1,6 @@
 // An iPad: + opens the add drawer under the box (the bar of Photos, Files and the rest; with the
 // iPhone app's library, the photo grid too), from the window's left edge to its right and down to the
-// screen's foot, over the channel list and its user panel, as Discord's on his iPad (captures of 12 Dec, both ways up).
+// screen's foot, over the channel list and its user panel, as Discord's on an iPad (captured both ways up).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'

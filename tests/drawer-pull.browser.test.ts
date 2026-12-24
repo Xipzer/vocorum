@@ -1,5 +1,5 @@
 // A finger draws the + drawer (or the emoji picker) down: the message box comes with it, as when the drawer goes
-// by itself. The drawer went alone, the box stayed at its height, and the gap (up to 59 px on his iPhone, 22 Dec)
+// by itself. The drawer went alone, the box stayed at its height, and the gap (up to 59 px on an iPhone)
 // closed only after the finger was gone. As the app, whose keyboard lies over the page, in both engines.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'

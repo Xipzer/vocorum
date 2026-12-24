@@ -1,6 +1,6 @@
 // His Discord servers against the hub's, from his own view of Discord (discord-servers.ts): an
 // import of "all" sees only its machine's bot, so a server only another machine's bot is in was
-// never offered (20 Dec).
+// never offered.
 
 import fs from 'node:fs'
 import http from 'node:http'

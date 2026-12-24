@@ -1,6 +1,5 @@
-// A code block is only as wide as its widest line, as Discord's (Xipz, 6 Dec: "Our container goes
-// further than it needs to in width - Discord, comparatively, only goes as far as it actually needs
-// to for the given content based on the actual text content row-width(s)"). A short block ends a
+// A code block is only as wide as its widest line, as Discord's (it used to go
+// further than its text needed). A short block ends a
 // little past its longest line and its tools; a block of long lines still runs to the lane (up to
 // Discord's 1280, full-width.browser.test.ts). On a computer, a phone and an iPad, in both engines.
 // FOLD_WEB=<dist> runs it against another build.

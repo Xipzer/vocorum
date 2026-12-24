@@ -1,4 +1,4 @@
-// A line to the hub that opens and then carries nothing (the Underground, behind a VPN): the app keeps trying, comes
+// A line to the hub that opens and then carries nothing (a train in a tunnel, behind a VPN): the app keeps trying, comes
 // back by itself once the line is good, and says afterwards how it went. And a line that works stays as it is when the
 // device says its network changed. The app meets its hub through a relay here that can be told to go silent: on the
 // hub's own ports of another address, since the hub answers only to its own port.

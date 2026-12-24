@@ -83,7 +83,7 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app'] as 
       expect(dims[0]).toBeLessThanOrEqual(4)
       expect(dims[1]).toBeCloseTo(356 / 644, 2)
       if (touch) expect(dims[2]).toBeGreaterThanOrEqual(44)
-      // A row press expands it in place (Xipz, 16 Dec); Jump is the one control that leads back to the card.
+      // A row press expands it in place; Jump is the one control that leads back to the card.
       if (touch) await row.tap()
       else await row.click()
       await expect.poll(() => row.getAttribute('aria-expanded')).toBe('true')

@@ -1068,8 +1068,8 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone) {
         // The box's own edges, as every layer docked above it (it stood 4pt right of them).
         expect([listBox.x, listBox.right]).toEqual([footer.x, footer.right])
-        // A hold on the row opens its actions in the menu. Of them the row draws Delete alone, its quick button (Xipz,
-        // 19 Dec 12:17: the most used action stands on the row), and it is a finger's height or more.
+        // A hold on the row opens its actions in the menu. Of them the row draws Delete alone, its quick button (the
+        // most used action stands on the row), and it is a finger's height or more.
         expect(await row('When the migration').locator('.queue-actions button').count()).toBe(0)
         expect(await row('When the migration').getByRole('button', { name: /^(Move first|Remove|Retry|Delete)$/i }).evaluateAll(all => all.map(b => b.getAttribute('aria-label')))).toEqual(['Delete'])
         expect((await box(row('When the migration').locator('.hold-row'))).height).toBeGreaterThanOrEqual(44)
@@ -1304,7 +1304,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       if (!phone) await merged.hover()
       else if (!older) await holdRow(merged.locator('.hold-row').first())
       // A hold offers Delete in the menu, which asks first (jobs-queue-phone), and the row has it once as its quick
-      // button (Xipz, 19 Dec 12:17: the most used action stands on the row); a desktop row keeps its Remove icon.
+      // button (the most used action stands on the row); a desktop row keeps its Remove icon.
       if (phone && !older) {
         expect(await menu(page).getByRole('menuitem', { name: 'Delete', exact: true }).count()).toBe(1)
         expect(await merged.getByRole('button', { name: /^(Delete|Remove)$/ }).evaluateAll(all => all.map(b => b.getAttribute('aria-label')))).toEqual(['Delete'])
