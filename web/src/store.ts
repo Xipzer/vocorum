@@ -1129,6 +1129,7 @@ class Store {
   }
 
   private loadingOverview: Set<string> | null = null
+  private overviewRead?: AbortController
   private ownsFleet() {
     return !this.data.pendingAccess && this.data.state != null && this.data.state.hub_owner !== false
   }
@@ -1154,7 +1155,8 @@ class Store {
     const access = this.data.accessVersion
     const before = this.data.machines
     const changed = this.loadingOverview = new Set<string>()
-    const overview = await api.overview().catch(() => null)
+    const { signal } = this.overviewRead = new AbortController()
+    const overview = await api.overview(signal).catch(() => null)
     if (this.loadingOverview !== changed) return
     this.loadingOverview = null
     // Lost, or overtaken by a change of access: without it the app shows no machine and no session, so it is
@@ -1514,6 +1516,7 @@ class Store {
     this.generalRead?.abort()
     this.replicasHeard++ // A pending services read predates this disconnect.
     this.loadingOverview = null
+    this.overviewRead?.abort() // Nobody waits for it: the next connection reads all of it.
     // From here on messages can be missed. The first close counts: a later one must not move the mark past a hole.
     const messages = Object.fromEntries(Object.entries(this.data.messages).map(([id, m]) => {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
