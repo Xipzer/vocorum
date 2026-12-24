@@ -215,9 +215,11 @@ test.skipIf(!ready)('just past 1100px the split view docks only while the chat k
   }
 }, 120_000)
 
-test.skipIf(!ready)('on a large window server settings stay one centred group around one reading column, and the user dialog grows with the window without a jump or a ceiling', async () => {
+test.skipIf(!ready)('on a large window server settings stay one centred group around one column, and the user dialog grows with the window without a jump or a ceiling', async () => {
   const settled = (p: Page) => p.locator('.settings-layer').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}))
-  // A group is a column: never wider than a reading measure, however wide the screen.
+  // A row, inside the column's padding: 696px up to a 1920px window, and never past where a name and its switch are one
+  // line (1200px with the padding). How the column grows between: tests/settings-wide.browser.test.ts.
+  const row = (width: number) => (width <= 1920 ? 700 : 1120)
   const widest = (p: Page) => p.locator('.settings-content > :not(.settings-title)').evaluateAll((els) => Math.max(...els.map((el) => Math.round(el.getBoundingClientRect().width))))
   const dialog = async (width: number, height: number) => {
     const p = await open(width, height)
@@ -228,7 +230,7 @@ test.skipIf(!ready)('on a large window server settings stay one centred group ar
       await p.locator('.settings-layer.dialog .settings-group').first().waitFor()
       await settled(p)
       const b = (await p.locator('.settings-layer.dialog').boundingBox())!
-      expect(await widest(p), `user settings at ${width}`).toBeLessThanOrEqual(700)
+      expect(await widest(p), `user settings at ${width}`).toBeLessThanOrEqual(row(width))
       return [Math.round(b.width), Math.round(b.height)] as const
     } finally {
       await p.context().close()
@@ -244,7 +246,7 @@ test.skipIf(!ready)('on a large window server settings stay one centred group ar
   // It used to stop at 2400x1320 from 3200px.
   expect(await dialog(3840, 2160)).toEqual([3200, 1646])
 
-  for (const width of [2400, 3840]) {
+  for (const [width, column] of [[2400, 1002], [3840, 1200]] as const) {
     const p = await open(width, width === 3840 ? 2160 : 1440)
     try {
       await thread(p, demo.thread.id)
@@ -260,11 +262,11 @@ test.skipIf(!ready)('on a large window server settings stay one centred group ar
         const close = await box(p, '.settings-tools')
         // As much room left of the nav as right of the close button (its 24px margin included).
         expect(Math.abs(nav.left - (width - close.right - 24)), `${page} at ${width}`).toBeLessThanOrEqual(1)
-        // One column of the reading width between the nav and the close button, never columns side by side.
+        // One column between the nav and the close button, never columns side by side.
         const content = await box(p, '.settings-content')
-        expect(Math.round(content.width), `${page} at ${width}`).toBe(776)
+        expect(Math.round(content.width), `${page} at ${width}`).toBe(column)
         expect(await p.locator('.settings-content').evaluate((el) => getComputedStyle(el).columnCount)).toBe('auto')
-        expect(await widest(p), `${page} at ${width}`).toBeLessThanOrEqual(700)
+        expect(await widest(p), `${page} at ${width}`).toBeLessThanOrEqual(row(width))
         at.push(nav.left)
       }
       expect(at[0]).toBe(at[1])
