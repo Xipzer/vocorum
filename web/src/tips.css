@@ -25,8 +25,8 @@
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .tip-line.over-box { bottom: calc(100% + 8px); }
 }
-:where(.footer > .status-line) > * { transition: opacity var(--fast) ease-in; }
-.footer:has(.tip-line.over-box:not([data-gone])) > .status-line > * { opacity: 0; pointer-events: none; }
+:where(.footer > .status-line > .footer-line) { transition: opacity var(--fast) ease-in; }
+.footer:has(.tip-line.over-box:not([data-gone])) > .status-line > .footer-line { opacity: 0; pointer-events: none; }
 
 /* Over the ways to send: a pill as they are, on a ground of its own, as the chat stands behind it. */
 .tip-line.over-ways {

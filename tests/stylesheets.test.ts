@@ -60,7 +60,9 @@ test('the base loads first in its numbered order, and the themes last', () => {
 //   three times the frames when flicked);
 // - a selector that ends in a bare tag after a :has() makes the browser restyle every such tag
 //   whenever anything under the :has() element changes (the header's search label, Dec 2026:
-//   every keystroke restyled every span on the page).
+//   every keystroke restyled every span on the page). One that ends in * or in :not(…) alone asks
+//   every element there is (the tips' line over the message box and the list of Give to my agent, Dec 2026: each took
+//   a new message at phone width in Chromium from 0.1 to some 4 ms).
 // Name the place: `.settings-layer ::highlight(x)`, `.search-field .search-label`.
 test('no rule styles or restyles the whole page', () => {
   const split = (list: string) => {
@@ -91,7 +93,9 @@ test('no rule styles or restyles the whole page', () => {
       if (prelude!.trim().startsWith('@')) continue
       for (const selector of split(prelude!)) {
         if (/^\*?::highlight\(/.test(selector)) wide.push(`${file}: ${selector}`)
-        if (selector.includes(':has(') && /^[a-z][a-z0-9]*(?![\w-])(?!.*[.#[])/.test(subject(selector))) wide.push(`${file}: ${selector}`)
+        if (!selector.includes(':has(')) continue
+        const last = subject(selector), named = last.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')
+        if (/^[a-z][a-z0-9]*(?![\w-])(?!.*[.#[])/.test(last) || /^(?![a-z])[^.#[]*$/.test(named)) wide.push(`${file}: ${selector}`)
       }
     }
   }

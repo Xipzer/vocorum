@@ -39,5 +39,5 @@
 /* A finger's keyboard takes half the screen: while he writes, the chosen agent alone stays over the box. */
 @media (pointer: coarse) {
   .give-card:has(.give-words:focus) .give-pick:has(.give-list > .on) { height: auto; }
-  .give-card:has(.give-words:focus) .give-list:has(> .on) > :not(.on) { display: none; }
+  .give-card:has(.give-words:focus) .give-list:has(> .on) > :is(.give-row, .give-over):not(.on) { display: none; }
 }
