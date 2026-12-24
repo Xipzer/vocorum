@@ -3,7 +3,7 @@
 // hub by accident; export writes plain files with only the owner's own direct
 // messages; uninstall lists before it acts and keeps data unless told.
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs'
@@ -283,6 +283,58 @@ test('export: plain files with every channel, the owner\'s own direct messages o
   const stored = all.find((f) => f.endsWith('notes.txt'))!
   expect(crypto.createHash('sha256').update(fs.readFileSync(path.join(out, stored))).digest('hex')).toBe(fileHash)
   await expect(exportHub(t.config, t.paths, path.join(t.paths.root, 'inside'))).rejects.toThrow(/outside the hub folder/)
+})
+
+test.skipIf(process.platform === 'win32')('uninstall with the data takes all the install script brought, and leaves a folder somebody worked in', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-leave-'))
+  const before = process.env['HOME']
+  process.env['HOME'] = home
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.org', ...args], { stdio: 'pipe' })
+  try {
+    const source = path.join(home, 'source'), repo = path.join(home, 'vocorum'), paths = hubPaths(path.join(home, '.vocorum'))
+    git('init', '-q', source)
+    git('-C', source, 'commit', '-q', '--allow-empty', '-m', 'one')
+    git('clone', '-q', source, repo)
+    const there = () => fs.readdirSync(home).sort()
+    const command = path.join(home, '.local/bin/vocorum')
+    const make = () => {
+      for (const dir of ['.vocorum', '.vocorum-git', '.local/bin']) fs.mkdirSync(path.join(home, dir), { recursive: true })
+      fs.writeFileSync(command, `#!/bin/sh\n# Written by vocorum setup.\nexec node '${path.join(repo, 'bin/vocorum.js')}' "$@"\n`)
+    }
+    // The hub's OpenCode is told to stop, before it is deleted; one it did not give its agent is not.
+    const opencode = path.join(paths.root, 'kimaki/node_modules/@opencode/one/bin/opencode'), told = path.join(home, 'source/told')
+    fs.mkdirSync(path.dirname(opencode), { recursive: true })
+    fs.writeFileSync(opencode, `#!/bin/sh\necho "$@" >> '${told}'\n`, { mode: 0o755 })
+    await uninstall(null, paths, { execute: true, deleteData: false, repo })
+    expect(fs.existsSync(told)).toBe(false)
+    fs.writeFileSync(path.join(paths.root, 'desk.env'), `OPENCODE_PATH=${opencode}\n`)
+    await uninstall(null, paths, { execute: true, deleteData: true, repo: '/nowhere' })
+    expect(fs.readFileSync(told, 'utf8')).toBe('service stop\n')
+    make()
+    // Never the services of whoever runs this test.
+    expect(os.homedir()).toBe(home)
+    expect((await uninstall(null, paths, { execute: false, deleteData: true, repo })).steps.map((s) => s.step)).toEqual(['command', 'data', 'programs', 'code'])
+    await uninstall(null, paths, { execute: true, deleteData: false, repo })
+    expect(fs.existsSync(command)).toBe(false)
+    expect(there()).toEqual(['.local', '.vocorum', '.vocorum-git', 'source', 'vocorum'])
+    // Something of his own is in it.
+    make()
+    fs.writeFileSync(path.join(repo, 'mine.txt'), 'mine')
+    const left = await uninstall(null, paths, { execute: true, deleteData: true, repo })
+    expect(there()).toEqual(['.local', 'source', 'vocorum'])
+    expect(left.by_hand.join()).toContain(`delete ${repo}`)
+    fs.rmSync(path.join(repo, 'mine.txt'))
+    git('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'mine')
+    await uninstall(null, paths, { execute: true, deleteData: true, repo })
+    expect(there()).toContain('vocorum')
+    git('-C', repo, 'reset', '-q', '--hard', 'HEAD~1')
+    const gone = await uninstall(null, paths, { execute: true, deleteData: true, repo })
+    expect(there()).toEqual(['.local', 'source'])
+    expect(gone.by_hand.join()).not.toContain('This code')
+  } finally {
+    process.env['HOME'] = before
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('uninstall lists before it acts, and keeps data unless told', async () => {

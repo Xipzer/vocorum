@@ -36,9 +36,11 @@ vocorum uninstall
 
 This only lists what it would do:
 - stop and remove the hub's service, and the services of its Kimaki and admin agent;
-- stop anything running in the background;
+- stop anything running in the background, with the OpenCode the hub brought;
 - if you set up Talk: sign its bot out and delete what it downloaded;
-- remove the `vocorum` command that setup made.
+- remove the `vocorum` command that setup made;
+- with `--delete-data`, on Linux and macOS: delete what the install script fetched (Node.js, git and the
+  `vocorum` folder, unless you changed something in it).
 
 When the list looks right:
 
@@ -59,8 +61,8 @@ Your data stays in the hub folder (`~/.vocorum`) unless you also pass `--delete-
 - **Delete the hub's passkey** in your password manager.
 - **Uninstall the Vocorum app** where you installed it.
 - **Tailscale:** revoke any computer shares you made for friends.
-- **The code:** delete the vocorum folder you cloned (`~/vocorum` if you used the install
-  script, and the Node.js it fetched: `~/.vocorum-node`, or `%LOCALAPPDATA%\vocorum-node` on Windows).
-  If it fetched Git too, that is `%LOCALAPPDATA%\vocorum-git`, with an entry in your PATH.
+- **The code, without `--delete-data` or on Windows:** delete the vocorum folder you cloned (`~/vocorum`
+  if you used the install script) and what it fetched: `~/.vocorum-node` and `~/.vocorum-git`, or on
+  Windows `%LOCALAPPDATA%\vocorum-node` and `%LOCALAPPDATA%\vocorum-git`, with its entry in your PATH.
 
 Friends you invited keep nothing on your hub once it is gone. Their own devices still hold the certificate and passkey; tell them they can remove both the same way.
