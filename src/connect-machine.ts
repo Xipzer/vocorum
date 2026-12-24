@@ -16,8 +16,8 @@ import { writeWhole } from './whole-file.ts'
 
 export const MACHINE_SETUP_FEATURE = 'machine-setup'
 // The systems where a real first start has worked, from the installer to the agent's first answer. On
-// the others the app offers what it did before, until one has: then its name goes in here.
-const WORKED: NodeJS.Platform[] = ['linux']
+// another the app offers what it did before, until one has: then its name goes in here.
+const WORKED: NodeJS.Platform[] = ['linux', 'win32', 'darwin']
 export const setsUpHere = (platform = process.platform) => WORKED.includes(platform)
 export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */

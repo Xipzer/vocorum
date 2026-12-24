@@ -6,7 +6,8 @@
 # into a folder of its own (%LOCALAPPDATA%\vocorum-node, %LOCALAPPDATA%\vocorum-git),
 # checked against the checksum below. It clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already
 # there) and runs `vocorum setup --open`: the app opens on this computer with no certificate, code or passkey, and
-# no other device can connect yet. Run it again any time.
+# no other device can connect yet. A hub without an agent then gets one, in the hub's folder (Kimaki and OpenCode).
+# Run it again any time.
 #
 #   $env:VOCORUM_HOME   clone somewhere else      $env:VOCORUM_REPO   clone from a fork or mirror
 #   -NoBrowser          do not open the browser at the end
@@ -34,8 +35,8 @@ trap { $lock.Dispose(); break }
 
 if (-not (Test-Path $HomeDir)) {
   $messages = if ($env:VOCORUM_DIR) { $env:VOCORUM_DIR } else { Join-Path $env:USERPROFILE '.vocorum' }
-  # An agent is named here once the hub sets one up by itself on Windows (WORKED in src/connect-machine.ts).
-  Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $messages`n  - Node.js and git, if this computer has none, in folders of their own`nIt starts when you sign in to this computer, and only this computer can reach it."
+  $brings = if ($NoAgent) { '' } else { "`n  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs." }
+  Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $messages`n  - Node.js and git, if this computer has none, in folders of their own$brings`nIt starts when you sign in to this computer, and only this computer can reach it."
 }
 
 # A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.

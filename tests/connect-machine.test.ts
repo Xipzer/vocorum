@@ -95,7 +95,7 @@ test('the install script starts one on a hub that has none, once, and never besi
   const file = (name: string) => path.join(t.paths.root, name)
   const progress = (more: object) => fs.writeFileSync(file('connect.json'), JSON.stringify({ machine: machineName(), at: new Date().toISOString(), ...more }))
   try {
-    expect(await connectAtInstall(t.paths, repo, 'win32')).toBe(false)
+    expect(await connectAtInstall(t.paths, repo, 'freebsd')).toBe(false)
     expect(fs.existsSync(file('connect.json'))).toBe(false)
     expect(await connectAtInstall(t.paths, repo, 'linux')).toBe(true)
     await expect.poll(() => fs.existsSync(file('jobs-started')) && fs.readFileSync(file('jobs-started'), 'utf8')).toBe('kimaki connect\n')
@@ -241,12 +241,12 @@ test('a try that is going on is not started twice; one whose process is gone has
 })
 
 test('the app offers it only on a system where a real first start has worked', async () => {
-  expect((['linux', 'darwin', 'win32'] as const).filter((system) => setsUpHere(system))).toEqual(['linux'])
+  expect((['linux', 'darwin', 'win32', 'freebsd'] as const).filter((system) => setsUpHere(system))).toEqual(['linux', 'darwin', 'win32'])
   const owner = await pairedDevice(t.hub, 'laptop')
   const features = async () => ((await owner.json('/client/state')) as { features: string[] }).features
   const system = vi.spyOn(process, 'platform', 'get')
   try {
-    for (const [name, yes] of [['linux', true], ['darwin', false], ['win32', false]] as const) {
+    for (const [name, yes] of [['linux', true], ['darwin', true], ['win32', true], ['freebsd', false]] as const) {
       system.mockReturnValue(name)
       expect((await features()).includes('machine-setup')).toBe(yes)
     }

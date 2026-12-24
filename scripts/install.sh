@@ -77,8 +77,7 @@ case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) ar
 if [ ! -e "$HOME_DIR" ]; then
   say "This installs Vocorum for you alone, without an administrator:"
   echo "  - Vocorum in $HOME_DIR, with your messages in ${VOCORUM_DIR:-$HOME/.vocorum}"
-  # Where the hub sets one up by itself (WORKED in src/connect-machine.ts).
-  [ "$os" != linux ] || [ -n "$AGENT" ] || echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
+  [ -n "$AGENT" ] || echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
   echo "  - Node.js and git, if this computer has none, in folders of their own"
   echo "It starts when you sign in to this computer, and only this computer can reach it."
 fi

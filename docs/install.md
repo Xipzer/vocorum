@@ -127,7 +127,7 @@ yours, compare it with `vocorum private status` on the hub.
 
 ## 3. Connect an agent
 
-If the hub runs on Linux: on that computer, open Vocorum and choose **Connect this computer** in
+On the hub's computer, open Vocorum and choose **Connect this computer** in
 #general, or in **Settings, Setup and health**. It asks first, then:
 
 1. downloads [Kimaki](https://kimaki.dev), the program that runs your agent, and OpenCode, which
@@ -145,9 +145,6 @@ The agent can use the files and programs of that computer, so only the hub's own
 and only there: on a phone the same place says how far it is. In a terminal it is
 `vocorum kimaki connect`. If it stops half-way, press **Try again** or run the command again: it
 carries on and makes no second bot.
-
-On a Mac and on Windows the app does not offer this yet. There, install Kimaki
-(`npm install -g kimaki@latest`), then run `vocorum kimaki setup <a name for this computer>`.
 
 ## Check it works
 
