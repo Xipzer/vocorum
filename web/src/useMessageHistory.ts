@@ -49,6 +49,12 @@ const FILL_PAGES = 7
 // which nothing has moved, and no more than this many (every page makes the open chat heavier).
 const RESERVE_PAGES = 4
 const QUIET = 300
+// While he moves up, the next pages are asked for already and held (store.readAhead) until the list rests: rows go in
+// only then, and a slow hub's wait is over by that time. As far as one long stroke goes, and no more pages than this.
+const AHEAD = 10
+const AHEAD_PAGES = 4
+// Not asked for again at once when it failed: the page he comes to says so.
+const AHEAD_AGAIN = 5000
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
 // for is on its way: the list holds the view itself then. `paused`: he is not at his place in the chat
 // yet, so nothing is asked for from where he is. A question, as a move of his ends it with no render between.
@@ -81,7 +87,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const refill = () => {
     armed.current = 0
     spare.current = RESERVE_PAGES
-    wanted.current = false
+    wanted.current = rising.current = false
     filled.current = 0
     fillPosition.current = null
     setFilling(true)
@@ -360,7 +366,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const reserve = useRef(() => {})
   reserve.current = () => {
     const el = scroller.current
-    if (quiet.current || !el || !spare.current || filling || !entry?.list.length || !(holeUp(el) || (state !== 'error' && entry.hasMore && nearTop(el)))) return
+    if (quiet.current || !el || !spare.current || filling || !entry?.list.length || !(holeUp(el) || (state !== 'error' && entry.hasMore && (nearTop(el) || holds())))) return
     quiet.current = window.setTimeout(() => {
       quiet.current = undefined
       const el = scroller.current
@@ -378,9 +384,27 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // hole with his first flick from the newest message, and read an outline with the V in the middle of the chat
     // (R166).
     const hole = holeUp(el)
-    if (!hole && (state === 'error' || !entry.hasMore || !nearTop(el))) return
+    if (!hole && (state === 'error' || !entry.hasMore || !(nearTop(el) || holds()))) return
     spare.current--
     void (hole ? fill(hole.after, hole.fromNewer) : older())
+  }
+  const rising = useRef(false)
+  const askedNot = useRef(0)
+  const ahead = useRef(() => {})
+  ahead.current = () => {
+    const el = scroller.current, page = store.data.messages[channel]
+    if (!rising.current || !el?.clientHeight || !page?.list.length || page.kept || page.initialPending || filling || paused() || landing.current || dragging.current || performance.now() < askedNot.current) return
+    const hole = holeUp(el), gap = hole && page.gaps?.find((g) => g.after === hole.after)
+    if (gap ? page.staleFrom === gap.after : state === 'error' || !page.hasMore) return
+    const before = gap?.before ?? page.list[0]!.id
+    const held = store.heldAhead(channel, before) * el.scrollHeight / page.list.length
+    if ((hole?.distance ?? el.scrollTop) + held > el.clientHeight * AHEAD) return
+    void store.readAhead(channel, before, AHEAD_PAGES, gap?.after)?.then(() => ahead.current(), () => { askedNot.current = performance.now() + AHEAD_AGAIN })
+  }
+  /** What is held lands once he rests, near or not: his next stroke has it before it. */
+  const holds = () => {
+    const first = store.data.messages[channel]?.list[0]?.id
+    return Boolean(first && store.heldAhead(channel, first))
   }
   // As the chat has opened, and as each page lands.
   useEffect(() => reserve.current(), [entry, filling, state, pausing])
@@ -455,13 +479,15 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     reveal()
     armed.current = up ? performance.now() + 650 : 0
     spare.current = up ? RESERVE_PAGES : 0
+    rising.current = up
     // A wheel arms paging. Its first native scroll gives the reader the view
     // before any placeholder can move it. At the top there may be no scroll event.
     const el = scroller.current
     if (up && !dragging.current && el && (!wheel || el.scrollTop <= 0) && nearTop(el)) void older()
+    if (up) ahead.current()
   }
   // He pressed for another place: his last move up asks for no older messages any more.
-  const forget = () => { armed.current = spare.current = 0; wanted.current = false }
+  const forget = () => { armed.current = spare.current = 0; wanted.current = rising.current = false }
   return {
     state,
     // A new destination or Back retires the previous reader's pending retry.
@@ -469,8 +495,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // target, including an unread jump's page started outside this hook.
     supersede: (target?: HTMLElement) => {
       asked.current++
-      armed.current = spare.current = 0
-      wanted.current = false
+      forget()
       const el = scroller.current, page = store.data.messages[channel]
       if (!el || !page?.loading || !page.list.length || page.initialPending) return
       landing.current = true
@@ -525,6 +550,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       else if ((performance.now() < armed.current || (up && follow.handOn())) && nearTop(el)) void older()
       else reserve.current()
       nearGap.current()
+      if (up) ahead.current()
     },
   }
 }

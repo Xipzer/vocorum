@@ -338,6 +338,8 @@ type ThreadRepair = {
 
 type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPreview; after: DmPreview }
 
+type MessagePage = Awaited<ReturnType<typeof api.messages>>
+type PageAbove = { before: string; connection: number; gap: number; history: ReturnType<Store['beginHistory']>; answer: Promise<MessagePage>; got?: MessagePage; landing?: boolean }
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
   data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], serverOrder: null, closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
@@ -920,6 +922,7 @@ class Store {
         for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
         this.refreshAfter.clear()
         this.currentReads.clear()
+        this.above.clear()
         this.readingHistory.clear()
         for (const id of this.catchUps.keys()) this.catchUpOver(id)
         this.hidden.clear()
@@ -1758,7 +1761,8 @@ class Store {
     const reading = catchUp && settled?.connection === this.connection && settled.snapshot === this.snapshots
       ? { connection: settled.connection, snapshot: settled.snapshot, gap: this.gaps, done: new Promise<void>((resolve) => { finish = resolve }) } : null
     if (reading) this.currentReads.set(channelId, reading)
-    const history = this.beginHistory(channelId)
+    const above = older && current?.list[0] ? this.pageBefore(channelId, current.list[0].id) : undefined
+    const history = above?.history ?? this.beginHistory(channelId)
     const gap = this.gaps, connection = this.connection
     // A second HELLO can land on either side of this response. Keep the
     // loading flag for its direct or queued replacement, even on rejection.
@@ -1796,10 +1800,9 @@ class Store {
       const saved = readable(scope) ? keptPage(channelId) : undefined
       const { state: account, viewerVersion } = this.data
       const through = older ? undefined : this.lasts[channelId]
-      const response = api.messages(channelId, before, (catchUp ?? initial)?.signal)
       // Check the pan at arrival: another may have started since the request.
       // Even a failed read removes the loading rows above the reader.
-      const page = await (older ? response.finally(() => this.beforePrepend(channelId, epoch)) : response)
+      const page = above ? await this.landing(channelId, above, epoch) : await api.messages(channelId, before, (catchUp ?? initial)?.signal)
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
       if (retired()) return
@@ -1948,10 +1951,10 @@ class Store {
     if (!current || current.loading || !gap) return
     if (current.staleFrom === after) older = false
     this.setMessages(channelId, { ...current, loading: true, filling: after })
-    const history = this.beginHistory(channelId)
+    const above = older ? this.pageBefore(channelId, gap.before) : undefined
+    const history = above?.history ?? this.beginHistory(channelId)
     try {
-      const response = older ? api.messages(channelId, gap.before) : api.messagesAfter(channelId, after)
-      const page = await response.finally(() => this.beforePrepend(channelId, epoch, gap))
+      const page = await (above ? this.landing(channelId, above, epoch, gap) : api.messagesAfter(channelId, after).finally(() => this.beforePrepend(channelId, epoch, gap)))
       if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]!
       if (!history.valid())
@@ -1978,6 +1981,76 @@ class Store {
       history.finish()
       if (epoch === this.accountEpoch) this.refreshQueued(channelId)
     }
+  }
+
+  // The pages above him, each the one before the next: asked for while he moves up (readAhead) and put in once the list
+  // rests, two at a time (more would hold up the frame he may flick on in). A page is held with what has changed since
+  // it was asked.
+  private above = new Map<string, PageAbove[]>()
+  private askAbove(channelId: string, before: string) {
+    const history = this.beginHistory(channelId), answer = api.messages(channelId, before)
+    const page: PageAbove = { before, connection: this.connection, gap: this.gaps, history, answer }
+    answer.then((got) => { page.got = got }, () => {})
+    return page
+  }
+  // The pages held from `before` on, if nothing can have been missed since they were asked for.
+  private held(channelId: string, before: string) {
+    const pages = this.above.get(channelId)
+    if (!pages) return []
+    if (pages[0]?.before === before && pages.every((p) => p.connection === this.connection && p.gap === this.gaps && p.history.valid())) return pages
+    this.dropAbove(channelId)
+    return []
+  }
+  private dropAbove(channelId: string) {
+    // One the chat waits for goes on hearing what changes: its load ends that.
+    for (const page of this.above.get(channelId) ?? []) if (!page.landing) page.history.finish()
+    this.above.delete(channelId)
+  }
+  private pageBefore(channelId: string, before: string) {
+    const held = this.held(channelId, before)
+    if (held[0]) return held[0]
+    const page = this.askAbove(channelId, before)
+    this.above.set(channelId, [page])
+    return page
+  }
+  private async landing(channelId: string, first: PageAbove, epoch: number, gap?: Gap): Promise<MessagePage> {
+    first.landing = true
+    try { await first.answer }
+    catch (error) {
+      this.dropAbove(channelId)
+      await this.beforePrepend(channelId, epoch, gap)
+      throw error
+    }
+    await this.beforePrepend(channelId, epoch, gap)
+    const pages = this.held(channelId, first.before), waiting = pages.findIndex((p) => !p.got), rest = Math.min(waiting < 0 ? pages.length : waiting, 2)
+    if (pages[0] !== first) return first.got!
+    const here = pages.slice(0, rest)
+    if (rest === pages.length) this.above.delete(channelId)
+    else this.above.set(channelId, pages.slice(rest))
+    // The first was asked for first: it knows every change since, for the others too.
+    for (const page of here) page.history.finish()
+    return { ...first.got!, messages: here.flatMap((_, i) => here[here.length - 1 - i]!.got!.messages), hasMore: here.at(-1)!.got!.hasMore }
+  }
+  /** Asks for the page above those held from `before` on, `most` pages at once, and not past `after`. Settles as it is
+   *  here, undefined when there is none to ask for or one is on its way. */
+  readAhead(channelId: string, before: string, most: number, after?: string) {
+    const held = this.held(channelId, before), last = held.at(-1), first = last?.got?.messages[0]?.id
+    if (held.length >= most || (last && (!last.got?.hasMore || !first || (after && !snowflakeGt(first, after))))) return
+    const page = this.askAbove(channelId, first ?? before)
+    this.above.set(channelId, [...held, page])
+    return page.answer.then(() => {}, (error) => {
+      // One the chat itself waits for by now says so there (landing).
+      const pages = this.above.get(channelId)
+      if (!page.landing && pages?.includes(page)) {
+        page.history.finish()
+        this.above.set(channelId, pages.filter((p) => p !== page))
+      }
+      throw error
+    })
+  }
+  /** How many messages are here from `before` up, and not in the list yet. */
+  heldAhead(channelId: string, before: string) {
+    return this.held(channelId, before).reduce((n, p) => n + (p.got?.messages.length ?? 0), 0)
   }
 
   // The stretch round the message he read last, asked for while the newest page is read once more after the hub's
@@ -2070,8 +2143,9 @@ class Store {
   private accessAsked = new Map<string, string>()
   /** The right to read a chat's history can go while he is elsewhere, or be heard of late: each new state is asked. */
   private forgetHistory(channelId: string) {
-    const page = this.data.messages[channelId]
-    if (!page || !this.closedToHim(channelId)) return
+    const page = this.data.messages[channelId], closed = this.closedToHim(channelId)
+    if (closed) this.dropAbove(channelId)
+    if (!page || !closed) return
     this.catchUpOver(channelId)
     // A pane that shows it says so and offers Retry, as one opened on it does.
     if (this.shown.has(channelId) && !page.loading) this.set({ messages: { ...this.data.messages, [channelId]: { list: page.list.filter(unfinished), hasMore: false, loading: false, initialFailed: true } } })
@@ -2420,6 +2494,7 @@ class Store {
       if (!panes.delete(ready) || panes.size) return
       this.shown.delete(channelId)
       this.cancelEarlier(channelId)
+      this.dropAbove(channelId)
       // Gaps belong to the view that slept: opening the channel again starts from the newest.
       const current = this.data.messages[channelId]
       if (current) {
@@ -3283,6 +3358,7 @@ class Store {
             return { ...m, reactions_summary: reactions.filter((r) => r.count > 0) }
           })
         for (const [channelId] of Object.entries(this.data.messages)) this.patchMessages(channelId, update)
+        for (const page of [...this.above.values()].flat()) if (page.got) page.got.messages = update(page.got.messages)
         break
       }
       case 'THREAD_CREATE':
