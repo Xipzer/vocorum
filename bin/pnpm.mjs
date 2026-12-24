@@ -9,6 +9,7 @@ import path from 'node:path'
 // again by name), or null when this machine has no way to run it.
 export function pnpmPath(root) {
   const win = process.platform === 'win32'
+  Object.assign(process.env, downloads(root, process.execPath))
   const base = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`
   const runs = (cmd, args, PATH) => spawnSync([cmd, ...args, '--version'].join(' '), { cwd: root, shell: true, stdio: 'ignore', timeout: 300_000, env: { ...process.env, PATH, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' } }).status === 0
   if (runs('pnpm', [], base)) return base
@@ -23,4 +24,15 @@ export function pnpmPath(root) {
     return `${dir}${path.delimiter}${base}`
   }
   return null
+}
+
+/** On the install script's own Node.js all that pnpm fetches (290 MB) stays in that folder, which uninstall deletes. Packages
+ *  that already came from another store keep it: pnpm refuses to mix two. */
+export function downloads(root, node) {
+  const own = /^(.*[\\/]\.?vocorum-node)[\\/]/.exec(node)?.[1]
+  if (!own) return {}
+  const store = path.join(own, 'pnpm-store')
+  let from
+  try { from = /^storeDir: *['"]?(.*?)['"]?$/m.exec(fs.readFileSync(path.join(root, 'node_modules', '.modules.yaml'), 'utf8'))?.[1] } catch {}
+  return { COREPACK_HOME: path.join(own, 'corepack'), ...((!from || from.startsWith(store)) && { npm_config_store_dir: store }) }
 }
