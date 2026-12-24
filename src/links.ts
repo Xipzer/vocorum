@@ -9,10 +9,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { NoThread, readAside } from 'discord-digital-twin/src/aside'
-import { THREAD_TYPES } from './access.ts'
+import { readable, THREAD_TYPES, type View } from './access.ts'
 import type { Hub } from './hub.ts'
 import { plainText } from './sessions.ts'
-import { envelopeSource, RELAY_FOOTER, sourceLines } from './writers.ts'
+import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './writers.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
@@ -318,7 +318,7 @@ export class Links {
     for (const link of links) {
       const m = found.get(link.messageId)
       if (!m) continue
-      const named = hideSpoilers(m.content)
+      const named = hideSpoilers(withoutLines(m.content))
         .replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d{17,20})(?:\/\d+)?/g, '<#$1>')
         .replace(SESSION, (id) => (this.sessionThread.get(id) ? `<#${this.sessionThread.get(id)}>` : 'another session'))
       const line = plainText(named.split('\n').find((l) => l.trim() && !/^-# /.test(l.trim())) ?? named)
@@ -328,10 +328,11 @@ export class Links {
 
   // Every thread's link count, for the sidebar. Null until every message was read after a start: the
   // app keeps what it has and is told then (changed), so its first page does not wait seconds for it.
-  counts(): Record<string, number> | null {
+  /** How many others each thread has; `view`: of those this person may see, as the list itself (`of`, client-api.ts). */
+  counts(view?: View): Record<string, number> | null {
     if (!this.scanned) return null
-    const pairs = new Set<string>()
-    for (const rows of this.byMessage.values()) for (const r of rows) pairs.add(r.from < r.to ? `${r.from}:${r.to}` : `${r.to}:${r.from}`)
+    const pairs = new Set<string>(), may = view && readable(view)
+    for (const rows of this.byMessage.values()) for (const r of rows) if (!view || (may!.has(r.from) && view.listed.has(r.to))) pairs.add(r.from < r.to ? `${r.from}:${r.to}` : `${r.to}:${r.from}`)
     const counts: Record<string, number> = {}
     for (const pair of pairs) for (const id of pair.split(':')) counts[id] = (counts[id] ?? 0) + 1
     return counts

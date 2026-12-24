@@ -21,6 +21,7 @@ import { endJson, match, readJson } from './http.ts'
 import { TooDeep, maskJson, maskSecrets } from './mask-secrets.ts'
 import { DEFAULT_LEVEL, type PushPayload } from './notifications.ts'
 import type { DeviceRow } from './store.ts'
+import { withoutSource } from './writers.ts'
 
 /** What the page asks for before it shows anything of guests, the owner's as well as the guest's. */
 export const GUESTS_FEATURE = 'guests-v1'
@@ -271,7 +272,8 @@ export class Guests {
   // --- what he is given
 
   /** A message as a guest may have it, or null: not for him. */
-  message(userId: string, m: Json): Json | null {
+  message(userId: string, whole: Json): Json | null {
+    const m = withoutSource(whole)
     const rule = this.rule(userId, m['channel_id'], m['id'])
     if (!rule || m['board_carrier'] || (m['flags'] ?? 0) & MessageFlags.Ephemeral || !SAID.has(m['type'] ?? 0)) return null
     const at = typeof m['timestamp'] === 'string' ? Date.parse(m['timestamp']) : NaN

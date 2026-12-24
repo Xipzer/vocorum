@@ -12,6 +12,7 @@ import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import { modelWords } from './thread-model.ts'
 import { wholeAddress } from './whole-address.ts'
+import { withoutLines } from './writers.ts'
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS message_index (
@@ -162,7 +163,7 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   const texts = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? ''])]
   const body = [...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
 
-  const shown: SnippetPart[] = [modelWords(getMessageVisibleText({ content: row.content, components: coverBoxes(components) })), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
+  const shown: SnippetPart[] = [modelWords(getMessageVisibleText({ content: withoutLines(row.content), components: coverBoxes(components) })), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
   return { components, embeds, attachments, visible, body, shown }
 }
 

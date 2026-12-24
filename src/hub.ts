@@ -451,7 +451,7 @@ export class Hub {
             ? { channelId: state.id }
             : { channelId: state.id, shape: async (userId) => ((await this.access.can(userId, state.id, P.READ_MESSAGE_HISTORY)) ? sent : withoutWords(sent as SessionSummary)) }
           : event === 'SESSION_LINKS'
-            ? { shape: async (userId) => { const visible = await this.access.listedChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
+            ? { shape: async (userId) => (this.access.isHubOwner(userId) ? data : this.sessions.links.counts(await this.access.view(userId))) }
             : { hubOwner: true }
       if (event === 'SERVICES') {
         // The list changes often (a unit starts, a timer moves on) and is large: a window that said

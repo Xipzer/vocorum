@@ -1,4 +1,5 @@
 import { runWords } from './run-words.ts'
+import { withoutLines } from './source-line.ts'
 import { spoilerSpans } from './spoiler-text.ts'
 import { writerIn } from './writer-in.ts'
 
@@ -14,7 +15,9 @@ const CODE = /`[^`]*`/g
 const spans = (re: RegExp, text: string) => [...text.matchAll(re)].map(m => [m.index, m.index + m[0].length] as const)
 const across = (at: number) => ([start, end]: readonly [number, number]) => start < at && at < end
 
-export function previewText(content: string) {
+export function previewText(words: string) {
+  // Before the cut, which would leave half of the line that says where it comes from.
+  const content = withoutLines(words)
   const points = [...content]
   if (points.length <= PREVIEW_MAX) return content
   let at = points.slice(0, PREVIEW_MAX).join('').length

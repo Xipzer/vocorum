@@ -16,7 +16,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type http from 'node:http'
 import { THREAD_TYPES } from './access.ts'
-import { writerIn, type Source, type Writer } from './writers.ts'
+import { withoutLines, writerIn, type Source, type Writer } from './writers.ts'
 import { HttpError } from './auth.ts'
 import { discordAliases } from './config.ts'
 import { JSON_LIMIT, readBody } from './http.ts'
@@ -599,7 +599,7 @@ export class AgentQueues {
         if (author) out.from = { kind: author.bot ? 'agent' : 'person', name: shown(author.globalName || author.username, QUEUE_CAPS.name, 'from.name'), ...(!author.bot && { userId: author.id }) }
         const writer = author?.bot ? writerIn(linked.extra) : undefined
         if (writer) out.from!.writer = writer
-        out.text = shown(linked.content, QUEUE_CAPS.text, `${what}text`)
+        out.text = shown(withoutLines(linked.content), QUEUE_CAPS.text, `${what}text`)
       } else if (!messageId) {
         if (v['from'] !== undefined) {
           out.from = fromOf(v['from'])

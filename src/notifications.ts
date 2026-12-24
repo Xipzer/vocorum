@@ -20,7 +20,7 @@ import { runWords } from './run-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 import { relativeTimes } from './relative-time.ts'
-import { writerIn, type Writer } from './writers.ts'
+import { withoutLines, writerIn, type Writer } from './writers.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
 const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
@@ -373,7 +373,7 @@ export class Notifications {
   private async news(message: MessageData, where: Where): Promise<(userId: string) => Promise<News | null>> {
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
     // Who is told goes by the message itself; what is told, for a run that stopped, by its cause.
-    const words = runWords(message.components, getMessageVisibleText({ content: message.content ?? '', components: coverBoxes(message.components ?? []) }))
+    const words = runWords(message.components, getMessageVisibleText({ content: withoutLines(message.content ?? ''), components: coverBoxes(message.components ?? []) }))
     const worded = await this.worded(words)
     const author = message.author?.global_name ?? message.author?.username ?? 'someone'
     const speaks = await this.speaks(message.author?.writer)

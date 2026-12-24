@@ -209,6 +209,16 @@ test('he reads it with its first message, keys covered; files are not shared and
   expect((await sam.fetch(`/attachments/${own.file}`)).status).toBe(404)
 })
 
+test('words another agent sent there come without which one, from which thread or computer', async () => {
+  const say = (content: string, options?: object) => t.hub.twin.simulateUserMessage({ channelId: shared.thread!, userId: t.config.botUserId, content, ...(options && { embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'ab', options })}` } }] }) })
+  await say('Is it dry?', { question: 'q1', asker: { thread: own.thread, name: WORD, computer: WORD } })
+  await say(`-# » **CLI:** and this\n-# from ${WORD} · thread ${own.thread} · session ses_abc`)
+  for (const { id } of (await owner.json(`/client/channels/${shared.thread}/messages`)).messages.slice(-2)) await owner.json(`/client/channels/${shared.thread}/messages`, { method: 'POST', json: { message_reference: { type: 1, channel_id: shared.thread, message_id: id } } })
+  const text = await (await sam.fetch(`/client/channels/${shared.thread}/messages`)).text()
+  expect(text.split('Is it dry?')).toHaveLength(3)
+  for (const hidden of [WORD, own.thread!, 'ses_abc']) expect(text.toLowerCase()).not.toContain(hidden)
+})
+
 test('his devices are his own, and signing one out ends its window', async () => {
   const { devices } = await sam.json('/client/devices')
   expect(devices).toMatchObject([{ name: 'sam', current: true }])

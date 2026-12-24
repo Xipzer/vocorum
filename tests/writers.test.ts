@@ -183,6 +183,56 @@ test('every list says who wrote it: the thread\'s last line, pins, bookmarks, re
   expect((await owner.json('/client/inbox')).mentions.find((m: { message: { id: string } }) => m.message.id === id).message.author.writer).toEqual(by)
 })
 
+test('who may not know where words come from is not told by their envelope or the line under them either', async () => {
+  const at = await thread(desk, 'Shelf'), hidden = login
+  const seen = async (device: TestDevice, id: string) => (await device.json(`/client/channels/${at}/messages`)).messages.find((m: { id: string }) => m.id === id)
+  const asked = await post(laptop, at, { content: 'Is it dry?', ...envelope({ question: 'q-1', asker: { thread: hidden, name: 'The surprise', computer: 'laptop' } }) })
+  const told = await post(laptop, at, { content: 'Yes.', ...envelope({ answers: { id: 'q-2', thread: hidden, state: 'answered' } }) })
+  const sent = await post(laptop, at, { content: 'By the way', ...envelope({ sourceThreadId: hidden, sourceMachine: 'laptop', sourceSessionId: 'ses_abc' }) })
+  const line = `-# from laptop · thread ${hidden} · session ses_abc`
+  const written = await post(desk, at, { content: `-# » **CLI:** and this\n${line}` })
+  const forward = (id: string) => owner.json(`/client/channels/${at}/messages`, { method: 'POST', json: { message_reference: { type: 1, channel_id: at, message_id: id } } })
+  const carried = [await forward(asked.id), await forward(written.id)]
+  const options = (m: any) => JSON.parse(m.embeds[0].footer.text.replace('kimaki-send-v2:', '')).options
+  expect(options(await seen(friend, asked.id))).toEqual({ question: 'q-1' })
+  expect(options(await seen(friend, told.id))).toEqual({ answers: { id: 'q-2', state: 'answered' } })
+  expect(options(await seen(friend, sent.id))).toEqual({})
+  expect((await seen(friend, written.id)).content).toBe('-# » **CLI:** and this')
+  const all = JSON.stringify([(await friend.json(`/client/channels/${at}/messages`)), (await friend.json('/client/state')).threads.find((c: { id: string }) => c.id === at)])
+  for (const word of ['The surprise', hidden, 'ses_abc']) expect(all).not.toContain(word)
+  const inside = async (device: TestDevice, i: number) => (await seen(device, carried[i]!.id)).message_snapshots[0].message
+  expect(options(await inside(friend, 0))).toEqual({ question: 'q-1' })
+  expect((await inside(friend, 1)).content).toBe('-# » **CLI:** and this')
+  // The hub's owner has it whole.
+  expect((await inside(owner, 1)).content).toContain(line)
+  expect(options(await seen(owner, asked.id)).asker.name).toBe('The surprise')
+  expect((await seen(owner, written.id)).content).toContain(line)
+})
+
+test('nor by queued prompts taken together, the cut last line of a long one, or the answer to a forward of his own', async () => {
+  const at = await thread(desk, 'Loft'), line = `-# from laptop · thread ${login} · session ses_abc`
+  const list = async (device: TestDevice) => (await device.json(`/client/channels/${at}/messages`)).messages as any[]
+  const last = async (device: TestDevice) => (await device.json('/client/state')).threads.find((c: { id: string }) => c.id === at).last_message.content as string
+  const merged = await post(desk, at, { content: `-# » Merged 2 queued messages\n-# **CLI** 10:31: is it dry?\n${line} (with a.png)\n-# **Sam** 10:32: and warm?` })
+  expect((await list(friend)).find((m) => m.id === merged.id).content).not.toMatch(/laptop|ses_abc/)
+  expect((await list(friend)).find((m) => m.id === merged.id).content).toContain('and warm?')
+  expect(await last(friend)).not.toContain('laptop')
+  const sent = await friend.json(`/client/channels/${at}/messages`, { method: 'POST', json: { message_reference: { type: 1, channel_id: at, message_id: merged.id } } })
+  expect(JSON.stringify(sent)).not.toMatch(/laptop|ses_abc/)
+  const edited = await friend.json(`/client/channels/${at}/messages/${sent.id}`, { method: 'PATCH', json: { content: 'look' } })
+  expect(edited.content).toBe('look')
+  expect(JSON.stringify(edited)).not.toMatch(/laptop|ses_abc/)
+  // The cut falls in the middle of the line.
+  await post(desk, at, { content: `-# » **CLI:** ${'word '.repeat(33)}\n${line}` })
+  expect(await last(friend)).toMatch(/word$/)
+})
+
+test('a footer that is no text stops no list', async () => {
+  const at = await thread(desk, 'Attic')
+  await t.hub.twin.prisma.message.update({ where: { id: (await post(desk, at, { content: 'hi', embeds: [{ footer: { text: 'x' } }] })).id }, data: { embeds: JSON.stringify([{ footer: { text: 5 } }]) } })
+  for (const device of [owner, friend]) expect((await device.json(`/client/channels/${at}/messages`)).messages.map((m: { content: string }) => m.content)).toContain('hi')
+})
+
 test('when a thread\'s last message goes, the one before it comes with its writer, to whoever may know', async () => {
   const at = await thread(desk, 'Bench')
   await post(laptop, at, { content: 'Is it level?', ...envelope({ threadId: at, sourceThreadId: login }) })
@@ -236,3 +286,13 @@ test('a bot with a user of its own is told at once that no other computer takes 
   await post(own, own.project, { content: 'to mine', ...envelope({ channelId: own.project }) })
   await post(own, login, { content: 'hello' })
 }, 30_000)
+
+test('a thread has as many contacts for a person as he may see', async () => {
+  const at = await thread(desk, 'Shed'), beside = await thread(desk, 'Fence')
+  const counted = async (device: TestDevice) => (await device.json('/client/state')).links[at] ?? 0
+  await post(desk, at, { content: `see <#${beside}>` })
+  await post(desk, at, { content: `see <#${login}>` })
+  await expect.poll(() => counted(owner)).toBe(2)
+  expect(await counted(friend)).toBe(1)
+  expect((await friend.json(`/client/channels/${at}/links`)).links).toHaveLength(1)
+})

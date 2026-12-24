@@ -545,7 +545,7 @@ export class ClientApi {
       if (nonce === null || body['enforce_nonce'] !== true) throw new HttpError(400, 'nonce and enforce_nonce: true are required')
       body['after'] = nonceOf(body['after'])
       const { message, waiting } = await this.hub.waitingSends.accept(v, params['id']!, nonce, body)
-      return message ? send(200, await this.hub.inbox.withInbox(v.userId, message)) : send(202, { waiting: true, ...waiting })
+      return message ? send(200, await asRead(this.hub, v.userId, await this.hub.inbox.withInbox(v.userId, message))) : send(202, { waiting: true, ...waiting })
     }
     if (method === 'DELETE' && (params = match('/client/channels/:id/messages/when-uploaded/:nonce', pathname))) {
       const sent = await this.hub.waitingSends.cancel(v, params['id']!, nonceOf(params['nonce'])!)
@@ -563,7 +563,7 @@ export class ClientApi {
         }
         const channelId = params['id']!
         const { message, replay } = await this.submitMessage(v, channelId, body)
-        if (!replay) return send(200, await this.hub.inbox.withInbox(v.userId, message))
+        if (!replay) return send(200, await asRead(this.hub, v.userId, await this.hub.inbox.withInbox(v.userId, message)))
         // Only the send is shared. Each retry must still be readable by this
         // device. A changed projection retries reads, never the send or announcement.
         const version = () => this.hub.events.history(id => id === channelId, v.userId)
@@ -578,7 +578,7 @@ export class ClientApi {
           const row = await this.sentRow(v, channelId, message.id)
           const after = version()
           if (grant !== this.hub.access.generation || before.instance !== after.instance || before.versions[channelId] !== after.versions[channelId]) continue
-          return send(200, { ...messageToAPI(row, author, channel.guildId ?? undefined), ...(inbox && { inbox }) })
+          return send(200, await asRead(this.hub, v.userId, { ...messageToAPI(row, author, channel.guildId ?? undefined), ...(inbox && { inbox }) }))
         }
         throw new HttpError(409, 'The chat changed meanwhile. Try again.')
       }
@@ -620,7 +620,7 @@ export class ClientApi {
           if (body['suppress_embeds'] !== true || Object.keys(body).length !== 2 || !(stamp === null || typeof stamp === 'string')) {
             throw new HttpError(400, 'Send suppress_embeds: true and the last edited_timestamp only')
           }
-          return send(200, await this.suppressEmbeds(req, v, params['id']!, params['mid']!, stamp))
+          return send(200, await asRead(this.hub, v.userId, await this.suppressEmbeds(req, v, params['id']!, params['mid']!, stamp)))
         }
         try {
           checkForSecrets(body)
@@ -628,7 +628,7 @@ export class ClientApi {
           if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
           throw error
         }
-        return send(200, await this.editMessage(v, params['id']!, params['mid']!, body))
+        return send(200, await asRead(this.hub, v.userId, await this.editMessage(v, params['id']!, params['mid']!, body)))
       }
       if (method === 'DELETE') return send(204, await this.deleteMessage(v, params['id']!, params['mid']!))
     }
@@ -1126,7 +1126,7 @@ export class ClientApi {
       this.tips.keepOnly(new Set(everyChannel.flatMap((c) => c.lastMessageId ?? [])))
     }
     const read = await this.hub.store.readState(userId)
-    const links = this.hub.sessions.links.counts()
+    const links = this.hub.sessions.links.counts(this.hub.access.isHubOwner(userId) ? undefined : view)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
     const computers = await this.hub.sessions.computers(machines)

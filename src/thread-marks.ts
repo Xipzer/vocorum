@@ -4,9 +4,9 @@
 import { MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { Access } from './access.ts'
 import type { Hub } from './hub.ts'
-import type { Writer } from './writers.ts'
+import { namesSource, withoutSource, type Writer } from './writers.ts'
 
-type Marked = { author?: { id?: string; writer?: Writer }; last_message?: { writer?: Writer } | null; type?: number; content?: string; flags?: number; thread?: { id: string }; message_reference?: { channel_id?: string } }
+type Marked = { author?: { id?: string; bot?: boolean; writer?: Writer }; embeds?: Array<{ footer?: { text?: string } }>; message_snapshots?: Array<{ message?: { content?: string; embeds?: Array<{ footer?: { text?: string } }> } }>; last_message?: { writer?: Writer } | null; type?: number; content?: string; flags?: number; thread?: { id: string }; message_reference?: { channel_id?: string } }
 
 const threadIn = (message: Marked): string | null => message.thread?.id ?? (message.type === MessageType.ThreadCreated ? message.message_reference?.channel_id ?? null : null)
 
@@ -22,15 +22,17 @@ function withoutThread<T extends Marked>(message: T): T {
 }
 
 /** It names something that is not everybody's to know who reads it. */
-export const marked = (message: Marked) => threadIn(message) !== null || message.author?.writer !== undefined || message.last_message?.writer !== undefined
+export const marked = (message: Marked) => threadIn(message) !== null || namesSource(message) || message.author?.writer !== undefined || message.last_message?.writer !== undefined
 
 /** An author, or the last line of a chat, as this person may have it. */
-export const writerAsRead = async <T extends { writer?: Writer }>(hub: Hub, userId: string, it: T): Promise<T> => (it.writer ? { ...it, writer: await hub.writers.known(userId, it.writer) } : it)
+export const writerAsRead = <T extends { writer?: Writer }>(hub: Hub, userId: string, it: T): Promise<T> => hub.writers.asRead(userId, it)
 
 /** A message, or a chat with its last one, as this person may have it. */
 export async function asRead<T extends object>(hub: Hub, userId: string, message: T): Promise<T> {
   const thread = threadIn(message)
   const own: T & Marked = thread && !(await mayKnow(hub.access, userId, thread)) ? withoutThread(message) : message
-  if (!own.author?.writer && !own.last_message?.writer) return own
-  return { ...own, ...(own.author && { author: await writerAsRead(hub, userId, own.author) }), ...(own.last_message && { last_message: await writerAsRead(hub, userId, own.last_message) }) }
+  const names = namesSource(own) && !hub.access.isHubOwner(userId)
+  if (!names && !own.author?.writer && !own.last_message?.writer) return own
+  const author = own.author && (await writerAsRead(hub, userId, own.author))
+  return { ...(names ? withoutSource(own, Boolean(author?.writer?.thread)) : own), ...(author && { author }), ...(own.last_message && { last_message: await writerAsRead(hub, userId, own.last_message) }) }
 }

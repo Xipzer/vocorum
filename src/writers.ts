@@ -13,15 +13,15 @@
 import { machineTrust } from './machine-trust.ts'
 import type { Hub } from './hub.ts'
 import type { Writer } from './writer-in.ts'
+import { FROM, WRITTEN, withoutLines } from './source-line.ts'
 export { writerIn, type Writer } from './writer-in.ts'
+export { withoutLines } from './source-line.ts'
 
 export type Source = { machine?: string; thread?: string; session?: string }
 
 // What an envelope has in the footer of its first embed (Kimaki src/remote-send.ts).
 export const RELAY_FOOTER = 'kimaki-send-v2:'
 const SNOWFLAKE = /^\d{17,20}$/
-// Under a prompt that came from another thread or computer (Kimaki src/session-links.ts, sourceLine).
-const FROM = /^-# from (.+?)(?: · thread (\d{17,20}))?(?: · session (ses_\w+))?$/gm
 
 /** Where an envelope says it comes from; null when these embeds are no envelope. */
 export function envelopeSource(embeds: string): Source | null {
@@ -43,9 +43,39 @@ export function envelopeSource(embeds: string): Source | null {
 export const sourceLines = (content: string): Source[] =>
   [...content.matchAll(FROM)].flatMap(([, machine, thread, session]) => (thread || session ? [{ machine: machine!, ...(thread && { thread }), ...(session && { session }) }] : []))
 
-// One prompt written out for another agent, whom Kimaki calls so. A person's has his name there, and the line under it is his own
-// words. Several merged into one have no one writer.
+// One prompt written out for another agent. Several merged into one have no one writer.
 const WRITTEN_OUT = '-# » **CLI:**'
+
+type Words = { content?: string; embeds?: Array<{ footer?: { text?: string } }> }
+type Told = Words & { author?: { bot?: boolean }; message_snapshots?: Array<{ message?: Words }> }
+const footerOf = (words: Words) => {
+  const text: unknown = Array.isArray(words.embeds) ? words.embeds[0]?.footer?.text : undefined
+  return typeof text === 'string' ? text : undefined
+}
+const says = (words: Words | undefined) => Boolean(words && (footerOf(words)?.startsWith(RELAY_FOOTER) || (words.content && WRITTEN.test(words.content))))
+const forwarded = (message: Told) => (Array.isArray(message.message_snapshots) ? message.message_snapshots : [])
+/** Its envelope or the line under it names the thread, the session and the computer it comes from; or what it forwards has them. */
+export const namesSource = (message: Told) => Boolean(message.author?.bot && says(message)) || forwarded(message).some((s) => says(s?.message))
+
+function bare<T extends Words>(words: T): T {
+  const text = footerOf(words)
+  const said = { ...words, ...(words.content && { content: withoutLines(words.content) }) }
+  if (!text?.startsWith(RELAY_FOOTER)) return said
+  let options = {}
+  try {
+    const { question, answers } = (JSON.parse(text.slice(RELAY_FOOTER.length)) as { options?: { question?: string; answers?: Record<string, unknown> } }).options ?? {}
+    options = { ...(question && { question }), ...(answers && { answers: { id: answers['id'], state: answers['state'], ...(answers['reason'] !== undefined && { reason: answers['reason'] }) } }) }
+  } catch { /* One that was cut says nothing. */ }
+  const [first, ...rest] = words.embeds!
+  return { ...said, embeds: [{ ...first, footer: { ...first!.footer, text: `${RELAY_FOOTER}${JSON.stringify({ options })}` } }, ...rest] }
+}
+
+/** The same message for somebody who may not know where it comes from. Of a question stays which one it is and how it ended.
+ *  A forward does not say who wrote what it carries, so that is without it for everybody but the hub's owner. */
+export const withoutSource = <T extends Told>(message: T, known = false): T => ({
+  ...(!known && message.author?.bot && says(message) ? bare(message) : message),
+  ...(message.message_snapshots && { message_snapshots: forwarded(message).map((s) => (says(s?.message) ? { ...s, message: bare(s.message!) } : s)) }),
+})
 
 export class Writers {
   constructor(private readonly hub: Hub) {}
@@ -86,6 +116,12 @@ export class Writers {
     const look = this.hub.visibleMachines(userId).finally(() => this.looks.delete(key))
     this.looks.set(key, look)
     return look
+  }
+
+  /** An author, or the last line of a chat, as this person may have it. */
+  async asRead<T extends { writer?: Writer }>(userId: string, it: T): Promise<T> {
+    if (!it.writer) return it
+    return { ...it, writer: await this.known(userId, it.writer) }
   }
 
   /** As this person may have it: the thread and the computer only if he may know of them. */
