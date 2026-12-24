@@ -7,7 +7,7 @@
 
 import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
-import { listen } from './perf.ts'
+import { listen, setOff } from './perf.ts'
 import { reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, moveList, movesAgain, outOfView, readingList, staysLifted } from './follow.ts'
 
@@ -514,6 +514,7 @@ export function installKeyboardOverlay() {
       writtenIn()
     }
     if (!runs.length) return done()
+    setOff(performance.now() - heard)
     void Promise.all(runs.map((a) => a.finished)).then(done, () => { if (move === mine) cursor() })
   }
   // iOS draws the text cursor itself and places it once, by where the box stands as it sets off: it hung 25 px under

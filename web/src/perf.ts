@@ -244,12 +244,16 @@ export function useClock(now: () => number) {
 // hub events by type, answers to the app's own requests by the shape of their route (no ids),
 // and the script those cost. A move that stutters only when an answer lands says the cause is the
 // work the answer brings, not the move. Names and numbers only, as the rest of the log.
-type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[]; also: string[]; scrolled: number; keyboard: number; handled: number }
+type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[]; also: string[]; scrolled: number; keyboard: number; handled: number; first?: First }
+// A first frame that came late says where its time went, in ms: `set`, the app's own work that set the move off; `wait`, from
+// there until the page drew at all; `draw`, the page's own thread in that frame (styles, layout, paint). What is left of
+// `gap`, until the next frame, was spent outside the page: its graphics, or the app around it.
+type First = { gap: number; set?: number; wait: number; draw?: number }
 type MotionTotal = { n: number; dropped: number; worst: number; janky: number; withAnswer: number; jankyWithAnswer: number }
 const motions: Motion[] = []
 const motionTotals: Record<string, MotionTotal> = {}
 const KEEP_MOTIONS = 200
-let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number; handled: number; feel: Feel[] } | null = null
+let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number; handled: number; feel: Feel[]; set?: number; wait?: number; draw?: number } | null = null
 let running = 0
 
 const nameOf = (el: Element | null) => {
@@ -310,9 +314,17 @@ export function listen<K extends keyof MoveEvents>(target: EventTarget, type: K,
   return () => target.removeEventListener(type, timedFn, options)
 }
 
+/** What the app did to set the running move off, in ms: work that comes before the move's first frame. */
+export const setOff = (ms: number) => { if (moving && !moving.frames.length) moving.set = ms }
+
 function frame(now: number) {
   if (!moving) return
-  moving.frames.push(now)
+  if (moving.frames.push(now) === 1) {
+    const m = moving, at = clock(), drawn = new MessageChannel()
+    m.wait = at - m.start
+    drawn.port1.onmessage = () => { m.draw = clock() - at; drawn.port1.close() }
+    drawn.port2.postMessage(0)
+  }
   if (running > 0 || now < moving.ends) requestAnimationFrame(frame)
   else finishMotion()
 }
@@ -339,6 +351,8 @@ export function framesLost(gaps: number[]) {
   return { beat, dropped: lostAt(gaps, beat) }
 }
 const lostAt = (gaps: number[], beat: number) => gaps.reduce((n, gap) => (gap > beat * 1.5 ? n + Math.round(gap / beat) - 1 : n), 0)
+
+const firstOf = (m: NonNullable<typeof moving>, gap: number): First => ({ gap: Math.round(gap), ...(m.set !== undefined && { set: Math.round(m.set) }), wait: Math.round(m.wait ?? 0), ...(m.draw !== undefined && { draw: Math.round(m.draw) }) })
 
 function finishMotion() {
   const m = moving
@@ -372,7 +386,7 @@ function finishMotion() {
   if (dropped > 0 && answered) total.jankyWithAnswer++
   const route = typeof location === 'undefined' ? '' : location.hash
   const page = route.startsWith('#/c/') ? 'chat' : route.replace(/^#\/?/, '').split('/')[0] || 'home'
-  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst, also: m.also, scrolled: m.scrolled, keyboard: m.keyboard, handled: Math.round(m.handled) })
+  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst, also: m.also, scrolled: m.scrolled, keyboard: m.keyboard, handled: Math.round(m.handled), ...(gaps[0]! > beat * 1.5 && { first: firstOf(m, gaps[0]!) }) })
   if (motions.length > KEEP_MOTIONS) motions.splice(0, motions.length - KEEP_MOTIONS)
   dirty = true
 }

@@ -45,7 +45,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number>; also: string[]; scrolled: number; handled: number; inWorst: string[] }
+type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number>; also: string[]; scrolled: number; handled: number; inWorst: string[]; first?: { gap: number; wait: number; draw?: number } }
 const motions = (page: Page) => page.evaluate(() => (window as unknown as { perfLog: () => { motions: Motion[] } }).perfLog().motions)
 
 // Nothing has moved for half a second: a move that begins while another runs is logged under the first one's name.
@@ -97,6 +97,34 @@ test.skipIf(!ready)('moves that overlap are named on the first one, and a list s
   const m = (await motions(page)).slice(before).find((x) => x.what === 'div.first-move')!
   expect(m.also).toContain('div.second-move')
   expect(m.scrolled).toBeGreaterThan(0)
+  await ctx.close()
+}, 60_000)
+
+test.skipIf(!ready)('a move whose first frame came late says where the time went: before the page drew, or in the drawing itself', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
+  await page.locator('.chat-history .message').first().waitFor()
+  const run = async (name: string, where: 'before' | 'drawing') => {
+    await still(page)
+    await page.evaluate(([name, where]) => {
+      const busy = () => { const until = performance.now() + 120; while (performance.now() < until) { /* work */ } }
+      const el = document.createElement('div'); el.className = name; el.style.cssText = 'position:fixed;top:0;left:0;width:40px;height:40px'; document.body.append(el)
+      el.animate([{ transform: 'none' }, { transform: 'translateX(100px)' }], 600)
+      if (where === 'before') busy(); else requestAnimationFrame(busy)
+    }, [name, where] as const)
+    let found: Motion | undefined
+    await expect.poll(async () => (found = (await motions(page)).find((x) => x.what === `div.${name}`))?.what, { timeout: 5000 }).toBe(`div.${name}`)
+    return found!
+  }
+  const drawn = (await run('slow-to-draw', 'drawing')).first!
+  expect(drawn.gap).toBeGreaterThan(100)
+  expect(drawn.draw).toBeGreaterThan(115)
+  expect(drawn.wait).toBeLessThan(100)
+  const before = await run('slow-to-start', 'before')
+  if (before.first) expect(before.first.wait).toBeGreaterThan(115)
   await ctx.close()
 }, 60_000)
 
