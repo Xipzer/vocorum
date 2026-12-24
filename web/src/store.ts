@@ -3184,7 +3184,9 @@ class Store {
         this.servicesHeard++
         this.replicasHeard++
         for (const keep of this.emptying) keep()
-        this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, links: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, servicesHost: undefined, replicas: undefined })
+        this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, sessionsRead: false, routines: [], services: null, servicesHost: undefined, replicas: undefined,
+          // The hub's owner runs its machines: what they do stands while rights are read again, and the answer replaces it.
+          ...(this.data.state?.hub_owner !== true && { links: {}, sessions: {}, machines: [] }) })
       }
     }
     // A replay can carry a newer receipt, but must not undo an edit or

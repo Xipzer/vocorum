@@ -24,7 +24,9 @@ const listeners = new Map<string, Set<() => void>>()
 const asking = new Map<string, { gap: boolean }>()
 const resume = new Set<string>()
 const denied = new Set<string>()
-const available = (id: string) => !store.data.pendingAccess && !!store.channel(id)
+// The hub's owner keeps what he sees of a run while rights are read again (store.ts).
+const owns = () => store.data.state?.hub_owner === true
+const available = (id: string) => (!store.data.pendingAccess || owns()) && !!store.channel(id)
 // A thread nobody here looks at any more is let go a little later (a row that moves remounts).
 const leaving = new Map<string, ReturnType<typeof setTimeout>>()
 const LET_GO_MS = 5000
@@ -166,6 +168,7 @@ store.onViewerChange(() => {
 store.onEvent((t, d) => {
   if (t === 'THREAD_LIVE' && d?.thread_id) applyLive(d.thread_id, d as ThreadLive)
   else if (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') {
+    if (owns()) return
     // Preserve only the need to recover, never the old viewer's text or tools.
     for (const id of [...runs.keys(), ...asking.keys()]) if (watched(id)) resume.add(id)
     clearLive()

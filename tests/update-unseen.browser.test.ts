@@ -123,6 +123,38 @@ test.skipIf(!behaviour)('the hub restarts, and no dot, line, count or light chan
   for (const [, p] of pages) await p.close()
 }, 200_000)
 
+// The nightly import ends with one for every server, and each change of a role or a channel sends one.
+test.skipIf(!behaviour)('the rights in a server are read again, and no dot, line, count or time changes for the owner', async () => {
+  const pages: Array<[string, Page]> = []
+  for (const [name, size, id] of [['works', 'desktop', t.works.id], ['sleeps', 'desktop', t.sleeps.id], ['rests', 'desktop', t.rests.id], ['phone', 'phone', t.job.id]] as const) {
+    const p = await f.page(size)
+    await f.go(p, `#/c/${id}`)
+    // His hub needs most of a second for the whole of it.
+    await p.route(/\/client\/(state|overview)/, async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue() })
+    pages.push([name, p])
+  }
+  await reports()
+  const [, works] = pages[0]!
+  await works.locator('.working-for').waitFor()
+  await works.waitForTimeout(2500)
+  for (const [, p] of pages) await watch(p)
+  await works.evaluate(() => {
+    const w = window as any
+    w.times = []
+    const each = () => { w.times.push(document.querySelector('.working-for')?.textContent ?? 'gone'); requestAnimationFrame(each) }
+    each()
+  })
+  for (let i = 0; i < 2; i++) {
+    // The server's name says under a pointer that it asks: nothing he sees.
+    hub.events.send('ACCESS_CHANGED', { guild_id: hub.options.config.guildId }, { guildId: hub.options.config.guildId! })
+    await works.waitForTimeout(2500)
+  }
+  for (const [name, p] of pages) expect.soft(still(await seen(p)).filter((x) => !x.includes('Checking server access…')), name).toEqual([])
+  const times = await works.evaluate(() => (window as any).times as string[])
+  expect([...new Set(times)].filter((x) => !/^ · \d+m( \d+s)?$/.test(x))).toEqual([])
+  for (const [, p] of pages) await p.close()
+}, 120_000)
+
 test.skipIf(!behaviour)('a message sent to the queue meanwhile waits for the word of the bot', async () => {
   await reports()
   await restart({ away: 200 })
