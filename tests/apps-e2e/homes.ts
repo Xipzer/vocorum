@@ -72,7 +72,7 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
 let asked = 0
 async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
@@ -135,7 +135,7 @@ async function check(what: string, does: () => Promise<unknown>) {
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
-const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.() }
+const kit = { linux: !!linux, A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop(), lose: () => run.losePage?.(), notified: (text: string) => run.notified(text), press: async (text: string) => { const link = await run.press?.(text); if (typeof link === 'string') await on('link', link); return !!link } }
 export type Kit = typeof kit
 
 win?.prepareWindows()

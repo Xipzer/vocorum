@@ -144,8 +144,12 @@ export async function launchWindows({ link, env = {}, profile }: { link: string;
       return { memoryMB: json.memoryMB as number, cpuPercent: json.cpuPercent as number, byProcess: json.byProcess as { name: string; memoryMB: number }[] }
     },
     async notified(text: string) {
-      const history = ps(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; foreach ($t in [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('dev.xipz.vocorum')) { $t.Content.GetXml() }`)
+      const history = ps(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; foreach ($t in [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('dev.xipz.vocorum')) { if ($t.Content) { $t.Content.GetXml() } }`)
       return history.includes(text)
+    },
+    async press(text: string) {
+      const all = ps(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; foreach ($t in [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('dev.xipz.vocorum')) { if ($t.Content) { $t.Content.GetXml() } }`)
+      return all.split('\n').find((xml) => xml.includes(text))?.match(/activationType="protocol"[^>]*launch="([^"]*)"|launch="([^"]*)"[^>]*activationType="protocol"/)?.slice(1).find(Boolean) ?? false
     },
     async stop() {
       bridge.kill()

@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null }
 
-export async function windows({ A, room, ownerUserId, on, until, state, sleep, check, open, signedIn, stop, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
+export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, lose, kept, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -78,6 +78,33 @@ export async function windows({ A, room, ownerUserId, on, until, state, sleep, c
     await invoke('page_sends', { on: false })
     await until('the page to end', async () => !(await there()), 15)
     await back()
+  })
+  const at = () => on('own', 'location.hash')
+  const alert = async (text: string) => {
+    // A chat rings again three seconds after the last time.
+    await sleep(4000)
+    await A.post(work, `<@${ownerUserId}> ${text}`)
+    await until('the alert', () => notified(text))
+  }
+  await check('an alert pressed while another chat is open leads to its own, and opening a chat takes its alerts away', async () => {
+    await on('own', `(location.hash = '#/c/${room}', 1)`)
+    await alert('PRESSED ONE')
+    await alert('PRESSED TWO')
+    await sleep(500)
+    assert.ok(await press('PRESSED ONE'), 'it leads nowhere')
+    await until('its chat', async () => String(await at()).startsWith(`#/c/${work}`))
+    if (linux) await until('the other one to go', async () => !(await press('PRESSED TWO')))
+  })
+  await check('an alert that came with the window closed opens the app at its chat, a minute later too', async () => {
+    await on('own', `(location.hash = '#/c/${room}', 1)`)
+    await sleep(1000)
+    await close()
+    await until('the page to end', async () => !(await there()))
+    await alert('PRESSED LATE')
+    await sleep(35_000)
+    assert.ok(await press('PRESSED LATE'), 'it leads nowhere')
+    await signedIn()
+    await until('its chat', async () => String(await at()).startsWith(`#/c/${work}`))
   })
   await check('the window comes back where he left it, time after time, also after a new start', async () => {
     await stop()

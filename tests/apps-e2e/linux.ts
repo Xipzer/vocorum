@@ -82,7 +82,9 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
   // landed on a port in use, and the app never started.
   const port = await freePair()
   const driver = process.env['VOCORUM_E2E_WEBDRIVER'] ?? 'WebKitWebDriver'
-  const script = `dbus-monitor --session "interface='org.freedesktop.Notifications'" > '${monitor}' 2>&1 & exec tauri-driver --port ${port} --native-port ${port + 1} --native-driver '${driver}'`
+  // A desktop's own alerts, whose newest `press` takes.
+  const desktop = path.join(import.meta.dirname, 'linux-alerts.py')
+  const script = `python3 '${desktop}' '${dir}' > '${dir}/alerts.log' 2>&1 & dbus-monitor --session "interface='org.freedesktop.Notifications'" > '${monitor}' 2>&1 & exec tauri-driver --port ${port} --native-port ${port + 1} --native-driver '${driver}'`
   const child: ChildProcess = spawnGroup(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', 'sh', '-c', script], {
     env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', APPIMAGE_EXTRACT_AND_RUN: '1', TMPDIR: unpack, ...env },
     stdio: ['ignore', 'ignore', fs.openSync(path.join(dir, 'driver.log'), 'w')],
@@ -140,6 +142,13 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     },
     async notified(text: string) {
       return fs.existsSync(monitor) && fs.readFileSync(monitor, 'utf8').includes(text)
+    },
+    async press(text: string) {
+      const all = () => (fs.existsSync(path.join(dir, 'alerts.log')) ? fs.readFileSync(path.join(dir, 'alerts.log'), 'utf8') : '').split('\n').filter(Boolean).map((l) => l.split('\t'))
+      const shown = all().filter(([what, id, body]) => what === 'shown' && body!.includes(text) && !all().some(([w, i]) => w === 'closed' && i === id))
+      if (!shown.length) return false
+      fs.writeFileSync(path.join(dir, 'press'), shown.at(-1)![1]!)
+      return true
     },
     async screenshot(size) {
       if (size) {

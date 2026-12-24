@@ -205,13 +205,19 @@ impl Events {
   }
 
   // Where the page is and whether it is in view; the hub uses it for presence and to hold alerts.
-  pub async fn set_focus(&self, hub: &str, focus: Value) {
-    #[cfg(not(windows))]
-    let _ = hub;
-    #[cfg(windows)]
+  pub async fn set_focus(&self, home: &Home, focus: Value) {
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = home;
+    #[cfg(any(windows, target_os = "linux"))]
     if focus.get("visible").and_then(Value::as_bool) == Some(true) {
       if let Some(channel) = focus.get("channel_id").and_then(Value::as_str) {
-        toast::clear(&toast_group(hub, channel));
+        #[cfg(windows)]
+        toast::clear(&toast_group(home.id(), channel));
+        #[cfg(target_os = "linux")]
+        {
+          use tauri_plugin_notification::NotificationExt;
+          let _ = home.app.notification().remove_active(vec![chat_alerts(home.id(), channel)]);
+        }
       }
     }
     let mut inner = self.0.lock().await;
@@ -613,7 +619,7 @@ fn notify(home: &Home, d: Value) {
   #[cfg(windows)]
   let shown = {
     let (group, tag) = toast_place(home.id(), &d);
-    toast::show(&app.config().identifier, &title, &text("body"), &group, &tag).is_some()
+    toast::show(&app.config().identifier, &title, &text("body"), &group, &tag, &press_link(home, &d).unwrap_or_default()).is_some()
   };
   #[cfg(not(windows))]
   let shown = false;
@@ -635,6 +641,10 @@ fn notify(home: &Home, d: Value) {
     if let Some(id) = place_of(home.id(), &d) {
       alert = alert.id(id);
     }
+    #[cfg(target_os = "linux")]
+    if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
+      alert = alert.id(chat_alerts(home.id(), chat));
+    }
     if !home.is_own() {
       alert = alert.extra("hub", home.id());
     }
@@ -644,6 +654,49 @@ fn notify(home: &Home, d: Value) {
   if let Ok(mut last) = crate::homes::shell(app).last_alert.lock() {
     *last = target.map(|c| (home.label.clone(), c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
   }
+}
+
+/// Pressed, an alert opens its chat at its message, however old it is and whether the app still runs. Windows opens this
+/// link (`vocorum://open/...`, lib.rs), as nothing there tells a running app which alert it was.
+#[cfg(windows)]
+fn press_link(home: &Home, d: &Value) -> Option<String> {
+  let hub = (!home.is_own()).then(|| home.hub()).flatten().map(|hub| hub.config.ca_sha256.clone());
+  link_of(hub.as_deref(), d)
+}
+
+#[cfg(any(windows, test))]
+fn link_of(hub: Option<&str>, d: &Value) -> Option<String> {
+  let id = |key: &str| d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+  let hub = hub.map(|ca| format!("h/{}/", ca.chars().take(16).collect::<String>().to_ascii_lowercase())).unwrap_or_default();
+  let message = id("message_id").map(|m| format!("/{m}")).unwrap_or_default();
+  Some(format!("vocorum://open/{hub}c/{}{message}", id("channel_id")?))
+}
+
+/// The same on Linux, where the desktop tells the app that is running.
+#[cfg(target_os = "linux")]
+pub fn on_press(app: &tauri::AppHandle) {
+  use tauri_plugin_notification::NotificationExt;
+  let handle = app.clone();
+  let _ = app.notification().on_action(move |pressed| {
+    let Some(alert) = pressed.notification() else { return };
+    let text = |key: &str| alert.extra().get(key).and_then(Value::as_str).map(str::to_string);
+    let hub = text("hub").unwrap_or_else(|| "own".into());
+    let home = crate::homes::shell(&handle).all().into_iter().find(|h| h.id() == hub);
+    let (app, chat, message) = (handle.clone(), text("channel_id"), text("message_id"));
+    let _ = handle.run_on_main_thread(move || match (home, chat) {
+      (Some(home), Some(chat)) => crate::go_to(&home, chat, message),
+      _ => crate::show_main(&app),
+    });
+  });
+}
+
+/// The number a chat's alerts share on Linux: opening the chat takes them away.
+#[cfg(target_os = "linux")]
+fn chat_alerts(hub: &str, chat: &str) -> i32 {
+  use std::hash::{Hash, Hasher};
+  let mut hash = std::collections::hash_map::DefaultHasher::new();
+  (hub, chat).hash(&mut hash);
+  (hash.finish() as i32) & i32::MAX
 }
 
 // A call and what follows it ("Missed call from Sam") are about the same line of the chat: on iOS the second takes the
@@ -702,11 +755,12 @@ mod toast {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
   }
 
-  pub fn show(identifier: &str, title: &str, body: &str, group: &str, tag: &str) -> Option<()> {
+  pub fn show(identifier: &str, title: &str, body: &str, group: &str, tag: &str, link: &str) -> Option<()> {
     let id = app_id().filter(|id| *id == HSTRING::from(identifier))?;
     let xml = XmlDocument::new().ok()?;
     xml.LoadXml(&HSTRING::from(format!(
-      "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+      "<toast{}><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+      if link.is_empty() { String::new() } else { format!(" activationType=\"protocol\" launch=\"{}\"", escape(link)) },
       escape(title),
       escape(body)
     )))
@@ -728,7 +782,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, oneshot, pause, pieces, place_of, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -855,6 +909,16 @@ mod tests {
     for other in [json!({ "kind": "message", "channel_id": "1", "tag": "more-1", "message_id": "77" }), json!({ "kind": "needs_you", "channel_id": "1", "tag": "1", "message_id": "77" }), json!({ "kind": "call" })] {
       assert_eq!(place_of("own", &other), None);
     }
+  }
+
+  #[test]
+  fn a_pressed_alert_names_its_chat_and_hub_and_nothing_else() {
+    let d = json!({ "channel_id": "123456789012345678", "message_id": "223456789012345678" });
+    assert_eq!(link_of(None, &d).as_deref(), Some("vocorum://open/c/123456789012345678/223456789012345678"));
+    let ca = "AB".repeat(32);
+    assert_eq!(link_of(Some(&ca), &json!({ "channel_id": "123456789012345678" })).as_deref(), Some("vocorum://open/h/abababababababab/c/123456789012345678"));
+    assert_eq!(link_of(None, &json!({ "channel_id": "1/../pair" })), None);
+    assert_eq!(link_of(None, &json!({ "message_id": "223456789012345678" })), None);
   }
 
   #[test]

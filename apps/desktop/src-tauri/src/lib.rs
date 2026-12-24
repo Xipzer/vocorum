@@ -1016,7 +1016,7 @@ async fn set_focus(home: Home, mut focus: Value) -> Result<(), String> {
   if let Some(chat) = &chat {
     stay::chat(&home, chat);
   }
-  home.events.set_focus(home.id(), focus).await;
+  home.events.set_focus(&home, focus).await;
   #[cfg(target_os = "ios")]
   if let Some(chat) = chat {
     photos::alerts_read(&home, &chat).await;
@@ -1520,6 +1520,8 @@ pub fn run() {
       #[cfg(desktop)]
       {
         tray(&handle)?;
+        #[cfg(target_os = "linux")]
+        events::on_press(&handle);
         updates::start(handle.clone());
       }
       // On every platform: on a phone it is the only way a new interface arrives without a reinstall.
