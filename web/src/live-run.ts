@@ -253,6 +253,8 @@ export function useLiveRun(threadId: string): LiveRun | null {
 export function useLiveFact<T extends boolean | string>(threadId: string, read: (run: LiveRun | null) => T): T {
   return useSyncExternalStore(threadId ? subscribe(threadId) : none, () => read(threadId ? (runs.get(threadId) ?? null) : null))
 }
+export const liveRun = (threadId: string) => runs.get(threadId) ?? null
+export const watchLive = (threadId: string, listener: () => void) => subscribe(threadId)(listener)
 export const useLiveActive = (threadId: string) => useLiveFact(threadId, Boolean)
 
 // The reasoning of thoughts already over, by the step line's message, to open again later.

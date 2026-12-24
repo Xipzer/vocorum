@@ -3,7 +3,8 @@
 import type { OpenForm } from '../../src/form-types.ts'
 import type { HubState } from './api.ts'
 import { openItemInWorkspace } from './board-route.ts'
-import { byId, useStore } from './store.ts'
+import { useSyncExternalStore } from 'react'
+import { byId, store, useStore } from './store.ts'
 
 const NONE: OpenForm[] = []
 const read = new WeakMap<OpenForm[], { threads: HubState['threads']; forms: OpenForm[] }>()
@@ -21,8 +22,27 @@ export function openForms(state: HubState | null | undefined): OpenForm[] {
 
 /** All of them, oldest first; none on a hub from before it kept them. */
 export const useOpenForms = (): OpenForm[] => useStore((d) => openForms(d.state))
+// Every row of the lists asks, and forms change seldom: the rows share one listener on the store.
+const rows = new Set<() => void>()
+let stop: (() => void) | undefined, last = NONE
+function onForms(row: () => void) {
+  rows.add(row)
+  if (!stop) {
+    last = openForms(store.data.state)
+    stop = store.subscribe(() => {
+      const now = openForms(store.data.state)
+      if (now === last) return
+      last = now
+      for (const told of rows) told()
+    })
+  }
+  return () => {
+    rows.delete(row)
+    if (!rows.size) { stop?.(); stop = undefined }
+  }
+}
 /** Whether one waits in this thread. */
-export const useFormWaits = (thread: string): boolean => useStore((d) => openForms(d.state).some((f) => f.thread_id === thread))
+export const useFormWaits = (thread: string): boolean => useSyncExternalStore(onForms, () => openForms(store.data.state).some((f) => f.thread_id === thread))
 /** What it asks of him: "3 questions", or "2 new questions" once he answered the rest. */
 export const formAsks = ({ asks, owed }: Pick<OpenForm, 'asks' | 'owed'>) => `${owed}${owed < asks ? ' new' : ''} ${owed === 1 ? 'question' : 'questions'}`
 /** Its thread, with the Workspace open at it. */

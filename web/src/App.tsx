@@ -3,7 +3,7 @@ import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
-import { useInBackground } from './background.ts'
+import { inBackground } from './background.ts'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
 import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
@@ -910,9 +910,9 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const session = useSession(thread.id)
   // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
   // summary's own busy also covers a message still unanswered, which is not an agent at work.
-  const state = useRowState(thread.id, session?.state)
+  const state = useRowState(thread.id, session)
   const retrying = waitsToRetry(session)
-  const background = useInBackground(thread.id)
+  const background = inBackground(session)
   const mark = threadMark(state, unread, retrying, background)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
@@ -1153,8 +1153,9 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 
 // One linked session under the open thread, marked as its own row would be (working as the chat says it).
 function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; summary: SessionState; onOpen: (id: string) => void }) {
-  const state = useRowState(link.id, summary)
-  const mark = threadMark(state, unread, false, useInBackground(link.id))
+  const session = useSession(link.id)
+  const state = useRowState(link.id, session, summary)
+  const mark = threadMark(state, unread, false, inBackground(session))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   return (
@@ -1281,8 +1282,8 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   // A channel that is one conversation has a session of its own and shows it as a thread's row does.
   // Only then: a row's state watches its live run, and the hub sends those of so many places only.
   const session = useSession(channel.id)
-  const state = useRowState(session ? channel.id : '', session?.state)
-  const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session), useInBackground(channel.id))
+  const state = useRowState(session ? channel.id : '', session)
+  const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session), inBackground(session))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   return (

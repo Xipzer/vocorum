@@ -10,10 +10,10 @@
 // own (the summary's runStartedAt), never the last message's or the last typing's; a hub without
 // that clock counts from when this device first saw the run.
 
-import { useEffect, useState } from 'react'
-import { useLiveActive } from './live-run.ts'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { liveRun, useLiveActive, watchLive } from './live-run.ts'
 import { activityState, isWorking } from './activity.ts'
-import type { SessionState } from './api.ts'
+import type { SessionState, SessionSummary } from './api.ts'
 import { useFormWaits } from './open-forms.ts'
 import { lastRun } from './run-clock.ts'
 import { authorName, machineOf, store, useAgentName, useStore, useTyping } from './store.ts'
@@ -76,22 +76,27 @@ export type Work = {
   began: () => number | null
 }
 
-export function useWork(channelId: string, row = false): Work {
+// The summary's busy counts where a run backs it: the run's clock, or a step the agent posted
+// moments ago. The hub also says busy for a message of his still unanswered, which is a guess
+// that an agent will take it, not an agent at work: that one does not put up the line.
+const isClocked = (s: SessionSummary | undefined) => s?.state === 'busy' && s.runStartedAt != null
+// A step with no clock behind it counts while it is fresh; 0 when there is none.
+const freshUntil = (s: SessionSummary | undefined) => {
+  const at = s?.state === 'busy' && s.lastStep && s.since ? Date.parse(s.since) : NaN
+  return Number.isFinite(at) ? at + STEP_FRESH_MS : 0
+}
+function sawRun(id: string, busy: boolean, clocked: boolean) {
+  if (!busy) seenSince.delete(id)
+  else if (!seenSince.has(id) || (!clocked && named.has(id))) seenSince.set(id, performance.now())
+  if (busy && clocked) named.add(id)
+  else named.delete(id)
+}
+
+export function useWork(channelId: string): Work {
   const typers = useTypers(channelId)
   // The summary's state only: its other fields change with every message.
-  // The summary's busy counts where a run backs it: the run's clock, or a step the agent posted
-  // moments ago. The hub also says busy for a message of his still unanswered, which is a guess
-  // that an agent will take it, not an agent at work: that one does not put up the line.
-  const clocked = useStore((d) => {
-    const s = channelId ? d.sessions[channelId] : undefined
-    return s?.state === 'busy' && s.runStartedAt != null
-  })
-  // A step with no clock behind it counts while it is fresh; 0 when there is none.
-  const stepUntil = useStore((d) => {
-    const s = channelId ? d.sessions[channelId] : undefined
-    const at = s?.state === 'busy' && s.lastStep && s.since ? Date.parse(s.since) : NaN
-    return Number.isFinite(at) ? at + STEP_FRESH_MS : 0
-  })
+  const clocked = useStore((d) => isClocked(d.sessions[channelId]))
+  const stepUntil = useStore((d) => freshUntil(d.sessions[channelId]))
   const [, aged] = useState(0)
   const stepFresh = stepUntil > Date.now()
   useEffect(() => {
@@ -100,16 +105,12 @@ export function useWork(channelId: string, row = false): Work {
     return () => window.clearTimeout(id)
   }, [stepFresh, stepUntil])
   const summaryBusy = clocked || stepFresh
-  const hasActivity = useStore((d) => Boolean(d.sessions[channelId]?.activity))
-  const live = useLiveActive(row && hasActivity ? '' : channelId)
+  const live = useLiveActive(channelId)
   const agent = useAgentName(channelId)
   const bots = typers.filter((t) => t.bot)
   const evidence = summaryBusy || live || bots.length > 0
   const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
-  if (!busy) seenSince.delete(channelId)
-  else if (!seenSince.has(channelId) || (!clocked && named.has(channelId))) seenSince.set(channelId, performance.now())
-  if (busy && clocked) named.add(channelId)
-  else named.delete(channelId)
+  sawRun(channelId, busy, clocked)
   return {
     busy,
     // An explicit agent stop can outlive its last typing pulse: that retired pulse is never a typing line.
@@ -130,11 +131,41 @@ export function useWork(channelId: string, row = false): Work {
 /** The thread's agent works, as the line above the box says it. */
 export const useAgentBusy = (channelId: string) => useWork(channelId).busy
 
+// The same for one row of a list, of which hundreds stand on the page: one listener each, on what is about this thread
+// alone. `left`: ms until it may end with nothing coming in, 0 when it cannot.
+function rowWork(id: string) {
+  const d = store.data, s = d.sessions[id], me = d.state?.me.id
+  const step = freshUntil(s) - Date.now()
+  let typed = 0
+  for (const [who, until] of Object.entries(d.typing[id] ?? {})) if (who !== me && d.state?.users.find((u) => u.id === who)?.bot) typed = Math.max(typed, until + TYPING_GRACE_MS - performance.now())
+  const busy = isWorking(s, isClocked(s) || step > 0 || typed > 0 || (!s?.activity && Boolean(liveRun(id))))
+  return { busy, left: Math.max(step, typed, 0) }
+}
+// A timer set for the end alone would be late after the device slept.
+const LOOK_MS = 1000
+function useRowBusy(id: string, watched: boolean) {
+  const subscribe = useCallback((listener: () => void) => {
+    if (!id) return () => {}
+    let timer = 0
+    const look = () => {
+      window.clearTimeout(timer)
+      const { busy, left } = rowWork(id)
+      sawRun(id, busy, isClocked(store.data.sessions[id]))
+      if (left) timer = window.setTimeout(look, Math.min(LOOK_MS, left + 20))
+      listener()
+    }
+    const off = [store.onSession(id, look), store.onTyping(id, look), ...(watched ? [watchLive(id, look)] : [])]
+    look()
+    return () => { window.clearTimeout(timer); for (const end of off) end() }
+  }, [id, watched])
+  return useSyncExternalStore(subscribe, () => id !== '' && rowWork(id).busy)
+}
+
 // A row never needs the contents of tools or reasoning. Only fall back to
 // those subscriptions on hubs that don't publish the compact activity fact.
-export function useRowState(id: string, state: SessionState | undefined): SessionState {
-  const active = useStore((d) => d.sessions[id]?.activity)
-  const fallback = useWork(active?.source === 'agent' ? '' : id, true).busy
+export function useRowState(id: string, session: SessionSummary | undefined, state = session?.state): SessionState {
+  const active = session?.activity
+  const fallback = useRowBusy(active?.source === 'agent' ? '' : id, !active)
   const form = useFormWaits(id)
   const now = activityState(state, active?.source === 'agent' ? active.working : fallback)
   // A form its agent left beside it waits for him as a question does; a run and a failure say more.
