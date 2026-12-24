@@ -44,9 +44,9 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {manage && (
         <div className="start-actions">
           {/* Discord's: who can see it is changed in its Permissions, where members and roles are added. */}
-          <button className="button small start-add" onClick={() => sessionActions.channelSettings?.(channel.id, can(P.MANAGE_ROLES, channel) ? 'permissions' : undefined)}>
+          {can(P.MANAGE_ROLES, channel) && <button className="button small start-add" onClick={() => sessionActions.channelSettings?.(channel.id, 'permissions')}>
             <Icon name="invite" size={16} /> <span>Add members or roles</span>
-          </button>
+          </button>}
           {/* Discord's "Edit Channel". */}
           <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
             {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}

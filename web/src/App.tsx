@@ -49,7 +49,7 @@ import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
 import { invitesHere } from './SettingsKit.tsx'
-import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
+import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
 import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
@@ -1192,7 +1192,7 @@ function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) =>
   if (!state) return []
   const guild = channel.guild_id ?? state.guild.id
   const parent = channelParent(channel, guild)
-  const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== parent).sort(byChannelOrder)
+  const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== parent && can(P.MANAGE_CHANNELS, c)).sort(byChannelOrder)
   if (!targets().length) return []
   const granted = grantGuard(channel.id)
   const move = (category: Channel) => {
@@ -1243,10 +1243,8 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
     const move = manage ? moveToActions(channel, at, onSheet) : []
     const edit: SheetAction[] = [
       ...(manage || can(P.MANAGE_ROLES, channel) ? [{ label: W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }] : []),
-      ...(manage && guildId ? [
-        { label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) },
-        { label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) },
-      ] : []),
+      ...(manage && guildId && canCopyChannel(channel, guildId, parentCategory) ? [{ label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) }] : []),
+      ...(manage && guildId && canMakeChannel(guildId, parentCategory) ? [{ label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) }] : []),
     ]
     const view: SheetAction[] = [...outputActions(channel), ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)]
     // Its threads (not for a voice channel, which has none).
@@ -2154,7 +2152,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
   useLayoutEffect(() => { ended() }, [scope, arrange, menuGrant])
-  const source = (c: Channel): React.HTMLAttributes<HTMLElement> => arrange ? {
+  const source = (c: Channel): React.HTMLAttributes<HTMLElement> => arrange && can(P.MANAGE_CHANNELS, c) ? {
     draggable: true,
     onDragStart: (e) => {
       e.stopPropagation()
@@ -2164,7 +2162,15 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     },
     onDragEnd: ended,
   } : {}
+  const takesDrop = (id: string) => {
+    const to = state.channels.find((c) => c.id === id)
+    if (!to || !drag) return false
+    if (drag.category) return canArrange(categories)
+    const parent = to.type === 4 ? to : categories.find((k) => k.id === to.parent_id)
+    return (!parent || can(P.MANAGE_CHANNELS, parent)) && canArrange(state.channels.filter((c) => inGuild(c) && c.type !== 4 && parentOf(c) === (parent?.id ?? null)))
+  }
   const over = (e: React.DragEvent<HTMLElement>, id: string, box: Element, into = false) => {
+    if (!takesDrop(id)) return
     e.preventDefault()
     e.stopPropagation()
     e.dataTransfer.dropEffect = 'move'
@@ -2447,7 +2453,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                       groups: [
                         [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
                         ...(can(P.MANAGE_CHANNELS, category) ? [[
-                          { label: W.createChannel, icon: 'plus' as const, leads: true, run: () => setCreating({ guildId: guild, category: false, parent: category }) },
+                          ...(canMakeChannel(guild, category) ? [{ label: W.createChannel, icon: 'plus' as const, leads: true, run: () => setCreating({ guildId: guild, category: false, parent: category }) }] : []),
                           { label: W.editCategory, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(category.id) },
                         ]] : []),
                         [
@@ -2482,7 +2488,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                 <button className="icon-button category-add" onClick={() => setProject(machineOf(category)!.name)} aria-label={`New project on ${machineOf(category)!.name}`} title="New project">
                   <Icon name="plus" size={16} />
                 </button>
-              ) : category && !drag && desktop && can(P.MANAGE_CHANNELS, category) && (
+              ) : category && !drag && desktop && canMakeChannel(guild, category) && (
                 <button className="icon-button category-add" onClick={() => setCreating({ guildId: guild, category: false, parent: category })} aria-label="Create Channel" title="Create Channel">
                   <Icon name="plus" size={16} />
                 </button>

@@ -50,7 +50,7 @@ import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
-import { can, P } from './perms.ts'
+import { can, canArrange, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
 import { CommandLine } from './CommandLine.tsx'
@@ -1657,15 +1657,15 @@ function ChannelsPage({ state }: { state: HubState }) {
         {topicText(c.topic) && <div className="settings-item-note">{topicText(c.topic)}</div>}
       </div>
       <div className="settings-row-tools">
-        <button className="icon-button" disabled={checking || index === 0} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
+        <button className="icon-button" disabled={checking || index === 0 || !canArrange(list)} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
           <Icon name="down" size={16} className="settings-up" />
         </button>
-        <button className="icon-button" disabled={checking || index === list.length - 1} onClick={() => move(c, 1)} aria-label={`Move ${c.name} down`} title="Move down">
+        <button className="icon-button" disabled={checking || index === list.length - 1 || !canArrange(list)} onClick={() => move(c, 1)} aria-label={`Move ${c.name} down`} title="Move down">
           <Icon name="down" size={16} />
         </button>
-        <button className="icon-button" onClick={() => sessionActions.channelSettings?.(c.id)} aria-label={`Edit ${c.name}`} title="Edit">
+        {(can(P.MANAGE_CHANNELS, c) || can(P.MANAGE_ROLES, c)) && <button className="icon-button" onClick={() => sessionActions.channelSettings?.(c.id)} aria-label={`Edit ${c.name}`} title="Edit">
           <Icon name="gear" size={16} />
-        </button>
+        </button>}
       </div>
     </div>
   )
@@ -1695,7 +1695,7 @@ function ChannelsPage({ state }: { state: HubState }) {
           </section>
         ),
       )}
-      {creating && <CreateChannelDialog guildId={guild.id} category={creating === 'category'} categories={categories} onClose={() => setCreating(null)} />}
+      {creating && <CreateChannelDialog guildId={guild.id} category={creating === 'category'} categories={categories.filter((c) => can(P.MANAGE_CHANNELS, c))} onClose={() => setCreating(null)} />}
     </Page>
   )
 }
@@ -2378,7 +2378,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
               onChange={(e) => choose({ parent_id: e.target.value || null })}
             >
               <option value="">No category</option>
-              {categories.map((c) => (
+              {categories.filter((c) => c.id === channel.parent_id || can(P.MANAGE_CHANNELS, c)).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>

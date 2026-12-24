@@ -68,6 +68,10 @@ async function oneAtATime<T>(key: string, run: () => Promise<T>) {
   }
 }
 
+// The two roles that decide who may use the agents (RESERVED_ROLE_NAMES in src/members.ts): the hub's owner alone
+// changes, gives, takes, moves or deletes them.
+const hubsOwn = (state: HubState, role: Role) => state.hub_owner === false && /^(no-)?kimaki$/i.test(role.name)
+
 // The open server, its roles and members, and where the viewer stands in it.
 export function useGuild(state: HubState) {
   const guild: Guild = currentGuild(state)
@@ -144,7 +148,7 @@ export function useGuild(state: HubState) {
       live.roles?.[guild.id] === state.roles?.[guild.id] &&
       live.members?.[guild.id]?.find(m => m.user_id === state.me.id) === actor
   }
-  const manageable = (role: Role) => role.id !== guild.id && (owner || role.position < top)
+  const manageable = (role: Role) => role.id !== guild.id && !hubsOwn(state, role) && (owner || role.position < top)
   const reachable = (m: GuildMember) => owner || m.user_id === state.me.id || (m.user_id !== guild.owner_id && top > 0 && m.roles.every(id => (positions.get(id) ?? Infinity) < top))
   const canGrantRole = (role: Role) => /^\d+$/.test(role.permissions) && grantable(bits(role.permissions))
   const removeRole = async (role: Role) => {
@@ -350,7 +354,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         <Icon name="back" size={16} /> Roles
       </button>
       <Page title={everyone ? '@everyone' : role.name}>
-        {!allowed && <p className="settings-note">{ctx.canRoles ? 'This role is at or above your highest role, so you can only look.' : 'You need Manage roles to change roles.'}</p>}
+        {!allowed && <p className="settings-note">{!ctx.canRoles ? 'You need Manage roles to change roles.' : hubsOwn(state, role) ? 'Only the hub\'s owner can change this role: it decides who may use the agents.' : 'This role is at or above your highest role, so you can only look.'}</p>}
         <Feedback text={feedback.text} />
         {!everyone && (
           <Group title="Display">
@@ -861,7 +865,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const editRoles = ctx.canRoles && !ctx.checking && ctx.reachable(member)
   const addable = ctx.roles.filter((r) => ctx.manageable(r) && !member.roles.includes(r.id) && ctx.canGrantRole(r))
   const setRoles = (roles: string[]) => void feedback.run(() => ctx.setRoles(member, roles))
-  const canRemove = !ctx.checking && !isOwner && (me || ctx.canServer)
+  const canRemove = !ctx.checking && !isOwner && (me || (ctx.canServer && ctx.reachable(member)))
   // The row is keyed by user id, but a confirmation belongs to the
   // membership, roles and authority at the time Remove was first pressed.
   const stillAllowed = () => {

@@ -127,6 +127,14 @@ export function channelIcon(channel: Channel): IconName {
 // takes Manage Server. Every Invite (the server menu, a voice room, a channel page) asks this.
 export const canInvite = (guildId?: string) => can(P.MANAGE_GUILD, null, guildId)
 
+// Where he may make a channel: that takes Manage Channels in the server, and in the category it goes into.
+export const canMakeChannel = (guildId: string, category?: Channel) => can(P.MANAGE_CHANNELS, null, guildId) && (!category || can(P.MANAGE_CHANNELS, category))
+/** A copy takes its channel's permissions along, and nobody hands out one he has not. */
+export const canCopyChannel = (channel: Channel, guildId: string, category?: Channel) =>
+  canMakeChannel(guildId, category) && (channel.permission_overwrites ?? []).every((o) => can(bits(o.allow) | bits(o.deny), null, guildId))
+/** A move numbers its whole list again, so every row of it has to be his to change. */
+export const canArrange = (list: Channel[]) => list.every((c) => can(P.MANAGE_CHANNELS, c))
+
 // Only the person who runs the hub sees services and machine health.
 export function isHubOwner(): boolean {
   return store.data.state?.hub_owner !== false
