@@ -77,7 +77,9 @@ for (const [size, his, name] of [['desktop', 'phone', 'Toni'], ['phone', 'deskto
   // What he sees, and back.
   await press(page.getByRole('button', { name: `View as ${name}` }))
   await p.locator('.view-bar').getByText(`What ${name} sees`).waitFor()
+  // In the thread he came from, also on a phone, whose way back is his list.
   await p.locator('.chat-history').getByText(`One more line for ${name}`).waitFor()
+  expect(await p.locator('.chat').evaluate((el) => el.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)))).toBe(true)
   await pic(p, 'view-as')
   expect(await p.locator('body').innerText()).not.toContain('website')
   await press(p.locator('.view-bar').getByRole('button', { name: 'Done' }))

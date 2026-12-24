@@ -10,8 +10,8 @@ if (typeof location !== 'undefined' && !view && /^\/view-as\/|[?&]view=\d/.test(
   throw new Error('View as did not start.')
 }
 
-/** Leaves his page for it. Done brings him back to where he is now. */
-export const viewAs = (id: string) => location.assign(`${'__TAURI_INTERNALS__' in window ? `/?view=${id}&` : `/view-as/${id}?`}at=${encodeURIComponent(location.hash)}`)
+/** Leaves his page for it. Done brings him back to where he is now. It begins in the chat he comes from, where they read that one. */
+export const viewAs = (id: string, chat: string | null) => location.assign(`${'__TAURI_INTERNALS__' in window ? `/?view=${id}&` : `/view-as/${id}?`}at=${encodeURIComponent(location.hash)}${chat ? `#/c/${chat}` : ''}`)
 
 /** What the app's shell may be asked from there: about its window, and nothing of the hub, his alerts or his files. */
 const SHELL = new Set(['window_control', 'window_title', 'haptic', 'haptic_prepare'])

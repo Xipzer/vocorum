@@ -16,7 +16,7 @@ import { Confirm } from '../SettingsKit.tsx'
 import { store } from '../store.ts'
 import { headTime } from '../text.ts'
 import { Waits } from '../WaitRing.tsx'
-import { mayShare } from './guests.ts'
+import { mayShare, readsHere } from './guests.ts'
 import { looksAway } from '../native.ts'
 import { useVoice } from '../voice.ts'
 import { GuestCode } from './GuestCode.tsx'
@@ -104,7 +104,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
       </span>
     }>
       <div className="person-does">
-        {guest && <button type="button" className="button medium primary" onClick={() => void looksAway().then(() => viewAs(id))}>View as {name}{talking && ' (ends your call)'}</button>}
+        {guest && <button type="button" className="button medium primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {name}{talking && ' (ends your call)'}</button>}
         {guest && <button type="button" className="button medium" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
         <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>

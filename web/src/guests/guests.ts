@@ -50,6 +50,11 @@ store.onEvent((type) => { if (type === 'PERSON_SHARES') read() })
 const watch = () => { if (mayShare() ? askedFor !== store.snapshot : askedFor !== undefined) read() }
 let stopWatching: (() => void) | undefined
 const NOBODY: Reader[] = []
+/** The chat open now, if this person reads it. */
+export const readsHere = (userId: string) => {
+  const id = /^#\/c\/(\d+)/.exec(location.hash)?.[1]
+  return id && readers[id]?.some((r) => r.user_id === userId) ? id : null
+}
 export const useReaders = (id: string) => useSyncExternalStore((line) => {
   lines.add(line)
   if (lines.size === 1) { stopWatching = store.subscribe(watch); watch() }
