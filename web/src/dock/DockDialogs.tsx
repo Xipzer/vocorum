@@ -6,6 +6,8 @@ import { useCopyMark } from '../clipboard.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { PressButton } from '../PressButton.tsx'
+import { Waits } from '../WaitRing.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { untilTime } from '../text.ts'
 import { DeviceRow, whoReads } from './DockParts.tsx'
@@ -96,7 +98,7 @@ function InviteDialog({ onOpen }: { onOpen: (route: string) => void }) {
   if (!made) return (
     <Dialog title="Invite someone" className="dock-dialog" onClose={close} footer={(leave) => <>
       <button className="button" onClick={leave}>Cancel</button>
-      <button className="button primary" disabled={busy} onClick={() => void run<Invite>('invite', {}, setMade)}>Make a link</button>
+      <PressButton className="button primary" busy={busy} onPress={() => run<Invite>('invite', {}, setMade)}>Make a link</PressButton>
     </>}>
       <Facts />
       <FormError>{error}</FormError>
@@ -104,7 +106,7 @@ function InviteDialog({ onOpen }: { onOpen: (route: string) => void }) {
   )
   return (
     <Dialog title="Send them this link" className="dock-dialog" onClose={close} footer={(leave) => <>
-      <button className="button danger" disabled={busy} onClick={() => void run('endInvite', { dock: made.dock }, close)}>End link</button>
+      <PressButton className="button danger" busy={busy} onPress={() => run('endInvite', { dock: made.dock }, close)}>End link</PressButton>
       <button className="button" onClick={leave}>Done</button>
     </>}>
       <button type="button" className="dock-link-field" onClick={() => void copy(made.link)} aria-label="Copy the link"><code>{made.link}</code><Icon name={copied ? 'check' : 'copy'} size={18} /></button>
@@ -124,7 +126,7 @@ function AcceptDialog({ onOpen }: { onOpen: (route: string) => void }) {
       onSubmit={() => { if (hub && !busy) void run<{ dock: string }>('accept', { link: link.trim() }, (r) => { close(); show(r.dock, onOpen) }) }}
       footer={(leave) => <>
         <button type="button" className="button" onClick={leave}>Cancel</button>
-        <button className="button primary" disabled={!hub || busy}>Dock</button>
+        <button className="button primary" disabled={!hub} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Dock</Waits></button>
       </>}>
       <label className="field"><span className="field-label">The link you were sent</span>
         <input value={link} autoFocus autoComplete="off" spellCheck={false} placeholder="vocorum-dock://" onChange={(e) => setLink(e.target.value)} />

@@ -5,6 +5,7 @@ import { ChannelsButton } from '../ChannelsButton.tsx'
 import { copyText } from '../clipboard.tsx'
 import { Empty } from '../Empty.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { PressButton } from '../PressButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { LoadingMark } from '../LoadingRows.tsx'
 import { appPlatform } from '../native.ts'
@@ -76,12 +77,12 @@ function Locked() {
     </Step>
   )
   if (!made) return (
-    <Step icon="shield" title="Chat with someone on another hub" foot={<button className="button primary" disabled={busy} onClick={() => void unlock()}>Set up</button>}>
+    <Step icon="shield" title="Chat with someone on another hub" foot={<PressButton className="button primary" busy={busy} onPress={() => unlock()}>Set up</PressButton>}>
       Only your devices and theirs can read it.{atHub && ' Your hub keeps the key: if the hub is lost or moved, this computer starts again.'}
     </Step>
   )
   return (
-    <Step icon="key" title="Docked chats are locked" foot={<button className="button primary" disabled={busy} onClick={() => void unlock()}>Unlock</button>}>
+    <Step icon="key" title="Docked chats are locked" foot={<PressButton className="button primary" busy={busy} onPress={() => unlock()}>Unlock</PressButton>}>
       Nothing arrives until you unlock them.
     </Step>
   )
@@ -116,15 +117,15 @@ function Compare({ dock }: { dock: Dock }) {
       <p>Compare in person or on a phone call. Not in writing.</p>
       <CodeGrid codes={codes} />
       <div className="dock-step-foot">
-        <button className="button danger" disabled={busy} onClick={() => void run('matched', { dock: dock.id, yes: false })}>They’re different</button>
-        <button className="button success" disabled={busy} onClick={() => void run('matched', { dock: dock.id, yes: true })}>They match</button>
+        <PressButton className="button danger" busy={busy} onPress={() => run('matched', { dock: dock.id, yes: false })}>They’re different</PressButton>
+        <PressButton className="button success" busy={busy} onPress={() => run('matched', { dock: dock.id, yes: true })}>They match</PressButton>
       </div>
     </div>
   )
   if (codes?.step === 'waits' || codes?.step === 'matched') return <Step icon="shield" title="Waiting for the other person">They have to say that the codes match, too.</Step>
   if (codes) return <div className="dock-step"><LoadingMark label="Getting the codes" /></div>
   if (warning?.dead || dock.state === 'undocked') return (
-    <Step icon="warn" title={warning ? 'This link has ended' : 'Undocked'} foot={<button className="button" disabled={busy} onClick={() => void run('forget', { dock: dock.id }, () => pick(null))}>Remove</button>}>
+    <Step icon="warn" title={warning ? 'This link has ended' : 'Undocked'} foot={<PressButton className="button" busy={busy} onPress={() => run('forget', { dock: dock.id }, () => pick(null))}>Remove</PressButton>}>
       {warning && (DIFFERED.has(warning.why) ? 'The codes did not match. Someone may stand between you: talk to them before you try a new link.' : 'It was stopped three times. Make a new link to try again.')}
     </Step>
   )
@@ -132,7 +133,7 @@ function Compare({ dock }: { dock: Dock }) {
   return (
     <Step icon={warning ? 'warn' : 'shield'} title={!warning ? 'Now compare a code' : DIFFERED.has(warning.why) ? 'The codes did not match' : 'It was stopped'} foot={<>
       <button className="button" onClick={() => openAsk({ kind: 'undock', dock: dock.id })}>End link</button>
-      {starts && <button className="button primary" disabled={busy} onClick={() => void run('compare', { dock: dock.id })}>{warning ? 'Try again' : 'Start'}</button>}
+      {starts && <PressButton className="button primary" busy={busy} onPress={() => run('compare', { dock: dock.id })}>{warning ? 'Try again' : 'Start'}</PressButton>}
     </>}>
       {warning && DIFFERED.has(warning.why) ? `Someone may stand between you. ${triesLeft(warning.runs)}`
         : warning ? triesLeft(warning.runs) : starts ? 'Call the other person, or sit together. It shows that nobody stands between you.' : 'Call the other person, or sit together. They press Start.'}
@@ -373,12 +374,12 @@ function OwnDevices() {
       <h2>Does your other device show the same?</h2>
       <CodeGrid codes={compare} />
       <div className="dock-step-foot">
-        <button className="button danger" disabled={busy} onClick={() => void run('ownMatched', { yes: false })}>They’re different</button>
-        <button className="button success" disabled={busy} onClick={() => void run('ownMatched', { yes: true })}>They match</button>
+        <PressButton className="button danger" busy={busy} onPress={() => run('ownMatched', { yes: false })}>They’re different</PressButton>
+        <PressButton className="button success" busy={busy} onPress={() => run('ownMatched', { yes: true })}>They match</PressButton>
       </div>
     </div>
   )
-  if (compare) return <Step icon="monitor" title={compare.step === 'waits' ? 'Now press “They match” there, too' : 'Open docked chats on the other device'} foot={<button className="button" disabled={busy} onClick={() => void run('ownStop')}>Cancel</button>} />
+  if (compare) return <Step icon="monitor" title={compare.step === 'waits' ? 'Now press “They match” there, too' : 'Open docked chats on the other device'} foot={<PressButton className="button" busy={busy} onPress={() => run('ownStop')}>Cancel</PressButton>} />
   return (
     <div className="dock-own">
       {list.sameId && <FormError>Another of your devices says it is this one. Sign one of them out.</FormError>}
@@ -390,8 +391,8 @@ function OwnDevices() {
           {/* The one press gives the chats as well: said here, where he decides (dock-protocol 3.5). */}
           <span>{job.waits ? job.action === 'add' ? 'It gets everything written there so far.' : job.why ? 'It stopped half-way.' : 'It needs your confirmation.' : `${job.left.length} ${job.left.length === 1 ? 'chat' : 'chats'} left`}</span>
           {job.waits && <div>
-            <button className="button" disabled={busy} onClick={() => void run('giveUp')}>Cancel</button>
-            <button className="button primary" disabled={busy} onClick={() => void run('goOn')}>Confirm</button>
+            <PressButton className="button" busy={busy} onPress={() => run('giveUp')}>Cancel</PressButton>
+            <PressButton className="button primary" busy={busy} onPress={() => run('goOn')}>Confirm</PressButton>
           </div>}
         </div>
       )}
@@ -409,22 +410,22 @@ function OwnDevices() {
         <div className="dock-card" key={`a${a.device}`}>
           <b>{`${nameOf(group, a.device) ?? 'A device'} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
           <span>{a.docks.map((id) => { const d = list.docks.find((x) => x.id === id); return d ? personOf(d) : 'A chat' }).join(', ')}</span>
-          <div><button className="button primary" disabled={busy} onClick={() => void run('bring', { device: a.device })}>Add</button></div>
+          <div><PressButton className="button primary" busy={busy} onPress={() => run('bring', { device: a.device })}>Add</PressButton></div>
         </div>
       ))}
       {large.map((l) => (
         <div className="dock-card" key={l.dock + l.device}>
           <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${nameOf(group, l.device) ?? 'a device'}?`}</b>
-          <div><button className="button primary" disabled={busy} onClick={() => void run('copyLarge', { dock: l.dock, device: l.device })}>Copy</button></div>
+          <div><PressButton className="button primary" busy={busy} onPress={() => run('copyLarge', { dock: l.dock, device: l.device })}>Copy</PressButton></div>
         </div>
       ))}
       {inside.length > 0 && <>
         <h2>In your docked chats</h2>
-        <ul>{inside.map((d) => <DeviceRow key={d.id} device={d} dock={group}>{!d.me && <button className="button" disabled={busy || Boolean(job)} onClick={() => void run('remove', { devices: [d.id] })}>Remove</button>}</DeviceRow>)}</ul>
+        <ul>{inside.map((d) => <DeviceRow key={d.id} device={d} dock={group}>{!d.me && <PressButton className="button" busy={busy} disabled={Boolean(job)} onPress={() => run('remove', { devices: [d.id] })}>Remove</PressButton>}</DeviceRow>)}</ul>
       </>}
       {outside.length > 0 && <>
         <h2>Not in them</h2>
-        <ul>{outside.map((d) => <DeviceRow key={d.device} device={{ id: d.device, me: d.me, mine: true, name: d.name, kind: d.kind in KINDS ? d.kind as Kind : null, missing: 0, since: null, approvedBy: null }} first={!d.me && !d.dockId && 'set up docked chats on it first'}>{!d.me && d.dockId && <button className="button" disabled={busy || Boolean(job)} onClick={() => void run('approve', { device: d.device })}>Approve</button>}</DeviceRow>)}</ul>
+        <ul>{outside.map((d) => <DeviceRow key={d.device} device={{ id: d.device, me: d.me, mine: true, name: d.name, kind: d.kind in KINDS ? d.kind as Kind : null, missing: 0, since: null, approvedBy: null }} first={!d.me && !d.dockId && 'set up docked chats on it first'}>{!d.me && d.dockId && <PressButton className="button" busy={busy} disabled={Boolean(job)} onPress={() => run('approve', { device: d.device })}>Approve</PressButton>}</DeviceRow>)}</ul>
       </>}
       {inside.length === 0 && outside.length === 0 && <Empty icon="monitor" title="No devices yet">They come with your first docked chat.</Empty>}
     </div>

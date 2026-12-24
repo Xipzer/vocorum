@@ -3,6 +3,7 @@
 // on its way is asked for once more, so the page never says something is off that the hub turned on.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -185,5 +186,28 @@ test.skipIf(!behaviour)('a button that asks the hub: under way in the button, on
     await me.answer('let')
     await expect.poll(() => save.count()).toBe(0)
     expect(me.writes).toHaveLength(1)
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a scheduled message he cancels: the ring is in the cross, and the row goes once it is cancelled', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const made = await p.evaluate(async (channel_id) => (await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'message', channel_id, content: 'Water the plants', at: Date.now() + 3_600_000 }) })).status, f.demo.website.id)
+    expect(made).toBeLessThan(300)
+    const at = await door(p, '**/client/schedules/*')
+    await openDashboardTab(p, 'Scheduled')
+    const row = p.locator('.reminder-row.scheduled', { hasText: 'Water the plants' }), cross = row.getByRole('button', { name: 'Cancel scheduled message' })
+    await row.hover()
+    await cross.click()
+    await expect.poll(() => cross.locator('.send-mark').count()).toBe(1)
+    expect(await cross.isVisible()).toBe(true)
+    expect(await row.getByRole('button', { name: 'Edit scheduled message' }).isDisabled()).toBe(true)
+    await at.answer('refuse')
+    await row.getByRole('alert').waitFor()
+    await cross.click()
+    await at.answer('let')
+    await row.waitFor({ state: 'detached' })
+    expect(at.writes).toHaveLength(2)
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)

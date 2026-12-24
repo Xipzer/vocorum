@@ -86,9 +86,8 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
 
 export function LeaveServer({ guild, onClose }: { guild: { id: string; name: string }; onClose: () => void }) {
   const leave = () => {
-    onClose()
     const me = store.data.state?.me.id
-    if (me) void orNotDone(api.removeMember(guild.id, me), `You did not leave ${guild.name}.`).catch(store.failed)
+    return me ? orNotDone(api.removeMember(guild.id, me), `You did not leave ${guild.name}.`).catch(store.failed).finally(onClose) : onClose()
   }
   return (
     <Confirm title={`Leave '${guild.name}'`} action="Leave Server" danger onCancel={onClose} onConfirm={leave}>

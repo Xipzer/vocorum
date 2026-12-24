@@ -142,8 +142,10 @@ async function answered(ask: Promise<'open' | 'refused' | 'gone'>) {
     const answer = await ask
     set({ open: answer === 'open', gone: answer === 'gone', made: data.made || answer === 'open' })
     if (answer === 'open') await refresh()
+    return answer === 'refused' ? null : answer === 'open'
   } catch (e) {
     set({ error: said(e) || null })
+    return false
   } finally {
     set({ busy: false })
   }
@@ -152,7 +154,7 @@ export const unlock = () => answered(invoke('dock_unlock'))
 export const startAnew = () => answered(invoke('dock_start_anew'))
 export const lock = () => void invoke('dock_shut').catch(() => {})
 
-/** One thing he does: what went wrong stands on the page, never as the app said it. `then` only when it was done. */
+/** One thing he does: what went wrong stands on the page, never as the app said it, and it ends in false. `then` only when it was done. */
 export async function run<T = null>(what: string, args: Record<string, unknown> = {}, then?: (r: T) => void) {
   if (data.busy) return
   set({ busy: true, error: null })
@@ -160,8 +162,10 @@ export async function run<T = null>(what: string, args: Record<string, unknown> 
     const r = await act<T>(what, args)
     then?.(r)
     await refresh()
+    return true
   } catch (e) {
     set({ error: said(e, what) || null })
+    return false
   } finally {
     set({ busy: false })
   }

@@ -9,6 +9,7 @@ import { appCan, invoke, native } from '../native.ts'
 import { confirmed } from '../step-up.ts'
 import { store, useStore } from '../store.ts'
 import { dateTime, machineLabel } from '../text.ts'
+import { Waits } from '../WaitRing.tsx'
 
 type Facts = { id: string; name: string; kind: string; signed_in: number }
 export type Page = { act: string; hub?: string; makes_own?: true; docks?: Array<{ own: true } | { hub: string | null }>; devices?: Array<Facts & { in_dock: boolean }>; unknown?: number; left_out?: Facts[] }
@@ -105,7 +106,7 @@ function AskDialog({ ask, kept, onDone }: { ask: Asked; kept: React.RefObject<st
     <Dialog title={`${from.name} asks you to confirm`} className="dock-dialog dock-ask" onClose={over ? onDone : no} onSubmit={() => { if (!over && digits.length === 2 && !busy) void yes() }}
       footer={over ? <button type="button" className="button" onClick={onDone}>Close</button> : <>
         <button type="button" className="button danger" disabled={busy} onClick={no}>That wasn’t me</button>
-        <button className="button primary" disabled={busy || digits.length !== 2}>Confirm</button>
+        <button className="button primary" disabled={digits.length !== 2} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Confirm</Waits></button>
       </>}>
       <p className="dock-act">{(ACTS[page.act] ?? (() => 'Change your docked chats'))(from.name, page)}</p>
       {askLines(page).map((l) => <p key={l}>{l}</p>)}

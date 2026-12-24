@@ -76,6 +76,7 @@ import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { FormError, PanelError } from './ErrorNote.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
+import { PressButton } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -2014,12 +2015,10 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {
     if (!current() || busy) return
-    void store.changeReminder(r)
+    return store.changeReminder(r)
   }
   const cancel = !due && (
-    <button className="icon-button reminder-cancel" disabled={busy} onClick={done} aria-label="Cancel reminder" title="Cancel reminder">
-      <Icon name="close" size={16} />
-    </button>
+    <PressButton className="icon-button reminder-cancel" icon="close" busy={busy} onPress={done} aria-label="Cancel reminder" title="Cancel reminder" />
   )
   return (
     <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
@@ -2041,9 +2040,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
           <button className="button" disabled={busy} onClick={(e) => current() && !busy && setSheet(remindSheet(below(e.currentTarget), { reminder: r, current }, setError))}>
             Later
           </button>
-          <button className="button" disabled={busy} onClick={done}>
-            Done
-          </button>
+          <PressButton className="button" busy={busy} onPress={done}>Done</PressButton>
         </span>
       )}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
@@ -2149,9 +2146,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
               {editable && <button className="icon-button" disabled={action.busy} onClick={() => edits.start(s)} aria-label="Edit scheduled message" title="Edit">
                 <Icon name="pencil" size={16} />
               </button>}
-              <button className="icon-button reminder-cancel" disabled={action.busy} onClick={action.cancel} aria-label={s.status === 'failed' ? 'Dismiss' : 'Cancel scheduled message'} title={s.status === 'failed' ? 'Dismiss' : 'Cancel'}>
-                <Icon name="close" size={16} />
-              </button>
+              <PressButton icon="close" className="icon-button reminder-cancel" busy={action.busy} onPress={action.cancel} aria-label={s.status === 'failed' ? 'Dismiss' : 'Cancel scheduled message'} title={s.status === 'failed' ? 'Dismiss' : 'Cancel'} />
             </>} held={[
               editable && { id: 'edit', label: W.editMessage, icon: 'pencil', disabled: action.busy, run: () => edits.start(s) },
               s.status === 'failed' ? { id: 'cancel', label: 'Dismiss', icon: 'close', quick: true, disabled: action.busy, run: action.cancel }

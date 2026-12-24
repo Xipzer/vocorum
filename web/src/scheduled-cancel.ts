@@ -275,7 +275,7 @@ export function useScheduledCancellation() {
     const asked = unsure.has(failure(row))
     return {
       key: target.key, busy: busy(row), sending: busy(row) && sendingNow.has(row.id), error: target.error ?? (asked ? UNSURE : undefined), asked,
-      cancel: () => void cancel(row, target),
+      cancel: () => cancel(row, target).then(() => !target.error),
       resend: (at: number | 'now', look: () => void) => resend(row, target, at, look),
     }
   }

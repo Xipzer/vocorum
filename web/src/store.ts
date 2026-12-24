@@ -3954,7 +3954,8 @@ class Store {
   // Cancel, Done and Later share one outstanding write across both panels.
   // The outcome follows identical refreshed copies of the row, success or
   // refusal. The hub refuses an occurrence another device changed first.
-  async changeReminder(asked: Reminder, at?: number) {
+  /** Ends in false when it was not done: the row says why. */
+  async changeReminder(asked: Reminder, at?: number): Promise<false | void> {
     const { id } = asked
     const row = this.data.reminders?.find(r => sameThing(r, asked))
     if (this.data.changingReminders?.[id] || !row || !this.data.reminders) return
@@ -4001,6 +4002,7 @@ class Store {
         if (shown.length === 1) this.noteReminder(shown[0]!, reminderChanged, true)
       } else if (current()) {
         this.noteReminder(this.data.changingReminders![id] as Reminder, failureText(error), false)
+        return false
       }
     } finally {
       if (viewer()) {
