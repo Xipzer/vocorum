@@ -305,6 +305,17 @@ for (const kind of ['computer', 'phone'] as const) {
           return true
         })
         if (under) (found[`Settings, ${name}`] ??= []).push('a rule under the last section')
+        // A phone's rows stand in cards on every page, on the ground the list's own card has.
+        const loose = phone ? await p.locator('.settings-content').evaluate((page) => {
+          const probe = document.createElement('div')
+          probe.className = 'settings-phone-group'
+          page.append(probe)
+          const card = getComputedStyle(probe).backgroundColor
+          probe.remove()
+          const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
+          return [...page.querySelectorAll('.settings-item, .settings-list > *, .settings-channel:not(.category)')].filter((e) => e.getBoundingClientRect().height && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)
+        }) : []
+        if (loose.length) (found[`Settings, ${name}`] ??= []).push(...loose)
         if (phone) { await p.getByRole('button', { name: 'Back' }).last().click(); await rows.first().waitFor() }
       }
       expect(found).toEqual({})

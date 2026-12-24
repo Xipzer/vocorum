@@ -524,9 +524,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
   min-height: var(--set-row);
   padding: var(--set-row-pad) 0;
 }
-.settings-layer.phone .settings-item + .settings-item {
-  border-top: 1px solid var(--line);
-}
 .settings-item.stack {
   /* Size the control after its width is known. A column flex item can reserve
      only the intrinsic height of the square swatches, leaving the hex field
@@ -1343,6 +1340,56 @@ select.settings-input {
   --set-switch: 40px;
   --set-knob: 18px;
 }
+/* A page's rows stand in cards, as the list's do and as Discord's iPhone app draws every page of its settings: the
+   section's name over the card, no rule between two sections, a hair between two rows from under the words to the edge.
+   Rows that follow each other are one card, also over the empty place for what a page will say (Feedback). */
+.settings-layer.phone .settings-group {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list) {
+  background: var(--group);
+  --avatar-bg: var(--avatar-raised);
+}
+.settings-layer.phone .settings-list {
+  overflow: clip;
+  border-radius: var(--r-group);
+}
+.settings-layer.phone .settings-list .settings-tag {
+  background: var(--group-line);
+}
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list > *) {
+  position: relative;
+  min-height: var(--sheet-row-h);
+  padding: 10px 16px;
+  border-top: 0;
+}
+.settings-layer.phone .settings-channel:not(.category) {
+  border-radius: 0;
+}
+.settings-layer.phone :is(.settings-channel-head, .settings-channel.category) {
+  padding: 0 16px 4px 0;
+}
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item:not(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item), .settings-channel:not(.category, .settings-channel:not(.category) + .settings-channel)) {
+  border-start-start-radius: var(--r-group);
+  border-start-end-radius: var(--r-group);
+}
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-bit-group) > .settings-item:not(:has(+ .settings-item, + .settings-said:empty + .settings-item)), .settings-channel:not(.category, :has(+ .settings-channel:not(.category)))) {
+  border-end-start-radius: var(--r-group);
+  border-end-end-radius: var(--r-group);
+}
+.settings-layer.phone :is(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > * + *)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 16px;
+  height: 1px;
+  background: var(--group-line);
+}
+/* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
+.settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input) + .settings-item,
+.settings-layer.phone .settings-item + :is(.settings-field, .settings-radios, .settings-list, .settings-actions) {
+  margin-top: 16px;
+}
 .settings-push {
   flex: 1;
   display: flex;
@@ -1623,8 +1670,12 @@ select.settings-input {
 .settings-layer.phone .settings-item {
   flex-wrap: wrap;
 }
-.settings-layer.phone .settings-heading {
-  font: 600 16px/20px var(--font);
+.settings-layer.phone :is(.settings-heading, .settings-subhead:has(+ .settings-list)) {
+  font: 400 16px/20px var(--font);
+  color: var(--text-muted);
+}
+.settings-layer.phone :is(.settings-heading, .settings-subhead) + :is(.settings-item, .settings-list, .settings-radios) {
+  margin-top: 8px;
 }
 .settings-layer.phone .settings-input {
   line-height: 20px;
@@ -1906,8 +1957,8 @@ select.settings-input {
 .settings-layer.phone .settings-radio {
   min-height: 40px;
   padding: 10px 12px;
-  border-radius: var(--r-control);
-  background: var(--fill-hover);
+  border-radius: var(--r-group);
+  background: var(--group);
   transition: background var(--fast);
 }
 .settings-layer.phone .settings-radio.on {

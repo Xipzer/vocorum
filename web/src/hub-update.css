@@ -72,6 +72,8 @@
 dl.update-detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
 .update-detail dd { margin: 0; color: var(--text); }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  /* The cards of every page of Settings there. */
+  .updates-page :is(.update-auto, .update-devices) { background: var(--group); border: 0; border-radius: var(--r-group); }
   .updates-page summary { padding-inline: 12px; gap: 8px; font-size: 14px; }
   .update-auto summary { grid-template-columns: 20px minmax(0, 1fr) 16px; row-gap: 2px; }
   .update-auto summary small { grid-area: 2 / 2; }
