@@ -1,0 +1,31 @@
+vocorum-app-list-v1
+{
+ "source": "vocorum",
+ "hub_number": 1,
+ "app_number": 1,
+ "at": "2026-12-24T13:54:19.907Z",
+ "version": "0.2.105",
+ "notes": "- Computers: close the window in a call or while a file is still going up, and it goes on. The tray icon shows a green dot while a call runs, and its menu has Leave Call.\n- Windows and Linux: click a notification and you are in the chat it came from, at the message.\n- Computers: the window opens where you left it, at the size it had.\n- Computers: save several files with the same name at once and all of them arrive in Downloads.\n- Linux: after sleep, the app is connected again within seconds.\n- Every app: a picture that was loading when the network changed still arrives.",
+ "pub_date": "2026-12-24T12:55:44Z",
+ "files": {
+  "windows-x86_64": {
+   "name": "Vocorum_0.2.105_x64-setup.exe",
+   "size": 10500185,
+   "sha256": "fdeb29f42157d9ea6198622a71e432408036b13aef1f0314146146c5be62c5ff",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelpqaWlqNllTVEhxbmZLeE93TmVRYW1IallzSzR0TkYvd3JWTkVZS2haNFFCbEYybm5MTVJ5VUxkVWtiMTBnajdmRlMvQjNraWhhVzdpY3B6bTVxZlFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE2OTM4CWZpbGU6Vm9jb3J1bV8wLjIuMTA1X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTA1Ckl2QjJNMko0THFPU0xxSHhaVFBlRnNHT2dUN1h6Zi9MZTg5VkZ1Z21Hb3EvU3pCcmtNY1RrTjlpazlvV2xTQ0dDUWFsQmh5d0xMYW9wQkJWK0NtM0J3PT0K"
+  },
+  "linux-x86_64-appimage": {
+   "name": "Vocorum_0.2.105_amd64.AppImage",
+   "size": 96881144,
+   "sha256": "15cf217ca5a3ef98b52cc25bfd10fc4619387d98509c77d337c7cbab33f546d7",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJell4dUFqVkgwZXdKcnUrZ1pKZkV3YUhrZHJTRjQraVp1WXc0aGpNRWhpZ2NLdGZXRVJyaFZGT1k2NVdZT3prNi9ubmx5QzJjUDFhSmlUbG1ienNycVF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE2NzEyCWZpbGU6Vm9jb3J1bV8wLjIuMTA1X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjEwNQpDVWt0cmF3TENDUHk0TzFub2IxU0pWUmxXTEVRdDlqZVNaM0d5dHVmT2hhSWN1b1FpMEVWcVQxeUZZcEFqUXU3Q0lyc2dWV0dUQit6RzFSUzlielFEUT09Cg=="
+  },
+  "linux-x86_64-deb": {
+   "name": "Vocorum_0.2.105_amd64.deb",
+   "size": 12793132,
+   "sha256": "3e6af55ee0230ef6b72f95bfbf1f01ac44461d93c18594574fcbef2942853ea8",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelJaeDFlY1NMTWZDQ1VnV0E5OEFBazk3WmZ5WStnbCtHSFkzQ090RzVaWXJueVhoSDVvWkN2ekJVMjlZdkEva05QREtadGtHYWtlcTJlQy9FUi90UmdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE2NzEyCWZpbGU6Vm9jb3J1bV8wLjIuMTA1X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDUKcm5Nd0thTkdpU21VYUJrQ2VOQ1AvWXIrb3hoaXl0UkFJSHo1MTNPMnpKRDh1dWkxVWd0YnBBVXV0THNiTjAvalFLQktQMzFpbFFuNy8rUzhhVVVmRGc9PQo="
+  }
+ },
+ "withdrawn": []
+}
