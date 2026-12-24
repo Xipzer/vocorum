@@ -166,12 +166,15 @@ test.skipIf(!ready || Boolean(process.env['WR_WEB']))('one line over a message o
     await page.setViewportSize({ width, height: 800 })
     await page.evaluate((on) => document.documentElement.style.setProperty('--chat-font', on ? '20px' : ''), big)
     if (shots) await page.locator('.message', { hasText: said }).screenshot({ path: path.join(shots, `line-${width}.png`) })
-    const { parts, feet, cut, inside, height } = await head.evaluate((e) => {
+    await expect.poll(() => head.evaluate((e, width) => {
       const middle = (one: Element) => { const r = one.getBoundingClientRect(); return Math.round(r.top + r.height / 2) }
       const name = e.querySelector('.author')!
-      return { parts: [...e.children].filter((one) => one.getClientRects().length).map(middle), feet: middle(e.querySelector('.writer-thread span')!) - middle(e.querySelector('.message-time')!), cut: name.scrollWidth > name.clientWidth, inside: e.scrollWidth <= e.clientWidth, height: e.getBoundingClientRect().height }
-    })
-    expect.soft({ width, inside, cut, line: height < 30, apart: Math.max(...parts) - Math.min(...parts) <= 2, feet }).toEqual({ width, inside: true, cut: false, line: true, apart: true, feet: 0 })
+      const parts = [...e.children].filter((one) => one.getClientRects().length).map(middle)
+      return {
+        width, inside: e.scrollWidth <= e.clientWidth, cut: name.scrollWidth > name.clientWidth, line: e.getBoundingClientRect().height < 30,
+        apart: Math.max(...parts) - Math.min(...parts) <= 2, feet: middle(e.querySelector('.writer-thread span')!) - middle(e.querySelector('.message-time')!),
+      }
+    }, width)).toEqual({ width, inside: true, cut: false, line: true, apart: true, feet: 0 })
   }
   await context.close()
 }, 60_000)
