@@ -82,15 +82,15 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   const { p, sent } = await open()
   expect(await rows(p).count()).toBe(6)
   await expect.poll(() => badge(p)).toBe('9 unread mentions')
-  // Every line keeps the same two right columns, the actions' one a button wider; the chat's
-  // Mark read sits over the lines' own and its Dismiss over theirs.
+  // Every line ends on the same edge, the time as the actions that come over it; the chat's own
+  // Mark read and Dismiss end there too.
   const boxes = await p.locator('.mentions-page .cm-actions').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}` }))
   expect(new Set(boxes).size).toBe(1)
-  expect(await edges(p, '.cm-time', 'right')).toHaveLength(1)
-  const right = Number(boxes[0]!.split('-')[1])
-  expect(right - Number(boxes[0]!.split('-')[0])).toBe(124)
-  expect(await edges(p, '.cm-group-head .cm-read', 'right')).toEqual([right - 96])
-  expect(await edges(p, '.cm-group-head .cm-dismiss-group', 'right')).toEqual([right])
+  const right = Number(boxes[0]!.split('-')[1]) - 8
+  expect(await edges(p, '.cm-time', 'right')).toEqual([right])
+  expect(await edges(p, '.cm-group-head .cm-read', 'right')).toEqual([right])
+  // Beside a Mark read the chat's Dismiss stands before it.
+  expect(await edges(p, '.cm-group-head:has(.cm-read) .cm-dismiss-group', 'right')).toEqual([right - 36])
   await row(p, 'The build box is back').hover()
   expect(await edges(p, '.cm-row:hover .cm-dismiss', 'right')).toEqual([right])
   expect(await edges(p, '.cm-row:hover .cm-act:not(.cm-dismiss)', 'right')).toEqual([right - 96])
@@ -206,7 +206,7 @@ test.skipIf(!behaviour)('a hub that does not keep dismissals shows the page as i
   const { p } = await open('desktop', { feature: false })
   expect(await p.locator('.cm-dismiss, .cm-dismiss-all').count()).toBe(0)
   const boxes = await p.locator('.mentions-page .cm-actions').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)))
-  expect(new Set(boxes)).toEqual(new Set([92]))
+  expect(new Set(boxes)).toEqual(new Set([112]))
   await p.context().close()
 }, 60_000)
 

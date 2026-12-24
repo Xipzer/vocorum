@@ -1,10 +1,8 @@
 /* The Mentions page: one reading column, a group per chat, one line per mention.
    What asks him something sits first, in a card with the accent edge. Read lines are faded. */
 .mentions-page {
-  /* The two right columns every line keeps: how many times and when, then the actions. */
-  --cm-meta: 92px;
   --cm-jump: 60px;
-  --cm-act: calc(28px + 4px + var(--cm-jump));
+  --cm-ground: var(--float-bg, var(--bg-3));
   /* One width, as one rule: 760px up to a 1920px window, then it grows with the window in a
      straight line until it is 48.26% of the lane it sits in (the chat container: 1080px in the
      2238px lane of a 2574px window) and stays that share of any larger lane (1691px at 3840px), so
@@ -39,7 +37,8 @@
   position: relative;
   margin-top: 8px;
   padding: 8px 4px 4px;
-  background: var(--bg-3);
+  --cm-ground: var(--bg-3);
+  background: var(--cm-ground);
   border-radius: var(--r-card, 8px);
   box-shadow: inset 0 0 0 1px var(--line-raised);
   overflow: hidden;
@@ -56,7 +55,7 @@
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  padding: 0 calc(8px + var(--cm-jump) + 4px) 0 28px;
+  padding: 0 8px 0 28px;
 }
 /* Where: the chat in the muted text colour, its server after it in faint (Discord's inbox names the
    channel first, the server under it). */
@@ -85,7 +84,7 @@
   content: '·';
   margin-right: 6px;
 }
-/* Mark read for the chat: a round icon button ending on the meta column's right edge. */
+/* Mark read for the chat: a round icon button at the lines' right edge. */
 .cm-read,
 .cm-act {
   flex: none;
@@ -101,13 +100,12 @@
     color: var(--text-strong);
   }
 }
-/* One line: dot, who, what (the rest of the width), then two fixed columns on the right, the same
-   width on every line: how many times and when, then the actions. The actions' column is always
-   there; it shows on hover or focus (always on touch), so nothing moves and lines keep their edges. */
+/* One line: dot, who, what (the rest of the width), then how many times and when. The actions come up over the
+   line's end on hover or focus, on the line's own ground, so nothing under them moves and no line is cut for them. */
 .cm-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--cm-meta) var(--cm-act);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 12px;
   min-height: 36px;
@@ -215,8 +213,13 @@
   color: var(--text-muted);
 }
 .cm-actions {
-  grid-column: 3;
-  grid-row: 1;
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+  background: linear-gradient(var(--hover) 0 0), var(--cm-ground);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -233,21 +236,8 @@
     visibility: hidden;
   }
 }
-/* Dismiss: one more round button closing the actions' column, on every line that can be dismissed,
-   and above it on the chat's line for all of that chat's. The chat's shows with the pointer on the chat. */
-.cm-row.can-dismiss {
-  grid-template-columns: minmax(0, 1fr) var(--cm-meta) calc(var(--cm-act) + 4px + 28px);
-}
-.cm-group-head.can-dismiss {
-  padding-right: 8px;
-}
-/* Mark read stays above the lines' own, Jump's width and its two gaps away. */
-.cm-read + .cm-dismiss-group {
-  margin-left: var(--cm-jump);
-}
-.cm-group-head.can-dismiss > .cm-where:has(+ .cm-dismiss-group) {
-  margin-right: calc(28px + 8px + var(--cm-jump));
-}
+/* Dismiss: one more round button ending the actions; on the chat's line one for all of that chat's, which shows with
+   the pointer on the chat. */
 @media (hover: hover) {
   .cm-group:not(:hover, :focus-within) .cm-dismiss-group {
     visibility: hidden;
@@ -346,7 +336,12 @@
     pointer-events: none;
   }
   .cm-actions {
+    position: static;
     grid-column: 2;
+    grid-row: 1;
+    height: auto;
+    padding: 0;
+    background: none;
   }
   .cm-jump {
     width: auto;
@@ -358,20 +353,10 @@
   .cm-full {
     padding-left: 28px;
   }
-  .cm-group-head {
-    padding-right: 8px;
-  }
   /* No hover: a line's Dismiss stays after its Jump, under the chat's own, which sits beside its Mark read. */
-  .cm-row.can-dismiss {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
   .cm-row .cm-dismiss,
   .cm-group-head .cm-dismiss-group {
     display: grid;
-    margin-left: 0;
-  }
-  .cm-group-head.can-dismiss > .cm-where:has(+ .cm-dismiss-group) {
-    margin-right: 0;
   }
 }
 

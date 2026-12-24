@@ -989,7 +989,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
     </span>
   )
   return (
-    <div data-mention={m.message.id} data-row-action="" className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
+    <div data-mention={m.message.id} data-row-action="" className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
         fresh && { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) },
@@ -1033,21 +1033,24 @@ function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: 
   const server = showServer ? (isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name) : null
   const fresh = group.folds.some((f) => [f.latest, ...f.rest].some(unread))
   const items = mentionsOf(group.folds)
-  const dismiss = onDismiss && (
+  const desktop = useDesktop()
+  const dismiss = desktop && onDismiss && (
     <button className="icon-button cm-act cm-dismiss cm-dismiss-group" onClick={() => onDismiss(items)} aria-label="Dismiss all here" title="Dismiss all here: they leave Mentions for good">
       <Icon name="close" size={16} />
     </button>
   )
   return (
     <section className="cm-group" data-row-action="" aria-label={where(channel)}>
-      <header className={`cm-group-head${onDismiss ? ' can-dismiss' : ''}`}>
-        <NotificationRow label={`mentions in ${where(channel)}`} title={where(channel)} target={items.map(m => m.message.id).join(',')} desk={dismiss} held={[
+      <header className="cm-group-head">
+        <NotificationRow label={`mentions in ${where(channel)}`} title={where(channel)} target={items.map(m => m.message.id).join(',')} held={[
           onDismiss && { id: 'dismiss', label: 'Dismiss All', icon: 'close', tone: 'destructive', run: () => onDismiss(items) },
         ]}>
           <span className="cm-where">
             <span className="cm-place">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
             {server && <span className="cm-server">{server}</span>}
           </span>
+          {/* Before Mark read, which stands at the end also while this one is hidden. */}
+          {dismiss}
           {fresh && (
             <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, group.newest.message.id)} aria-label="Mark read" title="Mark all here read">
               <Icon name="check" size={18} />

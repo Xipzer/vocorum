@@ -128,13 +128,11 @@ test.skipIf(!behaviour)('one reading column at 2000px: groups by chat, one line 
   const rights = (sel: string) => p.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect().right)))
   expect(new Set(await rights('.cm-time')).size).toBe(1)
   expect(new Set(await rights('.cm-group-head .cm-read')).size).toBe(1)
-  // Every line keeps its actions' column (empty until hovered): the same box on every line, and
-  // each chat's Mark read sits over the lines' Mark read.
-  const boxes = await p.locator('.mentions-page .cm-actions').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}` }))
-  expect(new Set(boxes).size).toBe(1)
-  const jumpRight = Number(boxes[0]!.split('-')[1])
-  // After Mark read come Jump and Dismiss (60 and 28px, 4px apart): the chat's Mark read ends 96px before the column does.
-  expect(jumpRight - (await rights('.cm-group-head .cm-read'))[0]!).toBe(96)
+  // The actions that come over a line end on that edge as well, 8px in from the line's own.
+  const ends = await rights('.mentions-page .cm-actions'), [time] = await rights('.cm-time')
+  expect([...new Set(ends)]).toEqual([time! + 8])
+  // The chat's Mark read ends there too: no hidden button keeps it off the edge.
+  expect((await rights('.cm-group-head .cm-read'))[0]).toBe(time)
   await p.context().close()
 }, 60_000)
 
@@ -170,7 +168,7 @@ test.skipIf(!behaviour)('what asks him comes first: buttons or a question, unrea
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('a line on hover: Mark read and Jump show in its own reserved column; nothing on it or its neighbours moves', async () => {
+test.skipIf(!behaviour)('a line reaches the edge of its card; on hover Mark read and Jump come over its end, and nothing on it or its neighbours moves', async () => {
   await keepingReads(async () => {
     const p = await open()
     const line = row(p, 'Tide board health')
@@ -184,11 +182,15 @@ test.skipIf(!behaviour)('a line on hover: Mark read and Jump show in its own res
     }).join(' ')))
     expect(await visible('.cm-meta')).toBe('visible')
     expect(await visible('.cm-actions')).toBe('hidden')
+    // No room is kept empty for them: the time ends where the line does.
+    expect(await line.evaluate((e) => Math.round(e.getBoundingClientRect().right - e.querySelector('.cm-time')!.getBoundingClientRect().right))).toBe(8)
     const before = await layout()
     await line.hover()
     await expect.poll(() => visible('.cm-actions')).toBe('visible')
     expect(await visible('.cm-meta')).toBe('visible')
     expect(await layout()).toEqual(before)
+    // What lies under them does not show through.
+    expect(await line.evaluate((e) => { const time = e.querySelector('.cm-time')!.getBoundingClientRect(); return Boolean(document.elementFromPoint(time.right - 4, time.top + 8)?.closest('.cm-actions')) })).toBe(true)
     // The time and the line's name share a baseline.
     const base = (sel: string) => line.locator(sel).evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return Math.round(b.bottom) })
     expect(Math.abs((await base('.cm-time')) - (await base('.cm-author')))).toBeLessThanOrEqual(2)

@@ -113,8 +113,8 @@
 }
 
 
-/* The Mentions page's server chooser, in its subtitle where the server's name was. */
-.chat-sub .mention-scope {
+/* Mentions: which server's, in the words of the line it stands in. */
+.mention-scope {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -126,12 +126,12 @@
   cursor: pointer;
 }
 @media (hover: hover) {
-  .chat-sub .mention-scope:hover {
+  .mention-scope:hover {
     color: var(--text-strong);
     text-decoration: underline;
   }
 }
-.chat-sub .mention-scope:focus-visible {
+.mention-scope:focus-visible {
   outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
   border-radius: 4px;
