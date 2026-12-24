@@ -135,9 +135,9 @@ irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -O
 ```
 
 The first run takes a few minutes (about 290 MB of packages). You start on this
-computer only, with nothing to sign in to. On Linux the app's welcome page then
-connects your first agent with one press. On Windows and macOS it cannot do that
-yet: there it takes [two commands of your own](docs/install.md#3-connect-an-agent).
+computer only, with nothing to sign in to. On Linux your first agent (Kimaki and
+OpenCode, 190 MB more) is set up while the app is open already. On Windows and
+macOS it cannot do that yet: there it takes [two commands of your own](docs/install.md#3-connect-an-agent).
 [Try it on this computer](docs/try-it.md) says exactly what the script does
 and how to do the same by hand.
 

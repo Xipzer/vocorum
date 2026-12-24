@@ -217,7 +217,8 @@ export async function detectNetwork(): Promise<Network> {
 // open: this computer uses the hub at http://localhost with no code or passkey, and no other
 // device can connect unless an address is given as well.
 // again: asked by the install script, which opens a new hub and is also how one is updated: a hub whose
-// devices sign in (set up for other devices, or localAccess turned off since) stays as its owner has it.
+// devices sign in (set up for other devices, or localAccess turned off since) stays as its owner has it. It says
+// only what went wrong or needs him; the rest is in `vocorum doctor`.
 export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
 type Step = { step: string; status: 'done' | 'already' | 'planned' | 'skipped' | 'failed'; detail: string; fix?: string }
 
@@ -292,6 +293,8 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   const log = (s: Step) => {
     steps.push(s)
     if (options.json) return
+    // Over SSH the hub ends as he leaves, or it is gone after a restart: that he must know.
+    if (options.again && s.status !== 'failed' && !(s.step === 'service' && s.fix && (s.status === 'skipped' || process.env['SSH_CONNECTION']))) return
     const status = s.status === 'failed' ? 'fail' : s.status === 'skipped' || s.status === 'planned' ? 'skip' : s.fix ? 'warn' : 'ok'
     printLine(status, s.step[0]!.toUpperCase() + s.step.slice(1), s.status === 'already' ? `${s.detail} (already set up)` : s.detail, s.fix)
   }
@@ -375,7 +378,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     (existing?.tailscaleLogin ?? network.login) ? `extra check: devices must be on the Tailscale account ${existing?.tailscaleLogin ?? network.login}` : '',
     options.service && (await serviceManager()) ? `service: ${process.platform === 'darwin' ? `launchd agent dev.${serviceName(paths)}` : WINDOWS ? `Task Scheduler task Vocorum\\${serviceName(paths)}, at logon` : `systemd user unit ${serviceName(paths)}.service`}` : `no service${options.service ? ' manager here' : ''}: the hub runs in the background and does not start after a reboot by itself`,
   ].filter(Boolean)
-  if (!options.json) {
+  if (!options.json && (!options.again || options.dryRun)) {
     console.log('Vocorum setup will:')
     for (const line of plan) console.log(`  - ${line}`)
   }

@@ -29,7 +29,12 @@ The script:
 3. clones Vocorum into `~/vocorum` (`VOCORUM_HOME` picks another folder),
 4. runs `vocorum setup --open`, which installs the packages (about 290 MB), builds the app
    and starts the hub as a service, so it comes back after a reboot,
-5. opens the app in your browser. Add `--no-browser` (`-NoBrowser` on Windows) to skip that.
+5. on Linux, sets up an AI agent if the hub has none: Kimaki and OpenCode (about 190 MB), in the
+   hub's folder. It can use this computer as you do: your files and programs. The app shows how
+   far it is. Add `--no-agent` to skip that,
+6. opens the app in your browser. Add `--no-browser` (`-NoBrowser` on Windows) to skip that.
+
+To remove all of it: `vocorum uninstall --delete-data` lists what goes, and does it with `--yes`.
 
 Run it again any time: it sets the hub up again and keeps your messages.
 

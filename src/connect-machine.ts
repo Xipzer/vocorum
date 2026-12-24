@@ -218,6 +218,15 @@ export async function cancelConnect(paths: HubPaths): Promise<boolean> {
   return progress() === null
 }
 
+/** For the install script, whose one command ends with an agent that answers: starts it on a hub that has none, here or on another computer, and goes on with one that stopped half-way. False: nothing to do. */
+export async function connectAtInstall(paths: HubPaths, repo: string, platform = process.platform): Promise<boolean> {
+  if (!setsUpHere(platform)) return false
+  const { here, byHand, first } = await known(paths)
+  if (byHand || (here ? !unfinished(paths, loadConfig(paths)?.generalAgent) : !first)) return false
+  await startConnect(paths, repo)
+  return true
+}
+
 /** Starts the job, once: a second press while it runs changes nothing. */
 export async function startConnect(paths: HubPaths, repo: string): Promise<void> {
   const { detach, readJson, writeJson } = await import('./discord/local.ts')

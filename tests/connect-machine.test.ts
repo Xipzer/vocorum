@@ -3,10 +3,11 @@
 // manager is touched, so it runs in the background as on a computer without one.
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
-import { cancelConnect, connectMachine, localMachine, machineName, promised, setsUpHere, startConnect } from '../src/connect-machine.ts'
+import { cancelConnect, connectAtInstall, connectMachine, localMachine, machineName, promised, setsUpHere, startConnect } from '../src/connect-machine.ts'
 import { runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { Client, GatewayIntentBits } from 'discord.js'
@@ -76,12 +77,42 @@ test('a Kimaki set up by hand is connected already: no second one is started wit
       expect(await local()).toMatchObject({ machine: name, state: 'away', byHand: true, stage: null, failed: null })
       await expect(connectMachine(config(), t.paths)).rejects.toThrow(/already connected as .* set up by hand/)
       await expect(startConnect(t.paths, '/nowhere')).rejects.toThrow(/set up by hand/)
+      expect(await connectAtInstall(t.paths, '/nowhere', 'linux')).toBe(false)
       expect(fs.existsSync(path.join(t.paths.root, 'connect.json'))).toBe(false)
       expect(fs.existsSync(path.join(t.paths.root, 'starts'))).toBe(false)
     } finally {
       fs.rmSync(env)
       await t.hub.store.revokeBot(name)
     }
+  }
+})
+
+test('the install script starts one on a hub that has none, once, and never beside another computer', async () => {
+  // Its job: writes down that it was started, and stands still.
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-job-'))
+  fs.mkdirSync(path.join(repo, 'bin'))
+  fs.writeFileSync(path.join(repo, 'bin/vocorum.js'), `require('fs').appendFileSync(process.env.VOCORUM_DIR + '/jobs-started', process.argv.slice(2).join(' ') + '\\n')`)
+  const file = (name: string) => path.join(t.paths.root, name)
+  const progress = (more: object) => fs.writeFileSync(file('connect.json'), JSON.stringify({ machine: machineName(), at: new Date().toISOString(), ...more }))
+  try {
+    expect(await connectAtInstall(t.paths, repo, 'win32')).toBe(false)
+    expect(fs.existsSync(file('connect.json'))).toBe(false)
+    expect(await connectAtInstall(t.paths, repo, 'linux')).toBe(true)
+    await expect.poll(() => fs.existsSync(file('jobs-started')) && fs.readFileSync(file('jobs-started'), 'utf8')).toBe('kimaki connect\n')
+    // It goes on: a second run starts no second one. It failed: a second run goes on with it.
+    expect(await connectAtInstall(t.paths, repo, 'linux')).toBe(true)
+    expect(fs.readFileSync(file('jobs-started'), 'utf8')).toBe('kimaki connect\n')
+    progress({ stage: 'failed', failed: 'install' })
+    expect(await connectAtInstall(t.paths, repo, 'linux')).toBe(true)
+    await expect.poll(() => fs.readFileSync(file('jobs-started'), 'utf8')).toBe('kimaki connect\nkimaki connect\n')
+    // The hub's agent is on another computer.
+    fs.rmSync(file('connect.json'))
+    await t.hub.store.addBot('studio')
+    expect(await connectAtInstall(t.paths, repo, 'linux')).toBe(false)
+  } finally {
+    await t.hub.store.revokeBot('studio')
+    for (const name of ['connect.json', 'jobs-started', 'connect.log', 'jobs.json']) fs.rmSync(file(name), { force: true })
+    fs.rmSync(repo, { recursive: true, force: true })
   }
 })
 

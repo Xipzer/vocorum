@@ -6,12 +6,13 @@
 # It asks for no administrator. Where this computer has no Node.js or no git that Vocorum can use, it gets
 # one into a folder of its own (~/.vocorum-node, ~/.vocorum-git), checked against the checksum below. It
 # clones Vocorum into ~/vocorum (or updates a clone already there) and runs `vocorum setup --open`: the app
-# opens on this computer with no certificate, code or passkey, and no other device can connect yet. Run it
-# again any time.
+# opens on this computer with no certificate, code or passkey, and no other device can connect yet. A hub
+# without an agent then gets one, in the hub's folder (Kimaki and OpenCode). Run it again any time.
 #
 #   VOCORUM_HOME=<folder>   clone somewhere else (default ~/vocorum)
 #   VOCORUM_REPO=<url>      clone from a fork or mirror instead
 #   --no-browser            do not open the browser at the end
+#   --no-agent              do not set up an agent on this computer
 set -eu
 
 HOME_DIR=${VOCORUM_HOME:-$HOME/vocorum}
@@ -22,9 +23,11 @@ NODE_DIR=$HOME/.vocorum-node
 GIT_HOME=$HOME/.vocorum-git
 REPO=${VOCORUM_REPO:-https://github.com/Xipzer/vocorum}
 BROWSER=yes
+AGENT=
 for arg in "$@"; do
   case $arg in
     --no-browser) BROWSER=no ;;
+    --no-agent) AGENT=--no-agent ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -70,6 +73,15 @@ unpack() {
 }
 case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) fail "This script is for Linux and macOS. On Windows use scripts/install.ps1." ;; esac
 case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
+
+if [ ! -e "$HOME_DIR" ]; then
+  say "This installs Vocorum for you alone, without an administrator:"
+  echo "  - Vocorum in $HOME_DIR, with your messages in ${VOCORUM_DIR:-$HOME/.vocorum}"
+  # Where the hub sets one up by itself (WORKED in src/connect-machine.ts).
+  [ "$os" != linux ] || [ -n "$AGENT" ] || echo "  - An AI agent (Kimaki and OpenCode). It can use this computer as you do: your files and programs."
+  echo "  - Node.js and git, if this computer has none, in folders of their own"
+  echo "It starts when you sign in to this computer, and only this computer can reach it."
+fi
 
 # A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.
 node_ok() {
@@ -161,7 +173,7 @@ if [ "${again:-}" = yes ]; then
 fi
 log=$(mktemp)
 # The first run installs the packages (about 290 MB) and builds the app: a minute or two.
-"$NODE" bin/vocorum.js setup --open --again 2>&1 | tee "$log"
+"$NODE" bin/vocorum.js setup --open --again $AGENT 2>&1 | tee "$log"
 # Setup's last lines name the address only when it finished.
 url=$(sed -n 's/^Open \(http[^ ]*\) in a browser.*/\1/p' "$log" | tail -1)
 # Or it is reached by its app alone, and no browser has an address to open.
@@ -180,5 +192,4 @@ if [ "$BROWSER" = yes ]; then
 fi
 cmd=vocorum
 command -v vocorum >/dev/null 2>&1 || cmd=$HOME/.local/bin/vocorum
-say "Vocorum is running at $url
-Its welcome page has the next steps. To add your phone or another computer: $cmd setup"
+echo "To remove Vocorum: $cmd uninstall"

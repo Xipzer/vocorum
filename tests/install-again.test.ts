@@ -12,6 +12,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { hubPaths, initHub, loadConfig } from '../src/config.ts'
+import { setsUpHere } from '../src/connect-machine.ts'
 import { hubLatency } from '../src/doctor.ts'
 import { withOwnGit } from '../src/git.ts'
 import { setup } from '../src/setup.ts'
@@ -103,6 +104,18 @@ test.skipIf(!unix || !['x64', 'arm64'].includes(process.arch))('a new computer, 
   expect(withOwnGit(`${cmd}:/usr/bin`, home)).toBe(`${cmd}:/usr/bin`)
   expect(withOwnGit('/usr/bin:/bin', root)).toBe('/usr/bin:/bin')
   expect(spawnSync('sh', ['-c', 'git --version'], { encoding: 'utf8', env: { PATH: withOwnGit('/usr/bin:/bin', home) } }).stdout).toContain('git version')
+})
+
+test.skipIf(!unix)('it says first what comes onto the computer, once, and --no-agent brings none', () => {
+  version('first')
+  const { said } = install()
+  expect(said.indexOf('This installs Vocorum')).toBeLessThan(said.indexOf('Getting Vocorum'))
+  expect(said.includes('An AI agent')).toBe(setsUpHere())
+  expect(install().said).not.toContain('This installs Vocorum')
+  fs.rmSync(path.join(home, 'vocorum'), { recursive: true })
+  const none = spawnSync('sh', [script, '--no-browser', '--no-agent'], { encoding: 'utf8', cwd: root, env: surroundings() }).stdout
+  expect(none).toContain('first ran setup --open --again --no-agent')
+  expect(none).not.toContain('An AI agent')
 })
 
 test.skipIf(!unix)('neither curl nor wget: it says so', () => {
