@@ -91,6 +91,11 @@ for (const d of DEVICES) for (const s of DIALOGS)
       // The lowest field, focused, then the keyboard: it and the dialog's action stand above it.
       const fields = dialog.locator('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea').filter({ visible: true })
       const field = fields.last()
+      // One thing asked in the words of the title: written once, and still the field's name.
+      if (s.name.startsWith("a bot's form")) {
+        await expect.poll(() => dialog.getByRole('textbox', { name: 'Your answer' }).count()).toBe(1)
+        expect(await dialog.locator('.field-label').count()).toBe(0)
+      }
       await field.focus()
       await appKeyboard(p, d.keyboard)
       const above = d.height - d.keyboard

@@ -148,12 +148,14 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
     return false
   })
 
+  // One thing asked, in the words of the title over it: said once, a screen reader still hears it.
+  const said = (field: Labelled) => list.length === 1 && field.label.trim() === modal.data.title.trim()
   const head = (field: Labelled & { required?: boolean }) => (
     <>
-      <span className="field-label">
+      {said(field) ? <span className="visually-hidden">{field.label}</span> : <span className="field-label">
         {field.label}
         {field.required && <span className="required" aria-hidden="true">*</span>}
-      </span>
+      </span>}
       {field.description && <span className="field-description">{field.description}</span>}
     </>
   )
