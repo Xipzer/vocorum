@@ -111,3 +111,16 @@ test.skipIf(!behaviour)('a form not sent: lit also once he has looked, out when 
   await expect.poll(() => lit(p)).toBe(false)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)('looked at on the phone: the dot goes out on the computer too', async () => {
+  const thread = await made('Both screens')
+  const p = await open(thread.id), phone = await open(thread.id, 'phone')
+  await doc(thread.id, 'plan', 'The plan', true)
+  await expect.poll(() => lit(p)).toBe(true)
+  await expect.poll(() => lit(phone)).toBe(true)
+  await button(phone).click()
+  await pop(phone).locator('.look-doc h1', { hasText: 'The plan' }).waitFor()
+  await expect.poll(() => lit(p)).toBe(false)
+  await phone.context().close()
+  await p.context().close()
+}, 60_000)

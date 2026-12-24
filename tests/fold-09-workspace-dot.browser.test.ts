@@ -9,13 +9,17 @@ import { behaviour, ready, startFold, still, stills, type Fold } from './fold-ki
 let f: Fold
 // The agent of the demo thread asked him to look at a paper: its Workspace waits on him.
 const thread = () => `#/c/${f.demo.thread.id}`
+// Every version he is asked to look at anew: looked at on one device, it is looked at on all.
+const asks = async () => {
+  const put = await fetch(`${f.hub.localUrl}/hub/workspace/${f.demo.thread.id}/items/plan`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'The%20plan', 'x-ws-show': '1' }, body: '# The plan' })
+  if (!put.ok) throw new Error(await put.text())
+}
 const NARROW = { width: 900, height: 900 }
 
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  const put = await fetch(`${f.hub.localUrl}/hub/workspace/${f.demo.thread.id}/items/plan`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'The%20plan', 'x-ws-show': '1' }, body: '# The plan' })
-  if (!put.ok) throw new Error(await put.text())
+  await asks()
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
@@ -34,6 +38,7 @@ test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone a
   await p.context().close()
 
   for (const size of ['phone', { width: 1024, height: 768 }] as const) {
+    await asks()
     const m = await f.page(size, {}, { touch: true })
     await f.go(m, thread())
     await m.locator('.composer textarea').waitFor()

@@ -125,7 +125,9 @@ export class WorkspaceItems {
     const items = (await this.db.execute({ sql: 'SELECT id, kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? ORDER BY updated_at DESC, id', args: [thread] })).rows
     if (items.length === 0) return { thread_id: thread, items: [] }
     const versions = (await this.db.execute({ sql: 'SELECT id, v, attachment, at FROM workspace_versions WHERE thread = ? ORDER BY v', args: [thread] })).rows
-    const seen = new Map((await this.db.execute({ sql: 'SELECT id, v FROM workspace_seen WHERE device = ? AND thread = ?', args: [device, thread] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
+    // What he looked at on one of his devices he has looked at on all; a device without a person is the owner's.
+    const mine = 'SELECT id FROM devices WHERE user_id = ? OR (user_id IS NULL AND ?)', owner = viewer === this.hub.options.config.ownerUserId ? 1 : 0
+    const seen = new Map((await this.db.execute({ sql: `SELECT id, MAX(v) AS v FROM workspace_seen WHERE thread = ? AND (device = ? OR device IN (${mine})) GROUP BY id`, args: [thread, device, viewer ?? '', owner] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
     const sent = viewer
       ? (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? AND user = ? ORDER BY v, at', args: [thread, viewer] })).rows : []
     const forms = viewer ? await this.forms.of(thread, viewer) : new Map<string, ItemForm>()
@@ -152,13 +154,14 @@ export class WorkspaceItems {
     return row ? { title: String(row['title']), v: Number(row['v']) } : null
   }
 
-  // The newest version this device has looked at. Never goes back.
-  async seen(thread: string, id: string, device: string, value: unknown) {
+  // The newest version he has looked at, kept by the device it was on; his other devices hear of it. Never goes back.
+  async seen(thread: string, id: string, device: string, userId: string, value: unknown) {
     const v = Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : bad('v must be a version number')
     const item = (await this.db.execute({ sql: 'SELECT v FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
     if (!item) throw new HttpError(404, 'Unknown item')
     if (v > Number(item['v'])) bad('That version does not exist')
     await this.db.execute({ sql: 'INSERT INTO workspace_seen (device, thread, id, v) VALUES (?, ?, ?, ?) ON CONFLICT(device, thread, id) DO UPDATE SET v = MAX(v, excluded.v)', args: [device, thread, id, v] })
+    this.hub.events.send('WORKSPACE_SEEN', { thread_id: thread, id, v }, { userId, channelId: thread })
     return { id, seen_v: v }
   }
 

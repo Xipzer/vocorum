@@ -336,7 +336,7 @@ export class ClientApi {
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/seen', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
-      return send(200, await this.hub.workspace.seen(params['id']!, params['item']!, v.device.id, (await readJson(req))['v']))
+      return send(200, await this.hub.workspace.seen(params['id']!, params['item']!, v.device.id, v.userId, (await readJson(req))['v']))
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/form', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)

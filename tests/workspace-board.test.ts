@@ -801,7 +801,8 @@ test('a Board is also a document of its Workspace: newest text, its date and who
   const forget = async () => { for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'panel_documents']) await t.hub.store.db.execute({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [id] }) }
   await forget(); await t.hub.boards.documents()
   expect((await items())[0]).toMatchObject({ title: 'Later', v: 1, seen_v: 1, updated_at: edited.editedAt!.toISOString() })
-  expect((await items(tablet))[0]!.seen_v).toBeNull()
+  // Read on one of his devices, read on all of them.
+  expect((await items(tablet))[0]!.seen_v).toBe(1)
 
   // Closed by its agent: the next start does not bring it back, a newer Board does.
   const close = () => fetch(`${t.hub.localUrl}/hub/workspace/${id}/items/board`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })

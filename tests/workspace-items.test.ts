@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
+import { LOGIN, TestDevice, memberDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
 type Item = { id: string; kind: string; title: string; v: number; machine: string; versions: Array<{ v: number; size: number; content_type: string; filename: string; url: string }>; seen_v: number | null }
 const machine = 'fixture-runner'
@@ -106,6 +106,25 @@ test('a page and a document are published, versioned, listed with signed links a
   await owner.json(`/client/threads/${thread.id}/workspace/deploy-dash/seen`, { method: 'POST', json: { v: 1 } })
   expect((await items(thread.id)).find((i) => i.id === 'deploy-dash')!.seen_v).toBe(2)
   expect((await owner.fetch(`/client/threads/${thread.id}/workspace/deploy-dash/seen`, { method: 'POST', json: { v: 9 } })).status).toBe(400)
+})
+
+test('looked at on one of his devices is looked at on all of them, and on nobody else’s', async () => {
+  const thread = await session('two-screens')
+  await put(thread.id, 'plan', '# The plan', { 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'Plan' })
+  const tablet = await pairedDevice(t.hub, 'tablet'), { device: other } = await memberDevice(t.hub, 'sam')
+  const seenBy = async (d: TestDevice) => ((await d.json(`/client/threads/${thread.id}/workspace`)) as { items: Item[] }).items[0]!.seen_v
+  expect(await Promise.all([owner, tablet, other].map(seenBy))).toEqual([null, null, null])
+  await tablet.json(`/client/threads/${thread.id}/workspace/plan/seen`, { method: 'POST', json: { v: 1 } })
+  expect(await Promise.all([owner, tablet, other].map(seenBy))).toEqual([1, 1, null])
+  await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_SEEN'))
+  expect(frames.filter((f) => f.t === 'WORKSPACE_SEEN').at(-1)!.d).toEqual({ thread_id: thread.id, id: 'plan', v: 1 })
+  // Another person's look is not told to him.
+  await put(thread.id, 'plan', '# The plan, again', { 'content-type': 'text/markdown' })
+  const told = frames.filter((f) => f.t === 'WORKSPACE_SEEN').length
+  await other.json(`/client/threads/${thread.id}/workspace/plan/seen`, { method: 'POST', json: { v: 2 } })
+  await t.hub.events.flush()
+  expect(await Promise.all([owner, tablet, other].map(seenBy))).toEqual([1, 1, 2])
+  expect(frames.filter((f) => f.t === 'WORKSPACE_SEEN').length).toBe(told)
 })
 
 test('what is refused: a secret in the text, a wrong type or id, another machine, an archived thread', async () => {

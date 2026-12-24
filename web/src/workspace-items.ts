@@ -132,6 +132,11 @@ if (typeof window !== 'undefined')
     }
     // A form was sent, closed, opened or dismissed, here or on another device: its item says so.
     if (type === 'WORKSPACE_FORM' && asked.has(data.thread_id)) read(data.thread_id)
+    // He looked at it on another of his devices.
+    if (type === 'WORKSPACE_SEEN') {
+      if ((asks.get(data.thread_id)?.get(data.id) ?? Infinity) <= data.v) ask(data.thread_id, data.id, null)
+      return sawItem(data.thread_id, data.id, data.v)
+    }
     if (type !== 'WORKSPACE_ITEM' && type !== 'WORKSPACE_ITEM_CLOSED') return
     const d = data as { thread_id: string; id: string; v: number; show?: boolean }
     // The agent asks him to look: the thread's Workspace button is marked, and nothing opens.
@@ -216,14 +221,16 @@ export function firstWaiting(thread: string, items: WorkspaceItem[]): string | u
   return (asked[0] ?? forms[0])?.id
 }
 
+function sawItem(thread: string, id: string, v: number) {
+  const list = lists.get(thread)
+  if (!list?.some((i) => i.id === id && (i.seen_v ?? 0) < v)) return
+  lists.set(thread, list.map((i) => (i.id === id ? { ...i, seen_v: v } : i)))
+  tell()
+}
 /** The newest version of an item he has looked at, kept by the hub for all his devices. */
 export function seen(thread: string, item: WorkspaceItem, v: number) {
   if ((item.seen_v ?? 0) >= v) return
-  const list = lists.get(thread)
-  if (list) {
-    lists.set(thread, list.map((i) => (i.id === item.id ? { ...i, seen_v: v } : i)))
-    tell()
-  }
+  sawItem(thread, item.id, v)
   void call(`/client/threads/${thread}/workspace/${item.id}/seen`, { method: 'POST', json: { v } }).catch(() => {})
 }
 
