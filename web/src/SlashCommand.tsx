@@ -419,7 +419,7 @@ export function useSlashCommand({
     (hub?.users ?? [])
       .filter((u) => (!members || members.has(u.id)) && ((u.global_name ?? '').toLowerCase().includes(mentionText) || u.username.toLowerCase().includes(mentionText)))
       .slice(0, 10)
-      .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: '@' }))
+      .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: <Avatar immediate id={u.id} name={u.global_name ?? u.username} size="inline" version={u.avatar} /> }))
   const roles = (): Choice[] =>
     (hub?.roles?.[guildId] ?? [])
       .filter((r) => r.name.replace(/^@/, '').toLowerCase().includes(mentionText))

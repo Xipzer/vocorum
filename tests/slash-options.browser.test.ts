@@ -267,5 +267,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run wai
     await p.locator('.slash-pill', { hasText: 'target' }).click()
     await p.locator('.palette .slash-item').nth(9).waitFor()
     expect(await p.locator('.palette .slash-item', { hasText: 'Role' }).count()).toBeGreaterThan(0)
+    // People stand beside their own picture, in the place the sign of a role has.
+    const looks = await p.locator('.palette .slash-item').evaluateAll((all) => all.map((row) => [row.textContent!.endsWith('Role'), row.querySelectorAll('.suggest-glyph .avatar').length, row.querySelector('.suggest-glyph')!.getBoundingClientRect().width]))
+    expect(looks).toEqual(looks.map(([role]) => [role, role ? 0 : 1, 20]))
   } finally { await browser.close(); await bot.destroy(); await t.cleanup() }
 }, 90_000)
