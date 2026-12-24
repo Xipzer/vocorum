@@ -58,7 +58,12 @@ export const unfolded = (pane: Element) => running.get(pane)?.()
 export function unfold(head: HTMLElement, change: () => void) {
   const pane = head.closest<HTMLElement>('.chat-history'), list = pane && lists.get(pane)
   const { ms, ease } = motionAt(head, '--move', '--ease-out')
-  if (!pane || !list?.still() || !ms || document.hidden) return change()
+  if (!pane || !list?.still()) return change()
+  if (!ms || document.hidden) {
+    // Without the way too it is his press: what stood below the line is not held where it was.
+    flushSync(change)
+    return list.placed()
+  }
   // Where all of it is seen now, also half way through an earlier press.
   const was = foldAfter(head), wasIn = was?.firstElementChild
   const frame = head.parentElement?.matches('.fold-frame') ? head.parentElement : null, framed = frame?.getBoundingClientRect()
