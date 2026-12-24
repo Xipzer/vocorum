@@ -86,6 +86,8 @@ for (const mode of ['Home', 'category', 'unlabelled', 'Setup', 'late answer', 'a
       if (phone) await waiting.promise
       else if (mode === 'already offered') await open.waitFor()
       else await again.waitFor()
+      // "Check again" stands there while the list is still being asked for: a machine that leaves now answers it instead.
+      await expect.poll(() => reads.length).toBe(2)
       if (mode === 'offline') {
         online = false
         await change(original)
