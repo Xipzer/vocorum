@@ -184,7 +184,7 @@ export interface DigitalDiscordOptions {
   // Start a voice server: gateway op 4 joins get VOICE_SERVER_UPDATE and
   // @discordjs/voice can connect and send audio, recorded as opus frames
   // (getVoiceStreams). Needs the openssl CLI for the wss:// certificate.
-  voice?: boolean
+  voice?: boolean | { openssl: string }
   // Extra HTTP routes outside /api and WebSocket upgrades outside /gateway,
   // served on the same port (a hub's client API).
   extension?: HttpExtension
@@ -381,7 +381,7 @@ export class DigitalDiscord {
       this.authorizeGatewayClient({ token: this.options.gatewayClientKey?.(this.botToken) ?? this.botToken, guildIds: this.guildIds })
     }
     if (this.options.voice && !this.voiceServer) {
-      const voice = new DiscordVoiceServer()
+      const voice = new DiscordVoiceServer(typeof this.options.voice === 'object' ? this.options.voice.openssl : undefined)
       // Without voice (no openssl for its certificate, say) the rest still runs.
       try {
         await voice.start()

@@ -39,6 +39,7 @@ import { Charge } from './charge.ts'
 import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
+import { tool } from './platform.ts'
 import { PrivateListener } from './private-listener.ts'
 import { SearchIndex } from './search.ts'
 import { hasCopy } from './mirror-files.ts'
@@ -329,7 +330,7 @@ export class Hub {
       host,
       gatewayProxy: true,
       // Voice channels: bots join through the twin's voice server; people through /client/voice.
-      voice: true,
+      voice: { openssl: tool('openssl') },
       gatewayIdentifyTimeoutMs: options.gatewayIdentifyTimeoutMs,
       // Bot secrets are stored hashed; the twin looks clients up by this key.
       gatewayClientKey: botTokenKey,

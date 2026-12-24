@@ -90,6 +90,9 @@ export class DiscordVoiceServer {
   private wsPort = 0
   private udpPort = 0
 
+  // openssl: the command, where it is not on the PATH (Windows has none of its own).
+  constructor(private readonly openssl = 'openssl') {}
+
   get endpoint(): string {
     return `127.0.0.1:${this.wsPort}`
   }
@@ -99,13 +102,13 @@ export class DiscordVoiceServer {
     const keyPath = path.join(dir, 'key.pem')
     const certPath = path.join(dir, 'cert.pem')
     await execFileAsync(
-      'openssl',
+      this.openssl,
       [
         'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
         '-keyout', keyPath, '-out', certPath, '-days', '3650', '-subj', '/CN=127.0.0.1',
         '-addext', 'subjectAltName=IP:127.0.0.1',
       ],
-      { timeout: 10_000 },
+      { timeout: 10_000, windowsHide: true },
     )
     const key = fs.readFileSync(keyPath, 'utf8')
     this.certificate = fs.readFileSync(certPath, 'utf8')

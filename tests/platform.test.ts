@@ -1,6 +1,7 @@
 // Host-side differences between Linux, macOS and Windows that can be checked anywhere.
 
 import { expect, test } from 'vitest'
+import { DiscordVoiceServer } from '../vendor/discord-digital-twin/src/voice.ts'
 import { hubPaths } from '../src/config.ts'
 import { agentLauncher, cmdPath, launcher, nodeSupported, tool } from '../src/platform.ts'
 
@@ -34,4 +35,10 @@ test('Windows reads what starts the hub and its agent also where the person is c
   expect(cmdPath(`${home}\\vocorum\\bin\\vocorum.js`, env)).toBe('%USERPROFILE%\\vocorum\\bin\\vocorum.js')
   expect(cmdPath(`${home}\\AppData\\Local\\vocorum-node\\node.exe`, env)).toBe('%LOCALAPPDATA%\\vocorum-node\\node.exe')
   expect(cmdPath(`${home}by\\node.exe`, env)).toBe(`${home}by\\node.exe`)
+})
+
+test('bots join voice with the openssl the hub found, not only with one on the PATH', async () => {
+  const voice = new DiscordVoiceServer('/nowhere/openssl')
+  await expect(voice.start()).rejects.toThrow('/nowhere/openssl')
+  await voice.stop()
 })
