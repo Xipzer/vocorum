@@ -594,7 +594,7 @@ function UserPanel({ state }: { state: HubState }) {
             <Icon name="gear" size={20} /> User Settings
           </button>
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('devices'))}>
-            <Icon name="phone" size={20} /> Add a device
+            <Icon name="handset" size={20} /> Add a device
           </button>
           <button className="menu-item" onClick={() => (close(), void copyUserId(state.me.id))}>
             <Icon name="copy" size={20} /> Copy User ID

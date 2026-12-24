@@ -16,6 +16,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { tipsOn } from './tips.tsx'
+import { isPhone } from './viewport.ts'
 
 const MACHINE = 'On the computer running my Vocorum hub, check whether Kimaki is installed and already set up. If it is missing, offline or still starting, explain what to do next. Ask me before installing anything, registering a machine or changing a service. Only for a new machine, after I confirm its name, use vocorum kimaki setup in the Vocorum folder. Check the connection and the Home #general assignment before reporting success.'
 const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum folder, follow docs/migrate-from-discord.md step by step. Ask me before each step that reads or changes my Discord, and check each step with vocorum doctor. Leave the copy of conversations to Discord off unless I turn it on.'
@@ -73,11 +74,13 @@ export function FirstSteps() {
   const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
     ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('devices') }]),
     ...(owner && !connect ? machine : []),
+    ...(!native ? [] : isPhone()
+      ? [{ icon: 'handset' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('devices') }]
+      : [{ icon: 'handset' as const, title: 'Add your phone', note: 'Use Vocorum on another device too', run: () => sessionActions.settings?.('devices') }]),
     // The hub reads his server list with a Discord app; without one Setup and health has nothing of Discord.
     ...(!owner ? [] : health && state.features?.includes('discord-servers')
       ? [{ icon: 'download' as const, title: 'Move from Discord', note: 'Bring your servers over', run: openHealth }]
       : [{ icon: 'download' as const, title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
-    ...(native ? [{ icon: 'phone' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('devices') }] : []),
     { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
   ]
   return (

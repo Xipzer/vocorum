@@ -170,6 +170,13 @@
   opacity: 0;
   visibility: hidden;
 }
+/* Where the steps stand at the left, as all of a channel's start does, so does it. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .channel-start .welcome-skip {
+    align-self: flex-start;
+    padding-inline: 0;
+  }
+}
 /* A row like the others, with a button of its own on it: the row's reaches over the whole card. */
 .welcome-connect {
   position: relative;

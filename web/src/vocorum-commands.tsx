@@ -450,7 +450,7 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'settings', anywhere: true, description: 'Open a settings page', icon: 'gear', Card: SettingsCard }),
   define({ name: 'search', description: 'Search the messages in this chat', icon: 'search', run: ({ channelId }) => sessionActions.search?.(channelId) }),
   // "/add-device Kitchen iPad" names it; with nothing typed the new device names itself.
-  define({ name: 'add-device', anywhere: true, description: 'Add your phone, tablet or another computer with a QR code or a code', icon: 'phone', Card: ({ args, close }) => <AddDevice inline={{ name: args.trim().slice(0, 64), onClose: close }} /> }),
+  define({ name: 'add-device', anywhere: true, description: 'Add your phone, tablet or another computer with a QR code or a code', icon: 'handset', Card: ({ args, close }) => <AddDevice inline={{ name: args.trim().slice(0, 64), onClose: close }} /> }),
   inviteCommand,
   define({
     name: 'mark-read',
