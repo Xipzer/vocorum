@@ -119,13 +119,13 @@ Settings, under Appearance.
 
 ## Get started
 
-One command installs it and opens the app in your browser. It needs git, and gets
-Node.js by itself if this computer has no recent one.
+One command installs it and opens the app in your browser. It asks for no
+administrator, and gets Node.js and git by itself if this computer has none.
 
 **Linux and macOS**
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
+curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 ```
 
 **Windows** (PowerShell)

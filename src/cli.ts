@@ -31,9 +31,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { isMainThread, workerData } from 'node:worker_threads'
 import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
+import { withOwnGit } from './git.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
 import { HubStore, outsideStore } from './store.ts'
 
+process.env['PATH'] = withOwnGit(process.env['PATH'] ?? '')
 const paths = hubPaths()
 const args = process.argv.slice(2)
 

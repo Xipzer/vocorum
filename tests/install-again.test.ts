@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { hubPaths, initHub, loadConfig } from '../src/config.ts'
 import { hubLatency } from '../src/doctor.ts'
+import { withOwnGit } from '../src/git.ts'
 import { setup } from '../src/setup.ts'
 import { outsideStore } from '../src/store.ts'
 import { waitFor } from './helpers.ts'
@@ -48,25 +49,64 @@ beforeEach(() => {
 })
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 
-test.skipIf(!unix)('a computer without Node.js gets the one that was tried, and never one with another checksum', () => {
-  // The programs the script calls, without node; curl writes down what it is asked for and brings something else.
-  const bin = path.join(root, 'bin'), asked = path.join(root, 'asked')
+// A PATH with the programs every Linux and Mac has, and neither Node.js, git, curl nor wget.
+const text = fs.readFileSync(script, 'utf8')
+function bare(programs: Record<string, string>) {
+  const bin = path.join(root, 'bin')
   fs.mkdirSync(bin)
-  for (const name of ['sh', 'uname', 'mkdir', 'dirname', 'cat', 'ln', 'rm', 'readlink', 'mktemp', 'cut', 'sha256sum', 'shasum', 'tar', 'git', 'sysctl', 'grep', 'head', 'sed', 'tr']) {
+  for (const name of ['sh', 'uname', 'mkdir', 'mv', 'dirname', 'cat', 'chmod', 'ln', 'rm', 'readlink', 'mktemp', 'cut', 'sha256sum', 'shasum', 'tar', 'gzip', 'sysctl', 'tee', 'sed', 'tail']) {
     const at = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim()
-    if (at) fs.symlinkSync(at, path.join(bin, name))
+    if (at && !programs[name]) fs.symlinkSync(at, path.join(bin, name))
   }
-  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho "$*" >> ${asked}\nwhile [ $# -gt 0 ]; do [ "$1" != -o ] || echo other > "$2"; shift; done\n`, { mode: 0o755 })
-  const { code, said } = install({ PATH: bin })
-  expect(code).toBe(1)
-  expect(said).toContain('did not match its checksum. Nothing was installed.')
-  expect(fs.existsSync(path.join(home, '.vocorum-node'))).toBe(false)
+  for (const [name, body] of Object.entries(programs)) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  return bin
+}
+
+test.skipIf(!unix)('a computer without Node.js gets the one that was tried, and never one with another checksum', () => {
+  const asked = path.join(root, 'asked')
+  const PATH = bare({ curl: `echo "$*" >> ${asked}\nwhile [ $# -gt 0 ]; do [ "$1" != -o ] || echo other > "$2"; shift; done` })
+  expect(install({ PATH })).toMatchObject({ code: 1, said: expect.stringContaining('did not match its checksum. It was not installed.') })
+  expect(fs.readdirSync(home)).toEqual([])
   const lines = fs.readFileSync(asked, 'utf8').trim().split('\n')
   expect(lines).toHaveLength(1)
-  const tried = /^ {2}version=(v[\d.]+)$/m.exec(fs.readFileSync(script, 'utf8'))![1]!
+  const tried = /^ {2}version=(v[\d.]+)$/m.exec(text)![1]!
   expect(lines[0]).toContain(`https://nodejs.org/dist/${tried}/node-${tried}-`)
   // Windows gets the same one.
   expect(fs.readFileSync(path.join(path.dirname(script), 'install.ps1'), 'utf8')).toContain(`$version = '${tried}'`)
+})
+
+test.skipIf(!unix || !['x64', 'arm64'].includes(process.arch))('a new computer, with wget and none of Node.js, git and curl: both are fetched, once, and the hub finds the git', () => {
+  version('first')
+  // What comes: small ones that hand on to the real ones, under the checksums the script wants.
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const pack = (name: string, files: Record<string, string>) => {
+    for (const [file, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, name, 'top', file)), { recursive: true })
+      fs.writeFileSync(path.join(root, name, 'top', file), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    }
+    execFileSync('tar', ['-czf', path.join(root, `${name}.tgz`), '-C', path.join(root, name), 'top'])
+  }
+  pack('node', { 'bin/node': `exec '${process.execPath}' "$@"` })
+  pack('git', { 'bin/git': `unset GIT_EXEC_PATH GIT_TEMPLATE_DIR\nexec '${real}' "$@"`, 'libexec/git-core/git-remote-https': 'exit 0' })
+  const [node, own] = [...text.matchAll(new RegExp(`^ +${process.platform}-${process.arch}\\).*sum=([0-9a-f]{64})`, 'gm'))].map((m) => m[1])
+  const last = path.join(root, 'last'), asked = path.join(root, 'asked')
+  const PATH = bare({
+    wget: `while [ $# -gt 1 ]; do [ "$1" != -O ] || to=$2; shift; done\necho "$1" >> ${asked}\ncase $1 in *nodejs.org*) it=node ;; *) it=git ;; esac\necho $it > ${last}\ncat ${root}/$it.tgz > "$to"`,
+    sha256sum: `case $(cat ${last}) in node) echo ${node} x ;; *) echo ${own} x ;; esac`,
+    'xcode-select': 'exit 2',
+  })
+  for (let n = 0; n < 2; n++) expect(install({ PATH })).toMatchObject({ code: 0, said: expect.stringContaining('first ran setup --open') })
+  expect(fs.readFileSync(asked, 'utf8').trim().split('\n')).toEqual([expect.stringContaining('https://nodejs.org/dist/'), expect.stringContaining('https://github.com/desktop/dugite-native/')])
+  expect(fs.readdirSync(home).sort()).toEqual(['.vocorum-git', '.vocorum-node', 'vocorum'])
+  const cmd = path.join(home, '.vocorum-git', 'cmd')
+  expect(withOwnGit('/usr/bin:/bin', home)).toBe(`${cmd}:/usr/bin:/bin`)
+  expect(withOwnGit(`${cmd}:/usr/bin`, home)).toBe(`${cmd}:/usr/bin`)
+  expect(withOwnGit('/usr/bin:/bin', root)).toBe('/usr/bin:/bin')
+  expect(spawnSync('sh', ['-c', 'git --version'], { encoding: 'utf8', env: { PATH: withOwnGit('/usr/bin:/bin', home) } }).stdout).toContain('git version')
+})
+
+test.skipIf(!unix)('neither curl nor wget: it says so', () => {
+  expect(install({ PATH: bare({}) })).toMatchObject({ code: 1, said: expect.stringContaining('curl or wget is needed') })
 })
 
 test.skipIf(!unix)('run again, it gets the newest version before setting up', () => {

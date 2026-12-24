@@ -1,12 +1,13 @@
 #!/bin/sh
 # Installs Vocorum on Linux or macOS and opens it in the browser:
 #
-#   curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
+#   curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 #
-# It gets Node.js into ~/.vocorum-node if this computer has no recent one (the official
-# build, checked against the checksum below), clones Vocorum into ~/vocorum (or updates
-# a clone already there) and runs `vocorum setup --open`: the app opens on this computer with
-# no certificate, code or passkey, and no other device can connect yet. Run it again any time.
+# It asks for no administrator. Where this computer has no Node.js or no git that Vocorum can use, it gets
+# one into a folder of its own (~/.vocorum-node, ~/.vocorum-git), checked against the checksum below. It
+# clones Vocorum into ~/vocorum (or updates a clone already there) and runs `vocorum setup --open`: the app
+# opens on this computer with no certificate, code or passkey, and no other device can connect yet. Run it
+# again any time.
 #
 #   VOCORUM_HOME=<folder>   clone somewhere else (default ~/vocorum)
 #   VOCORUM_REPO=<url>      clone from a fork or mirror instead
@@ -18,6 +19,7 @@ HOME_DIR=${VOCORUM_HOME:-$HOME/vocorum}
 HOME_DIR=${HOME_DIR%/}
 case $HOME_DIR in /*) ;; *) HOME_DIR=$PWD/$HOME_DIR ;; esac
 NODE_DIR=$HOME/.vocorum-node
+GIT_HOME=$HOME/.vocorum-git
 REPO=${VOCORUM_REPO:-https://github.com/Xipzer/vocorum}
 BROWSER=yes
 for arg in "$@"; do
@@ -48,9 +50,30 @@ fi
 trap 'rm -f "$lock"' EXIT
 trap 'exit 130' HUP INT TERM
 
-# Node 22.16 or newer, from the PATH or from an earlier run of this script.
+# A new Ubuntu has wget and no curl, a Mac curl and no wget. get <address> <file>
+get() {
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then wget -q --tries=3 -O "$2" "$1"
+  else fail "curl or wget is needed. Install one of them, then run this again."
+  fi
+}
+# unpack <what> <address> <checksum> <folder>: nothing is in the folder unless all of it is.
+unpack() {
+  tmp=$(mktemp -d)
+  get "$2" "$tmp/it" || { rm -rf "$tmp"; fail "Could not download $1. Check the internet connection, then run this again."; }
+  if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/it" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/it" | cut -d' ' -f1); fi
+  [ "$got" = "$3" ] || { rm -rf "$tmp"; fail "The download of $1 did not match its checksum. It was not installed."; }
+  rm -rf "$4.part" "$4" && mkdir -p "$4.part"
+  tar -xzf "$tmp/it" -C "$4.part" --strip-components=1 || fail "$1 could not be unpacked. Is the disk full?"
+  mv "$4.part" "$4"
+  rm -rf "$tmp"
+}
+case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) fail "This script is for Linux and macOS. On Windows use scripts/install.ps1." ;; esac
+case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) arch=$(uname -m) ;; esac
+
+# A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.
 node_ok() {
-  "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=16)?0:1)' 2>/dev/null
+  "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a>22||(a===22&&b>=16))&&a<=26?0:1)' 2>/dev/null
 }
 NODE=
 if command -v node >/dev/null 2>&1 && node_ok node; then NODE=$(command -v node)
@@ -58,37 +81,59 @@ elif [ -x "$NODE_DIR/bin/node" ] && node_ok "$NODE_DIR/bin/node"; then NODE=$NOD
 fi
 
 if [ -z "$NODE" ]; then
-  case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) fail "This script is for Linux and macOS. On Windows use scripts/install.ps1." ;; esac
-  case $(uname -m) in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) fail "No Node.js build for $(uname -m): install Node.js 22.16 or newer yourself, then run this again." ;; esac
-  command -v curl >/dev/null 2>&1 || fail "curl is needed to download Node.js."
-  say "Getting Node.js (no Node.js 22.16 or newer on this computer). It goes in $NODE_DIR and changes nothing else."
-  # This one and no other: "the newest" was one nobody had tried, and it broke new hubs. A new
-  # version goes in here and in install.ps1 with its checksums from nodejs.org, after an install with it.
+  # This one and no other: "the newest" was one nobody had tried, and it broke
+  # new hubs. A new version goes in here and in install.ps1 with its checksums, after an install with it.
   version=v24.24.0
   case $os-$arch in
-    linux-x64) want=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
-    linux-arm64) want=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
-    darwin-x64) want=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272 ;;
-    darwin-arm64) want=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
+    linux-x64) sum=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
+    linux-arm64) sum=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
+    darwin-x64) sum=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272 ;;
+    darwin-arm64) sum=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
+    *) fail "No Node.js build for $arch: install Node.js 24 yourself, then run this again." ;;
   esac
-  file=node-$version-$os-$arch.tar.gz
-  tmp=$(mktemp -d)
-  curl -fsSL --retry 3 -o "$tmp/$file" "https://nodejs.org/dist/$version/$file"
-  if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$file" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1); fi
-  [ "$want" = "$got" ] || fail "The Node.js download did not match its checksum. Nothing was installed."
-  rm -rf "$NODE_DIR" && mkdir -p "$NODE_DIR"
-  tar -xzf "$tmp/$file" -C "$NODE_DIR" --strip-components=1
-  rm -rf "$tmp"
+  say "Getting Node.js into $NODE_DIR."
+  unpack Node.js "https://nodejs.org/dist/$version/node-$version-$os-$arch.tar.gz" "$sum" "$NODE_DIR"
   NODE=$NODE_DIR/bin/node
-  echo "Node.js $version is in $NODE_DIR."
+  node_ok "$NODE" || fail "Node.js does not run on this computer. Install Node.js 24 yourself, then run this again."
 fi
 
-if ! command -v git >/dev/null 2>&1; then
-  case $(uname -s) in
-    Darwin) fail "git is needed. Run: xcode-select --install (or: brew install git), then run this again." ;;
-    *) fail "git is needed. Install it (for example: sudo apt install git, or sudo dnf install git), then run this again." ;;
+# A new Mac has a git that is none: it only opens the window for Apple's developer tools.
+git_ok() {
+  at=$(command -v git) || return 1
+  [ "$os" != darwin ] || [ "$at" != /usr/bin/git ] || xcode-select -p >/dev/null 2>&1
+}
+# Ours has a small start of its own (cmd/git) that tells it where it stands; src/git.ts finds it there.
+own_git() { [ -x "$GIT_HOME/cmd/git" ] && "$GIT_HOME/cmd/git" --version >/dev/null 2>&1; }
+if own_git; then PATH=$GIT_HOME/cmd:$PATH
+elif ! git_ok; then
+  byhand="git is needed. Install it (for example: sudo apt install git, or sudo dnf install git), then run this again."
+  [ "$os" = linux ] || byhand="git is needed. Run: xcode-select --install, then run this again."
+  # The git that GitHub's own desktop app brings along.
+  case $os-$arch in
+    linux-x64) kind=ubuntu-x64 sum=ec5d29407d0cf0a0cbd00bbd89b79a91a8213c03581893fcc5e3709387c9ca19 ;;
+    linux-arm64) kind=ubuntu-arm64 sum=6b6ee4dd181bc513d4a5b63be9ddfd11c629c870a6bcd4fa5485ab9348f6e8be ;;
+    darwin-x64) kind=macOS-x64 sum=4522e2bdcc52c8f205f5fe561d337a24fa0a16d190ac47eb85fcc09a5fdb9da4 ;;
+    darwin-arm64) kind=macOS-arm64 sum=50d3cc0c2370304a137f52083912607b458fd05b2e1fed323379a8d264b5582a ;;
+    *) fail "$byhand" ;;
   esac
+  say "Getting git into $GIT_HOME."
+  unpack git "https://github.com/desktop/dugite-native/releases/download/v2.56.1-1/dugite-native-v2.56.1-43cd244-$kind.tar.gz" "$sum" "$GIT_HOME"
+  mkdir -p "$GIT_HOME/cmd"
+  cat > "$GIT_HOME/cmd/git" <<'GIT'
+#!/bin/sh
+# Written by Vocorum's install script.
+at=$(cd "$(dirname "$0")/.." && pwd)
+export GIT_EXEC_PATH="$at/libexec/git-core" GIT_TEMPLATE_DIR="$at/share/git-core/templates" GIT_CONFIG_SYSTEM="$at/etc/gitconfig"
+[ ! -f "$at/ssl/cacert.pem" ] || export GIT_SSL_CAINFO="${GIT_SSL_CAINFO:-$at/ssl/cacert.pem}"
+exec "$at/bin/git" "$@"
+GIT
+  chmod +x "$GIT_HOME/cmd/git"
+  # A very small Linux lacks what it needs to reach the internet (127: a library is missing).
+  "$GIT_HOME/libexec/git-core/git-remote-https" >/dev/null 2>&1 </dev/null || [ $? != 127 ] || { rm -rf "$GIT_HOME"; fail "$byhand"; }
+  own_git || { rm -rf "$GIT_HOME"; fail "$byhand"; }
+  PATH=$GIT_HOME/cmd:$PATH
 fi
+export PATH
 
 if [ -d "$HOME_DIR/.git" ]; then
   [ -f "$HOME_DIR/bin/vocorum.js" ] || fail "$HOME_DIR holds only part of Vocorum (a download that was cut off). Move that folder away, then run this again. Your messages are not in it."

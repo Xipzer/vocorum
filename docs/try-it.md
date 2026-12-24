@@ -7,7 +7,7 @@ The quickest way to see Vocorum. No certificate, no pairing code, no passkey.
 **Linux and macOS:**
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
+curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 ```
 
 **Windows** (PowerShell):
@@ -21,9 +21,11 @@ The script:
 1. uses the Node.js on this computer if it is 22.16 or newer. Otherwise it downloads the
    official Node.js 24, checks it against its published checksum and keeps it in its own folder
    (`~/.vocorum-node`, or `%LOCALAPPDATA%\vocorum-node` on Windows), changing nothing else,
-2. needs git. On Windows it installs Git for Windows with winget when git is missing. Without
+2. uses the git on this computer, or gets one. On Linux and macOS that is the build GitHub
+   Desktop brings along, checked against a checksum in the script and kept in its own folder
+   (`~/.vocorum-git`). On Windows it installs Git for Windows with winget. Without
    winget it gets Git's portable build, checks it against its published checksum, keeps it in
-   `%LOCALAPPDATA%\vocorum-git` and adds that to your PATH. Elsewhere it tells you the command,
+   `%LOCALAPPDATA%\vocorum-git` and adds that to your PATH,
 3. clones Vocorum into `~/vocorum` (`VOCORUM_HOME` picks another folder),
 4. runs `vocorum setup --open`, which installs the packages (about 290 MB), builds the app
    and starts the hub as a service, so it comes back after a reboot,

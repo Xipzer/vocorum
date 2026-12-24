@@ -2,6 +2,8 @@
 // published commit is one, and its title and "- " lines are the change log people read.
 
 import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 export type Release = { commit: string; date: string; title: string; notes: string[] }
@@ -23,6 +25,11 @@ export function run(cmd: string, args: string[], cwd: string, timeout = 600_000,
       reject(new CommandError(`${what} failed${(error as NodeJS.ErrnoException).code === 'ENOENT' ? ': not found (ENOENT)' : said.length === 1 ? `: ${said[0]}` : ''}`, `$ ${cmd} ${args.join(' ')}\n${stdout}\n${stderr}`, typeof error.code === 'number' ? error.code : null))
     }),
   )
+}
+/** The PATH with the git the install script got for a computer that has none (scripts/install.sh). First: a new Mac's own `git` only asks for the developer tools. */
+export function withOwnGit(PATH: string, home = os.homedir()): string {
+  const dir = path.join(home, '.vocorum-git', 'cmd')
+  return !fs.existsSync(path.join(dir, 'git')) || PATH.split(path.delimiter).includes(dir) ? PATH : [dir, PATH].filter(Boolean).join(path.delimiter)
 }
 export const git = (repo: string, args: string[], timeout = 60_000) => run('git', args, repo, timeout).then((out) => out.trim())
 

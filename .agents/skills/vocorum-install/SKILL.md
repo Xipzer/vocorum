@@ -36,12 +36,12 @@ git clone https://github.com/Xipzer/vocorum ~/vocorum && cd ~/vocorum
 node bin/vocorum.js setup --open
 ```
 
-Otherwise use the install script, which gets Node.js too. Three steps, never joined into one
+Otherwise use the install script, which gets Node.js and git too. Three steps, never joined into one
 command: download it, read the whole file, then run it.
 
 ```bash
 # Linux and macOS
-curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh
+curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh || wget -qO install.sh https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh
 cat install.sh                      # read it before the next line
 sh install.sh --no-browser
 ```
