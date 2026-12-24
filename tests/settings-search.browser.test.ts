@@ -47,7 +47,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
     expect(asked, 'the names were read').toBeGreaterThan(25)
     expect(lost).toEqual([])
     // Words he would use, and only the page that has it.
-    for (const [words, page] of [['motion', 'Accessibility'], ['sound', 'Voice & Video'], ['record', 'Privacy'], ['wallpaper', 'Appearance']] as const) {
+    for (const [words, page] of [['motion', 'Accessibility'], ['sound', 'Voice & Video'], ['record', 'Privacy'], ['wallpaper', 'Appearance'], ['speak aloud', 'Setup and health']] as const) {
       await search.fill(words)
       await expect.poll(() => shownTexts(nav), { message: words }).toEqual([page])
     }
