@@ -2774,7 +2774,7 @@ export function Chat({
   useLayoutEffect(() => setSheet(null), [menuViewer])
   // Title tap: everything the header holds, as one sheet (the only way in on phones).
   // The More menu (desktop "…", phone title tap): everything that isn't on the toolbar. Opened over the
-  // chat's own page (ChannelPage, an iPad) it leaves out what that page shows, and a row about the chat
+  // chat's own page (ChannelPage) it leaves out what that page shows, and a row about the chat
   // itself first leaves the page (`leave`), so what it does is seen.
   const optionsSpec = (at: SheetAt, page?: { open: (spec: SheetSpec) => void; leave: () => void }): SheetSpec => {
     const open = page?.open ?? setSheet
@@ -2792,7 +2792,7 @@ export function Chat({
           ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select Messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
         ],
         // Everywhere the header holds only the title and Search: a phone and a touch tablet.
-        guest ? (isDesktop() ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()
+        guest ? (isDesktop() || page ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()
           ? [
               // A thread's page has no Threads.
               ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', run: onThreads }] : []),
@@ -2820,7 +2820,7 @@ export function Chat({
           ...(guest || (!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel)) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
           ...(dm ? [] : shareAction(isThread ? 'thread' : 'channel', channel)),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
-          ...elsewhereRow(`#/c/${channel.id}`, setSheet, at),
+          ...elsewhereRow(`#/c/${channel.id}`, open, at),
         ],
         membership.map((a) => ({ ...a, run: inChat(a.run) })),
       ].filter((g): g is SheetAction[] => g.length > 0) as SheetAction[][],
@@ -2919,13 +2919,10 @@ export function Chat({
   const category = state.channels.find((c) => c.id === project.parent_id)
   const botName = useStore((d) => machineOf(d.state, channel))
 
-  // The channel page's More opens this chat's options: over the page (an iPad), or, the page gone
-  // first (a phone's drawer), over the chat.
+  // The channel page's More opens this chat's options over the page.
   const options = useRef<NonNullable<typeof sessionActions.options>>(() => {})
   options.current = (page) => {
-    if (page) return page.open(optionsSpec(page.at, page))
-    const title = header.current?.querySelector('.chat-title')
-    if (title) threadSheet(below(title, 'start'))
+    page.open(optionsSpec(page.at, page))
   }
   useEffect(() => {
     if (split) return

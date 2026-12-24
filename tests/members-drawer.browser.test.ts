@@ -94,17 +94,16 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone, as the app: the chat\'s
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('phone, as the app: Back closes the drawer, and the chat\'s Members opens the member list as the same drawer', async () => {
+test.skipIf(!behaviour)('phone, as the app: Back closes the drawer, and the command for the members opens their list as the same drawer', async () => {
   const p = await f.page(PHONE, {}, { touch: true, ios: true })
   try {
     await openPage(p)
     await p.evaluate(() => history.back())
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     expect(await p.locator('.app > section.chat .chat-header').count()).toBe(1)
-    // The chat's options (More on its page): Members is the member list, in the drawer.
-    await openPage(p)
-    await p.locator(drawer).getByRole('button', { name: 'More options' }).tap()
-    await p.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Members' }).tap()
+    // Asked for by its command, the member list alone is in the drawer.
+    await p.locator('.composer textarea').fill('/members')
+    await p.locator('.composer .send').tap()
     await p.locator(`${drawer} .members-panel .member`).first().waitFor()
     expect(await p.locator('.app > .side-panel').count()).toBe(0)
     expect(await p.locator(`${drawer} .panel-head .panel-title`).innerText()).toContain('Members')

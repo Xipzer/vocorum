@@ -188,6 +188,10 @@
 [aria-hidden=true] .sheet-layer.phone:has(> .sheet.panel-sheet) {
   z-index: var(--z-covered);
 }
+/* A panel the page opened (Search, Threads, Agents) slides over it, and off it again. */
+.sheet-layer.phone:has(> .sheet.under-panel) {
+  z-index: var(--z-panel-under);
+}
 .sheet-layer.phone:has(> .sheet.panel-sheet)::before {
   animation-duration: var(--sheet-move);
   animation-timing-function: var(--sheet-ease);

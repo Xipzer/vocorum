@@ -362,15 +362,17 @@ export function Panel({ back, ...rest }: Parameters<typeof PanelFrame>[0] & { ba
 // drawer that comes up from the foot of the screen at its whole height over the chat, which stays
 // under it, dimmed. It is the shared sheet (Sheet.tsx: its motion, its drag down, Back and Esc);
 // the panel in it keeps its head (Back and its actions) and its lists, as on a page.
-const InDrawer = createContext<(() => void) | null>(null)
+export const InDrawer = createContext<(() => void) | null>(null)
+/** A panel opened from such a page, and lying over it. */
+export const OverPage = createContext(false)
 
 // The panel moves, its hit surface stays put. A tablet popout dismisses
 // on the outside tap's click, never on the press that starts it.
 function PanelShield({ dashboard, close, at }: { dashboard?: boolean; close?: () => void; at?: Ref<HTMLDivElement> }) {
   return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
 }
-export function PanelDrawer({ title, place, onClose, children }: { title: string; /** See SheetSpec.place. */ place: string; onClose: () => void; children: ReactNode }) {
-  const spec: SheetSpec = { title, place, groups: [], cardClass: 'panel-sheet whole', card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
+export function PanelDrawer({ title, place, under, onClose, children }: { title: string; /** See SheetSpec.place. */ place: string; /** A panel it opened lies over it. */ under?: boolean; onClose: () => void; children: ReactNode }) {
+  const spec: SheetSpec = { title, place, groups: [], cardClass: `panel-sheet whole${under ? ' under-panel' : ''}`, card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
   return <><PanelShield /><Sheet spec={spec} onClose={onClose} /></>
 }
 
@@ -398,6 +400,7 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
 
 function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor, pushed, whole }: { /** A page pushed inside its popover (the Inbox's Bookmarks on an iPad): Back at the start of its head. */ pushed?: boolean; /** A whole page on an iPad, as Discord's iPad app shows it (panelForm). */ whole?: boolean; title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
+  const over = useContext(OverPage)
   const tablet = useTablet()
   const popout = usePopout(tablet && whole ? undefined : anchor, box, onClose)
   const press = useLayerPress(kind)
@@ -540,8 +543,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     }
   }, [form])
   // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
-  // before anything behind it hears the key, and Tab stays inside it.
-  offLayers.current = useLayer(true, close, { late: !dialog, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
+  // before anything behind it hears the key, and Tab stays inside it. So is one over a phone's page.
+  offLayers.current = useLayer(true, close, { late: !dialog && !over, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
   const dismiss = useRef(shut)
   dismiss.current = shut
   // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).

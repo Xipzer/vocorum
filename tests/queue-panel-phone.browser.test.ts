@@ -503,7 +503,7 @@ const LONG = 'release_candidate_build_and_publish_pipeline_for_the_archive_impor
 const LONG_PATH = `/srv/projects/${LONG}/artifacts/${LONG}.tar.zst`
 // What reaches past the drawer's edges, and which of its scrolling boxes scroll sideways.
 const drawerSideways = (p: Page) => p.evaluate(() => {
-  const panel = document.querySelector<HTMLElement>('.side-panel')!
+  const panel = document.querySelector<HTMLElement>('.app > .side-panel')!
   const edge = panel.getBoundingClientRect()
   const name = (el: Element) => (typeof el.className === 'string' && el.className) || el.tagName
   const all = [...panel.querySelectorAll<HTMLElement>('*')].filter((el) => el.getClientRects().length > 0)

@@ -23,6 +23,7 @@ let demo: Awaited<ReturnType<typeof startDemoBot>>
 let owner: Awaited<ReturnType<typeof pairedDevice>>
 let browser: Browser
 let chat = ''
+let thread = ''
 
 beforeAll(async () => {
   if (!ready) return
@@ -37,7 +38,11 @@ beforeAll(async () => {
   // Each note has a word of its own: the Mentions page folds lines that differ only in a number into one.
   const word = (i: number) => [...String(i).padStart(2, '0')].map((d) => 'ghijklmnop'[Number(d)]).join('')
   for (let i = 0; i < 40; i++) await ch.send(`Note ${i} ${word(i)} <@${hub.options.config.ownerUserId}>\nA second line, so the chat runs several screens.`)
-  for (let i = 0; i < 16; i++) await (await ch.threads.create({ name: `Thread ${i}` })).send(`In thread ${i}`)
+  for (let i = 0; i < 16; i++) {
+    const made = await ch.threads.create({ name: `Thread ${i}` })
+    await made.send(`In thread ${i}`)
+    thread = made.id
+  }
   for (let i = 0; i < 20; i++) await demo.kimaki.guild.channels.create({ name: `more-${i}`, parent: demo.kimaki.parentId })
   chat = ch.id
   browser = await chromium.launch({ executablePath })
@@ -149,15 +154,25 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await expectTop('.side-panel .panel-body', 'Search results')
   await page.locator('.side-panel .panel-back').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
-  await page.locator('.chat-header .chat-title').tap()
+  // (Among the options of a thread's page: a channel's shows its own as a tab.)
+  await page.evaluate((id) => { location.hash = `#/c/${id}` }, thread)
+  await page.locator('.app > .chat .chat-title', { hasText: 'Thread 15' }).waitFor()
+  await page.waitForTimeout(500)
+  await page.locator('.app > .chat .chat-title').tap()
   await page.getByRole('button', { name: 'More options' }).tap()
-  await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
-  await page.locator('.side-panel', { hasText: 'Thread 15' }).waitFor()
-  await probe(page, '.side-panel', 'threads')
+  await page.locator('.sheet-item', { hasText: 'Threads' }).tap()
+  await page.locator('.threads-panel', { hasText: 'Thread 15' }).waitFor()
+  await probe(page, '.threads-panel', 'threads')
   await expectTop('[data-probe="threads"]', 'Threads')
+  // Back to the page it was opened from, and to the chat.
+  await page.goBack()
+  await page.locator('.threads-panel').waitFor({ state: 'detached' })
   await page.goBack()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
-  // The channel list.
+  // The channel list: from the thread the arrow leads to the chat it was opened from first.
+  await page.locator('.chat-header .menu').tap()
+  await page.locator('.app > .chat .chat-title', { hasNotText: 'Thread 15' }).waitFor()
+  await page.waitForTimeout(500)
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await probe(page, '.sidebar.open', 'list', 200)

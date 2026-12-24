@@ -149,25 +149,73 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     expect(await page.locator('.member').count()).toBe((await f.hub.twin.prisma.threadMember.count({ where: { channelId: thread } })))
     expect(await page.locator('.invite-row').count()).toBe(0)
     expect(await page.locator('.owner-crown').count()).toBe(0)
-    // More: the page goes and the chat's options open (Linked sessions and the rest; the Workspace is in the bar).
+    // More: the chat's options open over the page, which stays under them as under its bell (Linked sessions and the
+    // rest; the Workspace is in the bar). What the page itself shows is not said again.
     await page.getByRole('button', { name: 'More options' }).tap()
-    const sheet = p.locator('.sheet-layer .sheet')
+    const sheet = p.locator('.sheet-layer .sheet:not(.panel-sheet)')
     await sheet.waitFor()
-    // (Over an iPad's page, which stays under it, as its bell and Search do.)
-    expect(await p.locator('.channel-panel').count()).toBe(at === PAGE.ipad ? 1 : 0)
+    expect(await p.locator('.channel-panel').count()).toBe(1)
+    for (const name of ['Notifications', 'Pinned Messages', 'Members', 'Search']) expect(await sheet.getByRole('menuitem', { name, exact: true }).count(), name).toBe(0)
     expect(await sheet.getByRole('menuitem', { name: 'Linked sessions' }).count()).toBe(1)
     expect(await sheet.getByRole('menuitem', { name: 'Workspace' }).count()).toBe(0)
     await p.keyboard.press('Escape')
-    // Back leaves the page for the chat.
-    await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
-    if (at !== PAGE.ipad) await p.locator('.chat-header .chat-title').tap()
-    await page.waitFor()
+    // Back leaves the options for the page, and the page for the chat.
+    await expect.poll(() => sheet.count()).toBe(0)
+    expect(await p.locator('.channel-panel').count()).toBe(1)
     await p.waitForTimeout(500)
     await page.getByRole('button', { name: 'Close panel', exact: true }).tap()
     await expect.poll(() => p.locator('.channel-panel').count()).toBe(0)
     await p.context().close()
   }, 90_000)
 }
+
+// A page is not left for what it opens: it stays under it, never out of sight for a frame, and is there again after.
+inBoth('a phone: Search, Threads and Linked sessions opened from the page lie over it, and lead back to it', async (app) => {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ...app })
+  try {
+    const page = p.locator('.channel-panel'), panel = p.locator('.app > .side-panel'), menu = p.locator('.sheet-layer .sheet:not(.panel-sheet)')
+    const inFront = () => p.evaluate(() => { const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return at?.closest('.app > .side-panel') ? 'panel' : at?.closest('.channel-panel') ? 'page' : at?.closest('.chat') ? 'chat' : null })
+    const from = async (chat: string, open: () => Promise<void>) => {
+      await f.go(p, `#/c/${chat}`)
+      await p.locator('.chat-header .chat-title').tap()
+      await page.waitFor()
+      await expect.poll(inFront).toBe('page')
+      await p.evaluate(() => {
+        const w = window as unknown as { left: number; seen?: MutationObserver }
+        w.left = 0; w.seen?.disconnect()
+        w.seen = new MutationObserver(() => { if (!document.querySelector('.channel-panel')) w.left++ })
+        w.seen.observe(document.body, { childList: true, subtree: true })
+      })
+      await open()
+      await panel.waitFor()
+      await expect.poll(inFront).toBe('panel')
+      await p.waitForTimeout(400)
+      await p.goBack()
+      await expect.poll(() => panel.count()).toBe(0)
+      await expect.poll(inFront).toBe('page')
+      expect(await p.evaluate(() => (window as unknown as { left: number }).left)).toBe(0)
+      // And from there to the chat.
+      await p.waitForTimeout(300)
+      await p.goBack()
+      await expect.poll(() => page.count()).toBe(0)
+      await expect.poll(inFront).toBe('chat')
+    }
+    const row = (name: string) => async () => { await page.getByRole('button', { name: 'More options' }).tap(); await menu.getByRole('menuitem', { name }).tap() }
+    await from(f.demo.kimaki.id, async () => { await page.getByRole('button', { name: 'Search', exact: true }).tap() })
+    await from(thread, row('Threads'))
+    await from(thread, row('Linked sessions'))
+    // A thread chosen in its Threads opens, and the page goes with the list.
+    await f.go(p, `#/c/${thread}`)
+    await p.locator('.chat-header .chat-title').tap()
+    await row('Threads')()
+    await panel.locator('.thread-row').first().waitFor()
+    await p.waitForTimeout(400)
+    const other = panel.locator('.thread-row', { hasNotText: 'Live deal board' }).first()
+    await other.tap()
+    await expect.poll(() => p.evaluate(() => location.hash)).not.toBe(`#/c/${thread}`)
+    await expect.poll(() => p.locator('.side-panel, .sheet-layer').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
 
 // Discord's iPad stills and its iPhone film, which agree (HEAD-008).
 for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.phone], ['an iPad', { width: 1376, height: 1032 }, PAGE.ipad]] as const) {

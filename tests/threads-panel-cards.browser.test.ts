@@ -167,8 +167,9 @@ async function openPanel(p: Page, channel: string) {
   await p.locator('.chat-header button[aria-label="Threads"]').click()
   await panel(p).locator('.thread-row').first().waitFor()
 }
-async function openPanelOnPhone(p: Page, channel: string) {
-  await visit(p, `${origin}/#/c/${channel}`)
+// Among the options of a thread's page: its channel's threads (a channel's own page has them as a tab).
+async function openPanelOnPhone(p: Page, thread: string) {
+  await visit(p, `${origin}/#/c/${thread}`)
   await p.locator('.chat-header .chat-title').tap()
   await p.getByRole('button', { name: 'More options' }).tap()
   await p.locator('.sheet-item', { hasText: 'Threads' }).tap()
@@ -202,7 +203,7 @@ test.skipIf(!ready)('screenshots: the Threads panel beside #kimaki, on desktop a
   const context = await phone()
   const p = await context.newPage()
   try {
-    await openPanelOnPhone(p, kimaki.id)
+    await openPanelOnPhone(p, ids.tidy)
     await shot(p, `${stage}-phone`)
   } finally {
     await context.close()
@@ -324,7 +325,7 @@ test.skipIf(!after)('phone: the panel fits at 390 and 320 and a card opens its t
   const context = await phone()
   const p = await context.newPage()
   try {
-    await openPanelOnPhone(p, kimaki.id)
+    await openPanelOnPhone(p, ids.tidy)
     for (const width of [390, 320]) {
       await p.setViewportSize({ width, height: 844 })
       await card(p, ids.cache).locator('.ov-line').waitFor()
@@ -394,7 +395,7 @@ test.skipIf(!after)('phone: Threads, then a + that starts a thread at the end of
   const context = await phone()
   const p = await context.newPage()
   try {
-    await openPanelOnPhone(p, kimaki.id)
+    await openPanelOnPhone(p, ids.tidy)
     const body = panel(p).locator('.panel-body')
     expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     const head = (await panel(p).locator('.panel-head').boundingBox())!

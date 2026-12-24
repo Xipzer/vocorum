@@ -155,17 +155,17 @@ test.skipIf(!ready)('phone: a swipe back through the stack and a swipe to the li
 }, 90_000)
 
 test.skipIf(!ready)('phone: a sheet, a panel and settings take the keyboard down', async () => {
-  const page = await phone(a)
+  const page = await phone(demo.thread.id)
   // The chat's sheet.
   await type(page)
   await page.locator('.chat-header .chat-title').tap()
   await page.getByRole('button', { name: 'More options' }).tap()
-  await page.locator('.sheet').first().waitFor()
+  await page.locator('.sheet:not(.panel-sheet)').waitFor()
   expect(await field(page), 'a sheet').toBe(null)
   // A panel chosen from it, with the box holding the focus again as the sheet goes.
   await page.locator('.composer textarea').evaluate((el) => (el as HTMLTextAreaElement).focus())
-  await page.getByRole('menuitem', { name: 'Pinned messages' }).or(page.getByRole('button', { name: 'Pinned messages' })).first().tap()
-  await page.locator('.side-panel, .panel, [role=dialog]').first().waitFor()
+  await page.getByRole('menuitem', { name: 'Threads', exact: true }).tap()
+  await page.locator('.threads-panel').waitFor()
   await after(page)
   expect(await field(page), 'a panel').toBe(null)
   await page.context().close()

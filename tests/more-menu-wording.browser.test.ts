@@ -42,16 +42,17 @@ test.skipIf(!ready)("a computer: a thread's More menu uses Discord's words for D
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!ready)("a phone: the More on a thread's page uses Discord's words, Pinned Messages among them", async () => {
+test.skipIf(!ready)("a phone: the More on a thread's page uses Discord's words, and says nothing the page shows", async () => {
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     await p.locator('.chat-header .chat-title').filter({ visible: true }).first().tap()
     await p.getByRole('button', { name: 'More options' }).filter({ visible: true }).first().tap()
-    const items = p.locator('.sheet-layer .sheet .sheet-item')
+    const items = p.locator('.sheet-layer .sheet-item')
     await items.first().waitFor()
     const words = (await items.allInnerTexts()).map((t) => t.split('\n')[0]!.trim())
-    for (const name of ['Pinned Messages', 'Edit Thread', 'Copy Link']) expect(words).toContain(name)
+    for (const name of ['Edit Thread', 'Copy Link']) expect(words).toContain(name)
+    for (const name of ['Pinned Messages', 'Members', 'Search', 'Notifications']) expect(words).not.toContain(name)
     expect(words.filter((w) => OLD.test(w))).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)

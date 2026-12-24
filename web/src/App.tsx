@@ -52,7 +52,7 @@ import { invitesHere } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
-import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
+import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
@@ -2894,7 +2894,10 @@ function Navigation() {
 
 // Lists a message is opened from that come back on Back (Main, leftList).
 const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads'])
-type PanelState = { kind: 'search'; q?: string; channelId?: string; everywhere?: boolean; /** Opened from the channel page, and back to it. */ page?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null
+type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
+// What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
+const OVER_PAGE = new Set(['search', 'threads', 'links', 'agents', 'machines'])
+const staysUnder = (kind: string) => kind === 'search' || (isPhone() && OVER_PAGE.has(kind))
 type LeftList = { panel: NonNullable<PanelState>; route: string | null; entry: number; same: boolean }
 function DeleteNotices() {
   const notices = useDeletes().filter(e => e.state === 'failed' || (e.state === 'waiting' && !e.rows))
@@ -3216,11 +3219,17 @@ function Main() {
   useListSwipe(drawer && !linkSheet && !modal, closeDrawer)
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
-  const [asked, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  const [asked, askPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
   // To a guest there is only the chat, its page and a thread beside it.
   const panel = isGuest(store.data.state) && asked && asked.kind !== 'channel' && asked.kind !== 'split' ? null : asked
-  // The chat whose own page is open: alone, or on an iPad under the Search opened from it.
-  const pageOf = panel?.kind === 'channel' || (panel?.kind === 'search' && panel.page) ? panel.channelId : undefined
+  const setPanel = useCallback((next: PanelState | ((p: PanelState) => PanelState)) => askPanel((p) => {
+    const to = typeof next === 'function' ? next(p) : next
+    const from = p?.kind === 'channel' ? p.channelId : p?.from
+    return to && from && to !== p && staysUnder(to.kind) ? { ...to, from } : to
+  }), [])
+  const closeOver = () => setPanel((p) => (p?.from ? { kind: 'channel', channelId: p.from } : null))
+  // The chat whose own page is open: alone, or under what was opened from it.
+  const pageOf = panel?.kind === 'channel' ? panel.channelId : panel?.from
   const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
   const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.scheduledChannelId
   useEffect(() => {
@@ -3229,7 +3238,7 @@ function Main() {
     else sessionStorage.removeItem(SCHEDULED_KEY)
   }, [scheduledOpen])
   // A channel's own page is about the chat that is open: it goes when another one opens.
-  useEffect(() => setPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p)), [current])
+  useEffect(() => askPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p?.from && p.from !== current ? { ...p, from: undefined } : p)), [current])
   // The phone sheet restores its trigger itself. The full tablet page has
   // no sheet, so give an explicit Back its original title, without scrolling.
   const returnTitle = useRef<HTMLElement | null>(null)
@@ -3926,7 +3935,27 @@ function Main() {
       <OpenHereNotice />
       <ConfirmHereNotice />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
-      {panel?.kind === 'links' && <LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} />}
+      {pageOf && (() => {
+        const page = (
+        <ChannelPage
+          key={`cp${pageOf}`}
+          channelId={pageOf}
+          ctx={ctx}
+          onClose={() => {
+            if (!isPhone() && current === pageOf) returnTitle.current = document.querySelector('.app > .chat .chat-header .chat-title')
+            setPanel(null)
+          }}
+          onJump={(c, m) => { jump(c, m); setPanel(null) }}
+          onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }}
+          onOpenThread={openThread}
+          onCreate={() => startThread(pageOf)}
+          onSearch={() => setPanel({ kind: 'search', channelId: pageOf })}
+        />
+        )
+        // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
+        return isPhone() ? <PanelDrawer key={`cpd${pageOf}`} place={`cpd${pageOf}`} under={panel?.kind !== 'channel'} title={plain(store.channel(pageOf)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
+      })()}
+      {panel?.kind === 'links' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={closeOver} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} /></OverPage.Provider>}
       {panel?.kind === 'split' && channel && (() => {
         const thread = state.threads.find((t) => t.id === panel.channelId)
         if (!thread || thread.id === channel.id) return null
@@ -3953,37 +3982,14 @@ function Main() {
       })()}
       {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
-        <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={() => setPanel(null)}
+        <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={closeOver}
           onOpen={id => { closeFor(id); open(id) }} onForm={form => { setPanel(null); setDrawer(false); openForm(form) }} onJump={(c, m) => { closeFor(c); jump(c, m) }}
           services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { closeFor(id); open(id) }} />} />
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
-      {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openThread} onCreate={() => startThread(panel.channelId)} />}
+      {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={closeOver} onOpen={openThread} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
-      {pageOf && (() => {
-        const page = (
-        <ChannelPage
-          key={`cp${pageOf}`}
-          channelId={pageOf}
-          ctx={ctx}
-          onClose={() => {
-            if (!isPhone() && current === pageOf) returnTitle.current = document.querySelector('.app > .chat .chat-header .chat-title')
-            setPanel(null)
-          }}
-          onJump={(c, m) => { jump(c, m); setPanel(null) }}
-          onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }}
-          onOpenThread={openThread}
-          onCreate={() => startThread(pageOf)}
-          // An iPad's page stays where it is under its Search, whose way back is to the page.
-          onSearch={() => setPanel({ kind: 'search', channelId: pageOf, page: isTablet() })}
-          // The page goes first: the options open over the chat they are about.
-          onMore={() => { setPanel(null); requestAnimationFrame(() => sessionActions.options?.()) }}
-        />
-        )
-        // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
-        return isPhone() ? <PanelDrawer key={`cpd${pageOf}`} place={`cpd${pageOf}`} title={plain(store.channel(pageOf)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
-      })()}
-      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(panel.page && panel.channelId ? { kind: 'channel', channelId: panel.channelId } : null)} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} />}
+      {panel?.kind === 'search' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={closeOver} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} /></OverPage.Provider>}
       {panel?.kind === 'members' && (panel.modal && isPhone()
         ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
         : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}

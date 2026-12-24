@@ -249,10 +249,8 @@ test.skipIf(!ready)('a phone on its side: the rail, the header and a side panel 
   await expect.poll(async () => (await edges())[0]).toBeGreaterThanOrEqual(47)
   await page.reload()
   await page.locator('.chat-header .chat-title').filter({ visible: true }).first().waitFor()
-  // The header is the phone's on a touch screen (his ruling, as Discord's): Members is in the options.
-  await page.locator('.chat-header .chat-title').tap()
-  await page.getByRole('button', { name: 'More options' }).tap()
-  await page.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Members' }).tap()
+  // The header is the phone's on a touch screen, as Discord's: Search is the panel it opens itself.
+  await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
   await page.locator('.side-panel').waitFor()
   const [, right] = await edges()
   expect(right).toBeLessThanOrEqual(844 - 47)
