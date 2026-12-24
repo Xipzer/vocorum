@@ -17,7 +17,6 @@ import { ChannelType } from 'discord-api-types/v10'
 import { closeAside } from 'discord-digital-twin/src/aside'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
-import { PostedBy } from './posted-by.ts'
 import { Inbox } from './inbox.ts'
 import { envelopeSource, Writers } from './writers.ts'
 import { AttachmentStore } from './attachments.ts'
@@ -208,7 +207,6 @@ export class Hub {
   readonly boards: WorkspaceBoards
   readonly queues: AgentQueues
   readonly inbox: Inbox
-  readonly postedBy: PostedBy
   readonly writers: Writers
   readonly files: MessageFiles
   readonly events: ClientEvents
@@ -316,7 +314,6 @@ export class Hub {
     this.boards = new WorkspaceBoards(this)
     this.queues = new AgentQueues(this)
     this.inbox = new Inbox(this)
-    this.postedBy = new PostedBy(this)
     this.writers = new Writers(this)
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
@@ -371,12 +368,12 @@ export class Hub {
           const machine = this.activeBotTokens.get(input.clientKey)
           // What another computer's agent sent there does not make the chat that computer's.
           if (!envelopeSource(input.embeds ?? '')) await this.sessions.posted(input.channelId, machine)
-          if (!input.edit) await this.postedBy.note(input.messageId, input.channelId, machine)
           return this.boards.write(machine, input, write)
         },
         messageWriter: async ({ clientKey, channelId, content, embeds }) => {
           const machine = this.activeBotTokens.get(clientKey)
-          return machine ? this.writers.of({ machine, channelId, content, embeds }) : null
+          // A message never fails for the sake of a name.
+          return machine ? this.writers.of({ machine, channelId, content, embeds }).catch((error) => { console.error('[writer]', error); return null }) : null
         },
         channelMessageDelete: async (input, remove) => {
           const answer = await this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove)
@@ -617,7 +614,6 @@ export class Hub {
       await this.boards.init()
       await this.queues.init()
       await this.inbox.init()
-      await this.postedBy.init()
       await this.threadNames.start()
       await this.workspace.init()
       await this.planUsage.init()

@@ -42,7 +42,7 @@ beforeAll(async () => {
   t.config.semiTrusted = ['kiosk']
   saveConfig(t.paths, t.config)
   desk = await computer('desk', [t.config.guildId, room.id])
-  laptop = await computer('laptop', [room.id])
+  laptop = await computer('laptop', [room.id, t.config.guildId])
   kiosk = await computer('kiosk', [corner.id])
   ;[shop, login, sign] = [await thread(desk, 'Shop'), await thread(laptop, 'Login'), await thread(kiosk, 'Sign')]
   friend = (await memberDevice(t.hub, 'friend')).device
@@ -121,6 +121,15 @@ test('what waits in the queue says it too, to whoever may know', async () => {
   // Who may read there and not what the desk has.
   expect((await t.hub.queues.readFor('1300000000000000009', at)).items[0]!.from).toEqual({ kind: 'agent', name: 'CLI', writer: {} })
   await online.destroy()
+})
+
+test('a post without any mark, also in the project itself: the computer whose credential it is', async () => {
+  const at = await thread(desk, 'Rolls')
+  expect((await post(desk, at, { content: 'Printed.' })).author.writer).toBeUndefined()
+  for (const channel of [at, desk.project]) {
+    const { id } = await post(laptop, channel, { content: 'How many rolls are left?' })
+    expect(await writer(owner, channel, id)).toEqual({ machine: 'laptop' })
+  }
 })
 
 test('in a channel of nobody, the thread stays with the computer that works in it, whoever writes there', async () => {

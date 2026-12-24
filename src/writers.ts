@@ -58,13 +58,21 @@ export class Writers {
   /** Who a source is, as `machine` said it of something in this chat; null for the chat's own agent. */
   async from(machine: string, channelId: string, said: Source, sender?: string): Promise<Writer | null> {
     const source = machineTrust(this.hub.options.config, machine) === 'full' ? said : {}
-    const home = (await this.hub.inbox.machineIn(channelId)).machine
+    const home = await this.home(channelId)
     const thread = source.thread && source.thread !== channelId ? source.thread : undefined
     // By its thread first: Kimaki says the name the computer has for itself, which may not be the hub's.
     const by = sender ?? ((thread && (await this.hub.inbox.machineIn(thread)).machine) || this.hub.sessions.registered(source.machine) || machine)
     // In a chat that is no computer's, whoever writes there is its agent.
     const other = Boolean(home) && by.toLowerCase() !== home!.toLowerCase()
     return other || thread ? { machine: by, ...(thread && { thread }) } : null
+  }
+
+  // As the app names a chat's agent (machineOf in store.ts): by the category, else by who works in the thread.
+  private async home(channelId: string): Promise<string | null> {
+    const find = (id: string) => this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { type: true, name: true, parentId: true, guildId: true } })
+    let at = await find(channelId)
+    while (at && at.type !== 4 && at.parentId) at = await find(at.parentId)
+    return (at?.type === 4 ? this.hub.sessions.machineOf(at.name ?? '', at.guildId) : null) ?? this.hub.sessions.worksIn(channelId) ?? (await this.hub.inbox.machineIn(channelId)).machine
   }
 
   /** As this person may have it: the thread and the computer only if he may know of them. */
