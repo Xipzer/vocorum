@@ -175,10 +175,17 @@ export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + nam
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 
+// What Kimaki says under such a prompt, on its last lines.
+const NOTE = /^-# (?:Merged into one queued message|No longer queued|Still queued, see below|Removed from queue|Edited|One message deleted|News, starts no run)$/
+
 /** What another agent wrote, as its own words: a prompt the chat's bot wrote out for it (Kimaki's formatEcho) is small print
- *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. */
-export const agentWords = (content: string) => !content.startsWith('-# » ') ? content : content.split('\n')
-  .filter((line) => !/^-# (Queued at position \d|from .+ · (thread|session) )/.test(line)).map((line) => line.replace(/^-# /, '')).join('\n').replace(/^» (\*\*[^*\n]+:\*\*)?\s*/, '')
+ *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. `notes`: what Kimaki says of it stays, as the small line it is. */
+export function agentWords(content: string, notes = false): string {
+  if (!content.startsWith('-# » ')) return content
+  const lines = content.split('\n').filter((line) => !/^-# (Queued at position \d|from .+ · (thread|session) )/.test(line))
+  const words = lines.findLastIndex((line, i) => i === 0 || !NOTE.test(line)) + 1
+  return [lines.slice(0, words).map((line) => line.replace(/^-# /, '')).join('\n').replace(/^» (\*\*[^*\n]+:\*\*)?\s*/, ''), ...(notes ? lines.slice(words) : [])].join('\n')
+}
 
 /** The words of a message for one line: another agent's without the marks of the bot that wrote them out, also when it is not known which one it was. */
 export const lineWords = (content: string, writer?: object) => (writer || WRITTEN.test(content) ? agentWords(content) : content)

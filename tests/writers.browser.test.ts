@@ -338,3 +338,21 @@ for (const view of ['desktop', 'phone'] as const) test.skipIf(!ready || Boolean(
     await context.close()
   } finally { await t.hub.mirror.machineBot('den', { discord_user_id: '960000000000000012', name: 'Home PC' }) }
 }, 90_000)
+
+test.skipIf(!ready)('what Kimaki says under such a prompt is a small grey line, not one of its words', async () => {
+  const merged = await thread(studio, 'Brake lights')
+  await post(studio, merged, 'The brakes are done.')
+  await post(studio, merged, `-# » **CLI:** Yes, put them in now.\n-# Tell the garden\`s thread too.\n-# from studio · thread ${login}\n-# Merged into one queued message`)
+  await post(studio, merged, `-# » **CLI:** Edited\n-# Edited\n-# The horn is louder.\n-# from studio · thread ${login}\n-# News, starts no run`)
+  const { page, context } = await open('phone', merged, 'The brakes are done')
+  await page.locator('.message', { hasText: 'horn is louder' }).waitFor()
+  if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, 'phone-notes.png') }) }
+  if (!process.env['WR_WEB']) {
+    const small = page.locator('.agent-words .subtext')
+    expect(await small.allTextContents()).toEqual(['Merged into one queued message', 'News, starts no run'])
+    const look = (e: Element) => { const s = getComputedStyle(e); return { size: parseFloat(s.fontSize), color: s.color } }
+    const [note, words] = [await small.first().evaluate(look), await page.locator('.agent-words .paragraph').first().evaluate(look)]
+    expect([note.size < words.size, note.color !== words.color]).toEqual([true, true])
+  }
+  await context.close()
+}, 60_000)

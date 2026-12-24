@@ -875,7 +875,7 @@ export function AgentWords({ text, ctx }: { text: string; ctx: MarkdownContext }
   }, [open, text])
   return (
     <div className={`agent-words${open ? ' open' : ''}${long ? ' long' : ''}`} onClick={byWords}>
-      <div ref={words} className="agent-words-text"><Markdown text={agentWords(text)} ctx={ctx} runFooter={false} /></div>
+      <div ref={words} className="agent-words-text"><Markdown text={agentWords(text, true)} ctx={ctx} runFooter={false} /></div>
       {(long || open) && (
         <button className="agent-words-fold" aria-expanded={open} onClick={(e) => refold(e.currentTarget.previousElementSibling as HTMLElement, () => setOpen(!open), open ? 'foot' : 0)}>
           <Icon name="chevron" size={14} />{open ? 'Show less' : 'Show all'}
