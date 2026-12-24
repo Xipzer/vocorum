@@ -148,18 +148,63 @@ fn open_elsewhere(home: &Home, url: Url) {
 
 /// A file of the hub goes to Downloads and is shown there; the page hears how it goes ("saves", protocol.rs).
 async fn download(home: &Home, url: Url) {
-  static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-  let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+  let id = next_save();
   let name = download_name(url.path_segments().and_then(|mut s| s.next_back()).unwrap_or(""));
   home.event("vocorum:save", serde_json::json!({ "id": id, "state": "saving", "name": name }));
   match to_downloads(home, &url, &name).await {
     Ok(target) => {
-      let text = |part: Option<&std::ffi::OsStr>| part.map(|p| p.to_string_lossy().into_owned());
-      home.event("vocorum:save", serde_json::json!({ "id": id, "state": "saved", "name": text(target.file_name()), "folder": text(target.parent().and_then(|p| p.file_name())) }));
+      home.event("vocorum:save", saved(id, &target));
       use tauri_plugin_opener::OpenerExt;
       let _ = home.app.opener().reveal_item_in_dir(&target);
     }
     Err(why) => home.event("vocorum:save", serde_json::json!({ "id": id, "state": "failed", "name": name, "why": why })),
+  }
+}
+
+/// His Downloads folder, made where it is not there. A Linux desktop that names none has it in his home folder, as browsers do.
+fn downloads(home: &Home) -> Option<std::path::PathBuf> {
+  let paths = home.app.path();
+  let dir = paths.download_dir().or_else(|_| paths.home_dir().map(|h| h.join("Downloads"))).ok()?;
+  let _ = std::fs::create_dir_all(&dir);
+  Some(dir)
+}
+
+fn next_save() -> u64 {
+  static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+  NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn saved(id: u64, target: &std::path::Path) -> serde_json::Value {
+  let text = |part: Option<&std::ffi::OsStr>| part.map(|p| p.to_string_lossy().into_owned());
+  serde_json::json!({ "id": id, "state": "saved", "name": text(target.file_name()), "folder": text(target.parent().and_then(|p| p.file_name())) })
+}
+
+/// What the web view saves by itself, a file the page made ("Save audio" of a voice note not sent): the page hears of it
+/// as of a hub's file. A Mac's web view does not say at the end where the file went, so that is kept from its start.
+#[cfg(desktop)]
+fn own_download(home: &Home, going: &Mutex<Vec<(Url, u64, std::path::PathBuf)>>, event: tauri::webview::DownloadEvent) {
+  use tauri::webview::DownloadEvent;
+  let mut going = going.lock().unwrap();
+  match event {
+    DownloadEvent::Requested { url, destination } => {
+      // The web view's own choice there is the folder the app was started in.
+      #[cfg(target_os = "linux")]
+      if let (Err(_), Some(dir), Some(name)) = (home.app.path().download_dir(), downloads(home), destination.file_name()) {
+        *destination = free_name(&dir, &name.to_string_lossy());
+      }
+      let id = next_save();
+      home.event("vocorum:save", serde_json::json!({ "id": id, "state": "saving", "name": destination.file_name().map(|n| n.to_string_lossy()) }));
+      going.push((url, id, destination.clone()));
+    }
+    DownloadEvent::Finished { url, path, success } => {
+      let Some(at) = going.iter().position(|(of, ..)| *of == url) else { return };
+      let (_, id, target) = going.remove(at);
+      let target = path.unwrap_or(target);
+      home.event("vocorum:save", if success { saved(id, &target) } else {
+        serde_json::json!({ "id": id, "state": "failed", "name": target.file_name().map(|n| n.to_string_lossy()) })
+      });
+    }
+    _ => {}
   }
 }
 
@@ -174,6 +219,18 @@ fn not_saved(error: &std::io::Error) -> &'static str {
   }
 }
 
+/// `name` in `dir`, or with a number where that is taken.
+fn free_name(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+  let mut target = dir.join(name);
+  let mut n = 1;
+  while target.exists() {
+    let (stem, ext) = name.rsplit_once('.').map(|(s, e)| (s.to_string(), format!(".{e}"))).unwrap_or((name.to_string(), String::new()));
+    target = dir.join(format!("{stem} ({n}){ext}"));
+    n += 1;
+  }
+  target
+}
+
 async fn to_downloads(home: &Home, url: &Url, name: &str) -> Result<std::path::PathBuf, &'static str> {
   let hub = home.hub().ok_or("hub")?;
   let path_and_query = match url.query() {
@@ -184,14 +241,8 @@ async fn to_downloads(home: &Home, url: &Url, name: &str) -> Result<std::path::P
   if !response.status().is_success() {
     return Err(if matches!(response.status().as_u16(), 403 | 404 | 410) { "gone" } else { "hub" });
   }
-  let dir = home.app.path().download_dir().map_err(|_| "folder")?;
-  let mut target = dir.join(name);
-  let mut n = 1;
-  while target.exists() {
-    let (stem, ext) = name.rsplit_once('.').map(|(s, e)| (s.to_string(), format!(".{e}"))).unwrap_or((name.to_string(), String::new()));
-    target = dir.join(format!("{stem} ({n}){ext}"));
-    n += 1;
-  }
+  let dir = downloads(home).ok_or("folder")?;
+  let target = free_name(&dir, name);
   // Written to disk as it arrives, so a file of any size never sits whole in memory; it takes its
   // name only once complete.
   let part = target.with_file_name(format!("{}.part", target.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
@@ -345,6 +396,10 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
       if own_origin(url) || workspace_origin_url(url) || sites::is_proxy(&handle.label, url) {
         return true;
       }
+      // Linux's asks here for a download of a file the page made too, and saves nothing on a no.
+      if cfg!(target_os = "linux") && url.scheme() == "blob" && Url::parse(url.path()).is_ok_and(|made| own_origin(&made)) {
+        return true;
+      }
       open_elsewhere(&handle, url.clone());
       false
     })
@@ -376,7 +431,14 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
     .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
     // Windows: its Ctrl and wheel; the keys are the app's own everywhere (zoom.rs).
     .zoom_hotkeys_enabled(cfg!(windows))
-    .disable_drag_drop_handler();
+    .disable_drag_drop_handler()
+    .on_download({
+      let (home, going) = (home.clone(), Mutex::default());
+      move |_, event| {
+        own_download(&home, &going, event);
+        true
+      }
+    });
   Ok(builder)
 }
 
@@ -1577,6 +1639,19 @@ mod tests {
     assert_eq!(not_saved(&ErrorKind::StorageFull.into()), "full");
     assert_eq!(not_saved(&ErrorKind::PermissionDenied.into()), "folder");
     assert_eq!(not_saved(&ErrorKind::NotFound.into()), "folder");
+  }
+
+  #[test]
+  fn a_taken_name_gets_a_number_before_its_ending() {
+    let dir = std::env::temp_dir().join(format!("vocorum-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(free_name(&dir, "note.m4a"), dir.join("note.m4a"));
+    for taken in ["note.m4a", "note (1).m4a", "note"] {
+      std::fs::write(dir.join(taken), "").unwrap();
+    }
+    assert_eq!(free_name(&dir, "note.m4a"), dir.join("note (2).m4a"));
+    assert_eq!(free_name(&dir, "note"), dir.join("note (1)"));
+    std::fs::remove_dir_all(&dir).unwrap();
   }
 
   #[test]
