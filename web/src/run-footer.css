@@ -2,7 +2,7 @@
 .meta-line.run-footer {
   --gap: 14px;
   margin-left: calc(-1 * var(--gap));
-  clip-path: inset(-6px -6px -6px calc(var(--gap) - 4px));
+  clip-path: inset(-24px -24px -24px calc(var(--gap) - 4px));
   > span { padding-left: var(--gap); }
   .run-dot { display: inline-block; width: var(--gap); margin-left: calc(-1 * var(--gap)); text-align: center; }
 }
