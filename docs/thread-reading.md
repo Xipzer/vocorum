@@ -14,6 +14,9 @@ With the machine's hub bot credential, both `GET`:
   Two of them are for the person to choose from. In a chat others read, only threads that all of them may read are looked through;
   a thread that somebody named there himself comes with its number and name alone.
 
+A bot that does this says `reads-threads` in its hello. The app finds the word beside `projects`, in `features` of
+that computer in `machines` (`/client/overview`, `MACHINES_UPDATE`), while its bot is connected. A semi-trusted computer never has it.
+
 Messages hold the words, embeds, buttons and file names. Keys are covered, and a link to a file opens nothing by itself.
 
 ## Who may read

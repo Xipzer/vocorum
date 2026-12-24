@@ -62,6 +62,20 @@ test('a machine shows "projects" once its Kimaki says it can, and is asked for i
   expect(await t.hub.machineProjects.list(MACHINE)).toEqual(listed)
 })
 
+test('a machine shows "reads-threads" while its Kimaki says it, and never one that is trusted by half', async () => {
+  const said = (features: string[]) => botCall('/hub/hello', 'POST', { features })
+  await said(['projects'])
+  await waitFor(async () => JSON.stringify((await machine())?.features) === '["projects"]')
+  await said(['projects', 'reads-threads'])
+  await waitFor(async () => (await machine())?.features?.includes('reads-threads'))
+  expect((await machine())?.features).toEqual(['projects', 'reads-threads'])
+  t.config.semiTrusted = [MACHINE]
+  expect((await t.hub.sessions.machines()).find((m) => m.name === MACHINE)?.features).toEqual(['projects'])
+  t.config.semiTrusted = []
+  await said(['projects'])
+  await waitFor(async () => !(await machine())?.features?.includes('reads-threads'))
+})
+
 test('a new project: its folder name is made from what he typed; a taken one is 409, nothing to make of it 400', async () => {
   answer = [200, { channel_id: '456', directory: '/srv/work/my-big-app' }]
   const made = await call(owner, `/client/machines/${MACHINE}/projects`, { method: 'POST', json: { name: '  My Big  App! ' } })

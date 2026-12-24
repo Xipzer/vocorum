@@ -13,6 +13,7 @@ import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
 import { threadModel, type ThreadModel } from './thread-model.ts'
+import { READS_THREADS_FEATURE } from './thread-reading.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
@@ -60,7 +61,7 @@ export type SessionSummary = {
 export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, ...state }: SessionSummary): SessionSummary {
   return { ...state, ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
-// features: what its Kimaki can do for the app ("projects": machine-projects.ts).
+// features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts).
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
 
 export type LiteMessage = {
@@ -811,6 +812,8 @@ export class Sessions {
       const key = bot && `${bot.clientId}:${bot.secretHash}`
       // On its way back after a restart of the hub: what it can do is as it was.
       const then = this.hub.carried.holds(name) ? this.machinesThen.find((m) => m.name === name) : undefined
+      const reads = this.hub.queues.connected(name) ? this.hub.threadReading.offered(name, key) : then?.features?.includes(READS_THREADS_FEATURE)
+      const can = [...(key && this.hub.machineProjects.available(name, key) ? [PROJECTS_FEATURE] : []), ...(reads ? [READS_THREADS_FEATURE] : [])]
       return {
         name,
         online: key ? connected.has(key) || this.hub.carried.holds(name) : null,
@@ -818,7 +821,7 @@ export class Sessions {
         ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
         ...(then?.features && { features: then.features }),
         ...(then?.agent_guilds && { agent_guilds: then.agent_guilds }),
-        ...(key && this.hub.machineProjects.available(name, key) && { features: [PROJECTS_FEATURE] }),
+        ...(can.length > 0 && { features: can }),
         ...(agentGuilds.has(name.toLowerCase()) && { agent_guilds: agentGuilds.get(name.toLowerCase())! }),
       }
     }

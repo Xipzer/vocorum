@@ -18,6 +18,9 @@ import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
 import { bestMatches, namedIn, plain } from './thread-find.ts'
 
+/** In a bot's hello, and in `features` of its computer in the app's `machines`. */
+export const READS_THREADS_FEATURE = 'reads-threads'
+
 // Said for every no, by who reads the asking chat alone: what the thread is, or whether it is, is not told by the words.
 const NO = 'Not found, or not readable from this chat.'
 const NO_SHARED = 'Not found, or not everybody here may see it. The user can point at it here with # or its link (again, if others wrote since), or ask in a thread of his own.'
@@ -101,6 +104,11 @@ export class ThreadReading {
     const limit = query.has('limit') ? Number(query.get('limit')) : 50
     if (!Number.isInteger(limit) || limit < 0 || limit > MOST_MESSAGES) throw new HttpError(400, `limit must be a number from 0 to ${MOST_MESSAGES}`)
     return this.chat(machine, from, thread, { before, limit })
+  }
+
+  /** Whether the app may say that this computer's agents read a thread somebody points at. */
+  offered(machine: string, key?: string) {
+    return machineTrust(this.hub.options.config, machine) !== 'semi' && this.hub.queues.hasFeature(machine, READS_THREADS_FEATURE, key)
   }
 
   // A thread shown on Discord has a number there too.
