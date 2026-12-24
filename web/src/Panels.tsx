@@ -2,6 +2,7 @@
 // message search and a channel's pins. Plus the mentions inbox view.
 
 import { keptTab, useKeepTab } from './tab-memory.ts'
+import { useFirstRows } from './late-rows.ts'
 import { keepFrom, keepPlace, placeFor, restorePlace, takePlace, usePlaceBack, type ListPlace } from './list-place.ts'
 import { BotTag, GuestTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
@@ -1718,7 +1719,6 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  if (tab === 'scheduled') return <ScheduledPanel onClose={entry.back} onJump={onJump} onOpen={onOpen} />
   // A phone: Discord's Notifications page. What asks for him first (requests he answers in place,
   // reminders due), then Recent Activity, newest first: mentions and agents waiting on him or failed,
   // each a notification row (Notifications.tsx); a hold has Remove Notification and the rest.
@@ -1741,7 +1741,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       const who = s.machine ? machineName(s.machine) : 'An agent'
       // Keyed by what it asks (its occurrence) and whose it is, as the alert rows: a new question is a
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
-      return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
+      return { at: Date.parse(s.since) || 0, id: s.ask?.messageId ?? `session:${s.id}`, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
         avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m)] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
@@ -1749,7 +1749,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={m?.message.content || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || s.error}
       </NotificationItem> }
     }),
-    ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
+    ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
       extra={[
         // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
         ...(canDismiss ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => {
@@ -1762,13 +1762,18 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         } } satisfies RowAction] : []),
         readOrNot(m),
       ]} /> })),
-  ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
+  ].sort((a, b) => b.at - a.at).concat(alerts.sections.flatMap(section => section.rows.map(a => ({ at: 0, id: a.identity, node: (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="apps" size={24} /></span>}
       did={a.failed ? 'flagged a failed run in' : 'flagged a question in'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
       actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
       {a.text}
     </NotificationItem>
-  )))) : []
+  ) })))) : []
+  // The place he comes back to is drawn at once, with a screen below it; gone from the list, all of it is.
+  const kept = returning.current ? activity.findIndex(a => a.id === returning.current!.id) : undefined
+  const rows = useFirstRows(page, activity.length, kept === undefined ? 0 : kept < 0 ? Infinity : kept + 14)
+  const held = rows < activity.length
+  if (tab === 'scheduled') return <ScheduledPanel onClose={entry.back} onJump={onJump} onOpen={onOpen} />
   const phoneBody = (
     <StillRows className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
       {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
@@ -1778,9 +1783,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
       </>}
       {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
-      {activity}
+      {activity.slice(0, rows).map(a => a.node)}
       {drawn.mentions && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
-      {reading ? <>
+      {held ? null : reading ? <>
         {activity.length === 0 && <div className="panel-section notif-section"><Outlines of="head" /></div>}
         <Outlines of="notice" rows={8} label="Loading inbox" />
       </> : <>

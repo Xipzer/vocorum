@@ -75,3 +75,21 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
     },
   }
 }
+
+// The lowest row of such a list, in px.
+const LOW = 72
+
+/** How many of a page's `total` rows to draw: a screen of them as it comes in, the rest below them a few at a time once
+ * nothing moves. `need`: rows that must be there at once, for the place he left. */
+export function useFirstRows(on: boolean, total: number, need = 0) {
+  const [few, setFew] = useState(() => (on ? Math.ceil(innerHeight / LOW) : Infinity))
+  // Once drawn a row stays, also when his place is given back and needs nothing any more.
+  const most = useRef(0)
+  const shown = (most.current = Math.max(few, need, most.current))
+  useEffect(() => {
+    if (!total || few === Infinity) return
+    if (shown >= total) return setFew(Infinity)
+    return whenStill(() => startTransition(() => setFew(shown + STEP)))
+  }, [few, shown, total])
+  return shown
+}
