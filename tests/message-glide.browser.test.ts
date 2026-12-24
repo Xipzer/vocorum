@@ -341,6 +341,8 @@ test.skipIf(!behaviour)('the page asked for further up lands while a message com
     const list = p.locator('.app > .chat .chat-history')
     await list.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true })); el.scrollTop = 200 })
     await asked
+    // The list waits for it: one only read ahead is not put in once he has gone back.
+    await expect.poll(() => list.getAttribute('data-prepending')).toBe('true')
     await list.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: 9000, bubbles: true })); el.scrollTop = el.scrollHeight })
     await p.waitForTimeout(500)
     const more = await thread.send(LINES)
