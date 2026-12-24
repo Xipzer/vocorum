@@ -75,6 +75,8 @@ export type Unheard = { id: string; from: string }
 /** The hub's THREAD_ANSWER: the text of `block` from `offset` on; `run` null: the run ended. */
 type Answer = { thread_id: string; run: string | null; block?: unknown; offset?: unknown; text?: unknown }
 
+// From the end of a run to its last message.
+const LAST_WORDS_MS = 3000
 // How his turns are known when they come back from the hub as his messages.
 const NONCE = 'talk-'
 // A newer Kimaki says in the nonce of the agent's words which message they answer.
@@ -382,7 +384,12 @@ export class TalkBot {
         return
       }
       lived.over = true
-      if (!room.cut) this.endOfLived(room, m.id, m.content)
+      if (!room.cut) {
+        if (text) room.live?.posted(text)
+        room.live?.flush()
+        this.endOfLived(room, m.id, m.content)
+      }
+      if (room.live && room.run === null) this.endLive(room, room.live)
       // What of it is still changed is not said either.
       room.before = m.id
       return
@@ -418,11 +425,9 @@ export class TalkBot {
     if (run === null) {
       room.run = null
       const { live } = room
-      room.live = null
-      if (!live || room.cut) return
-      live.flush()
-      room.open = null
-      void room.loop.endReply()
+      // Its last words may stand only in its last message, which comes now.
+      if (live?.over) this.endLive(room, live)
+      else if (live) setTimeout(() => this.endLive(room, live), LAST_WORDS_MS)
       return
     }
     room.run = run
@@ -436,6 +441,15 @@ export class TalkBot {
       room.held = null
     }
     room.live.write(block, Number(offset) || 0, text)
+  }
+
+  private endLive(room: Room, live: LiveReply) {
+    if (room.live !== live) return
+    room.live = null
+    if (room.cut) return
+    live.flush()
+    room.open = null
+    void room.loop.endReply()
   }
 
   // Why it could not go on stands in its last message alone.

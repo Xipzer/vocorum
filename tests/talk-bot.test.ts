@@ -669,6 +669,44 @@ test('the answer is said as it is written, once, and what the posted messages ad
   }
 }, 60_000)
 
+test('the run is over before its last words are told: they are said from its last message, once, and what he heard counts', async () => {
+  const unheard: Array<string[] | undefined> = []
+  const post = t.hub.api.postMessage.bind(t.hub.api)
+  t.hub.api.postMessage = (v, channel, body, how) => (unheard.push(how?.unheard), post(v, channel, body, how))
+  const room = await talk()
+  try {
+    says('How many legs has a spider?')
+    await known('How many legs has a spider?')
+    await writes('e1', 'a', 0, '')
+    await stops('e1')
+    await wait(200)
+    await answers('A spider has eight legs.', HIS_FOOTER)
+    await waitFor(() => said.length === 1)
+    says('And where does it live?')
+    await known('And where does it live?')
+    // Cut off in a word; the message comes first, the news of the end after it.
+    await writes('e2', 'a', 0, 'It lives in a web. It is ma')
+    await answers('It lives in a web. It is made of silk.', HIS_FOOTER)
+    await stops('e2')
+    await waitFor(() => said.length === 3)
+    await wait(3500)
+    expect(said).toEqual(['A spider has eight legs.', 'It lives in a web.', 'It is made of silk.'])
+    await waitFor(() => Date.now() - room.heard.last > 1000)
+    says('Thank you.')
+    await known('Thank you.')
+    expect(unheard.at(-1) ?? []).toEqual([])
+    // No message comes: what was written is said all the same.
+    await writes('e3', 'a', 0, 'You are welcome')
+    await stops('e3')
+    await waitFor(() => said.length === 4)
+    expect(said[3]).toBe('You are welcome')
+  } finally {
+    t.hub.api.postMessage = post
+    await answers(FOOTER)
+    await room.leave()
+  }
+}, 60_000)
+
 test('written on after his turn stopped it: not said; and the agent learns what of it he has not heard', async () => {
   const unheard: Array<string[] | undefined> = []
   const post = t.hub.api.postMessage.bind(t.hub.api)

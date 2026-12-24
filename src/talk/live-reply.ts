@@ -34,9 +34,18 @@ export class LiveReply {
     this.settle()
   }
 
-  /** A part of it stands in the thread, whole: "Let me look:" is said now, and not after the look. */
+  /** A part of it stands in the thread, whole: "Let me look:" is said now, and not after the look. The last words are
+   *  often in no writing: the run was over before they were told. They are taken from here. */
   posted(text: string) {
     this.there = bare(text)
+    const [id, block] = [...this.blocks].at(-1) ?? []
+    if (id && block) {
+      const written = bare([...this.blocks.values()].map((b) => readable(b.text)).join(''))
+      const has = overlap(written, this.there)
+      if (!written.includes(this.there) && has >= Math.min(SURE, bare(block.text).length)) {
+        this.write(id, block.text.replace(/[^\p{L}\p{N}]+$/u, '').length, text.slice(has ? upTo(text, has - 1) + 1 : 0))
+      }
+    }
     this.settle()
   }
 
@@ -51,6 +60,15 @@ export class LiveReply {
   flush() {
     this.sentences.flush()
   }
+}
+
+// So many letters that end what was written and begin what was posted are the same place, and no chance.
+const SURE = 20
+
+function overlap(written: string, posted: string): number {
+  let n = Math.min(written.length, posted.length)
+  while (n && !written.endsWith(posted.slice(0, n))) n--
+  return n
 }
 
 const bare = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '')
