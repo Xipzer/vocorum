@@ -2832,7 +2832,7 @@ class Store {
     const index = list.findIndex((c) => c.id === channel.id)
     // Told again with nothing new in it (an import names every thread): nothing is drawn for it.
     const held = list[index]
-    if (held && (Object.keys(channel) as Array<keyof Channel>).every((k) => held[k] === channel[k] || JSON.stringify(held[k]) === JSON.stringify(channel[k]))) return
+    if (held && (Object.keys(channel) as Array<keyof Channel>).every((k) => held[k] === channel[k] || JSON.stringify(held[k]) === JSON.stringify(channel[k]))) return void this.toldAgain.add(held)
     const merged = index >= 0 ? { ...list[index], ...channel } : channel
     const next = index >= 0 ? list.map((c, i) => (i === index ? merged : c)) : [...list, merged]
     this.set({ state: { ...state, [key]: next } })
@@ -2908,7 +2908,8 @@ class Store {
 
   // Reads started on the same thread object can finish in either order.
   // A page proving the absence of a row the installed page still contained
-  // is newer. Any intervening thread update replaces the installed object.
+  // is newer. Any intervening thread update replaces the installed object, or names it as told again.
+  private toldAgain = new WeakSet<Channel>()
   private threadRepairs = new WeakMap<Channel, { installed: Channel; change: ThreadRepair; removed: string; present: Set<string> }>()
 
   // A single-message 404 can also mean a different reader. Only a new,
@@ -2964,7 +2965,7 @@ class Store {
       const newest = card.last_message_id
       if (newest !== null && (typeof newest !== 'string' || !/^\d{1,20}$/.test(newest))) return
       const prior = this.threadRepairs.get(thread)
-      if (prior && channel !== prior.installed) return
+      if (prior && (channel !== prior.installed || this.toldAgain.has(prior.installed))) return
       if (prior && !prior.present.has(id)) {
         // Reverse arrival: this page still names the reply whose absence
         // installed the current card. Its exact count at the same old tip
@@ -2997,6 +2998,7 @@ class Store {
       const change = { thread: base, last: tipId, access, card, preview }
       if (!this.repairThread(change)) return
       const installed = this.channel(channelId)!
+      this.toldAgain.delete(installed)
       const present = new Set(rows.map(m => m.id))
       if (newest) present.add(newest)
       this.threadRepairs.set(thread, { installed, change, removed: id, present })
