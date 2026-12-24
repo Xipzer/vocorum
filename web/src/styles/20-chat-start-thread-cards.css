@@ -103,9 +103,9 @@ a.crumb-parent:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The words shorten themselves; the line cuts nothing, or the ring of a working dot at its edge is cut with it. */
 .thread-card-name {
   white-space: nowrap;
-  overflow: hidden;
 }
 .thread-card-count {
   flex: none;
