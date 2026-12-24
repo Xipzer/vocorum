@@ -149,6 +149,11 @@ test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('a restore
     await expect(restore(empty, from)).rejects.toThrow(/EACCES/)
     expect(fs.readdirSync(empty.root)).toEqual([])
     expect(fs.readdirSync(work).filter((name) => name.startsWith('kept.before-restore-'))).toEqual([])
+    const copy = vi.spyOn(fs, 'copyFileSync').mockImplementation(() => { throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' }) })
+    try {
+      await expect(restore(target, from, { replace: true })).rejects.toThrow('is full. Free some space there, then try again. The hub that was here is back as it was.')
+    } finally { copy.mockRestore() }
+    expect(held()).toEqual(before)
   } finally { fs.rmSync(from, { recursive: true, force: true }) }
 })
 
@@ -285,7 +290,7 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   fs.writeFileSync(path.join(poor.root, 'passes.db'), 'x')
   fs.cpSync(path.join(work, 'b1'), broken, { recursive: true })
   const copy = vi.spyOn(fs, 'copyFileSync').mockImplementation(() => { throw new Error('ENOSPC') })
-  await expect(restore(poor, broken, { replace: true })).rejects.toThrow('ENOSPC')
+  await expect(restore(poor, broken, { replace: true })).rejects.toThrow('back as it was')
   copy.mockRestore()
   expect(fs.readdirSync(work).filter((name) => name.startsWith('poor.before-restore-'))).toEqual([])
   expect(fs.existsSync(path.join(poor.root, 'passes.db'))).toBe(true)

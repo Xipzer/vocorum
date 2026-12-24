@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
+import { diskFull, FULL } from './disk-room.ts'
 import type { DockStore } from './dock.ts'
 import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 import { movePaths, type MadeIn } from './moved-paths.ts'
@@ -449,6 +450,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 })
       fs.renameSync(movedAside, root)
     } else if (begun) for (const name of fs.readdirSync(root)) if (name !== OWNER_FILE) fs.rmSync(path.join(root, name), { recursive: true, force: true, maxRetries: 10 })
+    if (diskFull(error)) throw new Error(`${FULL}${movedAside ? ' The hub that was here is back as it was.' : ''}`, { cause: error })
     throw error
   } finally {
     releaseFolder(paths, 'restore')
