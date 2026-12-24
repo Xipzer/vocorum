@@ -72,6 +72,14 @@ for (const [device, size, how] of SIZES) {
       const row = (id: string) => `.sidebar .channel[data-nav="${id}"]`
       await expect.poll(async () => (await menu(row(pins[1]!))).filter((r) => r.icon).map((r) => r.label)).toEqual(expect.arrayContaining(['Remove from Favorites', 'Move pin up', 'Move pin down']))
       await menu(row(f.demo.website.id))
+      // Rows without an icon too, whatever stands at their end.
+      if (size === 'phone') {
+        await p.locator('.sidebar .channel').filter({ hasText: 'website' }).first().click()
+        await p.locator('.chat-header .chat-title').click()
+        await p.getByRole('button', { name: /^(Notifications|Mute)/ }).first().click()
+        await p.locator('.sheet-item', { hasText: 'Notification Settings' }).waitFor()
+        await expect.poll(async () => new Set((await cards(p)).flat().map((r) => r.at)).size, { timeout: 5000 }).toBe(1)
+      }
     } finally { await p.context().close() }
   }, 60_000)
 }
