@@ -71,7 +71,8 @@ test.skipIf(!ready || !clip || engine === 'webkit')('a film he has just sent kee
     await p.keyboard.press('Enter')
     const video = p.locator('.chat .message').filter({ hasText: 'A film from here' }).locator('.video-attachment video')
     await expect.poll(() => video.evaluate((v) => [(v as HTMLVideoElement).videoWidth, (v as HTMLVideoElement).readyState >= 2]), { timeout: 15_000 }).toEqual([320, true])
-    expect(await video.getAttribute('src')).toMatch(/^blob:/)
+    // The row of the sending gives way to the hub's, which takes the same file.
+    await expect.poll(() => video.getAttribute('src')).toMatch(/^blob:/)
     // Drawn again, it opens on the frame taken from it, not on a dark box.
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await video.waitFor({ state: 'detached' })
