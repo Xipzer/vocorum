@@ -14,7 +14,11 @@ commands you will use on the hub.
 These cover every server and open over what you are reading: from the title bar on
 a computer, from the bar under the channel list on a phone.
 
-- **Agents** lists the sessions that run, wait, failed or finished. **Waiting** has
+- **Agents** opens on **Today**: what waits for you, what failed, what is being worked on
+  and what got done since midnight, a line for each thread. A script reads it off the chats, no
+  model writes it: a finished run is told in the first sentence its agent ended with. Press a
+  line to go to those words, its arrow for the rest of the thread's day. **Running** and
+  **Failed** have the runs with their controls. **Waiting** has
   those that need an answer, such as a question with buttons, and you can answer them
   there. **Scheduled** lists your reminders and scheduled messages.
 - **Machines** shows each machine with its load, services and log, and the accounts

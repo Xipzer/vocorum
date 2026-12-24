@@ -46,7 +46,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
   try {
     down.add('fleet').add('live').add('log')
     await start()
-    for (const tab of ['Running', 'Waiting', 'Failed', 'Done'] as const) {
+    for (const tab of ['Today', 'Running', 'Waiting', 'Failed'] as const) {
       const panel = await show(tab)
       await panel.getByRole('alert').waitFor()
       expect(await panel.getByRole('alert').innerText()).toContain("Couldn't load the agents.")

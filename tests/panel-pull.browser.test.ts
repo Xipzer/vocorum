@@ -30,7 +30,7 @@ const SURFACES: Surface[] = [
   // A phone's Inbox is Discord's Notifications page: a row has no buttons and the page no tabs,
   // so its head's More and Bookmarks stand for the control and the tab.
   { name: 'inbox', open: user('inbox'), host: '.inbox-panel', row: '.notif-open', control: '.inbox-panel .panel-head [aria-label="More"]', tab: '.inbox-panel .panel-head [aria-label="Bookmarks"]' },
-  { name: 'agents', open: user('agents'), host: '.agents-panel', row: '.ov-main', control: '.agents-panel .panel-body button:has-text("Stop")', tab: '.agents-panel [role=tab]:not([aria-selected=true])' },
+  { name: 'agents', open: async (p) => { await user('agents')(p); await p.getByRole('tab', { name: 'Running' }).tap() }, host: '.agents-panel', row: '.ov-main', control: '.agents-panel .panel-body button:has-text("Stop")', tab: '.agents-panel [role=tab]:not([aria-selected=true])' },
   { name: 'machines', open: user('machines'), host: '.machines-panel', row: '.db-machine-words', control: '.db-machine-acts button', tab: '.machines-panel [role=tab]:not([aria-selected=true])' },
   { name: 'threads', open: page('Threads'), host: '.sheet-layer .sheet', row: '.thread-open', control: '.create-thread', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },
   { name: 'members', open: page(), host: '.sheet-layer .sheet', row: '.sheet-layer .member', control: '.invite-row', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },

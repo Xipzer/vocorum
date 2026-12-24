@@ -5,6 +5,7 @@
 // stale_after_s, or for a job that sets none, three of its own recent intervals: a dead script or a
 // dead machine cannot say so.
 
+import type { TodayReply } from './today-types.ts'
 import type http from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { HttpError } from './auth.ts'
@@ -244,6 +245,17 @@ export class Jobs {
     const jobs = rows.rows.map((r) => this.open.get(key(thread, (JSON.parse(String(r['json'])) as Job).id))?.job ?? (JSON.parse(String(r['json'])) as Job))
     const rank = (j: Job) => (ended(j.state) ? 1 : 0)
     return { jobs: jobs.sort((a, b) => rank(a) - rank(b) || (b.ended_at ?? b.started_at) - (a.ended_at ?? a.started_at)) }
+  }
+
+  /** How far the work of each of these threads is: its job that said something last, where one runs and counts. */
+  running(may: ReadonlySet<string>) {
+    const out: TodayReply['jobs'] = {}, at: Record<string, number> = {}
+    for (const { job } of this.open.values()) {
+      if (job.state !== 'running' || job.value === null || !may.has(job.thread_id) || (at[job.thread_id] ?? 0) > job.updated_at) continue
+      at[job.thread_id] = job.updated_at
+      out[job.thread_id] = { label: job.label, value: job.value, max: job.max, unit: job.unit }
+    }
+    return out
   }
 
   // The thread is gone, or the message a card stood for.

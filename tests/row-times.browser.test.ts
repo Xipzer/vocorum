@@ -1,7 +1,7 @@
 // On touch a row's time stands straight after its header's words, on the same line, never at the row's
 // far edge or beside its buttons (as the Inbox's age stands after its title,
 // inbox-ages). Every row of ours with a header and a time, on a phone and an iPad: an Agents row (Running,
-// Waiting, Failed, Done) in the Agents panel and on the Dashboard page, and a queued message. A title
+// Waiting, Failed, Today's from before today) in the Agents panel and on the Dashboard page, and a queued message. A title
 // shorter than its place (project, machine) keeps its time beside it all the same.
 
 import type { Locator, Page } from 'playwright-core'
@@ -42,7 +42,7 @@ const overview = () => {
     // A title shorter than its place.
     { id: '8005', title: 'Fix', machine: 'Studio', project: 'archive-importer-for-the-reports', state: 'waiting', since, question: 'Light or dark?' },
     { id: '8003', title: 'Move site to static hosting', machine: 'Studio', project: 'archive-importer', state: 'failed', since },
-    { id: '8004', title: 'Tidy the changelog', machine: 'Studio', project: 'archive-importer', state: 'done', since, lastMessageId: '123456789012345678' },
+    { id: '8004', title: 'Tidy the changelog', machine: 'Studio', project: 'archive-importer', state: 'done', since: new Date(now - 2 * 86_400_000).toISOString(), lastMessageId: '123456789012345678' },
   ] }
 }
 
@@ -81,7 +81,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Fix'), beside('Release notes for 2.4')])
       await tab(/^Failed/)
       expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Move site to static hosting')])
-      await tab(/^Done/)
+      await tab(/^Today/)
       expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Tidy the changelog')])
       await tab(/^Running/)
       expect(await times(panel.locator('.run-row'), '.ov-title', '.ov-age')).toEqual([beside('Fix the flaky gateway test')])

@@ -1,6 +1,6 @@
 // A touch row's one or two most used actions stand on the row as buttons a finger reaches (44pt), and
 // the hold menu keeps them with the rest (HoldRow's `quick`). The rows
-// that have them: Agents Waiting, Failed and Done (Dismiss, the one row and its one action), a bookmark (Remind Me, Remove Bookmark), a reminder
+// that have them: Agents Waiting, Failed and Today's unopened ones (Dismiss, the one row and its one action), a bookmark (Remind Me, Remove Bookmark), a reminder
 // (Cancel Reminder), a scheduled message (Cancel Message), a queued prompt (Delete, and Edit before it
 // on his own message), a job (Cancel Job), a recent search and a shared attachment (Remove). The other
 // rows have none: a Running row (it has Stop), and every kind that is Discord's own, which a
@@ -50,7 +50,7 @@ const sessions = [
   { id: '8001', title: 'Fix the flaky gateway test', machine: 'Studio', state: 'busy', since: NOW },
   { id: '8002', title: 'Release notes for 2.4', machine: 'Studio', state: 'waiting', since: NOW, question: 'Which version name?' },
   { id: '8003', title: 'Move site to static hosting', machine: 'Studio', state: 'failed', since: NOW },
-  { id: '8004', title: 'Tidy the changelog', machine: 'Studio', state: 'done', since: NOW, lastMessageId: '123456789012345678' },
+  { id: '8004', title: 'Tidy the changelog', machine: 'Studio', state: 'done', since: new Date(Date.now() - 2 * 86_400_000).toISOString(), lastMessageId: '123456789012345678' },
 ]
 
 // A row's quick buttons (read until they are so: a panel or a dialog that slides in has its rows where they
@@ -83,16 +83,16 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       if (phone && drawer) await p.getByRole('button', { name: 'Channels' }).first().tap()
       return p
     }
-    // Agents: Waiting, Failed and Done have Dismiss; a Running row has none; a scheduled message has Cancel Message.
+    // Agents: Waiting, Failed and what Today has from before today have Dismiss; a Running row has none; a scheduled message has Cancel Message.
     let p = await open(undefined, true, true)
     try {
       await p.locator('.user-panel > .agents-button').tap()
       const panel = p.locator('.agents-panel')
       const rows = panel.locator('.hold-row[data-hold]')
-      for (const tab of [/^Waiting/, /^Failed/, /^Done/]) {
+      for (const tab of [/^Waiting/, /^Failed/, /^Today/]) {
         await panel.getByRole('tab', { name: tab }).tap()
         await rows.first().waitFor()
-        await expect.poll(() => quick(rows.first()), { message: String(tab) }).toEqual([button('dismiss', 'Dismiss', 28)])
+        await expect.poll(() => quick(rows.first()), { message: String(tab) }).toEqual([button('dismiss', 'Dismiss', String(tab) === '/^Today/' ? 26 : 28)])
       }
       await panel.getByRole('tab', { name: /^Running/ }).tap()
       await rows.first().waitFor()

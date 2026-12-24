@@ -99,6 +99,7 @@ import { ThreadBackgroundReader } from './thread-background.ts'
 import { ThreadStepsReader } from './thread-steps.ts'
 import { WorkspaceItems } from './workspace-items.ts'
 import { PlanUsage } from './plan-usage.ts'
+import { Today } from './today.ts'
 import { postSpoken, TALK_MACHINE } from './talk-post.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 import { usage } from './usage/server.ts'
@@ -271,6 +272,7 @@ export class Hub {
   passes: Passes
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
+  readonly today: Today
   readonly api: ClientApi
   readonly attempts = new Attempts(() => this.store)
   private readonly adminToken: string
@@ -496,6 +498,7 @@ export class Hub {
     this.siteRelay = new WorkspaceRelay(this)
     this.workspace.sites.relay = this.siteRelay
     this.planUsage = new PlanUsage(this)
+    this.today = new Today(this)
     this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)

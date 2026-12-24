@@ -17,7 +17,7 @@ const sessions = [
   { id: '123456789012345672', title: 'Pick the cover art', machine: 'Studio', state: 'waiting', since: NOW, ask: { text: 'Which cover?', messageId: '123456789012345602' } },
   { id: '123456789012345673', title: 'Fix the flaky gateway test', machine: 'Studio', state: 'busy', since: NOW },
   { id: '123456789012345674', title: 'Move site to static hosting', machine: 'Studio', state: 'failed', since: NOW },
-  { id: '123456789012345675', title: 'Tidy the changelog', machine: 'Studio', state: 'done', since: NOW, lastMessageId: '123456789012345699' },
+  { id: '123456789012345675', title: 'Tidy the changelog', machine: 'Studio', state: 'done', since: new Date(Date.now() - 2 * 86_400_000).toISOString(), lastMessageId: '123456789012345699' },
 ]
 const open = async (size: { width: number; height: number }, touch: boolean) => {
   const p = await f.page(size, { theme: 'dark' }, touch ? { touch: true, ios: true } : undefined)
@@ -53,8 +53,8 @@ test.skipIf(!behaviour)('a desktop: Dismiss offers Undo, which brings every row 
     await p.locator('.agents-button').click()
     await panel.getByRole('tab', { name: /^Waiting/ }).click()
     await expect.poll(() => titles(p)).toEqual(['Release notes for 2.4', 'Pick the cover art'])
-    // A finished run: Dismiss also reads it; Undo puts its row back.
-    await panel.getByRole('tab', { name: /^Done/ }).click()
+    // A run finished before today: Dismiss also reads it; Undo puts its row back.
+    await panel.getByRole('tab', { name: /^Today/ }).click()
     const done = panel.locator('.ov-item', { hasText: 'Tidy the changelog' })
     await done.hover()
     await done.getByRole('button', { name: 'Dismiss' }).click()

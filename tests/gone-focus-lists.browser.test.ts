@@ -38,6 +38,7 @@ test.skipIf(!ready)('Agents, Running: a run dismissed by the keyboard gives the 
     await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [], sessions: runs(), server_time_ms: Date.now() } }))
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.agents-button').click()
+    await p.getByRole('tab', { name: 'Running' }).click()
     const rows = p.locator('.agents-panel .run-row')
     await rows.first().waitFor()
     await rows.first().hover()

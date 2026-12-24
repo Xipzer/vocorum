@@ -200,6 +200,7 @@ export function isToolOnly(m: LiteMessage) {
 function text(m: LiteMessage) {
   return [m.content, containerText(coverBoxes(m.components))].filter(Boolean).join('\n')
 }
+export const wordsOf = text
 
 function choicesOf(m: LiteMessage): Choice[] | undefined {
   const all: any[] = []
@@ -544,6 +545,11 @@ export class Sessions {
     return this.registered(this.postedBy.get(channelId))
   }
 
+  /** Who the agents' messages are by: the hub's bot, and the machines' own on Discord. */
+  agentAuthors() {
+    return [this.hub.options.config.botUserId, ...this.byDiscordBot.keys()]
+  }
+
   summaryOf(id: string): SessionSummary | undefined {
     return this.summaries.get(id)
   }
@@ -762,7 +768,7 @@ export class Sessions {
   private async lookOlder(channelId: string) {
     if (this.older.has(channelId) || this.models.get(channelId)?.provider) return
     this.older.set(channelId, null)
-    const authors = [this.hub.options.config.botUserId, ...this.byDiscordBot.keys()]
+    const authors = this.agentAuthors()
     const where = { channelId, authorId: { in: authors }, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) } }
     const footer = await this.prisma.message.findFirst({ where: { ...where, content: { startsWith: '-# *', contains: '% ⋅ ' } }, orderBy: { id: 'desc' }, select: { id: true, content: true } })
     const named = await this.prisma.message.findMany({
@@ -885,7 +891,7 @@ export function machineName(category: string, botMachines: string[] = [], aliase
   return aliases[kimaki[1]!.trim().toLowerCase()] ?? kimaki[1]!.trim()
 }
 
-function deliveryOf(extra: string | null): Pick<LiteMessage, 'delivery' | 'outcome'> {
+export function deliveryOf(extra: string | null): Pick<LiteMessage, 'delivery' | 'outcome'> {
   if (!extra?.includes('"delivery"')) return {}
   try {
     const parsed = JSON.parse(extra) as { delivery?: unknown; delivery_outcome?: unknown }

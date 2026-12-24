@@ -3,6 +3,7 @@
 // client routes under /client/x/<id>/ (after the device session, Origin and
 // identity checks every client route gets). Public Vocorum ships none.
 
+import type { Outcome } from './today-types.ts'
 import type http from 'node:http'
 import type { Surfaces } from './usage/allow.ts'
 import type { Viewer } from './client-api.ts'
@@ -18,6 +19,8 @@ export type HubExtension = {
   // undefined: not this extension's path. null answers 204, anything else is sent as JSON.
   // The viewer is anyone with a device session: check who they are (access.isHubOwner, access.can).
   handleClient?(req: http.IncomingMessage, pathname: string, viewer: Viewer): Promise<unknown>
+  /** Work of agents that is in place, for the Today board (today.ts): known, not guessed, with the thread it was done in. */
+  outcomes?(since: number): Promise<Outcome[]>
 }
 
 export type HubExtensionFactory = (hub: Hub) => HubExtension

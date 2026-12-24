@@ -37,7 +37,7 @@ import { useWaits } from './Overview.tsx'
 import { openForm } from './open-forms.ts'
 import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
-import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
+import { agentTabs, DashboardPanel, firstAgentTab, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
 import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { useRowLight } from './arrivals.ts'
 import { keptTab } from './tab-memory.ts'
@@ -419,8 +419,8 @@ function useBarItems(): BarItem[] {
   return [
     { kind: 'agents', name: 'Agents', icon: 'robot', label: waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents', count: waiting, open: () => {
       // His own last tab, unless an agent began waiting since he last had Agents open: then Waiting.
-      const tab = keptTab('agents', AGENT_TABS, waits.keys)
-      show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
+      const tab = keptTab('agents', agentTabs(), waits.keys)
+      show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : firstAgentTab(), chosen: false })
     } },
     { kind: 'machines', name: 'Machines', icon: 'server', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies.length, open: () => {
       // The same: what went wrong since he last had Machines open takes him to its tab, where its count stands too.

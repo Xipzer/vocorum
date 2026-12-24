@@ -53,6 +53,8 @@ const listeners = new Set<() => void>()
 const subscribe = (notify: () => void) => { listeners.add(notify); return () => { listeners.delete(notify) } }
 const requestKey = (s: SessionSummary) => s.state === 'waiting' && s.ask ? `${s.since}:${s.ask.messageId}` : s.since
 const visible = (s: SessionSummary) => dismissed[s.id] !== s.since && dismissed[s.id] !== requestKey(s)
+/** Finished, not opened since, and not dismissed. */
+export const isUnopened = (s: SessionSummary, seen: Record<string, string>) => s.state === 'done' && visible(s) && snowflakeGt(s.lastMessageId, seen[s.id])
 const keep = (next: Record<string, string>) => {
   dismissed = next
   for (const notify of listeners) notify()
@@ -237,7 +239,8 @@ const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
 const DONE_SHOWN = 4
 
 // One list of Agents. Memoised: the panel around it is drawn again for its tabs and counts, and none of that is in these rows.
-export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List }) {
+// `before`: only what finished before then, as the last part of Today, which says itself when there is nothing.
+export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only, before }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List; before?: number }) {
   drawn('overview')
   const { sessions, read: how } = useSessionsRead()
   const failed = useFleetFailed(), away = useAwaySaid()
@@ -277,7 +280,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   // Before the hub's answer the forms are known and his agents' questions are those of earlier.
   const waits = useMemo(() => how === 'now' ? waitsNow : byAge([...waitsNow, ...Object.values(sessions).filter((s) => s.state === 'waiting' && visible(s) && !waitsNow.some((w) => w.id === s.id)).map((s): Wait => ({ id: s.id, at: s.since, session: s, forms: NO_FORMS }))]), [waitsNow, sessions, how])
   const now = only === 'waiting' ? [] : Object.values(sessions)
-    .filter((s) => s.state === only && visible(s) && (only !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
+    .filter((s) => (only === 'done' ? isUnopened(s, seen) : s.state === only && visible(s)) && (!before || Date.parse(s.since) < before))
     .sort((a, b) => b.since.localeCompare(a.since))
   // Agents that rest while what they left running goes on: under those at work, not one of them.
   const beside = only === 'busy' ? Object.values(sessions).filter((s) => inBackground(s) && s.state !== 'busy').sort((a, b) => b.since.localeCompare(a.since)) : NO_SESSIONS
@@ -318,8 +321,8 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
     {undo.length > 0 && at.current && createPortal(<PanelNotice text={undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`} offer={offer}
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
-      {failed && <PanelError reads={readFleetAgain}>Couldn't load the agents.</PanelError>}
-      {!shown.length && !beside.length && how === 'not yet' ? !failed && <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
+      {failed && !before && <PanelError reads={readFleetAgain}>Couldn't load the agents.</PanelError>}
+      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>
@@ -327,10 +330,10 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
             {beside.length > 0 && <h3><BackgroundSign className="ov-section-icon" />In the background · <span className="num">{beside.length}</span></h3>}
             {beside.map((s) => <BesideRow key={s.id} session={s} names={names} onOpen={onOpen} />)}
           </> : <>
-            <h3>
+            {before ? <h3 className="db-list-head">Before today, not opened <span className="num">{shown.length}</span></h3> : <h3>
               <Icon name={icon} size={16} className="ov-section-icon" />
               {title} · <span className="num">{shown.length}</span>
-            </h3>
+            </h3>}
             {only === 'waiting' ? waits.map((w) => (w.session
               ? <Row key={`${w.id}:${requestKey(w.session)}`} session={w.session} forms={w.forms} {...row(w.id)} />
               : <FormsRow key={w.id} wait={w} {...row(w.id)} />

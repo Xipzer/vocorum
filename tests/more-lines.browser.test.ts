@@ -22,7 +22,7 @@ async function fleet(p: Page, machines: Array<{ name: string; online: boolean }>
     const like = reply.sessions[0]!
     await r.fulfill({ json: { ...reply,
       machines: machines.map((m) => ({ waiting: 0, running: 0, failed: 0, ...m })),
-      sessions: states.map((state, i) => ({ ...like, ask: undefined, activity: undefined, id: String(BigInt(like.id) + BigInt(i + 1)), title: `Session ${i + 1}`, state, machine: machines[0]?.name ?? null, since: new Date(Date.now() - (i + 1) * 60_000).toISOString() })) } })
+      sessions: states.map((state, i) => ({ ...like, ask: undefined, activity: undefined, id: String(BigInt(like.id) + BigInt(i + 1)), title: `Session ${i + 1}`, state, machine: machines[0]?.name ?? null, since: new Date(Date.now() - (state === 'done' ? 2 * 86_400_000 : 0) - (i + 1) * 60_000).toISOString() })) } })
   })
 }
 
@@ -45,11 +45,11 @@ test.skipIf(!behaviour)('Unreads and Mentions: the line starts where the message
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('Agents, Done: Show more starts where the rows\' titles do', async () => {
+test.skipIf(!behaviour)('Agents, Today: Show more of what finished before today starts where the rows\' titles do', async () => {
   const p = await f.page('desktop', {})
   await fleet(p, [{ name: 'maple', online: true }], Array(6).fill('done'))
   await f.go(p, NO_CHAT)
-  await openDashboardTab(p, 'Done')
+  await openDashboardTab(p, 'Today')
   const more = p.locator('.ov-more')
   await more.waitFor()
   expect(await left(more)).toBe(await left(p.locator('.ov-section.done .ov-title').last()))
@@ -61,7 +61,7 @@ for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop',
     const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
     await fleet(p, [{ name: 'maple', online: true }, { name: 'cedar', online: true }, { name: 'birch', online: false }], ['busy', 'waiting', ...Array(6).fill('done')])
     await f.go(p, size === 'phone' ? '#/channels' : NO_CHAT)
-    await openDashboardTab(p, 'Done', size === 'phone')
+    await openDashboardTab(p, 'Today', size === 'phone')
     await p.locator('.ov-more').scrollIntoViewIfNeeded()
     await still(p, `more-agents-${size}-${theme}`)
     if (size === 'desktop') {

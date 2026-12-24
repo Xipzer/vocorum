@@ -35,7 +35,7 @@ for (const phone of [false, true]) {
       const agents = { button: p.locator('.agents-button'), panel: p.locator('.agents-panel') }
       await expect.poll(() => agents.button.locator('.count-badge').allTextContents()).toEqual(['1'])
       const drawers = [
-        { ...agents, pick: 'Done', first: '' },
+        { ...agents, pick: 'Failed', first: '' },
         { button: p.locator('.machines-button'), panel: p.locator('.machines-panel'), pick: 'Logs', first: '' },
         // A phone's Inbox has no tabs to keep (as Discord's Notifications): its one page every time.
         ...phone ? [] : [{ button: p.locator('.inbox-button').first(), panel: p.locator('.inbox-panel'), pick: 'Unreads', first: '' }],
@@ -56,12 +56,12 @@ for (const phone of [false, true]) {
         await expect.poll(() => selected(d.panel)).toContain(d.pick)
         await shut(d)
         await open(d)
-        // Agents too: the agent that waits was waiting when he left, so his Done comes back.
+        // Agents too: the agent that waits was waiting when he left, so his Failed comes back.
         expect(await selected(d.panel)).toContain(d.pick)
         await shut(d)
       }
       expect(drawers[0]!.first).toContain('Waiting')
-      // Another agent begins waiting: Waiting wins once, then his Done comes back. (A live event:
+      // Another agent begins waiting: Waiting wins once, then his Failed comes back. (A live event:
       // the test kit's WebKit windows get none, so there the unit test covers this step.)
       if (engine !== 'webkit') {
         const fresh = { ...ask, id: f.demo.website.id, title: 'Publish the preview', since: new Date().toISOString(), ask: { text: 'Publish now?', messageId: '102' } }
@@ -72,7 +72,7 @@ for (const phone of [false, true]) {
         expect(await selected(agents.panel)).toContain('Waiting')
         await shut(agents)
         await open(agents)
-        expect(await selected(agents.panel)).toContain('Done')
+        expect(await selected(agents.panel)).toContain('Failed')
         await shut(agents)
       }
       // Five steady minutes on, though the wall clock went back, every drawer forgets.

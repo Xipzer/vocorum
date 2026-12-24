@@ -11,6 +11,7 @@ import { EmbeddedPanels, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump 
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
 import { OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
+import { hasToday, TodayBody } from './Today.tsx'
 import { liveRows } from './live-rows.ts'
 import { useScrollAnchor } from './scroll-anchor.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
@@ -172,8 +173,10 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
 }
 
 // Only the visible tab watches a machine, log or account feed.
-type AgentTab = Exclude<SessionSummary['state'], 'idle'> | 'scheduled'
-export const AGENT_TABS: readonly AgentTab[] = ['busy', 'waiting', 'failed', 'done', 'scheduled']
+type AgentTab = Exclude<SessionSummary['state'], 'idle'> | 'scheduled' | 'today'
+// Today has what got done too, so it takes the place of Done where the hub can tell it.
+export const agentTabs = (): readonly AgentTab[] => (hasToday() ? ['today', 'busy', 'waiting', 'failed', 'scheduled'] : ['busy', 'waiting', 'failed', 'done', 'scheduled'])
+export const firstAgentTab = (): AgentTab => agentTabs()[0]!
 // `chosen: false`: the tab was picked for him (Waiting while something waits), so it is not his last tab.
 // This filters the viewer's schedules, including those in a chat they lost.
 // App uses `channelId` for panels that follow or close with the current chat.
@@ -244,23 +247,22 @@ function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?:
 
 type DashboardActions = { onClose: () => void; onOpen: Open; onForm: (form: OpenForm) => void; onJump: Jump; show: (view: DashboardView) => void }
 // What arrives or leaves by itself does not move the rows he is reading.
-function AgentList({ list, onOpen, onForm }: { list: Exclude<AgentTab, 'scheduled'> } & Pick<DashboardActions, 'onOpen' | 'onForm'>) {
+function AgentList({ list, onOpen, onForm, onJump }: { list: Exclude<AgentTab, 'scheduled'> } & Pick<DashboardActions, 'onOpen' | 'onForm' | 'onJump'>) {
   const body = useRef<HTMLDivElement>(null)
   useScrollAnchor(body)
-  return <div ref={body} className="panel-body" {...liveRows}><OverviewBody only={list} onOpen={onOpen} onForm={onForm} /></div>
+  return <div ref={body} className="panel-body" {...liveRows}>{list === 'today' ? <TodayBody onOpen={onOpen} onForm={onForm} onJump={onJump} /> : <OverviewBody only={list} onOpen={onOpen} onForm={onForm} />}</div>
 }
 
 function AgentTabs({ view, onOpen, onForm, onJump, onClose, show }: DashboardActions & { view: Extract<DashboardView, { kind: 'agents' }> }) {
-  const { tab = 'busy', scheduledChannelId: channelId } = view
+  const today = useStore(hasToday), { scheduledChannelId: channelId } = view
+  const tab = !view.tab || (view.tab === 'done' && today) || (view.tab === 'today' && !today) ? firstAgentTab() : view.tab
   const waiting = useWaits().rows.length
+  const names: Record<AgentTab, ReactNode> = { today: 'Today', busy: 'Running', waiting: <>Waiting <CountBadge count={waiting} /></>, failed: 'Failed', done: 'Done', scheduled: 'Scheduled' }
   return <>
-    <div className="panel-meta dashboard-tabs"><PanelTabs<AgentTab> instant label="Agents" value={tab} onChange={next => show({ kind: 'agents', tab: next })} tabs={[
-      { id: 'busy', label: 'Running' }, { id: 'waiting', label: <>Waiting <CountBadge count={waiting} /></> }, { id: 'failed', label: 'Failed' }, { id: 'done', label: 'Done' },
-      { id: 'scheduled', label: 'Scheduled' },
-    ]} /></div>
+    <div className="panel-meta dashboard-tabs"><PanelTabs<AgentTab> instant label="Agents" value={tab} onChange={next => show({ kind: 'agents', tab: next })} tabs={agentTabs().map((id) => ({ id, label: names[id] }))} /></div>
     {tab === 'scheduled' ? <EmbeddedPanels value>
       <ScheduledPanel key={channelId ?? 'all'} opening={view} channelId={channelId} onOpen={onOpen} onJump={onJump} onClose={onClose} />
-    </EmbeddedPanels> : <AgentList key={tab} list={tab} onOpen={onOpen} onForm={onForm} />}
+    </EmbeddedPanels> : <AgentList key={tab} list={tab} onOpen={onOpen} onForm={onForm} onJump={onJump} />}
   </>
 }
 
@@ -270,7 +272,7 @@ export function DashboardPanel({ view, services, ...actions }: DashboardActions 
   const waits = useWaits(), { broken } = useServiceCounts(), oldCopies = useCopyTrouble()
   // Each notes what it showed him as needing him, so only a wait begun since then takes Agents to Waiting, and only a
   // service or a copy gone wrong since then takes Machines to its tab.
-  useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), view.chosen !== false, agents ? waits.keys : [...broken, ...oldCopies])
+  useKeepTab(view.kind, view.tab ?? (agents ? firstAgentTab() : 'stats'), view.chosen !== false, agents ? waits.keys : [...broken, ...oldCopies])
   return (
     <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'server'} kind={view.kind} anchor={`.${view.kind}-button, .user-panel-more`} onClose={actions.onClose}>
       {view.kind === 'agents' ? <AgentTabs {...actions} view={view} />
