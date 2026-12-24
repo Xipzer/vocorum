@@ -2,7 +2,7 @@
   "name": "vocorum",
   "version": "0.1.0",
   "private": true,
-  "description": "Your AI agents, on your own computer, run from your phone. A private Discord for you and your bots.",
+  "description": "The command centre for your AI agents. See, direct and control all of them, on all your computers, from your phone or your desktop.",
   "type": "module",
   "bin": {
     "vocorum": "./bin/vocorum.js"
