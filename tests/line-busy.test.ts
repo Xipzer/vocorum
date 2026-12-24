@@ -1,0 +1,95 @@
+// The app's one line to the hub is full, and it answers a small question itself: no connection. That is a wait, not a failure.
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { HubState } from '../web/src/api.ts'
+import type { LoadRecord } from '../web/src/load-record.ts'
+
+const LOST = "Can't reach the hub. Check the connection and try again."
+const full = (reason: string | null = null) => new Response(JSON.stringify({ error: LOST, reason }), { status: 502 })
+let answers: Array<() => Response>, asked: string[]
+beforeEach(() => {
+  vi.resetModules()
+  vi.useFakeTimers()
+  asked = []
+  const saved = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) })
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout: (...a: Parameters<typeof setTimeout>) => setTimeout(...a), clearTimeout: (t: number) => clearTimeout(t) }))
+  vi.stubGlobal('fetch', async (path: string) => { asked.push(path); return (answers.length > 1 ? answers.shift()! : answers[0]!)() })
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+const hub = (id: string) => ({ me: { id }, bot: { id: '20' }, input_guild_id: '12' }) as unknown as HubState
+async function page(away = false) {
+  const { bindInput } = await import('../web/src/input-owner.ts')
+  bindInput(hub('31'))
+  const at = await import('../web/src/api.ts'), record = await import('../web/src/load-record.ts'), told: LoadRecord[] = [], is = { away }
+  at.awayBy(() => is.away)
+  record.onLoadRecord((r) => told.push(r))
+  return { bindInput, told, is, seen: record.errorSeen, ...at }
+}
+const outcome = (p: Promise<unknown>) => { const o: { found?: unknown; failed?: number } = {}; p.then((v) => { o.found = v }, (e: { status: number }) => { o.failed = e.status }); return o }
+
+test.each([null, 'no-connection'])('is asked again until it has its turn, and only the wait is told (reason %s)', async (reason) => {
+  answers = [() => full(reason), () => full(reason), () => new Response('{"found":1}')]
+  const { call, told } = await page(), it = outcome(call('/client/search?q=heron'))
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(it).toEqual({ found: { found: 1 } })
+  expect(asked).toHaveLength(3)
+  expect(told).toMatchObject([{ k: 'load-wait', s: 'line', c: 3 }])
+})
+
+test('fails at once with the hub away, and as it goes away', async () => {
+  answers = [() => full()]
+  const { call, is, told, seen } = await page(true)
+  const first = outcome(call('/client/search?q=heron'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(first).toEqual({ failed: 502 })
+  expect(asked).toHaveLength(1)
+  seen({} as Element)
+  expect(told).toMatchObject([{ k: 'load-error', s: 'away', c: 1 }])
+  is.away = false
+  const second = outcome(call('/client/search?q=heron'))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(second).toEqual({})
+  is.away = true
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(second).toEqual({ failed: 502 })
+})
+
+test("what the hub itself answers is an answer, and a change or a look whether the hub is there goes once", async () => {
+  const { call, fetchFile } = await page()
+  for (const [status, body] of [[502, { error: 'Studio did not answer.' }], [502, { error: LOST, reason: 'machine-away' }], [500, { error: LOST }], [404, { error: 'Unknown message' }]] as const) {
+    answers = [() => new Response(JSON.stringify(body), { status })]
+    asked = []
+    const it = outcome(call('/client/search?q=heron')), file = fetchFile('/attachments/1/a.png')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(it).toEqual({ failed: status })
+    expect((await file).status).toBe(status)
+    expect(asked).toHaveLength(2)
+  }
+  answers = [() => full()]
+  asked = []
+  const all = [outcome(call('/client/auth/status', { once: true })), outcome(call('/app/x', { method: 'POST' }))]
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(all).toEqual([{ failed: 502 }, { failed: 502 }])
+  expect(asked).toHaveLength(2)
+})
+
+test('ends with its asker: called off, another account, and after three minutes', async () => {
+  answers = [() => full()]
+  const { bindInput, call } = await page(), stop = new AbortController()
+  const off = outcome(call('/client/a', { signal: stop.signal })), late = outcome(call('/client/b'))
+  await vi.advanceTimersByTimeAsync(1000)
+  stop.abort()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(off).toHaveProperty('failed')
+  await vi.advanceTimersByTimeAsync(170_000)
+  expect(late).toEqual({})
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(late).toEqual({ failed: 502 })
+  const other = outcome(call('/client/c'))
+  await vi.advanceTimersByTimeAsync(100)
+  bindInput(hub('32'))
+  answers = [() => new Response('{"found":1}')]
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(other).toEqual({ failed: 502 })
+})

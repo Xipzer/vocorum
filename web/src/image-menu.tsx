@@ -2,6 +2,7 @@
 // Save Image, then Copy Media Link and Open Media Link. A right click on a picture stops here
 // and never opens its message's menu (Chat.tsx skips targets inside [data-media-menu]).
 
+import { fetchFile } from './api.ts'
 import { useRef, useState, type ReactNode } from 'react'
 import { beginCopy, showCopyResult } from './clipboard.tsx'
 import { attachmentPath, exportFile, saveInApp } from './media-export.tsx'
@@ -27,7 +28,7 @@ export const readable = (url: string) => /^(blob|data):/.test(url) || new URL(ur
 
 // The clipboard takes PNG: other formats are drawn onto a canvas first.
 async function png(url: string): Promise<Blob> {
-  const response = await fetch(url)
+  const response = await fetchFile(url)
   if (!response.ok) throw new Error('Could not load this image')
   const blob = await response.blob()
   if (blob.type === 'image/png') return blob
@@ -109,7 +110,7 @@ const DRAWABLE = /\.(png|jpe?g|webp|heic|heif|bmp|avif)$/i
 
 /** The picture as a file, for the editor. */
 export async function pictureFile(url: string, name: string): Promise<File> {
-  const response = await fetch(url)
+  const response = await fetchFile(url)
   if (!response.ok) throw new Error('Could not load this image')
   const blob = await response.blob()
   return new File([blob], name, { type: blob.type })

@@ -244,7 +244,7 @@ test.skipIf(!enabled)('retained Workspace: loss of history hides private answers
     expect(await pop.getAttribute('data-mode')).toBe('full')
     expect(await note.inputValue()).toBe('Still here')
     await pop.locator('.wsp-title').click()
-    await p.route(list, r => r.fulfill({ status: 503 }), { times: 1 })
+    await p.route(list, r => r.fulfill({ status: 500 }), { times: 1 })
     history = false
     await check()
     expect.soft(await p.locator('.sheet-item', { hasText: 'Review plan' }).count()).toBe(0)

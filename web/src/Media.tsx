@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { playOnOpen } from './display.ts'
-import { api, ApiError } from './api.ts'
+import { api, ApiError, fetchFile } from './api.ts'
 import { store, useAccessScope, useStore } from './store.ts'
 import { can, P } from './perms.ts'
 import { Dialog } from './Dialog.tsx'
@@ -35,6 +35,7 @@ import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onBack, onReconnect, useFailed } from './hub-away.ts'
+import { errorSeen } from './load-record.ts'
 import { FormError, PanelError } from './ErrorNote.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
@@ -905,12 +906,15 @@ const standsIn = (id: string, src: string) => {
   return hasPreview(id, 1) && (!store.data.online || store.data.keptAt !== undefined || (width < Infinity && hasPreview(id, width)))
 }
 
+const TURNS = 3
 export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, draggable }: {
   url: string; width?: number | null; alt: string; style?: CSSProperties; intrinsic?: boolean; draggable?: boolean
   onLoad?: React.ReactEventHandler<HTMLImageElement>; onError?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null)
-  const redraw = useRef(() => {}), lost = useRef<() => boolean>(() => false)
+  const onErrorNow = useRef(onError)
+  onErrorNow.current = onError
+  const redraw = useRef(() => {}), lost = useRef<() => boolean>(() => false), again = useRef<() => boolean>(() => false)
   useLayoutEffect(() => {
     const img = ref.current!, id = attachmentId(url)
     // The hub's address of what it shows, also when that is the device's own copy (kept-previews.ts).
@@ -944,6 +948,23 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
       if (!id || !wanted || tried === wanted || !(blob || hasPreview(id, 1))) return false
       tried = wanted
       if (blob) { letGo(); img.src = wanted } else void fromDevice(wanted)
+      return true
+    }
+    // It got no further than a line that others fill: asked for as any question is (fetchFile), and drawn once the line has room.
+    let turns = 0
+    again.current = () => {
+      const src = img.getAttribute('src')
+      if (!src?.startsWith('/') || turns >= TURNS) return false
+      turns++
+      const still = () => shown && img.getAttribute('src') === src
+      const over = () => { if (still()) onErrorNow.current?.() }
+      void fetchFile(src, { method: 'HEAD' }).then((r) => {
+        if (!r.ok) return over()
+        if (!still()) return
+        // The same address again is no new question to WebKit.
+        img.removeAttribute('src')
+        img.src = src
+      }, over)
       return true
     }
     let shown = true
@@ -1001,7 +1022,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
   const failed = () => {
     // Its file cannot be read any more, or not drawn here: the hub's copy.
     const img = ref.current
-    if (!img || !sentPicture(url) || img.getAttribute('src') !== sentPicture(url)) return lost.current() ? undefined : onError?.()
+    if (!img || !sentPicture(url) || img.getAttribute('src') !== sentPicture(url)) return lost.current() || again.current() ? undefined : onError?.()
     pictureLost(url)
     img.src = previewUrl(url, width, img.clientWidth || 550)
   }
@@ -1035,7 +1056,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
   if (failed && shown)
     return (
-      <div className="media-cell failed" style={style}>
+      <div ref={errorSeen} className="media-cell failed" style={style}>
         <a href={item.url} target="_blank" rel="noreferrer noopener" title={item.name} aria-description={description} {...image.press}>
           <Icon name="image" size={28} />
           <span>{item.name}</span>
@@ -1269,7 +1290,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
   const rendered = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const request = new AbortController()
-    fetch(a.url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: request.signal })
+    fetchFile(a.url, { redirect: 'error', cache: 'no-store', signal: request.signal })
       .then(async response => {
         const data = response.ok ? await response.arrayBuffer() : undefined
         if (request.signal.aborted) return

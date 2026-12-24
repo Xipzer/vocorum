@@ -123,6 +123,7 @@ import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { useWorkspaceWaiting } from './workspace-items.ts'
 import { waitsTurn } from './turns.ts'
 import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
+import { errorSeen } from './load-record.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -411,7 +412,7 @@ store.onViewerChange(() => places.clear())
 
 // Where a page of the chat could not be read.
 const PageFailed = ({ what, cut, retry }: { what: string; cut: boolean; retry: () => void }) => (
-  <div className="history-edge">{cut ? <button onClick={retry}><span>{what} Try again</span></button> : <PanelError retry={retry}>{what}</PanelError>}</div>
+  <div className="history-edge">{cut ? <button ref={errorSeen} onClick={retry}><span>{what} Try again</span></button> : <PanelError retry={retry}>{what}</PanelError>}</div>
 )
 const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} />
 // The same, of messages between or above those he reads.

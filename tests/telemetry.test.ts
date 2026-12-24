@@ -123,6 +123,8 @@ test('older messages keep how long he waited and how they went in, and never whe
   const t = Date.now()
   expect(cleanEvent({ k: 'history-wait', t, m: 5, v: 'thread', s: 'top', ms: 1200, n: 'div.chat-history', x: 0.5, text: 'hello', id: '1400000000000000123' })).toEqual({ k: 'history-wait', t, m: 5, v: 'thread', s: 'top', ms: 1200 })
   expect(cleanEvent({ k: 'history-landing', t, m: 5, v: 'thread', s: 'edge', ms: 340, c: 100, dy: 4 })).toEqual({ k: 'history-landing', t, m: 5, v: 'thread', s: 'edge', ms: 340, c: 100 })
+  expect(cleanEvent({ k: 'load-error', t, m: 5, v: 'thread', s: 'line', ms: 9000, c: 3, n: 'div.panel-pad > div.error-note', words: 'hello', url: '/attachments/1400000000000000123' }, new Set(['panel-pad', 'error-note']))).toEqual({ k: 'load-error', t, m: 5, v: 'thread', s: 'line', ms: 9000, c: 3, n: 'div.panel-pad > div.error-note' })
+  expect(cleanEvent({ k: 'load-wait', t, m: 5, s: 'hello', ms: 4000, c: 2 })).toEqual({ k: 'load-wait', t, m: 5, ms: 4000, c: 2 })
   expect(cleanEvent({ k: 'history-landing', t, m: 5, s: 'cold', c: 50 })).toEqual({ k: 'history-landing', t, m: 5, c: 50 })
 })
 

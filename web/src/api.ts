@@ -438,6 +438,7 @@ const UPLOAD_PIECE = 1024 * 1024
 import { currentInput, writer } from './input-owner.ts'
 import { attempted, PRESS_WAIT_MS, repeated, sentOnce, UNSURE } from './writes.ts'
 import { guestOrNothing } from './guests/unclear.ts'
+import { loadFailed, loadWaited, type LoadCause } from './load-record.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'
 import type { Tip, TipCounts } from '../../src/tips.ts'
 
@@ -465,10 +466,10 @@ export function onAnswered(listener: () => void) {
 // work that rightly takes longer; a transfer or a send ends by its own `signal`.
 const CHANGE_MS = 60_000
 
-type Asks = RequestInit & { json?: unknown; limit?: number; /** The first of the answer is here. */ began?: () => void }
-export function call<T>(path: string, { limit = CHANGE_MS, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
+type Asks = RequestInit & { json?: unknown; limit?: number; /** The first of the answer is here. */ began?: () => void; /** A read that is to say at once whether the hub answers. */ once?: boolean }
+export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
   const changes = init.method && !['GET', 'HEAD'].includes(init.method)
-  return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : changes ? ask<T>(path, init, expectedStatus) : read<T>(path, init, expectedStatus)
+  return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : changes ? ask<T>(path, init, expectedStatus) : read<T>(path, { ...init, once }, expectedStatus)
 }
 
 // A question on its way as the line is lost (Wi-Fi to 5G) may never be answered, nor fail. Reads that still stand once
@@ -477,7 +478,55 @@ type Standing = { old: boolean; line: AbortController }
 const standing = new Set<Standing>()
 export const lineLost = () => { for (const one of standing) one.old = true }
 export const lineBack = () => { for (const one of [...standing]) if (one.old) one.line.abort() }
-async function read<T>(path: string, { signal, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
+
+// The app around the page has one line to the hub. A big answer fills it, a small question beside that gets no further for
+// some seconds, and the app answers it itself: no connection (502). So does what stands before the hub as it restarts.
+const noConnection = (error: unknown) => error instanceof ApiError && [502, 503, 504].includes(error.status) && (error.reason === 'no-connection' || (!error.reason && error.message === LOST))
+// hub-away.ts, which knows whether the hub is out of reach. As long as it is not, such a read is only waiting for its turn.
+let away = () => true
+export const awayBy = (by: () => boolean) => { away = by }
+const causeOf = (error: unknown): LoadCause => {
+  const status = error instanceof ApiError ? error.status : 0
+  return status === 0 || noConnection(error) ? (away() ? 'away' : status ? 'line' : 'cut') : status >= 500 ? 'hub' : 'refused'
+}
+const TURN_MS = [500, 1000, 2000, 4000], PATIENCE_MS = 180_000
+/** After `ms`, or as `signal` ends it. */
+const pause = (ms: number, signal: AbortSignal | null | undefined) => new Promise<void>((done) => {
+  const end = () => { clearTimeout(timer); signal?.removeEventListener('abort', end); done() }
+  const timer = setTimeout(end, ms)
+  signal?.addEventListener('abort', end, { once: true })
+})
+/** Asks until there is an answer, or the hub is out of reach. For what may be asked twice, by the same account. */
+async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  const asker = writer(), until = Date.now() + PATIENCE_MS, began = performance.now()
+  for (let n = 0; ; n++) {
+    try {
+      const found = await ask()
+      if (n) loadWaited(began, n + 1)
+      return found
+    } catch (error) {
+      const over = () => signal?.aborted || away() || Date.now() > until
+      if (noConnection(error) && !over()) {
+        await pause(TURN_MS[Math.min(n, TURN_MS.length - 1)]!, signal)
+        if (!over() && writer() === asker && (!asker || currentInput())) continue
+      }
+      if (!signal?.aborted) loadFailed(causeOf(error), began, n + 1)
+      throw error
+    }
+  }
+}
+/** A file of the hub's, asked for as `fetch` does. */
+export const fetchFile = (url: string, init: RequestInit = {}) => patiently(async () => {
+  const response = await fetch(url, { credentials: 'same-origin', ...init })
+  if (![502, 503, 504].includes(response.status)) return response
+  const said = await response.clone().text().catch(() => '')
+  try { answer(response.status, false, said) } catch (error) { if (noConnection(error)) throw error }
+  return response
+}, init.signal)
+
+const read = <T>(path: string, { once, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> =>
+  once ? standingRead<T>(path, init, expectedStatus) : patiently(() => standingRead<T>(path, init, expectedStatus), init.signal)
+async function standingRead<T>(path: string, { signal, ...init }: Omit<Asks, 'limit' | 'once'>, expectedStatus?: number): Promise<T> {
   const asker = writer()
   for (;;) {
     const one: Standing = { old: false, line: new AbortController() }, end = () => one.line.abort()

@@ -27,7 +27,7 @@ test.skipIf(!ready)('desktop: going straight to a page, retrying it and sorting 
       if (params.get('q') !== 'orchard') return route.continue()
       const offset = Number(params.get('offset'))
       requests.push(`${params.get('order')}:${offset}`)
-      if (requests.length === 2) return route.fulfill({ status: 503, body: 'Please retry' })
+      if (requests.length === 2) return route.fulfill({ status: 500, body: 'Please retry' })
       const sample = await (await route.fetch({ url: route.request().url().replace(/offset=\d+/, 'offset=0') })).json()
       const row = sample.results[0]
       const results = Array.from({ length: Math.min(25, 51 - offset) }, (_, i) => ({ ...row, message: { ...row.message, id: `${i + 1}` }, snippet: `Orchard row ${offset + i + 1}` }))
@@ -67,7 +67,7 @@ for (const [name, size, flags] of [
         if (params.get('offset') === '1') {
           attempts++
           if (attempts === 1) await held
-          if (attempts === 2) return route.fulfill({ status: 503, body: 'Search temporarily unavailable' })
+          if (attempts === 2) return route.fulfill({ status: 500, body: 'Search temporarily unavailable' })
         }
         const page = await (await route.fetch()).json()
         await route.fulfill({ json: { ...page, results: page.results.slice(0, 1) } })

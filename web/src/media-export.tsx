@@ -1,5 +1,6 @@
 // App downloads on iOS need a visible destination. Use the system sheet with
 // the actual attachment, never an internal address or a public copy of it.
+import { fetchFile } from './api.ts'
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { appCan, invoke, iosApp, native } from './native.ts'
@@ -73,7 +74,7 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
       return
     }
     if (!navigator.share) return failed()
-    const response = await fetch(path, { signal: request.signal, redirect: 'error' })
+    const response = await fetchFile(path, { signal: request.signal, redirect: 'error' })
     if (!valid()) return
     const problem = originalProblem(response, response.body ? undefined : 0)
     if (problem) return showCopyResult(false, problem)

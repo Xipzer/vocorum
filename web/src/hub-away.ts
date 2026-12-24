@@ -6,7 +6,7 @@
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ApiError, call, onAnswered, RESTART_MS, within } from './api.ts'
+import { ApiError, awayBy, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { store } from './store.ts'
 import { hubIsBack, hubRestarts } from './voice.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
@@ -72,6 +72,8 @@ const watchAway = () => {
   }, restart ? RESTART_SAID_MS : AWAY_SAID_MS)
 }
 store.subscribe(watchAway)
+// Until it is said, a read that met no hub is asked again. Before the page has anything of the hub's, its start decides.
+awayBy(() => !store.data.state || store.data.keptAt !== undefined || (!store.data.online && awaySaid))
 const onAwaySaid = (tell: () => void) => {
   awayListeners.add(tell)
   return () => void awayListeners.delete(tell)
@@ -165,7 +167,7 @@ function dropped(since: number): Promise<boolean> {
 // The socket can outlive the network by half a minute (a phone between wifi and mobile data): what failed while it
 // still looks connected may have failed alone, or with everything else. One question to the hub tells which.
 const ASK_MS = 5000, ASK_EVERY_MS = 2000
-const inReach = () => within(ASK_MS, (signal) => call('/client/auth/status', { signal })).then(() => true, (error) => !hubAway(error))
+const inReach = () => within(ASK_MS, (signal) => call('/client/auth/status', { signal, once: true })).then(() => true, (error) => !hubAway(error))
 
 /** For Stop, a few restarts' worth. A run told to stop much later than he asked has done what he wanted
  * stopped, so he is told it did not. */

@@ -11,6 +11,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import { useWhenBack } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { Waits } from './WaitRing.tsx'
+import { errorSeen } from './load-record.ts'
 
 export { reasonFor } from './failure.ts'
 
@@ -38,7 +39,7 @@ export function ErrorNote({ children, reads, retry = reads, actions = [], detail
   useWhenBack(Boolean(reads), () => reads?.())
   const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: retry, disabled: busy }] : []), ...actions]
   return (
-    <div className={`error-note${className ? ` ${className}` : ''}`} data-edge="failed" role={role === 'none' ? undefined : role} title={detail}>
+    <div className={`error-note${className ? ` ${className}` : ''}`} data-edge="failed" role={role === 'none' ? undefined : role} title={detail} ref={reads || retry ? errorSeen : undefined}>
       <Icon name="warn" size={16} className="error-note-icon" />
       <span className="error-note-text">{children}</span>
       {all.length > 0 && (

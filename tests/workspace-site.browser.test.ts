@@ -230,8 +230,8 @@ test.skipIf(!behaviour)('Services removes only the closed site when the next ref
     const rows = p.locator('.side-panel .service-row .result-where', { hasText: 'Project' })
     await rows.nth(1).waitFor()
     const close = await connected.promise
-    await p.route('**/client/workspace', (r) => r.fulfill({ status: 503 }), { times: 1 })
-    const offline = p.waitForResponse((r) => r.url().endsWith('/client/workspace') && r.status() === 503)
+    await p.route('**/client/workspace', (r) => r.fulfill({ status: 500 }), { times: 1 })
+    const offline = p.waitForResponse((r) => r.url().endsWith('/client/workspace') && r.status() === 500)
     close()
     await (await offline).finished()
     expect(await rows.allInnerTexts()).toEqual(['Project 1 · kimaki'])

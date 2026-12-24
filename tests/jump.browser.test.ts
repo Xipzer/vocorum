@@ -419,7 +419,7 @@ test.skipIf(!ready)('retry after a live arrival keeps the original link and leav
   const first = new Promise<void>(r => { fail = r }), retry = new Promise<void>(r => { recover = r })
   try {
     await page.route(u => u.pathname === path && !u.searchParams.has('before'), async route => {
-      if (++attempts === 1) { await first; return route.fulfill({ status: 503, body: 'Unavailable' }) }
+      if (++attempts === 1) { await first; return route.fulfill({ status: 500, body: 'Unavailable' }) }
       await retry
       await route.fulfill({ json: snapshot })
     })
