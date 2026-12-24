@@ -502,6 +502,17 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     const el = box.current
     if (covers && placed && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
   }, [covers, placed])
+  // A computer's popout lies far from its button in the page's order: opened with the keyboard, the next Tab is in it.
+  // With the mouse the focus stays, and so does one in a field he writes in (a shortcut opened it).
+  const byKeys = useMemo(() => Boolean(opened?.matches('button:focus-visible')), [opened])
+  useEffect(() => {
+    const el = box.current
+    if (covers || !popout || !placed || !byKeys || !el || el.contains(document.activeElement)) return
+    el.tabIndex = -1
+    el.focus({ preventScroll: true })
+    // To the mouse it is no place to put the focus.
+    el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
+  }, [covers, placed, byKeys, !popout])
   // Live lists (Services, Scheduled, the inbox, threads): rows that change by themselves keep
   // what he is looking at where it is, on every engine.
   // A body is held from when it appears until it goes, not redone on every draw.

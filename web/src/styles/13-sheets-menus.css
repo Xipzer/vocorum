@@ -318,7 +318,7 @@ button.sheet-way-out:focus-visible {
   outline-offset: -2px;
 }
 /* A panel that is a dialog takes focus as it opens (Panels.tsx): the card itself, with no ring. */
-.side-panel[role="dialog"]:focus { outline: none; }
+.side-panel:focus { outline: none; }
 .sheet-layer.phone .grab {
   display: block;
   width: var(--grab-w);

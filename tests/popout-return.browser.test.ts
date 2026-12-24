@@ -61,3 +61,37 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`Escape returns
     expect(await box.evaluate((el: HTMLTextAreaElement) => [el === document.activeElement, el.value, el.selectionStart, el.selectionEnd])).toEqual([true, draft, 3, 12])
   } finally { await p.context().close() }
 }, 30_000)
+
+test.skipIf(!behaviour)('a popout opened with the keyboard takes the next Tab; with the mouse, or from a field, the focus stays', async () => {
+  const p = await f.page('desktop', {}, { windows: true })
+  if (engine === 'webkit') await pairedEvents(f, p)
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const box = p.locator('.app > .chat .composer textarea').first(), panel = p.locator('.side-panel.popout')
+    const inside = () => panel.evaluate((el) => el.contains(document.activeElement))
+    for (const button of ['.agents-button', '.machines-button', '.inbox-button', '.chat-header [aria-label="Pinned messages"]']) {
+      const opener = p.locator(button).first()
+      await box.focus()
+      await p.keyboard.press('Tab')
+      await opener.focus()
+      await p.keyboard.press('Enter')
+      await panel.waitFor()
+      await expect.poll(inside, { message: button }).toBe(true)
+      expect(await panel.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none')
+      await p.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab')
+      expect(await inside(), button).toBe(true)
+      expect(await panel.evaluate((el) => el !== document.activeElement && !el.hasAttribute('tabindex')), button).toBe(true)
+      await p.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      expect(await opener.evaluate((el) => el === document.activeElement), button).toBe(true)
+
+      await box.focus()
+      await opener.click()
+      await panel.waitFor()
+      await p.waitForTimeout(150)
+      expect(await inside(), button).toBe(false)
+      await opener.click()
+      await panel.waitFor({ state: 'detached' })
+    }
+  } finally { await p.context().close() }
+}, 60_000)
