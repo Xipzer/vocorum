@@ -406,11 +406,11 @@ export async function talkRemove(config: HubConfig | null, paths: HubPaths): Pro
   return done
 }
 
-export async function talkStatus(paths: HubPaths): Promise<{ strength: TalkStrength; set_up: boolean; running: boolean; ready: boolean; problem: string | null; slow: string | null; log: string }> {
+export async function talkStatus(paths: HubPaths): Promise<{ strength: TalkStrength; set_up: boolean; has_key: boolean; running: boolean; ready: boolean; problem: string | null; slow: string | null; log: string }> {
   const at = talkPaths(paths)
   const talk = await serviceOf(paths)
   const lacks = talkReadiness(paths)
   const problem = lacks ?? talkKilled(at)
   const running = runningPid(at.pid) !== null || ((await serviceManager()) === 'systemd' ? await run('systemctl', ['--user', 'is-active', talk.name]).then(() => true, () => false) : (await agentServiceState(talk.name)) === 'running')
-  return { strength: strengthOf(at), set_up: lacks === null, running, ready: running && fs.existsSync(at.ready), problem, slow: standsIn(at) ?? measured(at), log: at.log }
+  return { strength: strengthOf(at), set_up: lacks === null, has_key: !!readEnv(at.env)['TALK_BOT_TOKEN'], running, ready: running && fs.existsSync(at.ready), problem, slow: standsIn(at) ?? measured(at), log: at.log }
 }

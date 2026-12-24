@@ -94,7 +94,7 @@ This stops it, takes its key back and deletes everything it downloaded. Your mes
 
 Setup makes a bot called Talk. It is the only one that may post in your name, and only what you say, into the thread you
 talk to, while you are in that talk. Its key is in `~/.vocorum/talk/talk.env`, which only you can read. It is in no
-backup: after a restore, run `vocorum talk setup --replace`.
+backup: after a restore Talk is off, and you turn it on again.
 
 ## Whose work it runs on
 

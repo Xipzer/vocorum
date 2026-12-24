@@ -17,6 +17,7 @@ import { backup, restore, wholeDatabase } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { DockStore } from '../src/dock.ts'
 import { exportHub, uninstall } from '../src/leave.ts'
+import { talkPaths } from '../src/talk-setup.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -73,6 +74,30 @@ test('a backup restores into an empty folder with everything, and checks itself 
   const file = fs.readFileSync(path.join(target.root, 'attachments', '1575100000000000001', 'notes.txt'))
   expect(crypto.createHash('sha256').update(file).digest('hex')).toBe(fileHash)
   expect(fs.existsSync(path.join(target.root, 'manifest.json'))).toBe(false)
+})
+
+test("the Talk that was set up here comes back as off, as its key is in no backup; one set up by hand stays", async () => {
+  const at = talkPaths(t.paths)
+  const talkIn = async (name: string) => {
+    await backup(t.paths, path.join(work, `${name}-made`))
+    const target = hubPaths(path.join(work, name))
+    const back = await restore(target, path.join(work, `${name}-made`))
+    expect(back.problems).toEqual([])
+    const db = new DatabaseSync(path.join(target.root, 'hub.db'))
+    const { n } = db.prepare("SELECT count(*) AS n FROM bots WHERE machine = 'talk' AND revoked_at IS NULL").get() as { n: number }
+    db.close()
+    return n
+  }
+  const bot = await t.hub.store.addBot('talk')
+  try {
+    expect(await talkIn('talk-by-hand')).toBe(1)
+    fs.mkdirSync(at.root, { mode: 0o700 })
+    fs.writeFileSync(at.env, `TALK_BOT_TOKEN=${bot.clientId}:${bot.secret}\n`)
+    expect(await talkIn('talk-own')).toBe(0)
+  } finally {
+    fs.rmSync(at.root, { recursive: true, force: true })
+    await t.hub.store.revokeBot('talk')
+  }
 })
 
 test('of the dock mailbox a backup holds the list of docks and their own devices, and a restore brings them back to compare lists first', async () => {

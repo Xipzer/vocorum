@@ -59,6 +59,8 @@ export type Manifest = {
   ca_fingerprint: string | null
   counts: { messages: number; channels: number; guilds: number; attachments: number; devices: number; bots: number; people: number; kimaki_sessions: number }
   files: number
+  /** The Talk bot that `vocorum talk setup` made here, by its client id: a restore takes it away, as its key is in no backup. */
+  talk_bot?: string
 }
 
 async function counts(root: string): Promise<Manifest['counts']> {
@@ -300,10 +302,17 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
     })
     if (rows.length) fs.writeFileSync(path.join(dir, DOCKS), `${JSON.stringify(rows)}\n`)
   }
-  const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count }
+  const talkBot = await ownTalkBot(paths)
+  const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count, ...(talkBot && { talk_bot: talkBot }) }
   protect(dir)
   fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
   return manifest
+}
+
+async function ownTalkBot(paths: HubPaths): Promise<string | null> {
+  const { talkPaths } = await import('./talk-setup.ts')
+  const { readEnv } = await import('./platform.ts')
+  return readEnv(talkPaths(paths).env)['TALK_BOT_TOKEN']?.split(':')[0] || null
 }
 
 async function withDocks<T>(root: string, use: (store: DockStore) => Promise<T>): Promise<T> {
@@ -361,6 +370,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   hold()
   let movedAside: string | null = null
   let files: number
+  let now: Manifest['counts']
   const problems: string[] = []
   try {
     if (fs.readdirSync(root).some((name) => name !== OWNER_FILE)) {
@@ -388,11 +398,21 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     }
     // The agent of this computer runs from there, and they are in no backup.
     if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
+    now = await counts(root)
+    // Without its key it would pass for one set up by hand, and Talk could not be turned on in the app.
+    if (manifest?.talk_bot && !(await ownTalkBot(paths))) {
+      const { openSqlite } = await import('./sqlite.ts')
+      const db = openSqlite(`file:${path.join(root, 'hub.db')}`)
+      try {
+        await db.execute({ sql: 'UPDATE bots SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL', args: [Date.now(), manifest.talk_bot] })
+      } finally {
+        db.close()
+      }
+    }
   } finally {
     releaseFolder(paths, 'restore')
   }
   protect(root)
-  const now = await counts(root)
   const fingerprint = fingerprintOf(root)
   if (!manifest) problems.push('the backup has no manifest, or a database in it is cut short: it was not finished, or a copy of it was not. Nothing could be checked against it')
   else {

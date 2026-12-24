@@ -164,6 +164,13 @@ test('the app: the owner alone sees and chooses; what cannot run is refused with
     expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', why: 'No room.' })
     // Off clears it.
     expect((await chooseTalk(paths, t.hub.store, 'none')).state).toBe('none')
+    // After an update that wants other parts it is no Talk that is off: it says why, and can be turned off.
+    const at = talkPaths(paths)
+    fs.mkdirSync(at.root, { mode: 0o700 })
+    await makeBot({ ...t.config, port: t.hub.port }, paths, false)
+    expect(await talkChoice(paths, t.hub.store)).toMatchObject({ state: 'failed', strength: 'light', why: expect.stringMatching(/new parts/) })
+    fs.rmSync(at.root, { recursive: true })
+    await t.hub.store.revokeBot('talk')
     // A Talk bot from elsewhere is not touched.
     await t.hub.store.addBot('talk')
     const other = await talkChoice(paths, t.hub.store)
