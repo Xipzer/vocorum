@@ -547,7 +547,7 @@ for (const [name, phone, ios] of [['desktop', false, false], ['phone browser', t
     const l = await layout(page)
     expect(l.lines).toHaveLength(phone ? 6 : 7)
     expect(l.controls).toBe(phone ? 2 : 3)
-    expect(l.under).toEqual(phone ? [{ button: true, left: 0 }] : [])
+    expect(l.under).toEqual(phone ? [{ button: true, left: 16 /* the card's own edge */ }] : [])
     expect(l.buttons).toBe(1)
     for (const edges of [l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
     expect(l.unclipped.every(Boolean), JSON.stringify(l.unclipped)).toBe(true)
@@ -559,7 +559,8 @@ for (const [name, phone, ios] of [['desktop', false, false], ['phone browser', t
 test.skipIf(!ready)('in the app on a very wide window status and devices stay one under the other, in one centred column', async () => {
   const page = await open({ checked: checked() }, { app: APP, devices })
   await page.locator('.update-devices').waitFor()
-  for (const size of [{ width: 2560, height: 1300 }, { width: 3840, height: 2160 }]) {
+  // How wide the column is there: tests/settings-wide.browser.test.ts.
+  for (const size of [{ width: 2560, height: 1300, column: 875 }, { width: 3840, height: 2160, column: 1675 }]) {
     await page.setViewportSize(size)
     // After a resize the dialog takes its new size over a frame or two (and its width may ease): read once it has.
     const measure = () => page.evaluate(() => {
@@ -570,9 +571,9 @@ test.skipIf(!ready)('in the app on a very wide window status and devices stay on
       const c = box(content)
       return { cols: getComputedStyle(content).columnCount, width: Math.round(c.width), off: Math.round(c.left - body.left - (body.right - c.right)), sameLeft: Math.round(hub!.left) === Math.round(app!.left), below: app!.top >= hub!.bottom }
     })
-    await expect.poll(async () => (await measure()).width, { message: `${size.width}`, timeout: 5_000 }).toBe(776)
+    await expect.poll(async () => (await measure()).width, { message: `${size.width}`, timeout: 5_000 }).toBeCloseTo(size.column, -1)
     const at = await measure()
-    expect(at, `${size.width}`).toEqual({ cols: 'auto', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16), sameLeft: true, below: true })
+    expect(at, `${size.width}`).toEqual({ cols: 'auto', width: expect.toSatisfy((n: number) => Math.abs(n - size.column) <= 5), off: expect.toSatisfy((n: number) => Math.abs(n) <= 16), sameLeft: true, below: true })
   }
   await page.context().close()
 }, 60_000)
