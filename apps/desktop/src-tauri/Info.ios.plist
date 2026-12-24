@@ -16,7 +16,7 @@
   <string>Vocorum connects to your own hub, which may be on the same network as this device.</string>
   <key>NSFaceIDUsageDescription</key>
   <string>Vocorum uses Face ID to confirm it's you: before you approve an agent's request, and to open Vocorum if you lock it.</string>
-  <!-- His decision (2 Dec): the iPhone stays upright, as Discord's does; an iPad turns freely. -->
+  <!-- The iPhone stays upright, as Discord's does; an iPad turns freely. -->
   <key>UISupportedInterfaceOrientations</key>
   <array>
     <string>UIInterfaceOrientationPortrait</string>
@@ -38,7 +38,7 @@
   </dict>
   <!-- The window waits for its screen (UIKit's scene). Without this it was made before iPadOS had connected one, and
        a trackpad's strokes kept the axes of an iPad held upright: held sideways, up and down arrived as left and
-       right and no list moved (Xipz, 20 to 23 Dec). One window, as before. An app the system starts in the
+       right and no list moved. One window, as before. An app the system starts in the
        background gets no scene, so its setup does not run until it is opened. -->
   <key>UIApplicationSceneManifest</key>
   <dict>

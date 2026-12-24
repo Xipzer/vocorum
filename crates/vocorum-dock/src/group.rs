@@ -41,7 +41,7 @@ pub const BODY_MAX: usize = 64 * 1024;
 
 pub type DeviceId = String;
 
-/// A dock id that begins so is the self group of one person (3.3); no other dock may (Reviewer, 22 Dec).
+/// A dock id that begins so is the self group of one person (3.3); no other dock may.
 pub const OWN_PREFIX: &str = "self-";
 
 pub fn is_own(dock: &str) -> bool {
@@ -49,7 +49,7 @@ pub fn is_own(dock: &str) -> bool {
 }
 
 /// What my other device tells a new one of a dock it is not in yet (3.3, step 4): one whole entry, never merged. A
-/// later entry for the same dock replaces it; for a dock the device is in, it changes nothing (Reviewer, 22 Dec).
+/// later entry for the same dock replaces it; for a dock the device is in, it changes nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub dock: String,
@@ -406,7 +406,7 @@ impl Contest {
 pub enum JoinAs<'a> {
     /// The first group, after the safety code: the inviting device and this one (rule 7). Only with the other
     /// device's codes matched and its MAC checked: the Welcome's maker and the only other member must be that very
-    /// key, because a hub can make up a Welcome (Reviewer, 22 Dec).
+    /// key, because a hub can make up a Welcome.
     First { verified: &'a Verified },
     /// Into my self group, after the safety code for my own devices (3.3, step 3): the Welcome's maker must be the key
     /// that code covered. The other members are pinned as mine in the same step, unless one is removed or another's.
@@ -757,7 +757,7 @@ impl DockGroup {
         }
         let kp = Self::parse_key_package(me, key_package)?;
         let leaf = kp.leaf_node();
-        // The key package comes as one more safety-code step; only the key the MAC covered is taken (Reviewer, 22 Dec).
+        // The key package comes as one more safety-code step; only the key the MAC covered is taken.
         if B64.decode(&verified.peer.mls_key).ok().as_deref() != Some(leaf.signature_key().as_slice()) {
             return Err(DockError::Refused("not the device the safety code covered"));
         }
@@ -1026,7 +1026,7 @@ impl DockGroup {
                 if !confirmation.check(hub_key, dock, repair, 0, &hash_b64url(welcome_bytes), "repair", &members) {
                     return Err(DockError::Refused("confirmation does not match"));
                 }
-                // In my own devices, a device a repair leaves out is removed (Reviewer, 22 Dec).
+                // In my own devices, a device a repair leaves out is removed.
                 if is_own(dock) {
                     left_out = previous.members().into_iter().filter(|id| !members.contains(id)).collect();
                 }
@@ -1680,7 +1680,7 @@ pub fn own_members(me: &Identity) -> Result<BTreeSet<DeviceId>, DockError> {
 /// Undocking on this device: the group (and a repair of it) and its outbox go. What was already read stays until this
 /// person deletes it (`delete_history`): the friend can undock too. The pins and the hub key of
 /// people who are in no other dock go too, so docking again with a friend's new hub is not refused as "a device of
-/// another person" (Reviewer, 22 Dec). By person, not by device: a contest needs the pin of a device that was removed,
+/// another person". By person, not by device: a contest needs the pin of a device that was removed,
 /// and an entry its tombstone. Tombstones stay, and so do my own person's pins.
 pub fn undock(me: &Identity, trust: &mut Trust, dock: &str) -> Result<(), DockError> {
     me.provider.atomic(|| {

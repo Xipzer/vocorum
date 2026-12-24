@@ -214,7 +214,7 @@ pub struct Accepter {
 
 impl Accepter {
     /// Step 2: commit to an ephemeral key before seeing the starter's. `own_devices`: what this person started, adding
-    /// a device of their own or docking with a friend; a run of the other kind is refused (Reviewer, 22 Dec).
+    /// a device of their own or docking with a friend; a run of the other kind is refused.
     pub fn on_start(start: Start, own: DeviceInfo, own_devices: bool) -> Result<(Self, Accept), SasError> {
         if start.v != VERSION {
             return Err(SasError::Version);

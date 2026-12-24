@@ -1,4 +1,4 @@
-//! Names and system types told inside the encryption (Reviewer, 22 Dec 14:16).
+//! Names and system types told inside the encryption.
 
 use super::tests::*;
 use super::*;

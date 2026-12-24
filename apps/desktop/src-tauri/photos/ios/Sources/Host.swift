@@ -10,7 +10,7 @@
 //
 // It never becomes the first responder itself: the page's focused box keeps it, so the keyboard never
 // drops for a shake or a key. Two things lost a shake or a key before the first tap on the page (seen
-// in the Simulator, 12 Dec): UIKit hands them to the key window's first responder, and tao's window was
+// in the Simulator): UIKit hands them to the key window's first responder, and tao's window was
 // not the key window until a touch made it so (tao makes it key before its scene is connected). So
 // whenever a page has loaded and whenever the app becomes active, the app's window is made key when its
 // scene has no key window, and the web view is made the first responder (it passes that to WebKit's

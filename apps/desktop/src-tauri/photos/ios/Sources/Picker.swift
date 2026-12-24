@@ -1,6 +1,6 @@
 // The full photo picker, native. The web view's own picker (a file input) copies every chosen photo
 // and video into the page before it returns, so a large choice sat on a spinner and never came back
-// (his 173 at 13:51 on 2 Dec). This one returns the choice at once, and a file is read only when it
+// (seen with 173 of them). This one returns the choice at once, and a file is read only when it
 // is sent (photos_upload), one or two at a time.
 //
 // A choice the app may also read through PhotoKit (full access, or a photo already shared under

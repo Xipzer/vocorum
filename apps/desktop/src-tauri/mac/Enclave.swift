@@ -1,5 +1,5 @@
 // Keys in the Mac's Secure Enclave, for approval.rs and vault.rs. Our Mac app has no Apple team, and without one
-// the keychain takes no key that asks for the person (-34018, tried 22 Dec 2026). CryptoKit gives such a key as
+// the keychain takes no key that asks for the person (-34018). CryptoKit gives such a key as
 // a sealed piece instead, which only this Mac's Enclave can use, and only after Touch ID or the password. The
 // app keeps that piece in its own folder. Another program of his can copy it and ask for his finger too: the
 // piece says whose Mac it is, not whose app.

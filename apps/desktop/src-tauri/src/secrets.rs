@@ -40,7 +40,7 @@ fn in_own_folder() -> bool {
 /// How the device key's entry is made in the store. iOS: readable once the phone has been unlocked
 /// since it started, so an app started while it is locked can still sign in, and never copied to
 /// another device, in a backup or a phone-to-phone transfer: one device, one identity. (The store's
-/// own choice there, "when unlocked", is neither: 19 Dec.) Elsewhere the store's own rules.
+/// own choice there, "when unlocked", is neither.) Elsewhere the store's own rules.
 fn entry_modifiers(ios: bool) -> &'static [(&'static str, &'static str)] {
   if ios {
     &[("access-policy", "after-first-unlock-this-device-only")]
@@ -237,7 +237,7 @@ fn settle(moves: &Moves, slots: &impl Slots, dir: &Path, account: &str) -> Optio
 /// macOS gives a keychain entry only to the very build that made it: our app has no Apple team in its
 /// signature, so the entry names the build by its code hash. After an update the new build had to ask for
 /// the Mac's password, and on a locked Mac, where nobody can be asked, the app came back cut off from its
-/// hub (22 Dec; the entry of his Mac named ten builds, one password window each). Making an entry anew
+/// hub (the entry of one Mac named ten builds, one password window each). Making an entry anew
 /// needs no leave. So the old build, which can still read the key, starts the new one as it lies on the
 /// disk with this argument, gives it the key through its standard input, and the new build makes the entry
 /// its own. The key is in no argument, no environment and no file.

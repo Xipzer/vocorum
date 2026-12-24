@@ -1,4 +1,4 @@
-//! The history copy (3.5): the tests Reviewer asked for on 22 Dec, and what a damaged or made-up copy can do.
+//! The history copy (3.5), and what a damaged or made-up copy can do.
 
 use super::*;
 use crate::group::tests::*;

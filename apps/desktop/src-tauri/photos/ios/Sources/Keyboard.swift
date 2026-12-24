@@ -64,7 +64,7 @@ final class Keyboard: NSObject {
     webview.scrollView.contentInsetAdjustmentBehavior = .never
     // WebKit is not told of the keyboard from the start (see `deafen`), not only once the page has
     // chosen overlay mode: the page's choice is read some time after it loads, and a keyboard that came
-    // first was heard by WebKit and never taken back (Simulator, 12 Dec: the first keyboard of the run
+    // first was heard by WebKit and never taken back (Simulator: the first keyboard of the run
     // left WebKit taking 498 points as covered for the rest of it).
     Keyboard.deafen(webview, true)
     // Made now, not at the first announcement: a view added during the keyboard's first move would
@@ -104,7 +104,7 @@ final class Keyboard: NSObject {
     NotificationCenter.default.removeObserver(self)
   }
 
-  // Back from another app (an iPad with a hardware keyboard, 6 Dec: the box, the chat header and the user
+  // Back from another app (an iPad with a hardware keyboard: the box, the chat header and the user
   // panel were gone after switching back from Discord): the web view is laid out again for the keyboard
   // as it is now, its scroll view is put back unscrolled in either mode (a scroll left from before
   // overlay mode, or WebKit's own in the other mode), and the page's choice of mode is read again.
@@ -187,7 +187,7 @@ final class Keyboard: NSObject {
   // view by 220 on each letter; the app put the scroll back at once (it held the scroll view still),
   // but the web process went on taking the view as scrolled by 220, so the two processes disagreed on
   // what is visible, and as WebKit redrew it dropped what it took to be off screen: what was drawn in
-  // the list, the chat and the box went blank a little more with each letter (item 62, 11 Dec;
+  // the list, the chat and the box went blank a little more with each letter (item 62;
   // reproduced in the Simulator and gone with this). Not told of the keyboard, WebKit holds nothing
   // as covered and never scrolls for it; the scroll view stays at rest by itself.
   // UIKit's keyboard notifications are what tell it: the web view is taken off them when this class

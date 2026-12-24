@@ -175,7 +175,7 @@ impl DockProvider {
 
     /// `turn`: one number for the whole store, raised in the same transaction as everything the device then tells
     /// its own hub (send, submit, ack) and sent with that request, to its own hub only. The hub answers with the
-    /// highest it has seen; above this store's own means the store came back from a copy (6.5, Reviewer 22 Dec).
+    /// highest it has seen; above this store's own means the store came back from a copy (6.5).
     pub fn turn(&self) -> Result<u64, StoreError> {
         Ok(self.meta("turn")?.map(|b| u64::from_be_bytes(b.try_into().unwrap_or([0; 8]))).unwrap_or(0))
     }

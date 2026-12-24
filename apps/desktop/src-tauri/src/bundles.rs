@@ -500,7 +500,7 @@ pub fn apply(home: &Home) -> Result<u64, String> {
 
 /// One second of a trial. Only a second with a window on screen counts: a page that is not shown draws
 /// nothing (the app started in the background), and a trial that ran out there refused a good bundle
-/// for good (11 Dec). True when the trial is over.
+/// for good. True when the trial is over.
 fn trial_tick(shown: &mut Duration, visible: bool) -> bool {
   if visible {
     *shown += Duration::from_secs(1);

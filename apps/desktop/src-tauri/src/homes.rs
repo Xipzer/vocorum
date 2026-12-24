@@ -273,7 +273,7 @@ impl Home {
   /// finishes on the old ones. True: what is asked from now on goes over new connections.
   pub async fn refresh(&self) -> Result<bool, String> {
     // Over Tailscale most connections outlive a change of Wi-Fi and mobile data. On a phone that moves, each change
-    // used to end them all, and what was loading began again (his iPhone, 22 Dec: seven streams in 34 s).
+    // used to end them all, and what was loading began again (seven streams in 34 s on an iPhone).
     if self.events.answers(std::time::Duration::from_secs(3)).await {
       return Ok(false);
     }

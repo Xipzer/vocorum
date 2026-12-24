@@ -1,6 +1,6 @@
 // A file goes to the hub in parts, and goes on where it stopped (the hub's /client/uploads/parts): on a phone that
 // loses its line or is put away in the middle, one request for the whole file began at its first byte each time
-// (22 Dec: a picture took 17 minutes). The file's own hash is in the upload's name there, so another try, also after a
+// (a picture took 17 minutes). The file's own hash is in the upload's name there, so another try, also after a
 // new start of the app, finds what the hub has of it already. The page's own name for the upload (web/src/upload-parts.ts)
 // is in it, so the same photo in another message is another upload; it gives none where the hub takes no parts.
 //

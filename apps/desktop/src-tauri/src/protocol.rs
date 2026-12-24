@@ -13,7 +13,7 @@ use crate::hub::HubError;
 use crate::homes::{shell, Home};
 
 /// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
-/// this file sends the same with a page from a UI bundle. (They were two texts until 12 Dec, and the
+/// this file sends the same with a page from a UI bundle. (They were two texts before, and the
 /// second had fallen behind: a page from a bundle could not frame a Workspace site, the first could.)
 pub fn csp() -> &'static str {
   static POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -549,7 +549,7 @@ mod tests {
       once.sort();
       once.dedup();
       assert_eq!(once.len(), words.len(), "{os} says a word twice");
-      // The three the desktop app had and did not say (12 Dec); confirming needs an approval key, which Linux lacks.
+      // The three the desktop app had and did not say; confirming needs an approval key, which Linux lacks.
       assert!(words.contains(&"hub-fresh") && words.contains(&"hub-socket"), "{os}");
       assert_eq!(words.contains(&"step-up"), os != "linux", "{os}");
       assert_eq!(words.contains(&"app-lock"), os != "linux", "{os}");

@@ -56,7 +56,7 @@ const RETURN: [&str; 13] = [
 
 /// What the web view is told of a response's cache rule. Under the hub's rule for the kit
 /// (stale-while-revalidate) WKWebView keeps a kit file from this scheme and never asks about it
-/// again (measured on macOS 27, 20 Dec), so a fix made inside a kit version would not reach the
+/// again (measured on macOS 27), so a fix made inside a kit version would not reach the
 /// app: here it is asked about at every open instead, with its ETag, and an unchanged file is a
 /// 304. Nothing is lost offline by it: this scheme never keeps a page, so with the hub away the
 /// frame draws nothing under any rule.

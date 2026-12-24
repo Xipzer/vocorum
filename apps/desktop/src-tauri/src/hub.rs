@@ -109,7 +109,7 @@ pub fn tls_config(ca_der: &[u8]) -> Result<rustls::ClientConfig, String> {
 /// flight shares one connection, and HTTP/1.1 where it does not. There was one configuration for the
 /// requests and the sockets, and because a socket needs HTTP/1.1 it offered only that: each request in
 /// flight then took a connection of its own, and a page that asks for many things at once opened a
-/// burst of them (20 to 309 TLS connections at once in the hub's journal, 12 Dec).
+/// burst of them (20 to 309 TLS connections at once in the hub's journal).
 fn tls_config_for_requests(ca_der: &[u8]) -> Result<rustls::ClientConfig, String> {
   let mut config = tls_trust(ca_der)?;
   config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
@@ -298,7 +298,7 @@ impl Hub {
         .connect_timeout(Duration::from_secs(8))
         // When the phone's network changes (Wi-Fi off, Tailscale carrying on over cellular), a kept
         // connection can be dead with nothing to say so, and a request on it waited minutes for TCP
-        // to give up (4 Dec 23:34: 2 min 38 s with nothing reaching the hub). A connection now proves
+        // to give up (2 min 38 s with nothing reaching the hub). A connection now proves
         // itself every 10 s when quiet, so a dead one fails in about 25 s, and a kept connection is
         // dropped after 30 s unused, so the next request opens a fresh one. No read timeout: a large
         // upload hears nothing back until it is sent, which can take longer than any fixed limit.
@@ -423,7 +423,7 @@ impl Hub {
   /// A token the hub has just taken, for the requests that cannot be sent a second time when the hub
   /// answers 401 (a body that arrives in pieces, the updater's own request). The status route answers
   /// 200 to any token and says in its body whether it is a session: one the hub no longer knows is
-  /// dropped and the app signs in again. (Until 19 Dec the callers only looked for a 401 there, which
+  /// dropped and the app signs in again. (Before, the callers only looked for a 401 there, which
   /// that route never gives, so an upload or an update check right after a session's end failed.)
   pub async fn proved_token(&self) -> Result<String, HubError> {
     let token = self.token().await?;

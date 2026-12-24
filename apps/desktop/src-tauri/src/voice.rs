@@ -8,7 +8,7 @@
 // the hub is one 20 ms Opus packet of one speaker (src/voice.ts: a byte with the length of the
 // speaker's id, the id, the packet). After a stall (the hub's backlog, a moment without network) a
 // speaker's frames arrive in a burst; handed over whole, the page played seconds behind, or two
-// stretches over each other (garbled voice in a call on the iPhone, 12 Dec). Now everything already
+// stretches over each other (garbled voice in a call on an iPhone). Now everything already
 // waiting on the socket is read before any of it is handed over, and of each speaker's frames only
 // as many of the newest as fit within a second of real time cross (`Playout`); the older ones are
 // dropped here and the page is told, once per burst and speaker:

@@ -1581,7 +1581,7 @@ pub fn run() {
 mod tests {
   use super::*;
 
-  // Reviewer 6b, S1 (20 Dec): the page's place is answered without waiting on the hub. Nothing in
+  // The page's place is answered without waiting on the hub. Nothing in
   // ui_loaded, nor in the page and bundle steps it calls, awaits: their reports go on their own tasks.
   #[test]
   fn ui_loaded_answers_before_any_report() {

@@ -510,7 +510,7 @@ const FIRST_RETRY: Duration = Duration::from_millis(500);
 const SLOWEST_RETRY: Duration = Duration::from_secs(15);
 // After the hub said it is restarting (HUB_RESTARTING), the socket is tried again every 300 ms, not
 // doubling, until its HELLO: a planned restart takes the hub about 1.3 s, and the page shows the
-// hub as unreachable only for as long as the shell has not reconnected (X129, 12 Dec: a hub update
+// hub as unreachable only for as long as the shell has not reconnected (X129: a hub update
 // during an open thread showed "Can't reach the hub" for 4.5 s). After RESTART_PATIENCE with no
 // HELLO the restart is taken as failed and the usual doubling waits apply.
 const RESTART_RETRY: Duration = Duration::from_millis(300);
@@ -524,8 +524,8 @@ fn still_restarting(since: Option<std::time::Instant>, now: std::time::Instant) 
 /// How long to wait before the next try, and the wait to use after that one fails. Waits double up
 /// to 15 s while the hub cannot be reached. A connection that was made starts over at the shortest
 /// wait however it ended: the wait used to start over only after a clean close, so each hub restart
-/// that cut the connection left the next reconnect slower (15 to 45 s from the second restart on,
-/// 12 Dec). A change of network or a return to the front does not wait at all: State::refresh starts
+/// that cut the connection left the next reconnect slower (15 to 45 s from the second restart on).
+/// A change of network or a return to the front does not wait at all: State::refresh starts
 /// the stream again.
 fn retry(delay: Duration, connected: bool) -> (Duration, Duration) {
   let wait = if connected { FIRST_RETRY } else { delay };
