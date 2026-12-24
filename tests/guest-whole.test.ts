@@ -27,6 +27,8 @@ async function restart(...devices: TestDevice[]) {
   await t.hub.stop()
   t.hub = new Hub({ paths: t.paths, config: t.config, port, webDir: t.hub.options.webDir, extensions: [] })
   await t.hub.start()
+  // `fetch` may still hold a connection of the hub before: once an answer has come, it has seen those end.
+  await waitFor(() => fetch(`${t.hub.localUrl}/`).then((r) => r.arrayBuffer()).then(() => true, () => false))
   owner = again(owner)
   return devices.map(again)
 }
