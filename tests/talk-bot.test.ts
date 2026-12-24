@@ -349,13 +349,49 @@ test('an answer to a turn that was replaced or stopped is shown, never spoken; t
   await waitFor(() => said.includes('There are four lamps.'))
   await answers(footer(Date.now()))
 
+  // The run before ends while his next turn is still on its way to the hub: its words are not said either.
+  await waitFor(() => room.heard.frames > 25 && Date.now() - room.heard.last > 400)
+  says('How many trees are there?')
+  await posted('How many trees are there?')
+  began = Date.now()
+  await answers('-# ┣ shell _count_')
+  const real = options.hub
+  let coming = false
+  const slowly = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => (body += chunk)).on('end', async () => {
+      coming = true
+      await wait(1500)
+      const answer = await fetch(real + req.url, { method: 'POST', headers: { authorization: req.headers.authorization!, 'content-type': 'application/json' }, body })
+      res.writeHead(answer.status).end(await answer.text())
+    })
+  })
+  await new Promise<void>((resolve) => slowly.listen(0, '127.0.0.1', resolve))
+  options.hub = `http://127.0.0.1:${(slowly.address() as AddressInfo).port}`
+  try {
+    says('And how many benches?')
+    await waitFor(() => coming)
+    await answers('There are three trees.')
+    const channel = (await agent.channels.fetch(thread)) as TextBasedChannel & { send(m: object): Promise<unknown> }
+    // A Kimaki that says which message it answers: that is his last one the hub has, and no more what he waits for.
+    await channel.send({ content: 'The trees are green.', nonce: `a${(await messages()).findLast((m) => m.content === 'How many trees are there?')!.id}.abcd`, enforceNonce: true })
+    await answers(footer(began))
+    await posted('And how many benches?')
+  } finally {
+    options.hub = real
+    slowly.close()
+  }
+  await answers('There are nine benches.')
+  await waitFor(() => said.includes('There are nine benches.'))
+  await answers(footer(Date.now()))
+
   // Nothing was at work: no wait for the end.
   await wait(2500)
   says('And tables?')
   await posted('And tables?')
   await answers('One table.')
   await waitFor(() => said.includes('One table.'))
-  expect(said.join(' ')).not.toMatch(/chairs|for two/)
+  expect(said.join(' ')).not.toMatch(/chairs|trees|for two/)
   await answers(FOOTER)
   await room.leave()
 }, 60_000)

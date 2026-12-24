@@ -44,7 +44,7 @@ type Room = {
   posting: Promise<void>
   /** The agent is at work, or may be: a message of a person's came, and no end of a run since. */
   running: boolean
-  /** When his last turn was posted, and its id. */
+  /** When his last turn was posted, and its id; Infinity while it is on its way. */
   asked: number
   turn: string
   /** That turn stopped a run, whose last words may still come. Where Kimaki's messages do not say what they answer (see
@@ -243,13 +243,18 @@ export class TalkBot {
     room.since = Date.now()
     room.before = room.newest
     room.held = new Map()
+    room.asked = Infinity
     const half = room.open
     const turn: Turn = (room.open = { id: '', at: Date.now(), shown: false })
     try {
       await (room.posting = room.posting.catch(() => {}).then(() => this.post(room, turn, text, half)))
     } catch (error) {
-      if (room.open === turn) room.open = null
-      room.held = null
+      // Unless he said more meanwhile, which waits for its own.
+      if (room.open === turn) {
+        room.open = null
+        room.held = null
+        room.asked = 0
+      }
       log(`talk: his turn could not be posted in thread ${room.threadId}:`, (error as Error).message)
       if (this.rooms.get(room.threadId) !== room) return
       room.loop.say('I could not send that to the thread.')
@@ -297,12 +302,18 @@ export class TalkBot {
     if (BigInt(m.id) > BigInt(room.newest)) room.newest = m.id
     if (m.createdTimestamp < room.since - 1000 || BigInt(m.id) <= BigInt(room.before)) return
     const answers = ANSWERS.exec(String(m.nonce ?? ''))?.[1]
-    if (answers && BigInt(answers) < BigInt(room.turn)) return
+    if (answers && (room.asked === Infinity || BigInt(answers) < BigInt(room.turn))) return
     if (answers) room.held = null
     if (room.open && !STARTS.test(m.content)) room.open.shown = true
     const ended = runEnded(m.content)
     const began = ended ? runBegan(m.content, m.createdTimestamp) : null
     // The end of the run that his turn came into: what is held answers something else, and what comes now is his.
+    if (room.held && ended && room.asked === Infinity) {
+      // It ended before his turn is there at all: nothing is at work any more, and none of it is said.
+      room.running = false
+      room.held.clear()
+      return
+    }
     if (room.held && began !== null && began < room.asked) return void (room.held = null)
     if (ended) room.running = false
     if (room.cut) return
