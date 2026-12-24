@@ -98,6 +98,7 @@ import './settings.css'
 import './secret-ask.css'
 // The chat on a phone, measured against Discord's iPhone app: after the surfaces it adjusts.
 import './phone-chat.css'
+import './run-footer.css'
 // The channel list on a phone (the You bar, the list's head), measured the same way.
 import './phone-list.css'
 // 3. Components.

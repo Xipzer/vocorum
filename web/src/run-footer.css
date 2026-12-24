@@ -1,0 +1,13 @@
+/* A run's footer on a phone stands in one row (RunFooter.tsx), as large as on a computer. Left out are Claude before the
+   model, the seconds past a minute and a branch that is only main or master; a folder's or a branch's name gives way to the
+   rest, down to what still tells it apart. What is longer even so goes on in a second row. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .meta-line.run-footer { font-size: 13px; }
+  .run-footer:not([data-whole]) {
+    :is(.model-maker, .run-seconds, .run-place.usual),
+    .run-place.usual:first-child + span > .meta-sep { display: none; }
+    > span { flex: none; white-space: nowrap; }
+    /* Its least width decides whether the row is full, its own words how wide it gets. */
+    > .run-place { flex: 1 1 9ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+  }
+}

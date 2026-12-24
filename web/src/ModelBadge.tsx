@@ -14,6 +14,9 @@ type Model = { id: string; effort?: string; source: string; name?: string }
 export type ModelChange = { model?: (from: Element) => Promise<void> | void; effort?: (from: Element) => Promise<void> | void }
 export const ModelChangeContext = createContext<ModelChange>({})
 
+// Its models tell themselves apart without it, where there is little room (run-footer.css).
+const CLAUDE = 'Claude '
+
 export function ModelBadge({ id, effort, source, name: shown }: Model) {
   const change = useContext(ModelChangeContext)
   const [busy, setBusy] = useState<'model' | 'effort' | null>(null)
@@ -31,7 +34,7 @@ export function ModelBadge({ id, effort, source, name: shown }: Model) {
   }
   return (
     <span className="model-badge" title={source}>
-      {part('model', 'model-name', name, `Change model, now ${name}`)}
+      {part('model', 'model-name', name.startsWith(CLAUDE) ? <><span className="model-maker">{CLAUDE}</span>{name.slice(CLAUDE.length)}</> : name, `Change model, now ${name}`)}
       {effort && <> {part('effort', 'model-effort', effort, `Change reasoning, now ${effort}`)}</>}
     </span>
   )

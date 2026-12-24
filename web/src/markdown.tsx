@@ -14,7 +14,8 @@ import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpa
 import { hourCycle, plain } from './text.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
-import { footerModel, ModelBadge } from './ModelBadge.tsx'
+import { footerModel } from './ModelBadge.tsx'
+import { RunFooter } from './RunFooter.tsx'
 import { modelName } from './providers.tsx'
 import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
@@ -1042,16 +1043,17 @@ function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false
             return <hr key={key} className="md-rule" />
           case 'meta': {
             const model = runFooter ? footerModel(block.items) : null, using = runFooter ? usingItem(block.items[0] ?? '') : null
+            const say = (item: string, j: number) => inline(item, ctx, `${key}-${j}`), mention = block.mention && <span>{inline(` ${block.mention}`, ctx, `${key}-mention`)}</span>
+            if (model) return <RunFooter key={key} items={block.items} model={model} say={say} mention={mention} />
             return (
               <div key={key} className="meta-line">
                 {block.items.map((item, j) => (
                   <span key={j}>
                     {j > 0 && <span className="meta-sep"> ⋅ </span>}
-                    {model?.at === j ? <ModelBadge {...model.model} />
-                      : using && !j ? <span title={item}>using {modelName(using)}{using.effort && ` ${using.effort}`}</span> : inline(item, ctx, `${key}-${j}`)}
+                    {using && !j ? <span title={item}>using {modelName(using)}{using.effort && ` ${using.effort}`}</span> : say(item, j)}
                   </span>
                 ))}
-                {block.mention && <span>{inline(` ${block.mention}`, ctx, `${key}-mention`)}</span>}
+                {mention}
               </div>
             )
           }
