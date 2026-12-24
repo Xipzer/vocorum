@@ -63,3 +63,11 @@ test('a page that may read the bytes keeps them', () => {
   expect(apart('<p>No picture</p>')).toBeNull()
   expect(apart(`<img src="data:image/png;base64,${'A'.repeat(400)}">`)).toBeNull()
 })
+
+test('a page made to be hard to read does not hold the hub up', () => {
+  for (const odd of ['<!--', '<script>', '<style>', 'atob(', '<img "', 'background:url(']) {
+    const began = Date.now()
+    apart(`<!doctype html><img src="${picture}">${odd.repeat(200_000 / odd.length)}`)
+    expect(Date.now() - began, odd).toBeLessThan(1000)
+  }
+})

@@ -118,6 +118,7 @@ test('the films and pictures of a page are under its own signed link, in ranges,
   expect((await page('one')).status).toBe(200)
   expect((await page('two')).status).toBe(200)
   const list = await items(thread), at = (id: string) => list.find((i) => i.id === id)!.versions[0]!
+  expect((await items(thread)).find((i) => i.id === 'one')!.versions[0]!.page_url, 'the same address the next time').toBe(at('one').page_url)
   const get = (path: string, headers: Record<string, string> = {}) => fetch(`${t.origin()}${path}`, { headers: { 'tailscale-user-login': LOGIN, ...headers } })
   const shown = await get(at('one').page_url!), words = await shown.text()
   const address = /src="([^"]+)"/.exec(words)![1]!

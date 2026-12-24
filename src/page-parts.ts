@@ -41,7 +41,7 @@ function runs(html: string) {
 /** What stands between the brackets that open before `at`, without what stands in brackets of its own. */
 function given(text: string, at: number) {
   let out = ''
-  for (let deep = 0; at < text.length && out.length < 300; at++) {
+  for (let deep = 0, end = Math.min(text.length, at + 1000); at < end && out.length < 300; at++) {
     const c = text[at]!
     if (c === '(') deep++
     else if (c !== ')') { if (!deep) out += c } else if (--deep < 0) return out
@@ -79,6 +79,10 @@ export function takeApart(html: string, base: string): PageParts | null {
   }
   outline += html.slice(from)
 
+  // A remark, a script or a style that never ends would be read to the end of the page once for each that begins.
+  const last = outline.toLowerCase()
+  if ([['<!--', '-->'], ['<script', '</script'], ['<style', '</style']].some(([open, close]) => last.lastIndexOf(open!) > last.lastIndexOf(close!))) return null
+
   const DATA = `data:(${TYPES});base64,\uE000(\\d+)\uE001`
   // What the page does, without what it says: a Briefing's words are data in a block.
   const rest = outline.replace(new RegExp(DATA, 'g'), '').replace(/<script\b[^>]*\btype\s*=\s*["']?application\/json\b[\s\S]*?<\/script\s*>/gi, '')
@@ -99,7 +103,7 @@ export function takeApart(html: string, base: string): PageParts | null {
   }
   let films = false
   const attribute = new RegExp(`(<(?:img|video|audio|source|image)\\b(?:[^<>"']|"[^"]*"|'[^']*')*?\\s(?:src|poster|href|xlink:href)\\s*=\\s*)(["'])${DATA}\\2`, 'gi')
-  const background = new RegExp(`(\\bbackground(?:-image)?\\s*:[^;{}]*?url\\(\\s*)((?:["']|&quot;)?)${DATA}\\2(?=\\s*\\))`, 'gi')
+  const background = new RegExp(`(\\bbackground(?:-image)?\\s*:[^;{}]{0,300}?url\\(\\s*)((?:["']|&quot;)?)${DATA}\\2(?=\\s*\\))`, 'gi')
   const literal = new RegExp(`(["'\`])${DATA}\\1`, 'g')
   const address = (type: string, i: string) => `${base}${put(type, bytes(Number(i)))}?${UNSIGNED}`
   const inTags = (text: string) => {

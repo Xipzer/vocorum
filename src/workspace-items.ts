@@ -39,6 +39,7 @@ const BRIEFING_LIMIT = 64 * 1024 * 1024
 // What a Briefing's Send carries: the picks, the answers and the words for them.
 const SEND_LIMIT = 256 * 1024
 const TEXT_LIMIT = 64 * 1024
+const DAY_MS = 24 * 3600_000
 const BRIEFING_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
 // What was sent from a Briefing on a page: one send per version and Briefing.
 export type SentAnswers = { v: number; briefing: string; picks: Picks; answers: Answer[]; text: string; user_id: string; at: string }
@@ -144,7 +145,8 @@ export class WorkspaceItems {
       for (const version of versions.filter((r) => String(r['id']) === id)) {
         const file = await this.hub.store.getAttachment(String(version['attachment']))
         if (!file) continue
-        const url = this.hub.attachments.url(file.id, file.filename)
+        // The same link all day: what a device has of a page and its pictures it finds under it again.
+        const url = this.hub.attachments.url(file.id, file.filename, Math.ceil(Date.now() / DAY_MS) * DAY_MS)
         list.push({ v: Number(version['v']), at: new Date(Number(version['at'])).toISOString(), size: file.size, content_type: file.contentType, filename: file.filename, url, ...(file.contentType === 'text/html' && { page_url: pageUrl(url.slice(url.indexOf('/attachments/'))) }) })
       }
       out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id), ...(forms.has(id) && { form: forms.get(id)! }), ...(mails.has(id) && { mail: mails.get(id)! }) })
@@ -613,7 +615,8 @@ export class WorkspaceItems {
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'cross-origin-resource-policy': 'cross-origin',
-      'cache-control': 'private, max-age=31536000, immutable',
+      // The frame's lines are the hub's own and change with it.
+      'cache-control': of ? 'no-store' : 'private, max-age=31536000, immutable',
     })
     res.end(req.method === 'HEAD' ? undefined : data)
   }
