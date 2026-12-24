@@ -633,7 +633,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ) : (
         <>
           {head(null)}
-          {itemsRead.retry ? <PanelError retry={itemsRead.retry}>Couldn't load the Workspace.</PanelError> : !itemsRead.known || !read ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
+          {itemsRead.retry ? <PanelError reads={itemsRead.retry}>Couldn't load the Workspace.</PanelError> : !itemsRead.known || !read ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
             <LitIcon icon="file" />
             <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? <WaitLine>Looking for that file in older messages</WaitLine> : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages and files from this chat open here.</p>

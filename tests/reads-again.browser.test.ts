@@ -16,7 +16,14 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-const places: Record<string, { route: string; open: (p: Page) => Promise<{ at: Locator; there?: Locator }> }> = {
+type Place = { route: string; open: (p: Page) => Promise<{ at: Locator; there?: Locator }> }
+const tab = (name: Parameters<typeof openDashboardTab>[1], route: string): Place => ({ route, open: async (p) => ({ at: await openDashboardTab(p, name) }) })
+const head = (name: string) => async (p: Page) => {
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.locator('.chat-header').getByRole('button', { name, exact: true }).click()
+  return { at: p.locator('body') }
+}
+const places: Record<string, Place> = {
   'Manage Threads': { route: '**/client/threads/touched', open: async (p) => {
     await p.locator('.side-head').first().click()
     await p.getByRole('menuitem', { name: 'Manage Threads' }).click()
@@ -31,9 +38,16 @@ const places: Record<string, { route: string; open: (p: Page) => Promise<{ at: L
     const at = p.locator('.reactions-list')
     return { at, there: at.locator('.reactions-name').first() }
   } },
-  services: { route: '**/client/services', open: async (p) => {
-    await openDashboardTab(p, 'Services')
-    return { at: p.locator('.machines-panel') }
+  services: tab('Services', '**/client/services'),
+  numbers: tab('Stats', '**/client/machines/live'),
+  logs: tab('Logs', '**/client/machines/*/log*'),
+  accounts: tab('Usage', '**/client/usage/plans'),
+  scheduled: { route: '**/client/schedules', open: async (p) => ({ at: await openDashboardTab(p, 'Scheduled') }) },
+  Workspace: { route: '**/client/threads/*/workspace*', open: head('Workspace') },
+  members: { route: '**/thread-members*', open: head('Members') },
+  terminal: { route: '**/client/machines/*/terminal', open: async (p) => {
+    await f.go(p, '#/x/terminal')
+    return { at: p.locator('main, .chat').first() }
   } },
 }
 for (const [name, place] of Object.entries(places)) test.skipIf(!behaviour)(`${name}: read again once the hub is back`, async () => {

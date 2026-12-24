@@ -392,7 +392,7 @@ function WorkspaceCard({ channelId, close }: Ctx) {
           {items.length > 5 && <li className="vcard-line">{`${items.length - 5} more`}</li>}
         </ul>
       ) : (
-        read.retry ? <FormError retry={read.retry}>Couldn't load the Workspace.</FormError> : !read.known ? <Outlines of="line" rows={3} label="Loading the Workspace" />
+        read.retry ? <FormError reads={read.retry}>Couldn't load the Workspace.</FormError> : !read.known ? <Outlines of="line" rows={3} label="Loading the Workspace" />
           : <p className="vcard-line">Nothing is in this chat’s Workspace yet.</p>
       )}
     </>

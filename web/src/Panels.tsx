@@ -928,7 +928,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error && <PanelError retry={retry}>{error}</PanelError>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error && <PanelError reads={retry}>{error}</PanelError>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -1410,7 +1410,7 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 
 /** A list in a panel that is still read, or could not be. */
 export function InboxRead({ error, retry, label = 'Loading inbox' }: { error: string | null; retry: () => void; label?: string }) {
-  if (error) return <PanelError retry={retry}>{error}</PanelError>
+  if (error) return <PanelError reads={retry}>{error}</PanelError>
   return <Outlines of="card" label={label} />
 }
 
@@ -1498,7 +1498,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return [part, reached]
   })) as Record<keyof typeof parts, boolean>
   const reading = !drawn.mentions || (!list && !error)
-  const agentsNote = agentsFailed && <PanelError retry={readFleetAgain}>Couldn't load the agents that wait for you.</PanelError>
+  const agentsNote = agentsFailed && <PanelError reads={readFleetAgain}>Couldn't load the agents that wait for you.</PanelError>
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
   const desktop = useDesktop()
   type Destination = 'bookmarks' | 'reminders' | 'scheduled'
@@ -2841,7 +2841,7 @@ export function withMachines(state: HubState, people: HubState['users'], presenc
 
 /** Where a thread's members would be listed, while they are read or cannot be. */
 export function RosterNote({ read, retry }: { read: boolean; retry?: () => void }) {
-  if (retry) return <PanelError retry={retry}>Couldn't load the members.</PanelError>
+  if (retry) return <PanelError reads={retry}>Couldn't load the members.</PanelError>
   return read ? <p className="member-empty">Member list unavailable</p> : <Outlines of="person" label="Loading members" />
 }
 const rosters = known<Set<string>>()
