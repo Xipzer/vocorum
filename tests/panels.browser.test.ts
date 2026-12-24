@@ -1722,6 +1722,8 @@ test.skipIf(!ready)('multi-select: cancellation discards the draft and Done subm
 
 test.skipIf(!ready)('select: opened again while its last sheet still slides away, the new one stays open, on a phone and on desktop', async () => {
   const msg = await demo.website.send({ content: 'Pick a queue again', components: [{ type: 1, components: [{ type: 3, custom_id: 'again', placeholder: 'Pick again', min_values: 1, max_values: 2, options: ['North', 'East'].map((label) => ({ label, value: label })) }] }] } as never)
+  // It stands clear of the sheet: what is still drawn of a closing one holds a press that comes down on it (gesture.ts, guard).
+  const under = await demo.website.send(Array.from({ length: 16 }, (_, n) => `Line ${n + 1}`).join('\n'))
   for (const phone of [true, false]) {
     const context = await browser.newContext({ storageState: { cookies: await page.context().cookies(), origins: [] }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: phone ? { width: 320, height: 700 } : { width: 1280, height: 800 }, hasTouch: phone, serviceWorkers: 'block' })
     const screen = await context.newPage()
@@ -1748,6 +1750,7 @@ test.skipIf(!ready)('select: opened again while its last sheet still slides away
       expect(await screen.evaluate(() => history.state?.layers?.length ?? 0)).toBe(0)
     } finally { await context.close() }
   }
+  await under.delete()
 }, 60_000)
 
 // Discord's block spacing, measured from the desktop app in CSS px.
