@@ -9,9 +9,18 @@ const AT_MOST_MS = 10_000
 /** Such servers unload a voice that rests for some minutes, and the next sentence then takes many seconds. */
 const RESTS_MS = 200_000
 
+/** Not the words of an error of fetch: they can hold the address. */
+const kind = (error: Error) => (error instanceof Refusal ? error.message : ((error.cause as { code?: string } | undefined)?.code ?? error.name))
+class Refusal extends Error {}
+
 /** `otherwise` says what it cannot. `inUse`: a talk is open, so it is kept loaded. */
-export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean, restsMs = RESTS_MS): { voice: Voice; wake(): void } {
-  const url = new URL(address)
+export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean, restsMs = RESTS_MS): { voice: Voice; wake(): void } | null {
+  const url = URL.parse(address)
+  // fetch takes no name and password in an address.
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+    log("talk: VOCORUM_TALK_VOICE is not an address Talk can use (http or https, without a name and password), so Talk's own voice speaks")
+    return null
+  }
   const asks = Object.fromEntries([...url.searchParams].map(([name, value]) => [name, /^\d+(\.\d+)?$/.test(value) ? Number(value) : value]))
   url.search = ''
   let last = -Infinity
@@ -19,12 +28,12 @@ export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean
   const make: Voice = async (input, signal) => {
     last = performance.now()
     const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...asks, input, response_format: 'pcm' }), signal })
-    if (!response.ok) throw new Error(`it answered ${response.status}`)
+    if (!response.ok) throw new Refusal(`it answered ${response.status}`)
     // 16 bit at 24 kHz, as VOICE_RATE.
     const bytes = await response.arrayBuffer()
     return Float32Array.from(new Int16Array(bytes, 0, bytes.byteLength >> 1), (v) => v / 32768)
   }
-  const wake = () => void make('Okay.', AbortSignal.timeout(60_000)).catch((error: Error) => log('talk: your own voice does not answer:', error.message))
+  const wake = () => void make('Okay.', AbortSignal.timeout(60_000)).catch((error: Error) => log('talk: your own voice does not answer:', kind(error)))
   setInterval(() => inUse() && performance.now() - last > restsMs && wake(), restsMs / 10).unref()
 
   return {
@@ -34,7 +43,7 @@ export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean
         return await make(text, AbortSignal.any([signal, AbortSignal.timeout(AT_MOST_MS)]))
       } catch (error) {
         if (signal.aborted) throw error
-        log("talk: your own voice failed, so Talk's says this sentence:", (error as Error).message)
+        log("talk: your own voice failed, so Talk's says this sentence:", kind(error as Error))
         return otherwise(text, signal)
       }
     },
