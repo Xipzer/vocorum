@@ -184,6 +184,26 @@ impl Resume {
     serde_json::from_slice(&bytes).ok()
   }
 
+  /// Windows cannot make a window that has a least size and fills the screen: setting the one ends the other. So that one is
+  /// shown once `apply` has made it fill the screen.
+  pub fn kept_back(&self) -> bool {
+    cfg!(windows) && self.maximized && !self.minimized
+  }
+
+  /// The window to be made as this one was. Its size and place are kept in pixels, the builder takes them in the
+  /// screen's own measure; `apply` puts right what two screens of different measure leave.
+  pub fn place<'a, M: tauri::Manager<tauri::Wry>>(&self, app: &AppHandle, builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, M>) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, M> {
+    let builder = if self.kept_back() { builder.visible(false) } else { builder.maximized(self.maximized) };
+    let Some((x, y, width, height)) = self.place else { return builder };
+    let on = |m: &&tauri::Monitor| {
+      let (at, size) = (m.position(), m.size());
+      (at.x..at.x + size.width as i32).contains(&(x + width as i32 / 2)) && (at.y..at.y + size.height as i32).contains(&(y + height as i32 / 2))
+    };
+    let screens = app.available_monitors().unwrap_or_default();
+    let scale = screens.iter().find(on).map_or(1.0, |m| m.scale_factor());
+    builder.inner_size(f64::from(width) / scale, f64::from(height) / scale).position(f64::from(x) / scale, f64::from(y) / scale)
+  }
+
   pub fn apply(&self, window: &tauri::WebviewWindow) {
     if let Some((x, y, width, height)) = self.place {
       let _ = window.set_size(tauri::PhysicalSize::new(width, height));

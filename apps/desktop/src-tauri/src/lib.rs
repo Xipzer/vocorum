@@ -508,6 +508,12 @@ fn build_main(home: &Home) -> tauri::Result<()> {
   let builder = builder.decorations(false).shadow(true);
   #[cfg(target_os = "linux")]
   let builder = builder.theme(Some(tauri::Theme::Dark));
+  // Made in its place, not put there once its page is made: that is a third of a second later, and was seen.
+  #[cfg(desktop)]
+  let builder = match &resume {
+    Some(resume) => resume.place(&home.app, builder),
+    None => builder,
+  };
   let window = builder.build()?;
   // The person's choice of app icon, on each window made (app_icons.rs).
   #[cfg(desktop)]
@@ -515,6 +521,9 @@ fn build_main(home: &Home) -> tauri::Result<()> {
   #[cfg(desktop)]
   if let Some(resume) = &resume {
     resume.apply(&window);
+    if resume.kept_back() {
+      let _ = window.show();
+    }
   }
   page_made(&window);
   #[cfg(desktop)]
