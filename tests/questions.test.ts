@@ -312,6 +312,13 @@ test('a message without an answer goes over the hub too, and nothing is kept of 
   expect((await owner.json(`/client/channels/${from}/questions`)).questions).toEqual([])
 })
 
+test('a message without an answer is asked for again when the hub’s own answer was lost: it stands there once', async () => {
+  const [from, to] = await pair('twice')
+  const [first, again] = [await ask(desk, from, to, 'the build is green', { key: 'key-lost-answer', answer: false }), await ask(desk, from, to, 'the build is green', { key: 'key-lost-answer', answer: false })]
+  expect(again.body).toEqual(first.body)
+  expect((await rows(to)).filter((row) => row.content === 'the build is green')).toHaveLength(1)
+})
+
 test('in the app: no name of a thread somebody may not see, and only who reads one of them hears of it', async () => {
   const [from, to] = await pair('app')
   await withFriend(desk.guild)
