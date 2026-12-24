@@ -666,7 +666,7 @@ test.skipIf(!ready)('a phone: a quick reaction reacts, Add reaction opens the pi
   await drag(page, cdp, 195, 440, 140)
   await page.locator('.sheet-item', { hasText: 'Mention' }).tap()
   await page.locator('.sheet-layer').waitFor({ state: 'detached' })
-  await expect.poll(() => page.locator('.composer textarea').first().inputValue()).toMatch(/^<@\d+> $/)
+  await expect.poll(() => page.locator('.composer textarea').first().inputValue()).toMatch(/^@\S.* $/)
   await page.locator('.composer textarea').first().fill('')
   // Edit sets the double tap's emoji; a double tap on the text gives it, and a single tap does not.
   await open()

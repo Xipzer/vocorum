@@ -53,6 +53,7 @@ import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, likelyKeyboard, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
+import { boxWords, sentWords, tidyNames } from './box-names.ts'
 import { editBox, insertedInput, keepSelection } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
@@ -821,6 +822,7 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
+  const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id
   const voiceKey = voiceKeyOf(hub && inputHub(hub) || undefined, hub?.me.id, channelId)
   const targetCurrent = voiceOwner(voiceKey)
   // `during`: read while its send was on its way, so once that is over it says nothing until read again.
@@ -1308,7 +1310,7 @@ export function Composer({
       if (thread !== channelId) return
       if (recording) return void store.fail('Finish the recording in the box first.')
       if (command) return void store.fail(`Send or remove /${command.name} in the box first.`)
-      const returned = beforeInvite(back)
+      const returned = beforeInvite(boxWords(back, guildId))
       if (!returned) return
       recoverText(returned, 'after')
       if (underInvite.current !== null || composition.current) return
@@ -1474,9 +1476,11 @@ export function Composer({
   }, [named, commands])
   const token = tokenAt(text, caret.start)
   useEffect(() => {
+    if (token?.trigger === '@' || token?.trigger === '#') tidyNames(guildId)
+  }, [token?.trigger, guildId])
+  useEffect(() => {
     if (token?.trigger === ':' && !emojiReady) void loadEmoji().then(() => setEmojiReady(true), () => {})
   }, [token?.trigger, emojiReady])
-  const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id
   // The agents' bot is in this server: its commands are to come, even when none have yet.
   const botHere = Boolean(hub && guildId && hub.members?.[guildId]?.some((m) => m.user_id === hub.bot.id))
   const [serverList, setServerList] = useState<CustomEmojiInfo[]>([])
@@ -1555,7 +1559,7 @@ export function Composer({
   const chooseSuggestion = (s: Suggestion) => {
     if (!token) return
     if (token.trigger === ':') rememberEmoji(s.key)
-    replaceRange(token.start, caret.start, s.insert)
+    replaceRange(token.start, caret.start, boxWords(s.insert, guildId, text.slice(0, token.start).slice(-2), text.slice(caret.start, caret.start + 2)))
   }
   // A picked bot command in the box: its header, its chips and its Send (SlashCommand.tsx).
   // While the IME owns the field a pending command cannot treat its unchanged
@@ -1676,7 +1680,7 @@ export function Composer({
     const content = text, { revision, field, peer, saved } = origin
     const owned = () => sameViewer() && currentInput() && draftOf(channelId) === draftKey
     const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
-      const { body, flags } = quiet(content)
+      const { body, flags } = quiet(sentWords(content, guildId))
       const expanded = await expandEmoji(body, guildId)
       if (!owned()) return
       const request: ScheduleRequest = {
@@ -2058,7 +2062,7 @@ export function Composer({
     }
     if (localInput) return
     const files = uploads
-    const { body, flags } = quiet(text)
+    const { body, flags } = quiet(sentWords(text, guildId))
     if (!body.trim() && files.length === 0) return
     if (sending.current || (target && targetGoing)) {
       const same = handing.current === inBox() || (targetGoing && !targetGoing.first && heldTarget?.text === text)
@@ -2457,6 +2461,7 @@ export function Composer({
               // (the mic from y 570 to 893 within 0.35 s), so a slide to it missed.
               <textarea
                 ref={textarea}
+                data-guild={guildId}
                 data-recording={recording || undefined}
                 aria-hidden={recording || undefined}
                 onCompositionStart={e => {
@@ -2522,7 +2527,14 @@ export function Composer({
                   if (e.clipboardData.files.length) {
                     e.preventDefault()
                     addFiles(filesIn(e.clipboardData))
+                    return
                   }
+                  // A copied mention is the name of who it means here too.
+                  const { value, selectionStart: start, selectionEnd: end } = e.currentTarget, pasted = e.clipboardData.getData('text/plain')
+                  const words = command ? pasted : boxWords(pasted, guildId, value.slice(0, start).slice(-2), value.slice(end, end + 2))
+                  if (words === pasted) return
+                  e.preventDefault()
+                  replaceRange(start, end, words)
                 }}
                 onKeyDown={(e) => {
                   // Under a recording a key is the recording's (recorder.ts: Enter sends, Esc drops).

@@ -1208,7 +1208,7 @@ test.skipIf(!ready)('composer aids: @ # : suggestions, formatting bar and shortc
   await page.locator('.palette.suggest .slash-item').first().waitFor()
   await page.screenshot({ path: path.join(shots, 'composer-suggest.png'), clip: { x: 0, y: 500, width: 1280, height: 400 } })
   await box.press('Enter')
-  expect(await box.inputValue()).toMatch(/^hi <#\d+> $/)
+  expect(await box.inputValue()).toMatch(/^hi #\S.* $/)
   await box.fill('')
   await box.pressSequentially('ok :fir')
   await page.locator('.palette.suggest .slash-item').first().waitFor()

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { editNames } from './box-names.ts'
 import { softwareReturn } from './keyboard.ts'
 import { textHeight } from './text-height.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -12,6 +13,9 @@ export function EditBox({ text, busy, canSave = true, before, onText, onCompose,
   onText: (text: string) => void; onCompose?: () => void; onSave: () => void; onCancel: () => void
 }) {
   const box = useRef<HTMLTextAreaElement>(null)
+  // Who and what it mentions is named in the field; `text` and all that is made of it have the ids.
+  const [typed, setTyped] = useState(() => ({ text, ...editNames(text) }))
+  const now = typed.text === text ? typed : { text, ...editNames(text) }
   // As tall as its words, up to the most the style allows.
   const fit = () => { if (box.current) box.current.style.height = `${textHeight(box.current)}px` }
   useLayoutEffect(fit, [text])
@@ -32,10 +36,14 @@ export function EditBox({ text, busy, canSave = true, before, onText, onCompose,
         ref={box}
         aria-label={W.editMessage}
         autoFocus
-        value={text}
+        value={now.shown}
         readOnly={busy}
         onCompositionStart={onCompose}
-        onChange={(e) => onText(e.target.value)}
+        onChange={(e) => {
+          const words = now.ids(e.target.value)
+          setTyped({ ...now, text: words, shown: e.target.value })
+          onText(words)
+        }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') onCancel()

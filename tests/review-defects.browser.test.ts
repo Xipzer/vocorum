@@ -514,10 +514,10 @@ test.skipIf(!ready)('@ offers the roles a person may mention here, and a role me
     expect(bare.length).toBeLessThanOrEqual(10)
     expect(bare).not.toContain('Leads')
     expect(await offered(theirs, '@cr')).toEqual(['Crew'])
-    // Picked, it goes into the box as Discord's role mention and shows as the role's name once sent.
+    // Picked, it stands in the box as the role's name, as in Discord, and goes out as its mention.
     await theirs.keyboard.press('Enter')
     const box = theirs.locator('.composer textarea').first()
-    expect(await box.inputValue()).toBe(`<@&${crew}> `)
+    expect(await box.inputValue()).toBe('@Crew ')
     await box.pressSequentially('the build is red')
     await p.goto(`${owner.origin}/#/c/${demo.kimaki.id}`)
     await p.waitForLoadState('networkidle')

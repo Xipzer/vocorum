@@ -57,7 +57,7 @@ for (const theme of ['vocorum', 'dark']) {
       if (complete) {
         await p.keyboard.press('Tab')
         await choices.waitFor({ state: 'detached' })
-        expect(await field.inputValue()).toMatch(/^Keep <@\d+> $/)
+        expect(await field.inputValue()).toMatch(/^Keep @\S.* $/)
       } else {
         await p.keyboard.down('Escape')
         await choices.waitFor({ state: 'detached' })

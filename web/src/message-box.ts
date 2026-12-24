@@ -4,6 +4,7 @@
 // to the main chat, and so does closing the pane.
 
 import { useEffect, type RefObject } from 'react'
+import { boxWords } from './box-names.ts'
 import { layerOpen } from './layers.ts'
 
 let pane: Element | null = null
@@ -79,9 +80,11 @@ export function editBox(box: HTMLTextAreaElement, start: number, end: number, te
 }
 
 /** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
-export function typeIntoBox(text: string, box = messageBox()): boolean {
+export function typeIntoBox(words: string, box = messageBox()): boolean {
   if (!box || box.disabled || box.readOnly) return false
   focusBox(box)
+  const { value, selectionStart: start, selectionEnd: end, dataset } = box
+  const text = 'guild' in dataset ? boxWords(words, dataset['guild'], value.slice(0, start).slice(-2), value.slice(end, end + 2)) : words
   inserting.add(box)
   try {
     if (!document.execCommand('insertText', false, text)) {

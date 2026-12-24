@@ -94,7 +94,7 @@ test.skipIf(!behaviour)('a right click on a name is that person\'s menu: in a me
     expect(await items(p)).toEqual(expect.arrayContaining(['Profile', 'Mention']))
     expect(await items(p)).not.toContain('Reply')
     await pick(p, 'Mention')
-    await expect.poll(() => box.inputValue()).toMatch(/^(<@\d+>|@\S+) /)
+    await expect.poll(() => box.inputValue()).toMatch(/^@\S.* /)
     await box.fill('')
     await author.click({ button: 'right' })
     await pick(p, 'Profile')
