@@ -45,7 +45,6 @@ for(const theme of ['vocorum','dark']) {
       await p.screenshot({path:path.join(shots,`welcome-${theme}.png`)})
       await welcome.click()
       const add=p.getByRole('button',{name:'Add a device',exact:true})
-      await add.click()
       await p.getByRole('button',{name:'Advanced setup'}).click()
       const name=p.getByLabel('Device name',{exact:true})
       await name.fill('Study')

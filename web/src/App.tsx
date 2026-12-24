@@ -593,7 +593,7 @@ function UserPanel({ state }: { state: HubState }) {
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
             <Icon name="gear" size={20} /> User Settings
           </button>
-          <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('devices'))}>
+          <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('add-device'))}>
             <Icon name="handset" size={20} /> Add a device
           </button>
           <button className="menu-item" onClick={() => (close(), void copyUserId(state.me.id))}>
@@ -4199,7 +4199,7 @@ export function App() {
               <button className="button success wide" onClick={() => void check()}>
                 Check again
               </button>
-              {!guest && <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
+              {!guest && <button className="button wide" onClick={() => sessionActions.settings?.('add-device')}>
                 Add a device
               </button>}
               <OtherHubs />

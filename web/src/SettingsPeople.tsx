@@ -1479,7 +1479,7 @@ function ThisComputerOnly({ link, downloads }: { link: string | null; downloads:
   )
 }
 
-export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: { name: string; onClose: () => void } }) {
+export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
   const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   // Advanced: every detail by hand (a hub the new device cannot find, or a check of its
@@ -1533,11 +1533,15 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
   // The card asks for its code as it appears.
   const asked = useRef(false)
   useEffect(() => {
-    if (!inline || asked.current) return
+    if (asked.current || !(inline || first?.current)) return
     asked.current = true
-    start(inline.name)
+    if (first) first.current = false
+    start(inline?.name)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Below a long list of devices it would be out of sight.
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (asked.current && code) end.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   const left = code ? Math.max(0, code.expires_at - now) : 0
   const shown = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
   if (inline)
@@ -1639,6 +1643,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
       )}
       {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}
       <Feedback text={feedback.text} />
+      <div ref={end} />
     </Group>
   )
 }

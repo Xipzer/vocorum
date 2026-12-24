@@ -814,7 +814,7 @@ function MachineColours() {
   )
 }
 
-function DevicesPage() {
+function DevicesPage({ add }: { add?: { current: boolean } }) {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(() => knownDevices.get('') ?? null)
   useKnown(knownDevices, '', devices)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -957,7 +957,7 @@ function DevicesPage() {
           ))}
         <Feedback text={feedback.text} />
       </Group>
-      <AddDevice onAdded={reload} />
+      <AddDevice onAdded={reload} first={add} />
       <MachineColours />
     </Page>
   )
@@ -1887,7 +1887,7 @@ const SERVER_SECTIONS: NavItem[] = [
 ]
 // What a guest has settings for: his device and what he sees. The rest asks the hub for things it keeps from him.
 const GUEST_SECTIONS = new Set(['devices', 'appearance', 'accessibility', 'notifications', 'advanced', 'keybinds', 'updates', 'server-notifications'])
-const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members' }
+const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members', 'add-device': 'devices' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
   return s && [...USER_SECTIONS, ...APP_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
@@ -1905,6 +1905,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const [picked, setPicked] = useState<string | null>(() => (serverList && toSection(initial) === 'server' ? null : toSection(initial) ?? (isPhone() ? null : 'account')))
   // Opened to invite someone: the form is there at once, the first time only.
   const invite = useRef(initial === 'invite')
+  // Opened to add a device: its code or this computer's download is there at once, too.
+  const add = useRef(initial === 'add-device')
   // Windows share the persisted server selection. Never retarget an open
   // Members layer to the server another window has just selected.
   const [origin] = useState(() => ({ viewer: navigationViewer(state), guild: state && currentGuild(state).id }))
@@ -1942,7 +1944,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const groups: NavGroup[] = phone ? (serverList ? [server] : [user[0]!, user[1]!, server, ...user.slice(2)]) : serverSection ? [server] : user
   const page =
     section === 'account' ? <AccountPage state={state} />
-    : section === 'devices' ? <DevicesPage key={access} />
+    : section === 'devices' ? <DevicesPage key={access} add={add} />
     : section === 'notifications' ? <NotificationsPage state={state} />
     : section === 'appearance' ? <AppearancePage />
     : section === 'accessibility' ? <AccessibilityPage state={state} />
