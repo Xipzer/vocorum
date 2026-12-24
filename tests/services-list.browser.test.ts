@@ -561,3 +561,22 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(await panel(p).locator('.services-list').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('a link to a computer that is off says for which one it waits, and is not counted as failed', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const link = one('speech-link', { status: 'waiting', sub: 'awaits', awaits: 'studio mac', restarts: 465, pid: null, since: ago(4 * HOUR), description: 'Voice notes to text on the Mac: 127.0.0.1:9003 over SSH' })
+    const { p } = await open({ size, services: [link, ...fleet('').filter((s) => /shop-web|stt/.test(s.unit))] })
+    try {
+      expect(await panel(p).locator('.service-broken').count()).toBe(0)
+      const meta = row(p, 'speech-link').locator('.service-meta')
+      expect(await meta.innerText()).toBe('waits for Studio mac')
+      expect(await meta.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getClientRects().length === 1)).toBe(true)
+      expect(await panel(p).innerText()).not.toMatch(/failed|crash/i)
+      if (stills) await still(p, `link-list-${size}`)
+      await row(p, 'speech-link').locator('.service-row').click()
+      await panel(p).locator('.service-detail').waitFor()
+      expect(await words(panel(p).locator('.service-title'))).toBe('speech-link waits for Studio mac')
+      if (stills) await still(p, `link-page-${size}`)
+    } finally { await p.context().close() }
+  }
+}, 90_000)

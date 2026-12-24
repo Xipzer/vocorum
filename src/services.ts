@@ -18,6 +18,7 @@ import { promisify } from 'node:util'
 import type { Hub } from './hub.ts'
 import { kimakiDirs, type Links } from './links.ts'
 import { MessageUnits } from './message-units.ts'
+import { ServiceLinks, linkMachine } from './service-links.ts'
 import { SERVICE_LOG_LINES, serviceLog } from './service-log.ts'
 
 const exec = promisify(execFile)
@@ -31,7 +32,7 @@ const POLL_MS = 15_000
 const UNIT = /^[A-Za-z0-9@._:-]+\.(service|timer)$/
 // An agent's name as a page or a call gives it ("voice").
 const AGENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
-const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'MemoryCurrent', 'CPUUsageNSec', 'InvocationID', 'Triggers', 'TimersCalendar', 'TimersMonotonic']
+const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'RestartUSecNext', 'ExecStart', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'MemoryCurrent', 'CPUUsageNSec', 'InvocationID', 'Triggers', 'TimersCalendar', 'TimersMonotonic']
 
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
 export type ServiceSummary = {
@@ -65,6 +66,8 @@ export type ServiceSummary = {
   memory?: number | null
   // The hub, a Kimaki bot or OpenCode: it can be started again from here, not stopped.
   keeps?: true
+  // A link to a computer that is off: that computer's name. It is `waiting`, and no crash is counted.
+  awaits?: string
 }
 /** What an action did, by systemd's own times: when it went down and came up, and how long it had run before. */
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
@@ -88,6 +91,10 @@ function stamp(value: string | undefined): string | null {
   const ms = Date.parse(value.replace(/^\w{3} /, '').replace(/ ([A-Z]{2,5})$/, ''))
   return Number.isNaN(ms) ? null : new Date(ms).toISOString()
 }
+
+// systemd's own spelling of a span ("4min 30s"), in milliseconds.
+const MS: Record<string, number> = { ms: 1, s: 1000, min: 60_000, h: 3_600_000 }
+const spanMs = (span: string | undefined) => [...(span ?? '').matchAll(/([\d.]+)(ms|s|min|h)\b/g)].reduce((sum, m) => sum + Number(m[1]) * MS[m[2]!]!, 0)
 
 const plural = (n: number, word: string) => (n === 1 ? `every ${word}` : `every ${n} ${word}s`)
 const SPAN: Record<string, string> = { us: 'microsecond', ms: 'millisecond', s: 'second', sec: 'second', m: 'minute', min: 'minute', h: 'hour', hr: 'hour', d: 'day', w: 'week' }
@@ -210,6 +217,8 @@ export class Services {
   private userDir = path.join(os.homedir(), '.config/systemd/user')
   // Processor time used, as of the last two looks: what a service takes now (share of one core).
   private cpu = new Map<string, { at: number; nsec: number; share: number | null }>()
+  private far = new ServiceLinks()
+  private back = new Set<string>()
   // Why a failed run failed, by its invocation: read from the journal once per run.
   private reasons = new Map<string, string | null>()
 
@@ -303,11 +312,12 @@ export class Services {
       const was = this.running.get(unit)
       const keeps = was && (pid === null || (was.us && pid === was.pid)) ? was.us : pid !== null && (unit === this.own || (await pidRunsUs(pid, process.env['VOCORUM_PROC'])))
       if (pid !== null) this.running.set(unit, { pid, us: keeps })
+      const awaits = kind === 'service' ? await this.awaited(u, status, since, before) : null
       const next: ServiceSummary & Private = {
         unit,
         kind,
         description: u['Description'] && u['Description'] !== unit ? u['Description'] : '',
-        status,
+        status: awaits ? 'waiting' : status,
         sub: u['SubState'] ?? '',
         pid,
         since,
@@ -326,6 +336,8 @@ export class Services {
         project: threads.map((id) => this.hub.sessions.summaryOf(id)?.project).find(Boolean) ?? null,
         memory: steadyMemory(before?.memory, status === 'running' && /^\d+$/.test(u['MemoryCurrent'] ?? '') ? Number(u['MemoryCurrent']) : null),
         ...(keeps && { keeps }),
+        // Its tries in between are no news: it stands as when the wait began.
+        ...(awaits && { awaits, sub: 'awaits', pid: null, memory: null, since: before?.awaits ? before.since : new Date(now).toISOString(), restarts: before?.awaits ? before.restarts : Number(u['NRestarts']) || 0 }),
         fileMtime,
         invocation,
       }
@@ -360,6 +372,30 @@ export class Services {
     // What the devices have now: only once it was sent (or, at the first look, is what they get on connecting).
     this.sent = seen
     this.replicaRevision = revision
+  }
+
+  // The computer a link waits for, if it does. One that has run for a minute has its connection: ssh
+  // gives up on a silent one by itself, and then this looks again.
+  private async awaited(u: Record<string, string>, status: ServiceStatus, since: string | null, before: ServiceSummary | undefined): Promise<string | null> {
+    const trying = status === 'restarting' || status === 'starting' || (status === 'running' && (Number(u['NRestarts']) > 0 || before?.awaits) && since !== null && Date.now() - Date.parse(since) < 60_000)
+    if (!trying) return null
+    const end = await this.far.away(u['ExecStart']), unit = u['Id']!
+    if (end) {
+      this.back.delete(unit)
+      return before?.awaits ?? linkMachine(end, this.hub.queues.machineNodes(), (await this.hub.sessions.machines()).map((m) => m.name))
+    }
+    // It answers again. The link has until the next look to come up, before it counts as broken.
+    if (before?.awaits && status !== 'running' && !this.back.has(unit)) {
+      this.back.add(unit)
+      // systemd may be minutes from its next try (RestartMaxDelaySec): now is better.
+      if (spanMs(u['RestartUSecNext']) > POLL_MS) {
+        console.log(`[services] ${before.awaits} answers again: ${unit} is tried now`)
+        await run('systemctl', ['--user', 'restart', unit, '--no-block']).catch(() => {})
+      }
+      return before.awaits
+    }
+    this.back.delete(unit)
+    return null
   }
 
   private sampleCpu(unit: string, value: string | undefined) {
@@ -433,9 +469,10 @@ export class Services {
     if (!before) return first ? [] : [{ unit: next.unit, at: Date.now(), kind: 'appeared', detail: next.status }]
     const out: ServiceEvent[] = []
     const verb: Partial<Record<ServiceStatus, string>> = { running: 'started', waiting: 'started', stopped: 'stopped', failed: 'failed', restarting: 'crashed' }
+    if (next.awaits) return before.awaits ? out : [{ unit: next.unit, at, kind: 'awaits', detail: next.awaits }]
     if (before.status !== next.status && verb[next.status]) out.push({ unit: next.unit, at, kind: verb[next.status]!, detail: next.status === 'failed' ? (next.lastRun?.error ?? next.sub) : null })
     // One fall is said once: a unit seen while it waited to start again has its Crashed already.
-    const fell = next.status !== 'restarting' && next.restarts > before.restarts + (before.status === 'restarting' ? 1 : 0)
+    const fell = !before.awaits && next.status !== 'restarting' && next.restarts > before.restarts + (before.status === 'restarting' ? 1 : 0)
     if (!fell && before.status === next.status && next.status === 'running' && before.since !== next.since) out.push({ unit: next.unit, at, kind: 'restarted', detail: null })
     if (fell) out.push({ unit: next.unit, at, kind: 'crashed', detail: `restarted automatically (${next.restarts})` })
     if (before.version && next.version && before.version !== next.version) out.push({ unit: next.unit, at, kind: 'version', detail: `${before.version} → ${next.version}` })

@@ -182,9 +182,10 @@ function useQuestion(all: Service[] | null, act: (s: Service, d: Doing) => void)
 }
 
 // ---- the list ----
-type Tools = { all: readonly Service[]; clears: boolean; open: (unit: string) => void; ask: (s: Service, d: Doing, from: Element) => void; agent: (s: Service, from: Element) => void }
+type Tools = { machineName: (name: string) => string; all: readonly Service[]; clears: boolean; open: (unit: string) => void; ask: (s: Service, d: Doing, from: Element) => void; agent: (s: Service, from: Element) => void }
 
-function whenOf(s: Service, status: Service['status'], all: readonly Service[]): string {
+function whenOf(s: Service, status: Service['status'], { all, machineName }: Pick<Tools, 'all' | 'machineName'>): string {
+  if (s.awaits) return `waits for ${machineName(s.awaits)}`
   if (status === 'restarting') return s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing'
   if (status === 'failed') {
     const at = (jobOf(s, all) ?? s).lastRun?.at ?? (jobOf(s, all) ?? s).since
@@ -201,7 +202,7 @@ function BrokenService({ service: s, status, tools }: { service: Service; status
   return (
     <div className="service-broken" data-only={oneOff(s) || undefined}>
       <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
-        <span className="service-line"><i className="st failed" role="img" aria-label={SERVICE_LABEL[status]} /><b>{short(s.unit)}</b><span className="service-meta num">{whenOf(s, status, tools.all)}</span></span>
+        <span className="service-line"><i className="st failed" role="img" aria-label={SERVICE_LABEL[status]} /><b>{short(s.unit)}</b><span className="service-meta num">{whenOf(s, status, tools)}</span></span>
         {(why ?? s.description) && <span className={why ? 'service-why' : 'service-about'}>{why ?? s.description}</span>}
       </button>
       <span className="service-does" data-row-action="">
@@ -226,7 +227,7 @@ function ServiceRow({ service: s, status, tools }: { service: Service; status: S
         <span className="service-line">
           <i className={`st ${SERVICE_DOT[status]}`} role="img" aria-label={SERVICE_LABEL[status]} />
           <b>{short(s.unit)}</b>
-          <span className="service-meta num">{whenOf(s, status, tools.all)}</span>
+          <span className="service-meta num">{whenOf(s, status, tools)}</span>
           <span className="service-about">{s.description}</span>
           {memory ? <span className="service-memory num">{room(memory)}</span> : null}
         </span>
@@ -322,7 +323,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const selected = unit ? services?.find((s) => s.unit === unit) : undefined
   if (unit && services) return <ServiceDetail unit={unit} signal={target.signal} service={selected} all={services} clears={Boolean(host)} outcome={outcome?.unit === unit ? outcome.did : null} onOutcome={(did) => setOutcome(did && { unit, did })} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
 
-  const tools: Tools = { all: services ?? [], clears: Boolean(host), open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
+  const tools: Tools = { machineName, all: services ?? [], clears: Boolean(host), open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
   const attention = list.filter((s) => serviceBroken(status(s)))
   const rest = list.filter((s) => !serviceBroken(status(s)))
   const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => serviceBroken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped', 'by agents': () => false }
@@ -433,7 +434,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
 // ---- one service ----
 // What an older hub put after "Failed": systemd's own word for it, the same thing said twice.
 const SYSTEMD_RESULT = /^(?:failed|exit-code|signal|core-dump|timeout|watchdog|resources|start-limit-hit|dead)$/
-const EVENT_TEXT: Record<string, string> = { started: 'Started', stopped: 'Stopped', failed: 'Failed', crashed: 'Crashed', restarted: 'Restarted', version: 'New version', appeared: 'First seen', removed: 'Removed', 'unit file changed': 'Unit file changed', 'start requested': 'Start requested', 'stop requested': 'Stop requested', 'restart requested': 'Restart requested', 'clear requested': 'Failure cleared' }
+const EVENT_TEXT: Record<string, string> = { started: 'Started', stopped: 'Stopped', failed: 'Failed', crashed: 'Crashed', restarted: 'Restarted', version: 'New version', awaits: 'Waits for', appeared: 'First seen', removed: 'Removed', 'unit file changed': 'Unit file changed', 'start requested': 'Start requested', 'stop requested': 'Stop requested', 'restart requested': 'Restart requested', 'clear requested': 'Failure cleared' }
 
 const WEEK = 7 * 86_400_000
 
@@ -469,6 +470,7 @@ function ServiceLog({ unit, threads }: { unit: string; threads: string[] }) {
 
 type DetailProps = { unit: string; signal: AbortSignal; service?: Service; all: Service[]; clears: boolean; outcome: ServiceOutcome | null; onOutcome: (did: ServiceOutcome | null) => void; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }
 function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome, onBack, onClose, onOpen }: DetailProps) {
+  const machineName = useMachineName()
   const [events, setEvents] = useState<ServiceEvent[] | null>(null)
   const [cpu, setCpu] = useState<number | null>(null)
   const [sheet, setSheet] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
@@ -548,7 +550,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
     })
   }
   const status = service ? (service.kind === 'timer' ? scheduled(service, all) : service.status) : null
-  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${since(service.since)}` : status && service ? whenOf(service, status, all) : ''
+  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${since(service.since)}` : status && service ? whenOf(service, status, { all, machineName }) : ''
   const crashes = events?.filter((e) => (e.kind === 'crashed' || e.kind === 'failed') && Date.now() - e.at < WEEK).length ?? null
   const version = service?.version ?? job?.version
   const newest = events?.find((e) => e.kind === 'version')
@@ -620,7 +622,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
               <span>
                 {e.count > 1 ? `${e.count} new versions` : e.kind === 'appeared' && events.some((o) => o.unit === e.unit && o.kind === 'removed' && o.at < e.at) ? 'Seen again' : (EVENT_TEXT[e.kind] ?? e.kind)}
                 {e.unit !== unit && e.unit !== service?.runs ? ` (${short(e.unit)})` : ''}
-                {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${e.detail}` : null) : e.detail ? <span className="muted"> · {e.detail}</span> : null}
+                {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${e.detail}` : null) : e.kind === 'awaits' ? ` ${machineName(e.detail ?? '')}` : e.detail ? <span className="muted"> · {e.detail}</span> : null}
               </span>
             </li>
           ))}
