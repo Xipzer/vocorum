@@ -32,7 +32,7 @@ beforeAll(async () => {
   const bot = f.demo.bot.user!.id
   const me = `<@${f.owner}>`
   const kimaki = f.demo.kimaki as TextChannel
-  const board = await kimaki.threads.create({ name: 'Price board (auto-updated)' })
+  const board = await kimaki.threads.create({ name: 'Tide board (auto-updated)' })
   const watch = await kimaki.threads.create({ name: 'Build box watcher' })
   const release = await kimaki.threads.create({ name: 'Release notes' })
   // A device's first window reads everything there is: what is seeded after it is unread.
@@ -42,8 +42,8 @@ beforeAll(async () => {
     await first.context().close()
   }
   // The same alert on four days, a watcher's two lines, and a question: all unread.
-  for (let d = 4; d >= 1; d--) await past(board.id, bot, `${me} Price board health: market values are ${d} days old, so "under market" alerts may be off.`, d * DAY)
-  await past(board.id, bot, `${me} Listed: a used graphics card, 12% under market`, 6 * 3_600_000)
+  for (let d = 4; d >= 1; d--) await past(board.id, bot, `${me} Tide board health: the tide tables are ${d} days old, so "low water" alerts may be off.`, d * DAY)
+  await past(board.id, bot, `${me} Listed: a small rowing boat with oars and a cover`, 6 * 3_600_000)
   await past(watch.id, bot, `${me} Watcher alert: no heartbeat from the build box for 12 min`, 3 * DAY)
   await past(watch.id, bot, `${me} The build box is back`, 2 * DAY)
   await past(release.id, bot, `${me} Shall I rerun the flaky test before tagging?`, 3_600_000)
@@ -118,8 +118,8 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   expect(await toast.count()).toBe(0)
 
   // A folded line takes its repeats with it.
-  await row(p, 'Price board health').hover()
-  await row(p, 'Price board health').getByRole('button', { name: 'Dismiss' }).click()
+  await row(p, 'Tide board health').hover()
+  await row(p, 'Tide board health').getByRole('button', { name: 'Dismiss' }).click()
   await expect.poll(() => rows(p).count()).toBe(5)
   expect(sent[2]!.ids).toHaveLength(4)
   expect(await shownText(toast)).toMatch(/^Dismissed 4 mentions/)

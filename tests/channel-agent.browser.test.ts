@@ -57,41 +57,41 @@ async function opened(size: Size = 'desktop', app = {}) {
 test.skipIf(!behaviour)('a name is enough: folder, agent and channel are made, and the channel opens', async () => {
   const { p, d, name, line, create } = await opened()
   try {
-    await name.fill('Token Watchlist')
-    await expect.poll(() => shownText(line)).toMatch(/Maple\s+Projects\/token-watchlist$/)
+    await name.fill('Tide Timetable')
+    await expect.poll(() => shownText(line)).toMatch(/Maple\s+Projects\/tide-timetable$/)
     await shot(p, '1-line')
     maple.pause = 700
     await create.click()
     await d.locator('.channel-agent-steps li[data-at="now"]', { hasText: 'Folder' }).waitFor()
     await shot(p, '3-steps')
     await expect.poll(() => d.count()).toBe(0)
-    const [made] = await channelsNamed('token-watchlist')
+    const [made] = await channelsNamed('tide-timetable')
     expect(new URL(p.url()).hash).toBe(`#/c/${made!.id}`)
     expect(made!.parentId).toBe(category)
-    expect(maple.rows.get(made!.id)?.directory).toBe('/srv/Projects/token-watchlist')
+    expect(maple.rows.get(made!.id)?.directory).toBe('/srv/Projects/tide-timetable')
   } finally {
     await p.context().close()
   }
 }, 60_000)
 
 test.skipIf(!behaviour)('what he types looks for folders; only a row he presses is taken', async () => {
-  for (const dir of ['token-api', 'token-old', 'site']) maple.folders.add(`/srv/Projects/${dir}`)
+  for (const dir of ['tide-api', 'tide-old', 'site']) maple.folders.add(`/srv/Projects/${dir}`)
   const { p, d, name, line, create } = await opened()
   try {
     await name.fill('ideas')
     await line.click()
     const folder = d.getByLabel('Folder')
-    await folder.fill('token')
-    await expect.poll(() => shownTexts(d.locator('.channel-agent-hits button'))).toEqual([expect.stringMatching(/^token\s+New folder$/), 'token-api', 'token-old'])
+    await folder.fill('tide')
+    await expect.poll(() => shownTexts(d.locator('.channel-agent-hits button'))).toEqual([expect.stringMatching(/^tide\s+New folder$/), 'tide-api', 'tide-old'])
     await shot(p, '2-open')
     expect(await shownText(line)).toMatch(/Projects\/ideas$/)
     // Closed without a press: nothing changed.
     await line.click()
     expect(await shownText(line)).toMatch(/Projects\/ideas/)
     await line.click()
-    await folder.fill('token')
-    await d.getByRole('button', { name: 'token-api' }).click()
-    await expect.poll(() => shownText(line)).toMatch(/Projects\/token-api/)
+    await folder.fill('tide')
+    await d.getByRole('button', { name: 'tide-api' }).click()
+    await expect.poll(() => shownText(line)).toMatch(/Projects\/tide-api/)
     // Enter in the field takes the first row and creates nothing.
     await folder.fill('plans')
     await folder.press('Enter')
@@ -106,18 +106,18 @@ test.skipIf(!behaviour)('what he types looks for folders; only a row he presses 
 }, 60_000)
 
 test.skipIf(!behaviour)('a folder that is there already is not taken by itself, and whose it is is said', async () => {
-  maple.folders.add('/srv/Projects/launchpad')
-  maple.rows.set(f.demo.website.id, { directory: '/srv/Projects/launchpad', guild_id: guild, made: false })
+  maple.folders.add('/srv/Projects/boatyard')
+  maple.rows.set(f.demo.website.id, { directory: '/srv/Projects/boatyard', guild_id: guild, made: false })
   const { p, d, name, line, create } = await opened()
   try {
-    await name.fill('launchpad')
+    await name.fill('boatyard')
     await d.getByText('This folder is there already.').waitFor()
     expect(await create.isDisabled()).toBe(true)
     await shot(p, '4-taken')
-    await d.getByRole('button', { name: 'Use launchpad-2' }).click()
-    await expect.poll(() => shownText(line)).toMatch(/Projects\/launchpad-2$/)
+    await d.getByRole('button', { name: 'Use boatyard-2' }).click()
+    await expect.poll(() => shownText(line)).toMatch(/Projects\/boatyard-2$/)
     await line.click()
-    await d.getByLabel('Folder').fill('launchpad')
+    await d.getByLabel('Folder').fill('boatyard')
     await d.locator('.channel-agent-hits button').first().click()
     await line.click()
     await expect.poll(() => shownText(line)).toMatch(/Same folder as #website\. robin can then work in it\.$/)
@@ -167,7 +167,7 @@ test.skipIf(!behaviour)('no agent: a plain channel; a computer that does not ans
 }, 60_000)
 
 for (const [width, height, keyboard] of [[320, 568, 260], [390, 844, 336]] as const) test.skipIf(!behaviour)(`a phone of ${width} with its keyboard open: the line, the folders found and Create are in sight`, async () => {
-  for (const dir of ['token-api', 'token-old']) maple.folders.add(`/srv/Projects/${dir}`)
+  for (const dir of ['tide-api', 'tide-old']) maple.folders.add(`/srv/Projects/${dir}`)
   const { p, d, name, line, create } = await opened({ width, height }, { ios: true, touch: true, scale: 2 })
   const seen = async (at: typeof line) => {
     const [box, foot] = [await at.boundingBox(), await d.locator('.modal-footer').boundingBox()]
@@ -176,13 +176,13 @@ for (const [width, height, keyboard] of [[320, 568, 260], [390, 844, 336]] as co
   try {
     await name.tap()
     await appKeyboard(p, keyboard)
-    await name.fill('Token Watchlist')
+    await name.fill('Tide Timetable')
     await expect.poll(() => seen(line)).toBe(true)
     await shot(p, `small-${width}-name`)
     await line.tap()
     await d.getByLabel('Folder').tap()
     await appKeyboard(p, keyboard)
-    await d.getByLabel('Folder').fill('token')
+    await d.getByLabel('Folder').fill('tide')
     await expect.poll(() => seen(d.locator('.channel-agent-hits button').first())).toBe(true)
     await expect.poll(() => seen(d.locator('.channel-agent-hits button').nth(1))).toBe(true)
     await shot(p, `small-${width}-folder`)

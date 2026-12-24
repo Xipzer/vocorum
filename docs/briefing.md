@@ -45,18 +45,18 @@ Content-Type: application/json
 x-ws-kind: briefing
 x-ws-show: 1
 
-{"title":"Vocorum: where things stand","subtitle":"9 December 2026, 15:00 UTC.",
- "stats":[{"value":"52","label":"changes on main since the last release"}],
- "callouts":[{"tone":"warn","title":"Not fixed yet","text":"Of your 32 feedback items, <b>9</b> have landed."}],
+{"title":"Harbour: where things stand","subtitle":"9 November 2031, 15:00 UTC.",
+ "stats":[{"value":"52","label":"stalls booked since the last meeting"}],
+ "callouts":[{"tone":"warn","title":"Not fixed yet","text":"Of your 28 open questions, <b>9</b> have an answer."}],
  "sections":[
   {"title":"Needs you","hint":"clear these and nothing waits on you","items":[
-    {"id":"accent-picker","title":"1. Colour picker: OK to land?","badge":"screens first",
-     "text":["One row of round swatches, then Custom with a hex field."],
-     "choices":[{"label":"Looks right, land it","primary":true},{"label":"I want changes"}],
+    {"id":"accent-picker","title":"1. Flag colour: OK to print?","badge":"proofs first",
+     "text":["One row of round flags, then a blank one for your own."],
+     "choices":[{"label":"Looks right, print it","primary":true},{"label":"I want changes"}],
      "pairs":[[{"src":"data:image/jpeg;base64,…","caption":"Before"},{"src":"data:image/jpeg;base64,…","caption":"After"}]]},
-    {"id":"drawers","title":"2. Which side panels do you use?","multi":["Search results","Threads","Inbox"],"free":true}]},
-  {"title":"Fixed and live","items":[{"id":"send","title":"Send button back on the theme colour","badge":"live on your hub","tone":"ok"}]}],
- "timeline":[{"when":"21:00 UTC","what":"All bots restart"}]}
+    {"id":"drawers","title":"2. Which notice boards do you read?","multi":["Search results","Threads","Inbox"],"free":true}]},
+  {"title":"Fixed and live","items":[{"id":"send","title":"Bakery sign back in its old colour","badge":"up on the wall","tone":"ok"}]}],
+ "timeline":[{"when":"21:00 UTC","what":"All lamps go on"}]}
 ```
 
 The hub checks it and keeps the page that draws it (an item of kind `html`, titled from `title`
@@ -85,7 +85,7 @@ The skill's spec, field for field. Unknown fields are refused, so a typo shows.
 | `id` | The Briefing's own id (default `briefing`): drafts and sent answers follow it across versions. | 32 |
 | `title`, `subtitle` | The heading and the line under it. | 200, 600 |
 | `send` | The Send button's label (default "Send all answers"). | 40 |
-| `stats` | `{value, label, note?}` tiles. They wrap inside the tile. A figure that is part of a whole ("600 of 1,954") says in `note` what the rest is. | 8 |
+| `stats` | `{value, label, note?}` tiles. They wrap inside the tile. A figure that is part of a whole ("310 of 1,240") says in `note` what the rest is. | 8 |
 | `callouts` | `{tone, title, text}`; tone `ok` `warn` `bad` `info` `accent` (default `warn`). | 4 |
 | `sections` | `{title, hint?, submit_here?, items}`. The answers bar follows the one with `submit_here`, else the first that asks. | 12, 100 items in all |
 | `items[].id`, `title` | A stable id (answers are keyed by it); the title, numbered by the author in Needs you. | 32, 200 |
@@ -103,13 +103,13 @@ The Send goes to the agent that published the page as one turn, the same as a `b
 gives, after a line per item for the person:
 
 ```text
-Answers to Vocorum: where things stand (2 answered, 1 skipped, 1 left open)
-1. Colour picker: OK to land?: Looks right, land it (changed from: I want changes)
-2. Which side panels do you use?: Search results, Inbox | and Activity
-4. New threads and routines on Fable 5.2?: skipped
-Left open: 3. Try your threads on the phone
+Answers to Harbour: where things stand (2 answered, 1 skipped, 1 left open)
+1. Flag colour: OK to print?: Looks right, print it (changed from: I want changes)
+2. Which notice boards do you read?: Search results, Inbox | and Activity
+4. Boats and ferries on the new timetable?: skipped
+Left open: 3. Try the new gangway yourself
 
-Workspace status: answers {"answers":[{"id":"accent-picker","title":"1. Colour picker: OK to land?","state":"answered","answer":"Looks right, land it"},…]}
+Workspace status: answers {"answers":[{"id":"accent-picker","title":"1. Flag colour: OK to print?","state":"answered","answer":"Looks right, print it"},…]}
 ```
 
 `answers` lists every item that asks, in page order: `{id, title, state, answer}` with `state`

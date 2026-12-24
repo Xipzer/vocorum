@@ -31,7 +31,7 @@ const text = (i: number) => i % 3 !== 1
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  th = await f.demo.kimaki.threads.create({ name: 'Vocorum coordinator' })
+  th = await f.demo.kimaki.threads.create({ name: 'Harbour timetable' })
   for (let i = 0; i < 520; i++) sent.push(await th.send(say(i)))
 }, 240_000)
 afterAll(async () => { if (f) await f.stop() })

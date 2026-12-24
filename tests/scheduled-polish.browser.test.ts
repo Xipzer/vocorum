@@ -22,7 +22,7 @@ beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   const kimaki = f.demo.kimaki as TextChannel
-  board = (await kimaki.threads.create({ name: 'Price board (auto-updated)' })).id
+  board = (await kimaki.threads.create({ name: 'Tide board (auto-updated)' })).id
   watch = (await kimaki.threads.create({ name: 'Build box watcher' })).id
   const r = (id: string, prompt: string, schedule: string, thread: string, next: number, extra: object = {}) => ({ id, prompt, schedule, channel_id: kimaki.id, thread_id: thread, agent: 'build', model: 'model-large', next_run: at(next), status: 'planned', ...extra })
   routines = {

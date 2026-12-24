@@ -33,25 +33,25 @@ async function spec(id = 'briefing') {
   const [before, after] = (process.env['BRIEFING_PICTURES'] ?? '').split(',')
   return {
     id,
-    title: 'Vocorum: where things stand',
-    subtitle: '9 December 2026, 15:00 UTC. Tap a picture to enlarge. Answer, change or skip each item, then send once.',
-    stats: [{ value: '52', label: 'changes on main since the last release' }, { value: '600', label: 'of 1,954 Discord parts match', note: '476 differ' }, { value: '13 / 13', label: 'of your messages handed over' }, { value: '24', label: 'threads on Fable 5.2' }],
-    callouts: [{ tone: 'warn', title: 'Not fixed yet', text: 'Of your 32 feedback items, <b>9</b> have landed. The rest are below with where they stand.' }],
+    title: 'Harbour: where things stand',
+    subtitle: '9 November 2031, 15:00 UTC. Tap a picture to enlarge. Answer, change or skip each item, then send once.',
+    stats: [{ value: '52', label: 'stalls booked since the last meeting' }, { value: '310', label: 'of 1,240 leaflets are printed', note: '520 wait' }, { value: '13 / 13', label: 'of your letters handed over' }, { value: '24', label: 'boats on the new pier' }],
+    callouts: [{ tone: 'warn', title: 'Not fixed yet', text: 'Of your 28 open questions, <b>9</b> have an answer. The rest are below with where they stand.' }],
     sections: [
       {
         title: 'Needs you', hint: 'clear these and nothing waits on you',
         items: [
-          { id: 'accent', title: '1. Colour picker: OK to land?', badge: 'screens first', text: ['One row of round swatches with a ring on the chosen one, then Custom with a hex field.'], choices: [{ label: 'Looks right, land it', primary: true }, { label: 'I want changes' }], pairs: [[{ src: await picture('#3b3b48', 'Before', before), caption: 'Before: two radios' }, { src: await picture('#0b5a73', 'After', after), caption: 'After: the swatch row' }]] },
-          { id: 'credit', title: '2. Stuck-agent fix: tonight or next restart?', badge: 'your pick', text: ["Fork built a fix for this week's outage: an agent out of credit stops at once and shows Resume."], choices: [{ label: 'Add it tonight', primary: true }, { label: 'Keep tonight as picked' }] },
-          { id: 'panels', title: '3. Which side panels do you use?', badge: 'idea 26', text: ['Tick the ones you use. The rest become candidates to merge or drop.'], multi: ['Search results', 'Threads', 'Pinned messages', 'Members', 'Inbox'], free: true },
-          { id: 'model', title: '4. New threads and routines on Fable 5.2?', badge: 'your pick', choices: [{ label: 'Switch the defaults too', primary: true }, { label: 'Leave them' }] },
+          { id: 'accent', title: '1. Flag colour: OK to print?', badge: 'proofs first', text: ['One row of round flags with a ring on the chosen one, then a blank one for your own.'], choices: [{ label: 'Looks right, print it', primary: true }, { label: 'I want changes' }], pairs: [[{ src: await picture('#3b3b48', 'Before', before), caption: 'Before: two radios' }, { src: await picture('#0b5a73', 'After', after), caption: 'After: the row of flags' }]] },
+          { id: 'credit', title: '2. Pier lamp repair: tonight or next week?', badge: 'your pick', text: ["The yard has a spare for the lamp that went dark: it goes up in an hour and needs one long ladder."], choices: [{ label: 'Hang it tonight', primary: true }, { label: 'Leave tonight as planned' }] },
+          { id: 'panels', title: '3. Which notice boards do you read?', badge: 'idea 26', text: ['Tick the ones you read. The rest may be taken down in the spring.'], multi: ['Search results', 'Threads', 'Pinned messages', 'Members', 'Inbox'], free: true },
+          { id: 'model', title: '4. Boats and ferries on the new timetable?', badge: 'your pick', choices: [{ label: 'Switch the ferries too', primary: true }, { label: 'Leave them' }] },
         ],
       },
-      { title: 'Fixed and live', items: [{ id: 'send-colour', title: 'Send button back on the theme colour', badge: 'live on your hub', tone: 'ok', text: ['Default is the theme accent again. Approve, confirm and run stay green.'] }] },
-      { title: 'Built, waiting to land', items: [{ id: 'settings-nav', title: "Settings menu like Discord's", badge: 'built, landing', tone: 'warn', text: ["The open page's sections sit nested under it, with the bar that slides as you scroll."] }] },
-      { title: 'Reported, not built yet', items: [{ id: 'see-all', title: '"See All" in More Active Threads', badge: 'not built', tone: 'bad', bullets: ['<b>Ours:</b> a small coloured link', "<b>Discord's:</b> a full row with the threads icon and a hover"] }] },
+      { title: 'Fixed and live', items: [{ id: 'send-colour', title: 'Bakery sign back in its old colour', badge: 'up on the wall', tone: 'ok', text: ['The sign is harbour blue again. The door, the shutters and the bench stay green.'] }] },
+      { title: 'Built, waiting to land', items: [{ id: 'settings-nav', title: "Map like the printed one", badge: 'drawn, printing', tone: 'warn', text: ["The paths of the open page stand under its name, with a line that moves as you scroll."] }] },
+      { title: 'Reported, not built yet', items: [{ id: 'see-all', title: '"All boats" on the timetable', badge: 'not built', tone: 'bad', bullets: ['<b>Ours:</b> a small printed line', "<b>The old one:</b> a full row with a boat and the name of its pier"] }] },
     ],
-    timeline: [{ when: '21:00 UTC', what: "All bots restart with this week's fixes" }, { when: '10 Dec 21:00', what: 'Briefing answers arrive as one readable turn' }],
+    timeline: [{ when: '21:00 UTC', what: "All lamps go on with this week's repairs" }, { when: '10 Nov 21:00', what: 'The answers arrive as one readable letter' }],
   }
 }
 
@@ -84,7 +84,7 @@ async function open(p: Page, phone = false, at = work) {
   await p.route('**/kit/**', (r) => r.continue())
   await f.go(p, `#/c/${at.id}`)
   await p.locator('.message', { hasText: 'Your Briefing is in the Workspace' }).waitFor()
-  const button = p.locator('.message .ws-card', { hasText: 'Vocorum: where things stand' }).last().getByRole('button', { name: 'Open', exact: true })
+  const button = p.locator('.message .ws-card', { hasText: 'Harbour: where things stand' }).last().getByRole('button', { name: 'Open', exact: true })
   await (phone ? button.tap() : button.click())
   await card(p, 'accent').waitFor()
 }
@@ -117,13 +117,13 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   const p = await f.page('desktop')
   await open(p)
   // What it reports: the heading, the callout, the tiles, every section in order, the timeline.
-  expect(await inPage(p).locator('.vk-brief-hero h1').innerText()).toBe('Vocorum: where things stand')
-  expect(await inPage(p).locator('.vk-brief-stats .vk-stat-value').allInnerTexts()).toEqual(['52', '600', '13 / 13', '24'])
-  expect(await inPage(p).locator('.vk-callout-warn').innerText()).toMatch(/^Not fixed yet\s+Of your 32 feedback items, 9 have landed/)
+  expect(await inPage(p).locator('.vk-brief-hero h1').innerText()).toBe('Harbour: where things stand')
+  expect(await inPage(p).locator('.vk-brief-stats .vk-stat-value').allInnerTexts()).toEqual(['52', '310', '13 / 13', '24'])
+  expect(await inPage(p).locator('.vk-callout-warn').innerText()).toMatch(/^Not fixed yet\s+Of your 28 open questions, 9 have an answer/)
   expect(await inPage(p).locator('.vk-callout-warn b').innerText()).toBe('9')
   expect(await inPage(p).locator('.vk-brief-sec').allInnerTexts()).toEqual(['Needs you clear these and nothing waits on you', 'Fixed and live', 'Built, waiting to land', 'Reported, not built yet', 'What happens next, by itself'].map((t) => expect.stringMatching(new RegExp(`^${t.replace(/[,.]/g, '.').replace(' clear', '\\s*clear')}$`))))
-  expect(await inPage(p).locator('.vk-brief-item[data-item="see-all"] li b').allInnerTexts()).toEqual(['Ours:', "Discord's:"])
-  expect(await inPage(p).locator('.vk-brief-item:not([data-asks]) .vk-badge').allInnerTexts()).toEqual(['live on your hub', 'built, landing', 'not built'])
+  expect(await inPage(p).locator('.vk-brief-item[data-item="see-all"] li b').allInnerTexts()).toEqual(['Ours:', 'The old one:'])
+  expect(await inPage(p).locator('.vk-brief-item:not([data-asks]) .vk-badge').allInnerTexts()).toEqual(['up on the wall', 'drawn, printing', 'not built'])
   // The decision first: the answers bar comes right after Needs you, then the tiles, then the report
   // (tests/briefing-first.browser.test.ts has what the first screen holds).
   expect(await inPage(p).locator('.vk-brief > *').evaluateAll((nodes) => nodes.map((n) => n.className))).toEqual(['vk-brief-hero', 'vk-callout vk-callout-warn', 'vk-brief-sec', 'vk-brief-grid', 'vk-card vk-footbar vk-brief-bar', 'vk-grid-4 vk-brief-stats', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-card'])
@@ -131,13 +131,13 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   expect(await bar(p).getByRole('button', { name: 'Send all answers' }).isDisabled()).toBe(true)
 
   // A choice collapses to the Line, with Change; Change opens it with the answer marked.
-  await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).click()
+  await card(p, 'accent').getByRole('button', { name: 'Looks right, print it' }).click()
   await expect.poll(() => card(p, 'accent').getAttribute('data-chosen')).toBe('true')
-  expect(await card(p, 'accent').locator('.vk-brief-chosen').innerText()).toMatch(/Chose Looks right, land it\s*Change/)
+  expect(await card(p, 'accent').locator('.vk-brief-chosen').innerText()).toMatch(/Chose Looks right, print it\s*Change/)
   expect(await card(p, 'accent').getByRole('button', { name: 'I want changes' }).isVisible()).toBe(false)
   expect(await bar(p).locator('.vk-brief-count').innerText()).toBe('1 of 4 answered')
   await card(p, 'accent').getByRole('button', { name: 'Change' }).click()
-  expect(await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).getAttribute('aria-pressed')).toBe('true')
+  expect(await card(p, 'accent').getByRole('button', { name: 'Looks right, print it' }).getAttribute('aria-pressed')).toBe('true')
   await card(p, 'accent').getByRole('button', { name: 'I want changes' }).click()
   await expect.poll(() => card(p, 'accent').locator('.vk-brief-chosen b').innerText()).toBe('I want changes')
 
@@ -155,12 +155,12 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   await expect.poll(() => card(p, 'panels').getAttribute('data-state')).toBe('answered')
 
   // A picture opens large on a tap; Escape closes it.
-  await card(p, 'accent').getByRole('button', { name: 'Enlarge After: the swatch row' }).click()
+  await card(p, 'accent').getByRole('button', { name: 'Enlarge After: the row of flags' }).click()
   await inPage(p).locator('.vk-viewer img').waitFor()
   await p.keyboard.press('Escape')
   await expect.poll(() => inPage(p).locator('.vk-viewer').count()).toBe(0)
 
-  await expect.poll(() => bar(p).locator('.vk-brief-summary li').allInnerTexts()).toEqual(['1. Colour picker: OK to land?: I want changes', '3. Which side panels do you use?: Search results, Inbox | Activity too', '4. New threads and routines on Fable 5.2?: skipped'])
+  await expect.poll(() => bar(p).locator('.vk-brief-summary li').allInnerTexts()).toEqual(['1. Flag colour: OK to print?: I want changes', '3. Which notice boards do you read?: Search results, Inbox | Activity too', '4. Boats and ferries on the new timetable?: skipped'])
   expect(await bar(p).locator('.vk-brief-hint').innerText()).toBe('1 left open: they go as open. Skipped items go as skipped.')
 
   // A reload finds the draft as he left it.
@@ -181,17 +181,17 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   const first = await asked(f.demo.workspaceClicks.at(-1)!)
   expect([first.name, first.item, first.data.briefing]).toEqual(['briefing', 'status', 'briefing'])
   expect(first.data.answers).toEqual([
-    { id: 'accent', title: '1. Colour picker: OK to land?', state: 'answered', answer: 'I want changes' },
-    { id: 'credit', title: '2. Stuck-agent fix: tonight or next restart?', state: 'open', answer: null },
-    { id: 'panels', title: '3. Which side panels do you use?', state: 'answered', answer: 'Search results, Inbox | Activity too' },
-    { id: 'model', title: '4. New threads and routines on Fable 5.2?', state: 'skipped', answer: null },
+    { id: 'accent', title: '1. Flag colour: OK to print?', state: 'answered', answer: 'I want changes' },
+    { id: 'credit', title: '2. Pier lamp repair: tonight or next week?', state: 'open', answer: null },
+    { id: 'panels', title: '3. Which notice boards do you read?', state: 'answered', answer: 'Search results, Inbox | Activity too' },
+    { id: 'model', title: '4. Boats and ferries on the new timetable?', state: 'skipped', answer: null },
   ])
   expect(first.data.text).toBe([
-    'Answers to Vocorum: where things stand (2 answered, 1 skipped, 1 left open)',
-    '1. Colour picker: OK to land?: I want changes',
-    '3. Which side panels do you use?: Search results, Inbox | Activity too',
-    '4. New threads and routines on Fable 5.2?: skipped',
-    'Left open: 2. Stuck-agent fix: tonight or next restart?',
+    'Answers to Harbour: where things stand (2 answered, 1 skipped, 1 left open)',
+    '1. Flag colour: OK to print?: I want changes',
+    '3. Which notice boards do you read?: Search results, Inbox | Activity too',
+    '4. Boats and ferries on the new timetable?: skipped',
+    'Left open: 2. Pier lamp repair: tonight or next week?',
   ].join('\n'))
   // Sent: the page shows what went, and takes no more from this version, also after a reload.
   expect(await bar(p).getByRole('button', { name: 'Sent' }).isDisabled()).toBe(true)
@@ -206,13 +206,13 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   await expect.poll(() => versions(p)).toBe('v2/2')
   await expect.poll(() => bar(p).locator('.vk-brief-hint').innerText()).toMatch(/^Last sent at \d\d:\d\d\. Change any answer and send again\.$/)
   await card(p, 'accent').getByRole('button', { name: 'Change' }).click()
-  await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).click()
-  await card(p, 'credit').getByRole('button', { name: 'Add it tonight' }).click()
+  await card(p, 'accent').getByRole('button', { name: 'Looks right, print it' }).click()
+  await card(p, 'credit').getByRole('button', { name: 'Hang it tonight' }).click()
   await bar(p).getByRole('button', { name: 'Send again' }).click()
   await expect.poll(() => bar(p).locator('.vk-brief-status').innerText()).toBe('Sent. Your answers went to the agent.')
   const second = await asked(f.demo.workspaceClicks.at(-1)!)
   expect(second.v).toBe(2)
-  expect(second.data.text).toContain('1. Colour picker: OK to land?: Looks right, land it (changed from: I want changes)')
+  expect(second.data.text).toContain('1. Flag colour: OK to print?: Looks right, print it (changed from: I want changes)')
 
   // The earlier version: its controls are off, it says why, and it opens the newest.
   await pop(p).getByRole('button', { name: 'Older version' }).click()
@@ -247,9 +247,9 @@ test.skipIf(!behaviour || !kit)('a phone: long words anywhere leave the page no 
   const at = await f.demo.kimaki.threads.create({ name: 'Long words' })
   await at.send('Your Briefing is in the Workspace.')
   await waitFor(() => f.hub.sessions.summaryOf(at.id)?.machine)
-  const long = 'Monitor, second try: the build that failed runs again tonight with the longer time limit, and I report here', path = '/srv/storage/build/cache/a-very-long-folder-name/without-any-space/in-it/report-2026-12-22.json'
+  const long = 'Baker, second try: the dough that fell is mixed again tonight with the longer rest, and I write it down here', path = '/srv/storage/build/cache/a-very-long-folder-name/without-any-space/in-it/report-2031-11-09.json'
   const body = await spec()
-  body.timeline = [{ when: 'Tonight', what: long }, { when: '10 Dec 21:00 UTC, after the restart', what: path }]
+  body.timeline = [{ when: 'Tonight', what: long }, { when: '10 Nov 21:00 UTC, after the meeting', what: path }]
   Object.assign(body.sections[0]!.items[0]!, { text: [path, `<code>${path}</code>`] })
   await publish(body, true, at)
   const p = await f.page('phone')
@@ -270,18 +270,18 @@ test.skipIf(!behaviour || !kit)('a phone: the answers bar folds its list away, a
   const p = await f.page('phone')
   await open(p, true, mine)
   await pop(p).getByRole('button', { name: 'Full screen' }).click()
-  await card(p, 'credit').getByRole('button', { name: 'Add it tonight' }).tap()
+  await card(p, 'credit').getByRole('button', { name: 'Hang it tonight' }).tap()
   await bar(p).getByRole('button', { name: 'Send all answers' }).tap()
   await expect.poll(() => bar(p).locator('.vk-brief-status').innerText()).toBe('Sent. Your answers went to the agent.')
   await publish(await spec(), true, mine)
   await expect.poll(() => versions(p)).toBe('v2/2')
   await expect.poll(() => card(p, 'credit').getAttribute('data-chosen')).toBe('true')
   await card(p, 'credit').getByRole('button', { name: 'Change' }).tap()
-  await card(p, 'credit').getByRole('button', { name: 'Keep tonight as picked' }).tap()
+  await card(p, 'credit').getByRole('button', { name: 'Leave tonight as planned' }).tap()
   await expect.poll(() => card(p, 'credit').getAttribute('data-chosen')).toBe('true')
   expect(await bar(p).locator('.vk-brief-summary').isVisible()).toBe(false)
   await bar(p).getByRole('button', { name: 'Review' }).tap()
-  expect(await bar(p).locator('.vk-brief-summary li').allInnerTexts()).toContain('2. Stuck-agent fix: tonight or next restart?: Keep tonight as picked')
+  expect(await bar(p).locator('.vk-brief-summary li').allInnerTexts()).toContain('2. Pier lamp repair: tonight or next week?: Leave tonight as planned')
   const clicks = f.demo.workspaceClicks.length
   await bar(p).getByRole('button', { name: 'Send again' }).tap()
   await expect.poll(() => bar(p).locator('.vk-brief-status').innerText()).toBe('Sent. Your answers went to the agent.')
@@ -402,7 +402,7 @@ for (const version of [2,3]) test.skipIf(!behaviour || !kit)(`immutable kit v${v
   if ('invalid' in checked) throw Error(checked.invalid)
   const html=briefingPage(checked.briefing,checked.briefing.title).replaceAll('/kit/v3/',`/kit/v${version}/`)
   const publishPage=async()=>{
-    const res=await fetch(`${f.hub.localUrl}/hub/workspace/${mine.id}/items/status`,{method:'PUT',headers:{authorization:`Bot ${f.demo.credential}`,'content-type':'text/html','x-ws-kind':'html','x-ws-show':'1','x-ws-title':encodeURIComponent('Vocorum: where things stand')},body:html})
+    const res=await fetch(`${f.hub.localUrl}/hub/workspace/${mine.id}/items/status`,{method:'PUT',headers:{authorization:`Bot ${f.demo.credential}`,'content-type':'text/html','x-ws-kind':'html','x-ws-show':'1','x-ws-title':encodeURIComponent('Harbour: where things stand')},body:html})
     expect(res.status).toBe(200)
     return (await res.json() as {v:number}).v
   }
@@ -524,14 +524,14 @@ for (const theme of ['vocorum', 'og'] as const) {
       await expect.poll(() => versions(p)).toBe(`v${v}/${v}`)
       await p.waitForTimeout(600)
       await still(p, name('1-top'))
-      await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).click()
+      await card(p, 'accent').getByRole('button', { name: 'Looks right, print it' }).click()
       await card(p, 'credit').getByRole('button', { name: 'Skip' }).click()
       await card(p, 'panels').getByLabel('Search results').check()
       await card(p, 'panels').getByLabel('Threads').check()
       await card(p, 'panels').scrollIntoViewIfNeeded()
       if (size === 'phone') await bar(p).getByRole('button', { name: 'Review' }).click()
       await still(p, name('2-answering'))
-      await card(p, 'accent').getByRole('button', { name: 'Enlarge After: the swatch row' }).click()
+      await card(p, 'accent').getByRole('button', { name: 'Enlarge After: the row of flags' }).click()
       await inPage(p).locator('.vk-viewer img').waitFor()
       await still(p, name('3-picture'))
       await p.keyboard.press('Escape')

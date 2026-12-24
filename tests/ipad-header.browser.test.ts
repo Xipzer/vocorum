@@ -10,7 +10,7 @@ let thread = ''
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  const t = await f.demo.kimaki.threads.create({ name: 'Vocorum ideas and daily digest' })
+  const t = await f.demo.kimaki.threads.create({ name: 'Harbour ideas and daily digest' })
   await t.send('First note.')
   thread = t.id
 }, 120_000)
@@ -70,7 +70,7 @@ for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }])
     expect(await title.locator('.title-text').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     expect(await title.evaluate((el) => [...el.querySelectorAll('svg')].map((g) => getComputedStyle(g).display !== 'none'))).toEqual([true, true])
     const shown = await p.locator('.chat-header button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))
-    expect(shown).toEqual(['Vocorum ideas and daily digest: options', 'Workspace', 'Search messages'])
+    expect(shown).toEqual(['Harbour ideas and daily digest: options', 'Workspace', 'Search messages'])
     // The channel's own page, as Discord's; the rest of the options are under its More.
     await title.tap()
     await p.locator('.channel-panel').waitFor()

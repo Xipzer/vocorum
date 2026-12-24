@@ -48,7 +48,7 @@ beforeAll(async () => {
   t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] })
   await t.hub.start()
   owner = await pairedDevice(t.hub, 'desktop')
-  channelId = (await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, type: 0, name: 'general-private' })).id
+  channelId = (await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, type: 0, name: 'harbour-private' })).id
   browser = await chromium.launch({ executablePath })
 }, 90_000)
 afterAll(async () => {

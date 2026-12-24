@@ -20,29 +20,29 @@ let work: ThreadChannel
 
 // Four tiles (one with a note that says what the rest is), one warning, a section of four items
 // that ask, two sections that report. `report: false` ends the page with the section that asks.
-function spec(id: string, title: string, { asks = true, report = true, note = '476 differ, 878 are not compared yet' } = {}) {
+function spec(id: string, title: string, { asks = true, report = true, note = '520 wait, 410 are not ordered yet' } = {}) {
   return {
     id,
     title,
-    subtitle: '9 December 2026, 15:00 UTC. Answer, change or skip each item, then send once.',
-    stats: [{ value: '52', label: 'changes on main since the last release' }, { value: '600', label: 'of 1,954 Discord parts match', note }, { value: '13 / 13', label: 'of your messages handed over' }, { value: '24', label: 'threads on the new model' }],
-    callouts: [{ tone: 'warn', title: 'Not fixed yet', text: 'Of your 32 feedback items, <b>9</b> have landed. The rest are below with where they stand.' }],
+    subtitle: '9 November 2031, 15:00 UTC. Answer, change or skip each item, then send once.',
+    stats: [{ value: '52', label: 'stalls booked since the last meeting' }, { value: '310', label: 'of 1,240 leaflets are printed', note }, { value: '13 / 13', label: 'of your letters handed over' }, { value: '24', label: 'boats on the new timetable' }],
+    callouts: [{ tone: 'warn', title: 'Not fixed yet', text: 'Of your 28 open questions, <b>9</b> have an answer. The rest are below with where they stand.' }],
     sections: [
       ...(asks ? [{
         title: 'Needs you', hint: 'clear these and nothing waits on you',
         items: [
-          { id: 'accent', title: '1. Colour picker: OK to land?', badge: 'screens first', text: ['One row of round swatches with a ring on the chosen one, then Custom with a hex field.'], choices: [{ label: 'Looks right, land it', primary: true }, { label: 'I want changes' }] },
-          { id: 'credit', title: '2. Stuck-agent fix: tonight or the next restart?', badge: 'your pick', text: ['An agent out of credit stops at once and shows Resume. It can go out tonight or wait a day.'], choices: [{ label: "Add it to tonight's restart with the rest of this week's fixes", primary: true }, { label: 'Keep tonight as it was picked and add it tomorrow' }, { label: 'Hold it until I have tried it on my own threads' }] },
-          { id: 'panels', title: '3. Merge the side panels nobody opens?', badge: 'idea 26', text: ['Search results and Inbox are opened daily. Members and Pinned messages were not opened this month.'], choices: [{ label: 'Merge them', primary: true }, { label: 'Leave them' }, { label: 'Ask me again later' }] },
-          { id: 'model', title: '4. New threads on the new model?', badge: 'your pick', text: ['Every thread you opened this week is on it already. The default for new ones is still the old one.'], choices: [{ label: 'Switch the default too', primary: true }, { label: 'Leave it' }] },
+          { id: 'accent', title: '1. Flag colour: OK to print?', badge: 'proofs first', text: ['One row of round flags with a ring on the chosen one, then a blank one for your own.'], choices: [{ label: 'Looks right, print it', primary: true }, { label: 'I want changes' }] },
+          { id: 'credit', title: '2. Pier lamp repair: tonight or early next week?', badge: 'your pick', text: ['The spare for the lamp that went dark is in the yard. It can go up tonight or wait a day.'], choices: [{ label: "Hang it up tonight together with the rest of this week's repairs", primary: true }, { label: 'Keep tonight as it was picked and add it tomorrow' }, { label: 'Hold it until I have tried it on my own threads' }] },
+          { id: 'panels', title: '3. Merge the notice boards nobody reads?', badge: 'idea 26', text: ['The two at the pier are read every day. The boat club and the old mill were not read this month.'], choices: [{ label: 'Merge them', primary: true }, { label: 'Leave them' }, { label: 'Ask me again later' }] },
+          { id: 'model', title: '4. New boats on the new timetable?', badge: 'your pick', text: ['Every boat you booked this week is on it already. The rule for new ones is still the old one.'], choices: [{ label: 'Switch the ferries too', primary: true }, { label: 'Leave it' }] },
         ],
       }] : []),
       ...(report || !asks ? [
-        { title: 'Fixed and live', items: [{ id: 'send-colour', title: 'Send button back on the theme colour', badge: 'live on your hub', tone: 'ok', text: ['Default is the theme accent again. Approve, confirm and run stay green.'] }] },
-        { title: 'Built, waiting to land', items: [{ id: 'settings-nav', title: 'Settings menu with its sections nested', badge: 'built, landing', tone: 'warn', text: ["The open page's sections sit nested under it, with the bar that slides as you scroll."] }] },
+        { title: 'Fixed and live', items: [{ id: 'send-colour', title: 'Bakery sign back in its old colour', badge: 'up on the wall', tone: 'ok', text: ['The sign is harbour blue again. The door, the shutters and the bench stay green.'] }] },
+        { title: 'Built, waiting to land', items: [{ id: 'settings-nav', title: 'Harbour map with its paths drawn in', badge: 'drawn, printing', tone: 'warn', text: ["The paths of the open page stand under its name, with a line that moves as you scroll."] }] },
       ] : []),
     ],
-    ...(report && { timeline: [{ when: '21:00 UTC', what: "All bots restart with this week's fixes" }] }),
+    ...(report && { timeline: [{ when: '21:00 UTC', what: "All lamps go on with this week's repairs" }] }),
   }
 }
 
@@ -191,7 +191,7 @@ for (const [name, size] of PHONES) {
 }
 
 inBoth('a phone: when the section that asks ends the page, its last choice is above the bar at the very end, and a long note wraps inside its tile', async (app, mode) => {
-  const title = await publish(own('first-end', mode), spec(own('first-end', mode), `Decide first, nothing after (${mode})`, { report: false, note: 'the other 878 are not compared yet: threads/sidebar/composer/settings/workspace/voice/search/inbox/pins/members' }))
+  const title = await publish(own('first-end', mode), spec(own('first-end', mode), `Decide first, nothing after (${mode})`, { report: false, note: 'the other 410 are not ordered yet: threads/sidebar/composer/settings/workspace/voice/search/inbox/pins/members' }))
   const p = await f.page('phone', {}, app)
   await open(p, title, true)
   await clear(p, await firstItem(p), 'the first item')
@@ -257,7 +257,7 @@ inBoth('Send itself moves nothing under him; opened again, a sent Briefing reads
   const title = await publish(own('first-sent', mode), spec(own('first-sent', mode), `Decide, then sent (${mode})`))
   const p = await f.page('phone', {}, app)
   await open(p, title, true)
-  await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).tap()
+  await card(p, 'accent').getByRole('button', { name: 'Looks right, print it' }).tap()
   await card(p, 'credit').scrollIntoViewIfNeeded()
   const before = (await box(card(p, 'credit'))).y
   await bar(p).getByRole('button', { name: 'Send all answers' }).tap()
@@ -277,14 +277,14 @@ for (const theme of ['vocorum', 'og'] as const) {
   for (const size of ['phone', 'desktop'] as const) {
     test.skipIf(!stills || !kit)(`stills: the decision first, ${theme}, ${size}`, async () => {
       const id = `shot-${theme}-${size}`
-      const title = await publish(id, spec(id, 'Vocorum: where things stand'))
+      const title = await publish(id, spec(id, 'Harbour: where things stand'))
       const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
       const name = (s: string) => `briefing-first-${theme === 'og' ? 'dark' : 'vocorum'}-${size}-${s}`
       await open(p, title, size === 'phone')
       await p.waitForTimeout(600)
       await still(p, name('1-top'))
       if (size === 'phone') {
-        await card(p, 'accent').getByRole('button', { name: 'Looks right, land it' }).tap()
+        await card(p, 'accent').getByRole('button', { name: 'Looks right, print it' }).tap()
         await expect.poll(() => card(p, 'accent').getAttribute('data-chosen')).toBe('true')
         await still(p, name('2-answering'))
         // The tiles, where they are now: under the answers bar at its own place, above the report.

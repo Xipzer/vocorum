@@ -31,10 +31,10 @@ test.skipIf(!behaviour)('desktop: For you says what was said above the buttons; 
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.locator('.user-panel .inbox-button').click()
     expect(await p.locator('.inbox-panel .needs-ask').first().innerText()).toBe(SAID)
-    const long = await (await f.demo.website.send('Start')).startThread({ name: 'Input and conversations. Take over the remaining work from the older thread and finish it' })
+    const long = await (await f.demo.website.send('Start')).startThread({ name: 'Boats and timetables. Take over the remaining rows from the older notebook and finish them' })
     for (let i = 0; i < 3; i++) await long.send(`Line ${i}`)
     await p.getByRole('tab', { name: /^Unreads/ }).click()
-    const head = p.locator('.unread-chat', { hasText: 'Input and conversations' }).locator('.cm-group-head')
+    const head = p.locator('.unread-chat', { hasText: 'Boats and timetables' }).locator('.cm-group-head')
     await head.waitFor()
     const seen = await head.evaluate((el) => {
       const name = el.querySelector<HTMLElement>('.inbox-title')!, words = el.querySelector<HTMLElement>('.inbox-name') ?? name

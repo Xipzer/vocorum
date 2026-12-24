@@ -37,7 +37,7 @@ beforeAll(async () => {
   origin = `http://localhost:${hub.port}`
   cookie = (await pairedDevice(hub, 'Bold')).cookie!
   thread = await demo.kimaki.threads.create({ name: 'Bold text' })
-  await thread.send('**The fixes worked.** None of the long dropouts have returned.\n-# **Quiet** subtext')
+  await thread.send('**The bread is out.** None of the long loaves have collapsed.\n-# **Quiet** subtext')
   browser = await chromium.launch({ executablePath })
 }, 120_000)
 
@@ -59,7 +59,7 @@ for (const theme of ['vocorum', 'dark']) {
       p.setDefaultTimeout(8000)
       if (theme === 'dark') await p.addInitScript(() => localStorage.setItem('theme', 'dark'))
       await visit(p, `${origin}/#/c/${thread.id}`)
-      await p.locator('.paragraph strong', { hasText: 'The fixes worked.' }).waitFor()
+      await p.locator('.paragraph strong', { hasText: 'The bread is out.' }).waitFor()
       const m = await p.evaluate(() => {
         const style = (sel: string) => getComputedStyle(document.querySelector(sel)!)
         const probe = document.createElement('span')

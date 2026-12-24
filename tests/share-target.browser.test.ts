@@ -139,10 +139,10 @@ test.skipIf(!ready)('a chat keeps its whole name; its project and server give wa
     ...state,
     guilds: [{ ...state.guilds[0]!, name: 'Studio Desk Playground' }, ...state.guilds.slice(1), { ...state.guilds[0]!, id: '99', name: 'Other' }],
     channels: state.channels.map((c) => (c.id === demo.thread.parentId ? { ...c, name: 'kimaki-studio-desk' } : c)),
-    threads: state.threads.map((c) => (c.id === demo.thread.id ? { ...c, name: 'Vocorum Onboarding Specialist' } : c)),
+    threads: state.threads.map((c) => (c.id === demo.thread.id ? { ...c, name: 'Harbour Timetables Specialist' } : c)),
   }))
   await share(page, { text: 'Look at this' })
-  const row = page.getByRole('dialog', { name: 'Share to' }).getByRole('option', { name: /Vocorum Onboarding Specialist/ })
+  const row = page.getByRole('dialog', { name: 'Share to' }).getByRole('option', { name: /Harbour Timetables Specialist/ })
   await row.waitFor()
   expect(await row.innerText()).toMatch(/kimaki-studio-desk[\s\S]*Studio Desk Playground/)
   expect(await row.locator('.switcher-label').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)

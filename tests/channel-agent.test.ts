@@ -53,12 +53,12 @@ const create = async (json: Record<string, unknown>, device = owner) => {
 const named = async (name: string) => (await t.hub.twin.prisma.channel.findMany({ where: { name } })).length
 
 test('the folder is open for the channel before the channel is there', async () => {
-  const made = await create({ name: 'token-watchlist', parent_id: elsewhere, agent: agent({ new: 'token-watchlist' }) })
+  const made = await create({ name: 'tide-timetable', parent_id: elsewhere, agent: agent({ new: 'tide-timetable' }) })
   expect(made.status).toBe(200)
-  expect(kimaki.rows.get(made.body.id)).toEqual({ directory: `${ROOT}/token-watchlist`, guild_id: guild, made: true })
+  expect(kimaki.rows.get(made.body.id)).toEqual({ directory: `${ROOT}/tide-timetable`, guild_id: guild, made: true })
   expect(kimaki.wasThere).toEqual([false])
-  expect(made.body).toMatchObject({ name: 'token-watchlist', parent_id: elsewhere })
-  expect(await named('token-watchlist')).toBe(1)
+  expect(made.body).toMatchObject({ name: 'tide-timetable', parent_id: elsewhere })
+  expect(await named('tide-timetable')).toBe(1)
 })
 
 test('asked again after a lost answer it is the same channel and one folder', async () => {

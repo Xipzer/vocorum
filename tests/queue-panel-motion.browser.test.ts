@@ -35,9 +35,9 @@ const report = async (items: Item[], mergeAuto: boolean) => {
 
 const from = { kind: 'agent', name: 'CLI (Discord)' } as const
 const three = (now: number): Item[] => [
-  { id: 'q-1', from, text: 'Coordinator, no reply needed, a change to reporting: do not message me per commit', queuedAt: now - 6 * MIN },
-  { id: 'q-2', from, text: 'From Vocorum hub and bots (I own the hub server, its deploy and its backups)', queuedAt: now - 5 * MIN },
-  { id: 'q-3', from, text: 'Coordinator, no reply needed: the heavy-job lock was the bottleneck', queuedAt: now - 3 * MIN },
+  { id: 'q-1', from, text: 'Baker, no reply needed, a change to the orders: do not ring the bell for each tray', queuedAt: now - 6 * MIN },
+  { id: 'q-2', from, text: 'From the harbour office (we keep the boats, their timetable and their tickets)', queuedAt: now - 5 * MIN },
+  { id: 'q-3', from, text: 'Baker, no reply needed: the small oven door was the bottleneck', queuedAt: now - 3 * MIN },
 ]
 // What the bot reports once it has merged them: one item listing the three.
 const merged = (now: number): Item[] => [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: 'Three messages, merged', queuedAt: now, parts: three(now).map(({ id, from, text, queuedAt }) => ({ id, from, text, queuedAt })) }]

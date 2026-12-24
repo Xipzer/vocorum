@@ -32,7 +32,7 @@ function findChromium(): string | undefined {
 const executablePath = findChromium()
 const ready = fs.existsSync(path.join(webDir, 'index.html')) && executablePath
 
-const LONG = 'what research fellowships are available at the moment - AI research labs are open to'
+const LONG = 'which loaves keep fresh for a whole week at sea - the harbour bakery would like to know'
 const ALEX_LOGIN = 'alex@example.com'
 let t: Awaited<ReturnType<typeof startTestHub>>
 let hub: Hub

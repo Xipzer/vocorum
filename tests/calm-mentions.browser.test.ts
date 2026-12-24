@@ -37,14 +37,14 @@ beforeAll(async () => {
   const bot = f.demo.bot.user!.id
   const me = `<@${f.owner}>`
   const kimaki = f.demo.kimaki as TextChannel
-  const boardThread = await kimaki.threads.create({ name: 'Price board (auto-updated)' })
+  const boardThread = await kimaki.threads.create({ name: 'Tide board (auto-updated)' })
   const watch = await kimaki.threads.create({ name: 'Build box watcher' })
   const release = await kimaki.threads.create({ name: 'Release notes' })
   board = boardThread.id
   const backup = await kimaki.threads.create({ name: 'Nightly backup' })
   // Two weeks of the same daily alert, read; the watcher's alert many times a day, read.
   const read: Array<[string, string]> = []
-  for (let d = 14; d >= 1; d--) read.push([board, await past(board, bot, `${me} ⚠️ Price board health: market values are ${d} days old (the daily refresh is failing), so "under market" alerts may be off.`, d * DAY - 3_600_000)])
+  for (let d = 14; d >= 1; d--) read.push([board, await past(board, bot, `${me} ⚠️ Tide board health: the tide tables are ${d} days old (the daily refresh is failing), so "low water" alerts may be off.`, d * DAY - 3_600_000)])
   for (let h = 30; h >= 6; h -= 4) read.push([watch.id, await past(watch.id, bot, `${me} Watcher alert: no heartbeat from the build box for ${10 + (h % 7)} min (last seen ${String(h % 24).padStart(2, '0')}:1${h % 10}). It usually comes back by itself.`, h * 3_600_000)])
   read.push([release.id, await past(release.id, bot, `${me} Shall I rerun the flaky test before tagging?`, 2 * DAY)])
   read.push([friendsGeneral, await past(friendsGeneral, bot, `${me} the photos from Saturday are up`, 3 * DAY)])
@@ -71,7 +71,7 @@ beforeAll(async () => {
   await past(cache.id, bot, `${me} Shall I raise the cache size?`, 5 * DAY)
   await past(cache.id, bot, `${me} Cache hit rate is 91% this week`, 3 * DAY)
   // Today, unread: the alert again, a question with buttons, and plain mentions in both servers.
-  await boardThread.send(`${me} ⚠️ Price board health: market values are 15 days old (the daily refresh is failing), so "under market" alerts may be off.`)
+  await boardThread.send(`${me} ⚠️ Tide board health: the tide tables are 15 days old (the daily refresh is failing), so "low water" alerts may be off.`)
   await release.send({
     content: `${me} The notes are drafted. Which branch should the release go out from?`,
     components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('main').setLabel('main').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('next').setLabel('next').setStyle(ButtonStyle.Secondary))],
@@ -125,7 +125,7 @@ test.skipIf(!behaviour)('one reading column at 2000px: groups by chat, one line 
   const place = (text: string) => p.locator('.cm-group', { has: p.locator('.cm-row', { hasText: text }) })
   expect(await place('are you around tonight?').locator('.cm-place').textContent()).toBe('#general')
   expect(await place('are you around tonight?').locator('.cm-server').textContent()).toBe('Friends')
-  expect(await place('Price board health').locator('.cm-place').textContent()).toBe('#kimaki › Price board (auto-updated)')
+  expect(await place('Tide board health').locator('.cm-place').textContent()).toBe('#kimaki › Tide board (auto-updated)')
   // One right column: every time ends on the same edge, inside the Needs you cards and out, and
   // each chat's Mark read ends on it too.
   const rights = (sel: string) => p.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect().right)))
@@ -143,7 +143,7 @@ test.skipIf(!behaviour)('one reading column at 2000px: groups by chat, one line 
 
 test.skipIf(!behaviour)('the same alert every day is one line with its count; opened, it lists the rest', async () => {
   const p = await open()
-  const alert = row(p, 'Price board health')
+  const alert = row(p, 'Tide board health')
   await expect.poll(() => alert.count()).toBe(1)
   expect(await alert.locator('.cm-count').textContent()).toBe('15×')
   expect(await alert.locator('.cm-count').getAttribute('title')).toMatch(/^15 times, the latest /)
@@ -155,7 +155,7 @@ test.skipIf(!behaviour)('the same alert every day is one line with its count; op
   await expect.poll(() => alert.locator('.cm-repeat').count()).toBe(14)
   expect(await alert.locator('.cm-body').textContent()).toContain('15 days old')
   // He is named as the chat names him, on the line and opened.
-  expect(await alert.locator('.cm-text').textContent()).toMatch(/^@owner ⚠️ Price board/)
+  expect(await alert.locator('.cm-text').textContent()).toMatch(/^@owner ⚠️ Tide board/)
   await p.context().close()
 }, 60_000)
 
@@ -169,14 +169,14 @@ test.skipIf(!behaviour)('what asks him comes first: buttons or a question, unrea
   await needs.locator('.cm-row', { hasText: 'Which branch should the release go out from?' }).waitFor()
   await needs.locator('.cm-row', { hasText: 'are you around tonight?' }).waitFor()
   expect(await needs.locator('.cm-row', { hasText: 'rerun the flaky test' }).count()).toBe(0)
-  expect(await needs.locator('.cm-row', { hasText: 'Price board' }).count()).toBe(0)
+  expect(await needs.locator('.cm-row', { hasText: 'Tide board' }).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 
 test.skipIf(!behaviour)('a line on hover: Mark read and Jump show in its own reserved column; nothing on it or its neighbours moves', async () => {
   await keepingReads(async () => {
     const p = await open()
-    const line = row(p, 'Price board health')
+    const line = row(p, 'Tide board health')
     const visible = (sel: string) => line.locator(sel).evaluate((e) => getComputedStyle(e).visibility)
     // Where every line's parts are, hovered or not: text, count, time, actions.
     const layout = () => p.locator('.mentions-page .cm-row').evaluateAll((els) => els.map((e) => ['.cm-text', '.cm-count', '.cm-time', '.cm-actions', '.cm-jump'].map((sel) => {
@@ -211,8 +211,8 @@ test.skipIf(!behaviour)('read lines fade; Mark read reads the chat; Jump opens t
     await group.locator('.cm-read').click()
     await expect.poll(() => opacity('the deploy needs your login')).toBe('0.6')
     expect(await group.locator('.cm-read').count()).toBe(0)
-    await row(p, 'Price board health').hover()
-    await row(p, 'Price board health').locator('.cm-jump').click()
+    await row(p, 'Tide board health').hover()
+    await row(p, 'Tide board health').locator('.cm-jump').click()
     await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${board}`)
     await p.context().close()
   })
@@ -233,7 +233,7 @@ test.skipIf(!behaviour)('the Inbox column stays centred in its panel at every de
   const column = (await p.locator('.mentions-page').boundingBox())!
   expect(Math.round(column.width)).toBe(528 - await scrollbar(p))
   expect(Math.abs((column.x - lane.x) - (lane.x + lane.width - column.x - column.width))).toBeLessThanOrEqual(16)
-  const alert = row(p, 'Price board health')
+  const alert = row(p, 'Tide board health')
   await alert.locator('.cm-main').click()
   expect((await alert.locator('.cm-body').boundingBox())!.width).toBeLessThanOrEqual(column.width)
   await p.context().close()
@@ -247,7 +247,7 @@ test.skipIf(!behaviour)('density: Hide routine by default, Focus only what needs
   const fill = (name: string) => density.getByRole('radio', { name }).evaluate((e) => getComputedStyle(e).backgroundColor)
   expect(await fill('Hide routine')).not.toBe(await fill('All'))
   // The daily alert (15) and the watcher (7) are routine; the rest shows.
-  expect(await row(p, 'Price board health').count()).toBe(0)
+  expect(await row(p, 'Tide board health').count()).toBe(0)
   expect(await row(p, 'Watcher alert').count()).toBe(0)
   await row(p, 'the deploy needs your login').waitFor()
   await row(p, 'rerun the flaky test').waitFor()
@@ -263,7 +263,7 @@ test.skipIf(!behaviour)('density: Hide routine by default, Focus only what needs
   await p.locator('.mentions-page .cm-row').first().waitFor()
   expect(await density.getByRole('radio', { checked: true }).textContent()).toBe('Focus')
   await p.locator('.cm-hidden').getByRole('button', { name: 'Show all' }).click()
-  await expect.poll(() => row(p, 'Price board health').count()).toBe(1)
+  await expect.poll(() => row(p, 'Tide board health').count()).toBe(1)
   expect(await p.evaluate(() => localStorage.getItem('mentionsDensity'))).toBe('all')
   await p.context().close()
 }, 60_000)
@@ -385,7 +385,7 @@ test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs 
   const p = await open('phone')
   const rows = p.locator('.inbox-panel .notif')
   // Its agent waits for him: the mention, if it was there first, gives way to that row once the agents are known.
-  const line = rows.filter({ hasText: 'Price board health' }).filter({ hasText: 'is waiting for you' }).first()
+  const line = rows.filter({ hasText: 'Tide board health' }).filter({ hasText: 'is waiting for you' }).first()
   await line.waitFor()
   const [author, text] = await Promise.all([line.locator('.notif-line').boundingBox(), line.locator('.notif-quote').boundingBox()])
   expect(text!.y).toBeGreaterThan(author!.y + 10)
@@ -431,7 +431,7 @@ for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
       await p.locator('.cm-toast').getByRole('button', { name: 'Undo' }).click()
       await p.waitForTimeout(600)
     }
-    const alert = p.locator('.cm-row', { hasText: 'Price board health' })
+    const alert = p.locator('.cm-row', { hasText: 'Tide board health' })
     if (await alert.count()) {
       await alert.locator('.cm-main').click()
       await still(p, `mentions-${name}-open`)
