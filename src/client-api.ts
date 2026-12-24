@@ -457,7 +457,7 @@ export class ClientApi {
       // members, so the agent that made it, and works in it, is named here as well.
       const maker = thread.ownerId && !rows.some(row => row.userId === thread.ownerId) ? await this.prisma.user.findUnique({ where: { id: thread.ownerId }, select: { bot: true } }) : null
       if (maker?.bot) rows.push({ userId: thread.ownerId! })
-      // As on Discord, everyone who may read the thread sees who is in it, joined or not (19 Dec: only
+      // As on Discord, everyone who may read the thread sees who is in it, joined or not (before, only
       // those who joined did, so nine in ten threads showed no list). Reading it is checked above.
       // Project only identities already in this server, never profiles or devices.
       const members = await this.prisma.guildMember.findMany({ where: { guildId: thread.guildId, userId: { in: rows.map(row => row.userId) } }, select: { userId: true } })

@@ -232,7 +232,7 @@ export class HubAuth {
 
   /** The word for a device of an account that is nobody's here, or none while the hub still knows the device or cannot tell.
    *  An app names its key (x-vocorum-key), which outlives its session: at a sign-in it has none, and one that ran out does
-   *  not end the pairing. Its word at a sign-in is another one: hubs up to 23 Dec said `not-a-member` there without having
+   *  not end the pairing. Its word at a sign-in is another one: older hubs said `not-a-member` there without having
    *  looked, and an app deletes what it kept only on a word it can trust. */
   async nobodys(req: http.IncomingMessage, pathname: string): Promise<NotAMember['reason']> {
     const signingIn = pathname.startsWith('/client/auth/app/')
