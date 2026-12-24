@@ -1670,9 +1670,13 @@ export function onlyEmbedLink(content: string, embeds: Embed[]) {
 
 type EmbedProps = { embeds: Embed[]; ctx: MarkdownContext; onRemove?: (button: HTMLButtonElement) => void }
 
+// What one Kimaki tells another beside the words (its src/remote-send.ts): an embed that is only a footer.
+const machineNote = (e: Embed) => /^kimaki-(send|result)-v\d+:/.test(e.footer?.text ?? '') && !e.title && !e.description
+
 export function Embeds(props: EmbedProps) {
-  if (!props.embeds.length) return null
-  return <EmbedScope {...props} />
+  const embeds = props.embeds.some(machineNote) ? props.embeds.filter((e) => !machineNote(e)) : props.embeds
+  if (!embeds.length) return null
+  return <EmbedScope {...props} embeds={embeds} />
 }
 
 function EmbedScope(props: EmbedProps) {
