@@ -101,6 +101,25 @@ for (const app of [false, true]) {
       expect(await s.other.count()).toBe(1)
     }, 15000)
   }
+  // On a slow connection the list he saw before stands while it is read again.
+  check(`scheduled slide: ${mode} menu open while the list is read again`, async () => {
+    const s = await scene(app)
+    await s.p.keyboard.press('Escape')
+    await s.panel.waitFor({ state: 'detached' })
+    s.hold()
+    await s.open()
+    await s.p.locator('body[data-list]').waitFor({ state: 'attached' })
+    await s.row.locator('.hold-row-a11y').evaluate(el => (el as HTMLButtonElement).click())
+    const item = s.p.getByRole('menuitem', { name: 'Cancel Message' })
+    await item.waitFor()
+    await s.release('list')
+    await s.panel.getByText('Updating scheduled messages and reminders').waitFor({ state: 'detached' })
+    await s.frames()
+    await item.tap({ timeout: 2000 })
+    await s.confirm.tap()
+    await s.row.waitFor({ state: 'detached' })
+    expect(s.writes).toEqual([path701])
+  }, 15000)
   check(`scheduled slide: ${mode} menu choice during Sheet exit`, async () => {
     const s = await scene(app)
     await s.row.locator('.hold-row-a11y').evaluate(el => (el as HTMLButtonElement).click())

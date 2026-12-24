@@ -9,7 +9,7 @@ import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
-import { cancellingSchedule, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
+import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -2058,7 +2058,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
     if (!viewer() || !store.data.state || store.data.pendingAccess) return
     // A reminder success can follow a fresh copy through refreshedReminders.
     // Keeping its old object here would also carry over a stale refusal.
-    void store.loadInboxList('reminders', row => 'kind' in row && cancellingSchedule(row)).catch(() => {})
+    void store.loadInboxList('reminders', row => 'kind' in row && staysWhenRead(row)).catch(() => {})
   }
   const opened = useRef<object | null | undefined>(null)
   useLayoutEffect(() => {

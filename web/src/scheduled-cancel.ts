@@ -16,6 +16,10 @@ export function cancellingSchedule(row?: Schedule) {
   return row ? busy(row) : [...pending.values()].some(current => current())
 }
 
+// The panel reads its list again as it opens. A row that comes back the same stays the row it is, with the menu he has
+// open on it; one with a refusal begins anew, without it.
+export const staysWhenRead = (row: Schedule) => busy(row) || !targets.get(row)?.error
+
 // The tabs of Agents and channel scopes remount Scheduled. A DELETE still belongs
 // to its viewer and schedule until it settles, even with no panel mounted.
 const pending = new Map<string, () => boolean>()
@@ -32,7 +36,7 @@ function subscribe(listener: () => void) {
 const busy = (row: Schedule) => pending.get(row.id)?.() ?? false
 
 // A question and its refusal belong to the exact list row and the access
-// it showed. Even an identical replacement starts a new question.
+// it showed. Even an identical replacement starts a new question (but see staysWhenRead).
 // A fresh question can still cancel an owned message in an inaccessible channel.
 type Target = { key: number; access: string; error?: string }
 let serial = 0
