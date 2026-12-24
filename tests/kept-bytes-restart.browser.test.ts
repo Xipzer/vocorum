@@ -44,8 +44,10 @@ beforeAll(async () => {
       const listed = async (key) => (await listVoice()).find((d) => d.key === key)
       // What the hub is sent: each upload's sound, then its message.
       const hub = [], upload = api.upload; let id = 1000
-      api.upload = async (blob) => { hub.push(await text(blob)); return { id: String(++id) } }
-      api.send = async (_, b) => { hub.push(b.nonce); return { id: String(++id), channel_id: channel, nonce: b.nonce, content: '', author: me, attachments: [{ id: b.attachmentIds[0] }], timestamp: new Date().toISOString() } }
+      // Away until a case says otherwise: what is kept goes by itself as the page opens, before a case has its own hub.
+      const answers = () => { if (window.away) throw new ApiError(503, 'away') }
+      api.upload = async (blob) => { answers(); hub.push(await text(blob)); return { id: String(++id) } }
+      api.send = async (_, b) => { answers(); hub.push(b.nonce); return { id: String(++id), channel_id: channel, nonce: b.nonce, content: '', author: me, attachments: [{ id: b.attachmentIds[0] }], timestamp: new Date().toISOString() } }
       window.scene = {
         async send() { const how = await deliverVoice(await loadVoice(held)); return [how, ...hub, (await listVoice()).length] },
         // What an earlier build left of these cannot be sent; this window's own upload is asked, and reaches no hub.
@@ -204,7 +206,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profiles, { recursive: true, force: true }) })
 
 type Engine = 'chromium' | 'webkit'
-async function opened<T>(engine: Engine, profile: string, run: (p: Page) => Promise<T>): Promise<T> {
+async function opened<T>(engine: Engine, profile: string, run: (p: Page) => Promise<T>, away = false): Promise<T> {
   const c = (engine === 'webkit'
     ? await webkit.launchPersistentContext(profile, { executablePath: webkitPath, serviceWorkers: 'block' })
     : await chromium.launchPersistentContext(profile, { executablePath: chromiumPath, serviceWorkers: 'block' })) as BrowserContext
@@ -212,7 +214,7 @@ async function opened<T>(engine: Engine, profile: string, run: (p: Page) => Prom
     await c.route('**/*', (r) => (r.request().url() === origin + '/' ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }) : r.abort()))
     const p = c.pages()[0] ?? await c.newPage()
     await p.goto(origin)
-    await p.addScriptTag({ content: script })
+    await p.addScriptTag({ content: `window.away = ${away};${script}` })
     return await run(p)
   } finally { await c.close() }
 }
@@ -245,7 +247,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
   for (const [kind, heard] of Object.entries(whole)) test.skipIf(!engines[engine])(`${kind}: used after a restart, it can be read at every step: ${engine}`, async () => {
     const profile = fs.mkdtempSync(path.join(profiles, `${engine}-`))
     await opened(engine, profile, async (p) => { await p.evaluate('scene.start()'); await p.evaluate(`scene.again.${kind}.keep()`) })
-    expect(await opened(engine, profile, async (p) => { await p.evaluate('scene.start()'); return await p.evaluate(`scene.again.${kind}.use()`) })).toEqual(heard)
+    expect(await opened(engine, profile, async (p) => { await p.evaluate('scene.start()'); return await p.evaluate(`scene.again.${kind}.use()`) }, kind === 'goingUp' || kind === 'heldBack')).toEqual(heard)
   }, 60_000)
 
   // The same all the way: his press on the first, and the page's own try, as it finds the hub, for the two.
