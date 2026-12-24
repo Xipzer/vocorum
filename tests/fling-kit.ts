@@ -11,8 +11,9 @@ type Coast = { moving: boolean; slow: boolean; end?: number; top?: number }
 type Marked = { __coast?: Coast; __by?: string }
 
 /** Drags the list by 90 px and lets go; resolves at the let-go, with the list coasting. `far` px more
- *  over `ms`: over 0 toward newer messages (the finger goes up), under 0 toward older ones. */
-export const fling = (list: Locator, far = 1400, ms = 900) => list.evaluate(async (el, { far, ms }) => {
+ *  over `ms`: over 0 toward newer messages (the finger goes up), under 0 toward older ones. `told`: false for a
+ *  throw from a list caught while it still glides, of whose finger WebKit on iOS tells the page nothing. */
+export const fling = (list: Locator, far = 1400, ms = 900, told = true) => list.evaluate(async (el, { far, ms, told }) => {
   const w = window as unknown as Marked
   const way = Math.sign(far)
   const coast: Coast = w.__coast = { moving: true, slow: false }
@@ -23,7 +24,7 @@ export const fling = (list: Locator, far = 1400, ms = 900) => list.evaluate(asyn
   const old = (() => { try { new Touch({ identifier: 7, target: row, clientX: 0, clientY: 0 }); return false } catch { return true } })()
   const touch = (x: number, y: number) => (old ? doc.createTouch!(window, row, 7, x, y, x, y) : new Touch({ identifier: 7, target: row, clientX: x, clientY: y }))
   const touches = (t: Touch[]) => (old ? doc.createTouchList!(...t) : t) as unknown as Touch[]
-  const fire = (type: string, t: Touch[], c: Touch[]) => row.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: touches(t), targetTouches: touches(t), changedTouches: touches(c) }))
+  const fire = (type: string, t: Touch[], c: Touch[]) => told && row.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: touches(t), targetTouches: touches(t), changedTouches: touches(c) }))
   const box = row.getBoundingClientRect(), x = box.left + 80, y = box.top + 20
   fire('touchstart', [touch(x, y)], [touch(x, y)])
   for (let i = 1; i <= 6; i++) {
@@ -55,7 +56,7 @@ export const fling = (list: Locator, far = 1400, ms = 900) => list.evaluate(asyn
     }))
   }
   requestAnimationFrame(step)
-}, { far, ms })
+}, { far, ms, told })
 
 /** A trackpad's stroke on an iPad and the glide the system runs after it, `far` px toward older messages
  *  over `ms`, with the wheel event of each step. The system keeps its own offset, on past the top and back,

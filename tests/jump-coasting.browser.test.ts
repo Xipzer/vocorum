@@ -141,6 +141,95 @@ test.skipIf(!behaviour)('a phone, as the app: his film: the newest page alone, a
   } finally { await p.context().close() }
 }, 300_000)
 
+// His record of 23 Dec, 21:48 (R006): a fling toward the newest messages of a thread where an agent worked, 3.1 s
+// long, and three presses of the arrow while it ran: 3421, 2025 and 3372 px short a second later; the fourth, after
+// it, arrived. The page had stood still for more than the moment that parts one scroll of a fling from the next
+// (steps coming in), so the fling was taken to be over, and nothing ended it as he pressed. The iPhone runs a fling
+// without the page: one that has gone quiet has not stopped.
+for (const [name, far, stalls, grows] of [['toward the newest', 3000, 1, false], ['toward older messages', -2600, 1, false], ['toward the newest, twice', 3000, 2, false], ['toward the newest, as the list grows under it', 3000, 1, true], ['toward older messages, as the list grows under it', -2600, 1, true]] as const) {
+  test.skipIf(!behaviour)(`a phone, as the app: the page stands still on the way of a fling ${name}, and the arrow pressed after that still ends at the last message`, { timeout: 120_000 }, async () => {
+    const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
+    const sent = []
+    for (let i = 0; i < 160; i++) sent.push(await th.send(line(`Message ${i}`)))
+    const p = await f.page('phone', {}, { touch: true, ios: true })
+    try {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await f.go(p, `#/c/${th.id}`)
+      await p.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+      await p.waitForTimeout(600)
+      await history(p).evaluate((el) => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 3600); el.dispatchEvent(new Event('scroll')) })
+      const arrow = p.locator('.app > .chat .present-button')
+      await arrow.waitFor({ timeout: 5000 })
+      await p.waitForTimeout(400)
+      await coast(history(p), far, 4000)
+      for (let i = 0; i < stalls; i++) {
+        await p.waitForTimeout(150)
+        await p.evaluate(() => { const until = performance.now() + 450; while (performance.now() < until); })
+      }
+      await p.waitForTimeout(100)
+      await film(p)
+      // Steps that come in before the press, during it and on the way down.
+      const steps = (async () => { for (let i = 0; grows && i < 8; i++) { sent.push(await th.send(line(`Growing ${i}`))); await new Promise((r) => setTimeout(r, 80)) } })()
+      if (grows) await p.waitForTimeout(120)
+      expect(await p.evaluate(() => (window as unknown as { __coast: { moving: boolean } }).__coast.moving)).toBe(true)
+      await arrow.tap()
+      // As his phone measured it, a second after the press.
+      await p.waitForTimeout(1000)
+      await steps
+      expect(await fromEnd(p), 'a second after the press').toBeLessThanOrEqual(3)
+      // An agent at work: its steps go on coming in.
+      for (let i = 0; i < 4; i++) sent.push(await th.send(line(`Step ${i}`)))
+      await p.locator(`#m-${sent.at(-1)!.id}`).waitFor({ state: 'attached', timeout: 10_000 })
+      await p.waitForTimeout(3500)
+      const frames = await cut(p)
+      expect(await fromEnd(p), JSON.stringify(frames.filter((_, i) => i % 8 === 0).map((s) => [s.t, s.fromEnd, s.rows]))).toBeLessThanOrEqual(3)
+      expect(await arrow.count()).toBe(0)
+      // From now on it is his: his own finger takes him up, and he stays there.
+      await coast(history(p), -500)
+      await coasted(history(p))
+      expect(await fromEnd(p)).toBeGreaterThan(300)
+    } finally { await p.context().close() }
+  })
+}
+
+// He catches a list that still glides, holds it, throws it on and presses the arrow (Devices, 23 Dec, in the iPhone
+// Simulator: 7,500 to 20,000 px short). WebKit there tells the page nothing of that finger, so nothing said there was
+// a fling to end. And the same as the page stands still from the throw to the press: not one scroll of it was told.
+for (const [name, far, quiet] of [['toward the newest', 3000, false], ['toward older messages', -2600, false], ['toward older messages, the page standing still since', -2600, true]] as const) {
+  test.skipIf(!behaviour)(`an iPhone: a fling ${name} of which the page is told no touch, and the arrow pressed as it runs ends at the last message`, { timeout: 120_000 }, async () => {
+    const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
+    const sent = []
+    for (let i = 0; i < 160; i++) sent.push(await th.send(line(`Message ${i}`)))
+    const p = await f.page('phone', {}, { touch: true, ios: true })
+    try {
+      await p.addInitScript(() => { const own = CSS.supports.bind(CSS) as (...a: string[]) => boolean; CSS.supports = ((...a: string[]) => a[0] === '-webkit-touch-callout' || own(...a)) as typeof CSS.supports })
+      await p.reload()
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await f.go(p, `#/c/${th.id}`)
+      await p.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+      await p.waitForTimeout(600)
+      await history(p).evaluate((el) => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 3600); el.dispatchEvent(new Event('scroll')) })
+      const arrow = p.locator('.app > .chat .present-button')
+      await arrow.waitFor({ timeout: 5000 })
+      await p.waitForTimeout(1500)
+      await coast(history(p), far, 4000, false)
+      if (quiet) await p.evaluate(() => { const until = performance.now() + 450; while (performance.now() < until); document.querySelector<HTMLElement>('.app > .chat .present-button')!.click() })
+      else {
+        await p.waitForTimeout(300)
+        await arrow.tap()
+      }
+      await p.waitForTimeout(1000)
+      expect(await fromEnd(p), 'a second after the press').toBeLessThanOrEqual(3)
+      await p.waitForTimeout(3500)
+      expect(await fromEnd(p), 'once the fling would be over').toBeLessThanOrEqual(3)
+      // A later throw no touch tells of is his too: he goes where it takes him.
+      await coast(history(p), -500, 900, false)
+      await coasted(history(p))
+      expect(await fromEnd(p)).toBeGreaterThan(300)
+    } finally { await p.context().close() }
+  })
+}
+
 // A long thread on a phone as the app, he a little way up while far more arrives than the list keeps at its end.
 async function reading() {
   const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })

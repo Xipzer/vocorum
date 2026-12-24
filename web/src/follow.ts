@@ -78,6 +78,10 @@ export class Following {
   private held = false
   private pressed?: { row: HTMLElement; top: number; scroll: number }
   private coasting = false
+  // His fling, until it is known to have stopped (coasts). `coasting` is while the list yields to it.
+  private fling?: { quiet: number }
+  // Why the view was last let go of the end: what Jump to present says of a press that did not stay there.
+  lost: 'his' | 'moved' | 'rows' | 'jump' = 'his'
   private pane?: HTMLElement
   private correction?: number
   bind(el: HTMLElement) {
@@ -90,6 +94,8 @@ export class Following {
       this.risen()
       this.pending?.done()
       window.clearTimeout(this.correction)
+      window.clearTimeout(this.fling?.quiet)
+      this.fling = undefined
       this.pressed = undefined
       this.pane = undefined
       readers.delete(el)
@@ -128,7 +134,7 @@ export class Following {
   // does: on its first scroll of the list, or, where the list cannot go its way (at an end), once
   // it has moved past the slop up or down. A finger that has not moved is a tap, whatever the list
   // does under it; one that moves sideways (a swipe back, to the members) is not a drag of the list.
-  private finger: { x: number; y: number; dx: number; dy: number; moved?: { timeStamp: number }; done?: true } | null = null
+  private finger: { x: number; y: number; dx: number; dy: number; from: number; moved?: { timeStamp: number }; done?: true } | null = null
   // The list's size and its content's when it last looked. A scroll event without his hand behind
   // it, after either changed, is the page's layout (the box fitting itself, a line appearing, the
   // keyboard): it never detaches. One with nothing changed came from no layout: assistive
@@ -150,8 +156,13 @@ export class Following {
     // starts wrapping again. That moves the reader even without a scroll write.
     this.pane?.toggleAttribute('data-held', down)
     this.coasting = !down && this.finger !== null && this.upright() && Math.abs(this.finger.dy) > SLOP
+    // A finger on the list stops a fling. One that lifts may leave one: also where the page, standing still,
+    // was told of none of its moves.
+    window.clearTimeout(this.fling?.quiet)
+    this.fling = !down && this.finger && (this.coasting || (this.pane && this.pane.scrollTop !== this.finger.from)) ? { quiet: 0 } : undefined
+    if (this.fling) this.coasts()
     this.held = down
-    this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0 } : null
+    this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0, from: this.pane?.scrollTop ?? 0 } : null
     this.nudge()
     if (!down) this.pending?.check()
     if (!down && this.pane) this.lifted(this.pane)
@@ -172,6 +183,23 @@ export class Following {
       if (this.held || this.pane !== el || fromEnd(el) >= -1) return
       if (performance.now() < this.his) return this.correctAfterLift(el)
       this.keep(el)
+    }, MOMENT)
+  }
+  // The system runs a fling without the page. While the page stands still (an agent's steps coming in) it is told of
+  // none of its scrolls, and that silence was taken for the fling's end: the arrow pressed then stopped nothing, and
+  // the fling went on writing its own offset for three seconds, over three presses (Xipz, 23 Dec 21:48). It is over
+  // after a moment's silence only if the page has then drawn two frames and the list has not moved.
+  private coasts() {
+    const fling = this.fling!
+    window.clearTimeout(fling.quiet)
+    fling.quiet = window.setTimeout(() => {
+      const quiet = fling.quiet, at = this.pane?.scrollTop
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (this.fling !== fling || fling.quiet !== quiet) return
+        if (this.pane?.scrollTop !== at) return this.coasts()
+        this.fling = undefined
+        this.pending?.check()
+      }))
     }, MOMENT)
   }
   /** A move of the finger held on the list. Returns the drag's first move when the list cannot
@@ -197,7 +225,7 @@ export class Following {
   // moment (a trackpad's own glide goes on sending its wheel events, each a nudge). On iOS a write of the
   // offset by script ends the native glide there, so no automatic write is made meanwhile.
   handOn() {
-    return this.held || performance.now() < this.his
+    return this.held || performance.now() < this.his || Boolean(this.coasting && this.fling)
   }
   nudge(wheel = false) {
     this.risen()
@@ -234,7 +262,7 @@ export class Following {
     if (this.panEnded) return
     // The loading rows and the real rows may arrive in the same pan.
     if (this.pending) return this.pending.ready
-    const remaining = () => this.wheel || this.coasting ? this.his - performance.now() : 0
+    const remaining = () => this.coasting && this.fling ? Math.max(this.his - performance.now(), MOMENT) : this.wheel || this.coasting ? this.his - performance.now() : 0
     if (!this.finger && remaining() <= 0) return
     let timer: number | undefined, release!: () => void
     const ready = new Promise<void>(resolve => { release = resolve })
@@ -289,7 +317,7 @@ export class Following {
     // limit that did not move this list leaves it following the newest message.
     const wheeled = this.wheel && (this.state === 'free' || el.scrollTop < this.at)
     const left = (this.held && !this.resting(el)) || this.keeping(el) || (wheeled && this.handOn())
-    if (left && fromEnd(el) > (wheeled ? 0 : 1)) this.release()
+    if (left && fromEnd(el) > (wheeled ? 0 : 1)) this.release('his')
     return left || this.held
   }
   /** At the newest message, or on the way there: until his hand moves the list. */
@@ -317,18 +345,20 @@ export class Following {
 
   // No longer kept at the end: he asked for older history, a gap opened or is being loaded,
   // a jump is on its way. A glide goes on.
-  release() {
+  release(why: Following['lost'] = 'rows') {
     this.risen()
-    if (this.state === 'end') this.state = 'free'
+    if (this.state !== 'end') return
+    this.state = 'free'
+    this.lost = why
   }
   // His move toward older messages asked for them. It can be ahead of its scroll event.
   leave(el: HTMLElement) {
-    if (!isEnd(el) && !this.resting(el)) this.release()
+    if (!isEnd(el) && !this.resting(el)) this.release('his')
   }
 
   // Rows went in above him. An offset short of the list's own is a move of his whose scroll event is still to come.
   above(el: HTMLElement) {
-    if (el.scrollTop < this.at - 1 && !this.resting(el)) this.release()
+    if (el.scrollTop < this.at - 1 && !this.resting(el)) this.release(this.handOn() ? 'his' : 'moved')
   }
 
   // A row has updated on its own. ResizeObserver runs after frame callbacks. Close
@@ -444,7 +474,20 @@ export class Following {
     const f = this.finger
     const drag = f && !f.done && !laid && el.scrollTop !== this.at && this.upright() ? f.moved : undefined
     if (drag) f!.done = true
-    const hand = this.held || performance.now() < this.his
+    const told = this.handOn()
+    let hand = told
+    // After Jump to present, with no hand of his on the list: a move from the end is what a fling of before the
+    // press still does (on an iPhone its deceleration goes on writing its own offset), never him leaving. The end
+    // is put back.
+    const taken = !hand && performance.now() < this.taken
+    // WebKit on iOS tells nothing of a finger that lands on a list that still glides, nor of the throw it goes on
+    // to (Devices, 23 Dec, in the Simulator). A list that moves with nothing laid out and nothing of ours behind it
+    // is that glide.
+    if (SYSTEM_GLIDE && !hand && !taken && !laid && typeof this.state !== 'object' && Math.abs(el.scrollTop - this.at) > 1) {
+      this.fling = { quiet: 0 }
+      hand = this.coasting = true
+    }
+    if (this.fling) this.coasts()
     if (hand) {
       if (this.wheel && el.scrollTop !== this.at) this.wheel = 'moving'
       this.panEnded = false
@@ -452,10 +495,6 @@ export class Following {
     }
     if (atEdge(el)) this.pending?.done()
     const his = hand || !laid
-    // Just after Jump to present, with no hand of his on the list: a move from the end is what a
-    // fling of before the press still does (on an iPhone its deceleration goes on writing its own
-    // offset), never him leaving. The end is put back.
-    const taken = !hand && performance.now() < this.taken
     if (taken) this.taken = Math.min(this.takenMost, Math.max(this.taken, performance.now() + MOMENT))
     // A wheel's first pixel and its last reversal are real movements. The usual
     // tolerance for a resting finger would give them back to the next live edit.
@@ -465,7 +504,7 @@ export class Following {
     if (this.state === 'end') {
       // Under his finger a move toward the end is his too: the list was still short of it (lifted).
       const moved = this.held ? !this.resting(el) : el.scrollTop < this.at
-      if (his && !taken && moved && !end) this.release()
+      if (his && !taken && moved && !end) this.release(told ? 'his' : 'moved')
       else if (!his || taken) this.keep(el)
     } else if ((this.state === 'free' || this.state.glide === 'end') && end && !(this.leaving && el.scrollTop <= this.at)) this.state = 'end'
     if (!end || this.state === 'end') this.leaving = false
@@ -480,7 +519,7 @@ export class Following {
   // Puts the list at a place at once. The end is kept if that is where it leaves him.
   place(el: HTMLElement, top: number) {
     this.runs++
-    this.release()
+    this.release('jump')
     this.scroll(el, top)
     this.settle(el)
   }
@@ -492,10 +531,11 @@ export class Following {
     const end = to === 'end'
     this.runs++
     this.takeOver(el)
-    this.still(el)
+    this.still(el, true)
     this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')
     else this.state = { glide: end ? 'end' : 'place' }
+    if (!end) this.lost = 'jump'
     glide(el, end ? () => bottom(el) : to, this.motion, () => { this.settle(el, end ? 'end' : undefined); arrived?.() }, (top) => this.scroll(el, top), tap && touch() ? TAP_GLIDE : undefined)
   }
 
@@ -547,10 +587,11 @@ export class Following {
   // fling to end there is nothing left over: a scroll by assistive technology (VoiceOver's three
   // fingers, Switch Control) or find in page right after the press is his, as at any other time.
   toPresent(el: HTMLElement) {
-    const flung = this.coasting && performance.now() < this.his
+    // Or it has moved and the page has not been told yet.
+    const flung = Boolean(this.fling) || (SYSTEM_GLIDE && Math.abs(el.scrollTop - this.at) > 1)
     this.pending?.done()
     this.wheel = false
-    this.still(el)
+    this.still(el, true)
     this.stop(el)
     this.coasting = false
     this.his = 0
@@ -565,9 +606,13 @@ export class Following {
   // list just cut to its newest messages is some other place, or past its end with nothing drawn
   // (Xipz, 19 Dec 21:47: the arrow "did random things each time"). The list's own scrolling is
   // switched off for two frames, which ends a deceleration; the page's own writes still land.
-  // Only after a finger's drag: a computer's list is never switched off (its bar would blink).
-  private still(el: HTMLElement) {
-    if (!this.coasting || performance.now() >= this.his) return
+  // Only after a finger's drag: a computer's list is never switched off (its bar would blink). `sent`: the list is
+  // sent somewhere by a press or a jump: an iPhone or iPad does not say of every fling, so there it is done each time,
+  // unless his finger is on the list.
+  private still(el: HTMLElement, sent = false) {
+    if (!this.fling && !(sent && SYSTEM_GLIDE && !this.held)) return
+    window.clearTimeout(this.fling?.quiet)
+    this.fling = undefined
     this.coasting = false
     this.his = 0
     if (this.stilled) return
@@ -584,6 +629,7 @@ export class Following {
   // Input stops a glide, and the view is by where that left it. Under a hand on the list one to the end
   // only waits: what the hand does decides (scrolled, lifted).
   stop(el: HTMLElement | null) {
+    if (this.toEnd) this.lost = 'his'
     cancelAnimationFrame(this.motion.frame)
     this.motion.frame = 0
     if (el && typeof this.state === 'object') this.settle(el, this.held && this.toEnd ? 'end' : undefined)
