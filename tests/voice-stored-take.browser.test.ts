@@ -28,15 +28,15 @@ beforeAll(async () => {
       import { api } from './api.ts'
       import { bindInput, inputHub } from './input-owner.ts'
       import { voiceKey, sentKey, listVoice, saveVoice } from './voiceDraft.ts'
-      import { deliverVoice, onVoiceOutcome } from './voice-outbox.ts'
-      import { unsentActions } from './unsent.ts'
+      import { deliverVoice, onVoiceOutcome, resumeVoice } from './voice-outbox.ts'
+      import { setHoldsUnsent, unsentActions } from './unsent.ts'
       const me = { id: '31', username: 'Reader' }, channel = '71', nonce = '505'
       const state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: channel, type: 0 }], threads: [], features: ['message-nonce'] }
       bindInput(state); store.data.state = state
       const box = voiceKey(inputHub(state), me.id, channel), key = sentKey(box, nonce)
       store.data.messages = { [channel]: { list: [], loading: false, hasMore: false } }
       const posts = [], outcomes = [], notices = []
-      let uploads = 0, hang = 0, refuse = 0
+      let uploads = 0, hang = 0, refuse = 0, held, letPosts
       store.fail = t => notices.push(t)
       onVoiceOutcome(channel, o => outcomes.push(o.kind))
       const row = () => store.data.messages[channel].list.find(m => m.local && m.nonce === nonce)
@@ -79,6 +79,7 @@ beforeAll(async () => {
       window.XMLHttpRequest = Uplink
       api.send = async (id, body) => {
         posts.push(body)
+        await held
         if (refuse) { refuse--; throw new (await import('./api.ts')).ApiError(409, 'Refused') }
         return { id: '91', author: me, channel_id: channel, nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] }
       }
@@ -108,6 +109,17 @@ beforeAll(async () => {
         // Without waiting for the send's lock: counted while it is held.
         count() { return { uploads, posts: posts.length } },
         refuse(n) { refuse = n },
+        holdPosts() { held = new Promise(go => { letPosts = go }) },
+        answerPosts() { letPosts() },
+        told() { return notices },
+        waits() { return Boolean(row()?.local_waiting) },
+        // Waiting, and tried again in the middle of the write that takes it off this device.
+        async leftAsHeld() {
+          setHoldsUnsent(true)
+          await this.left('waiting')
+          const real = IDBObjectStore.prototype.delete
+          IDBObjectStore.prototype.delete = function (k) { IDBObjectStore.prototype.delete = real; void resumeVoice(true); return real.call(this, k) }
+        },
         click(action) { const r = row(), actions = r && unsentActions(r); if (!actions) return false; actions[action](); return true },
         async read() {
           await settle()
@@ -183,6 +195,38 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await expect.poll(async () => (await p.evaluate<{ posts: number }>('scene.count()')).posts).toBe(1)
       const s = await read(p)
       expect({ uploads: s.uploads, row: s.row, kept: s.kept }).toEqual({ uploads: 2, row: null, kept: null })
+    } finally { await close() }
+  }, 30_000)
+
+  // On a bad line a waiting note is on its way most of the time: its row says it waits, with Delete.
+  for (const at of ['going up', 'posting', 'just as its next try begins'] as const) test.skipIf(!engines[engine])(`Delete on a waiting note, ${at}: ${engine}`, async () => {
+    const { p, close } = await open(engine)
+    const count = () => p.evaluate<{ uploads: number; posts: number }>('scene.count()')
+    try {
+      if (at === 'just as its next try begins') await p.evaluate('scene.leftAsHeld()')
+      else {
+        await p.evaluate(at === 'going up' ? 'scene.uplink(300_000, 10)' : 'scene.holdPosts()')
+        await p.evaluate('scene.hang(1)')
+        void p.evaluate('scene.send()')
+        // The first try ends unanswered; the second is up in half a minute, or at once.
+        const now = { uploads: 2, posts: at === 'posting' ? 1 : 0 }
+        for (let n = 0; n < 200 && JSON.stringify(await count()) !== JSON.stringify(now); n++) {
+          await p.clock.runFor(2_000)
+          await new Promise((go) => setTimeout(go, 30)) // The storage's own time.
+        }
+        expect(await count()).toEqual(now)
+        expect(await p.evaluate('scene.waits()')).toBe(true)
+      }
+      expect(await p.evaluate('scene.click("discard")')).toBe(true)
+      if (at === 'posting') {
+        // The hub may have it already: he hears so, and it stays.
+        await expect.poll(() => p.evaluate('scene.told()')).toEqual(['This voice note is being sent now.'])
+        await p.evaluate('scene.answerPosts()')
+      }
+      await expect.poll(async () => (await read(p)).row).toBeNull()
+      await p.clock.runFor(120_000)
+      const s = await read(p)
+      expect({ posts: s.posts.length, kept: s.kept, notices: s.notices }).toEqual({ posts: at === 'posting' ? 1 : 0, kept: null, notices: at === 'posting' ? ['This voice note is being sent now.'] : [] })
     } finally { await close() }
   }, 30_000)
 

@@ -118,7 +118,8 @@ export async function discardVoice(key: string, reviewed?: () => boolean) {
   // A failed final save may have left only the encoder chunks. Discard
   // those in the same transaction or a reload would resurrect the note.
   const removed = await saveVoice(key, undefined, undefined, d && ownFragments(d), d && reviewed ? { draft: d, current: reviewed } : undefined)
-  if (removed === false || (reviewed && !reviewed())) return d && reviewed ? recheck(d) : undefined
+  // Gone from the device: a try by itself that began meanwhile finds nothing there to send.
+  if (removed === false || (reviewed && !reviewed() && !notes.get(key)?.sending)) return d && reviewed ? recheck(d) : undefined
   if (d?.nonce) sendFeedback(d.nonce, 'cancel')
   if (d) letGo(d)
   set(key, NONE)
@@ -183,6 +184,9 @@ function offer(kept: VoiceDraft) {
 }
 // Sends he pressed for show as sending; one going again by itself keeps saying it waits.
 const pressed = new Set<string>()
+// Those going again by themselves, until the message is asked for: Delete, which their rows offer, ends the try and
+// takes the note out.
+const stops = new Map<string, () => void>()
 // Notes whose message the hub was seen to have (its live event), before the send's own answer.
 const seen = new Set<string>()
 // A take not yet sent still owns its encoder fragments. Those of a sent take
@@ -314,10 +318,18 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       throw new ApiError(403, 'Thread access changed. Recording kept. Check the thread before retrying.')
     }
   }
+  // The upload's own waits end it too: only `takenOut` says that he did.
+  let takenOut = false, uploading: AbortController | undefined
+  const takeOut = () => {
+    takenOut = true
+    uploading?.abort()
+    turnsMoved()
+  }
+  const checkTaken = () => { if (takenOut) throw new ApiError(0, 'Taken out.') }
   // It is up already, or goes up meanwhile; the message itself comes after what he sent before it.
   const turn = () => new Promise<void>((go) => {
     const look = () => {
-      if (current() && !blocked && !seen.has(key) && waitsTurn('note', channelId, nonce)) return
+      if (current() && !blocked && !takenOut && !seen.has(key) && waitsTurn('note', channelId, nonce)) return
       stop()
       leave()
       go()
@@ -327,6 +339,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     look()
   })
   const run = async (): Promise<'sent' | 'waiting' | 'unsent'> => {
+    if (quiet) stops.set(key, takeOut)
     let durable = false, unwritten: unknown
     d = { ...d, blob: (await readable(given)).blob }
     // Claim the reviewed revision inside the lock. Each later write, including
@@ -435,11 +448,12 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       const upload = async () => {
         checkDestination()
         if (seen.has(key)) throw new Accepted()
+        checkTaken()
         if (cut) throw damagedHere('voice note')
         d = await readable(d)
         const had = unkept.get(key)
         unkept.delete(key)
-        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta, undefined, new AbortController())).id
+        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController())).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
         // A receipt can beat the HTTP response. Expose the actual upload to the matcher.
@@ -474,6 +488,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       try {
         checkDestination()
         if (seen.has(key)) return done()
+        checkTaken()
+        // From here on the hub may have it before a word of his reaches it.
+        stops.delete(key)
         if (!await claim()) return superseded()
         if (seen.has(key)) return done()
         posted = await post()
@@ -520,6 +537,12 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         sendFeedback(nonce, 'cancel')
         return done()
       }
+      if (takenOut && await saveVoice(key, undefined, undefined, undefined, saved && { draft: saved }).catch(() => false)) {
+        sendFeedback(nonce, 'cancel')
+        letGo(d)
+        set(key, NONE)
+        return 'unsent'
+      }
       // Not reached, or a step of it this device could not write: it goes again by itself, waiting. Refused: it is
       // not sent again until he says so.
       const waiting = bySelf && !blocked && (unreached(e) || (unwritten !== undefined && e === unwritten))
@@ -551,7 +574,10 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     const outcome = await (locks ? locks.request(`vocorum-voice:${key}`, run) : run())
     if (outcome === 'waiting') later()
     return outcome
-  } finally { stopWatching?.() }
+  } finally {
+    stopWatching?.()
+    if (stops.get(key) === takeOut) stops.delete(key)
+  }
 }
 
 // Pressed a moment ago and still being tried, where he sends what waits himself (unsent.ts).
@@ -688,10 +714,12 @@ if (typeof window !== 'undefined') {
       return owner() && note?.draft === d && !note.sending && !seen.has(d.key)
     }
     // A newly opened window can see the durable row of a send in progress.
-    const discard = () => discardVoice(d.key, reviewed)
+    const discard = () => discardVoice(d.key, reviewed), shown = urls.get(d.key)
     return {
       ...(!d.final && { retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) } }),
       discard: () => {
+        const going = owner() && urls.get(d.key) === shown ? stops.get(d.key) : undefined
+        if (going) return going()
         if (!reviewed()) return void recheck(d)
         const locks = navigator.locks
         void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(() => {})
