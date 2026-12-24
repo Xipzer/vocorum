@@ -4,6 +4,9 @@
 //
 //   node --import tsx tests/apps-e2e/ios-strokes.ts [--mac mac] [--app '~/vocorum-staging.noindex/ios-sim/VocorumSimulator.app']
 //
+// And what the app tells its page arrives while a finger scrolls: the voice in a talk stood still with every stroke
+// (Xipz, 24 Dec), as nothing the app says was handed over while iOS followed the finger (crates/tao/UPSTREAM.md).
+//
 // No hub is needed: a long list is laid over the sign-in screen, in the app's own web view.
 
 import { execFileSync } from 'node:child_process'
@@ -36,10 +39,11 @@ const page = `
   document.body.append(list)
   list.scrollTop = 11000
   const rows = []
+  window.told = []
   const add = (x, y) => rows.push({ at: Date.now(), x, y, top: Math.round(list.scrollTop) })
   addEventListener('wheel', (e) => add(e.deltaX, e.deltaY), { capture: true, passive: true })
   list.addEventListener('scroll', () => add(0, 0))
-  setInterval(() => fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(rows) }).catch(() => {}), 500)
+  setInterval(() => fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(window.andTold ? { rows, told } : rows) }).catch(() => {}), 500)
 `
 
 const run = (test: string, env = '') => ssh(`
@@ -74,6 +78,26 @@ function held(from: string, then = '') {
   }
 }
 
+// The app hands the page a word ten times a second; how long the page waited for one while the list moved.
+function heard() {
+  ssh(`
+    udid=$(cat ${DIR}/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); door="$data/tmp/door"
+    rm -rf "$data/tmp/e2e-report.json" "$door"; mkdir -p "$door"
+    SIMCTL_CHILD_VOCORUM_E2E_DOOR="$door" SIMCTL_CHILD_VOCORUM_E2E_EVAL="window.andTold = true; $(cat ${DIR}/page.js)" xcrun simctl launch --terminate-running-process "$udid" ${BUNDLE} >/dev/null
+    for i in $(seq 60); do [ -s "$data/tmp/e2e-report.json" ] && break; sleep 0.5; done
+    (for i in $(seq 1200); do [ -d "$door" ] || break; printf 'own\nwindow.told?.push(Date.now())' > "$door/new"; mv "$door/new" "$door/ask-$i.js"; sleep 0.1; done) >/dev/null 2>&1 &
+  `)
+  const strokes = run('testFinger').split('\n').filter((l) => l.startsWith('STROKE')).map((l) => ({ name: l.split(' ')[1]!, at: Number(l.split(' ')[2]) }))
+  const { rows, told } = JSON.parse(ssh(`sleep 1; data=$(xcrun simctl get_app_container "$(cat ${DIR}/udid)" ${BUNDLE} data); cat "$data/tmp/e2e-report.json"; rm -rf "$data/tmp/door"`)) as { rows: Row[]; told: number[] }
+  for (const [i, { name, at }] of strokes.entries()) {
+    const moved = rows.filter((r) => r.at >= at && r.at < (strokes[i + 1]?.at ?? Infinity))
+    const from = moved[0]?.at ?? 0, to = moved.at(-1)?.at ?? 0
+    const words = [from, ...told.filter((t) => t > from && t < to), to]
+    const longest = Math.max(...words.slice(1).map((t, k) => t - words[k]!))
+    check(`a finger scrolls (${name}): what the app says still arrives`, to - from > 700 && longest < 600, `moved for ${to - from} ms, ${words.length - 2} words, longest wait ${longest} ms`)
+  }
+}
+
 try {
   ssh(`rm -rf ${DIR}; mkdir -p ${DIR}`)
   const files = execFileSync('tar', ['-cf', '-', '-C', path.join(import.meta.dirname, 'ios-strokes'), '.'])
@@ -93,6 +117,7 @@ try {
   held('left')
   held('right')
   held('left', 'upright')
+  heard()
 } finally {
   try {
     ssh(`udid=$(cat ${DIR}/udid 2>/dev/null || true); if [ -n "$udid" ]; then xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" 2>/dev/null || true; fi; rm -rf ${DIR}`)

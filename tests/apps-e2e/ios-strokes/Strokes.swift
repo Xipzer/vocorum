@@ -11,6 +11,17 @@ final class Strokes: XCTestCase {
   }
   func testHold() { hold(env["HOLD"]) }
 
+  // A finger that draws the list slowly for some seconds, and one that throws it.
+  func testFinger() {
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    let at = { (y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+    for (name, from, to, speed) in [("slow", 0.8, 0.3, 120), ("slow", 0.3, 0.8, 120), ("thrown", 0.8, 0.3, 2500)] as [(String, CGFloat, CGFloat, CGFloat)] {
+      print("STROKE \(name) \(Int(Date().timeIntervalSince1970 * 1000))")
+      at(from).press(forDuration: 0.02, thenDragTo: at(to), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0)
+      Thread.sleep(forTimeInterval: 3)
+    }
+  }
+
   // Each stroke's time is printed: the page's own record says which events belong to it. Three of a kind, since
   // XCTest's own scroll gets lost now and then (two events and no glide, in Safari too).
   func testStrokes() {

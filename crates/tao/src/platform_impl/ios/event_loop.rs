@@ -29,7 +29,7 @@ use crate::platform_impl::platform::{
     CFRunLoopActivity, CFRunLoopAddObserver, CFRunLoopAddSource, CFRunLoopGetMain,
     CFRunLoopObserverCreate, CFRunLoopObserverRef, CFRunLoopSourceContext, CFRunLoopSourceCreate,
     CFRunLoopSourceInvalidate, CFRunLoopSourceRef, CFRunLoopSourceSignal, CFRunLoopWakeUp,
-    NSStringRust, UIApplicationMain, UIUserInterfaceIdiom,
+    NSStringRust, UIApplicationMain, UITrackingRunLoopMode, UIUserInterfaceIdiom,
   },
   monitor, set_badge_count, view, MonitorHandle,
 };
@@ -302,6 +302,12 @@ fn setup_control_flow_observers() {
     }
 
     let main_loop = CFRunLoopGetMain();
+    // While a finger scrolls, the main thread's loop runs in a mode of its own. Watched in the default mode alone,
+    // every event waited until the scrolling ended.
+    let add_observer = |observer| {
+      CFRunLoopAddObserver(main_loop, observer, kCFRunLoopDefaultMode);
+      CFRunLoopAddObserver(main_loop, observer, UITrackingRunLoopMode);
+    };
 
     let begin_observer = CFRunLoopObserverCreate(
       ptr::null_mut(),
@@ -311,7 +317,7 @@ fn setup_control_flow_observers() {
       control_flow_begin_handler,
       ptr::null_mut(),
     );
-    CFRunLoopAddObserver(main_loop, begin_observer, kCFRunLoopDefaultMode);
+    add_observer(begin_observer);
 
     let main_end_observer = CFRunLoopObserverCreate(
       ptr::null_mut(),
@@ -321,7 +327,7 @@ fn setup_control_flow_observers() {
       control_flow_main_end_handler,
       ptr::null_mut(),
     );
-    CFRunLoopAddObserver(main_loop, main_end_observer, kCFRunLoopDefaultMode);
+    add_observer(main_end_observer);
 
     let end_observer = CFRunLoopObserverCreate(
       ptr::null_mut(),
@@ -331,7 +337,7 @@ fn setup_control_flow_observers() {
       control_flow_end_handler,
       ptr::null_mut(),
     );
-    CFRunLoopAddObserver(main_loop, end_observer, kCFRunLoopDefaultMode);
+    add_observer(end_observer);
   }
 }
 
