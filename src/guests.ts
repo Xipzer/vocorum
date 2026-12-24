@@ -49,7 +49,7 @@ function clean(value: unknown): unknown {
   return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)])) : value
 }
 // Nested deeper than any message is: not given at all.
-const covered = (value: Json): Json | null => {
+export const covered = (value: Json): Json | null => {
   try {
     return maskJson(clean(value), false) as Json
   } catch (error) {

@@ -114,7 +114,7 @@ export class Inbox {
     return machineTrust(this.hub.options.config, machine) === 'full'
   }
 
-  private online(machine: string) {
+  online(machine: string) {
     return [...this.hub.twin.connectedGatewayTokens()].some((key) => this.machineOf(key)?.toLowerCase() === machine.toLowerCase())
   }
 

@@ -89,6 +89,7 @@ import { FriendReleases } from './friend-releases.ts'
 import { Routines } from './routines.ts'
 import { FullAccess, drivesAgents } from './full-access.ts'
 import { ThreadNames } from './thread-names.ts'
+import { ThreadReading } from './thread-reading.ts'
 import { ThreadBackgroundReader } from './thread-background.ts'
 import { ThreadStepsReader } from './thread-steps.ts'
 import { WorkspaceItems } from './workspace-items.ts'
@@ -258,6 +259,7 @@ export class Hub {
   readonly channelCoordinator = new ChannelCoordinator(this)
   readonly agentChats = new AgentChats(this)
   readonly threadNames: ThreadNames
+  readonly threadReading: ThreadReading
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
   readonly api: ClientApi
@@ -489,6 +491,7 @@ export class Hub {
     this.machineProjects = new MachineProjects(this)
     this.channelAgents = new ChannelAgents(this)
     this.threadNames = new ThreadNames(this)
+    this.threadReading = new ThreadReading(this)
     this.workspace = new WorkspaceItems(this)
     this.siteRelay = new WorkspaceRelay(this)
     this.workspace.sites.relay = this.siteRelay
@@ -649,6 +652,7 @@ export class Hub {
     if (charge) await timed('permission to write', () => charge.permitted())
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
+    await this.threadReading.start()
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
     await this.notifications.start()
@@ -1181,6 +1185,7 @@ export class Hub {
         if (pathname.startsWith('/hub/steps/')) return sendJson(res, 200, await this.threadSteps.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/machines/')) return sendJson(res, 200, await this.machineLive.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/projects/')) return sendJson(res, 200, await this.machineProjects.handleBot(req, pathname, machine))
+        if (ThreadReading.takes(pathname)) return sendJson(res, 200, await this.threadReading.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))

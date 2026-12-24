@@ -205,6 +205,11 @@ export class Mirror {
     return row ? String(row['thread']) : null
   }
 
+  /** The Discord threads that show a hub thread. */
+  async copiesOf(thread: string): Promise<string[]> {
+    return (await this.hub.store.db.execute({ sql: 'SELECT copy FROM thread_copies WHERE thread = ?', args: [thread] })).rows.map((r) => String(r['copy']))
+  }
+
   // Discord's "started a thread" row has the id of the thread it announces. The hub thread a copy shows has its own card, so
   // the row of a copy would be a second one that opens nothing. A copy that came in before its link was known stays, and so
   // does its row. The rows among these messages to leave out, each with the hub thread.
@@ -535,7 +540,7 @@ export class Mirror {
       })
     }
     // The Discord threads that show this one, when it is a thread of the hub: there Discord has its messages.
-    const copies = (await this.hub.store.db.execute({ sql: 'SELECT copy FROM thread_copies WHERE thread = ?', args: [channelId] })).rows.map((r) => String(r['copy']))
+    const copies = await this.copiesOf(channelId)
     return { files, copies }
   }
 
