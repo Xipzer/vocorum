@@ -954,6 +954,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 }
 .wsl-item .sheet-item-text {
   flex: 1;
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

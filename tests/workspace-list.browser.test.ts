@@ -96,7 +96,7 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
   }, 60_000)
 
 test.skipIf(!behaviour)('a long list: found by its words, narrowed to a kind, walked with the arrows', async () => {
-  for (const id of ['ash', 'beech', 'cedar', 'elm', 'fir', 'hazel']) await put(id, 'doc', 'text/markdown', `# ${id}`, `Notes on ${id}`)
+  for (const id of ['ash', 'beech', 'cedar', 'elm', 'fir', 'hazel']) await put(id, 'doc', 'text/markdown', `# ${id}`, id === 'hazel' ? `Notes on hazel, ${'and what grows beside it, '.repeat(4)}` : `Notes on ${id}`)
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
     await f.go(p, `#/c/${work.id}?w=board`)
@@ -104,6 +104,8 @@ test.skipIf(!behaviour)('a long list: found by its words, narrowed to a kind, wa
     const rows = list(p).locator('.wsl-row')
     await list(p).getByRole('button', { name: 'Documents' }).click()
     await expect.poll(() => rows.count()).toBe(7)
+    // A long title ends in three dots: words straight in a flex box are cut in the middle of a letter instead.
+    expect(await row(p, 'hazel').locator('.sheet-item-text').evaluate((el) => [getComputedStyle(el).display, el.scrollWidth > el.clientWidth])).toEqual(['block', true])
     await list(p).getByLabel('Search the Workspace').fill('notes elm')
     await expect.poll(() => rows.count()).toBe(1)
     await p.keyboard.press('ArrowDown')
