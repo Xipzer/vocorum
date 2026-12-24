@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Attachment } from '../web/src/api.ts'
 
 const { can, invoke } = vi.hoisted(() => ({ can: new Set<string>(), invoke: vi.fn() }))
-vi.mock('../web/src/native.ts', () => ({ get native() { return can.size > 0 }, appCan: (what: string) => can.has(what), appInfo: async () => ({ platform: 'ios', features: [...can] }) }))
+vi.mock('../web/src/native.ts', () => ({ get native() { return can.size > 0 }, appCan: (what: string) => can.has(what), appInfo: async () => ({ platform: 'ios', features: [...can] }), core: () => import('@tauri-apps/api/core') }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class { onmessage = (_: unknown) => {} } }))
 const minutes = (n: number) => vi.advanceTimersByTimeAsync(n * 60_000)
 
