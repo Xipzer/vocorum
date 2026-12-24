@@ -223,3 +223,16 @@ test('the marks themselves', () => {
   expect(envelopeSource(JSON.stringify([{ footer: { text: 'kimaki-send-v2:{"cut' } }]))).toEqual({})
   expect(sourceLines('-# from the garden')).toEqual([])
 })
+
+test('a bot with a user of its own is told at once that no other computer takes what it sends', async () => {
+  const own = await computer('shed', [t.config.guildId, roomId])
+  await t.hub.store.setBotUser('shed', 'Shed', () => '1300000000000000001')
+  await t.hub.reload()
+  const refusal = await post(own, login, { content: 'is it done?', ...envelope({ threadId: login }) }).then(() => '', String)
+  expect(refusal).toMatch(/403 .*The agents of .{0,2}shed.{0,2} cannot write to the agent of this chat.*Nothing was sent/)
+  expect(refusal).not.toContain('laptop')
+  expect(JSON.stringify(await owner.json(`/client/channels/${login}/messages`))).not.toContain('shed')
+  // To its own, and as an ordinary message, as ever.
+  await post(own, own.project, { content: 'to mine', ...envelope({ channelId: own.project }) })
+  await post(own, login, { content: 'hello' })
+}, 30_000)

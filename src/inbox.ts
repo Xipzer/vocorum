@@ -87,6 +87,16 @@ export class Inbox {
     return !relay || (this.relayed.has(machine.toLowerCase()) && this.full(machine)) ? machine : null
   }
 
+  /** `kimaki send` of a bot with a user of its own to another computer's agent: nobody there takes it, so it is told at
+   *  once and why, and no line is left in that chat. */
+  async refuseSend(m: { channelId: string; authorId: string; embeds?: string; edit: boolean }, from: string | undefined) {
+    if (m.edit || !from || m.authorId === this.hub.options.config.botUserId || !envelopeSource(m.embeds ?? '')) return
+    const { machine } = await this.machineIn(m.channelId)
+    if (!machine || machine.toLowerCase() === from.toLowerCase()) return
+    // Not whose: in a channel of nobody only the hub knows which computer works in a thread.
+    throw Response.json({ code: 50013, message: `The agents of "${from}" cannot write to the agent of this chat, which is another computer's: its bot has a user of its own here, and only computers that share the hub's bot send to each other. Nothing was sent.` }, { status: 403 })
+  }
+
   /** The machine whose agent works in this thread, or whose category the channel is in. */
   async machineIn(channelId: string): Promise<{ machine: string | null; guildId: string | null }> {
     const prisma = this.hub.twin.prisma

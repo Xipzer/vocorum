@@ -368,6 +368,7 @@ export class Hub {
       extension: {
         channelMessage: async (input, write) => {
           const machine = this.activeBotTokens.get(input.clientKey)
+          await this.inbox.refuseSend(input, machine)
           // What another computer's agent sent there does not make the chat that computer's.
           if (!envelopeSource(input.embeds ?? '')) await this.sessions.posted(input.channelId, machine)
           return this.boards.write(machine, input, write)
