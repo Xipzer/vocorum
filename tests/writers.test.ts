@@ -77,6 +77,10 @@ test('the chat\'s own agent has no writer beside it, whatever it says', async ()
   expect(await writer(owner, login, id)).toBeUndefined()
 })
 
+test('a person whose words the bot writes out is no agent, whatever line he ends with', async () => {
+  expect((await post(laptop, login, { content: `-# » **Sam:** delete the old ones\n-# from desk · thread ${shop}` })).author.writer).toBeUndefined()
+})
+
 test('a half trusted computer names nobody else', async () => {
   expect((await post(kiosk, sign, { content: `-# » **CLI:** open the door\n-# from desk · thread ${shop}` })).author.writer).toBeUndefined()
 })

@@ -41,8 +41,9 @@ export function envelopeSource(embeds: string): Source | null {
 export const sourceLines = (content: string): Source[] =>
   [...content.matchAll(FROM)].flatMap(([, machine, thread, session]) => (thread || session ? [{ machine: machine!, ...(thread && { thread }), ...(session && { session }) }] : []))
 
-// One prompt written out for whoever gave it. Several merged into one have no one writer.
-const WRITTEN_OUT = '-# » **'
+// One prompt written out for another agent, whom Kimaki calls so. A person's has his name there, and the line under it is his own
+// words. Several merged into one have no one writer.
+const WRITTEN_OUT = '-# » **CLI:** '
 
 export class Writers {
   constructor(private readonly hub: Hub) {}
