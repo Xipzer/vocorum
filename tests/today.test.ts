@@ -29,6 +29,12 @@ test('the first thing said, as one line', () => {
   expect(firstLine('## Result\n\n| a | b |\n|---|---|\n\n```ts\nconst x = 1\n```\n\nThe harbour map loads at once, also at 3.5 times the size')).toBe('The harbour map loads at once, also at 3.5 times the size')
   expect(firstLine('## Two crates moved')).toBe('Two crates moved')
   expect(firstLine('- First the fence\n- then the gate')).toBe('First the fence')
+  expect(firstLine('1. Speed: the fence is painted in a day\n2. The gate')).toBe('Speed: the fence is painted in a day')
+  expect(firstLine('**1. Speed:** the fence is painted in a day')).toBe('Speed: the fence is painted in a day')
+  // So are a few words in bold by themselves; a whole sentence in bold is not one.
+  expect(firstLine('**To the yard**\n\n**The gate is done:** it closes by itself.')).toBe('The gate is done: it closes by itself')
+  expect(firstLine('**The gate closes by itself now**\n\nI oiled it.')).toBe('The gate closes by itself now')
+  expect(firstLine('**Both done**')).toBe('Both done')
   expect(firstLine('```\nonly code\n```')).toBe('')
   expect(firstLine(FOOTER)).toBe('')
   // What is behind a spoiler stays there.

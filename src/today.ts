@@ -22,6 +22,9 @@ const HOUR = 3_600_000
 // A day in the zone farthest from here, and the summer hour.
 const LONGEST = 26 * HOUR
 const LINE_MAX = 160
+// Fewer letters say nothing by themselves: "Done.", "Two things".
+const SHORT = 24
+const SENTENCE = new RegExp(`^.{${SHORT},}?[.!?](?=\\s|$)`)
 // How far above its footer a run's words are looked for, and how many of a thread's runs are read out.
 const ABOVE = 14
 const RUNS = 20
@@ -33,10 +36,12 @@ const timeOf = (id: string) => Number((BigInt(id) >> 22n) + 1_420_070_400_000n)
  *  A secret is hidden before lines are joined and cut: only the whole message shows that it is one. */
 export function firstLine(content: string): string {
   const parts = hideSpoilers(withoutLines(displayText(content.replace(FOOTER, '')))).replace(/```[\s\S]*?(?:```|$)/g, '\n\n').split(/\n\s*\n|\n(?=\s*(?:[-*#>|]|\d+\.)\s?)/)
-  const read = (part: string) => plainText(part.replace(/^\s*[-*]\s+/, ''))
-  const part = parts.find((p) => p.trim() && !/^\s*(#|\||-#)/.test(p) && read(p)) ?? parts.find((p) => !/^\s*(\||-#)/.test(p) && read(p))
+  const read = (part: string) => plainText(part.replace(/^\s*[-*]\s+/, '')).replace(/^\d+\.\s+/, '')
+  // A few words in bold by themselves (whom it is for, what follows) are a heading too.
+  const heads = (p: string) => /^\s*(#|\||-#)/.test(p) || (/^\s*(\*\*|__)(?:(?!\1).)+\1:?\s*$/.test(p) && read(p).length < SHORT)
+  const part = parts.find((p) => p.trim() && !heads(p) && read(p)) ?? parts.find((p) => !/^\s*(\||-#)/.test(p) && read(p))
   if (!part) return ''
-  const words = read(part), line = (/^.{24,}?[.!?](?=\s|$)/.exec(words)?.[0] ?? words).replace(/[.:]$/, '')
+  const words = read(part), line = (SENTENCE.exec(words)?.[0] ?? words).replace(/[.:]$/, '')
   return line.length > LINE_MAX ? `${line.slice(0, LINE_MAX - 1).replace(/\s+\S*$/, '')}…` : line
 }
 
