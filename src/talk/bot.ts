@@ -44,10 +44,11 @@ type Room = {
   posting: Promise<void>
   /** The agent is at work, or may be: a message of a person's came, and no end of a run since. */
   running: boolean
-  /** When his last turn was posted. */
+  /** When his last turn was posted, and its id. */
   asked: number
-  /** That turn stopped a run, whose last words may still come. Kimaki's messages do not say what they answer, but the
-   *  end of a run says when it began: until then what comes is kept here, not said. */
+  turn: string
+  /** That turn stopped a run, whose last words may still come. Where Kimaki's messages do not say what they answer (see
+   *  ANSWERS), the end of a run says when it began: until then what comes is kept here, not said. */
   held: Map<string, { at: number; content: string }> | null
 }
 /** `shown`: the agent has put something of its work into the thread. */
@@ -55,6 +56,8 @@ type Turn = { id: string; at: number; shown: boolean }
 
 // How his turns are known when they come back from the hub as his messages.
 const NONCE = 'talk-'
+// A newer Kimaki says in the nonce of the agent's words which message they answer.
+const ANSWERS = /^a(\d{17,20})\./
 // The hub makes a turn of his longer for a minute (talk-post.ts); some of it goes by on the way.
 const JOINS_MS = 50_000
 // What Kimaki posts as a run starts is no work yet.
@@ -198,7 +201,7 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), running: false, asked: 0, held: null }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), running: false, asked: 0, turn: '0', held: null }
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {
@@ -281,6 +284,7 @@ export class TalkBot {
     // His own turn, as postTurn sent it. A typed one may only wait its turn: what is being said goes on.
     if (String(m.nonce ?? '').startsWith(NONCE)) {
       room.asked = m.createdTimestamp
+      room.turn = m.id
       room.before = m.id
       room.held = room.running ? new Map() : null
     }
@@ -292,6 +296,9 @@ export class TalkBot {
     if (!room || !m.author?.bot || m.author.id === this.client.user?.id || m.content == null) return
     if (BigInt(m.id) > BigInt(room.newest)) room.newest = m.id
     if (m.createdTimestamp < room.since - 1000 || BigInt(m.id) <= BigInt(room.before)) return
+    const answers = ANSWERS.exec(String(m.nonce ?? ''))?.[1]
+    if (answers && BigInt(answers) < BigInt(room.turn)) return
+    if (answers) room.held = null
     if (room.open && !STARTS.test(m.content)) room.open.shown = true
     const ended = runEnded(m.content)
     const began = ended ? runBegan(m.content, m.createdTimestamp) : null

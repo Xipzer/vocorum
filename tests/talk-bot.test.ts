@@ -28,7 +28,7 @@ let said: string[] = []
 const VOICE_KEY = 'voice-key'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const messages = async () => (await owner.json(`/client/channels/${thread}/messages`)).messages as Array<{ content: string; talk?: boolean; author: { id: string } }>
+const messages = async () => (await owner.json(`/client/channels/${thread}/messages`)).messages as Array<{ id: string; content: string; talk?: boolean; author: { id: string } }>
 
 async function talk() {
   // The run before is over.
@@ -357,6 +357,29 @@ test('an answer to a turn that was replaced or stopped is shown, never spoken; t
   await waitFor(() => said.includes('One table.'))
   expect(said.join(' ')).not.toMatch(/chairs|for two/)
   await answers(FOOTER)
+  await room.leave()
+}, 60_000)
+
+test('a Kimaki that says which message it answers: the new answer is spoken at once, the old one never', async () => {
+  const room = await talk()
+  const channel = (await agent.channels.fetch(thread)) as TextBasedChannel & { send(m: { content: string; nonce: string; enforceNonce: boolean }): Promise<unknown> }
+  const answer = async (content: string, to: string) => channel.send({ content, nonce: `a${(await messages()).findLast((m) => m.content === to)!.id}.${Math.random().toString(36).slice(2, 6).padEnd(4, 'x')}`, enforceNonce: true })
+  says('How many doors are there?')
+  await posted('How many doors are there?')
+  await answers('-# ┣ shell _count_')
+  await wait(300)
+  says('And how many windows?')
+  await posted('And how many windows?')
+  await answer('There are three doors.', 'How many doors are there?')
+  // No end of a run yet.
+  await answer('There are nine windows.', 'And how many windows?')
+  await answer('Two are open.', 'And how many windows?')
+  await waitFor(() => said.includes('Two are open.'))
+  // Late, when nothing is held any more.
+  await answer('One door is locked.', 'How many doors are there?')
+  await answers(HIS_FOOTER)
+  await wait(500)
+  expect(said).toEqual(['There are nine windows.', 'Two are open.'])
   await room.leave()
 }, 60_000)
 
