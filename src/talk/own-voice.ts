@@ -12,7 +12,7 @@ const RESTS_MS = 200_000
 /** `otherwise` says what it cannot. `inUse`: a talk is open, so it is kept loaded. */
 export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean, restsMs = RESTS_MS): { voice: Voice; wake(): void } {
   const url = new URL(address)
-  const asks = Object.fromEntries(url.searchParams)
+  const asks = Object.fromEntries([...url.searchParams].map(([name, value]) => [name, /^\d+(\.\d+)?$/.test(value) ? Number(value) : value]))
   url.search = ''
   let last = -Infinity
 

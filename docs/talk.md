@@ -88,7 +88,7 @@ If you run a voice server that is asked as OpenAI's is, Talk can speak with it. 
 what it wants to be asked for, on a line of its own in `~/.vocorum/talk/talk.env`, and run `vocorum talk setup` again:
 
 ```
-VOCORUM_TALK_VOICE=http://127.0.0.1:8000/v1/audio/speech?model=kokoro&voice=af_heart
+VOCORUM_TALK_VOICE=http://127.0.0.1:8000/v1/audio/speech?model=kokoro&voice=af_heart&speed=1.2
 ```
 
 It must send 24 kHz sound for `response_format: pcm`. A sentence it cannot say within 10 seconds is said by Talk's own
