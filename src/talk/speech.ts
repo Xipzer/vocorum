@@ -76,7 +76,8 @@ export function spoken(text: string): string {
   return sayNumbers(words)
 }
 
-const END = /([.!?…]+["')\]]*)(\s+|$)/g
+// "It is 3." can still become 3.5: a full stop after a digit, with nothing behind it, waits for what comes.
+const END = /([.!?…]+["')\]]*)(\s+|(?<!\d\.)$)/g
 
 /** How far into the words of a message a sentence goes. The end of one message and the start of the next can be one. */
 export type Reach = { id: string; end: number }

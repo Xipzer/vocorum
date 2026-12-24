@@ -128,6 +128,17 @@ test('a reply is said sentence by sentence as it grows, each sentence once', () 
   expect(said).toHaveLength(2)
 })
 
+test('a number told in two parts is said as one, and one that ends the sentence at its end', () => {
+  const { said, s } = saying()
+  for (const text of ['It takes 3.', 'It takes 3.5 hours.', 'It takes 3.5 hours. You need 4.']) s.update('m1', text)
+  expect(said).toEqual([spoken('It takes 3.5 hours.')])
+  s.flush()
+  expect(said.slice(1)).toEqual([spoken('You need 4.')])
+  s.update('m2', 'I have 2.')
+  s.update('m2', 'I have 2. Take one.')
+  expect(said.slice(2)).toEqual([spoken('I have 2.'), 'Take one.'])
+})
+
 test('a message that grows before its first full stop is not said with its start twice', () => {
   const { said, s } = saying()
   s.update('m1', 'Working on')
