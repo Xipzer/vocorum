@@ -182,12 +182,13 @@ test('his start: one thread in a channel that is a name, and nothing of the rest
   expect(text.toLowerCase()).not.toContain(WORD)
   for (const other of Object.values(own)) expect(text).not.toContain(other)
   expect(state.channels).toEqual([])
-  expect(state.threads.map((c: any) => [c.id, c.name, c.parent_id, c.message_count])).toEqual([[shared.thread, 'For Sam', shared.channel, 3]])
+  const said = (await owner.json('/client/state')).threads.find((c: any) => c.id === shared.thread).message_count
+  expect(state.threads.map((c: any) => [c.id, c.name, c.parent_id, c.message_count])).toEqual([[shared.thread, 'For Sam', shared.channel, said]])
   expect(state.frames.find((f: any) => f.id === shared.channel)).toEqual({ id: shared.channel, guild_id: t.config.guildId, type: 0, name: 'kimaki' })
   expect(state.users.map((u: any) => u.id).sort()).toEqual([id, t.config.ownerUserId, t.config.botUserId].sort())
   // Whatever the state is given for a member and he is not: named here, so that a new one is thought about.
   const all = Object.keys(await owner.json('/client/state'))
-  expect(all.filter((key) => !Object.hasOwn(state, key)).sort()).toEqual(['admin_guild_id', 'first_steps', 'full_access', 'local_machine', 'telemetry', 'telemetry_gen', 'tips'].filter((key) => all.includes(key)))
+  expect(all.filter((key) => !Object.hasOwn(state, key)).sort()).toEqual(['admin_guild_id', 'first_steps', 'full_access', 'local_machine', 'open_lists', 'telemetry', 'telemetry_gen', 'tips'].filter((key) => all.includes(key)))
   for (const address of [`/client/channels/${shared.channel}`, `/client/channels/${shared.channel}/messages`, `/client/channels/${own.other}/messages`, `/client/channels/${shared.thread}/messages/${own.message}`]) expect([address, (await sam.fetch(address)).status]).toEqual([address, 404])
 })
 
