@@ -718,7 +718,7 @@ function AccountPage({ state }: { state: HubState }) {
     return setAvatar(file)
   }
   return (
-    <Page title="My account">
+    <Page title="My Account">
       <div className="settings-profile">
         <span className="settings-profile-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
@@ -1349,7 +1349,7 @@ function Preview({ state }: { state: HubState }) {
       {first('This is how messages look on this device.')}
       <div className="message compact">
         <span className="row-time">{time}</span>
-        <div className="message-body">{text(<>A second message joins the same group. Here’s a link: <a href="https://discord.com/accessibility" target="_blank" rel="noreferrer noopener">https://discord.com/accessibility</a></>)}</div>
+        <div className="message-body">{text(<>A second message joins the same group. Here’s a link: <a href="https://example.com" target="_blank" rel="noreferrer noopener">https://example.com</a></>)}</div>
       </div>
       {first('A new group starts after the space you choose.')}
     </div>
@@ -1586,7 +1586,7 @@ function ServerPage({ state }: { state: HubState }) {
     return setIcon(file)
   }
   return (
-    <Page title="Server overview">
+    <Page title="Overview">
       <Group note={allowed ? undefined : 'You need Manage server to change these.'}>
         <div className="settings-server">
           <span className="settings-server-icon"><GuildPicture guild={guild}><span>{guild.name.slice(0, 1).toUpperCase()}</span></GuildPicture></span>

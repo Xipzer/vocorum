@@ -931,6 +931,10 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
     if (name === 'Overview') await openServerSettings(p)
     await dialog(p).getByRole('button', { name, exact: true }).click()
     if (name === 'Devices') await dialog(p).getByRole('heading', { name: 'Current device', exact: true }).waitFor()
+    // The page is called what its row in the list is, and a button does not say again what stands beside it.
+    await dialog(p).locator('.settings-title', { hasText: new RegExp(`^${name}$`) }).waitFor({ state: 'attached' })
+    const twice = await dialog(p).locator('.settings-group-head').evaluateAll((heads) => heads.filter((h) => [...h.querySelectorAll('button')].some((b) => b.textContent?.trim() === h.querySelector('h3')?.textContent?.trim())).map((h) => h.textContent))
+    expect(twice, name).toEqual([])
     await p.waitForTimeout(250)
     await p.screenshot({ path: path.join(shots, `settings-${String(i + 1).padStart(2, '0')}-${name.toLowerCase().replace(/\s+/g, '-')}.png`) })
   }

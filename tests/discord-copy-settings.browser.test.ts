@@ -267,7 +267,7 @@ test.skipIf(!behaviour)('someone who is not the hub’s owner sees none of it', 
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.side-title').click()
   await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
-  await dialog.getByText('Server overview').first().waitFor()
+  await dialog.getByText('Server icon').first().waitFor()
   expect(await dialog.getByRole('switch', { name: 'Copy conversations to Discord' }).count()).toBe(0)
   await p.context().close()
 }, 60_000)

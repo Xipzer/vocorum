@@ -254,7 +254,7 @@ test.skipIf(!ready)('on a large window server settings stay one centred group ar
       // A page with one group and a page with six: the nav stays where it is between them.
       for (const page of ['Overview', 'Permissions']) {
         await p.locator('.settings-nav-item', { hasText: page }).click()
-        await p.getByRole('heading', { name: page === 'Overview' ? 'Server overview' : page, exact: true }).waitFor()
+        await p.getByRole('heading', { name: page, exact: true }).waitFor()
         await settled(p)
         const nav = await box(p, '.settings-nav')
         const close = await box(p, '.settings-tools')

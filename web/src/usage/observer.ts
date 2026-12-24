@@ -210,7 +210,7 @@ function findApp() {
 // --- settings: a layer on the body
 
 const USER_SETTINGS: Record<string, SettingsSection> = {
-  'My account': 'account', 'My Account': 'account', Devices: 'devices', Notifications: 'notifications', Appearance: 'appearance', Accessibility: 'accessibility', Updates: 'updates', Privacy: 'privacy',
+  'My Account': 'account', Devices: 'devices', Notifications: 'notifications', Appearance: 'appearance', Accessibility: 'accessibility', Updates: 'updates', Privacy: 'privacy',
   Overview: 'server-overview', Channels: 'server-channels', 'Notification Settings': 'server-notifications', 'Privacy Settings': 'server-privacy', Roles: 'server-roles', Members: 'server-members', Permissions: 'server-permissions',
 }
 const CHANNEL_SETTINGS: Record<string, SettingsSection> = {

@@ -795,10 +795,10 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
       title="Invite a person"
       note={`A new account on this hub, with a pairing code for their first device.`}
       action={!open && (
-        <button className="button small success" disabled={busy || ctx.checking} onClick={() => {
+        <button className="button small success" aria-label="Invite a person" disabled={busy || ctx.checking} onClick={() => {
           if (current()) openForm()
         }}>
-          Invite a person
+          Invite
         </button>
       )}
     >
@@ -1688,8 +1688,8 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
       title="Add a device"
       note={code ? undefined : 'It is signed in as you.'}
       action={!code && (
-        <button className="button small success" disabled={making} onClick={() => start()}>
-          <Waits on={making} failed={!!feedback.text}>Add a device</Waits>
+        <button className="button small success" aria-label="Add a device" disabled={making} onClick={() => start()}>
+          <Waits on={making} failed={!!feedback.text}>Add</Waits>
         </button>
       )}
     >
