@@ -75,7 +75,7 @@ const withFriend = async (...guilds: string[]) => {
 test('asked, taken, answered: once, and the answer stands in the thread that asked', async () => {
   const [from, to] = await pair('one')
   const asked = await ask(desk, from, to, 'how far is it?')
-  expect(asked).toMatchObject({ status: 200, body: { state: 'waits', computer: 'laptop', online: false, round: 1 } })
+  expect(asked).toMatchObject({ status: 200, body: { state: 'waits', computer: 'laptop', name: 'Login one', online: false, round: 1 } })
   const { id, message } = asked.body
   expect(await last(to)).toMatchObject({ content: 'how far is it?', footer: { options: { question: id, asker: { thread: from, name: 'Shop one', computer: 'desk' } } } })
   // It is owed an answer like any message of another computer, so one that is off gets it later.

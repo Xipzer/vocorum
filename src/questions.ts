@@ -80,7 +80,7 @@ export class Questions {
   private able = new Set<string>()
   private last: Promise<unknown> = Promise.resolve()
   // What was sent without `answer`, by computer and key: its bot asks again within seconds when the hub's answer was lost.
-  private sent = new Map<string, { at: number; message: string; computer: string }>()
+  private sent = new Map<string, { at: number; message: string; computer: string; name: string }>()
   private timer: NodeJS.Timeout | null = null
 
   constructor(private readonly hub: Hub) {}
@@ -137,7 +137,7 @@ export class Questions {
     const [before] = await this.rows('from_machine = ? COLLATE NOCASE AND key = ?', [machine, key])
     if (before) return this.standing(before)
     const again = this.sent.get(`${machine.toLowerCase()} ${key}`)
-    if (again) return { message: again.message, computer: again.computer, online: this.hub.inbox.online(again.computer) }
+    if (again) return { message: again.message, computer: again.computer, name: again.name, online: this.hub.inbox.online(again.computer) }
     // First of all, and one no for all: anything else said would say that the thread is there.
     const threads = await this.hub.threadReading.mayAsk(machine, from, to)
     if (threads.from.id === threads.to.id) throw new Declined('This is your own thread', 'own-thread')
@@ -146,13 +146,14 @@ export class Questions {
     const own = await this.hub.store.botUsers()
     const takes = this.hub.inbox.takesRelays(other) && machineTrust(this.hub.options.config, other) === 'full' && ![...own.keys()].some((m) => same(m, other)) && (!wantsAnswer || this.able.has(other.toLowerCase()))
     if (!takes) throw new Declined(`The Kimaki on ${other} does not take this yet: it needs an update`, 'cannot-take')
-    const words = masked(text), message = generateSnowflake()
+    // `name`: how the asking side lists its contact.
+    const words = masked(text), message = generateSnowflake(), name = await this.nameOf(threads.to.id)
     if (!wantsAnswer) {
       // As one computer's Kimaki names itself to another's when it sends by itself.
       await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine } })
       for (const [sent, { at }] of this.sent) if (Date.now() - at > 10 * SWEEP_MS) this.sent.delete(sent)
-      this.sent.set(`${machine.toLowerCase()} ${key}`, { at: Date.now(), message, computer: other })
-      return { message, computer: other, online: this.hub.inbox.online(other) }
+      this.sent.set(`${machine.toLowerCase()} ${key}`, { at: Date.now(), message, computer: other, name })
+      return { message, computer: other, name, online: this.hub.inbox.online(other) }
     }
     if ((await this.rows("from_thread = ? AND state IN ('waits', 'answering')", [threads.from.id])).length >= QUESTION_LIMITS.open) throw new Declined(`${QUESTION_LIMITS.open} questions of this thread are still open`, 'too-many')
     const since = await this.hub.threadReading.lastPerson(threads.from.id, threads.to.id)
@@ -171,7 +172,7 @@ export class Questions {
     })
     await this.envelope({ thread: question.to, behind: question.from, writer: { machine, thread: question.from }, message, content: words, options: { asker: await this.about(question.from, machine), question: question.id } })
     this.changed(question)
-    return this.standing(question)
+    return { ...this.standing(question), name }
   }
 
   private async pause(thread: string, since: number) {
