@@ -196,6 +196,7 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
         onClick={() => onGuild(g.id)}
         title={g === admin ? `${g.name}: only you and your admin agent` : g.name}
         aria-label={tell(g.name, count, muted, inVoice, callers)}
+        aria-description={unread ? 'Unread messages' : undefined}
         data-muted={muted || undefined}
         aria-current={g.id === open}
         {...(g === admin ? { 'data-foot': 'admin' } : { 'data-server': g.id, ...moved(g.id), ...movable(g.id) })}
@@ -219,6 +220,7 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
           onClick={() => toggleFolder(item.id, folders.map((f) => f.id))}
           title={name}
           aria-label={tell(item.name ? `${name}, folder` : `Folder: ${name}`, count, false, inVoice)}
+          aria-description={told.some((n) => n.unread) ? 'Unread messages' : undefined}
           aria-expanded={isOpen}
           {...movable(item.id)}
         >

@@ -163,7 +163,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
         <i className={`st ${session.state}`} />
         <span className="ov-title">
           {title}
-          {desktop && where}
+          {desktop && <><span className="visually-hidden">, </span>{where}</>}
         </span>
         <span className="ov-age num">{ago}</span>
         {!desktop && where}
@@ -216,7 +216,7 @@ const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowPr
   return <div className="ov-item">
     <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
       <BackgroundSign />
-      <span className="ov-title">{names(session.title)}{desktop && where}</span>
+      <span className="ov-title">{names(session.title)}{desktop && <><span className="visually-hidden">, </span>{where}</>}</span>
       <span className="ov-age num">{backgroundOf(session)} running</span>
       {!desktop && where}
     </button>

@@ -1,6 +1,7 @@
 /* Desktop columns: the rail and the channel list resize, fold and open.
    Widths come from columns.ts as CSS variables; only width animates. */
-.desk-only-icon {
+.desk-only-icon,
+.col-handle {
   display: none;
 }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
@@ -47,6 +48,7 @@
   }
   /* Below the header row, so it never sits on the chat header's buttons. */
   .col-handle {
+    display: block;
     position: absolute;
     top: var(--header);
     bottom: 0;

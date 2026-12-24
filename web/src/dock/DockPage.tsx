@@ -264,7 +264,7 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
       if (el.scrollTop < 400) void readOlder(dock.id)
       seen()
     })}>
-      {!said.more && <div className="dock-start"><span className="avatar panel">{person.slice(0, 1).toUpperCase()}</span><h1>{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
+      {!said.more && <div className="dock-start"><span className="avatar panel" aria-hidden="true">{person.slice(0, 1).toUpperCase()}</span><h1>{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
       {rows}
       {missing > 0 && <p className="dock-note" role="status">{missing === 1 ? 'A message is missing. It was asked for again.' : `${missing} messages are missing. They were asked for again.`}</p>}
       {dock.hidden > 0 && <p className="dock-note">{`${dock.hidden} ${dock.hidden === 1 ? 'message' : 'messages'} from a removed device not shown`}</p>}
@@ -306,7 +306,7 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
       <div className="message-body">
         {!compact && (
           <div className="message-head">
-            <span className="author-avatar"><span className="avatar inline">{name.slice(0, 1).toUpperCase()}</span></span>
+            <span className="author-avatar"><span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span></span>
             <span className="author" title={device}>{name}</span>
             <span className="message-time"><span className="head-day">{headDay(stamp)}</span>{clock(message.at)}</span>
           </div>

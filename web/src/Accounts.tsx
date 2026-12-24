@@ -68,7 +68,7 @@ export function MachineFace({ machine, taps }: { machine: string; taps?: boolean
   const bot = state && machineBotId(state, machine), picture = machinePicture(state, machine)
   return (
     <span className="db-face" role="img" aria-label={name} title={name} data-tip-wide="" onClick={taps ? (e) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } : undefined}>
-      {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline">{name.slice(0, 1).toUpperCase()}</span>}
+      {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
     </span>
   )
 }

@@ -165,7 +165,8 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
     const timer = window.setTimeout(() => setLate(true), LETTER_MS)
     return () => window.clearTimeout(timer)
   }, [loaded, src])
-  const initial = () => <span className={`avatar ${size}`}>{name.slice(0, 1).toUpperCase()}</span>
+  // A letter says nothing: the name stands beside it, as beside a picture.
+  const initial = () => <span className={`avatar ${size}`} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
   if (here) return <img className={`avatar ${size}`} src={kept} alt="" decoding="sync" onError={() => faceLost(kept)} />
   if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return initial()
   // Asked again (back online, or the hub said the user changed): past the browser's memory of it.

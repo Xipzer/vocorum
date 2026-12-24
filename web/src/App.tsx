@@ -1282,7 +1282,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   return (
-    <button ref={row} data-nav={channel.id} {...(session && mark)} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
+    <button ref={row} data-nav={channel.id} {...(session ? mark : { 'aria-description': mark['aria-description'] })} aria-current={current ? 'page' : undefined} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
@@ -1453,7 +1453,7 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
   const home = current === DM_GUILD
   return (
     <>
-      <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct Messages" aria-label="Direct messages" aria-current={home}>
+      <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct Messages" aria-label="Direct messages" aria-description={!home && unread.length ? 'Unread messages' : undefined} aria-current={home}>
         <i className="rail-pip"><i /></i>
         <span className={`rail-guild rail-home${icon === THEME_ICON ? '' : ' has-icon'}`}>
           {icon === THEME_ICON ? <VocorumGlyph size={40} /> : <img src={iconUrl(icon)} alt="" draggable={false} />}

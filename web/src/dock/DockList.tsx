@@ -55,7 +55,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
         const word = waits(d), last = d.last
         return (
           <button key={d.id} className={`channel dm-row dock-row${here(d.id) ? ' active' : ''}${d.unread && !here(d.id) ? ' unread' : ''}`} onClick={() => show(d.id, onOpen)}>
-            <span className="avatar panel">{personOf(d).slice(0, 1).toUpperCase()}</span>
+            <span className="avatar panel" aria-hidden="true">{personOf(d).slice(0, 1).toUpperCase()}</span>
             {touch ? (
               <span className="dm-text">
                 <span className="dm-line">
