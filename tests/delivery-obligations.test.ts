@@ -111,6 +111,26 @@ test('the app is told the hub keeps delivery state, and a bot that says delivery
   bot.ws.terminate()
 })
 
+test('what he has not heard goes to the bot that owes the answer, also when it is given again, and to nobody else', async () => {
+  const mine = await connect(V1), other = await connect(OTHER)
+  const [device] = await t.hub.store.listDevices(), said = ['The disk of "Ada" is full']
+  const { id } = await t.hub.api.postMessage({ userId: t.config.ownerUserId, device: device! }, channels[V1]!, { content: 'Go on' }, { spoken: true, unheard: said })
+  await waitFor(() => mine.owed(id).length === 1 && other.creates(id).length === 1 && ownerFrames.some((f) => f.t === 'MESSAGE_CREATE' && f.d?.['id'] === id))
+  expect(mine.owed(id)[0]!.d).toMatchObject({ talk: true, obligation: { with: { unheard: said } } })
+  mine.die()
+  const again = await connect(V1)
+  await waitFor(() => again.owed(id).length === 1)
+  expect(again.owed(id)[0]!.d!['obligation'].with).toEqual({ unheard: said })
+  for (const heard of [other.frames, ownerFrames, readerFrames, await history(V1)]) expect(JSON.stringify(heard)).not.toContain('The disk of')
+  expect(JSON.stringify(await t.hub.twin.prisma.message.findUnique({ where: { id } }))).not.toContain('The disk of')
+  const plain = await send(V1, 'And typed')
+  await waitFor(() => again.owed(plain.id).length === 1)
+  expect(again.owed(plain.id)[0]!.d!['obligation']).not.toHaveProperty('with')
+  for (const m of [{ id, channel_id: channels[V1]! }, plain]) await ack(obligationOf(again.owed(m.id)[0])!.id, accepted(m, { revision: 1 }))
+  for (const bot of [mine, other, again]) bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
 test('a message written into a socket that died silently is given again at the next hello, with the same id and revision, and accepted once', async () => {
   const first = await connect(V1)
   // The bot stops reading: what the hub writes from now on never reaches it.

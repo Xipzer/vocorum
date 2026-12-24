@@ -1057,6 +1057,7 @@ export class DigitalDiscord {
     nonce,
     once = false,
     inPlaceOf,
+    forItsBot,
   }: {
     // A forum post's opening message has its thread's id, as on Discord.
     id?: string
@@ -1084,11 +1085,14 @@ export class DigitalDiscord {
     once?: boolean
     // This one takes the place of the author's last: the event says so (`replaces`), then the old one is deleted.
     inPlaceOf?: InPlaceOf
+    // Only the bot that owes it an answer is told (obligation.with); nobody who reads the chat, and it is not stored.
+    forItsBot?: Record<string, unknown>
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
     }
     const messageId = id ?? generateSnowflake()
+    if (forItsBot) this.once.goesWith(messageId, forItsBot)
     const row = await this.once.commit(
       {
         id: messageId,

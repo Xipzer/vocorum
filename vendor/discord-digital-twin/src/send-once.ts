@@ -58,6 +58,9 @@ export class SendOnce {
   private draining = new Map<string, { again: boolean }>()
   readonly obligations: Obligations
   readonly news: MessageNews
+  // What goes with a message to the bot that owes it an answer, to nobody else. Not stored: a message given again after a
+  // stop goes without it.
+  private with = new Map<string, Record<string, unknown>>()
 
   constructor(
     private prisma: PrismaClient,
@@ -171,9 +174,19 @@ export class SendOnce {
     return given
   }
 
+  goesWith(messageId: string, what: Record<string, unknown>) {
+    this.with.set(messageId, what)
+    if (this.with.size > 200) this.with.delete(this.with.keys().next().value!)
+  }
+
+  private told({ id, revision, messageId }: Pick<Obligation, 'id' | 'revision' | 'messageId'>) {
+    const what = this.with.get(messageId)
+    return { id, revision, ...(what && { with: what }) }
+  }
+
   private owed(obligation: Obligation) {
     const machine = obligation.machine.toLowerCase()
-    return { to: (clientKey: string) => this.hooks?.machineOf(clientKey)?.toLowerCase() === machine, obligation: { id: obligation.id, revision: obligation.revision } }
+    return { to: (clientKey: string) => this.hooks?.machineOf(clientKey)?.toLowerCase() === machine, obligation: this.told(obligation) }
   }
 
   // Gives a machine's whole backlog of unanswered messages again to one client key's live
@@ -203,7 +216,7 @@ export class SendOnce {
           const written: Promise<unknown>[] = []
           for (const { id, messageId, revision } of owed) {
             const there = await this.news.tell(messageId, (message, guildId) => {
-              const done = gateway.giveObligation(clientKey, message, guildId ?? '', { id, revision })
+              const done = gateway.giveObligation(clientKey, message, guildId ?? '', this.told({ id, revision, messageId }))
               given += done.given
               written.push(done.written)
             })

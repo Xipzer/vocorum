@@ -79,8 +79,8 @@ interface ConnectedClient {
   given: Set<string>
 }
 
-// A message's obligation, for the one client that owes the answer (obligations.ts).
-export type OwedTo = { to: (clientKey: string) => boolean; obligation: { id: string; revision: number } }
+// A message's obligation, for the one client that owes the answer (obligations.ts). `with`: what is for that client alone.
+export type OwedTo = { to: (clientKey: string) => boolean; obligation: { id: string; revision: number; with?: Record<string, unknown> } }
 // The most obligations one connection remembers having been given.
 const GIVEN_LIMIT = 5000
 
