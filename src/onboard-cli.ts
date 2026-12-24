@@ -278,7 +278,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
+const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -390,6 +390,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       allow: str(flags['allow'])?.split(','),
       open: flags['open'] === true,
       again: flags['again'] === true,
+      pair: flags['no-pair'] !== true,
       service: flags['no-service'] !== true,
       yes: flags['yes'] === true,
       dryRun: flags['dry-run'] === true,

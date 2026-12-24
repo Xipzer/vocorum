@@ -638,6 +638,8 @@ export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
 // The hub's own computer as a machine (src/connect-machine.ts).
+/** Whether his other devices can connect to this hub (src/reach.ts). */
+export type Reach = { state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
 export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
@@ -880,6 +882,9 @@ export const api = {
   setupHealth: (fresh = false) => call<SetupHealth>(`/client/setup/health${fresh ? '?fresh=1' : ''}`),
   localMachine: () => call<LocalMachine>('/client/setup/machine'),
   connectComputer: () => call<LocalMachine>('/client/setup/machine', { method: 'POST', json: {} }),
+  /** Whether other devices can connect, and the press that lets them (src/reach.ts): only on the hub's own computer. */
+  reach: () => call<Reach>('/client/setup/reach'),
+  openToDevices: () => call<Reach>('/client/setup/reach', { method: 'POST', json: {} }),
   promiseAnswer: (id: string) => call<{ promised: boolean }>('/client/setup/machine/promised', { method: 'PUT', json: { message_id: id } }),
   cancelConnect: () => call<LocalMachine>('/client/setup/machine', { method: 'DELETE' }),
   // Where to send him to read his Discord server list (the hub's discord-servers.ts).

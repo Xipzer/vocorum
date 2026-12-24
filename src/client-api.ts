@@ -732,6 +732,15 @@ export class ClientApi {
       if (method === 'DELETE') await cancelConnect(this.hub.options.paths)
       return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here, await this.hub.sessions.computers(), await this.hub.homeGeneral()))
     }
+    // His other devices (reach.ts): it opens a port on his private network, so only at that computer, by its owner.
+    if (pathname === '/client/setup/reach' && (method === 'GET' || method === 'POST')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner lets other devices in')
+      if (!this.hub.atThisComputer(req)) throw new HttpError(403, 'Open Vocorum on the hub computer for this')
+      const { openToDevices, reach } = await import('./reach.ts')
+      const { paths, config } = this.hub.options
+      if (method === 'GET') return send(200, await reach(paths, config, this.hub.store))
+      return send(202, await openToDevices(paths, config, this.hub.store, path.resolve(import.meta.dirname, '..')))
+    }
     // Talk on the hub's computer (talk-choice.ts): the owner's alone, from any of his devices. It fetches and runs only
     // what is named with its hash in the hub itself.
     if (pathname === '/client/talk/setup' && (method === 'GET' || method === 'PUT')) {

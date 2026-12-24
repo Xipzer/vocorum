@@ -45,8 +45,10 @@ function onPath(name: string): string | null {
 const found = new Map<string, string>()
 // The command to run for a tool: its name on PATH, or a known install location.
 export function tool(name: 'openssl' | 'tailscale'): string {
-  if (!found.has(name)) found.set(name, onPath(name) ?? KNOWN[name]?.find((file) => fs.existsSync(file)) ?? name)
-  return found.get(name)!
+  // One that is not here may be installed while the hub runs.
+  const at = found.get(name) ?? onPath(name) ?? KNOWN[name]?.find((file) => fs.existsSync(file))
+  if (at) found.set(name, at)
+  return at ?? name
 }
 
 async function out(cmd: string, args: string[], timeout = 8000) {

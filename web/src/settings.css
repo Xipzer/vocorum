@@ -2174,6 +2174,12 @@ select.settings-input {
   flex-direction: column;
   gap: 8px;
 }
+.settings-add-actions + .settings-add-app {
+  margin-top: 16px;
+}
+.settings-add-text > .settings-feedback {
+  margin: 4px 0;
+}
 .settings-add-text .settings-add-app p {
   color: var(--text-muted);
 }

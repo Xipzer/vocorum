@@ -222,7 +222,7 @@ export async function detectNetwork(): Promise<Network> {
 // again: asked by the install script, which opens a new hub and is also how one is updated: a hub whose
 // devices sign in (set up for other devices, or localAccess turned off since) stays as its owner has it. It says
 // only what went wrong or needs him; the rest is in `vocorum doctor`.
-export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
+export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; /** Off: no code for a first device; the app makes one. */ pair?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
 type Step = { step: string; status: 'done' | 'already' | 'planned' | 'skipped' | 'failed'; detail: string; fix?: string }
 
 // Node flags that keep an idle hub small; they only work on the command line, not in NODE_OPTIONS.
@@ -546,7 +546,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     const older = stillPaired(paired, existing?.privateListener ?? null, listener)
     if (older) log({ step: 'devices', status: 'already', detail: older, fix: 'then remove the old one: vocorum devices revoke <id>' })
     // A first code only where a device can use one.
-    if (forDevices && paired.length === 0) pairing = { code: await store.createPairing('first device', { ttlMs: 30 * 60_000 }), ttlMinutes: 30 }
+    if (forDevices && paired.length === 0 && options.pair !== false) pairing = { code: await store.createPairing('first device', { ttlMs: 30 * 60_000 }), ttlMinutes: 30 }
   } finally {
     store.close()
   }

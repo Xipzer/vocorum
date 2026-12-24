@@ -8,7 +8,9 @@ import { channelAudience } from '../../src/channel-audience.ts'
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, ApiError, within, type AppDownload, type CodeWays, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
+import { ErrorNote } from './ErrorNote.tsx'
+import { because } from './failure.ts'
+import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
@@ -1487,17 +1489,73 @@ function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
   )
 }
 
+// The way from this computer alone to his other devices: the private network first, then his word that they may connect.
+// `onOpen`: they can. Null while the hub has not said, and where it cannot be done from here.
+const REACH_MS = 3000
+function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
+  const [at, setAt] = useState<Reach | null>(null)
+  const [pressed, setPressed] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const opened = useRef(onOpen)
+  opened.current = onOpen
+  useEffect(() => {
+    let active = true, timer = 0
+    // The hub starts again on the way, so an answer that does not come is no failure.
+    const ask = () => void api.reach().then((r) => {
+      if (!active) return
+      if (r.state === 'open') return opened.current()
+      setAt(r)
+    }, () => {}).finally(() => { if (active) timer = window.setTimeout(ask, REACH_MS) })
+    ask()
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [])
+  if (!at || (native && !at.browser)) return <p className="settings-item-note">{ONLY_HERE}</p>
+  const opening = pressed || at.state === 'opening'
+  const open = () => {
+    setPressed(true)
+    setRefused(null)
+    api.openToDevices().then(setAt, (error) => setRefused(because('Your devices cannot connect yet.', error))).finally(() => setPressed(false))
+  }
+  const wrong = opening ? null : (refused ?? at.failed)
+  const network = at.network === 'wireguard' ? 'WireGuard' : 'Tailscale'
+  return (
+    <>
+      <p>
+        {at.network
+          ? `Lets your own devices on ${network} reach this hub. Each one still needs a code from you.${at.again ? ' The Vocorum app on this computer signs in again afterwards.' : ''}`
+          : 'Your phone and other computers reach this hub over a private network of your own. Install Tailscale on this computer and on them, and sign in with the same account.'}
+      </p>
+      <div className="settings-add-actions">
+        {at.network && native ? (
+          <a className="button small success" href={`${at.browser}/#/settings/add-device`} target="_blank" rel="noreferrer noopener">
+            Open in browser <Icon name="external" size={16} />
+          </a>
+        ) : at.network ? (
+          <button className="button small success" disabled={opening} onClick={open}>
+            <Waits on={opening} failed={!!wrong}>Let my devices connect</Waits>
+          </button>
+        ) : (
+          <a className="button small success" href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">
+            Get Tailscale <Icon name="external" size={16} />
+          </a>
+        )}
+      </div>
+      {wrong && <ErrorNote className="settings-feedback bad">{wrong}</ErrorNote>}
+    </>
+  )
+}
+
 // A hub open on its own computer only: no other device can reach it yet, but the app on this computer
 // can (its loopback link), so that is offered, with the app to download first.
-function ThisComputerOnly({ link, downloads }: { link: string | null; downloads: AppDownload[] }) {
+function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; downloads: AppDownload[]; onOpen: () => void }) {
   return (
     <div className="settings-add-text">
-      <p className="settings-item-note">{ONLY_HERE}</p>
+      <LetDevicesIn onOpen={onOpen} />
       {link && (
         <>
           <ThisComputerApp downloads={downloads} />
           <div className="settings-add-actions">
-            <a className="button small success" href={link}>
+            <a className="button small" href={link}>
               Open in app
             </a>
           </div>
@@ -1537,7 +1595,8 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
     if (!code || making) return
     let active = true, reading = false
     const tick = window.setInterval(() => {
-      if (Date.now() >= code.expires_at) { active = false; setCode(null) }
+      // One that no other device could use yet runs out while he installs what they need: the page stays.
+      if (Date.now() >= code.expires_at) { active = false; setCode(null); if (!code.qr) start() }
       else setNow(Date.now())
     }, 1000)
     const ask = window.setInterval(
@@ -1579,7 +1638,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
           <b>Add a device</b>
           <span role="status">{added ? `${added} was added.` : making ? <WaitLine>Making a code</WaitLine> : code && !code.qr ? '' : code ? <WaitLine>Waiting for the device</WaitLine> : feedback.text ? 'Could not make a code.' : made ? 'The code expired.' : <WaitLine>Making a code</WaitLine>}</span>
         </div>
-      {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} />}
+      {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
       {code?.qr && (
         <div className="settings-add">
           <QrCode text={code.qr} />
@@ -1588,13 +1647,13 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
               <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
             </p>
             <p>
-              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera. It works once.
+              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera to use the browser: the iPhone app is not in the App Store. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
             {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
             <div className="settings-add-actions">
               {!native && code.app_link && (
-                <a className="button small success" href={code.app_link}>
+                <a className="button small" href={code.app_link}>
                   Open in app
                 </a>
               )}
@@ -1638,7 +1697,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
     >
       {added && <p className="settings-added" role="status">{added} was added.</p>}
       {!added && !code && made && !making && <p className="settings-item-note" role="status">{dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
-      {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} />}
+      {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
       {code?.qr && (
         <div className="settings-add">
           <QrCode text={code.qr} />
@@ -1647,13 +1706,13 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
               <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
             </p>
             <p>
-              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera. It works once.
+              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera to use the browser: the iPhone app is not in the App Store. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
             {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
             <div className="settings-add-actions">
               {!native && code.app_link && (
-                <a className="button small success" href={code.app_link}>
+                <a className="button small" href={code.app_link}>
                   Open in app
                 </a>
               )}
