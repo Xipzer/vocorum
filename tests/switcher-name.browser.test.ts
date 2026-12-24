@@ -37,3 +37,27 @@ for (const [name, size, tile] of [['computer', 'desktop', 40], ['phone', { width
     expect(await p.locator('.rail [data-server] > .rail-guild').first().evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(tile)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a name out of view is not worked out as the switcher opens, and at a further letter none is again', async () => {
+  const p = await f.page('desktop')
+  try {
+    await rewriteState(p, (s) => { const one = s.channels.find((c) => c.id === f.demo.kimaki.id)!; return { ...s, channels: [...s.channels, ...Array.from({ length: 400 }, (_, i) => ({ ...one, id: String(700000000000000000n + BigInt(i)), name: `ferry-${i}` }))] } })
+    await p.reload()
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.evaluate(() => {
+      const w = window as unknown as { read: Set<string>; times: number }, replace = String.prototype.replace
+      w.read = new Set(); w.times = 0
+      String.prototype.replace = function (this: string, ...a: unknown[]) { if (/^ferry-\d+$/.test(String(this))) { w.read.add(String(this)); w.times++ } return Reflect.apply(replace, this, a) as string }
+    })
+    const read = () => p.evaluate(() => { const w = window as unknown as { read: Set<string>; times: number }, was = [w.read.size, w.times]; w.read.clear(); w.times = 0; return { names: was[0]!, times: was[1]! } })
+    await p.keyboard.press('Control+k')
+    await p.locator('.switcher-item').nth(20).waitFor()
+    expect((await read()).names).toBeLessThanOrEqual(50)
+    await p.keyboard.type('f')
+    await p.locator('.switcher-item', { hasText: 'ferry-' }).nth(20).waitFor()
+    expect((await read()).names).toBeGreaterThan(300)
+    await p.keyboard.type('erry-39')
+    await p.locator('.switcher-item.picked', { hasText: 'ferry-39' }).waitFor()
+    expect(await read()).toEqual({ names: 0, times: 0 })
+  } finally { await p.context().close() }
+}, 60_000)

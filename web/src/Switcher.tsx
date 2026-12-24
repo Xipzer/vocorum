@@ -18,7 +18,7 @@ import { askWords, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { useTip } from './tips.tsx'
 
-type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
+type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; of?: Channel; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
 import { navigationViewer } from './navigation-viewer.ts'
 const recentKey = () => `recent-channels:${navigationViewer(store.data.state)}`
@@ -64,11 +64,14 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
 
   useEffect(() => input.current?.focus(), [])
 
+  // Each name as it reads, worked out once while the switcher is open, not at every letter.
+  const [read] = useState(() => new Map<string, string>())
   const items = useMemo(() => {
     if (!state) return []
     const guilds = store.guilds()
     const guildName = (id: string | null | undefined) => (guilds.length > 1 ? (guilds.find((g) => g.id === (id ?? state.guild.id))?.name ?? '') : '')
-    const name = (c: Channel) => plain(c.name ?? '', () => null, () => null) || 'untitled'
+    const once = (key: string, words: () => string) => read.get(key) ?? (read.set(key, words()), read.get(key)!)
+    const name = (c: Channel) => once(`now:${c.name ?? ''}`, () => plain(c.name ?? '', () => null, () => null) || 'untitled')
     const prefix = /^[#*@!]/.exec(query)?.[0] ?? ''
     const q = query.slice(prefix.length).trim().toLowerCase()
     const recent = recentVisits()
@@ -80,7 +83,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       // Keep a current name ahead of an equally good earlier name, even
       // with the visit, activity and archive adjustments. One row per ID.
       if (thread && q && s < 100) {
-        for (const title of earlierTitles(thread)) s = Math.max(s, score(plain(title), q) - 8)
+        for (const title of earlierTitles(thread)) s = Math.max(s, score(once(`then:${title}`, () => plain(title)), q) - 8)
       }
       if (s > 0) out.push({ ...item, rank: s * 10 + base })
     }
@@ -115,7 +118,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const sub = [voice ? 'Voice' : '', parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
         // Navigation opens the room preview. Joining stays a separate action there.
-        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), sub, side: guildName(c.guild_id), why, icon: voice ? 'speaker' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
+        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: q ? name(c) : '', of: c, sub, side: guildName(c.guild_id), why, icon: voice ? 'speaker' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
       }
     }
     if ((prefix === '' && q) || prefix === '*') {
@@ -130,7 +133,8 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, handle: u.username, icon: 'at', unread: false, mentions: 0, open: () => (mention ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
       }
     }
-    return out.sort((a, b) => b.rank - a.rank).slice(0, 50)
+    // An empty box ranks nothing by its name: only the rows on show get one.
+    return out.sort((a, b) => b.rank - a.rank).slice(0, 50).map((item) => (item.of ? { ...item, label: name(item.of) } : item))
   }, [state, refreshingAccess, seen, lasts, mentions, sessions, query, current, onOpen, onGuild])
 
   const pick = selected === null ? 0 : items.findIndex(item => item.kind + item.id === selected)
