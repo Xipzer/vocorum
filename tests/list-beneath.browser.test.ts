@@ -92,3 +92,30 @@ test.skipIf(!behaviour)('a browser\'s keyboard cuts the chat off above it: the l
     expect(await left(p)).toBeLessThanOrEqual(-390)
   } finally { await p.context().close() }
 }, 60_000)
+
+// A chat on its way off lets touches through to the list. Said to all of it at the start, everything in it was styled
+// again before the slide's first frame.
+test.skipIf(!behaviour)('Back: the first frame does not wait for the whole chat, and then a touch reaches the list through it', async () => {
+  const p = await chat(PHONE)
+  try {
+    const seen = await p.evaluate(async () => {
+      const root = document.documentElement, frame = () => new Promise((r) => requestAnimationFrame(r)), said = () => root.hasAttribute('data-nav-pop')
+      document.querySelector<HTMLElement>('.chat-header .menu')!.click()
+      while (!('stack' in root.dataset)) await frame()
+      const first = said(), slides = document.querySelector('.app > .chat')!.getAnimations()
+      // Half way, and held there: a busy machine may take its time.
+      for (const a of slides) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().duration) / 2 }
+      for (let i = 0; i < 4; i++) await frame()
+      const chat = document.querySelector('.app > .chat')!.getBoundingClientRect().left
+      const under = document.elementFromPoint(innerWidth - 20, innerHeight / 2)?.closest('.sidebar, .chat')?.classList[0]
+      const then = said()
+      for (const a of slides) a.play()
+      while ('stack' in root.dataset) await frame()
+      return { first, slides: slides.length, chat, then, under, after: said() }
+    })
+    expect(seen.slides).toBeGreaterThan(0)
+    expect(seen.chat).toBeGreaterThan(20)
+    expect(seen.chat).toBeLessThan(PHONE.width - 30)
+    expect(seen).toMatchObject({ first: false, then: true, under: 'sidebar', after: false })
+  } finally { await p.context().close() }
+}, 60_000)

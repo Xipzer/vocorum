@@ -39,7 +39,7 @@
   }
   /* A conversation on its way off (Back to the list): a finger meant for the list under it reaches
      the list, as the list's own rows show through. It still covers much of the list for a while
-     (Discord's even pace: half way at 100 ms, --nav-back). */
+     (Discord's even pace: half way at 100 ms, --nav-back). Said a frame after it set off (nav-slide.ts). */
   html[data-nav-pop] .app > .chat {
     pointer-events: none;
   }

@@ -84,7 +84,9 @@ export function navSlide(from: number, to: number, end?: () => void, top?: HTMLE
   run.release = store.hold()
   navRun = run
   root.dataset['stack'] = ''
-  if (to > from && !top) root.dataset['navPop'] = ''
+  // It is inherited by everything in the chat, which is all styled again for it (styles/11-phone-stack.css): done once the
+  // slide's first frame is out, and the compositor moves it. Before it, that was all the first frame waited for.
+  if (to > from && !top) requestAnimationFrame(() => requestAnimationFrame(() => { if (navRun === run) root.dataset['navPop'] = '' }))
   rest(run)
 }
 // At its end a slide hands its place back, or holds it until the page has caught up (`then`).
