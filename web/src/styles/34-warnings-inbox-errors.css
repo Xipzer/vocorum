@@ -1,12 +1,12 @@
 /* An icon button in a warning state keeps the same 32px rounded container, tinted, like
    Discord's muted mic: the colour is on the container, not just the glyph. */
 .icon-button.bad {
-  background: rgb(255 77 94 / 0.14);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger-text);
 }
 @media (hover: hover) {
   .icon-button.bad:hover:not(:disabled) {
-    background: rgb(255 77 94 / 0.22);
+    background: color-mix(in srgb, var(--danger) 22%, transparent);
     color: var(--danger-text);
   }
 }
@@ -64,7 +64,7 @@
   color: var(--danger-text);
 }
 .message.failed.needs {
-  background: linear-gradient(90deg, rgb(255 77 94 / 0.1), transparent 85%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 10%, transparent), transparent 85%);
   box-shadow: inset 2px 0 0 var(--danger);
 }
 .message.failed.needs .action-row > .button:first-child {

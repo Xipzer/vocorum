@@ -257,7 +257,7 @@
 }
 @media (hover: hover) {
   .settings-nav-item.red:hover {
-    background: rgb(210 47 63 / 0.1);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
     color: var(--danger-text);
   }
 }
@@ -1294,8 +1294,8 @@ select.settings-input {
   padding: 12px;
   margin-bottom: 8px;
   border-radius: var(--r-control);
-  background: rgb(255 77 94 / 0.08);
-  box-shadow: inset 0 0 0 1px rgb(255 77 94 / 0.35);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
 }
 .settings-danger svg {
   flex: none;
