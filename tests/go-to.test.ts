@@ -49,6 +49,7 @@ const LINKS: Array<[string, string]> = [
   ['Chat.tsx', 'crumb-parent'],
   ['Chat.tsx', 'Open in full view'],
   ['markdown.tsx', 'href={`#/c/${id}${message'],
+  ['questions.tsx', 'href={`#/c/${other.id}`}'],
 ]
 test('the links in the page to its own places are the ones named', () => {
   const found: string[] = []

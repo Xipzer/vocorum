@@ -14,6 +14,7 @@ import { wasTitle } from './thread-names.ts'
 import { profileSheet, userMenu } from './Profile.tsx'
 import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
+import { answerAlone, OpenQuestions, questionNote, QuestionLine } from './questions.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
@@ -1673,6 +1674,8 @@ const MessageItem = memo(function MessageItem({
       </SystemLine>
     )
   }
+  const note = questionNote(message)
+  if (note && note.state !== 'answered') return <QuestionLine message={message} note={note} ctx={ctx} lit={lit} onError={onError} />
   if (message.type === 18) return <ThreadCreated message={message} who={who} ctx={ctx} lit={lit} />
   const other = message.mentions?.[0]
   const system = systemLine(message, who, other ? named(other.id, other.global_name ?? other.username) : <strong>someone</strong>, inThread ? 'thread' : 'group', guildName, ctx)
@@ -1688,6 +1691,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}><MessagePlace.Provider value={{ channelId, messageId: message.id }}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
+    {note && <QuestionLine message={message} note={note} ctx={ctx} onError={onError} />}
     <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
@@ -2220,7 +2224,7 @@ type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Me
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !questionNote(prev) && !questionNote(message) && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
@@ -3848,6 +3852,7 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [output, list, panel?.id, entry?.gaps, today, reveal],
   )
+  const endedQuestions = useMemo(() => new Set(list.flatMap((m) => { const note = questionNote(m); return note?.asks && note.state !== 'answering' ? [note.id] : [] })), [list])
   // A gap's place is under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a
   // message since deleted.
@@ -3951,7 +3956,7 @@ export function Chat({
   unseenWhole.current = unseen.whole
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={answerAlone(m)} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
     const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
@@ -4282,6 +4287,7 @@ export function Chat({
         </div>
         {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers channel={channel.id} message={lastOwnerId} />}
         <JobHistory channelId={channel.id} follow={follow} />
+        <OpenQuestions key={`asked-${channel.id}`} thread={channel.id} ended={endedQuestions} ctx={ctx} onError={fail} follow={follow} />
         {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}
         {composing && <div className="status-room" aria-hidden="true" />}
       </div>
