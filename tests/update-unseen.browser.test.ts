@@ -155,6 +155,29 @@ test.skipIf(!behaviour)('the rights in a server are read again, and no dot, line
   for (const [, p] of pages) await p.close()
 }, 120_000)
 
+test.skipIf(!behaviour)('a run in a chat the owner may no longer read goes, and comes again with the right', async () => {
+  const p = await f.page('desktop')
+  await reports()
+  await f.go(p, `#/c/${t.works.id}`)
+  let may = true
+  await p.route(`**/client/threads/${t.works.id}/live`, (r) => (may ? r.continue() : r.fulfill({ status: 403, json: { error: 'Missing access' } })))
+  const says = async (run: string, title: string) => expect((await fromBot(`/hub/live/${t.works.id}`, 'PUT', { seq: ++live, run, reasoning: { block: run, offset: 0, text: 'The wick again.' }, tools: [{ id: run, name: 'bash', title, status: 'running' }] })).status).toBe(200)
+  const rights = () => hub.events.send('ACCESS_CHANGED', { guild_id: hub.options.config.guildId }, { guildId: hub.options.config.guildId! })
+  let live = 100
+  await says('r7', 'Weigh the wax')
+  const row = (title: string) => p.getByText(title).first()
+  await row('Weigh the wax').waitFor({ state: 'attached' })
+  may = false
+  rights()
+  await row('Weigh the wax').waitFor({ state: 'detached', timeout: 10_000 })
+  may = true
+  rights()
+  await row('Weigh the wax').waitFor({ state: 'attached', timeout: 10_000 })
+  await says('r8', 'Pour the wax')
+  await row('Pour the wax').waitFor({ state: 'attached', timeout: 10_000 })
+  await p.close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a message sent to the queue meanwhile waits for the word of the bot', async () => {
   await reports()
   await restart({ away: 200 })

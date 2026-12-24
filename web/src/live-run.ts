@@ -168,10 +168,11 @@ store.onViewerChange(() => {
 store.onEvent((t, d) => {
   if (t === 'THREAD_LIVE' && d?.thread_id) applyLive(d.thread_id, d as ThreadLive)
   else if (t === 'ACCESS_CHANGED' || t === 'CHANNEL_PERMISSIONS_UPDATE') {
-    if (owns()) return
-    // Preserve only the need to recover, never the old viewer's text or tools.
-    for (const id of [...runs.keys(), ...asking.keys()]) if (watched(id)) resume.add(id)
-    clearLive()
+    // Each is read again once the rights are known: preserve only that need, never the old viewer's text or tools.
+    for (const id of [...runs.keys(), ...asking.keys(), ...denied]) if (watched(id)) resume.add(id)
+    // The hub's owner sees his go on meanwhile. Without the right to a chat its read ends it.
+    if (owns()) denied.clear()
+    else clearLive()
   } else if (t === 'CHANNEL_DELETE' || t === 'THREAD_DELETE') forgetLive(d.id)
   else if (t === 'RESYNC') {
     // A read started before the gap cannot cover it. A new connection's focus
@@ -193,7 +194,8 @@ store.onEvent((t, d) => {
 let sessions = store.data.sessions
 store.subscribe(() => {
   if (resume.size && !store.data.pendingAccess) {
-    for (const id of resume) if (watched(id) && available(id)) askLive(id)
+    for (const id of resume) if (!store.channel(id)) forgetLive(id)
+    else if (watched(id)) askLive(id)
     resume.clear()
   }
   const was = sessions

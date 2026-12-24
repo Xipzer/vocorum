@@ -116,7 +116,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       // A subsequent event gives a barrier while the old role is still in memory.
       send('GUILD_UPDATE', { id: thread.guildId, name: 'Rechecking permissions' })
       await p.getByText('Rechecking permissions', { exact: true }).first().waitFor({ state: 'attached' })
-      expect(await dashboard()).toEqual(restricted)
+      // The hub has not said otherwise yet: he sees what he saw. With its answer it goes, before the machines are read.
+      expect((await dashboard())[0]).toBe('Agents: 1 needs you')
       confirm.resolve()
       await expect.poll(() => holding).toBe(true)
       expect(await dashboard()).toEqual(restricted)
