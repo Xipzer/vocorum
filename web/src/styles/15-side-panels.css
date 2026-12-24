@@ -367,11 +367,6 @@ mark {
   .side-panel.sheet-panel > .panel-head > .panel-close {
     display: inline-grid;
   }
-  /* Every sheet's X, in a panel or in Settings: on its own filled square, as the Agents sheet's. */
-  .sheet-dismiss[data-mode=modal] {
-    background: var(--fill-hover);
-    border-radius: var(--r-control);
-  }
   /* A page on a phone (Phone rules, 01-tokens-base.css): its search starts a page's inset in,
      and its last row ends above the home bar, not under it. */
   .panel-search {
@@ -387,23 +382,22 @@ mark {
   }
 }
 /* On a touch screen, an iPad's too, every way out drawn is a full 44pt target (a drawer draws no X
-   there: SheetDismiss), and a docked panel's X is on its filled square as on a phone. */
+   there: SheetDismiss). At rest neither Back nor an X has a ground of its own, as the icons beside them
+   have none; pressed, or under a trackpad, the light is smaller than the target and stays clear of the
+   panel's edge: Back's 28, as in Search the field begins where the target ends; an X's 32, as its neighbours'. */
 @media (pointer: coarse) {
   .sheet-dismiss {
     min-width: 44px;
     min-height: 44px;
   }
-  /* Back's light is smaller than its target: in Search the field begins where the target ends. */
-  .icon-button.sheet-dismiss[data-mode=pushed]:not(:disabled) {
-    padding: 8px;
-    border-radius: calc(var(--r-control) + 8px);
+  .sheet-dismiss { --round-light: 8px; }
+  .sheet-dismiss[data-mode=modal] { --round-light: 6px; }
+  .icon-button.sheet-dismiss[data-mode]:not(:disabled) {
+    padding: var(--round-light);
+    border-radius: calc(var(--r-control) + var(--round-light));
     background-clip: content-box;
   }
-  .icon-button.sheet-dismiss[data-mode=pushed]:focus-visible { outline-offset: -8px; }
-  .sheet-dismiss[data-mode=modal] {
-    background: var(--fill-hover);
-    border-radius: var(--r-control);
-  }
+  .icon-button.sheet-dismiss[data-mode]:focus-visible { outline-offset: calc(-1 * var(--round-light)); }
 }
 .side-panel .markdown,
 .side-panel .codeblock {

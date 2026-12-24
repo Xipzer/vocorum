@@ -8,7 +8,7 @@
   & .panel-title { font: 600 20px/24px var(--font); }
   & .panel-icon { display: block; color: var(--text-strong); }
   & .panel-back { display: none; }
-  & .panel-close { display: inline-grid; background: var(--fill-hover); border-radius: var(--r-control); }
+  & .panel-close { display: inline-grid; }
   & .dashboard-tabs { flex: none; height: 44px; padding: 0; box-shadow: inset 0 -1px var(--line-raised); }
   & .dashboard-tabs .panel-tabs { width: 100%; height: 100%; gap: 8px; }
   & .dashboard-tabs .tab { flex: 1; min-width: 0; padding: 0 0 6px; font: 600 14px/20px var(--font); }
