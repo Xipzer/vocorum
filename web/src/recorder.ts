@@ -753,8 +753,9 @@ export function useRecorder(events: RecorderEvents) {
       // Enter on a button of the bar is that button's: on the bin it discards.
       if (e.key === 'Enter' && e.target instanceof HTMLButtonElement && e.target.closest('.composer')) return
       e.preventDefault()
+      // The box under it hears no more of this press: the recording is over by then, and it would send what is half written.
+      e.stopPropagation()
       if (e.key === 'Escape') {
-        e.stopPropagation()
         recorder.cancel(true)
       } else if (!e.repeat) {
         recorder.send(latest.current.going?.(e))

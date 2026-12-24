@@ -1,10 +1,10 @@
 // Ctrl+Shift+M mutes and Ctrl+Shift+D deafens on a computer, as Discord's keys: from anywhere, the message box
-// too, once a press, and as the bar's own buttons do.
+// too, once a press, and as the bar's own buttons do. Under a recording Enter and Escape are the recording's alone.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+beforeAll(async () => { if (behaviour) f = await startFold(engine === 'chromium' ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } : {}) }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 test.skipIf(!behaviour)('Ctrl+Shift+M and Ctrl+Shift+D are the bar\'s microphone and headphones', async () => {
@@ -30,5 +30,28 @@ test.skipIf(!behaviour)('Ctrl+Shift+M and Ctrl+Shift+D are the bar\'s microphone
     await p.keyboard.press('Control+/')
     await p.getByText('Mute or unmute').waitFor()
     await p.getByText('Deafen or undeafen').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const key of ['Enter', 'Escape']) test.skipIf(!behaviour || engine !== 'chromium')(`${key} under a recording leaves what is half written in the box`, async () => {
+  const th = await f.demo.kimaki.threads.create({ name: `Spoken beside words, ${key}` }), p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    const box = p.locator('.composer textarea').first()
+    await box.fill('Half a sentence')
+    await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('a plan') })
+    const file = p.locator('.composer-box, .footer').first().getByText('plan.txt')
+    await file.waitFor()
+    await p.getByRole('button', { name: 'Record a voice message' }).click()
+    await p.locator('.recording-label').waitFor()
+    await p.waitForTimeout(1200)
+    await p.keyboard.press(key)
+    await p.locator('.recording-label').waitFor({ state: 'detached' })
+    const mine = async () => (await f.hub.twin.prisma.message.findMany({ where: { channelId: th.id, NOT: { authorId: f.demo.kimaki.client.user!.id } } })).map((m) => [m.content, (m.flags & 8192) > 0])
+    if (key === 'Enter') await expect.poll(mine, { timeout: 15_000 }).toEqual([['', true]])
+    await p.waitForTimeout(500)
+    expect(await mine()).toEqual(key === 'Enter' ? [['', true]] : [])
+    expect(await box.inputValue()).toBe('Half a sentence')
+    expect(await file.count()).toBe(1)
   } finally { await p.context().close() }
 }, 60_000)
