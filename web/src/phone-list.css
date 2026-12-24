@@ -14,6 +14,9 @@
     align-items: center;
     border-radius: calc(var(--panel-h) / 2) var(--float-r) var(--float-r) calc(var(--panel-h) / 2);
   }
+  /* Opened, it stands where the keyboard has it (composer.css), which is here while there is none. Said in the
+     closed list too: from no place at all to this one, it set off on a move of nothing as each swipe ended. */
+  html[data-kb-overlay] .sidebar > .user-panel { translate: 0 0px; }
   .sidebar .user-panel-me {
     align-self: stretch;
     gap: var(--phone-gap);

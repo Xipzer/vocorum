@@ -3,7 +3,7 @@
 // be reached there, and a slide moves the chat alone.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, overlayOn, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
@@ -117,5 +117,26 @@ test.skipIf(!behaviour)('Back: the first frame does not wait for the whole chat,
     expect(seen.chat).toBeGreaterThan(20)
     expect(seen.chat).toBeLessThan(PHONE.width - 30)
     expect(seen).toMatchObject({ first: false, then: true, under: 'sidebar', after: false })
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the app: the list opens and closes with nothing in it set off by that', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await overlayOn(p)
+    await p.locator('.chat-history .message').first().waitFor()
+    await p.evaluate(() => {
+      const w = window as never as { set: string[] }; w.set = []
+      document.addEventListener('transitionrun', (e) => { const el = e.target as Element; if (el.closest('.sidebar')) w.set.push(`${el.classList[0]} ${e.propertyName}`) }, true)
+    })
+    await p.locator('.chat-header .menu').first().click()
+    await p.locator('.sidebar.open').waitFor()
+    await p.waitForTimeout(400)
+    await p.locator(`.sidebar.open [data-nav="${f.demo.website.id}"]`).click()
+    await expect.poll(() => p.locator('.sidebar.open').count(), { timeout: 5000 }).toBe(0)
+    await p.waitForTimeout(400)
+    expect(await p.evaluate(() => (window as never as { set: string[] }).set.filter((x) => x.startsWith('user-panel')))).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
