@@ -2,7 +2,7 @@
 // lightbox, video and audio players, text-file previews, file cards, embeds (rich cards, link
 // previews, video and gif embeds), forwards, stickers and polls.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { playOnOpen } from './display.ts'
@@ -142,8 +142,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   // Use only pictures already shown by this message. Never reveal an unopened spoiler.
   const previewAt = (i: number) => {
     if (!tiles) return null
-    const cell = tiles.querySelectorAll('.media-cell:not(.spoiler)')[i]
-    if (cell?.getAttribute('data-picture') !== items[i]?.url) return null
+    const url = items[i]?.url, same = [...tiles.querySelectorAll('.media-cell:not(.spoiler)')].filter((cell) => cell.getAttribute('data-picture') === url)
+    const cell = same[items.slice(0, i).filter((other) => other.url === url).length]
     const tile = cell?.querySelector<HTMLImageElement>('.media-open img')
     return tile?.naturalWidth ? tile : null
   }
@@ -1485,29 +1485,43 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
 // attachment for which no local original is available.
 export type GalleryItem = Viewable & { spoiler?: boolean; missing?: Attachment }
 
-export function Gallery({ items }: { items: GalleryItem[] }) {
+/** All galleries of one message in their order: the viewer goes on from one to the next, as numbered pictures each stand in
+ *  a gallery of their own. What a cover hides is in none of them. */
+export type GalleryGroup = { of: object; items: GalleryItem[] }
+export const MessageGalleries = createContext<GalleryGroup[]>([])
+
+/** `of`: the component it is drawn from. */
+export function Gallery({ items, of }: { items: GalleryItem[]; of: object }) {
   // The open lightbox owns a snapshot, including its holds and copy sources.
   // Retire it on the same boundaries as ordinary message attachments.
-  const scope = useAccessScope()
+  const scope = useAccessScope(), all = useContext(MessageGalleries)
   if (scope === null) return null
-  const key = JSON.stringify([scope, items.map(i => [i.url, i.name, i.video, i.spoiler, i.missing?.id])])
-  return <GallerySet key={key} items={items} />
+  const known = (list: GalleryItem[]) => list.map(i => [i.url, i.name, i.video, i.spoiler, i.missing?.id])
+  const key = JSON.stringify([scope, known(items), all.map((g) => known(g.items))])
+  return <GallerySet key={key} items={items} of={of} />
 }
 
-function GallerySet({ items }: { items: GalleryItem[] }) {
+function GallerySet({ items, of }: { items: GalleryItem[]; of: object }) {
+  const all = useContext(MessageGalleries)
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   const tiles = useRef<HTMLDivElement>(null)
+  const show = (index: number, own: Viewable[]) => {
+    const at = all.findIndex((g) => g.of === of)
+    if (at < 0) return setView({ items: own, index })
+    const before = all.slice(0, at).flatMap((g) => g.items), after = all.slice(at + 1).flatMap((g) => g.items)
+    setView({ items: [...before, ...own, ...after], index: before.length + index })
+  }
   const live = items.filter((i) => !i.missing)
   const lone = live.length === 1 && live[0]!.video ? live[0]! : null
   return (
     <div className="gallery" ref={tiles}>
       {lone ? (
-        <VideoAttachment a={{ id: lone.url, filename: lone.name, size: lone.size ?? 0, url: lone.url, proxy_url: lone.url, width: lone.width, height: lone.height, spoiler: lone.spoiler }} onOpen={inline => setView({ items: [{ ...lone, inline }], index: 0 })} />
+        <VideoAttachment a={{ id: lone.url, filename: lone.name, size: lone.size ?? 0, url: lone.url, proxy_url: lone.url, width: lone.width, height: lone.height, spoiler: lone.spoiler }} onOpen={inline => show(0, [{ ...lone, inline }])} />
       ) : (
-        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={(index, gallery) => setView({ items: gallery, index })} single={{ maxW: 600, maxH: 350 }} />
+        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={show} single={{ maxW: 600, maxH: 350 }} />
       )}
       {items.map((i, n) => i.missing && <SpoilerCover key={n} spoiler={Boolean(i.spoiler) || isSpoiler(i.missing)}><MissingFile a={i.missing} caption={i.alt} spoiler={i.spoiler} /></SpoilerCover>)}
-      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} />}
+      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current?.closest<HTMLElement>('.message') ?? tiles.current} onClose={() => setView(null)} />}
     </div>
   )
 }

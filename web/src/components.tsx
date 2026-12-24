@@ -11,7 +11,7 @@ import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
-import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, type GalleryItem } from './Media.tsx'
+import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, MessageGalleries, type GalleryGroup, type GalleryItem } from './Media.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { useGuest } from './guests/frames.ts'
 
@@ -307,6 +307,13 @@ export function galleryItem(item: { media?: { url?: string; proxy_url?: string; 
   }
 }
 
+const itemsOf = (c: Component, files: Attachment[]): GalleryItem[] => (c['items'] ?? []).map((item: Parameters<typeof galleryItem>[0]) => galleryItem(item, files))
+
+// Of a covered container none is in it, and of the others what is neither covered nor gone.
+function galleriesOf(components: Component[], files: Attachment[]): GalleryGroup[] {
+  return components.flatMap((c) => c['spoiler'] ? [] : c.type === 12 ? [{ of: c, items: itemsOf(c, files).filter((i) => !i.spoiler && !i.missing) }] : galleriesOf(c['components'] ?? [], files))
+}
+
 // The attachments no component places. A gallery, File or thumbnail shows its file where the
 // message puts it, as on Discord; listing it again under them would show it twice.
 export function unshown(attachments: Attachment[], components: Component[]): Attachment[] {
@@ -329,7 +336,8 @@ export function Components({ onFirstOpened, ...props }: Parameters<typeof Compon
   const first = useMemo(() => (onFirstOpened && !props.disabled ? { select: firstSelect(props.components), opened: onFirstOpened } : null), [onFirstOpened, props.disabled, props.components])
   const outer = useContext(OpenFirst)
   // Always the same tree: an open list survives being told it has opened.
-  const list = <OpenFirst.Provider value={first ?? outer}><ComponentList {...props} /></OpenFirst.Provider>
+  const galleries = useMemo(() => galleriesOf(props.components, props.files ?? []), [props.components, props.files])
+  const list = <OpenFirst.Provider value={first ?? outer}><MessageGalleries.Provider value={galleries}><ComponentList {...props} /></MessageGalleries.Provider></OpenFirst.Provider>
   return pending ? list : <AnswerScope>{list}</AnswerScope>
 }
 
@@ -391,7 +399,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       )
     }
     case 12:
-      return <Gallery items={(c['items'] ?? []).map((item: Parameters<typeof galleryItem>[0]) => galleryItem(item, files))} />
+      return <Gallery of={c} items={itemsOf(c, files)} />
     case 13: {
       const url: string = c['file']?.url ?? ''
       const a = fileOf(c['file'], files)
