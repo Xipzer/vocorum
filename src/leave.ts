@@ -151,10 +151,17 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
   }
 }
 
-/** The folder holds nothing but what was downloaded: no file changed or added, no commit of one's own. */
+/** The folder holds nothing but what was downloaded and made from it: no file changed or added, a `.env` neither, no commit of one's own, and no other checkout that lives from its history. */
 async function onlyACopy(repo: string): Promise<boolean> {
   const { git } = await import('./git.ts')
-  return (await Promise.all([git(repo, ['rev-parse', '--show-prefix']), git(repo, ['status', '--porcelain']), git(repo, ['stash', 'list']), git(repo, ['log', '--branches', 'HEAD', '--not', '--remotes', '--format=%h'])]).catch(() => ['not a clone'])).every((said) => said === '')
+  try {
+    if ((await git(repo, ['rev-parse', '--show-prefix'])) || (await git(repo, ['stash', 'list'])) || (await git(repo, ['log', '--branches', 'HEAD', '--not', '--remotes', '--format=%h']))) return false
+    if ((await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree ')).length !== 1) return false
+    const there = (await git(repo, ['status', '--porcelain', '--ignored'])).split('\n').filter(Boolean)
+    return there.every((line) => /^!! (?:.*\/)?(?:node_modules|dist)\/$/.test(line))
+  } catch {
+    return false
+  }
 }
 
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
