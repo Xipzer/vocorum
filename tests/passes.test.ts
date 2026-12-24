@@ -41,7 +41,7 @@ async function thread(s: Side, name: string, ...says: string[]) {
   return id as string
 }
 const post = (d: TestDevice, url: string, json: unknown = {}, method = 'POST') => d.fetch(url, { method, json }).then(async (r) => ({ status: r.status, body: JSON.parse((await r.text()) || 'null') as any }))
-const make = async (s: Side, id: string, more: object = {}) => (await post(s.owner, `/client/channels/${id}/passes`, more)).body as { pass: { id: string }; link: string }
+const make = async (s: Side, id: string, more: object = {}) => (await post(s.owner, `/client/channels/${id}/passes`, more)).body as { pass: { id: string }; link: string; text: string }
 const write = (s: Side, chat: string, content: string) => post(s.owner, `/client/channels/${chat}/messages`, { content, nonce: `n${++count}`, enforce_nonce: true })
 const rows = (s: Side, channelId: string) => s.t.hub.twin.prisma.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] })
 const list = async (s: Side) => (await s.owner.json('/client/passes')) as { on: boolean; passes: any[]; friends: any[] }
@@ -313,6 +313,31 @@ test('after a restore no pass is alive, and an old message still says whose thre
   await mia.t.hub.twin.prisma.message.deleteMany({ where: { channelId: chat } })
   passes.namesAt = 0; await passes.sweep()
   expect([await kept(), passes.carries(n)]).toEqual([0, false])
+})
+
+test('the words that come with a link go out with it, as a messenger gives them back', { timeout: 60_000 }, async () => {
+  const id = await thread(sam, 'With words'), { link, text } = await make(sam, id), chat = await thread(mia, 'Pasted whole')
+  expect(text.endsWith(`\n\n${link}`)).toBe(true)
+  const n = number((await write(mia, chat, link)).body.content)
+  for (const [given, kept] of [
+    [text, `<#${n}>`],
+    [`${text}\nask when it closes`, `<#${n}>\nask when it closes`],
+    [`ask him: ${text.replace('’', "'").replace(/\n+/g, ' ')}`, `ask him: <#${n}>`],
+    [text.replace(/(https:\S+)/, '$1 <$1>').replace(/\n/g, '\r\n'), `<#${n}>`],
+    // Words of his own stay.
+    [`A pass to one of my agent’s threads. Look: ${link}`, `A pass to one of my agent’s threads. Look: <#${n}>`],
+  ]) expect((await write(mia, chat, given!)).body.content).toBe(kept)
+})
+
+test('a computer whose Kimaki cannot ask a friend’s agent says so at the paste, and sends nothing', { timeout: 60_000 }, async () => {
+  const id = await thread(sam, 'Too old'), { link } = await make(sam, id), chat = await thread(mia, 'Old Kimaki'), before = (await rows(mia, chat)).length
+  await mia.t.hub.questions.hello(mia.bot.machine, [])
+  try {
+    for (const where of [chat, mia.project]) expect((await write(mia, where, `ask ${link}`)).body.error).toBe(`The Kimaki on ${mia.bot.machine} is too old for a pass: it needs an update. Nothing was sent.`)
+    expect((await rows(mia, chat)).length).toBe(before)
+  } finally { await mia.t.hub.questions.hello(mia.bot.machine, ['questions-v1']) }
+  // The link was not used up.
+  expect((await write(mia, chat, link)).body.content).toMatch(/^<#\d+>$/)
 })
 
 test('a link to another relay is not followed', async () => {

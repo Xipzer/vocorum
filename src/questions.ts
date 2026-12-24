@@ -111,6 +111,11 @@ export class Questions {
     if (this.timer) clearInterval(this.timer)
   }
 
+  /** Its bot said that its agents can ask another thread, and so read one of another computer. */
+  canAsk(machine: string) {
+    return this.able.has(machine.toLowerCase())
+  }
+
   async hello(machine: string, features: readonly string[]) {
     const m = machine.toLowerCase(), takes = features.includes(QUESTIONS_FEATURE)
     if (takes === this.able.has(m)) return

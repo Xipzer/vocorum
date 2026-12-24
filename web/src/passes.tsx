@@ -19,7 +19,7 @@ export const COPY_PASS = 'Copy pass'
 const PRIVATE_THREAD = 12
 const HOUR = 60 * 60_000, DAY = 24 * HOUR
 type Found = { places: number; friends: number; names: string[] }
-type Made = { pass: Pass; link: string }
+type Made = { pass: Pass; link: string; text: string }
 class Finds extends Error { constructor(readonly found: Found) { super('found') } }
 
 const end = (id: string) => call(`/client/passes/${id}`, { method: 'DELETE' }).then(loadPasses)
@@ -46,7 +46,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     if ('found' in r) throw new Finds(r.found)
     made = r
     void loadPasses()
-    return r.link
+    return r.text
   })
   const say = async ({ pass }: Made) => {
     // Where the chat's own line says the rest, and has Change and End, one word is enough.
@@ -73,7 +73,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     }
     // Made, and the clipboard did not take it: a press of its own does.
     const ready = made!
-    open({ at, confirm: true, title: 'Your pass is ready', groups: [[{ label: 'Copy', icon: 'copy', run: () => void copyText(ready.link, '').then((ok) => (ok ? void say(ready) : showCopyResult(false, 'Could not copy. Try again.'))) }]] })
+    open({ at, confirm: true, title: 'Your pass is ready', groups: [[{ label: 'Copy', icon: 'copy', run: () => void copyText(ready.text, '').then((ok) => (ok ? void say(ready) : showCopyResult(false, 'Could not copy. Try again.'))) }]] })
   }
 }
 

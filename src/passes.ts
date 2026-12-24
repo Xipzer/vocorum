@@ -34,6 +34,10 @@ export const PASS_LIMITS = { alive: 10, unused: HOUR, mostUnused: DAY, lasts: DA
 const ENDED = 'This pass has ended. The user can ask for a new one'
 const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
 const LINK = /vocorum-pass:([A-Za-z0-9_-]{40,600})/g
+// What is copied: the link, with words for a person who gets it in a messenger. The friend's hub takes both out (`take`).
+const passText = (link: string) => `A pass to one of my agent’s threads. Paste this whole message into a chat with your own agent in Vocorum. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
+// A messenger may have changed the quote and the line ends, or drawn the address as a link.
+const WORDS = /A pass to one of my agent.s threads\.\s+Paste this whole message (?:(?!vocorum-pass:)[^]){0,300}#get-started\S{0,80}\s*(?=vocorum-pass:)/g
 
 type Why = 'time' | 'you' | 'two' | 'left' | 'gone' | 'off'
 type Line = { at: number; what: 'took' | 'read' | 'asked' | 'answered' | 'declined' | 'stopped'; text?: string }
@@ -53,6 +57,8 @@ const plain = (value: unknown, most: number) => (typeof value === 'string' ? val
 const title = (value: unknown, most: number) => plain(value, most).replace(/\s+/g, ' ').replace(/[<>`*_~|\\[\]]/g, '').trim()
 const list = (value: unknown, most: number): Record<string, any>[] => (Array.isArray(value) ? value.slice(0, most).filter((v) => v && typeof v === 'object') : [])
 const quoted = (text: string) => text.split('\n').map((l) => `> ${l}`).join('\n')
+
+const copied = (link: string) => ({ link, text: passText(link) })
 
 // Version, key, secret, the minute it was made in, relay.
 export function passLink({ peer, relay, madeAt }: { peer: string; relay: string; madeAt: number }, secret: Buffer) {
@@ -213,7 +219,7 @@ export class Passes {
     for (let i = 0; i < 160 && !(r.online && r.road.id); i++) await new Promise((ok) => setTimeout(ok, 50))
     if (!r.online || !r.road.id) { await this.shut(p.id); throw new HttpError(503, 'The way for passes cannot be reached right now. Try again in a minute.') }
     await this.put('passes', { ...p, peer: r.road.id })
-    return { pass: await this.shown(this.passes.get(p.id)!), link: passLink({ peer: r.road.id, relay, madeAt }, secret) }
+    return { pass: await this.shown(this.passes.get(p.id)!), ...copied(passLink({ peer: r.road.id, relay, madeAt }, secret)) }
   }
 
   private async note(id: string, line: Omit<Line, 'at'>, more: Partial<Pass> = {}) {
@@ -389,7 +395,9 @@ export class Passes {
     if (!this.on) throw new HttpError(409, this.off ? 'Passes are switched off, in Settings, Passes. Nothing was sent.' : this.refused ? `This computer cannot use passes: ${this.refused}. Nothing was sent.` : 'This Vocorum cannot use passes yet. Nothing was sent.')
     if (links.length > 3) throw new HttpError(400, 'Three passes in one message at most')
     await this.hub.api.writable(v, channelId)
-    let text = content
+    const { machine } = await this.hub.inbox.machineIn(channelId)
+    if (machine && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} is too old for a pass: it needs an update. Nothing was sent.`)
+    let text = content.replace(WORDS, '')
     for (const [link, parts] of links) {
       if (!parts || !this.relays.includes(parts.relay)) throw new HttpError(409, parts ? 'This pass uses a way this Vocorum does not know. Nothing was sent.' : 'This pass is not whole. Copy it again. Nothing was sent.')
       const own = [...this.passes.values()].find((p) => p.peer === parts.peer)

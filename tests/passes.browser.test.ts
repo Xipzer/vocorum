@@ -25,7 +25,10 @@ beforeAll(async () => {
   chat = (await api(`/channels/${channel.id}/threads`, { name: 'Garden page', type: 11 })).id
   await api(`/channels/${chat}/messages`, { content: 'here' })
   await waitFor(async () => (await mia.hub.inbox.machineIn(chat)).machine === 'laptop')
-  for (const hub of [f.hub, mia.hub]) {
+  // Both Kimakis are new enough to ask another thread.
+  for (const [hub, name] of [[f.hub, (await f.hub.inbox.machineIn(f.demo.thread.id)).machine!], [mia.hub, 'laptop']] as const) {
+    await hub.inbox.hello(name, 'none', ['delivery-v1', 'relay-v1', 'questions-v1'])
+    await hub.questions.hello(name, ['questions-v1'])
     hub.options.config.passes = { relays: [relay.url] }
     hub.passes.door = folders.dir
     await hub.passes.start()
@@ -63,7 +66,7 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   await p.getByText('Pass copied.', { exact: true }).waitFor()
   expect(await p.locator('.snackbar').getByRole('button', { name: 'Change' }).count()).toBe(0)
   const link = await copied(p)
-  expect(link).toMatch(/^vocorum-pass:/)
+  expect(link).toMatch(/^A pass to one of my agent’s threads\. [^]+\n\nvocorum-pass:[\w-]+$/)
   await p.getByText('A pass for this thread is out.').waitFor()
   await still(p, 'pass-copied-desktop')
   const sent = await send(`go talk to this one: ${link}`)
@@ -90,9 +93,6 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   await card.waitFor({ state: 'detached' })
   await waitFor(async () => (await mia.hub.twin.prisma.message.findMany({ where: { channelId: chat } })).some((m) => m.content.includes('One hour. Then it says so')), { timeout: 30_000 })
   // The second one goes to the agent here, by his press: its line in the thread names who asks, and leads nowhere.
-  const { machine } = await f.hub.inbox.machineIn(f.demo.thread.id)
-  await f.hub.inbox.hello(machine!, 'none', ['delivery-v1', 'relay-v1', 'questions-v1'])
-  await f.hub.questions.hello(machine!, ['questions-v1'])
   await fetch(`${mia.hub.localUrl}/hub/questions`, { method: 'POST', headers: { authorization: `Bot ${bot}`, 'content-type': 'application/json' }, body: JSON.stringify({ key: 'key-two-aaaa', from: chat, to: id, text: 'And who may open it?' }) })
   await card.getByRole('button', { name: 'Let my agent answer' }).click()
   const line = p.locator('.ask', { hasText: 'Mia (somebody else, by a pass) asks: “And who may open it?”' })

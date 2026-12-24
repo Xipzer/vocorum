@@ -39,7 +39,7 @@ tried again before the program starts.
   ended comes alive again. Of a friend's thread only its name is kept elsewhere, so an old message still says whose it was;
   it goes with the last message that shows it.
 
-The friend's hub takes the link out of the message before anything is checked, kept or passed on, and puts `<#number>` there: a
+The link is copied with two sentences for a person, and they go out with it. The friend's hub takes the link out of the message before anything is checked, kept or passed on, and puts `<#number>` there: a
 number of its own that stands for the thread. It follows only relays its own config names. Used on the hub that made it, a link is
 simply that thread.
 
