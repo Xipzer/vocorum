@@ -319,14 +319,15 @@ export class ThreadReading {
   }
 
   private async answers(chat: Channel, target: Channel, within = false) {
-    const wrote = Math.max(0, ...(await this.sent(target.id, chat.id, Date.now() - LONGEST_MS)).filter((one) => one.asked).map((one) => one.at))
-    if (!wrote || (await this.sent(chat.id, target.id, wrote)).length >= 3) return false
+    const wrote = Math.max(0, ...(await this.sent(target.id, chat.id, Date.now() - LONGEST_MS, within)).filter((one) => one.asked).map((one) => one.at))
+    if (!wrote || (await this.sent(chat.id, target.id, wrote, within)).length >= 3) return false
     return Boolean(await this.may({ ...(await this.look(target, wrote - DAY_MS)), within }, chat))
   }
 
-  // When the agent of one chat wrote in the other. What did not come by this hub (`--host`) only its message there says.
-  private async sent(by: string, chat: string, since: number): Promise<Array<{ at: number; asked: boolean }>> {
-    const messages = await this.prisma.message.findMany({
+  // When the agent of one chat wrote in the other. What did not come by this hub (`--host`) only its message there says;
+  // `within` one computer the bot writes each of them out as well, and that is not a second one.
+  private async sent(by: string, chat: string, since: number, within = false): Promise<Array<{ at: number; asked: boolean }>> {
+    const messages = within ? [] : await this.prisma.message.findMany({
       where: { channelId: chat, authorId: this.hub.options.config.botUserId, timestamp: { gte: new Date(since) }, extra: { contains: `"thread":"${by}"` }, NOT: { embeds: { contains: RELAY_FOOTER } } }, select: { timestamp: true },
     })
     const { rows } = await this.hub.store.db.execute({ sql: 'SELECT at, asked FROM thread_sends WHERE by = ? AND chat = ? AND at >= ?', args: [by, chat, since] })

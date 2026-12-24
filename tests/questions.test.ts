@@ -387,6 +387,14 @@ test('two threads of one computer: its bot asks first, by the same rules, and an
   await write(owner, shop, `ask <#${quiet}>`)
   expect([await may(shop, quiet), await may(quiet, shop)]).toEqual([200, 200])
   expect([await may(quiet, shop), await may(quiet, shop), await may(quiet, shop)]).toEqual([200, 200, 404])
+  // The same when its bot writes each of them out in the chat, as it does.
+  const send = async (from: string, to: string) => {
+    const status = await may(from, to)
+    if (status === 200) await api(desk, `/channels/${to}/messages`, { content: `-# » **CLI:** a word\n-# from desk · thread ${from} · session ses_abc` })
+    return status
+  }
+  expect(await send(shop, quiet)).toBe(200)
+  expect([await send(quiet, shop), await send(quiet, shop), await send(quiet, shop), await send(quiet, shop)]).toEqual([200, 200, 200, 404])
   // A thread this hub does not have is on Discord alone, and another computer has nothing to ask here.
   expect(await may(shop, '1300000000000000099')).toBe(200)
   expect((await call(laptop, '/hub/questions/may', { from: shop, to: quiet })).status).toBe(404)
