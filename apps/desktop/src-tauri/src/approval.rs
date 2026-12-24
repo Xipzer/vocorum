@@ -7,7 +7,7 @@
 mod imp {
   // The Enclave's sealed piece travels in the tag the app keeps, "<tag>.<piece>": without an Apple team the
   // keychain takes no such key (enclave.rs), so Macs paired before 0.2.96 have none.
-  use super::{Created, B64};
+  use super::{Created, No, B64};
   use crate::enclave;
   use base64::Engine;
 
@@ -16,13 +16,13 @@ mod imp {
     Ok(Created { key: B64.encode(made.point).into(), tag: format!("{tag}.{}", B64.encode(&made.piece)) })
   }
 
-  pub fn sign(tag: &str, message: &[u8], reason: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let gone = || "This device's approval key is missing. Approve in a browser, or pair the app again.".to_string();
-    let piece = tag.split_once('.').and_then(|(_, piece)| B64.decode(piece).ok()).ok_or_else(gone)?;
+  pub fn sign(tag: &str, message: &[u8], reason: &str) -> Result<serde_json::Map<String, serde_json::Value>, No> {
+    let piece = tag.split_once('.').and_then(|(_, piece)| B64.decode(piece).ok()).ok_or(No::Gone)?;
     match enclave::sign(&piece, message, reason) {
       Ok(signature) => Ok([("signature".to_string(), B64.encode(signature).into())].into_iter().collect()),
-      Err(enclave::No::Refused) => Err("Not confirmed.".into()),
-      Err(enclave::No::Gone) => Err(gone()),
+      // A locked Mac, or an Enclave that does not answer, uses no piece either: it is gone only if a new key can be made.
+      Err(enclave::No::Gone) if enclave::make(true).is_ok() => Err(No::Gone),
+      Err(_) => Err("Not confirmed.".to_string().into()),
     }
   }
 
@@ -36,12 +36,13 @@ mod imp {
   use security_framework::item::{ItemClass, ItemSearchOptions, Location, Reference, SearchResult};
   use security_framework::key::{Algorithm, GenerateKeyOptions, KeyType, SecKey, Token};
   use security_framework_sys::access_control::{kSecAccessControlPrivateKeyUsage, kSecAccessControlUserPresence};
+  use security_framework_sys::base::errSecItemNotFound;
 
   fn label(tag: &str) -> String {
     format!("dev.xipz.vocorum.approval.{tag}")
   }
 
-  use super::{Created, B64};
+  use super::{Created, No, B64};
   use base64::Engine;
 
   // An uncompressed P-256 point (65 bytes) for the hub.
@@ -70,21 +71,22 @@ mod imp {
     unsafe { core_foundation::base::CFType::wrap_under_create_rule(raw) }
   }
 
-  fn find(tag: &str, reason: &str) -> Result<SecKey, String> {
+  fn find(tag: &str, reason: &str) -> Result<SecKey, No> {
     let mut search = ItemSearchOptions::new();
     search.class(ItemClass::key()).label(&label(tag)).load_refs(true).local_authentication_context(Some(context(reason)));
-    let results = search.search().map_err(|e| e.to_string())?;
+    // A locked iPhone answers "not now" (errSecInteractionNotAllowed), not this.
+    let results = search.search().map_err(|e| if e.code() == errSecItemNotFound { No::Gone } else { e.to_string().into() })?;
     results
       .into_iter()
       .find_map(|r| match r {
         SearchResult::Ref(Reference::Key(key)) => Some(key),
         _ => None,
       })
-      .ok_or_else(|| "This device's approval key is missing. Approve in a browser, or pair the app again.".to_string())
+      .ok_or(No::Gone)
   }
 
   // ECDSA P-256 with SHA-256, DER encoded. The system asks for Touch ID, Face ID or the password.
-  pub fn sign(tag: &str, message: &[u8], reason: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+  pub fn sign(tag: &str, message: &[u8], reason: &str) -> Result<serde_json::Map<String, serde_json::Value>, No> {
     let signature = find(tag, reason)?.create_signature(Algorithm::ECDSASignatureMessageX962SHA256, message).map_err(|e| format!("Not confirmed: {e}"))?;
     Ok([("signature".to_string(), B64.encode(signature).into())].into_iter().collect())
   }
@@ -103,10 +105,11 @@ mod imp {
   // so an approval carries authenticatorData and clientDataJSON with the signature, and the client
   // data's challenge is the SHA-256 of the approval message (the hub checks both). The tag kept in the
   // config is "<tag>.<credential id>"; a tag with no dot is an older RSA key, still used to sign.
-  use super::{Created, B64};
+  use super::{Created, No, B64};
   use base64::Engine;
   use sha2::{Digest, Sha256};
   use windows::core::{HSTRING, PCWSTR};
+  use windows::Win32::Foundation::NTE_NOT_FOUND;
   use windows::Win32::Networking::WindowsWebServices::*;
   use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -233,7 +236,7 @@ mod imp {
   }
 
   // Windows Hello asks for the PIN, face or finger, in its own words.
-  pub fn sign(tag: &str, message: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+  pub fn sign(tag: &str, message: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, No> {
     let Some((_, id)) = tag.split_once('.') else {
       let signature = rsa::sign(tag, message)?;
       return Ok([("signature".to_string(), B64.encode(signature).into())].into_iter().collect());
@@ -250,7 +253,7 @@ mod imp {
       options.CredentialList = WEBAUTHN_CREDENTIALS { cCredentials: 1, pCredentials: &mut credential };
       options.dwAuthenticatorAttachment = WEBAUTHN_AUTHENTICATOR_ATTACHMENT_PLATFORM;
       options.dwUserVerificationRequirement = WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED;
-      let got = WebAuthNAuthenticatorGetAssertion(GetForegroundWindow(), &rp_id, &client_data, Some(&options)).map_err(|_| "Not confirmed with Windows Hello.".to_string())?;
+      let got = WebAuthNAuthenticatorGetAssertion(GetForegroundWindow(), &rp_id, &client_data, Some(&options)).map_err(|e| if e.code() == NTE_NOT_FOUND { No::Gone } else { "Not confirmed with Windows Hello.".to_string().into() })?;
       let assertion = &*got;
       let auth = std::slice::from_raw_parts(assertion.pbAuthenticatorData, assertion.cbAuthenticatorData as usize).to_vec();
       let signature = std::slice::from_raw_parts(assertion.pbSignature, assertion.cbSignature as usize).to_vec();
@@ -283,6 +286,7 @@ mod imp {
   // The RSA keys of apps paired before the move to P-256 (KeyCredentialManager, RSA 2048): signing
   // only, until those apps pair again.
   mod rsa {
+    use super::No;
     use windows::core::HSTRING;
     use windows::Security::Credentials::{KeyCredentialManager, KeyCredentialStatus};
     use windows::Security::Cryptography::CryptographicBuffer;
@@ -292,15 +296,17 @@ mod imp {
     }
 
     // RSA PKCS#1 v1.5 with SHA-256.
-    pub fn sign(tag: &str, message: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn sign(tag: &str, message: &[u8]) -> Result<Vec<u8>, No> {
       let opened = KeyCredentialManager::OpenAsync(&name(tag)).and_then(|op| op.join()).map_err(|e| e.to_string())?;
-      if opened.Status().map_err(|e| e.to_string())? != KeyCredentialStatus::Success {
-        return Err("This device's approval key is missing. Approve in a browser, or pair the app again.".into());
+      match opened.Status().map_err(|e| e.to_string())? {
+        KeyCredentialStatus::Success => {}
+        KeyCredentialStatus::NotFound => return Err(No::Gone),
+        _ => return Err("Windows Hello can't use this device's approval key now. Approve in a browser instead.".to_string().into()),
       }
       let data = CryptographicBuffer::CreateFromByteArray(message).map_err(|e| e.to_string())?;
       let signed = opened.Credential().and_then(|c| c.RequestSignAsync(&data)).and_then(|op| op.join()).map_err(|e| e.to_string())?;
       if signed.Status().map_err(|e| e.to_string())? != KeyCredentialStatus::Success {
-        return Err("Not confirmed with Windows Hello.".into());
+        return Err("Not confirmed with Windows Hello.".to_string().into());
       }
       let mut out = windows::core::Array::<u8>::new();
       CryptographicBuffer::CopyToByteArray(&signed.Result().map_err(|e| e.to_string())?, &mut out).map_err(|e| e.to_string())?;
@@ -315,12 +321,12 @@ mod imp {
 
 #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 mod imp {
-  use super::Created;
+  use super::{Created, No};
   pub fn create(_: &str) -> Result<Created, String> {
     Err("no approval key on this system".into())
   }
-  pub fn sign(_: &str, _: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    Err("This device can't approve requests. Approve with a passkey in a browser instead.".into())
+  pub fn sign(_: &str, _: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, No> {
+    Err("This device can't approve requests. Approve with a passkey in a browser instead.".to_string().into())
   }
   pub fn delete(_: &str) {}
 }
@@ -333,6 +339,21 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL
 pub struct Created {
   pub key: serde_json::Value,
   pub tag: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum No {
+  /// The key cannot be found on this device any more; no other press finds it.
+  #[cfg_attr(not(any(target_os = "macos", target_os = "ios", windows)), allow(dead_code))]
+  Gone,
+  /// Not this time, in these words: refused, cancelled, locked.
+  Said(String),
+}
+
+impl From<String> for No {
+  fn from(said: String) -> No {
+    No::Said(said)
+  }
 }
 
 // sign asks him with `reason` ("Vocorum is trying to <reason>") and gives the fields an approval carries besides challengeId and keyId: the signature, and on

@@ -913,7 +913,7 @@ async fn set_alerts(home: Home, on: bool) -> Result<String, String> {
   use tauri_plugin_notification::{NotificationExt, PermissionState};
   if on && app.notification().permission_state().map_err(|e| e.to_string())? != PermissionState::Granted {
     if app.notification().request_permission().map_err(|e| e.to_string())? != PermissionState::Granted {
-      let settings = if cfg!(windows) { "Windows Settings" } else { "System Settings" };
+      let settings = if cfg!(windows) { "Windows Settings" } else if cfg!(target_os = "ios") { "Settings" } else { "System Settings" };
       return Ok(format!("Notifications for Vocorum are off in {settings}. Turn them on there first."));
     }
   }

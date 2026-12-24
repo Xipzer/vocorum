@@ -183,10 +183,21 @@ impl Home {
   }
 
   /// He is asked, and what he confirms is signed with this device's approval key. The one way to that key, so no question
-  /// leaves out the hub.
+  /// leaves out the hub. If the key is gone the hub hears it, and no longer counts this device among those he can approve on.
   pub async fn sign(&self, act: &str, tag: &str, message: String) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let (reason, tag) = (self.asks(act), tag.to_string());
-    tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason)).await.map_err(|e| e.to_string())?
+    let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason)).await.map_err(|e| e.to_string())?;
+    match signed {
+      Ok(signed) => Ok(signed),
+      Err(crate::approval::No::Said(why)) => Err(why),
+      Err(crate::approval::No::Gone) => {
+        if let Some(hub) = self.hub() {
+          // An older hub does not know the request (404).
+          let _ = hub.send(reqwest::Method::DELETE, "/client/devices/current/approval-key", Default::default(), Vec::new()).await;
+        }
+        Err("This device's approval key is missing. Approve in a browser, or pair the app again.".into())
+      }
+    }
   }
 
   /// The window's title while this page shows: as the page last said it.
