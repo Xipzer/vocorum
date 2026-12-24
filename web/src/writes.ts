@@ -30,9 +30,15 @@ export const hubAway = (error: unknown) => error instanceof ApiError && [0, 502,
 /** He called it off or a later press took its place (nothing to say, no text), or `text` says why it was not sent. */
 export const calledOff = (text = '') => new ApiError(0, text, 'called-off')
 export const isCalledOff = (error: unknown) => error instanceof ApiError && error.reason === 'called-off'
+// A 503 with the hub's own reason in it is an answer ("Pins or permissions are changing. Try again."): it was reached.
+// The app around the page answers in the same shape when it was not, in these words.
+const answered = (error: unknown) => {
+  const said = error instanceof ApiError && (error.body as { error?: unknown } | null | undefined)?.error
+  return typeof said === 'string' && !said.startsWith("Can't reach the hub")
+}
 /** The failure of what he pressed, said by name, and why: "The message was not pinned. Can't reach the hub." */
 export const notDoneFor = (error: unknown, notDone: string): unknown =>
-  isCalledOff(error) ? error : hubAway(error) ? new ApiError(0, `${notDone} Can't reach the hub.`) : new Error(because(notDone, error), { cause: error })
+  isCalledOff(error) ? error : hubAway(error) && !answered(error) ? new ApiError(0, `${notDone} Can't reach the hub.`) : new Error(because(notDone, error), { cause: error })
 export const orNotDone = <T>(action: Promise<T>, notDone: string): Promise<T> => action.catch((error) => { throw notDoneFor(error, notDone) })
 export const UNSURE = 'The hub did not answer. The change may have been made: check it before you try again.'
 
