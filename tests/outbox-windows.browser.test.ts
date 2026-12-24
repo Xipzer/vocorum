@@ -91,24 +91,27 @@ test.skipIf(!behaviour)('the window is closed at once after Send: the message go
   } finally { await there.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('ended when the device had the message and not yet that its words had left the box: they stand in the chat alone', async () => {
+test.skipIf(!behaviour)('the same words typed again while the first are on their way stay in the box, at a new start and with another window opened', async () => {
   const { here, site, on } = await pair((r) => r.fallback())
   try {
-    await write(here, 'zz-ended')
+    await write(here, 'zz-again')
     await expect.poll(() => kept(here)).toBe(2)
     await expect.poll(() => here.evaluate(() => new Promise<number>((done) => {
       const open = indexedDB.open('vocorum-just-sent')
       open.onsuccess = () => { const all = open.result.transaction('sent').objectStore('sent').count(); all.onsuccess = () => { open.result.close(); done(all.result) } }
     }))).toBe(2)
-    await here.evaluate((id) => {
-      const o = Object.entries(localStorage).filter(([k]) => k.startsWith('outbox:send:')).map(([, v]) => JSON.parse(v)).find((o) => o.channelId === id)
-      localStorage.setItem(`draft:${o.owner}:${id}`, o.content)
-    }, site)
+    expect(await box(here).inputValue()).toBe('')
+    await box(here).fill('zz-again')
     await here.reload()
-    await rows(here, 'zz-ended').waitFor()
-    await expect.poll(() => box(here).inputValue()).toBe('')
+    await rows(here, 'zz-again').waitFor()
+    const more = await here.context().newPage()
+    await more.goto(here.url())
+    await rows(more, 'zz-again').waitFor()
+    await more.waitForTimeout(500)
+    expect([await box(here).inputValue(), await box(more).inputValue()]).toEqual(['zz-again', 'zz-again'])
     on()
-    await expect.poll(() => onHub(here, site, 'zz-ended')).toEqual(['zz-ended'])
+    await expect.poll(() => onHub(here, site, 'zz-again')).toEqual(['zz-again'])
+    expect([await box(here).inputValue(), await box(more).inputValue()]).toEqual(['zz-again', 'zz-again'])
   } finally { await here.context().close() }
 }, 60_000)
 

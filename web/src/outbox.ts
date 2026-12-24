@@ -1291,7 +1291,8 @@ const remind = () => {
 if (typeof window !== 'undefined') {
   store.senders.push({ waitingIn, arrived })
   // What localStorage lost as the page before ended (just-sent.ts) comes as from another window. His words may stand in
-  // the box again, as it lost that they had left it.
+  // the box again, as it lost that they had left it. One it still has left the box in the same step: the same words
+  // there are his next message.
   void readJustSent().then((all) => {
     const put = (key: string, now: string) => {
       const was = localStorage.getItem(key)
@@ -1300,10 +1301,10 @@ if (typeof window !== 'undefined') {
       window.dispatchEvent(new StorageEvent('storage', { key, oldValue: was, newValue: now || null }))
     }
     for (const { key, now } of all) {
-      const here = localStorage.getItem(key) !== null || Boolean(localStorage.getItem(LEGACY)?.includes(key.slice(PREFIX.length)))
+      if (localStorage.getItem(key) !== null || localStorage.getItem(LEGACY)?.includes(key.slice(PREFIX.length))) continue
       const o = JSON.parse(now) as Outgoing, box = `draft:${o.owner}:${o.channelId}`, words = (o.typed ?? o.content).trim(), typed = localStorage.getItem(box)?.trim()
-      if (typed && !o.back && (here ? words === typed : words.startsWith(typed))) put(box, '')
-      if (!here) put(key, now)
+      if (typed && !o.back && words.startsWith(typed)) put(box, '')
+      put(key, now)
     }
     if (all.length) void drain()
   }).catch(() => { /* as it was without it */ })
