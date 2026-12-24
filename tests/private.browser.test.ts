@@ -59,7 +59,11 @@ test.skipIf(!ready || !chromiumPath)('Chromium: pair with a passkey on hub.home.
     const cdp = await context.newCDPSession(page)
     await cdp.send('WebAuthn.enable')
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
-    await page.goto(origin)
+    // Chromium drops what it is loading when its own certificate check becomes ready in the first moments.
+    await page.goto(origin).catch((error: Error) => {
+      if (!error.message.includes('ERR_CERT_VERIFIER_CHANGED')) throw error
+      return page.goto(origin)
+    })
     expect(await page.evaluate('window.isSecureContext')).toBe(true)
     await page.getByLabel('Pairing code').fill(await hub.store.createPairing('chromium'))
     await page.getByText('Pair this device').click()
