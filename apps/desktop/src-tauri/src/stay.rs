@@ -9,6 +9,10 @@
 //!   update   the page went to a new interface (`ui_apply`, or another number runs)
 //!   other    none of these: the page loaded itself again
 //!
+//! An app that ended while it was in his hands was not closed by him: a fault, or no memory left (a new version put in its
+//! place does not count).
+//! That is a report of its own (`crash`), with how long it can have been in front. What iOS knows of it comes beside it (Endings.swift).
+//!
 //! Numbers and fixed words only. The same page still there after five minutes away or more is a count, sent with the next one.
 
 use serde_json::{json, Value};
@@ -36,6 +40,10 @@ struct Inner {
   chats: u64,
   chat: Option<String>,
   away: Option<Away>,
+  // Since when the app is in front, and the same of one that ended so, with its version.
+  front: Option<u64>,
+  fell: Option<(u64, String)>,
+  version: String,
   // The line of a page that drew while the app was still in the background: told when he is back.
   drew: Option<Option<u64>>,
   kept: u64,
@@ -55,7 +63,8 @@ impl Inner {
       closed: true,
       ..Away::default()
     });
-    Inner { away, kept: n("kept").unwrap_or(0), ..Inner::default() }
+    let version = v.get("app").and_then(Value::as_str).unwrap_or_default();
+    Inner { fell: n("front").map(|at| (at, version.into())), away, kept: n("kept").unwrap_or(0), ..Inner::default() }
   }
 
   /// What the file holds, read at the next start of the app.
@@ -65,6 +74,10 @@ impl Inner {
       for (key, n) in [("at", Some(a.at)), ("footprint", Some(a.footprint)), ("available", Some(a.available)), ("seq", a.seq), ("page_min", Some(a.page_min)), ("chats", Some(a.chats))] {
         v[key] = json!(n);
       }
+    }
+    if let Some(front) = self.front {
+      v["front"] = json!(front);
+      v["app"] = json!(self.version);
     }
     v.to_string()
   }
@@ -133,6 +146,14 @@ impl Inner {
     self.line(now, seq)
   }
 
+  /// Told once, at the first moment in front. Another version ended because this one was put in its place.
+  fn front(&mut self, now: u64, front: bool, version: &str) -> Option<String> {
+    self.front = front.then_some(now);
+    self.version = version.into();
+    let (since, was) = self.fell.take_if(|_| front)?;
+    (was == version).then(|| format!("ended in front; there for {} s at most", now.saturating_sub(since)))
+  }
+
   fn line(&mut self, now: u64, seq: Option<u64>) -> Option<String> {
     let a = self.away.take()?;
     let cause = if a.ended.is_some() {
@@ -178,7 +199,7 @@ mod ios {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
   }
 
-  // `write`: only on the way out and when a line was made; never at a chat opened or as the page starts.
+  // `write`: only on the way in and out and when a line was made; never at a chat opened or as the page starts.
   fn with<T>(home: &Home, write: bool, act: impl FnOnce(&mut Inner) -> T) -> Option<T> {
     let mut inner = home.stay.0.lock().ok()?;
     let out = act(&mut inner);
@@ -212,6 +233,14 @@ mod ios {
   pub fn back(home: &Home) {
     let line = with(home, false, |s| s.back(now())).flatten();
     tell(home, line);
+  }
+
+  pub fn front(home: &Home, front: bool) {
+    let version = home.app.package_info().version.to_string();
+    let Some(line) = with(home, true, |s| s.front(now(), front, &version)).flatten() else { return };
+    eprintln!("[vocorum] the app before this one {line}");
+    let home = home.clone();
+    tauri::async_runtime::spawn(async move { crate::reports::event(&home, "crash", line).await });
   }
 
   pub fn ended(home: &Home) {
@@ -289,6 +318,24 @@ mod tests {
     // The count outlives the app too.
     let mut s = Inner::from_file(&s.file());
     assert!(s.drew(9001, Some(7)).unwrap().ends_with("0 chats; kept 2"));
+  }
+
+  #[test]
+  fn an_app_that_ended_in_his_hands_says_so_once() {
+    let mut s = Inner::default();
+    assert_eq!(s.front(100, true, "1"), None);
+    assert_eq!(Inner::from_file(&s.file()).front(150, true, "2"), None, "a new version was put in its place");
+    let mut s = Inner::from_file(&s.file());
+    assert_eq!(s.drew(149, Some(1)), None, "he had not left a page");
+    assert_eq!(s.front(150, true, "1").unwrap(), "ended in front; there for 50 s at most");
+    assert_eq!(s.front(151, false, "1"), None);
+    // Closed from the switcher, or by iOS while he was away.
+    assert_eq!(Inner::from_file(&s.file()).front(900, true, "1"), None);
+    // Woken behind his back after such an end: it waits until he is there.
+    s.front(1000, true, "1");
+    let mut s = Inner::from_file(&s.file());
+    assert_eq!(s.front(1500, false, "1"), None);
+    assert!(s.front(1600, true, "1").is_some());
   }
 
   #[test]

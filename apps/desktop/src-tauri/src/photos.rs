@@ -370,6 +370,27 @@ mod ios {
       if let Err(error) = app.state::<Photos<Wry>>().listen("left-front", heard).await {
         eprintln!("[vocorum] leaving the front is not heard: {error}");
       }
+      // An end of the app that was a fault, from iOS at the next start (Endings.swift).
+      let ended = app.clone();
+      let heard = move |end: Value| {
+        let reason = end.get("reason").and_then(Value::as_str).unwrap_or("crash").to_string();
+        eprintln!("[vocorum] the app ended by a fault: {reason}");
+        let home = crate::homes::own(&ended);
+        tauri::async_runtime::spawn(async move { crate::reports::event(&home, "crash", reason).await });
+      };
+      let photos = app.state::<Photos<Wry>>();
+      if let Err(error) = photos.listen("ended", heard).await {
+        eprintln!("[vocorum] ends by a fault are not heard: {error}");
+      }
+      let front = app.clone();
+      let heard = move |now: Value| {
+        let now = now.get("front").and_then(Value::as_bool) == Some(true);
+        crate::stay::front(&crate::homes::own(&front), now);
+      };
+      if let Err(error) = photos.listen("front", heard).await {
+        eprintln!("[vocorum] the front is not heard: {error}");
+      }
+      let _ = photos.call::<Value>("hearEndings", ()).await;
     });
   }
 

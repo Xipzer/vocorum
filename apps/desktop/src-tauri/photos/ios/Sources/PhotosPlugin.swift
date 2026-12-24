@@ -127,6 +127,7 @@ class PhotosPlugin: Plugin {
 
   // A file left by an upload that was cut off (the app closed, a cancel that came late).
   private var memory: MemoryWarning?
+  private var endings: Endings?
   private(set) static weak var shared: PhotosPlugin?
   private lazy var haptics = Haptics()
   private let previews = VideoPreviews()
@@ -210,6 +211,14 @@ class PhotosPlugin: Plugin {
   @objc public func alertShown(_ invoke: Invoke) throws {
     let id = try invoke.parseArgs(AlertArgs.self).id ?? ""
     invoke.resolve(AlertNew(new: Kept()?.markShown(id) ?? true))
+  }
+
+  // Once Rust listens: what iOS has kept comes at once.
+  @objc public func hearEndings(_ invoke: Invoke) {
+    if endings == nil {
+      endings = Endings(tell: { [weak self] in _ = try? self?.trigger("ended", data: $0) }, front: { [weak self] in _ = try? self?.trigger("front", data: $0) })
+    }
+    invoke.resolve()
   }
 
   @objc public func alertsRead(_ invoke: Invoke) throws {

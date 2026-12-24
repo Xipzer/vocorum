@@ -27,8 +27,8 @@ const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
 // back, or was left after too many tries; another of the web view's processes failed (WebView2: GPU,
 // utility, the browser itself); the system warned that memory is short; an unattended app update has
 // waited a day because the device key cannot be read (updates.rs); the hub is there again after more than three tries, with
-// how far they came (events.rs).
-const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected'])
+// how far they came (events.rs); the app itself ended in his hands (stay.rs).
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash'])
 const COMMIT = /^[0-9a-f]{40}$/
 // Each device's last reports: a memory warning must still be there after the next `loaded`.
 const KEPT = 20
