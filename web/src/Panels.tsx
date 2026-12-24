@@ -48,6 +48,7 @@ import { can, canInvite, P } from './perms.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
+import { permissionWords } from '../../src/permission-ask.ts'
 import { askWords, clock, saidIn, dateTime, plain, sessionLine, stampWords, summary, untilTime } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
@@ -1749,7 +1750,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m)] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
-        {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={m?.message.content || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || s.error}
+        {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={(m && (permissionWords(m.message.content) ?? m.message.content)) || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || s.error}
       </NotificationItem> }
     }),
     ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}

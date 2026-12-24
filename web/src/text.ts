@@ -6,6 +6,7 @@ import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoil
 import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { mediaType } from '../../src/media-type.ts'
+import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'
 import { WRITTEN } from '../../src/source-line.ts'
 import { goes } from './gesture.ts'
@@ -187,8 +188,8 @@ export function agentWords(content: string, notes = false): string {
   return [lines.slice(0, words).map((line) => line.replace(/^-# /, '')).join('\n').replace(/^» (\*\*[^*\n]+:\*\*)?\s*/, ''), ...(notes ? lines.slice(words) : [])].join('\n')
 }
 
-/** The words of a message for one line: another agent's without the marks of the bot that wrote them out, also when it is not known which one it was. */
-export const lineWords = (content: string, writer?: object) => (writer || WRITTEN.test(content) ? agentWords(content) : content)
+/** The words of a message for one line: what an agent asks to be allowed as its card says it, another agent's without the marks of the bot that wrote them out, also when it is not known which one it was. */
+export const lineWords = (content: string, writer?: object) => permissionWords(content) ?? (writer || WRITTEN.test(content) ? agentWords(content) : content)
 
 // Scrolls glide unless reduced motion is asked for.
 export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')

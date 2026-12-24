@@ -1,7 +1,7 @@
 // The approval card shows what an agent asks for, whole, in both wordings Kimaki has used; what it does not know for
-// certain stays the message as it was written (web/src/permission-ask.ts).
+// certain stays the message as it was written (src/permission-ask.ts).
 import { expect, test } from 'vitest'
-import { parsePermission, permissionButtons } from '../web/src/permission-ask.ts'
+import { parsePermission, permissionButtons, permissionWords } from '../src/permission-ask.ts'
 
 const now = (lines: string[], end?: string) => ['**Permission required**', ...lines, ...(end ? [end] : [])].join('\n')
 const once = (lines: string[], end?: string) => ['⚠️ **Permission Required**', ...lines, ...(end ? [end] : [])].join('\n')
@@ -54,6 +54,16 @@ test('what it does not know is left as it was written', () => {
   expect(parsePermission(now(['**Pattern:** `ls`']))).toBeNull()
   expect(parsePermission(now(['**Type:** `bash`', 'It also deletes the backups.', '**Pattern:** `ls`']))).toBeNull()
   expect(parsePermission(now(['**Type:** `bash`', '**Pattern:** `ls` and then the backups']))).toBeNull()
+})
+
+test('in one line it reads as its card, and says so when it could not', () => {
+  expect(permissionWords(once(['**Type:** `bash`', '**Pattern:** `ls pier`']))).toBe('Run this command? `ls pier`')
+  expect(permissionWords(now(['**From:** `Shop Backend`', '**Type:** `read`', '**Pattern:** `a.txt`, `b.txt`'], '✗ _Denied_'))).toBe('Read these files? for Shop Backend `a.txt`, `b.txt` · Denied')
+  // Its end is not shown: never as if it were the whole.
+  expect(permissionWords(now(['**Type:** `bash`', '**Pattern:** `ls pier && rm']))).toBe('Run this command? `ls pier && rm` Cut short: this is not all of it.')
+  expect(permissionWords(now(['**Type:** `some_tool`']))).toBe('Allow some tool?')
+  expect(permissionWords(now(['**Type:** `bash`', '**Pattern:** the text above, whole']))).toBeNull()
+  expect(permissionWords('Run the tests')).toBeNull()
 })
 
 test('its buttons, by either kind of id; one that is off is none', () => {

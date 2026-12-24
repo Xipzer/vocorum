@@ -18,6 +18,7 @@ import { P, THREAD_TYPES } from './access.ts'
 import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
+import { ALWAYS, permissionButton, permissionWords } from './permission-ask.ts'
 import { runWords } from './run-words.ts'
 import { askState } from './secret-asks.ts'
 import { dropMarks, holdLiterals } from './plain-marks.ts'
@@ -208,7 +209,10 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
     if (interactive(c) && !c.disabled) all.push(c)
   })
   if (all.length === 0 || all.some((c) => c.type !== 2)) return undefined
-  return all.map((c) => ({ customId: String(c.custom_id), label: String(c.label ?? ''), style: Number(c.style ?? 2) }))
+  return all.map((c) => {
+    const customId = String(c.custom_id)
+    return { customId, ...(permissionButton(customId) === 'always' ? { label: ALWAYS, style: 2 } : { label: String(c.label ?? ''), style: Number(c.style ?? 2) }) }
+  })
 }
 
 // Whether a bot's message asks something of the owner that is still open: buttons or a menu to
@@ -221,6 +225,8 @@ function asks(m: LiteMessage, ownerId: string) {
   // A mention only inside an accented card (an alert) with nothing to answer is a notice.
   return speaksTo(m.content, ownerId) || (speaksTo(card, ownerId) && !isNoticeCard(m.components)) || [m.content, card].some((said) => /^\*\*Question:\*\*/m.test(ownWords(said)))
 }
+/** What is asked, as the lists and alerts say it. */
+const line = (whole: string) => plainText(permissionWords(whole) ?? whole)
 const asked = (m: LiteMessage, ownerId: string) => text(m).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
 
 // What came after the owner's last message. A message he sent to fork is answered in another
@@ -281,7 +287,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
     const said = saidIn(turn, asking, ownerId)
     const whole = asked(said, ownerId)
-    const body = plainText(whole)
+    const body = line(whole)
     const choices = choicesOf(asking), above = !body && choices ? before(turn, asking, choices) : ''
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read, and so is one about sudo: also where only
@@ -695,7 +701,7 @@ export class Sessions {
     const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn, ownerUserId)(m))
     if (!open) return null
     const choices = choicesOf(open)
-    return askWords({ text: clip(plainText(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), before: choices && before(turn, open, choices), choices }) ?? ''
+    return askWords({ text: clip(line(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), before: choices && before(turn, open, choices), choices }) ?? ''
   }
 
   private async compute(channelId: string, quiet: boolean) {

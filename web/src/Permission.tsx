@@ -1,6 +1,6 @@
-// Kimaki's permission prompt (its words: permission-ask.ts; three buttons)
+// Kimaki's permission prompt (its words: src/permission-ask.ts; three buttons)
 // as an approval card: what the agent wants to do in plain words, the exact command in
-// a copyable block, Accept / Accept Always / Deny, and once decided, what was decided.
+// a copyable block, Accept / Always allow / Deny, and once decided, what was decided.
 
 import { useState } from 'react'
 import { useCopyMark } from './clipboard.tsx'
@@ -8,22 +8,11 @@ import type { Component } from './api.ts'
 import { useUnanswered, type Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
-import { permissionButtons, type PermissionAsk } from './permission-ask.ts'
+import { ALWAYS, CUT, OUTSIDE, permissionButtons, permissionTitle, type PermissionAsk } from '../../src/permission-ask.ts'
 import { useGuest } from './guests/frames.ts'
 
-// What the agent asks for, in plain words, by OpenCode's permission type (OpenCode 2 says `shell` for `bash` and `subagent` for `task`).
-const ASKS: Record<string, { title: string; icon: IconName }> = {
-  bash: { title: 'Run this command?', icon: 'key' },
-  shell: { title: 'Run this command?', icon: 'key' },
-  edit: { title: 'Change these files?', icon: 'pencil' },
-  write: { title: 'Write these files?', icon: 'pencil' },
-  read: { title: 'Read these files?', icon: 'file' },
-  external_directory: { title: 'Work outside the project?', icon: 'warn' },
-  webfetch: { title: 'Fetch from the web?', icon: 'external' },
-  websearch: { title: 'Search the web?', icon: 'search' },
-  task: { title: 'Start a helper agent?', icon: 'robot' },
-  subagent: { title: 'Start a helper agent?', icon: 'robot' },
-  doom_loop: { title: 'Keep going? It is repeating itself.', icon: 'warn' },
+const ICONS: Record<string, IconName> = {
+  edit: 'pencil', write: 'pencil', read: 'file', external_directory: 'warn', webfetch: 'external', websearch: 'search', task: 'robot', subagent: 'robot', doom_loop: 'warn',
 }
 
 const OUTCOMES = {
@@ -40,7 +29,6 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
   const [failed, setFailed] = useState(false)
   const unanswered = useUnanswered()
   const { copied, copy } = useCopyMark()
-  const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
   // A guest reads what was asked and what came of it.
   const ids = useGuest() ? {} : permissionButtons(components)
   const press = (customId: string | undefined) => {
@@ -55,11 +43,11 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
   return (
     <div className={`approval${open ? ' open' : ''}${decided ? ` ${decided.tone}` : ''}`} data-edge={open ? 'waiting' : undefined}>
       <div className="approval-head">
-        <Icon name={what.icon} size={16} />
-        <b>{what.title}</b>
+        <Icon name={ICONS[ask.type] ?? 'key'} size={16} />
+        <b>{permissionTitle(ask.type)}</b>
         {ask.from && <span className="approval-from">for {ask.from}</span>}
       </div>
-      {ask.outside && <p className="approval-note">This is outside the project folder.</p>}
+      {ask.outside && <p className="approval-note">{OUTSIDE}</p>}
       {text && (
         <div className="approval-code">
           <code>{text}</code>
@@ -76,7 +64,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       {ask.above && !ask.above.missing && !ask.above.lost && <p className="approval-note">All of it is shown above.</p>}
       {ask.above?.lost && <p className="approval-note"><b>Part of the text above could not be sent.</b> If in doubt, deny it.</p>}
       {Boolean(ask.above?.missing) && <p className="approval-note"><b>The last {ask.above!.missing.toLocaleString('en')} of {ask.above!.of.toLocaleString('en')} characters are not shown.</b> The rest is above. If in doubt, deny it.</p>}
-      {open && ask.cut && <p className="approval-note">Cut short: this is not all of it.</p>}
+      {open && ask.cut && <p className="approval-note">{CUT}</p>}
       {open ? (
         <div className="approval-actions">
           {ids.once && <button className="button success" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.once)}>
@@ -84,7 +72,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
           </button>}
           {ids.always && (
             <button className="button" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.always)} title="Accept this and similar requests from now on">
-              <Waits on={busy === ids.always} failed={failed} after={ANSWER_AFTER}>Always allow</Waits>
+              <Waits on={busy === ids.always} failed={failed} after={ANSWER_AFTER}>{ALWAYS}</Waits>
             </button>
           )}
           {ids.reject && <button className="button" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.reject)}>

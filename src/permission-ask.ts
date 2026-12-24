@@ -28,6 +28,25 @@ const ENDS: Array<[RegExp, NonNullable<PermissionAsk['outcome']>]> = [
   [/^(?:-# |_)No longer pending_?$/i, 'over'],
 ]
 
+/** What the agent asks for, in plain words, by OpenCode's permission type (OpenCode 2 says `shell` for `bash` and `subagent` for `task`). */
+const TITLES: Record<string, string> = {
+  bash: 'Run this command?', shell: 'Run this command?', edit: 'Change these files?', write: 'Write these files?', read: 'Read these files?',
+  external_directory: 'Work outside the project?', webfetch: 'Fetch from the web?', websearch: 'Search the web?',
+  task: 'Start a helper agent?', subagent: 'Start a helper agent?', doom_loop: 'Keep going? It is repeating itself.',
+}
+export const permissionTitle = (type: string) => (Object.hasOwn(TITLES, type) ? TITLES[type]! : `Allow ${type.replace(/_/g, ' ')}?`)
+export const OUTSIDE = 'This is outside the project folder.'
+export const CUT = 'Cut short: this is not all of it.'
+export const ALWAYS = 'Always allow'
+const OVER: Record<NonNullable<PermissionAsk['outcome']>, string> = { accepted: 'Accepted', always: 'Accepted', rejected: 'Denied', expired: 'Expired', dismissed: 'Dismissed', over: 'No longer pending' }
+
+/** One line of it, for the lists and alerts, in the words of its card; null where the message is not one, or the line could not say what is asked. */
+export function permissionWords(content: string): string | null {
+  const ask = parsePermission(content)
+  if (!ask || ask.above) return null
+  return [permissionTitle(ask.type), ask.from && `for ${ask.from}`, ask.patterns.map((p) => `\`${p}\``).join(', '), ask.outside && OUTSIDE, ask.cut && CUT, ask.outcome && `· ${OVER[ask.outcome]}`].filter(Boolean).join(' ')
+}
+
 export function parsePermission(content: string): PermissionAsk | null {
   const head = HEAD.exec(content)
   if (!head) return null
@@ -60,13 +79,17 @@ export function parsePermission(content: string): PermissionAsk | null {
 
 type Part = { type: number; [field: string]: unknown }
 
+const BUTTON = /^permission_(once|always|reject):|^perm:[^:]+:(once|always|reject)$/
+/** What a button of it does, by its id. */
+export const permissionButton = (id: string) => { const kind = BUTTON.exec(id); return kind && (kind[1] ?? kind[2]!) }
+
 /** Its three buttons, by what they do. */
 export function permissionButtons(components: Part[] | undefined): { once?: string; always?: string; reject?: string } {
   const found: Record<string, string> = {}
   for (const row of components ?? []) for (const c of (row.type === 1 ? row['components'] ?? [] : []) as Part[]) {
     if (c.type !== 2 || typeof c['custom_id'] !== 'string' || c['disabled']) continue
-    const kind = /^permission_(once|always|reject):|^perm:[^:]+:(once|always|reject)$/.exec(c['custom_id'])
-    if (kind) found[kind[1] ?? kind[2]!] ??= c['custom_id']
+    const kind = permissionButton(c['custom_id'])
+    if (kind) found[kind] ??= c['custom_id']
   }
   return found
 }

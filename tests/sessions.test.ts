@@ -206,6 +206,15 @@ describe('deriveState', () => {
     expect(result.ask?.openOnly).toBe(true)
   })
 
+  test('a permission request is asked in the words of its card, and only the button that allows for good is renamed', () => {
+    const row = (...ids: Array<[string, string]>) => [{ type: 1, components: ids.map(([custom_id, label]) => ({ type: 2, style: 3, custom_id, label })) }]
+    const say = (command: string) => deriveState([owner('go'), bot(`**Permission required**\n**Type:** \`bash\`\n**Pattern:** \`${command}\``, { components: row(['permission_once:1', 'Accept'], ['permission_always:1', 'Accept Always'], ['other', 'Accept Always']) })], OWNER, { now: NOW }).ask
+    expect(say('ls pier')).toMatchObject({ text: 'Run this command? ls pier' })
+    expect(say('ls pier')?.choices?.map((c) => [c.label, c.style])).toEqual([['Accept', 3], ['Always allow', 2], ['Accept Always', 3]])
+    // What is offered here is judged by the message as it was written.
+    expect(say('sudo ls pier')?.openOnly).toBe(true)
+  })
+
   test('a red callout fails', () => {
     const red = [{ type: 17, accent_color: 0xef4444, components: [{ type: 10, content: '`vllm serve` crashed' }] }]
     const result = deriveState([owner('go'), bot('', { components: red })], OWNER, { now: NOW })
