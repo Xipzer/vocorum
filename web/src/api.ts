@@ -835,6 +835,8 @@ export const api = {
   checkFolder: ({ machine, registration }: ProjectMachine, body: { guild_id: string; parent_id: string | null; permission_overwrites?: Overwrite[]; folder: AgentFolder }) => call<FolderLook>(`/client/machines/${encodeURIComponent(machine)}/projects/check`, { method: 'POST', json: { ...body, expected_registration: registration }, limit: 60_000 }),
   /** One conversation in the channel itself, in place of a thread for each message (src/channel-coordinator.ts). `machine`: whose agent works there. */
   channelConversation: (id: string, on?: boolean) => call<ChannelConversation>(`/client/channels/${id}/coordinator`, on === undefined ? {} : { method: 'PUT', body: JSON.stringify({ on }) }),
+  /** Talking aloud on this hub (src/talk-setup.ts): what runs, what could, and the choice. The owner's alone. */
+  talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
   deleteChannel: (id: string) => call<{ deleted: string }>(`/client/channels/${id}`, { method: 'DELETE' }),
@@ -1063,4 +1065,15 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     if (liveSocket === retired) liveSocket = null
     retired?.close()
   }
+}
+
+export type TalkStrength = 'best' | 'light'
+export type TalkSetup = {
+  state: 'none' | 'loading' | 'on' | 'failed'
+  strength: TalkStrength | null
+  percent?: number
+  /** What failed, or that Light stands in for Best. */
+  why?: string
+  /** `off`: why it cannot run on that computer. `download_gb`: what is still missing there. */
+  options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number }>
 }

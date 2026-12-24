@@ -1,0 +1,91 @@
+// Setup and health, Talk: the two strengths and Off, what cannot run and why, and the question before a download.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+afterAll(() => f?.stop())
+
+const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 1.8, memory_gb: 1.6 }
+const light = { id: 'light', recommended: false, off: null as string | null, download_gb: 1.1, memory_gb: 2.5 }
+const NO_CARD = 'Needs a graphics card with 4 GB of memory, or a Mac with an Apple chip. This computer has neither.'
+
+async function health(p: Page, size: 'desktop' | 'phone') {
+  if (size === 'phone') {
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').tap()
+    return p.locator('.settings-phone-row', { hasText: /^Setup and health$/ }).tap()
+  }
+  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await p.getByRole('button', { name: 'User settings' }).click()
+  await p.locator('.settings-nav-item', { hasText: /^Setup and health$/ }).click()
+}
+
+async function page(size: 'desktop' | 'phone', first: object) {
+  const p = await f.page(size)
+  let now = { state: 'none', strength: null as string | null, options: [best, light], ...first } as Record<string, unknown>
+  const chosen: string[] = []
+  await p.route('**/client/talk/setup', (r) => {
+    if (r.request().method() === 'PUT') {
+      const { strength } = r.request().postDataJSON() as { strength: string }
+      chosen.push(strength)
+      now = { ...now, ...(strength === 'none' ? { state: 'none', strength: null } : { state: 'loading', strength, percent: 34 }) }
+    }
+    return r.fulfill({ json: now })
+  })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await health(p, size)
+  const group = p.getByRole('radiogroup', { name: 'Talk' })
+  await p.locator('.settings-health-row').last().waitFor()
+  await p.waitForTimeout(700)
+  await group.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  return { p, group, chosen, pick: (name: string) => group.getByText(name).click(), layer: p.locator('.settings-layer') }
+}
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, asked once with its size, then it loads: ${size}`, async () => {
+  const { p, chosen, pick, layer, group } = await page(size, {})
+  await still(p, `talk-setup-${size}`)
+  if (behaviour) {
+    await pick('Best (recommended)')
+    await layer.getByText("Best downloads 1.8 GB to the hub's computer.").waitFor()
+    expect(chosen).toEqual([])
+    await layer.getByRole('button', { name: 'Cancel' }).click()
+    expect(await group.getByRole('radio', { name: /^Off/ }).isChecked()).toBe(true)
+    await pick('Best (recommended)')
+    await layer.getByRole('button', { name: 'Download' }).click()
+    await layer.getByText('Getting Best ready, 34%. You can go on meanwhile.').waitFor()
+    expect(chosen).toEqual(['best'])
+  }
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('what this computer cannot run says why, takes the focus and is not picked', async () => {
+  const { p, group, chosen, layer } = await page('phone', { options: [{ ...best, recommended: false, off: NO_CARD }, { ...light, recommended: true }] })
+  await still(p, 'talk-setup-no-card')
+  if (behaviour) {
+    const off = group.getByRole('radio', { name: /Best/ })
+    await group.getByText(NO_CARD).click({ force: true })
+    await off.focus()
+    await p.keyboard.press(' ')
+    expect([await off.getAttribute('aria-disabled'), await off.isChecked(), chosen.length, await layer.getByRole('button', { name: 'Download' }).count()]).toEqual(['true', false, 0, 0])
+  }
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('what is here already is changed without a question, and a hub that refuses has no Talk there', async () => {
+  const { p, chosen, pick } = await page('desktop', { state: 'on', strength: 'best', options: [{ ...best, download_gb: 0 }, { ...light, download_gb: 0 }] })
+  await still(p, 'talk-setup-on')
+  if (behaviour) {
+    await pick('Light')
+    await expect.poll(() => chosen).toEqual(['light'])
+    await p.context().close()
+    const q = await f.page('desktop')
+    await f.go(q, `#/c/${f.demo.kimaki.id}`)
+    await health(q, 'desktop')
+    await q.locator('.settings-health-row').first().waitFor()
+    expect(await q.getByRole('radiogroup', { name: 'Talk' }).count()).toBe(0)
+    await q.context().close()
+  } else await p.context().close()
+}, 60_000)

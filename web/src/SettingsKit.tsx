@@ -320,17 +320,18 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
 }
 
 // With `onClear` the group may be left empty: picking the picked option again clears it.
-export function Radios<T extends string>({ name, label, value, options, onChange, onClear, disabled, saving }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; note?: string; swatch?: string }>; onChange?: (id: T) => void; onClear?: () => void; disabled?: boolean; saving?: boolean }) {
+// `off` on an option: why this one cannot be picked here. It stands in place of its note, and the option still takes the focus.
+export function Radios<T extends string>({ name, label, value, options, onChange, onClear, disabled, saving }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; note?: string; swatch?: string; off?: string | null }>; onChange?: (id: T) => void; onClear?: () => void; disabled?: boolean; saving?: boolean }) {
   return (
     <div className="settings-radios" role="radiogroup" aria-label={label} aria-describedby={useItemNote()}>
       {options.map((o) => (
-        <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : ''}`} data-saving={saving || undefined}>
-          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} aria-disabled={saving || undefined} onChange={() => { if (saving) return; haptic('selection'); onChange?.(o.id) }} onClick={() => !saving && value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
+        <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : o.off ? ' disabled off' : ''}`} data-saving={saving || undefined}>
+          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} aria-disabled={saving || Boolean(o.off) || undefined} onChange={() => { if (saving || o.off) return; haptic('selection'); onChange?.(o.id) }} onClick={() => !saving && value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
           <i className="settings-dot" aria-hidden="true" />
           {o.swatch && <i className="settings-swatch" style={{ background: o.swatch }} aria-hidden="true" />}
           <span className="settings-radio-text">
             <span>{o.label}</span>
-            {o.note && <small>{o.note}</small>}
+            {(o.off || o.note) && <small>{o.off || o.note}</small>}
           </span>
         </label>
       ))}
