@@ -40,7 +40,7 @@ export const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
 import { navigationViewer } from './navigation-viewer.ts'
 import { canInvite } from './perms.ts'
-import { failureText } from './failure.ts'
+import { because, failureText } from './failure.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
 export function currentGuild(state: HubState) {
@@ -265,6 +265,7 @@ export function Feedback({ text }: { text: Said | null }) {
 // or a server error leaves the outcome open, so neither is parked as unsaved.
 // Each refusal is kept, unless the target is a single choice (`latestOnly`) made again since: an
 // older choice's answer says nothing about the newer one, whichever opening of the page it came from.
+const EARLIER = 'An earlier change was not saved.'
 const parkedRefusals = new Map<string, string[]>()
 const newest = new Map<string, number>()
 type Said = { ok: boolean; text: string; /** Said to a screen reader only. */ heard?: boolean }
@@ -297,7 +298,7 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
       const parked = parkedRefusals.get(key)
       if (!parked) return
       parkedRefusals.delete(key)
-      say(key, was => parked.reduce((said, why) => alsoRefused(said, `An earlier change was not saved. ${why}`), was))
+      say(key, was => parked.reduce((said, why) => alsoRefused(said, `${EARLIER} ${why}`), was))
     }
     take()
     parkedWatchers.add(take)
@@ -318,13 +319,17 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
       if (done && (!latestOnly || request === latest.current)) say(asked, was => !latestOnly && was && !was.ok ? was : { ok: true, text: done })
       return true
     } catch (e) {
+      // With what was not done named (writes.ts notDoneFor), the hub's own is the cause.
+      const named = e instanceof Error && e.cause instanceof ApiError, hub = named ? e.cause : e
+      const refused = hub instanceof ApiError && hub.status >= 400 && hub.status < 500
       if (target && (showing.current !== asked || viewer !== store.settingsViewer())) {
-        // With what was not done named (writes.ts notDoneFor), the hub's own is the cause.
-        const hub = e instanceof Error && e.cause instanceof ApiError ? e.cause : e
-        if (!replaced() && hub instanceof ApiError && hub.status >= 400 && hub.status < 500) {
+        if (!replaced() && refused) {
           parkedRefusals.set(asked, [...(parkedRefusals.get(asked) ?? []), message(hub)])
           for (const take of [...parkedWatchers]) take()
         }
+      } else if (showing.current === null) {
+        // No page of its own to come back to: said where he is now.
+        if (refused && viewer === store.settingsViewer() && (!latestOnly || request === latest.current)) store.fail(named ? message(e) : because(EARLIER, e))
       } else if (!latestOnly) say(asked, was => alsoRefused(was, message(e)))
       else if (request === latest.current && !replaced()) say(asked, () => ({ ok: false, text: message(e) }))
       return false

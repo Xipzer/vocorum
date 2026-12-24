@@ -278,3 +278,18 @@ test.skipIf(!behaviour)('in the menu of a thread: closed, muted and a favourite 
     await row(p, 'Add to Favorites').waitFor()
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a change refused after he has left its page is said where he is then', async () => {
+  const p = await f.page('desktop')
+  try {
+    const at = await door(p, '**/client/link-previews')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Open settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Privacy$/ }).click()
+    await p.getByRole('switch', { name: 'Link previews' }).click()
+    await p.keyboard.press('Escape')
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+    await at.answer('refuse')
+    await p.getByRole('alert').filter({ hasText: 'An earlier change was not saved. Refused here.' }).waitFor()
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
