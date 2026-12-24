@@ -13,6 +13,7 @@ import { KEEP_ALIVE_MS, trackRequests, type RequestsInFlight } from 'discord-dig
 import net from 'node:net'
 import { createSecureContext } from 'node:tls'
 import { EventEmitter } from 'node:events'
+import { paced } from './paced.ts'
 import type { Duplex } from 'node:stream'
 import { execFile } from 'node:child_process'
 import { tool, WINDOWS } from './platform.ts'
@@ -486,6 +487,7 @@ export class PrivateListener {
     // HTTP/2 for the apps that offer it in ALPN, HTTP/1.1 for everything else (WebSockets too).
     // The compatibility request and response stand in for http's, so every handler is the same.
     const tls = http2.createSecureServer({ ...options, allowHTTP1: true })
+    paced(tls)
     // An HTTP/1.1 connection is kept for longer than the 30 s an app keeps one, so the hub is never
     // the one to let go first and an app in use does not pay for a TLS handshake again. Node's
     // HTTP/1.1 handling of this server reads it from the server, as for an https one.
