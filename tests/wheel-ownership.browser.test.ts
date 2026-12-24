@@ -155,7 +155,7 @@ test('an interrupted wheel that never moves still releases pending rows', async 
 
 for (const moved of [2, 120])
   test(`a ${moved}px touch can request history without changing the list under the finger`, async () => {
-    const { el, follow } = list()
+    const { el, follow, unbind } = list()
     follow.hold(true, { clientX: 110, clientY: 180 })
     follow.moved(el, { timeStamp: 10, touches: [{ clientX: 110, clientY: 180 + moved }] })
     const insert = vi.fn()
@@ -181,6 +181,8 @@ for (const moved of [2, 120])
     }
     expect(insert).toHaveBeenCalledTimes(1)
     expect(follow.state).toBe(moved > 2 ? 'free' : 'end')
+    // What still listens for the end of his fling goes with the pane.
+    unbind()
     expect(vi.getTimerCount()).toBe(0)
   })
 
