@@ -151,6 +151,7 @@ for (const mode of MODES) {
       await (mode === 'phone-app' ? button.tap() : button.click())
       const frames = await filmed(p)
       await cast?.()
+      fs.mkdirSync(shots, { recursive: true })
       fs.writeFileSync(path.join(shots, `21-jump-${mode}.json`), JSON.stringify(frames))
       const sameAsBefore = (fr: Frame) => fr.rows.length === before.length && fr.rows.every((r, i) => r === before[i])
       // Every frame is the old place, untouched, until the one that draws the newest messages.
