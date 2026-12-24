@@ -76,7 +76,7 @@ check('a favourite moves the original channel on both devices and survives a rel
     expect(await group(page, 'Favorites').count()).toBe(0)
     expect(await page.locator(`.sidebar [data-nav="${ids['beta']}"]`).count()).toBe(1)
   }
-  await owner.json(`/client/channels/${ids['beta']}/messages`, { method: 'POST', json: { content: 'ship it' } })
+  await reader.json(`/client/channels/${ids['beta']}/messages`, { method: 'POST', json: { content: 'ship it' } })
   await group(laptop, 'Projects').locator('.channel.unread', { hasText: 'beta' }).waitFor()
   if (shots) await desk.screenshot({ path: path.join(shots, 'favorites-1584.png') })
   await laptop.reload()
