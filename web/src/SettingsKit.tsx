@@ -1,12 +1,12 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ApiError, type HubState } from './api.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { accentInk } from './accent.ts'
-import { focusNow, openerNow } from './layers.ts'
+import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
@@ -76,6 +76,19 @@ export function useEditorReturn() {
     },
     back: () => { if (left.current) left.current.back = true },
   }
+}
+
+/** A phone's head over the page, which a page of its own within a section (a role) names while it is open. */
+export const PageHead = createContext<((title: string | null) => void) | null>(null)
+
+/** Such a page: on a phone the head has its name, and Back leads to the list it came from. */
+export function useInnerPage(title: string, back: () => void) {
+  const head = useContext(PageHead)
+  useLayoutEffect(() => {
+    head?.(title)
+    return () => head?.(null)
+  }, [head, title])
+  useBackEntry(head !== null, back)
 }
 
 export function Page({ title, stacked, children }: { title: string; stacked?: boolean; children: ReactNode }) {

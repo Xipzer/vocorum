@@ -18,7 +18,7 @@ import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
-import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
+import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
 import { idItems } from './developer.ts'
@@ -348,6 +348,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const setHolder = (m: GuildMember, on: boolean) =>
     void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)))
   const current = role.color ? hex(role.color) : null
+  useInnerPage(everyone ? '@everyone' : role.name, onBack)
   return (
     <>
       <button className="settings-back" onClick={onBack}>

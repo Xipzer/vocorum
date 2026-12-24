@@ -45,7 +45,7 @@ import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
@@ -203,6 +203,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     }
   }, [phone, section])
   const pageEntry = useBackEntry(stacked, returnToList)
+  const [inner, setInner] = useState<string | null>(null)
 
   // Modal: the app behind is inert, phone Back and Esc (as the top layer) leave, focus comes back after.
   // In the search field Esc clears what was typed first.
@@ -535,14 +536,16 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} data-away={going || undefined} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
               <header className="settings-phone-head">
                 <SheetDismiss mode="pushed" onClick={() => {
-                  // A pending form (Invite, device rename or sign out) owns Back first.
-                  if (stacked && !pageEntry.isTop()) history.back()
+                  // A page within the section, or a pending form (Invite, device rename or sign out), owns Back first.
+                  if (inner !== null || (stacked && !pageEntry.isTop())) history.back()
                   else returnToList()
                 }} label="Back" />
-                <h1>{items.find((i) => i.id === top)?.label ?? title}</h1>
+                <h1>{inner ?? items.find((i) => i.id === top)?.label ?? title}</h1>
                 {compactFrame ? dismiss : <span />}
               </header>
-              <div className="settings-content">{going ? page.current?.body : children}</div>
+              <PageHead.Provider value={setInner}>
+                <div className="settings-content">{going ? page.current?.body : children}</div>
+              </PageHead.Provider>
             </div>
           )}
         </div>

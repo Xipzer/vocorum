@@ -1899,6 +1899,32 @@ select.settings-input {
 .settings-layer.phone .settings-chips {
   padding-left: 0;
 }
+/* The phone's head has the page's name and leads back. */
+.settings-layer.phone .settings-back {
+  display: none;
+}
+/* A finger takes one role off, not the row under it. */
+@media (pointer: coarse) {
+  .settings-chips {
+    gap: 8px;
+  }
+  .settings-chip,
+  .settings-chip-add {
+    height: 32px;
+    border-radius: var(--r-control);
+  }
+  .settings-chip button {
+    position: relative;
+    width: 24px;
+    height: 32px;
+    margin-right: -8px;
+  }
+  .settings-chip button::before {
+    content: '';
+    position: absolute;
+    inset: -4px -6px -4px -8px;
+  }
+}
 
 /* States pass: switch, radios and fields follow the shared specs. */
 .settings-switch:focus-visible {
