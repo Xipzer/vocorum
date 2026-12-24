@@ -30,8 +30,9 @@ number that does not exist. Its words differ only by whether others read the ask
 2. `from` is named, and it is a chat where that machine's own agent works.
 3. Then one of:
    - everybody who can open `from` may read the thread. In a chat only the owner reads this is always so. Members, guests with whom
-     it is shared, and who reads it on Discord are all asked for; when it is shown in a Discord channel the hub does not have, that is
-     not known, and this does not hold;
+     it is shared, and who reads it on Discord are all asked for; when it is shown in a Discord channel the hub does not have, everybody
+     in the chat's server is asked for. That needs its computer to say that the copy is in that server; else who reads it is not
+     known, and this does not hold;
    - a person who may read the thread named it in `from` himself in the last 24 hours, and nobody who may not read it has written
      there since. By link, `#` or number; or in his last message by its full name, when that has more than one word and he can read
      only one thread of that name. A voice note counts by the words his machine wrote under it, a message typed on Discord from when

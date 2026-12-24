@@ -50,7 +50,8 @@ type Row = Awaited<ReturnType<Hub['twin']['prisma']['message']['findMany']>>[num
 // another chat, whose agent then asked this one (questions.ts); `via`: which one, unless there were several.
 type Said = { userId: string; words: string; at: number; last?: boolean; behind?: true; via?: string | undefined } | { echo: string; at: number }
 // `within`: the target is a chat of the same computer, also a channel an agent works in.
-type Asking = { chat: Channel; readers: string[]; elsewhere: boolean; said: () => Promise<Said[]>; within?: boolean }
+// `beyond`: who is among the readers only because it is shown somewhere in this server's Discord.
+type Asking = { chat: Channel; readers: string[]; beyond: string[]; elsewhere: boolean; said: () => Promise<Said[]>; within?: boolean }
 // What somebody may do in the target: read it, or give its agent orders.
 type Right = 'read' | 'drive'
 // Whoever a bot wrote out words for and nobody here is known by that name: never somebody who may.
@@ -163,7 +164,9 @@ export class ThreadReading {
 
   private async look(chat: Channel, since?: number): Promise<Asking> {
     let said: Promise<Said[]> | undefined
-    return { chat, readers: await this.readers(chat), elsewhere: await this.elsewhere(chat), said: () => (said ??= this.said(chat, since)) }
+    const [open, shown] = await Promise.all([this.readers(chat), this.elsewhere(chat)])
+    const beyond = shown === 'server' ? (await this.members(chat)).filter((userId) => !open.includes(userId)) : []
+    return { chat, readers: [...open, ...beyond], beyond, elsewhere: shown === 'unknown', said: () => (said ??= this.said(chat, since)) }
   }
 
   // The servers of the computers the owner does not trust in full: nothing of theirs is read from outside either.
@@ -174,19 +177,24 @@ export class ThreadReading {
 
   /** The people who can open this chat. */
   private async readers({ id, guildId }: Pick<Channel, 'id' | 'guildId'>) {
-    const members = await this.prisma.guildMember.findMany({ where: { guildId: guildId!, user: { bot: false } }, select: { userId: true } })
-    const people = [...new Set([...members.map((m) => m.userId), ...this.hub.guests.all()])]
+    const people = [...new Set([...(await this.members({ guildId })), ...this.hub.guests.all()])]
     const open = await Promise.all(people.map((userId) => this.hub.access.can(userId, id, 0n)))
     return people.filter((_, i) => open[i])
   }
 
+  private async members({ guildId }: Pick<Channel, 'guildId'>) {
+    return (await this.prisma.guildMember.findMany({ where: { guildId: guildId!, user: { bot: false } }, select: { userId: true } })).map((m) => m.userId)
+  }
+
   // Shown on Discord in a channel this hub does not have, so who reads it there is not known here. (One it has keeps its
-  // number, and its server's members are members here.)
-  private async elsewhere({ id, parentId }: Channel) {
+  // number, and its server's members are members here.) 'server': its computer says that it is in the chat's own server, so
+  // at most everybody there does.
+  private async elsewhere({ id, parentId, guildId }: Channel): Promise<'server' | 'unknown' | null> {
     const channel = parentId ?? id
     const beside = (await this.hub.twin.channels.all()).filter((c) => c.id === id || c.parentId === channel).map((c) => c.id)
-    const { rows } = await this.hub.store.db.execute({ sql: 'SELECT 1 FROM thread_copies WHERE thread IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM mirrored_channels WHERE channel_id = ?) LIMIT 1', args: [JSON.stringify(beside), channel] })
-    return rows.length > 0 && (await this.hub.discordCopy.copies(id, parentId))
+    const { rows } = await this.hub.store.db.execute({ sql: 'SELECT DISTINCT server FROM thread_copies WHERE thread IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM mirrored_channels WHERE channel_id = ?)', args: [JSON.stringify(beside), channel] })
+    if (!rows.length || !(await this.hub.discordCopy.copies(id, parentId))) return null
+    return rows.every((r) => r['server'] === guildId) ? 'server' : 'unknown'
   }
 
   // A guest reads only what was shared with him, and that can be a part of a thread: never enough.
@@ -210,11 +218,11 @@ export class ThreadReading {
   /** 'all': everybody who reads the chat may read the thread; to `drive` it: everybody who writes in the chat may give its agent
    * orders. 'pointed': somebody who may named it there, and nobody who may not has written there since. */
   private async may(asking: Asking, target: Channel | null, right: Right = 'read'): Promise<'all' | 'pointed' | null> {
-    const { chat, readers, elsewhere } = asking
+    const { chat, readers, beyond, elsewhere } = asking
     if (!target?.guildId || (!THREAD_TYPES.has(target.type) && !asking.within) || !this.hub.guildIds.has(target.guildId) || (await this.apart()).has(target.guildId)) return null
     if (target.id === chat.id) return 'all'
     // On its own computer somebody whose words this agent never gets does not count: most sends there are the agents' own.
-    const writes = right === 'read' ? readers.map(() => true) : await Promise.all(readers.map((userId) => (asking.within ? this.canDrive(userId, chat) : this.hub.access.can(userId, chat.id, P.SEND_MESSAGES_IN_THREADS))))
+    const writes = right === 'read' ? readers.map(() => true) : await Promise.all(readers.map((userId) => beyond.includes(userId) || (asking.within ? this.canDrive(userId, chat) : this.hub.access.can(userId, chat.id, P.SEND_MESSAGES_IN_THREADS))))
     const those = readers.filter((_, i) => writes[i])
     if (!elsewhere && (those.length || asking.within) && (await Promise.all(those.map((userId) => this.able(userId, target, right)))).every(Boolean)) return 'all'
     return this.pointed(asking, target, right)

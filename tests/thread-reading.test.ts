@@ -321,6 +321,25 @@ test('a chat that is shown in a Discord channel the hub does not have: who reads
   await t.hub.store.db.execute('DELETE FROM thread_copies')
 })
 
+test('shown in a Discord channel the hub does not have, but in the same server: everybody of that server counts as a reader', async () => {
+  const { parent_id } = await api(desk, `/channels/${desk.project}`)
+  const back = (await owner.json(`/client/guilds/${desk.guild}/channels`, { method: 'POST', json: { name: 'back-room', type: 0, parent_id, permission_overwrites: [{ id: desk.guild, type: 0, allow: '0', deny: '1024' }] } })).id
+  const from = await thread({ ...desk, project: back }, 'copied nearby'), target = await thread(laptop, 'Known Readers Only Too')
+  await t.hub.discordCopy.set('hub', true)
+  const copied = async (server?: string) => {
+    expect((await call(desk, '/hub/mirror/thread-copies', { copies: [{ copy: '1300000000000000010', thread: from, ...(server && { server }) }] }, 'PUT')).status).toBe(200)
+    return (await read(desk, target, from)).status
+  }
+  expect([await copied(), await copied('1300000000000000999'), await copied(desk.guild)]).toEqual([404, 404, 200])
+  // A computer that does not say it takes nothing back.
+  expect(await copied()).toBe(200)
+  // Here he cannot open the chat that asks; there he can.
+  await withFriend()
+  expect((await read(desk, target, from)).status).toBe(404)
+  await t.hub.store.db.execute('DELETE FROM thread_copies')
+  expect((await read(desk, target, from)).status).toBe(200)
+})
+
 test('a voice note names it too: its words are the reply his computer wrote under it', async () => {
   await withFriend()
   const from = await thread(desk, 'spoken'), target = await thread(laptop, 'Garden Lights Fixer', 'lamps')

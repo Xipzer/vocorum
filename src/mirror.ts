@@ -221,9 +221,10 @@ export class Mirror {
     return new Map(rows.map((r) => [String(r['copy']), String(r['thread'])] as const).filter(([copy]) => !here.has(copy)))
   }
 
-  // PUT /hub/mirror/thread-copies {copies: [{copy, thread}]}: the Discord threads that show the
+  // PUT /hub/mirror/thread-copies {copies: [{copy, thread, server?}]}: the Discord threads that show the
   // machine's hub threads. Each hub thread must be a thread of the machine's servers; a copy the
   // hub already has must sit in the same channel, or have come from Discord in the same server.
+  // `server`: the Discord server the copy is in, which decides who can read it (thread-reading.ts).
   private async threadCopies(machine: string, body: Record<string, unknown>) {
     const list = Array.isArray(body['copies']) ? body['copies'] : null
     if (!list || list.length > 1000) throw new HttpError(400, 'copies must be a list of up to 1000 {copy, thread}')
@@ -231,10 +232,10 @@ export class Mirror {
       if (typeof value === 'string' && /^\d{1,20}$/.test(value)) return value
       throw new HttpError(400, `${name} must be a thread id`)
     }
-    const pairs = list.map((p, i) => ({ copy: id((p as Record<string, unknown>)?.['copy'], `copies[${i}].copy`), thread: id((p as Record<string, unknown>)?.['thread'], `copies[${i}].thread`) }))
+    const pairs = list.map((p, i) => ({ copy: id((p as Record<string, unknown>)?.['copy'], `copies[${i}].copy`), thread: id((p as Record<string, unknown>)?.['thread'], `copies[${i}].thread`), server: (p as Record<string, unknown>)['server'] === undefined ? null : id((p as Record<string, unknown>)['server'], `copies[${i}].server`) }))
     let added = 0
     const servers = new Map<string, string | null>()
-    for (const { copy, thread } of pairs) {
+    for (const { copy, thread, server } of pairs) {
       if (copy === thread) continue
       const hubThread = await this.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, guildId: true, parentId: true } })
       if (!hubThread || !THREAD_TYPES.has(hubThread.type)) throw new HttpError(404, `Unknown hub thread ${thread}`)
@@ -246,6 +247,7 @@ export class Mirror {
       servers.set(copy, hubThread.guildId)
       const done = await this.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, ?) ON CONFLICT(copy) DO NOTHING', args: [copy, thread, Date.now()] })
       added += done.rowsAffected
+      if (server) await this.hub.store.db.execute({ sql: 'UPDATE thread_copies SET server = ? WHERE copy = ? AND thread = ? AND server IS NOT ?', args: [server, copy, thread, server] })
     }
     // The row on Discord can come in before the link. The machine names all its copies at every hello, so what is missed here goes then.
     // Only Discord's own row, in the server of the hub thread (its channel can be another one there): not one made here that has an echo there.

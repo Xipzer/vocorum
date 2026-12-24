@@ -46,7 +46,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS thread_copies (
     copy TEXT PRIMARY KEY,
     thread TEXT NOT NULL,
-    at INTEGER NOT NULL
+    at INTEGER NOT NULL,
+    server TEXT
   )`,
   // Channels and categories made on the hub (settings.ts createChannel): only these can be test fixtures.
   'CREATE TABLE IF NOT EXISTS hub_made (channel_id TEXT PRIMARY KEY, at INTEGER NOT NULL)',
@@ -523,6 +524,7 @@ export class HubStore {
     await this.addColumn('device_apps', 'ui', 'TEXT')
     // A desktop app's Update automatically switch (1 on, 0 off), when the app says.
     await this.addColumn('device_apps', 'auto_update', 'INTEGER')
+    await this.addColumn('thread_copies', 'server', 'TEXT')
     // The row open access signs this computer's browsers in as. Before the mark it was found
     // by its name; a paired browser always has a passkey, so a passkey-less one is that row.
     if (await this.addColumn('devices', 'local', 'INTEGER NOT NULL DEFAULT 0'))
