@@ -30,7 +30,7 @@ async function fixture(ordered: boolean, run: (state: {
     access: { can: async (viewer: string, thread: string) => viewer === 'all' || (viewer === 'limited' && thread === '101'), fixture: async () => false },
     relativize: (text: string) => text,
     machineInGuild: async () => true,
-    machineLive: { helloed() {} }, inbox: { async hello() {} }, channelAgents: { async hello() {} }, agentChats: { async hello() {}, has: () => true },
+    machineLive: { helloed() {} }, inbox: { async hello() {} }, questions: { async hello() {} }, channelAgents: { async hello() {} }, agentChats: { async hello() {}, has: () => true },
     carried: { spoke() {} },
     sessions: { checkMachines() {}, activity: { forget() {} }, list: () => [], summaryOf: () => ({ machine: 'local' }), queueChanged: (threads: string[]) => changes.push(threads) },
   } as unknown as Hub
