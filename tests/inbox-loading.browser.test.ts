@@ -3,6 +3,7 @@ import type { Locator } from 'playwright-core'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-in-view.ts'
 import { wholeState } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -413,3 +414,32 @@ for (const size of ['desktop', 'phone', 'tablet'] as const) {
     } finally { release(); await p.context().close() }
   }, 60_000)
 }
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: with the hub out of reach the mentions he has stay, and only the app says that it is away`, async () => {
+  await f.demo.kimaki.send(`<@${f.owner}> the preview is up`)
+  const p = await f.page(size)
+  try {
+    const hub = await hubGap(f, p)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+    const panel = p.locator('.inbox-panel'), mention = panel.getByText('the preview is up').first()
+    const open = async () => {
+      await p.locator('.inbox-button:visible').first()[size === 'phone' ? 'tap' : 'click']()
+      if (size === 'desktop') await panel.getByRole('tab', { name: 'Mentions' }).click()
+    }
+    await open()
+    await mention.waitFor()
+    if (size === 'phone') await p.goBack(); else await p.keyboard.press('Escape')
+    await panel.waitFor({ state: 'detached' })
+    await hub.away()
+    await p.locator('.offline-notice').first().waitFor()
+    await open()
+    await mention.waitFor()
+    await p.waitForTimeout(500)
+    expect(await panel.getByRole('alert').count()).toBe(0)
+    await f.demo.kimaki.send(`<@${f.owner}> and the notes are in`)
+    await hub.back()
+    await panel.getByText('and the notes are in').first().waitFor()
+    expect(await mention.isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -1,21 +1,21 @@
 // What a surface read last, so that opening it again shows it at once while it is read anew. Kept while the app
 // runs, for this reader and the grant it was read under: another account or a change of access leaves nothing of it
-// to show. A lost connection alone does not: what is of one chat stays while he may do there what he could then,
-// as the chat's own messages do.
+// to show. A lost connection alone does not: what is of one chat, or of several, stays while he may do in each of them
+// what he could then, as a chat's own messages do.
 import { useEffect } from 'react'
 import { ApiError, type DeviceInfo, type SecretInfo } from './api.ts'
 import { store } from './store.ts'
 
 export { useWhenBack } from './hub-away.ts'
 
-type Entry<T> = { value: T; access?: number; viewer?: number; chat?: string; allowed?: string }
+type Entry<T> = { value: T; access?: number; viewer?: number; chats?: readonly string[]; allowed?: ReadonlyArray<string | undefined> }
 
 /** The hub said no: what is kept of it goes. Any other failure says nothing about what is there. */
 export const refused = (e: unknown) => e instanceof ApiError && [401, 403, 404].includes(e.status)
-const allowed = (chat: string | undefined) => (chat ? store.channel(chat)?.permissions : undefined)
-/** Not while access is being checked, and only a chat that is still there with the same rights. */
-const stands = (entry: Entry<unknown>) => entry.viewer === store.data.viewerVersion && (entry.access === store.data.accessVersion ||
-  (!store.data.pendingAccess && entry.allowed !== undefined && allowed(entry.chat) === entry.allowed))
+const allowed = (chats: readonly string[] | undefined) => chats?.map((chat) => store.channel(chat)?.permissions)
+/** Not while access is being checked, and only where every chat it is of is still there with the same rights. */
+const stands = (entry: Entry<unknown>) => Boolean(entry.viewer === store.data.viewerVersion && (entry.access === store.data.accessVersion ||
+  (!store.data.pendingAccess && entry.allowed?.length && allowed(entry.chats)!.every((now, i) => now !== undefined && now === entry.allowed![i]))))
 
 /** `most`: how many are kept; the one used longest ago goes first. */
 export function known<T>(most = 40) {
@@ -25,7 +25,7 @@ export function known<T>(most = 40) {
     // As the store lets go of its own lists on these.
     store.onEvent((type, data) => {
       if (type === 'ACCESS_CHANGED' || type === 'CHANNEL_PERMISSIONS_UPDATE' || type === 'GUILD_MEMBER_REMOVE') held.clear()
-      else if (type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE') for (const [key, entry] of held) if (entry.chat === data.id) held.delete(key)
+      else if (type === 'CHANNEL_DELETE' || type === 'THREAD_DELETE') for (const [key, entry] of held) if (entry.chats?.includes(data.id)) held.delete(key)
     })
   }
   return {
@@ -36,10 +36,11 @@ export function known<T>(most = 40) {
       // A check that is under way may give it back.
       if (!store.data.pendingAccess) held.delete(key)
     },
-    /** `chat`: the one it is all of. */
-    set(key: string, value: T, chat?: string) {
+    /** `of`: the chat, or the chats, it is all of. */
+    set(key: string, value: T, of?: string | readonly string[]) {
+      const chats = typeof of === 'string' ? [of] : of
       held.delete(key)
-      held.set(key, { value, access: store.data.accessVersion, viewer: store.data.viewerVersion, chat, allowed: allowed(chat) })
+      held.set(key, { value, access: store.data.accessVersion, viewer: store.data.viewerVersion, chats, allowed: allowed(chats) })
       if (held.size > most) held.delete(held.keys().next().value!)
     },
     drop(key: string) { held.delete(key) },

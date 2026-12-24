@@ -39,7 +39,7 @@ import { mayShare } from './guests/guests.ts'
 import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { failureText, because } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
-import { onBack, orNotDone } from './hub-away.ts'
+import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindSaid, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
@@ -664,8 +664,10 @@ function useMentions(guildId?: string, channelId?: string) {
   // The rows stand while they are read again, without those of a chat the hub no longer lets him read.
   const chats = useStore((d) => (d.keptAt === undefined ? d.state : null), sameButCounts)
   const mentions = useMemo(() => (read && chats && !read.every(m => readable(store.channel(m.channel.id))) ? read.filter(m => readable(store.channel(m.channel.id))) : read), [read, chats])
-  useEffect(() => { if (mentions) mentionLists.set(place, mentions) }, [mentions])
-  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { if (mentions) mentionLists.set(place, mentions, [...new Set(mentions.map((m) => m.channel.id))]) }, [mentions])
+  const [failure, setError] = useState<string | null>(null)
+  // The rows he has say enough while the app itself says that the hub is away.
+  const away = useAwaySaid(), error = away && mentions?.length ? null : failure
   const seen = useStore((d) => d.seen)
   const canDismiss = useStore((d) => d.state?.features?.includes(DISMISS_FEATURE) === true)
   const [again, setAgain] = useState(0)
@@ -1471,7 +1473,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const listStatus = (key: typeof lists[number]) => {
     const status = reads?.[key]
     if (!status || status === 'ready') return null
-    return <InboxRead error={status === 'failed' ? `Could not load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
+    return <InboxRead error={status === 'failed' ? `Couldn't load ${key}.` : null} retry={() => void store.loadInboxList(key).catch(() => {})} />
   }
   const failed = lists.find(key => reads?.[key] === 'failed')
   const pending = lists.some(key => reads?.[key] === 'loading')
