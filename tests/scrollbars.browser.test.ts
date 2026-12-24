@@ -81,9 +81,10 @@ test.skipIf(!classic)('classic bars paint only the thumb on each axis, including
       sample.scrollTo(300, 200)
       return [sample.offsetWidth - sample.clientWidth, sample.offsetHeight - sample.clientHeight]
     })
-    expect(gutter).toEqual([10, 10])
+    // The one at the side stands in the lane of the list.
+    expect(gutter).toEqual([8, 10])
     // The thumb is in the middle: arrow buttons would leave marks at both ends.
-    expect(await track(p, 695, 100, 190)).toMatch(/^\.{30,}x{30,}\.{30,}$/)
+    expect(await track(p, 696, 100, 190)).toMatch(/^\.{30,}x{30,}\.{30,}$/)
     expect(await track(p, 400, 295, 290, true)).toMatch(/^\.{30,}x{30,}\.{30,}$/)
   } finally { await p.context().close() }
 }, 20_000)

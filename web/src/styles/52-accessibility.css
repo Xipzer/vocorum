@@ -61,6 +61,11 @@
   left: calc(env(safe-area-inset-left) + 8px);
   transform: none;
 }
+/* On a computer a scrollbar takes room. A list whose rows keep one inset all round gives it that room out of the
+   inset: a lane at its end, there whether the list scrolls or not, so its rows end at the same place either way
+   and nothing moves as a list grows too long. Such a list says `overflow-y: var(--lane-y)` and takes `--lane`
+   off its padding at the end; the lane's bar is Discord's thin one. One whose rows run from edge to edge sets
+   `--lane-y: auto`. */
 /* Keep the platform controls in contrast modes. Give each scrollport its own
    colour so an idle history doesn't also hide the bars of its descendants. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
@@ -94,15 +99,16 @@
       ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
         background-color: var(--text-muted);
       }
+      :root[data-lane] { --lane: 8px; --lane-y: scroll; }
+      :where(.channel-list, .panel-body, .modal-body, .queue-rows, .settings-side, .settings-main, .settings-body, .self-flyout, .commands-list, .switcher-list, .forward-list, .forum-posts, .reactions-tabs, .reactions-users, .settings-phone-list, .settings-layer.phone .settings-content) {
+        &::-webkit-scrollbar { width: var(--lane); }
+        &::-webkit-scrollbar-track { margin-block: 4px; }
+        &::-webkit-scrollbar-thumb { border-width: 2px 3px 2px 1px; border-radius: 3px 5px 5px 3px / 4px; }
+      }
       @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
         /* Use the existing right inset. WebKit ignores a stable gutter for a
            short list with styled parts, so reserve this lane even then. */
-        .channel-list { overflow-y: scroll; padding-right: 0; }
-        .channel-list::-webkit-scrollbar { width: var(--list-inset); }
-        .channel-list::-webkit-scrollbar-thumb {
-          border-width: 2px 3px 2px 1px;
-          border-radius: 3px 5px 5px 3px / 4px;
-        }
+        :where(:root[data-lane]) .channel-list { overflow-y: scroll; padding-right: 0; }
         .composer::-webkit-scrollbar { width: 7px; }
         .composer::-webkit-scrollbar-thumb { border-width: 0 3px 0 0; min-height: 40px; }
       }

@@ -21,7 +21,7 @@
 .inbox-card .inbox-by .title-age { margin: 0; }
 .inbox-card .cm-row .cm-main { background: transparent; }
 .inbox-card .unread-more { display: block; margin-left: var(--words); padding: 0; text-align: left; }
-.inbox-panel .panel-body { overflow-y: auto; min-height: 0; }
+.inbox-panel .panel-body { min-height: 0; }
 .inbox-place { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; text-align: left; }
 .inbox-server { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 12px; background: var(--bg-1); overflow: hidden; }
 .inbox-server img { width: 100%; height: 100%; object-fit: cover; }
@@ -85,7 +85,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .panel-tabs { width: 100%; height: 100%; gap: 8px; }
   & .panel-tabs .tab { flex: 1; min-width: 0; font: 600 14px/20px var(--font); padding: 0 0 8px; }
   & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent-mark)); }
-  & .panel-body { padding: 16px; }
+  & .panel-body { padding: 16px calc(16px - var(--lane)) 16px 16px; }
   & .panel-body > .panel-section:first-child { margin-top: 0; }
   & :is(.inbox-card,.result.thread-row) { border-radius: var(--r-group); background: var(--inbox-row); border: 1px solid var(--line-raised); }
   & .inbox-card { --words: 72px; margin: 0 0 16px; padding: 0; }
@@ -108,7 +108,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
    440pt wide): rows 24 in, a round 48 avatar, the sentence 17 after it in 16/20 with the verb bold,
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
    lines, 30 between rows. Recent Activity heads the list in the muted 15. */
-.panel-body.notifications { padding: 0; }
+.panel-body.notifications { --lane-y: auto; padding: 0; }
 /* Its title is a screen's, Discord's 20 bold (size-phone-discord.md: "Messages", "Notifications"), as the
    Inbox's on an iPad already is (26-review-pass.css). */
 .inbox-panel .panel-head .panel-title { font: 700 20px/24px var(--font); }

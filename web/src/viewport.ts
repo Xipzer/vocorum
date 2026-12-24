@@ -30,6 +30,20 @@ export function markDesktop() {
   mark()
   media.addEventListener('change', mark)
 }
+/** `html[data-lane]` where a list's scrollbar takes room, for the lane a list keeps for it (52-accessibility.css). An
+ *  iPad with a mouse is asked like a computer, and draws its bars over the page all the same. */
+export function markLane() {
+  const media = window.matchMedia('(hover: hover) and (pointer: fine)')
+  const mark = () => {
+    const box = document.createElement('div')
+    box.style.cssText = 'position:absolute;visibility:hidden;width:50px;height:50px;overflow-y:scroll'
+    document.body.append(box)
+    document.documentElement.toggleAttribute('data-lane', media.matches && box.offsetWidth > box.clientWidth)
+    box.remove()
+  }
+  mark()
+  media.addEventListener('change', mark)
+}
 
 /** Reduced motion, from the system or the switch (motion.ts), kept in step. */
 export const useReducedMotion = () => useSyncExternalStore(onReducedMotion, reducedMotion)

@@ -20,7 +20,7 @@ import { letGoMoved } from './let-go.ts'
 import { playFromBlobs } from './linux-media.ts'
 import { installAppLock } from './AppLock.tsx'
 import { installHubFresh, linuxApp, native } from './native.ts'
-import { markDesktop } from './viewport.ts'
+import { markDesktop, markLane } from './viewport.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
@@ -42,6 +42,7 @@ installAppMenu()
 installHubFresh()
 installAppLock()
 markDesktop()
+markLane()
 installRegionFocus()
 installEmojiCopy()
 if (linuxApp) playFromBlobs()

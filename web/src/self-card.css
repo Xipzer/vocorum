@@ -1,6 +1,6 @@
 .menu-pop.self-card { width: min(304px, 90vw); right: auto; overflow: visible; padding: 0; border-radius: var(--pop-menu-r, var(--r-group)); }
-.self-body { max-height: calc(100dvh - 124px); overflow-y: auto; padding: 0 12px 12px; border-radius: inherit; }
-.self-card .self-flyout { position: absolute; left: calc(100% + 8px); bottom: 0; max-height: calc(100dvh - 124px); overflow-y: auto; width: 288px; padding: 8px; background: var(--sheet); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); }
+.self-body { max-height: calc(100dvh - 124px); overflow-y: auto; scrollbar-width: none; padding: 0 12px 12px; border-radius: inherit; }
+.self-card .self-flyout { position: absolute; left: calc(100% + 8px); bottom: 0; max-height: calc(100dvh - 124px); overflow-y: var(--lane-y); width: 288px; padding: 8px calc(8px - var(--lane)) 8px 8px; background: var(--sheet); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); }
 .self-banner { height: 92px; margin-inline: -12px; background: var(--accent); }
 .self-card .self-face { --dot: 14px; --dot-x: 9px; --dot-y: 9px; --dot-cut: 4px; --dot-inset: 6px; position: relative; width: 88px; height: 88px; margin: -44px 0 8px; padding: 6px; border-radius: 50%; background: inherit; }
 .self-card .self-body { background: inherit; --menu-surface: var(--fill-hover); }

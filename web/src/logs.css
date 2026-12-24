@@ -42,7 +42,7 @@
 .log-picked > .button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; background: var(--fill-control-hover); font: 500 13px/18px var(--font); padding: 0 10px; }
 .log-picked > .icon-button { flex: none; width: 28px; height: 28px; }
 /* The lines take the panel's height, and only they scroll. */
-.dashboard-panel .panel-body.logs-tab { display: flex; flex-direction: column; overflow: hidden; padding-top: 12px; }
+.dashboard-panel .panel-body.logs-tab { --lane: 0px; display: flex; flex-direction: column; overflow: hidden; padding-top: 12px; }
 .dashboard-panel .logs-tab > .log { flex: 1; }
 /* An error stands as high as on the other tabs. */
 .dashboard-panel .logs-tab > .log > .panel-pad { padding-top: 4px; }

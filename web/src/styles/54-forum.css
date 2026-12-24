@@ -2,11 +2,11 @@
 .forum-posts {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: var(--lane-y);
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px;
+  padding: 16px calc(16px - var(--lane)) 16px 16px;
 }
 .forum-post {
   display: flex;

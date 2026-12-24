@@ -21,8 +21,8 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 8px 8px 0;
-  overflow: hidden auto;
+  padding: 8px calc(8px - var(--lane)) 0 8px;
+  overflow: hidden var(--lane-y);
   overscroll-behavior: contain;
 }
 /* A picture with no image keeps its circle on the lighter fill, in the list, its tabs and the header. */
@@ -350,6 +350,7 @@
   /* The picker: a 32 heading (12 clock, 14 muted words), 48 rows (a 32 picture 16 in, the bold 16
      name over its 12 description, the app's 14 name 16 from the right) and the 49 tab bar. */
   .commands-list {
+    --lane-y: auto;
     padding: 0;
   }
   .commands-head {

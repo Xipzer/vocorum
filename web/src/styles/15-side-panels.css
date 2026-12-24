@@ -147,8 +147,8 @@
 }
 .panel-body {
   flex: 1;
-  overflow-y: auto;
-  padding: 4px 8px 16px;
+  overflow-y: var(--lane-y);
+  padding: 4px calc(8px - var(--lane)) 16px 8px;
   overscroll-behavior: contain;
   /* A name, path or command with no space in it breaks at the drawer's edge. It ran past the edge,
      and the body, which scrolls up and down, then scrolled sideways too (Services, Scheduled,
@@ -523,7 +523,7 @@ mark {
 .sheet-layer.phone .panel-sheet > .side-panel { position: static; width: auto; min-height: 100%; padding: 0; background: none; }
 .sheet-layer.phone .panel-sheet > .side-panel > .panel-head { position: sticky; top: 0; z-index: 1; height: var(--header); padding: 0 8px 0 4px; border-bottom-color: transparent; background: var(--sheet); }
 .sheet-layer.phone .panel-sheet > .side-panel > .panel-head > .panel-back { display: inline-grid; }
-.sheet-layer.phone .panel-sheet .panel-body { flex: none; overflow: visible; padding-bottom: 0; }
+.sheet-layer.phone .panel-sheet .panel-body { --lane: 0px; flex: none; overflow: visible; padding-bottom: 0; }
 /* Members on the page opens with Discord's Invite Members row: a grouped card the width of the
    page's 16px insets (the body adds its own 8px), its icon, words and a chevron. It is a button, so
    one step lighter than the cards of members under it, with an edge: 58 tall, 24 under the tabs' rule. */

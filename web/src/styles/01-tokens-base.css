@@ -337,6 +337,10 @@
   --dialog-w: 442px;
   --dialog-pad-head: 16px 24px 0;
   --dialog-pad-body: 8px 24px 0;
+  --dialog-pad-side: 24px;
+  /* The room a list keeps at its end for a scrollbar that takes any (52-accessibility.css). */
+  --lane: 0px;
+  --lane-y: auto;
   --dialog-pad-foot: 16px 24px;
   /* A menu row: 34 (8 around an 18 line); a phone's action-sheet row: 56. */
   --menu-item-h: 34px;

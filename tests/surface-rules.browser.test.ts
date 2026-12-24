@@ -22,11 +22,11 @@ const needless = (p: Page) => p.evaluate(() => {
     const wide = el.scrollWidth - el.clientWidth, tall = el.scrollHeight - el.clientHeight
     const name = `${el.tagName.toLowerCase()}.${el.className}`
     if (style.scrollbarWidth === 'none') continue
-    // The list of channels keeps an empty, unseen lane for its bar (52-accessibility.css).
+    // A list may keep an empty, unseen lane for its bar (`--lane-y`, 52-accessibility.css).
     // A bar for a rounding, not for content.
     if (scrolls(style.overflowX) && wide > 0 && wide < 4) out.push(`${name}: sideways by ${wide}`)
     if (scrolls(style.overflowY) && tall > 0 && tall < 4) out.push(`${name}: down by ${tall}`)
-    if ((style.overflowX === 'scroll' && !wide || style.overflowY === 'scroll' && !tall) && !el.matches('.channel-list')) out.push(`${name}: a bar with nothing to scroll`)
+    if ((style.overflowX === 'scroll' && !wide || style.overflowY === 'scroll' && !tall && getComputedStyle(el, '::-webkit-scrollbar').width !== style.getPropertyValue('--lane'))) out.push(`${name}: a bar with nothing to scroll`)
     // What scrolls down and also goes sideways is a page or a list with something too wide in it.
     if (scrolls(style.overflowX) && scrolls(style.overflowY) && wide >= 4 && tall >= 4 && !el.closest('pre, code, table, textarea')) out.push(`${name}: a page that also goes sideways, by ${wide}`)
   }
@@ -73,6 +73,60 @@ for (const [name, size] of [['a wide window', { width: 1440, height: 900 }], ['a
     } finally { await p.context().close() }
   }, 90_000)
 }
+
+// A bar that takes room takes it out of the list's own inset: the rows end as far in as they begin, and do not move
+// as the list grows too long for its box.
+test.skipIf(!classic)('a list keeps its rows in place with and without a scrollbar', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  const sides = (list: string, inner?: string) => p.locator(list).last().evaluate((el, inner) => {
+    const read = () => {
+      const box = el.getBoundingClientRect(), rows = inner ? [...el.querySelectorAll(inner)] : [...el.children].filter((c) => c.getBoundingClientRect().width > el.clientWidth * 0.5)
+      return [Math.min(...rows.map((c) => c.getBoundingClientRect().left - box.left)), Math.min(...rows.map((c) => box.right - c.getBoundingClientRect().right))].map(Math.round)
+    }
+    const short = read(), pad = document.createElement('div'), { height, maxHeight } = (el as HTMLElement).style
+    Object.assign((el as HTMLElement).style, { height: `${el.getBoundingClientRect().height}px`, maxHeight: 'none' })
+    pad.style.cssText = 'flex:none;height:4000px;width:1px'
+    el.append(pad)
+    const long = read(), scrolls = el.scrollHeight > el.clientHeight
+    pad.remove()
+    Object.assign((el as HTMLElement).style, { height, maxHeight })
+    return { short, long, scrolls }
+  }, inner)
+  const look = async (name: string, list: string, inset: number, inner?: string) => {
+    await p.locator(list).last().waitFor()
+    await p.waitForTimeout(200)
+    expect.soft(await sides(list, inner), name).toEqual({ short: [inset, inset], long: [inset, inset], scrolls: true })
+  }
+  const shut = async (what: string) => { await p.keyboard.press('Escape'); await p.locator(what).waitFor({ state: 'detached' }) }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    for (const name of ['Agents', 'Machines', 'Inbox']) {
+      await p.getByRole('button', { name: new RegExp(`^${name}`) }).first().click()
+      await look(name, '.side-panel.popout .panel-body', 16)
+      await shut('.side-panel.popout')
+    }
+    await p.keyboard.press('Control+k')
+    await look('quick switcher', '.switcher-list', 20)
+    await shut('.switcher-list')
+    await p.locator('.sidebar .side-title').click()
+    await p.getByRole('menuitem', { name: /^Create channel$/i }).click()
+    await look('a dialog', '.modal-body', 24)
+    await shut('.overlay')
+    await p.getByRole('button', { name: 'Open settings' }).first().click()
+    await look('the pages of Settings', '.settings-side', 16, '.settings-nav-item')
+    // The column stands in the middle, on a page that scrolls and on one that does not.
+    const column = async () => (await p.locator('.settings-content').boundingBox())!.x
+    await p.locator('.settings-nav-item', { hasText: 'My Account' }).click()
+    const at = await column()
+    for (const page of ['Devices', 'Notifications', 'Keybinds']) {
+      await p.locator('.settings-nav-item', { hasText: page }).click()
+      await p.waitForTimeout(200)
+      expect.soft(await column(), page).toBe(at)
+    }
+    const body = (await p.locator('.settings-body').boundingBox())!, content = (await p.locator('.settings-content').boundingBox())!
+    expect.soft(content.x - body.x).toBeCloseTo(body.x + body.width - content.x - content.width, 0)
+  } finally { await p.context().close() }
+}, 90_000)
 
 // The distance from one row to the next on Discord's desktop app at its default density
 // (parity size-table.md and settings-nav.md): the rows a screen holds.

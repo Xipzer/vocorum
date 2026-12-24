@@ -59,14 +59,14 @@
   display: flex;
   justify-content: flex-end;
   background: var(--bg-1);
-  overflow-y: auto;
+  overflow-y: var(--lane-y);
   /* What Tab brings in at an edge comes with room for its ring. */
   scroll-padding-block: 8px;
 }
 /* 238px rows; the first row, not its heading, starts level with the page title. */
 .settings-nav {
-  width: 264px;
-  padding: 26px 14px 60px 12px;
+  width: calc(264px - var(--lane));
+  padding: 26px calc(14px - var(--lane)) 60px 12px;
 }
 /* Discord's search field above the sections: 40px, 8px corners, a 16px glass 12px in. */
 .settings-search {
@@ -269,7 +269,7 @@
   flex: 1 1 836px;
   display: flex;
   align-items: flex-start;
-  overflow-y: auto;
+  overflow-y: var(--lane-y);
   scroll-padding-block: 8px;
 }
 .settings-content {
@@ -378,7 +378,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
 }
 .settings-layer.dialog .settings-nav {
   width: auto;
-  padding: 16px 16px 24px;
+  padding: 16px calc(16px - var(--lane)) 24px 16px;
 }
 .settings-layer.dialog .settings-main {
   flex: 1 1 auto;
@@ -413,7 +413,9 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: var(--lane-y);
+  /* As much on the other side: the column stands in the middle of the page. */
+  padding-inline-start: var(--lane);
   scroll-padding-block: 8px;
 }
 .settings-layer.dialog .settings-content {
@@ -1428,8 +1430,8 @@ select.settings-input {
 }
 .settings-phone-list {
   flex: 1;
-  overflow-y: auto;
-  padding: 0 16px calc(32px + env(safe-area-inset-bottom));
+  overflow-y: var(--lane-y);
+  padding: 0 calc(16px - var(--lane)) calc(32px + env(safe-area-inset-bottom)) 16px;
 }
 .settings-phone-list > .settings-search {
   margin: 16px 0 0;
@@ -1602,8 +1604,8 @@ select.settings-input {
 .settings-layer.phone .settings-content {
   flex: 1;
   max-width: none;
-  overflow-y: auto;
-  padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+  overflow-y: var(--lane-y);
+  padding: 16px calc(16px - var(--lane)) calc(32px + env(safe-area-inset-bottom)) 16px;
 }
 .settings-layer.phone .settings-title {
   display: none;

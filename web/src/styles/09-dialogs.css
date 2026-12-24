@@ -85,14 +85,15 @@
 }
 .modal-body {
   padding: var(--dialog-pad-body);
-  overflow-y: auto;
+  padding-inline-end: calc(var(--dialog-pad-side) - var(--lane));
+  overflow-y: var(--lane-y);
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 /* On its way to another height (card-grows.ts) the buttons stay at the card's foot. */
 .modal[data-grows] > .modal-body { flex: 1 1 auto; min-height: 0; }
-.modal[data-grows=''] > .modal-body { overflow-y: hidden; }
+.modal[data-grows=''] > .modal-body { overflow-y: hidden; --lane: 0px; }
 /* With no buttons under it the body keeps the card's foot itself (a picture's description ended on the edge).
    A phone's sheet has its own (11-phone-stack.css). */
 :where(.modal:not(:has(> .modal-footer))) > .modal-body {
@@ -218,8 +219,8 @@
   display: flex;
   flex-direction: column;
   height: 264px;
-  overflow-y: auto;
-  margin: 0 -8px;
+  overflow-y: var(--lane-y);
+  margin: 0 calc(-8px - var(--lane)) 0 -8px;
 }
 .forward-item {
   display: flex;

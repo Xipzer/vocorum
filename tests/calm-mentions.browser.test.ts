@@ -106,16 +106,13 @@ async function keepingReads(run: () => Promise<void>) {
   }
 }
 const rows = (p: Page) => p.locator('.mentions-page .cm-row')
-// The width a classic scrollbar takes from the Inbox's scrolling body (0 where scrollbars overlay).
-const scrollbar = (p: Page) => p.locator('.inbox-panel .panel-body').first().evaluate(el => (el as HTMLElement).offsetWidth - el.clientWidth)
 const row = (p: Page, text: string | RegExp) => rows(p).filter({ hasText: text })
 
 test.skipIf(!behaviour)('one reading column at 2000px: groups by chat, one line per mention, no grid', async () => {
   const p = await open()
   const column = await p.locator('.mentions-page').boundingBox()
-  // Inbox has two 16px gutters inside its 562px shell and border, less a classic scrollbar where the
-  // engine draws one (WebKit on Linux: 10px; headless Chromium hides its own).
-  expect(Math.round(column!.width)).toBe(528 - await scrollbar(p))
+  // Inbox has two 16px gutters inside its 562px shell and border; a scrollbar stands in the second.
+  expect(Math.round(column!.width)).toBe(528)
   // One column: every line starts at the same place (the Needs you card insets its lines by 4px).
   const lefts = await rows(p).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().left))
   expect(Math.max(...lefts) - Math.min(...lefts)).toBe(0)
@@ -222,16 +219,15 @@ test.skipIf(!behaviour)('the Inbox column stays centred in its panel at every de
   const widths: number[] = []
   for (const [width, height] of [[1440, 900], [1920, 1080], [2335, 1300], [2337, 1300], [2574, 1447]] as const) {
     const at = await open({ width, height })
-    widths.push((await at.locator('.mentions-page').boundingBox())!.width + await scrollbar(at))
+    widths.push((await at.locator('.mentions-page').boundingBox())!.width)
     await at.context().close()
   }
-  // Each with its scrollbar's width added back (see scrollbar).
   expect(widths.map(Math.round)).toEqual([528, 528, 528, 528, 528])
   expect(widths[3]! - widths[2]!).toBeLessThan(1.5)
   const p = await open({ width: 3840, height: 2160 })
   const lane = (await p.locator('.inbox-panel').boundingBox())!
   const column = (await p.locator('.mentions-page').boundingBox())!
-  expect(Math.round(column.width)).toBe(528 - await scrollbar(p))
+  expect(Math.round(column.width)).toBe(528)
   expect(Math.abs((column.x - lane.x) - (lane.x + lane.width - column.x - column.width))).toBeLessThanOrEqual(16)
   const alert = row(p, 'Tide board health')
   await alert.locator('.cm-main').click()
