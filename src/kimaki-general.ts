@@ -31,7 +31,7 @@ function botToken(paths: HubPaths, machine: string) {
 const defaultDirectory = (dataDir: string) => path.resolve(dataDir, 'projects', 'kimaki')
 
 // The text channel Kimaki made for its default project, once its first start wrote it.
-async function defaultRow(db: string, directory: string, waitMs: number, stopped: () => boolean) {
+async function defaultRow(db: string, directory: string, waitMs: number, stopped: () => boolean | Promise<boolean>) {
   const until = Date.now() + waitMs
   for (;;) {
     if (fs.existsSync(db)) {
@@ -47,7 +47,7 @@ async function defaultRow(db: string, directory: string, waitMs: number, stopped
         conn.close()
       }
     }
-    if (stopped()) throw new Error('Kimaki stopped during its first start. Its log says why: kimaki.log in the hub\'s folder')
+    if (await stopped()) throw new Error('Kimaki stopped during its first start. Its log says why: kimaki.log in the hub\'s folder')
     if (Date.now() >= until) return null
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
@@ -73,7 +73,7 @@ async function onlyKimaki(bot: DiscordRest, guild: string, channel: string) {
   }
 }
 
-export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machine, waitMs = 300_000, hubUrl = `http://127.0.0.1:${config.port}`, stopped = () => false }: { machine: string; waitMs?: number; hubUrl?: string; /** Its process has ended, so there is nothing to wait for. */ stopped?: () => boolean }): Promise<GeneralResult> {
+export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machine, waitMs = 300_000, hubUrl = `http://127.0.0.1:${config.port}`, stopped = () => false }: { machine: string; waitMs?: number; hubUrl?: string; /** Its process has ended, so there is nothing to wait for. */ stopped?: () => boolean | Promise<boolean> }): Promise<GeneralResult> {
   const bot = new DiscordRest(botToken(paths, machine), `${hubUrl}/api/v10`)
   const guild = config.guildId
   const channels = await bot.get<Channel[]>(`/guilds/${guild}/channels`)

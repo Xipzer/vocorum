@@ -166,7 +166,12 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       // Without a service manager its process id is kept (platform.ts), and nothing starts it again.
       const pid = path.join(paths.root, 'kimaki.pid')
       const { runningPid } = await import('./platform.ts')
-      await kimakiGeneral(config, paths, { machine, stopped: () => !already && fs.existsSync(pid) && runningPid(pid) === null })
+      const { otherPort } = await import('./opencode-port.ts')
+      await kimakiGeneral(config, paths, { machine, stopped: async () => {
+        const moved = await otherPort(config, paths)
+        if (moved) log(`Port ${moved.from} is held by another program, so OpenCode uses ${moved.to}.`)
+        return !already && fs.existsSync(pid) && runningPid(pid) === null
+      } })
     }
     say({ stage: 'ready' })
     fs.rmSync(restoredFile(paths), { force: true })

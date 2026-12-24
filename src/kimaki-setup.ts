@@ -67,7 +67,7 @@ export async function kimakiDefaults(
   return null
 }
 
-const portFree = (port: number) =>
+export const portFree = (port: number) =>
   new Promise<boolean>((resolve) => {
     const server = net.createServer()
     server.once('error', () => resolve(false))
@@ -124,15 +124,16 @@ export async function findKimaki(paths: HubPaths): Promise<string | null> {
 }
 
 /** This computer's OpenCode: `own` when it is the hub's, else one Kimaki finds by itself. Null: none it can use. */
-async function findOpencode(paths: HubPaths): Promise<{ own: string | null } | null> {
+async function findOpencode(paths: HubPaths): Promise<{ own: string | null; file: string } | null> {
   const exe = WINDOWS ? 'opencode.exe' : 'opencode'
   for (const file of ['opencode', path.join(os.homedir(), '.opencode', 'bin', exe)]) {
     const version = await run(file, ['--version'], { timeout: 10_000, windowsHide: true }).then((r) => Number(/(\d+)\.\d+\.\d+/.exec(r.stdout)?.[1]), () => 0)
-    if (version >= 2) return { own: null }
+    if (version >= 2) return { own: null, file }
   }
   const own = ownOpencode(paths)
-  return own ? { own } : null
+  return own ? { own, file: own } : null
 }
+export const opencodeCommand = async (paths: HubPaths): Promise<string | null> => (await findOpencode(paths))?.file ?? null
 
 /** The OpenCode in the hub's own folder. */
 export function ownOpencode(paths: HubPaths): string | null {

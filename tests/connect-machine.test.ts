@@ -3,11 +3,13 @@
 // manager is touched, so it runs in the background as on a computer without one.
 
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
 import { cancelConnect, connectAtInstall, connectMachine, localMachine, machineName, promised, runsByHand, setsUpHere, startConnect } from '../src/connect-machine.ts'
+import { portInTheWay } from '../src/opencode-port.ts'
 import { runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { Client, GatewayIntentBits } from 'discord.js'
@@ -18,11 +20,19 @@ let bin: string
 
 const STAND_IN = `
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 const data = process.argv[process.argv.indexOf('--data-dir') + 1]
 fs.appendFileSync(path.join(data, '..', 'starts'), process.env.KIMAKI_LOCK_PORT + (process.env.KIMAKI_DATA_DIR ? ' leaked' : '') + '\\n')
 if (fs.existsSync(path.join(data, '..', 'break'))) process.exit(1)
+const settings = path.join(process.env.HOME, '.config/opencode/service.json')
+const { port } = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')) : { port: 0 }
+await new Promise((resolve) => net.createServer().once('error', () => {
+  console.log('│                        Error: Managed service port ' + port + ' on 127.0.0.1 is already in use by another process. Configure another port with \`opencode service set port <port>\` and start the service again.')
+  process.exit(1)
+}).listen(port, '127.0.0.1', resolve))
+console.log('OPENCODE    connected to OpenCode')
 const api = (method, url, body) => fetch(process.env.HUB_TEST_URL + '/api/v10' + url, { method, headers: { authorization: 'Bot ' + process.env.KIMAKI_BOT_TOKEN, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) }).then((r) => r.json())
 const guild = { id: process.env.HUB_TEST_GUILD }
 const own = await api('POST', '/guilds/' + guild.id + '/channels', { name: 'kimaki', type: 0 })
@@ -42,7 +52,7 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(bin, 'kimaki'), `#!/bin/sh\nexec ${process.execPath} ${path.join(bin, 'kimaki.mjs')} "$@"\n`, { mode: 0o755 })
   // No service manager here, whatever this computer has.
   fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho "opencode v2.5.1"\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\n[ "$1 $2 $3" = "service set port" ] && echo "{\\"port\\":$4}" > "$HOME/.config/opencode/service.json"\necho "opencode v2.5.1"\n', { mode: 0o755 })
   fs.writeFileSync(path.join(bin, 'launchctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   Object.assign(process.env, { PATH: `${bin}${path.delimiter}${saved.PATH}`, HOME: t.paths.root, HUB_TEST_URL: t.hub.localUrl, HUB_TEST_GUILD: t.config.guildId, KIMAKI_DATA_DIR: '/another/kimaki' })
   fs.mkdirSync(path.join(t.paths.root, 'kimaki-data'))
@@ -166,6 +176,14 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   expect(await local()).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'start' })
   fs.rmSync(path.join(t.paths.root, 'break'))
 
+  // Another program holds the port of its OpenCode, which gets another one within this same try.
+  const holder = net.createServer().listen(0, '127.0.0.1')
+  await new Promise((resolve) => holder.once('listening', resolve))
+  const held = (holder.address() as net.AddressInfo).port
+  const settings = path.join(t.paths.root, '.config/opencode/service.json')
+  fs.mkdirSync(path.dirname(settings), { recursive: true })
+  fs.writeFileSync(settings, JSON.stringify({ port: held }))
+
   // What he asked in #general before it came is given to it, once it answers there.
   const general = (await t.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
   const owner = await pairedDevice(t.hub, 'laptop')
@@ -189,7 +207,12 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   expect(await local(false)).toMatchObject({ machine: 'desk', state: 'away', stage: 'ready', failed: null, here: false })
   const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
   expect(pid).toBeGreaterThan(0)
-  expect(starts()).toHaveLength(2)
+  // One that broke, one whose port was held, and this one.
+  expect(starts()).toHaveLength(3)
+  const { port } = JSON.parse(fs.readFileSync(settings, 'utf8')) as { port: number }
+  expect(port).not.toBe(held)
+  expect(port).toBeGreaterThanOrEqual(20_000)
+  holder.close()
   expect(starts().join()).not.toContain('leaked')
   // The second try used the bot of the first.
   expect((await t.hub.store.listBots()).filter((b) => b.machine === 'desk')).toHaveLength(1)
@@ -207,7 +230,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   process.kill(pid!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
   await connectMachine(config(), t.paths)
-  await expect.poll(() => starts().length).toBe(3)
+  await expect.poll(() => starts().length).toBe(4)
   // Stopped, and its login is at the hub all the same: he started it another way.
   process.kill(runningPid(path.join(t.paths.root, 'kimaki.pid'))!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
@@ -219,7 +242,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
     expect(await local()).toMatchObject({ machine: 'desk', state: 'connected' })
     await connectMachine(config(), t.paths)
     expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
-    expect(starts()).toHaveLength(3)
+    expect(starts()).toHaveLength(4)
   } finally { await bot.destroy() }
 }, 60_000)
 
@@ -248,6 +271,13 @@ test('a try that is going on is not started twice; one whose process is gone has
     put({ pid: process.ppid, at: new Date(Date.now() - 60 * 60_000).toISOString() })
     expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })
   } finally { fs.writeFileSync(file, kept) }
+})
+
+test('the port in the way is the one of the last start, and never one that somebody only wrote about', () => {
+  const failed = (port: number) => `│                        Error: Managed service port ${port} on 127.0.0.1 is already in use by another process. Configure\n`
+  expect(portInTheWay(`${failed(49374)}|${failed(28311).slice(1)}`)).toBe(28311)
+  expect(portInTheWay(`${failed(49374)}•  13:08:37  OPENCODE    connected to OpenCode 2.5.1 at http://127.0.0.1:49374\n`)).toBeNull()
+  expect(portInTheWay('|  13:08:38  PROMPT      from owner: "Error: Managed service port 49374 on 127.0.0.1 is already in use"\n')).toBeNull()
 })
 
 test('the app offers it only on a system where a real first start has worked', async () => {

@@ -61,6 +61,7 @@ import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { AgentUpdate } from './agent-update.ts'
+import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
 import { Carried } from './carried.ts'
@@ -250,6 +251,7 @@ export class Hub {
   readonly community: Community
   readonly updates: Updates
   readonly agentUpdate: AgentUpdate
+  private portWatch: NodeJS.Timeout | null = null
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
@@ -669,6 +671,7 @@ export class Hub {
     })
     this.updates.start()
     this.agentUpdate.start()
+    this.portWatch = watchPort(this.options.paths)
     this.uiBundles.start()
     this.liveRuns.start()
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
@@ -756,6 +759,7 @@ export class Hub {
     this.linkPreviews.stop()
     this.updates.close()
     this.agentUpdate.close()
+    if (this.portWatch) clearInterval(this.portWatch)
     this.presence.stop()
     this.fullAccess.stop()
     this.sessions.stop()
