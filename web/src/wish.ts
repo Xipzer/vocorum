@@ -16,5 +16,6 @@ export function useWish<T>(kept: T, onChange: ((value: T) => unknown) | undefine
     const done = () => setWish((now) => (now === mine ? { value, sent: false } : now))
     if (answer instanceof Promise) answer.then(done, done)
   }
-  return { value: held && wish ? wish.value : kept, held, choose }
+  const pressed = held && wish !== null
+  return { value: pressed ? wish.value : kept, held, pressed, choose }
 }

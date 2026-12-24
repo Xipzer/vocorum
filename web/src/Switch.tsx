@@ -10,10 +10,11 @@ import { useWish } from './wish.ts'
 // `saving`, or an `onChange` that returns a promise: he, or a switch beside it, has just chosen and the hub has not answered.
 // It goes where he put it at once (wish.ts), takes no second press, and keeps its look and the keyboard; only an answer that
 // takes long quiets it (settings.css).
-export function Switch({ label, checked: kept, disabled, saving, onChange, decorative, why, onBlocked }: { label: string; checked: boolean; disabled?: boolean; saving?: boolean; onChange?: (on: boolean) => unknown; decorative?: boolean; why?: string | null; onBlocked?: () => void }) {
+// `sure`: who can see something hangs on it, so it says On only once the hub has done it, and is quiet from the press on.
+export function Switch({ label, checked: kept, sure, disabled, saving, onChange, decorative, why, onBlocked }: { label: string; checked: boolean; sure?: boolean; disabled?: boolean; saving?: boolean; onChange?: (on: boolean) => unknown; decorative?: boolean; why?: string | null; onBlocked?: () => void }) {
   const note = useItemNote()
-  const { value: checked, held, choose } = useWish(kept, onChange, saving)
+  const { value, held, pressed, choose } = useWish(kept, onChange, saving), checked = sure ? kept : value
   if (decorative) return <i className={`settings-switch${checked ? ' on' : ''}`} aria-hidden="true" />
   if (disabled && why) return <button type="button" className={`settings-switch${checked ? ' on' : ''}`} role="switch" aria-checked={checked} aria-label={label} aria-disabled="true" aria-describedby={note} aria-description={why} title={why} onClick={() => onBlocked?.()} />
-  return <button type="button" className={`settings-switch${checked ? ' on' : ''}`} role="switch" aria-checked={checked} aria-label={label} aria-describedby={note} disabled={disabled} aria-disabled={held || undefined} data-saving={held || undefined} onClick={() => { if (held) return; choose(!checked); haptic('light') }} />
+  return <button type="button" className={`settings-switch${checked ? ' on' : ''}`} role="switch" aria-checked={checked} aria-label={label} aria-describedby={note} disabled={disabled} aria-disabled={held || undefined} data-saving={held ? (sure && pressed ? 'sure' : true) : undefined} onClick={() => { if (held) return; choose(!checked); haptic('light') }} />
 }

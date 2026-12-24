@@ -1189,9 +1189,11 @@ function MarkIcon({ src: given, className }: { src: string | null; className: st
 }
 
 // Discord's Move to: a submenu of the server's other categories; the channel goes in the one picked.
-function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) => void): SheetAction[] {
+function moveToActions(shown: Channel, at: SheetAt, show: (spec: SheetSpec) => void): SheetAction[] {
   const state = store.data.state
   if (!state) return []
+  // The list may show it where an earlier move is still to put it (arrange.ts).
+  const channel = store.channel(shown.id) ?? shown
   const guild = channel.guild_id ?? state.guild.id
   const parent = channelParent(channel, guild)
   const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== parent && can(P.MANAGE_CHANNELS, c)).sort(byChannelOrder)

@@ -17,18 +17,16 @@ type Copy = { hub: boolean; channels: Record<string, boolean> }
 const NOTE = 'On, Discord also stores every message here, pasted passwords included.'
 
 // Every place that shows it has the last confirmed value, and a read started before a write cannot replace its result.
-// `want`: what is on its way to the hub, shown from the press on.
 // `none`: the hub was asked and has none to give (an older one, or it could not be read).
-type Want = { scope: string; value: boolean | null }
-let current: { copy: Copy | null; want?: Want | undefined; none?: boolean } = { copy: null }
+let current: { copy: Copy | null; saving: boolean; none?: boolean } = { copy: null, saving: false }
 let revision = 0
 const listeners = new Set<() => void>()
 const subscribe = (notify: () => void) => {
   listeners.add(notify)
   return () => void listeners.delete(notify)
 }
-function publish(copy: Copy | null, want?: Want, none = false) {
-  current = { copy, want, none }
+function publish(copy: Copy | null, saving = false, none = false) {
+  current = { copy, saving, none }
   for (const notify of listeners) notify()
 }
 store.onViewerChange(() => { revision++; publish(null) })
@@ -38,7 +36,7 @@ function useCopy(owner: boolean, scope: string) {
   // but only ask for settings once the viewer or ownership actually changes.
   const access = useStore(d => d.viewerVersion)
   const viewer = store.settingsViewer()
-  const { copy, want, none } = useSyncExternalStore(subscribe, () => current)
+  const { copy, saving, none } = useSyncExternalStore(subscribe, () => current)
   const agentless = useStore(noAgentYet)
   // Once shown it stays: turned off here, it does not go from under the finger.
   const shown = useRef(false)
@@ -50,17 +48,17 @@ function useCopy(owner: boolean, scope: string) {
   const read = (first = false) => {
     const turn = ++revision
     // An older hub has no such route: nothing is shown.
-    void api.discordCopy().then(value => { if (revision === turn) publish(value) }, () => { if (first && revision === turn) publish(null, undefined, true) })
+    void api.discordCopy().then(value => { if (revision === turn) publish(value) }, () => { if (first && revision === turn) publish(null, false, true) })
   }
   useEffect(() => {
-    if (!owner || current.want) return
+    if (!owner || current.saving) return
     read(true)
   }, [owner, viewer])
   const save = (value: boolean | null) => {
     setAsking(null)
-    if (!copy || current.copy !== copy || current.want || access !== store.data.viewerVersion || !store.data.state?.hub_owner) return
+    if (!copy || current.copy !== copy || current.saving || access !== store.data.viewerVersion || !store.data.state?.hub_owner) return
     const write = ++revision
-    publish(copy, { scope, value })
+    publish(copy, true)
     void feedback.run(async () => {
       try {
         const saved = await api.setDiscordCopy(scope, value)
@@ -75,7 +73,7 @@ function useCopy(owner: boolean, scope: string) {
     })
   }
   const choose = (value: boolean | null) => {
-    if (!copy || want) return
+    if (!copy || saving) return
     feedback.set(null)
     // The parent may have changed in another window. The displayed value
     // is not consent to remove an override, even when it says "off".
@@ -83,18 +81,12 @@ function useCopy(owner: boolean, scope: string) {
     else setAsking({ copy, scope, value })
   }
   const result = <>
-    {asking && asking.scope === scope && asking.copy === copy && !want && (
+    {asking && asking.scope === scope && asking.copy === copy && !saving && (
       <AskOn follow={asking.value === null} onNo={() => setAsking(null)} onYes={() => save(asking.value)} />
     )}
     <Feedback text={feedback.text} />
   </>
-  const wanted = (copy: Copy): Copy => {
-    if (!want) return copy
-    if (want.scope === 'hub') return { ...copy, hub: want.value === true }
-    const { [want.scope]: _, ...rest } = copy.channels
-    return { ...copy, channels: want.value === null ? rest : { ...rest, [want.scope]: want.value } }
-  }
-  return { copy: owner && !idle && copy ? wanted(copy) : null, asked: owner && !none && !idle, saving: Boolean(want), choose, result }
+  return { copy: owner && !idle ? copy : null, asked: owner && !none && !idle, saving, choose, result }
 }
 
 // Turning it on asks first: a soft red Turn on beside Cancel, under the setting.
@@ -122,7 +114,7 @@ export function HubDiscordCopy({ state }: { state: HubState }) {
   // It has its place before the hub has said which it is: what stands around it does not move.
   if (!copy && !asked) return null
   const label = 'Copy conversations to Discord'
-  const toggle = copy ? <Switch label={label} checked={copy.hub} saving={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
+  const toggle = copy ? <Switch label={label} sure checked={copy.hub} saving={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
   return (
     <Group>
       <Item label={label} note={NOTE}>{toggle}</Item>
@@ -154,6 +146,7 @@ export function ChannelDiscordCopy({ state, channel }: { state: HubState; channe
         <Radios
           name={`discord-copy-${channel.id}`}
           label="Copy conversations to Discord"
+          sure
           value={value}
           saving={saving}
           onChange={pick}

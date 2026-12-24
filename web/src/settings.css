@@ -1895,6 +1895,9 @@ select.settings-input {
   cursor: default;
   transition: background var(--fast), opacity var(--fast) 1s;
 }
+:is(.settings-switch, .settings-radio)[data-saving='sure'] {
+  transition-delay: 0s;
+}
 /* Phones: radio rows stay filled, 8px apart, a full-width touch target. */
 .settings-layer.phone .settings-radios {
   gap: 8px;

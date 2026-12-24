@@ -201,7 +201,7 @@ export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, w
       // It failed by itself with the hub there: a connection that had died in the pool, or an answer cut off, and then
       // it may well be done. Once more tells which; what fails twice is said.
       if (!(await dropped(seen)) && (await inReach())) {
-        if (alone) throw error
+        if (alone || (error as ApiError).status) throw error
         alone = true
       } else if (!(await back(seen))) throw error
     }

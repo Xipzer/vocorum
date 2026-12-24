@@ -76,6 +76,13 @@ test.skipIf(!behaviour)("a channel's permission: the pressed one is chosen at on
     await at.answer('let')
     await expect.poll(() => deny.getAttribute('aria-disabled')).toBe(null)
     expect((await look(deny)).on).toBe('true')
+    // Who can see a channel: said only once it is so. The press is seen by the switch going quiet at once.
+    const privacy = await door(p, '**/client/channels/*/private'), secret = p.getByRole('switch', { name: 'Private channel' })
+    await secret.click()
+    await expect.poll(async () => (await look(secret)).quiet, { timeout: 700 }).toBe(true)
+    expect((await look(secret)).on).toBe('false')
+    await privacy.answer('refuse')
+    await expect.poll(() => look(secret)).toEqual({ on: 'false', quiet: false, disabled: false })
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
 

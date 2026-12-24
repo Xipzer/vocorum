@@ -2,7 +2,7 @@
 // check arrives meanwhile. If it returns exactly the access the gesture had, the gesture is still
 // sent. If anything about that access changed, the gesture is retired and the person is told,
 // whether it was a sidebar drag (no control shows it: a notice) or a Settings button (its page).
-// A queued "Move Berry down" that an earlier move already made last says so instead of nothing.
+// A move shows at once, so Berry, last by a move still on its way, has no "Move down" to queue.
 import { expect, test, beforeAll, afterAll } from 'vitest'
 import { snowflake } from '../src/config.ts'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -94,7 +94,8 @@ const setup = async (second: 'repeat' | 'last' | 'drag') => {
     await button(`Edit ${a.name}`).waitFor()
     await button(`Move ${c.name} up`).click()
     await expect.poll(() => writes.length, { timeout: 1800 }).toBe(1)
-    await button(second === 'repeat' ? `Move ${c.name} up` : `Move ${b.name} down`).click()
+    if (second === 'repeat') await button(`Move ${c.name} up`).click()
+    else expect(await button(`Move ${b.name} down`).isDisabled()).toBe(true)
   }
   await frame()
   const release = async () => {
@@ -138,11 +139,11 @@ for (const [input, change] of cases) test.skipIf(!behaviour)(`queued ${input} af
   } finally { await x.close() }
 }, 25_000)
 
-test.skipIf(!behaviour)('queued Move Berry down after Cherry made it last says so', async () => {
+test.skipIf(!behaviour)('Berry, last by a move of Cherry that is still on its way, cannot be moved down', async () => {
   const x = await setup('last')
   try {
     await x.release()
     expect(x.writes.length).toBe(1)
-    await expect.poll(() => x.told()).toEqual(['Berry is already last. Nothing was moved.'])
+    expect(await x.told()).toEqual([])
   } finally { await x.close() }
 }, 25_000)
