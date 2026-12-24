@@ -659,6 +659,7 @@ export function createServer({
   tokenKey,
   directAudience,
   fixedRole,
+  rolePermissions,
   unheard,
   clientUser,
   gatewayIdentifyTimeoutMs,
@@ -685,6 +686,7 @@ export function createServer({
   tokenKey?: (token: string) => string
   directAudience?: (channelId: string) => ReadonlySet<string> | null
   fixedRole?: (name: string) => boolean
+  rolePermissions?: (wanted: unknown, had: string | null) => boolean
   unheard?: (userId: string) => boolean
   // gatewayProxy mode: a client token that acts as its own bot user (null: the shared bot).
   clientUser?: (token: string) => string | null
@@ -1902,6 +1904,12 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
+        if (rolePermissions && !rolePermissions(body.permissions, null)) {
+          throw new Response(
+            JSON.stringify({ code: 50013, message: 'Missing Permissions', errors: {} }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
         const roleCount = await prisma.role.count({
           where: { guildId: params.guild_id },
         })
@@ -1975,7 +1983,7 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        if (fixedRole?.(role.name) || fixedRole?.(body.name ?? '')) {
+        if (fixedRole?.(role.name) || fixedRole?.(body.name ?? '') || (body.permissions !== undefined && rolePermissions && !rolePermissions(body.permissions, role.permissions))) {
           throw new Response(
             JSON.stringify({ code: 50013, message: 'Missing Permissions', errors: {} }),
             { status: 403, headers: { 'Content-Type': 'application/json' } },

@@ -31,6 +31,10 @@ export const DEFAULT_EVERYONE = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.SEND_MESSAG
 
 export const decidesAgents = (roleName: string) => /^(no-)?kimaki$/i.test(roleName.trim())
 
+export function botMayPermit(wanted: unknown, had: string | null) {
+  try { return (parseBits(wanted ?? 0) & ~(had === null ? DEFAULT_EVERYONE : parseBits(had))) === 0n } catch { return false }
+}
+
 export const keepsFromAgents = (roleName: string) => /^no-kimaki$/i.test(roleName.trim())
 
 export const THREAD_TYPES: ReadonlySet<number> = new Set([10, 11, 12])

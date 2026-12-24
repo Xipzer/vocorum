@@ -203,6 +203,8 @@ export interface DigitalDiscordOptions {
   directAudience?: (channelId: string) => ReadonlySet<string> | null
   // A role of this name is not a bot's to change, nor may a bot give another role such a name (403, 50013). Making one stays open.
   fixedRole?: (name: string) => boolean
+  // May a bot give a role these permissions? `had`: those the role has now, null for a new one. If not: 403, 50013.
+  rolePermissions?: (wanted: unknown, had: string | null) => boolean
   // People whose doings no gateway client is told.
   unheard?: (userId: string) => boolean
   // How long a gateway connection may take to identify before it is closed
@@ -411,6 +413,7 @@ export class DigitalDiscord {
       tokenKey: this.options.gatewayClientKey,
       directAudience: this.options.directAudience,
       fixedRole: this.options.fixedRole,
+      rolePermissions: this.options.rolePermissions,
       unheard: this.options.unheard,
       clientUser: (token) => this.gatewayClientUsers.get(this.options.gatewayClientKey ? this.options.gatewayClientKey(token) : token) ?? null,
       gatewayIdentifyTimeoutMs: this.options.gatewayIdentifyTimeoutMs,

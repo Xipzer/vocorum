@@ -351,6 +351,24 @@ test('a hub on a new address keeps its CA; its certificate then names only what 
   expect(await ensureCa(files, { names: [...names, 'hub2.home.arpa'], ips: ['100.64.0.20'] })).toMatchObject({ reissued: true, rotated: true })
 })
 
+test('a bot puts no right into a role that it has not already, nor more than everybody has into a new one', async () => {
+  const guild = await bot.guilds.fetch(t.config.guildId), roles = `/client/guilds/${t.config.guildId}/roles`
+  const held = await owner.json(roles, { method: 'POST', json: { name: 'Crew', permissions: String(P.VIEW_CHANNEL | P.MANAGE_MESSAGES) } })
+  const now = async (id: string) => BigInt((await t.hub.twin.prisma.role.findUniqueOrThrow({ where: { id } })).permissions)
+  const seen = await guild.roles.fetch(), crew = seen.get(held.id)!, everyone = seen.get(guild.id)!
+  const before = await now(everyone.id)
+  for (const more of [P.ADMINISTRATOR, P.MANAGE_ROLES, P.SEND_MESSAGES]) await expect(crew.setPermissions(P.VIEW_CHANNEL | more)).rejects.toMatchObject({ status: 403, code: 50013 })
+  await expect(everyone.setPermissions(before | P.ADMINISTRATOR)).rejects.toMatchObject({ status: 403 })
+  await expect(guild.roles.create({ name: 'Boss', permissions: P.ADMINISTRATOR })).rejects.toMatchObject({ status: 403, code: 50013 })
+  expect([await now(crew.id), await now(everyone.id)]).toEqual([P.VIEW_CHANNEL | P.MANAGE_MESSAGES, before])
+  // What it has stays when it is only named or coloured anew, a bot may take some away, and a plain new role is still made.
+  await crew.edit({ name: 'The crew', permissions: P.VIEW_CHANNEL | P.MANAGE_MESSAGES })
+  await crew.setPermissions(P.VIEW_CHANNEL)
+  expect(await now(crew.id)).toBe(P.VIEW_CHANNEL)
+  const plain = await guild.roles.create({ name: 'Plain', permissions: P.VIEW_CHANNEL | P.SEND_MESSAGES })
+  expect(await now(plain.id)).toBe(P.VIEW_CHANNEL | P.SEND_MESSAGES)
+})
+
 test('Host allowlist accepts the public URL without its default port', async () => {
   const { initHub } = await import('../src/config.ts')
   const { Hub } = await import('../src/hub.ts')
