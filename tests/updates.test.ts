@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { hubPaths } from '../src/config.ts'
+import { FULL } from '../src/disk-room.ts'
 import { updateSources } from '../src/extensions.ts'
 import { backstage } from '../src/git.ts'
 import { PutOff } from '../src/put-off.ts'
@@ -669,12 +670,16 @@ test('a whole-hub backup that was interrupted is never taken for one: not reused
   }
   try {
     // The copy stops half-way: both databases are written, the keys and the files are not.
+    const log = vi.spyOn(fs, 'appendFileSync').mockImplementationOnce(() => { throw new Error('ENOSPC: no space left on device') })
     const copy = vi.spyOn(fs, 'copyFileSync').mockImplementationOnce(() => {
       throw new Error('ENOSPC: no space left on device')
     })
     const stopped = await install()
     copy.mockRestore()
-    expect(stopped.run).toMatchObject({ status: 'failed', error: expect.stringMatching(/no space left/) })
+    log.mockRestore()
+    // Said as what it is, though the log could take nothing either.
+    expect(stopped.run).toMatchObject({ status: 'failed', error: FULL })
+    expect(stopped.lines.join('\n')).toContain('Could not write')
     expect(handed).toEqual([])
     // A minute later, well inside six hours: what it left is not "the last whole backup".
     const next = await install()

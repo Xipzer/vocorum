@@ -21,6 +21,7 @@ import path from 'node:path'
 import { pnpmPath } from '../bin/pnpm.mjs'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
+import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { backstage, CommandError, git, history, run, type Release } from './git.ts'
@@ -546,8 +547,13 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
       return { ...state, status: 'failed', error: error.message, finished_at: Date.now() }
     }
     const details = path.join(paths.root, 'update.log')
-    fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
-    state.error = `${(error as Error).message.replace(/\.$/, '')}. Details: ${details}`
+    // git and pnpm say only that they failed when the disk is full, and then the log takes nothing either.
+    try {
+      fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
+    } catch (error) {
+      log(`Could not write ${details}: ${(error as Error).message}`)
+    }
+    state.error = diskFull(error) ? FULL : freeMb(paths.root) < LEAST_MB ? `${FULL} Details: ${details}` : `${(error as Error).message.replace(/\.$/, '')}. Details: ${details}`
     state.status = 'failed'
     log(`That did not work: ${state.error}\nThe hub is on the version it had.${fs.existsSync(kept) ? ` The backup from before is in ${kept}` : ''}`)
   }
