@@ -124,8 +124,10 @@
   display: contents;
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  /* A box of its own height: in a plain block the lines' margin at the top went through it, and the spine, which is
+     placed by the box, stood that much too high. */
   .message .reply-preview:has(> .reply-line) {
-    display: block;
+    display: flow-root;
     height: auto;
     margin-bottom: 4px;
     white-space: normal;
