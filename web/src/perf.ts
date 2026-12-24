@@ -68,9 +68,17 @@ export function timed(type: string, ms: number, script = ms, batch = 1, split?: 
 // What the person does, as the browser times it: from a key or a click to the next frame
 // painted after its handlers ran. The browser reports only those of 16 ms or more, so the
 // counts are of the ones that missed a frame, not of every key.
+// A key of 100 ms or more says where the time went, in ms from the press: `wait`, until the page was told of it (more: it
+// was busy), and `input`, until its letter came. A phone's keyboard may hold a letter back, and no page can change that.
+const KEY_MS = 100
+const presses: Array<{ at: number; input?: number }> = []
+const keyParts = (e: PerformanceEventTiming) => {
+  const input = presses.find((p) => Math.abs(p.at - e.startTime) < 2)?.input
+  return { wait: Math.round(e.processingStart - e.startTime), ...(input !== undefined && { input: Math.round(input) }) }
+}
 if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('event'))
   new PerformanceObserver((list) => {
-    for (const e of list.getEntries() as PerformanceEventTiming[]) if (e.name === 'keydown' || e.name === 'click') timed(e.name, e.duration, e.processingEnd - e.processingStart)
+    for (const e of list.getEntries() as PerformanceEventTiming[]) if (e.name === 'keydown' || e.name === 'click') timed(e.name, e.duration, e.processingEnd - e.processingStart, 1, e.name === 'keydown' && e.duration >= KEY_MS ? keyParts(e) : undefined)
   }).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit)
 
 // Frames of 100 ms and more, whatever they came from: when, how long, what ran in them and which hub events came since
@@ -669,10 +677,16 @@ const countWhileTyping = (type: string) => {
 }
 
 if (typeof document !== 'undefined' && typeof requestAnimationFrame !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    presses.push({ at: e.timeStamp })
+    if (presses.length > 20) presses.shift()
+  }, { capture: true, passive: true })
   document.addEventListener('input', (e) => {
     const box = e.target
     if (!(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement || (box instanceof HTMLElement && box.isContentEditable))) return
     const start = clock()
+    const press = presses.at(-1)
+    if (press && press.input === undefined && start - press.at < 2000) press.input = start - press.at
     typingUntil = start + 2000
     const drawnBefore = { ...draws }
     let script = -1
