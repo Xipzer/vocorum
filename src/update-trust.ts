@@ -17,9 +17,10 @@ import { git } from './git.ts'
 
 // Public halves, base64 of the 32 bytes. spare: null until it is made.
 export type Pair = { pair: number; key: string; spare: string | null }
-// keys: null, and this source has none: it updates from its branch, unchecked. required: a version
-// without a signature is not installed. Off, only a page with no signature at all is taken as before.
-export const trust: { keys: Pair | null; required: boolean } = { keys: null, required: false }
+// keys: of whoever publishes this source; an edition of your own puts its own here, or null: it then
+// updates from its branch, unchecked. required: a version without a signature is not installed. Off,
+// only a page with no signature at all is taken as before.
+export const trust: { keys: Pair | null; required: boolean } = { keys: { pair: 0, key: '+xPuHETdM5/QFVaGuFCA4VyEs0hyJknOPsJojRyM+Eg=', spare: 'nicIodxJwm0uCzu3lKQytoN79zfjM5i614lUsgk9CgE=' }, required: false }
 
 export const SOURCE = 'vocorum'
 export const UPDATE = 'vocorum-hub-update-v1'

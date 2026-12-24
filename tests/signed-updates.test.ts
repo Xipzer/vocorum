@@ -19,6 +19,7 @@ const maker = () => {
 }
 const [key, spare, thief, key1, spare1, key2, spare2] = Array.from({ length: 7 }, maker) as [M, M, M, M, M, M, M]
 type M = ReturnType<typeof maker>
+const built = { ...trust }
 const pair0: Pair = { pair: 0, key: key.open, spare: spare.open }
 
 let n = 0
@@ -254,4 +255,16 @@ test('every package a version brings is fixed by a hash in its lock file, so the
   const entries = pnpm.slice(pnpm.indexOf('\npackages:\n') + 1).split(/\n\n(?=\S)/)[0]!.split(/\n(?= {2}\S)/).slice(1)
   expect(entries.length).toBeGreaterThan(100)
   expect(entries.filter((e) => !/resolution: \{integrity: sha(256|512)-/.test(e)).map((e) => e.split('\n')[0])).toEqual([])
+})
+
+test('the keys built into this version can be read, and a page that has no signatures yet is still taken', async () => {
+  const { pair, key: inUse, spare: next } = built.keys!
+  expect([pair, built.required, inUse === next]).toEqual([0, false, false])
+  for (const half of [inUse, next!]) expect(Buffer.from(half, 'base64')).toHaveLength(32)
+  Object.assign(trust, built)
+  const two = publish('Second')
+  expect(await toMerge(hub)).toEqual({ commit: two, checked: false })
+  // Signed by anybody but us: neither that nor the tip.
+  put(version(two))
+  await expect(toMerge(hub)).rejects.toThrow(/not from Vocorum/)
 })
