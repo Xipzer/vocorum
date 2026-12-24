@@ -103,9 +103,21 @@ and is never sent anywhere else.
   page and sent at once. The page that says "Something went wrong" shows the same under Details, whether
   recording is on or not. To read a place: build the commit in `ui` and look it up in that script.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
-  sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
+  sent when the person shakes the phone, taps with three fingers on an iPad, or presses Cmd+Shift+Y on an iPad's
+  or a Mac's keyboard, Ctrl+Shift+Y on Windows) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
 - **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (on; a stored choice wins).
+
+## Show touches
+
+While recording is on, the owner can turn on **Show touches** in Privacy for a screen recording.
+It is off by default, applies to this page only and turns off on reload or when recording stops.
+Dots follow fingers, a pen or the mouse inside the page. It does not start a screen recording.
+The short strip by the top edge marks when a press began, so a film can be compared with the
+existing records. It carries only a repeating clock, no account, device or session identifier.
+There are no additional requests or stored events. The strip is 24 bits, most significant bit
+first: `0xb2`, 12 bits of device time in 4 ms ticks modulo 4096, then the XOR of the three
+time nibbles. The time marks the page receiving the press, not the display presenting a frame.
 
 ## Routes (the owner only; anyone else gets 403)
 

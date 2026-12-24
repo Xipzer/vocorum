@@ -83,7 +83,9 @@ row, 8px gaps), `vk-spacer` (pushes the rest of a row right), `vk-grid` (auto-fi
 `vk-text-warn`, `vk-text-bad`, `vk-text-accent`.
 
 **Cards:** `vk-card`, `vk-card-head` (title row), `vk-card-title`. Status cards:
-`vk-card vk-stat` holding `vk-stat-label`, `vk-stat-value`, `vk-stat-note`.
+`vk-card vk-stat` holding `vk-stat-label`, `vk-stat-value`, `vk-stat-note`. From v3 on a card
+can show its state as its left edge, as in the app: `data-edge` on the card, one of `info`, `running`, `waiting`,
+`stale`, `done`, `failed` or `idle`.
 
 **A bar at the foot:** `vk-card vk-footbar` (v3 on) stays a little above the edge of the view while the
 page goes on under it, with the page's own colour below it: with a `position: sticky` of your own,

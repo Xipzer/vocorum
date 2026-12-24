@@ -33,7 +33,7 @@ between the two presses, which outlives a slow upload and a time without a conne
 - Otherwise it is added. After a fork, after one that was removed or lost, where the agent has asked
   something and waits, or where the bot cannot add, it goes as any other message. It is never refused: the person did not choose it.
 - The message carries the way it went as `delivery`, written with it, so a send that comes again
-  (`enforce_nonce`) keeps the way it had. A `. queue` or `. btw` typed at its end wins, at the bot.
+  (`enforce_nonce`) keeps the way it had. A `. queue`, `. fork` or `. btw` typed at its end wins, at the bot.
 
 ## The bot's report
 
@@ -77,6 +77,22 @@ between the two presses, which outlives a slow upload and a time without a conne
 - At connect, after the hello: `PUT /hub/queues {threads: [{thread, seq, items, left, sleep}, ...]}`
   with every thread that has a list or a sleep. The machine's other lists are empty from then.
   Answers `{threads, emptied, refused: [{thread, status, message}]}`.
+- A bot offering `queue-epoch-v1` in hello gets `queueEpoch` for that connection. Capture it
+  when taking each snapshot. Send it at the top level of both kinds of PUT, even an empty sweep.
+  A stale or missing epoch after negotiation gets 409 before any changes. On reconnect take a
+  fresh snapshot with the new epoch. Never retag a saved request. Legacy untagged senders cannot
+  distinguish a delayed request from a previous connection using the same credential.
+- Offer `queue-order-v1` together with `queue-epoch-v1`. When both are echoed, assign a
+  positive safe integer `queueOrder` at capture, strictly increasing **across both routes
+  and all threads of this machine**. Put it beside `queueEpoch`, even on an empty sweep.
+  The existing per-thread `seq` still applies across restarts. Keep one ordered writer.
+  Repeating hello with the same epoch preserves the order; only a new epoch resets it.
+- The hub reserves each order before processing. A retry of the latest successful PUT with
+  the same route and body gets its original answer, including any `refused` entries. Older
+  orders, changed retries and retries without a completed answer get 409. Rebuild the
+  snapshot with a new order, retaining outstanding outcomes. Without negotiated ordering,
+  after a sweep timeout wait for a different epoch before later reports: a delayed copy
+  can still erase a newer list even if its retry succeeded.
 
 ## What the app gets
 
@@ -95,6 +111,12 @@ between the two presses, which outlives a slow upload and a time without a conne
   begun and nothing was done, or `"gone"` when it was not in the list. The app gets `{custom_id,
   result}`: `done`, `started`, `gone`, or `unanswered` after 3 seconds (the interaction then expires).
   Refusals carry `reason`: `not-current`, `gone`, `waiting`.
+- A fresh report supplies an opaque `revision`. The app sends the revision it displayed in
+  `X-Queue-Revision` on an action. A stale press gets `409 not-current` before any click.
+  For `merge:all`, `first` and `remove`, the hub records the target and callback id before dispatch.
+  It recovers the answer from that callback after a restart, never by sending the click again.
+  A repeat on the same source returns the recorded answer. A report retires answers whose source
+  changed, and allows a new attempt after an expired, unanswered click. The bot owns execution.
 
 ## Resume after a failed run
 
