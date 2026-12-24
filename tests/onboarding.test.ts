@@ -158,7 +158,13 @@ test('a thread and a channel from Discord deleted in the hub are not made again,
   await phone.fetch(`/client/channels/${thread}`, { method: 'DELETE' })
   await run()
   expect(await here()).toEqual([inside])
-  await phone.fetch(`/client/channels/${inside}`, { method: 'DELETE' })
+  // Named in an import it is wanted again, with its threads and all its words; what else was deleted stays deleted.
+  await importDiscord(rest, config(), hub.paths, { guilds: [guildId], channels: [whole], log: () => {} })
+  expect(await here()).toEqual([inside, whole, under].sort())
+  expect(await hub.hub.twin.prisma.message.count({ where: { channelId: { in: [whole, under] }, content: 'words' } })).toBe(2)
+  await run()
+  expect(await here()).toEqual([inside, whole, under].sort())
+  for (const id of [inside, whole]) await phone.fetch(`/client/channels/${id}`, { method: 'DELETE' })
   for (const id of [thread, whole, inside, category]) await rest.call('DELETE', `/channels/${id}`)
   // Its "started a thread" row stays in the channel, as on Discord: away with it for the tests that count.
   const row = (await rest.get<Array<{ id: string; type: number }>>(`/channels/${channelId}/messages?limit=5`)).find((m) => m.type === 18)

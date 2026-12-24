@@ -97,6 +97,10 @@ Moving a community with other members? See
 [Moving a Discord community](communities.md) for what comes across and how
 members join.
 
+You can run the import again at any time: it brings what is new. A channel or thread you deleted in
+Vocorum stays deleted. To get a channel back with its threads, name it:
+`vocorum discord import <server id> --channels <channel id>`.
+
 ## 3. Clean up Discord (optional)
 
 Only do this once the import has finished and you have looked at the result.

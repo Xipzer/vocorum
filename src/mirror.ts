@@ -734,7 +734,9 @@ export class Mirror {
       // them, and the import leaves them alone.
       const copies: string[] = [], deleted: string[] = []
       const listed: DiscordChannel[] = []
-      const sent = await readJson<DiscordChannel[]>(req)
+      const asked = await readJson<Array<DiscordChannel & { wanted?: true }>>(req)
+      await this.hub.store.channelsWantedAgain(asked.filter((c) => c.wanted === true).map((c) => c.id))
+      const sent = asked.map(({ wanted: _, ...c }): DiscordChannel => c)
       // Deleted here, or a thread of a channel deleted here: it stays deleted. A channel whose category was stands by itself.
       const gone = await this.hub.store.channelsDeletedHere(sent.flatMap((c) => (c.parent_id ? [c.id, c.parent_id] : [c.id])))
       // Sent live since, one stands here again: it is read like any other, or what its machine missed would never come.

@@ -196,8 +196,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const usable = listed.filter((c) => c.type === 4 || c.type === 2 || TEXT_TYPES.has(c.type))
       const wanted = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
       if (only && !wanted.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
-      // What somebody deleted in the hub is not made again: the hub names it, and the run leaves it alone.
-      const { deleted = [] } = (await hub.call<{ deleted?: string[] }>('POST', '/admin/mirror/channels', wanted.map((c) => ({ ...c, guild_id: guildId })))) ?? {}
+      // What somebody deleted in the hub is not made again: the hub names it, and the run leaves it alone. A channel
+      // asked for by its id is wanted again.
+      const { deleted = [] } = (await hub.call<{ deleted?: string[] }>('POST', '/admin/mirror/channels', wanted.map((c) => ({ ...c, guild_id: guildId, ...(only?.has(c.id) && { wanted: true }) })))) ?? {}
       const channels = wanted.filter((c) => !deleted.includes(c.id)).map((c) => (c.parent_id && deleted.includes(c.parent_id) ? { ...c, parent_id: null } : c))
       const listedThreads = await listThreads(rest, guildId, channels, { privateThreads: !left.has(guildId) })
       // A server with thousands of agent sessions: in slices the hub takes in one request. The
@@ -210,7 +211,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         for (const id of answer?.deleted ?? []) gone.add(id)
       }
       const threads = listedThreads.filter((t) => !copies.has(t.id) && !gone.has(t.id))
-      if (gone.size) log(`${guild.name}: ${gone.size} deleted in the hub, left out`)
+      if (gone.size) log(`${guild.name}: ${gone.size} deleted in the hub, left out (a channel named with --channels comes back)`)
       if (copies.size) log(`${guild.name}: ${copies.size} Discord ${copies.size === 1 ? 'thread is the copy' : 'threads are copies'} of hub threads, left out`)
       const done = new Set(progress[guildId] ?? [])
       const { community, listed: inServer } = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)

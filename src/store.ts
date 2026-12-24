@@ -628,6 +628,10 @@ export class HubStore {
     return new Set((await this.rows('SELECT channel_id FROM deleted_channels WHERE channel_id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])).map((row) => String(row['channel_id'])))
   }
 
+  async channelsWantedAgain(ids: readonly string[]) {
+    if (ids.length) await this.db.execute({ sql: 'DELETE FROM deleted_channels WHERE channel_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] })
+  }
+
   // A message from Discord that somebody deleted here: a later import finds it on Discord still, and must leave it out.
   async deletedHere(ids: readonly string[]) {
     await this.db.execute({ sql: "UPDATE message_origins SET origin = 'deleted' WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })
