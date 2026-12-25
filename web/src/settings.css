@@ -446,6 +446,8 @@ html[data-chrome]:has(.settings-window) .titlebar {
   margin-bottom: var(--set-gap);
   border-bottom: 1px solid var(--settings-rule, var(--line-strong));
 }
+/* On its way to another height (card-grows.ts): what comes is uncovered, never drawn over what stands below. */
+.settings-group[data-grows] { overflow-y: clip; }
 /* The last section, though the place of what a page will say (Feedback, SettingsKit.tsx) stands empty after it. */
 .settings-group:is(:last-child, :has(+ .settings-said:empty:last-child)) {
   border-bottom: 0;

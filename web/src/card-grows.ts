@@ -7,7 +7,7 @@ import { TAP_GLIDE } from './text.ts'
 const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
 
 export function cardGrows(card: HTMLElement): () => void {
-  let stood = card.offsetHeight, run: Animation | null = null
+  let stood = card.offsetHeight, run: Animation | null = null, held = 0
   // The window's size, the keyboard, a field that grows with his words: the card has those at once.
   const sizes = new ResizeObserver(() => { if (!run) stood = card.offsetHeight })
   sizes.observe(card)
@@ -17,7 +17,8 @@ export function cardGrows(card: HTMLElement): () => void {
   const over = () => { run = null; delete card.dataset['grows']; stood = card.offsetHeight }
   const changes = new MutationObserver(() => {
     const from = run ? card.offsetHeight : stood
-    if (run) { run.onfinish = run.oncancel = null; run.cancel(); over() }
+    // Changed twice before it was drawn: measured without the height it was held at, or it stayed there and leapt a frame later.
+    if (run) { run.onfinish = run.oncancel = null; run.cancel(); cancelAnimationFrame(held); card.style.height = ''; over() }
     const to = card.offsetHeight
     stood = to
     if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion()) return
@@ -28,7 +29,7 @@ export function cardGrows(card: HTMLElement): () => void {
     card.style.height = `${from}px`
     run = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: TAP_GLIDE.ms, easing: EASE })
     run.onfinish = run.oncancel = over
-    requestAnimationFrame(() => { card.style.height = '' })
+    held = requestAnimationFrame(() => { card.style.height = '' })
   })
   changes.observe(card, { childList: true, characterData: true, subtree: true })
   return () => {

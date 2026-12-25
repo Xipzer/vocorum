@@ -6,6 +6,7 @@ import { ApiError, type HubState } from './api.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
+import { cardGrows } from './card-grows.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
@@ -104,8 +105,11 @@ export function Page({ title, stacked, children }: { title: string; stacked?: bo
 }
 
 // `action`: the section's own buttons, at the right edge beside its title and note, as Discord
-// puts them (never alone on a line under the note).
-export function Group({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+// puts them (never alone on a line under the note). `grows`: what an answer adds to it or takes from it
+// moves what stands below in one short glide.
+export function Group({ title, note, action, grows, children }: { title?: string; note?: ReactNode; action?: ReactNode; grows?: boolean; children?: ReactNode }) {
+  const box = useRef<HTMLElement>(null)
+  useLayoutEffect(() => (grows && box.current ? cardGrows(box.current) : undefined), [grows])
   const head = (
     <>
       {title && <h3 className="settings-heading">{title}</h3>}
@@ -113,7 +117,7 @@ export function Group({ title, note, action, children }: { title?: string; note?
     </>
   )
   return (
-    <section className="settings-group">
+    <section ref={box} className="settings-group">
       {action ? (
         <div className="settings-group-head">
           <div className="settings-group-head-text">{head}</div>

@@ -141,7 +141,8 @@ async function syncReady() {
 
 export async function checkUpdates(includeHub = true) {
   if (state.checking || installingNow(state)) return
-  set({ checking: true, hubError: includeHub ? null : state.hubError, appError: null })
+  // What went wrong stands until there is an answer: gone at the press, it came back a moment later and all under it leapt twice.
+  set({ checking: true })
   const hub = state.hub
   const checkHub = async () => {
     if (!includeHub || !owner()) return

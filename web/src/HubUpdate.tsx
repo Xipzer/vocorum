@@ -8,7 +8,7 @@ import { deviceIcon } from './device-icon.ts'
 import { couldNotRead } from './failure.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines, Unread } from './LoadingRows.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
@@ -135,13 +135,13 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     : checked?.supported || desktopUpdates ? 'Vocorum is up to date' : 'Not checked yet'
   const note = step ? `${STEPS[step] ?? 'Updating'}.${step === 'app' ? '' : ' Vocorum reconnects automatically.'}`
     : installing === 'app' ? 'The app will restart when the update is installed.'
-    : checking || loading ? null
     : first && alone ? `Installs by itself after ${alone}, with everything new by then.`
     : first ? app ? 'The hub updates first. Vocorum checks this app again after reconnecting.'
       : hub?.reach?.apps === 'bundles' ? 'Apps check for new screens when they open.' : 'Apps get the changes with their next update.'
     : restart ? `Restart this app to install Vocorum ${app.version}.`
-    : error || blocked || manual || !canCheck ? null
-    : updated ? `Updated ${ago(updated)}.` : checked?.supported ? `Checked ${ago(checked.checked_at)}.` : null
+    : manual || !canCheck ? null
+    : updated ? `Updated ${ago(updated)}.` : checking || loading ? <>Checked <Unread of="4m ago" /></>
+    : checked?.supported ? `Checked ${ago(checked.checked_at)}.` : null
   const act = () => {
     if (first) void installHub()
     else if (restart) void installDesktop().catch(() => {})
@@ -150,7 +150,7 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const action = first ? failed || hubError ? 'Try again' : 'Update now' : restart ? 'Restart to update' : error ? 'Try again' : 'Check now'
   // One ring a row: its button has it while it checks, the bar shows an install.
   const ringed = installing ? !step : loading || (checking && !waiting && !canCheck)
-  return <Group>
+  return <Group grows>
     <Item label={<span role="status">{ringed ? <WaitLine>{label}</WaitLine> : label}</span>} note={note}>
       {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}><Waits on={checking} failed={!!error}>{action}</Waits></button>}
     </Item>

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { IOS_USER_AGENT, iosApp } from './fold-kit.ts'
 import { rewriteState, startTestHub, visit } from './helpers.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -590,5 +591,48 @@ test.skipIf(!ready)("Settings ends with the app's version and build, inside the 
 
   page = await open({ checked: checked([]) })
   expect(await page.locator('.settings-version').count()).toBe(0)
+  await page.context().close()
+}, 60_000)
+
+// Pressed again and again: the line with the time keeps its place while the hub looks, and what the answer adds or takes
+// away glides (tests/leaps-kit.ts).
+for (const phone of [false, true]) check(`a check moves nothing on the page by a leap on ${phone ? 'a phone' : 'a computer'}`, async () => {
+  const page = await open({ checked: checked([]) }, { devices, phone })
+  await page.locator('.update-devices').waitFor()
+  await actionsAre(page, ['Check now'])
+  let go: () => void = () => {}
+  let answer: object = {}, code = 200
+  await page.route('**/client/hub/update/check', async (r) => {
+    await new Promise<void>((done) => { go = done })
+    await r.fulfill({ status: code, json: answer })
+  })
+  const places = () => page.evaluate(() => [...document.querySelectorAll('.updates-page .settings-label, .updates-page .settings-item-note, .updates-page .button, .update-auto, .update-devices')].map((el) => {
+    const r = el.getBoundingClientRect()
+    return [el.className.split(' ')[0], Math.round(r.top), Math.round(r.height), el.matches('.button') && Math.round(r.width)].join(' ')
+  }))
+  const press = async (then: object, says = 200) => {
+    answer = then
+    code = says
+    const before = await places()
+    await watchLeaps(page, '.updates-page')
+    await button(page).click()
+    await expect.poll(() => status(page)).toContain('Checking for updates')
+    await page.waitForTimeout(400)
+    expect(await places(), 'while it checks').toEqual(before)
+    go()
+    await expect.poll(() => status(page)).not.toContain('Checking for updates')
+    await page.waitForTimeout(600)
+    expect((await leaps(page)).found, JSON.stringify(then).slice(0, 80)).toEqual([])
+  }
+  const hub = (extra: object) => ({ mode: 'notify', run: null, ...extra })
+  await press(hub({ checked: checked([], { checked_at: NOW }) }))
+  expect(await status(page)).toBe('Vocorum is up to date\nChecked just now.')
+  await press({ error: 'The release server did not answer.' }, 502)
+  await actionsAre(page, ['Try again'])
+  await press({ error: 'The release server did not answer.' }, 502)
+  await press(hub({ checked: checked([], { checked_at: NOW }) }))
+  await actionsAre(page, ['Check now'])
+  await press(hub({ checked: checked(MIXED) }))
+  await actionsAre(page, ['Update now'])
   await page.context().close()
 }, 60_000)

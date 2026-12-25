@@ -62,13 +62,13 @@ export function UpdateCheck() {
       setOpen(true)
       if (checking || updatesNow().installing === 'app') return
       checking = true
-      setVersion(null); setStatus(CHECKING)
+      setStatus(CHECKING)
       try {
         const update = await checkDesktop()
         if (!active) return
         setVersion(update?.version ?? null)
         setStatus(update ? `Version ${update.version} is ready to install.` : "You're up to date.")
-      } catch (e) { if (active) setStatus(said(e, 'Couldn’t check for updates.')) }
+      } catch (e) { if (active) { setVersion(null); setStatus(said(e, 'Couldn’t check for updates.')) } }
       finally { checking = false }
     }
     const consume = () => void invoke<boolean>('take_update_check').then(asked => { if (asked && active) void check() }).catch(() => {})
@@ -97,7 +97,7 @@ export function UpdateCheck() {
   if (!open) return null
   return <Dialog title="Vocorum updates" className="update-check" onClose={() => setOpen(false)} footer={(close) => <>
     {(!found || !installing) && <button type="button" className="button medium" onClick={close}>{found ? 'Later' : 'Done'}</button>}
-    {found && <button type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={() => install(close)}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button>}
+    {found && <button type="button" className="button medium success" autoFocus disabled={installing || checking || status === CHECKING || Boolean(interrupted) || Boolean(updating)} onClick={() => install(close)}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button>}
   </>}>
     <div className="update-said">
       {installed && <p>Installed on this device: {installed}</p>}
