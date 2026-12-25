@@ -66,3 +66,13 @@ test('one written after the state, with an older id than its newest message, is 
   tell(at(-10))
   expect(store.data.mentions['71']).toBe(1)
 })
+
+// A hub so new that he has read nothing there yet.
+test('on a new hub only the first state starts him with nothing unread: a mention after it stays when the state is read again', async () => {
+  const fresh = (last: string, mentions: number) => ({ ...answer(last, mentions), me: { id: '32' }, read: {} }) as unknown as HubStateIn
+  vi.mocked(api.state).mockResolvedValue({ ...fresh(at(-5000), 0), channels: [{ id: '71', guild_id: '12', type: 0 }] } as unknown as HubStateIn)
+  await store.loadState()
+  vi.mocked(api.state).mockResolvedValue(fresh(at(0), 1))
+  await store.loadState()
+  expect(store.data.mentions['71']).toBe(1)
+})

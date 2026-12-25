@@ -960,8 +960,8 @@ class Store {
       } else if (switched || !this.reads.has(id, this.readChanges.get(read) ?? {})) this.trackRead(id, read)
     }
     let seen = this.reads.land(asked, kept ? { ...this.remote, ...local } : { ...local, ...this.remote })
-    // First sight is read: an owner who has never read anything starts with nothing unread.
-    const firstSight = !kept && Object.keys(state.read ?? {}).length === 0 && Object.keys(seen).length === 0
+    // First sight is read: an owner who has never read anything starts with nothing unread. What comes after it is news.
+    const firstSight = !kept && switched && Object.keys(state.read ?? {}).length === 0 && Object.keys(seen).length === 0
     if (firstSight) {
       seen = { ...lasts }
       // First sight uses the same pending frontier as a later read, so a
