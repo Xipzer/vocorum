@@ -269,11 +269,13 @@ if (typeof document !== 'undefined') for (const on of ['pointerdown', 'touchmove
 
 // What he pressed last, until the hub says it back: its word on the press before is old.
 let pressed: number | null = null
+// Pressed while the line was gone, or just before: the hub is told once the new line knows of a speed.
+let untold = false
 // His speed for the agent's voice, kept by the hub for every device of his.
 export function setSpeed(rate: number) {
-  if (!ui.speed || session?.ws.readyState !== WebSocket.OPEN) return
+  if (!ui.speed || !session) return
   pressed = rate
-  session.ws.send(JSON.stringify({ op: 'speed', rate }))
+  if (session.ws.readyState === WebSocket.OPEN && !untold) session.ws.send(JSON.stringify({ op: 'speed', rate }))
   set({ speed: { ...ui.speed, rate } })
 }
 
@@ -404,6 +406,8 @@ export function leave() {
   held = false
   set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, open: null, talk: false, person: false, mute })
   background(null)
+  pressed = null
+  untold = false
   if (ui.speed) set({ speed: null })
 }
 
@@ -607,7 +611,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       if (session !== s || s.ws !== ws) return
       // Whether he holds is this page's own word, and an answer on it can be older than his hand. A new line knows of no hold.
       if (ui.speed?.hold) set({ speed: { ...ui.speed, hold: false } })
-      pressed = null
+      untold = pressed !== null
       if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
       sendState()
     }
@@ -637,10 +641,13 @@ export async function join(channelId: string, meId: string, live?: { title: stri
         // The last agent has left the room: people alone have no speed.
         if (msg.op === 'speed' && msg.rate === null) {
           pressed = null
+          untold = false
           set({ speed: null })
         }
         if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') {
           if (msg.rate === pressed) pressed = null
+          else if (untold) ws.send(JSON.stringify({ op: 'speed', rate: pressed }))
+          untold = false
           if (pressed === null) set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false } })
         }
         if (msg.op === 'open') {
