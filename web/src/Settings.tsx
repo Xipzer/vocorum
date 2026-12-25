@@ -50,7 +50,7 @@ import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
 import { hasTimeline } from './usage/timeline.tsx'
@@ -2490,22 +2490,6 @@ function ArchivePage({ channel }: { channel: Channel }) {
           </PressButton>
         </Item>
         <Feedback text={feedback.text} />
-      </Group>
-      {/* TODO(hub): auto-archive after inactivity (Discord's auto_archive_duration). */}
-      <Group title="Archive after inactivity">
-        <Radios
-          name="archive-after"
-          label="Archive after inactivity"
-          value="1440"
-          disabled
-          options={[
-            { id: '60', label: '1 hour' },
-            { id: '1440', label: '24 hours' },
-            { id: '4320', label: '3 days' },
-            { id: '10080', label: '1 week' },
-          ]}
-        />
-        <Pending />
       </Group>
     </Page>
   )

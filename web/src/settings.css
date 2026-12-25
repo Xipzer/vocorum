@@ -597,14 +597,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
   align-items: center;
   gap: 8px;
 }
-.settings-pending {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0 0;
-  font: 500 14px/18px var(--font);
-  color: var(--text-faint);
-}
 .settings-empty {
   margin: 8px 0 0;
   color: var(--text-faint);

@@ -18,8 +18,6 @@ import { PressButton, usePressed } from './PressButton.tsx'
 import { Waits } from './WaitRing.tsx'
 export { Switch } from './Switch.tsx'
 
-const PENDING = 'Coming with the hub update'
-
 export const message = (e: unknown) => failureText(e)
 
 export function ago(value: number | string | null) {
@@ -240,15 +238,6 @@ export function Item({ label, note, children, stack }: { label: ReactNode; note?
       </div>
       {children && <div className="settings-item-control"><ItemNote value={note ? id : undefined}>{children}</ItemNote></div>}
     </div>
-  )
-}
-
-export function Pending() {
-  return (
-    <p className="settings-pending">
-      <Icon name="info" size={16} />
-      {PENDING}
-    </p>
   )
 }
 
