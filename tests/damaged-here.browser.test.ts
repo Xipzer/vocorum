@@ -14,6 +14,16 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
+/** Nothing is played here. WebKit without its sound libraries ends the page as soon as an <audio> has a source: there it gets none. */
+const open = async (size: 'phone' | 'desktop') => {
+  const p = await f.page(size)
+  if (engine === 'webkit') await p.addInitScript(() => {
+    const set = Element.prototype.setAttribute
+    HTMLAudioElement.prototype.setAttribute = function (name, value) { if (name !== 'src') set.call(this, name, value) }
+    Object.defineProperty(HTMLAudioElement.prototype, 'src', { get: () => '', set: () => {} })
+  })
+  return p
+}
 const posts = (p: Page) => {
   const sent: string[] = []
   p.on('request', (r) => { if (r.method() === 'POST' && /\/client\/(uploads|channels\/\d+\/messages)$/.test(r.url())) sent.push(r.url()) })
@@ -44,7 +54,7 @@ const leave = (p: Page, what: 'note' | 'file' | 'cut') => p.evaluate(async ([wha
 }, [what, site, engine === 'webkit'] as const)
 
 test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a note says it was damaged here, is not sent, and has only Delete: %s', async (size) => {
-  const p = await f.page(size)
+  const p = await open(size)
   try {
     await f.go(p, `#/c/${site}`)
     await leave(p, 'note')
@@ -71,7 +81,7 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a note says it was 
 }, 60_000)
 
 test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a recording without its beginning can be saved and discarded, not sent: %s', async (size) => {
-  const p = await f.page(size)
+  const p = await open(size)
   try {
     await f.go(p, `#/c/${site}`)
     await leave(p, 'cut')
@@ -86,7 +96,7 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a recording without
 }, 60_000)
 
 test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a file in the message box says it was damaged here, is not sent, and has no Retry: %s', async (size) => {
-  const p = await f.page(size)
+  const p = await open(size)
   try {
     await f.go(p, `#/c/${site}`)
     await leave(p, 'file')
