@@ -213,7 +213,8 @@ let held = false
 export function holdTalk(down: boolean) {
   if (down) {
     if (!ui.mute || ui.listenOnly || held || ui.status === 'idle') return
-    if (ui.open?.held) setHold(false)
+    // On hold it only resumes: letting go must not send.
+    if (ui.open?.held) return setHold(false)
     held = true
     set({ mute: false })
   } else {

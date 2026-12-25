@@ -82,7 +82,7 @@ export function talkView(i: TalkInput): TalkView {
   if (i.connecting) return { ...base, phase: 'offline', label: 'Connecting', sub: null }
   if (i.open) {
     const his = { ...base, heard: i.open.text, said: null, ended: false, steps: 0, open: true }
-    if (i.open.held) return { ...his, phase: 'muted', label: 'On hold', sub: 'Nothing is sent until you go on' }
+    if (i.open.held) return { ...his, phase: 'muted', label: 'On hold', sub: 'Nothing is sent until you resume' }
     if (!i.botSpeaking) return { ...his, phase: i.meSpeaking ? 'listening' : 'ready', label: i.meSpeaking ? 'Hearing you' : 'Listening', sub: null }
   }
   if (i.botSpeaking) return { ...base, phase: 'speaking', label: 'Speaking', sub: i.deaf ? 'Your speaker is off' : null }

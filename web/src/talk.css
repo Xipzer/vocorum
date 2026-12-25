@@ -118,6 +118,11 @@
   width: min(560px, 100%);
   min-height: 148px;
 }
+/* What he is saying: its last two lines, in the room its three have once it is sent. */
+.talk-stage-words .figure-words.open .figure-tail {
+  height: 40px;
+  margin-bottom: 20px;
+}
 .talk-said {
   white-space: pre-wrap;
 }

@@ -575,7 +575,7 @@ test.skipIf(!ready)('muted while he speaks: the sound of his last word goes out 
   await context.close()
 }, 60_000)
 
-test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Go on or the lock screen\'s mic opens it again; ended on hold or closed, the words stand in the thread\'s message box', async () => {
+test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Resume or the lock screen\'s mic opens it again; ended on hold or closed, the words stand in the thread\'s message box', async () => {
   const { context, page } = await open('phone')
   await page.addInitScript(() => {
     const sent: string[] = []
@@ -597,7 +597,7 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Go 
   const says = (text: string) => hub.voice.talkOpen(demo.thread.id, text)
   const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent.splice(0).map((x) => JSON.parse(x)))
   await start()
-  const hold = page.getByRole('button', { name: 'Hold', exact: true }), goOn = page.getByRole('button', { name: 'Go on', exact: true })
+  const hold = page.getByRole('button', { name: 'Hold', exact: true }), resume = page.getByRole('button', { name: 'Resume', exact: true })
   expect(await hold.count()).toBe(0)
   await expect.poll(() => (says('Move the hours'), hold.count())).toBe(1)
   expect(await page.locator('.figure-words').textContent()).toContain('Move the hours')
@@ -610,13 +610,33 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Go 
   expect(await sent()).toMatchObject([{ op: 'keep', on: true }, { op: 'state', self_mute: true }])
   says('Move the hours up')
   await expect.poll(() => page.locator('.figure-words').textContent()).toContain('Move the hours up')
-  await goOn.click()
+  await resume.click()
   await hold.waitFor()
   expect(await sent()).toMatchObject([{ op: 'keep', on: false }, { op: 'state', self_mute: false }])
   await hold.click()
-  await goOn.waitFor()
+  await resume.waitFor()
   await page.locator('.talk-screen-control').first().click()
   await hold.waitFor()
+  // The crossed mic held down and let go: resumed, not muted again, which would send.
+  await hold.click()
+  await resume.waitFor()
+  await page.waitForTimeout(300)
+  await sent()
+  const mic = await box(page.locator('.talk-screen-control').first())
+  await page.mouse.move(mic.x + 28, mic.y + 28)
+  await page.mouse.down()
+  await hold.waitFor()
+  await page.mouse.up()
+  await page.waitForTimeout(500)
+  expect(await sent()).toMatchObject([{ op: 'keep', on: false }, { op: 'state', self_mute: false }])
+  // Long speech: the newest words, two lines, and nothing moves.
+  const button = await box(hold), tail = page.locator('.figure-tail').first(), at = await box(tail)
+  says(`${'Then all the pages with a picture get a new one, and '.repeat(8)}last of all the footer`)
+  await expect.poll(() => tail.textContent()).toContain('footer')
+  expect(await tail.evaluate((el) => [el.clientHeight, el.scrollHeight - el.scrollTop - el.clientHeight < 1])).toEqual([40, true])
+  expect([await box(hold), await box(tail)]).toEqual([button, at])
+  says('Move the hours up')
+  await expect.poll(() => tail.textContent()).toBe('Move the hours up')
   // Ended on hold: into the open box, asking nothing.
   await hold.click()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
@@ -633,7 +653,7 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Go 
   await start()
   await expect.poll(() => (says('Ask about the'), hold.count())).toBe(1)
   await hold.click()
-  await goOn.waitFor()
+  await resume.waitFor()
   await page.reload()
   await expect.poll(words).toBe('Ask about the')
   await page.locator('.composer textarea').fill('')

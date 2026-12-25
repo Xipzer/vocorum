@@ -280,7 +280,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
           {voice.open && (
             <button className={`talk-hold${voice.open.held ? ' on' : ''}`} onClick={() => setHold(!voice.open!.held)}>
               <Icon name={voice.open.held ? 'play' : 'pause'} size={20} />
-              {voice.open.held ? 'Go on' : 'Hold'}
+              {voice.open.held ? 'Resume' : 'Hold'}
             </button>
           )}
           <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
@@ -315,7 +315,7 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
   if (!view.heard && !view.said) return <div className="talk-stage-words" />
   return (
     <div className="talk-stage-words">
-      <div className="figure-words">
+      <div className={`figure-words${view.open ? ' open' : ''}`}>
         <b>You</b>
         <Tail>{view.heard ?? ''}</Tail>
         {!view.open && <b>{agent}</b>}
