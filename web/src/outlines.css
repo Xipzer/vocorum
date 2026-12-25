@@ -43,9 +43,13 @@
   .outlines[data-of='entry'] .skeleton-bar.name { max-width: 42%; }
   .outlines[data-of='entry'] .outline:nth-child(even) .skeleton-bar.name { max-width: 30%; }
 }
+/* A card of the Agents menu (dashboard-panels.css .ov-item), under the room of its list's heading. */
+.outlines[data-of='agent'] { gap: 8px; padding-top: 28px; }
+.outlines[data-of='agent'] .outline { align-items: flex-start; min-height: 88px; padding: 15px 13px; gap: 14px; border: 1px solid var(--line-raised); border-radius: var(--r-group); }
+.outlines[data-of='agent'] .outline-mark { width: 8px; height: 8px; margin-top: 2px; }
 
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
-.panel-body > .outlines:is([data-of='find'], [data-of='card'], [data-of='tile'], [data-of='notice']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
+.panel-body > .outlines:is([data-of='agent'], [data-of='find'], [data-of='card'], [data-of='tile'], [data-of='notice']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
 
 /* What is there within a moment shows no sign that it was waited for; its room is kept from the start.
    A screen has the sign for itself, so a whole page's mark (LoadingMark) does not wait. */

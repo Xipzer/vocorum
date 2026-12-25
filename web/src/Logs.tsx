@@ -6,6 +6,7 @@ import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { copyText } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
+import { useFleet } from './fleet.ts'
 import { Icon } from './icons.tsx'
 import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines.ts'
 import { selectLogs, type MachineLog } from './machine-log.ts'
@@ -53,7 +54,7 @@ const Row = memo(function Row({ row, name, colour, words, hit, picked, cursor, o
 
 /** The machines read, each on or off, in the colour its lines carry. */
 function Sources({ logs, colourOf }: { logs: MachineLog[]; colourOf: (machine: string) => string }) {
-  const machines = useStore((d) => d.machines)
+  const { machines } = useFleet()
   const machineName = useMachineName()
   const on = logs.map((l) => l.machine)
   // The last one off would leave nothing to read: it brings the others back.
@@ -72,7 +73,7 @@ function Sources({ logs, colourOf }: { logs: MachineLog[]; colourOf: (machine: s
 const AWAY = 24
 /** `of`: one program's own log and not Kimaki's, with whose agents it is and what an agent is told of it. */
 export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[]; from: string; read: string } }) {
-  const machines = useStore((d) => d.machines)
+  const { machines } = useFleet()
   const machineName = useMachineName()
   const [query, setQuery] = useState('')
   const [problems, setProblems] = useState(false)

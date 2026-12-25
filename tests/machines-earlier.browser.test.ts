@@ -75,6 +75,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await still(p, `earlier-none-stats-${size}`)
     await it.show('Services')
     await panel(p).getByRole('status', { name: 'Loading services' }).waitFor()
+    // From the top of the menu: a computer's stands on its foot and grows upward.
+    const fieldAt = () => panel(p).locator('.service-search').evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.machines-panel')!.getBoundingClientRect().top))
+    const field = await fieldAt()
     await still(p, `earlier-none-services-${size}`)
     await it.show('Usage')
     await panel(p).getByRole('status', { name: 'Loading accounts' }).waitFor()
@@ -82,9 +85,17 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await it.show('Running')
     await panel(p).getByRole('status', { name: 'Loading agents' }).waitFor()
     expect(await panel(p).innerText()).not.toMatch(/No agents/)
+    // A pointer that rests on the list holds its rows, not that they are still to come.
+    if (size === 'desktop') await panel(p).locator('.ov').hover()
+    const cardLeft = () => panel(p).locator('.outlines[data-of=agent] .outline, .ov-item').first().evaluate((el) => { const b = el.getBoundingClientRect(); return [b.left, b.width].map(Math.round) })
+    const room = await cardLeft()
     await still(p, `earlier-none-running-${size}`)
     it.release()
     await panel(p).getByText('Sort the pictures').waitFor()
+    expect(await cardLeft()).toEqual(room)
+    await it.show('Services')
+    await panel(p).getByText('What speech does').waitFor()
+    expect(await fieldAt()).toBe(field)
     await it.show('Stats')
     await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
     expect(await panel(p).locator('.to-come').count()).toBe(0)
@@ -180,6 +191,7 @@ test.skipIf(!ready)('when who may see what changes, an open list stands as it wa
     await panel(p).getByText('shop-web').first().waitFor()
     await it.show('Running')
     await panel(p).getByText('Water the plants').waitFor()
+    await panel(p).locator('.ov').hover()
     held = true
     title = 'Feed the birds'
     const state = p.waitForResponse('**/client/state')

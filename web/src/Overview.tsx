@@ -24,7 +24,7 @@ import { formAsks, useOpenForms } from './open-forms.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
-import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { dismissForm } from './workspace-items.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { useMessageAge } from './message-age.ts'
@@ -226,7 +226,6 @@ const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowPr
 })
 const NO_SESSIONS: SessionSummary[] = []
 
-const AGENT_ROWS: OutlineRow[] = [{ name: 148, lines: ['62%'] }, { name: 112, lines: ['48%'] }, { name: 172, lines: ['70%'] }]
 
 type List = Exclude<SessionSummary['state'], 'idle'>
 const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
@@ -290,7 +289,8 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   const [holding, setHolding] = useState(false)
   const kept = useRef<SessionSummary[] | null>(null)
   // Waiting is not held: it always reflects its badge, even with a pointer over an answered row.
-  if (!holding) kept.current = null
+  // Nor is what stands there until the hub's answer, or nothing at all: the answer takes its place under a pointer too.
+  if (!holding || how !== 'now') kept.current = null
   else kept.current ??= now
   // Hold positions, not the current run's model, reasoning or step. A different
   // run must never inherit a selection under the pointer.
@@ -322,7 +322,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
       {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain}>Couldn't load the agents.</NotLoaded>}
-      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
+      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of="agent" label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>

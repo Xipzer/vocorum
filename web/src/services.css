@@ -10,6 +10,7 @@
 .service-counts { display: flex; flex-wrap: wrap; gap: 6px; }
 .service-counts:empty { display: none; }
 .service-filter { height: 32px; padding: 0 10px; border-radius: var(--r-control); background: var(--fill-hover); color: var(--text-muted); font: 400 13px/18px var(--font); white-space: nowrap; flex: none; }
+span.service-filter { display: flex; align-items: center; }
 .service-filter b { margin-right: 2px; font-weight: 600; color: var(--text-strong); }
 .service-filter.failed b { color: var(--danger-text); }
 .service-filter[aria-pressed='true'] { background: var(--fill-press); color: var(--text-strong); }

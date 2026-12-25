@@ -48,7 +48,8 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await open(p, touch)
     expect(await p.locator('.agents-panel [role=tab]').evaluateAll((all) => all.map((e) => e.firstChild!.textContent!.trim()))).toEqual(['Today', 'Running', 'Waiting', 'Failed', 'Scheduled'])
     expect(await lines(p, 'Waits for you')).toEqual(['Fix footer on short turns | Which strategy should I use for the migration?'])
-    expect(await lines(p, 'Working now')).toEqual(['Letter layout | edit letter.css', 'Shop search | Filter stays after Back: 41 of 60 tests'])
+    // The sessions and the day are two answers.
+    await expect.poll(() => lines(p, 'Working now'), { timeout: 10_000 }).toEqual(['Letter layout | edit letter.css', 'Shop search | Filter stays after Back: 41 of 60 tests'])
     expect(await lines(p, 'Done today')).toEqual(['Shop checkout | liveThe total no longer jumps when a coupon is added', 'Site speed | Pictures load only when they come into view', expect.stringMatching(/^Photo library \| Two pictures/), 'Nightly copy | The copy of last night is whole and was read back once'])
     const old = p.locator('.today .ov-item')
     expect(await old.locator('.ov-title').evaluateAll((all) => all.map((e) => e.firstChild!.textContent))).toEqual(['Tidy the changelog'])
