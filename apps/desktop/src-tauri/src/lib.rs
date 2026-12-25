@@ -15,6 +15,7 @@ mod enclave;
 mod e2e;
 mod elsewhere;
 mod events;
+mod exports;
 mod felt;
 mod films;
 #[cfg(desktop)]
@@ -281,6 +282,13 @@ pub(crate) async fn save(mut response: line::Carried, to: &std::path::Path) -> s
     file.write_all(&chunk)?;
   }
   file.flush()
+}
+
+/// The id and the file name of an attachment, from its path on the hub.
+pub(crate) fn attachment(path: &str) -> Option<(String, String)> {
+  let mut parts = path.split(['?', '#']).next()?.strip_prefix("/attachments/")?.split('/');
+  let (id, name) = (parts.next()?, download_name(parts.next()?));
+  (parts.next().is_none() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| (id.to_string(), name))
 }
 
 // A file name that stays inside Downloads, whatever the hub's URL says.
@@ -1441,6 +1449,8 @@ pub fn run() {
       copy_image,
       #[cfg(desktop)] closing::page_sends,
       films::open_video,
+      exports::export_file,
+      exports::export_cancel,
       #[cfg(desktop)] zoom::zoom,
       workspace_origin,
       site_frame,

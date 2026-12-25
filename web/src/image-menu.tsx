@@ -13,7 +13,6 @@ import { appCan, invoke, native, shareOrigin } from './native.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { isMobile } from './viewport.ts'
 import { W } from './menu-words.ts'
-import { appSaid } from './failure.ts'
 import { openOutside } from './outside.ts'
 
 /** The link to the file as a browser sees it: in the app, on the hub's own address. */
@@ -43,7 +42,6 @@ async function png(url: string): Promise<Blob> {
 
 async function copyImage(url: string, current: () => boolean) {
   const path = attachmentPath(url)
-  if (path && appCan('media-export')) return invoke('export_attachment', { path, action: 'copy' })
   try {
     // The promise keeps the click's permission while the picture loads (Safari asks for that).
     const image = png(url).then(blob => {
@@ -94,11 +92,9 @@ export async function copyPicture(url: string, name: string, source?: HTMLElemen
   try {
     await copyImage(url, current)
     if (current()) showCopyResult(true, 'Image copied')
-  } catch (e) {
-    if (!current() || e === 'cancelled') return
-    const said = appCan('media-export') ? appSaid(e) : undefined
-    if (said) showCopyResult(false, said)
-    else if (!exportFile(url, name, current)) showCopyResult(false, 'Could not copy the image')
+  } catch {
+    if (!current()) return
+    if (!exportFile(url, name, current)) showCopyResult(false, 'Could not copy the image')
   }
 }
 

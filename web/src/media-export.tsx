@@ -3,11 +3,12 @@
 import { fetchFile } from './api.ts'
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
-import { appCan, invoke, iosApp, native } from './native.ts'
+import { lets } from './guests/view.ts'
+import { appCan, invoke, invokeNews, iosApp, native } from './native.ts'
 import { handToApp } from './outside.ts'
 import { showCopyResult } from './clipboard.tsx'
 import { store, useAccessScope } from './store.ts'
-import { appSaid } from './failure.ts'
+import { room } from './service-words.ts'
 
 export function attachmentPath(url: string) {
   const at = new URL(url, location.href)
@@ -55,6 +56,38 @@ async function share(ready: Ready, retry: boolean) {
   }
 }
 
+/** A file on its way to this iPhone or iPad. */
+type Coming = { name: string; got: number; total: number; stop: () => void }
+let shows: ((coming: Coming | null) => void) | undefined
+
+// The app writes the file to its disk as it arrives and opens the share sheet with it: none of it is held here.
+async function stream(path: string, name: string, request: AbortController, valid: () => boolean) {
+  const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  const end = () => void invoke('export_cancel', { token }).catch(() => {})
+  const stop = () => request.abort()
+  let at = { got: 0, total: 0 }
+  // One that is there in a moment needs no word of it.
+  let slow = false
+  const show = () => { if (slow && valid()) shows?.({ name, ...at, stop }) }
+  const timer = window.setTimeout(() => { slow = true; show() }, SAVING_MS)
+  request.signal.addEventListener('abort', end)
+  try {
+    await invokeNews<typeof at>('export_file', { path, token }, (news) => {
+      at = news
+      if (valid()) show()
+      else { stop(); end() }
+    })
+  } catch (e) {
+    if (!valid() || cancelled(e)) return
+    const why = e === 'full' ? `This device has too little free space${at.total ? `: the file is ${room(at.total)}` : ''}.` : UNSAVED[String(e)] ?? 'Try again.'
+    showCopyResult(false, `${name} was not saved. ${why}`)
+  } finally {
+    window.clearTimeout(timer)
+    request.signal.removeEventListener('abort', end)
+    shows?.(null)
+  }
+}
+
 async function prepare(path: string, name: string, copyCurrent?: () => boolean, source?: HTMLElement) {
   // The fallback belongs to the original clipboard press. A newer copy can
   // replace it while its file is still loading, even before abort takes effect.
@@ -69,16 +102,13 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
   loading = { request, valid }
   const copy = Boolean(copyCurrent)
   try {
-    if (appCan('media-export') && !copy) {
-      await invoke('export_attachment', { path, action: 'share' })
-      return
-    }
+    if (appCan('export-file') && lets('export_file') && !copy) return await stream(path, name, request, valid)
     if (!navigator.share) return failed()
     const response = await fetchFile(path, { signal: request.signal, redirect: 'error' })
     if (!valid()) return
     const problem = originalProblem(response, response.body ? undefined : 0)
     if (problem) return showCopyResult(false, problem)
-    // Older shells have no native streaming export. Bound the in-memory fallback.
+    // An older app does not stream. Bound the in-memory fallback.
     const limit = 64 * 1024 * 1024
     if (!response.body) throw new Error()
     // Known before a byte of it is taken: the request ends with it.
@@ -106,9 +136,7 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
     else await share(ready, true)
   } catch (e) {
     if (valid() && !cancelled(e)) {
-      const said = appCan('media-export') ? appSaid(e) : undefined
-      if (said) showCopyResult(false, said)
-      else if (e instanceof TypeError) showCopyResult(false, 'Could not load this file. Try again.')
+      if (e instanceof TypeError) showCopyResult(false, 'Could not load this file. Try again.')
       else failed()
     }
   } finally {
@@ -166,6 +194,7 @@ const SAVING_MS = 1000
 
 export function MediaExport() {
   const [ready, setReady] = useState<Ready | null>(null)
+  const [coming, setComing] = useState<Coming | null>(null)
   // A confirmation can be open when a live edit removes its source. Check
   // again on tap as well: removal can precede the observer notification.
   useEffect(() => {
@@ -181,6 +210,7 @@ export function MediaExport() {
   useEffect(() => {
     if (!native) return
     offer = setReady
+    shows = setComing
     // A file's name is a link to a window of its own, which an app has none of: it gives the file as Download does.
     const download = (e: MouseEvent) => {
       const a = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[download], a[target="_blank"]')
@@ -192,7 +222,9 @@ export function MediaExport() {
       loading?.request.abort()
       loading = undefined
       offer = undefined
+      shows = undefined
       setReady(null)
+      setComing(null)
     }
   }, [scope])
   useEffect(() => {
@@ -209,6 +241,13 @@ export function MediaExport() {
     window.addEventListener('vocorum:save', hear)
     return () => { window.removeEventListener('vocorum:save', hear); for (const t of going.values()) window.clearTimeout(t) }
   }, [])
+  if (coming) {
+    const { name, got, total, stop } = coming
+    return <Dialog layer="media-export" title={`Saving ${name}`} onClose={stop} footer={(close) => <button className="button medium" onClick={close}>Cancel</button>}>
+      {total ? `${room(got)} of ${room(total)}` : 'Asking your hub for it'}
+      <div className="job-track" role="progressbar" aria-label={`Saving ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={total ? Math.round(got / total * 100) : 0}><i style={{ width: `${total ? got / total * 100 : 0}%` }} /></div>
+    </Dialog>
+  }
   if (!ready?.valid()) return null
   return <Dialog layer="media-export" title={ready.copy ? 'Copy Image' : 'Save to device'} onClose={() => setReady(null)}
     footer={<button className="button medium" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>

@@ -36,7 +36,7 @@ fn wanted(range: &str) -> Option<(u64, u64)> {
 }
 
 /// The size of the whole file, from "bytes 0-9/100".
-fn total(content_range: &HeaderValue) -> Option<u64> {
+pub fn total(content_range: &HeaderValue) -> Option<u64> {
   content_range.to_str().ok()?.rsplit_once('/')?.1.parse().ok()
 }
 

@@ -34,7 +34,6 @@ pub fn plugin(app: &AppHandle) -> tauri::State<'_, vocorum_photos::Photos<tauri:
 #[cfg(not(target_os = "ios"))]
 const ELSEWHERE: &str = "The photo library is only in the iPhone and iPad app.";
 
-#[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub const CANCELLED: &str = "cancelled";
 
@@ -163,7 +162,7 @@ mod ios {
     STOPS.get_or_init(Default::default)
   }
 
-  async fn call<T: serde::de::DeserializeOwned>(app: &AppHandle, command: &str, payload: Value) -> Result<T, String> {
+  pub async fn call<T: serde::de::DeserializeOwned>(app: &AppHandle, command: &str, payload: Value) -> Result<T, String> {
     app.state::<Photos<Wry>>().call(command, payload).await
   }
 
@@ -588,7 +587,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, lock_covers, alerts_read, alerts_shown, held, memory_warnings};
+pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_read, alerts_shown, held, memory_warnings};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

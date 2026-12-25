@@ -152,7 +152,10 @@ class PhotosPlugin: Plugin {
       Lock.shared.start()
       _ = self.haptics
     }
-    if memory == nil { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true)) }
+    if memory == nil {
+      try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))
+      try? FileManager.default.removeItem(at: Exports.folder)
+    }
   }
 
   // MARK: access

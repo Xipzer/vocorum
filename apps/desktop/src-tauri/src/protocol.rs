@@ -299,8 +299,9 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "a
 // "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
 // "away-files": files go on while the app is away: `away_keep`, `away_let_go`, and "upload" in photos_upload's progress (away.rs).
 // "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
+// "export-file": export_file gives an attachment of any size to the share sheet, from the disk (exports.rs).
 // "native-moves": after each keyboard move and each touch on the web view, one window event vocorum:native-move with detail { kind: "keyboard" | "touch", ms, frames, late, longestMs, hz }: the screen's frames as the app's main thread saw them (Moves.swift).
-const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves", "away-files"];
+const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves", "away-files", "export-file"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "open-video": the open_video command opens an attached film in the computer's own player (films.rs).
@@ -517,6 +518,15 @@ pub async fn over_lines(
   .await
 }
 
+/// `length` bytes of a file of the hub, for the app itself (exports.rs): the hub's status, the size of the whole file and the
+/// bytes. None: the hub was not reached.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub async fn part(home: &Home, line: Arc<Hub>, path: &str, from: u64, length: u64) -> Option<(StatusCode, Option<u64>, Vec<u8>)> {
+  let range = HeaderValue::from_str(&format!("bytes={from}-{}", from + length - 1)).expect("digits");
+  let (status, said, bytes) = over_lines(home, line, None, &reqwest::Method::GET, path, &HeaderMap::from_iter([(header::RANGE, range)]), &bytes::Bytes::new()).await.ok()?;
+  Some((status, said.get(header::CONTENT_RANGE).and_then(crate::pieces::total), bytes))
+}
+
 fn closed(_: reqwest::Error) -> HubError {
   HubError::Unreachable("The hub closed the connection.".into())
 }
@@ -680,7 +690,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon", "add-computer"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon", "add-computer", "export-file"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));

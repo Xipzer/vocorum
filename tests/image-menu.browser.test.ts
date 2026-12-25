@@ -82,7 +82,7 @@ async function open(width: number, height: number, ios: boolean | 'export' = fal
   await p.getByText('Pair this device', { exact: true }).click()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   if (ios) {
-    await iosApp(context, new URL(url).origin, 'phone', ios === 'export' ? ['media-export'] : [])
+    await iosApp(context, new URL(url).origin, 'phone', ios === 'export' ? ['export-file'] : [])
     await p.reload()
     await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   }
@@ -100,40 +100,75 @@ const shoot = async (p: Page, scene: string, width: number) => {
 
 const menu = (p: Page) => p.locator('.sheet-layer .sheet-item')
 
-check('native export receives only the original attachment; dismissal is silent and errors are visible', async () => {
+check('an app that streams gets the address of the original and shares it itself: with its progress, a Cancel, and why it did not', async () => {
   const p = await open(390, 844, 'export')
   try {
     await p.evaluate(() => {
-      const calls: string[] = []
-      const bridge = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: { action: string; path: string }) => Promise<unknown> } }).__TAURI_INTERNALS__
-      const original = bridge.invoke
-      Object.assign(window, { nativeExports: calls })
-      bridge.invoke = async (cmd, args) => {
-        if (cmd !== 'export_attachment') return original(cmd, args)
-        calls.push(`${args.action}:${args.path}`)
-        if (calls.length === 2) throw 'cancelled'
-        if (calls.length === 3) throw 'The attachment is no longer available.'
+      type Ask = { path: string; token: string; news: { id: number } }
+      const w = window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: Ask) => Promise<unknown>; transformCallback: (heard: (m: unknown) => void) => number }; app: object }
+      const bridge = w.__TAURI_INTERNALS__, original = bridge.invoke, make = bridge.transformCallback
+      const heard = new Map<number, (m: unknown) => void>(), read = window.fetch
+      bridge.transformCallback = (f) => { const id = make(f); heard.set(id, f); return id }
+      const app = {
+        asked: [] as string[], cancelled: [] as string[], read: [] as string[], token: '',
+        ends: (_?: string) => {}, says: (_: object) => {},
+      }
+      w.app = app
+      window.fetch = (...a) => { const to = String(a[0]); if (to.startsWith('/attachments/')) app.read.push(to); return read(...a) }
+      bridge.invoke = (cmd, args) => {
+        if (cmd === 'export_cancel') { app.cancelled.push(args.token); app.ends('cancelled'); return Promise.resolve(null) }
+        if (cmd !== 'export_file') return original(cmd, args)
+        app.asked.push(args.path)
+        app.token = args.token
+        let index = 0
+        app.says = (message) => heard.get(args.news.id)!({ index: index++, message })
+        return new Promise((done, no) => { app.ends = (why) => (why ? no(why) : done(null)) })
       }
     })
-    const seen = () => p.evaluate(() => (window as unknown as { nativeExports: string[] }).nativeExports)
+    type App = { asked: string[]; cancelled: string[]; read: string[]; token: string; ends: (why?: string) => void; says: (news: object) => void }
+    const app = <T>(f: (app: App) => T) => p.evaluate(`(${f})(window.app)`) as Promise<T>
+    const asks = (n: number) => expect.poll(() => app((a) => a.asked.length)).toBe(n)
     await p.locator(`#m-${posted.id} .media-cell img`).click()
-    const big = p.locator('.lightbox-stage img')
-    const src = new URL((await big.getAttribute('src'))!, url)
-    const path = src.pathname + src.search
-    expect(path).toMatch(/^\/attachments\/\d+\/sign-in\.png(?:\?ex=[a-f0-9]+&hm=[a-f0-9]+)?$/)
-    await big.click({ button: 'right' })
-    await menu(p).filter({ hasText: 'Copy Image' }).click()
-    await expect.poll(seen).toEqual([`copy:${path}`])
-    await p.getByText('Image copied', { exact: true }).waitFor()
-    const download = p.locator('.lightbox-bar [aria-label="Download"]')
+    const src = new URL((await p.locator('.lightbox-stage img').getAttribute('src'))!, url)
+    const original = src.pathname + src.search
+    expect(original).toMatch(/^\/attachments\/\d+\/sign-in\.png(?:\?ex=[a-f0-9]+&hm=[a-f0-9]+)?$/)
+    await app((a) => { a.read = [] })
+    const download = p.locator('.lightbox-bar [aria-label="Download"]'), saving = p.getByRole('dialog', { name: 'Saving sign-in.png' }), said = p.locator('.copy-notice')
+    // There in a moment: not a word.
     await download.click()
-    await expect.poll(seen).toHaveLength(2)
-    expect(await p.locator('.copy-notice[role=alert]').count()).toBe(0)
+    await asks(1)
+    await app((a) => a.ends())
+    await p.waitForTimeout(1200)
+    expect([await saving.count(), await said.count()]).toEqual([0, 0])
+    // A large one says how far it is, and Cancel ends it in the app too.
     await download.click()
-    await expect.poll(seen).toEqual([`copy:${path}`, `share:${path}`, `share:${path}`])
-    await p.getByText('The attachment is no longer available.', { exact: true }).waitFor()
+    await asks(2)
+    await app((a) => a.says({ got: 0, total: 2_100_000_000 }))
+    await saving.waitFor()
+    await app((a) => a.says({ got: 525_000_000, total: 2_100_000_000 }))
+    await saving.getByText('525 MB of 2.1 GB').waitFor()
+    expect(await saving.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25')
+    if (process.env['HUB_SCREENSHOTS']) await shoot(p, 'saving', 390)
+    await saving.getByRole('button', { name: 'Cancel' }).click()
+    await saving.waitFor({ state: 'detached' })
+    expect(await app((a) => a.cancelled.length === 1 && a.cancelled[0] === a.token)).toBe(true)
+    expect(await said.count()).toBe(0)
+    for (const [at, why, words] of [
+      [3, 'full', 'sign-in.png was not saved. This device has too little free space: the file is 2.1 GB.'],
+      [4, 'gone', 'sign-in.png was not saved. This file is unavailable.'],
+      [5, 'hub', 'sign-in.png was not saved. The hub could not be reached. Try again.'],
+      [6, 'The share sheet could not open.', 'sign-in.png was not saved. Try again.'],
+    ] as const) {
+      await download.click()
+      await asks(at)
+      await app((a) => a.says({ got: 0, total: 2_100_000_000 }))
+      await p.evaluate((why) => (window as unknown as { app: App }).app.ends(why), why)
+      await said.getByText(words, { exact: true }).waitFor()
+    }
+    expect(await app((a) => [...new Set(a.asked)])).toEqual([original])
+    expect(await app((a) => a.read), 'the page held none of it').not.toContain(original)
   } finally { await p.context().close() }
-}, 30000)
+}, 40000)
 
 check('iOS image actions use the tap and hand off the original file from both save controls', async () => {
   const p = await open(390, 844, true)

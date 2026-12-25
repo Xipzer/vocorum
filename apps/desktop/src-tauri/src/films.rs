@@ -10,11 +10,10 @@ use crate::homes::Home;
 /// The id and the file name of an attachment that is a film, from its path on the hub.
 #[cfg(any(desktop, test))]
 fn film(path: &str) -> Option<(String, String)> {
-  let mut parts = path.split(['?', '#']).next()?.strip_prefix("/attachments/")?.split('/');
-  let (id, name) = (parts.next()?, crate::download_name(parts.next()?));
+  let (id, name) = crate::attachment(path)?;
   let kind = name.rsplit_once('.')?.1.to_ascii_lowercase();
   let known = matches!(kind.as_str(), "mp4" | "m4v" | "mov" | "webm" | "mkv" | "avi" | "3gp" | "mpg" | "mpeg" | "ogv");
-  (parts.next().is_none() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) && known).then(|| (id.to_string(), name))
+  known.then_some((id, name))
 }
 
 #[cfg(desktop)]

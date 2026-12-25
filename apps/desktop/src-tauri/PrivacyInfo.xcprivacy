@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- What Apple asks every app to say about itself; it goes into the root of the iPhone and iPad app. Nothing is
-     collected: what he writes and sends goes to his own hub. The two below are the system facts the app reads that Apple
-     wants a reason for (`nm -u` on the built app says which): its own settings, and the dates and sizes of its own files. -->
+     collected: what he writes and sends goes to his own hub. The three below are the system facts the app reads that Apple
+     wants a reason for (`nm -u` on the built app says which): its own settings, the dates and sizes of its own files, and
+     whether a file he saves has room on the disk. -->
 <plist version="1.0">
 <dict>
   <key>NSPrivacyTracking</key>
@@ -24,6 +25,12 @@
       <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
       <key>NSPrivacyAccessedAPITypeReasons</key>
       <array><string>C617.1</string></array>
+    </dict>
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key>
+      <string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key>
+      <array><string>E174.1</string></array>
     </dict>
   </array>
 </dict>
