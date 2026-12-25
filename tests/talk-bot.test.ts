@@ -37,7 +37,7 @@ async function talk() {
   // The run before is over.
   await answers(FOOTER)
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
-  const heard = { open: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
+  const heard = { open: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean } }
   ws.on('message', (data, binary) => {
     if (!binary) {
       const { op, ...rest } = JSON.parse(String(data))
@@ -162,7 +162,7 @@ test('his turn is his own message, and the answer is said to him', async () => {
 test('he hears it at his own speed, also when he changes it or holds in the middle of it', async () => {
   const room = await talk()
   await waitFor(() => room.heard.speed)
-  expect(room.heard.speed).toEqual({ rate: 1, hold_rate: 1.5, hold: false, usual: 1 })
+  expect(room.heard.speed).toEqual({ rate: 1, hold_rate: 1.5, hold: false })
   // Six sentences of 2 s each; how many of the voice's seconds he hears per second of sound.
   const answer = async (text: string, during: () => void) => {
     says(text)
