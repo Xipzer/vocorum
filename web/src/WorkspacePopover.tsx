@@ -70,7 +70,7 @@ function formOf(thread: string, item: WorkspaceItem): ListForm | undefined {
   const last = { asks: f.asks, owed: f.owed, picked: 0, at: sent?.at, skipped: count('skipped'), left: count('open') }
   if (f.state === 'sent' || !f.owed) return { ...last, state: 'sent' }
   if (f.state === 'closed') return { ...last, state: 'closed', why: f.why }
-  const act = (dismissed: boolean) => () => void dismissForm(thread, { id: item.id, v: f.v }, dismissed).catch(() => {})
+  const act = (dismissed: boolean) => () => void dismissForm(thread, { id: item.id, v: f.v }, dismissed).catch(store.failed)
   const open = { asks: f.asks, owed: f.owed, picked: pickedHere(thread, item, f.briefing) }
   if (f.dismissed) return { ...open, state: 'dismissed', onRestore: act(false) }
   return f.state === 'open' ? { ...open, state: 'waiting', onDismiss: act(true) } : { ...open, state: 'quiet' }

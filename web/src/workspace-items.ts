@@ -11,6 +11,7 @@ import { useAsked } from './board-asks.ts'
 import { openForms, useOpenForms } from './open-forms.ts'
 import { pagesOrigin } from './page-address.ts'
 import { store } from './store.ts'
+import { orNotDone, repeated } from './writes.ts'
 
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
 export type WorkspaceItem = {
@@ -258,7 +259,7 @@ export async function dismissForm(thread: string, item: { id: string; v: number 
   }
   mark(dismissed)
   try {
-    await call(`/client/threads/${thread}/workspace/${item.id}/form`, { method: 'POST', json: { v: item.v, dismissed } })
+    await orNotDone(repeated(`/client/threads/${thread}/workspace/${item.id}/form`, { method: 'POST', json: { v: item.v, dismissed } }, { sets: 'dismissed' }), dismissed ? 'The form was not dismissed.' : 'The form is still dismissed.')
   } catch (error) {
     mark(!dismissed)
     throw error

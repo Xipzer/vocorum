@@ -197,7 +197,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && words.trim()) void decide('change', words.trim())
                   }} />
                   <div className="wsm-buttons">
-                    <button type="submit" className="button medium primary" disabled={off || !words.trim()}>Ask the agent</button>
+                    <button type="submit" className="button medium primary" disabled={off || !words.trim()}><Waits on={busy === 'change'} failed={!!problem}>Ask the agent</Waits></button>
                     <button type="button" className="button medium" onClick={() => setAsking(false)}>Back</button>
                   </div>
                 </form>

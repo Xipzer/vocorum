@@ -95,6 +95,33 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
     } finally { await p.context().close() }
   }, 60_000)
 
+test.skipIf(!behaviour)('a form he dismisses: back with the reason when the hub refuses, and gone after an answer that got lost', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${work.id}?w=board`)
+    await openList(p, false)
+    const gate = row(p, 'The gate'), dismiss = gate.getByRole('button', { name: 'Dismiss: The gate' })
+    await gate.waitFor()
+    let asked = 0
+    await p.route('**/workspace/gate/form', async (r) => {
+      asked += 1
+      if (asked === 1) return r.fulfill({ status: 403, json: { error: 'Refused here.' } })
+      if (asked > 2) return r.fallback()
+      await r.fetch()
+      await r.abort()
+    })
+    await dismiss.click()
+    await p.locator('.snackbar').filter({ hasText: 'The form was not dismissed. Refused here.' }).waitFor()
+    await dismiss.waitFor()
+    await dismiss.click()
+    await expect.poll(() => asked).toBe(3)
+    await p.waitForTimeout(300)
+    expect(await gate.innerText()).toContain('Dismissed')
+    await gate.getByRole('button', { name: 'Undo dismiss: The gate' }).click()
+    await dismiss.waitFor()
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a long list: found by its words, narrowed to a kind, walked with the arrows', async () => {
   for (const id of ['ash', 'beech', 'cedar', 'elm', 'fir', 'hazel']) await put(id, 'doc', 'text/markdown', `# ${id}`, id === 'hazel' ? `Notes on hazel, ${'and what grows beside it, '.repeat(4)}` : `Notes on ${id}`)
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
