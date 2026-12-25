@@ -238,6 +238,19 @@ check('on a phone the name of a thread opens what he can do there, and no list t
   await p.context().close()
 })
 
+check('that he cannot write here is said beside its mark, not at the far edge', async () => {
+  const { p } = await guest('phone', { at: `c/${f.demo.thread.id}` })
+  const bar = p.locator('.archived-bar')
+  await bar.waitFor()
+  const gap = await bar.evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents([...el.childNodes].findLast((n) => n.textContent?.trim())!)
+    return words.getBoundingClientRect().left - el.querySelector('svg')!.getBoundingClientRect().right
+  })
+  expect(gap).toBeLessThanOrEqual(12)
+  await p.context().close()
+})
+
 test.skipIf(!stills)('pictures', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     const { p, refused } = await guest(size, { threads: () => [f.demo.thread.id, second.id], at: size === 'phone' ? '' : `c/${f.demo.thread.id}` })

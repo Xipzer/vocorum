@@ -412,11 +412,12 @@
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   color: var(--text-muted);
   font-size: 13px;
 }
+.archived-bar > svg { flex: none; }
+.archived-bar > span { flex: 1; min-width: 0; }
 @media (hover: none) and (pointer: coarse) {
   .edit-key { display: none; }
   .edit-box .subtext .link-button { position: relative; text-transform: capitalize; }

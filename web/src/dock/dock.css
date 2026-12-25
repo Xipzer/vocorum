@@ -36,8 +36,6 @@
 .dock-foot { flex: none; }
 .dock-box .composer { display: flex; align-items: flex-end; }
 .dock-box textarea { flex: 1; min-width: 0; max-height: 40vh; resize: none; }
-.dock-stopped > span { flex: 1; min-width: 0; }
-.dock-stopped > svg { flex: none; }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .dock-box .composer textarea { padding-left: 9px; } }
 .dock-told { margin: 0 16px 16px; padding: 16px; border: 1px solid var(--group-line); border-radius: var(--r-group); background: var(--group); }
 .dock-told > b { font: 600 15px/20px var(--font); color: var(--text-strong); }

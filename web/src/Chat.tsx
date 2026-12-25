@@ -4469,7 +4469,7 @@ export function Chat({
           <div className="archived-bar" role="status">
             <NoticeSlot chat={channel.id} />
             <Icon name="info" size={18} />
-            You don’t have permission to send messages here.
+            <span>You don’t have permission to send messages here.</span>
           </div>
         ) : (
           <div className="footer" {...liveRows} onChange={(event) => {
