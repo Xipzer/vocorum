@@ -97,7 +97,7 @@ test.skipIf(!ready)('a failed search jump retries from the original pane without
     await failed
     expect(new URL(p.url()).hash).toBe(origin)
     expect(await field.inputValue()).toBe('Thyme')
-    await p.locator('.search-error').getByRole('button', { name: 'Retry' }).tap()
+    await p.getByRole('button', { name: 'Retry' }).tap()
     await p.locator(`.app > .chat #m-${message.id}.highlight`).waitFor()
     expect(new URL(p.url()).hash).toBe(`#/c/${thread.id}`)
     await p.goBack()
@@ -122,7 +122,7 @@ test.skipIf(!ready)('a denied first page withdraws the hit instead of opening th
     await hit.click()
     await denied
     await expect.poll(() => hit.count()).toBe(0)
-    expect(await p.locator('.search-error').count()).toBe(0)
+    expect(await p.getByRole('button', { name: 'Retry' }).count()).toBe(0)
     expect(new URL(p.url()).hash).toBe(origin)
   } finally { await f.stop() }
 }, 30_000)
