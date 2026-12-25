@@ -152,7 +152,11 @@ export function talkObstacles({ platform = process.platform, arch = process.arch
   return out
 }
 
-const glibcVersion = () => (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header?.glibcVersionRuntime ?? null
+function glibcVersion(): string | null {
+  // Else the report asks the computer's DNS server who has the address of each connected device, one after the other, and the hub stands still meanwhile.
+  Object.assign(process.report, { excludeNetwork: true })
+  return (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ?? null
+}
 function cpuFlags(): string | null {
   try {
     return /^flags\s*:(.*)$/m.exec(fs.readFileSync('/proc/cpuinfo', 'utf8'))?.[1] ?? null

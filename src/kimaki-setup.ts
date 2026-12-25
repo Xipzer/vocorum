@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { askingTheHub, botEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { botEnv, mendedEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { readEnv, serviceName, startAgent, WINDOWS } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
@@ -240,7 +240,7 @@ async function mendPaths(envFile: string, command: string[], paths: HubPaths, co
   if (projects && !fs.existsSync(path.dirname(projects))) {
     next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => `KIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}`)
   }
-  next = askingTheHub(next, config.port)
+  next = mendedEnv(next, config.port)
   if (next !== text) writeWhole(envFile, next)
 }
 

@@ -44,8 +44,11 @@ any moment. On your phone the conversation comes along in a bubble as you move t
   project, a thread for each job.
 
 **What leaves your computer?** What your agents send to their model goes to that model's
-provider, unless the model runs on your own computer. Notifications pass through Apple's,
-Google's or your browser maker's service, encrypted.
+provider, unless the model runs on your own computer. Until you choose one, that is OpenCode's
+free model. Notifications pass through Apple's, Google's or your browser maker's service,
+encrypted. Your hub asks GitHub for new versions, OpenCode fetches its list of models, and a
+link you post is opened once for its preview. Nothing on your hub reports how you use it.
+[Every address, why, and how to switch it off](docs/contacts.md).
 
 **What is between your phone and your computer?** Your own private network. With Tailscale, that
 company sets up the connection but cannot read what passes. With WireGuard you run it yourself.

@@ -1,0 +1,65 @@
+# What your hub contacts
+
+There is no Vocorum server. This page lists every service the programs on your hub's computer
+contact, why, and how to switch it off. It was measured on Linux by starting a new hub with its agent
+and writing down every address they asked for. The parts marked "from the source" were read in the
+code and not measured.
+
+## By itself, while it runs
+
+| Who asks | What it contacts | When and why | Switch it off |
+|---|---|---|---|
+| The hub | `github.com` | A minute after it starts and every six hours, to look for a new version. It sends one small request. GitHub sees your hub's internet address, as every site does | `vocorum config set updates off`, then restart the hub |
+| OpenCode, which runs your agents | `models.opencode.ai` | When it starts and every five minutes, for the list of models and their prices | `OPENCODE_DISABLE_MODELS_FETCH=1` in the agent's environment. It then lists no models by itself |
+| Kimaki, which connects your agents to the hub | nobody | It can report how much it is used to its makers. Vocorum starts it with that off (`KIMAKI_STRADA_ENABLED=0`) | Off already. If you run a Kimaki that Vocorum did not set up, add that line to its environment yourself |
+| [Talk](talk.md), if you set it up | nobody | Its library ONNX Runtime can report its use to Microsoft. Vocorum starts it with that off | Off already |
+
+## When you use it
+
+| What you do | What it contacts | Why | Switch it off |
+|---|---|---|---|
+| Write to an agent | The provider of the model you chose | It gets the conversation, and what the agent reads for it | Use a model on your own computer |
+| Write to an agent before you choose a model | `opencode.ai` | OpenCode's free model answers | Sign in to a provider with `/login`, or choose a model with `/model` |
+| Post a link | The site of the link | The hub reads the page once, for its [preview](link-previews.md). The site sees your hub's address, not who sent the link | Link previews in the settings |
+| Send a voice message | The provider of your plan or key, if it can turn speech into text (from the source) | Else your hub's computer does it itself | Remove that key |
+| Turn on notifications | Apple's, Google's, Microsoft's or Mozilla's service, by the device (from the source) | It passes the notification to your device, encrypted | Turn notifications off on that device |
+| Use a desktop or phone app | `github.com` (from the source) | When an app asks its hub for an update, the hub looks for one, once an hour at most | `vocorum config set updates off` |
+| Bring Discord over | `discord.com`, `cdn.discordapp.com` (from the source) | Your bot reads your servers | Do not connect Discord |
+
+Your agents also contact whatever their work needs: a package registry, a site they read, your git
+host. No list can name that. You can read each step they take in their thread.
+
+## What your devices load
+
+The app on your devices talks to your hub alone, with these exceptions. They were read in the
+code, the last on Microsoft's own page.
+
+| When | What it loads from | Switch it off |
+|---|---|---|
+| You press play on a YouTube or Vimeo video | `www.youtube-nocookie.com`, `player.vimeo.com` | Do not press play: before that no player is loaded |
+| A chat you brought from Discord shows a sticker, an old link card or a file that was not copied | `cdn.discordapp.com`, `media.discordapp.net`, `images-ext-1.discordapp.net`, `images-ext-2.discordapp.net`, and `i.ytimg.com` for the picture of a YouTube video | No switch |
+| The Windows app runs | Microsoft. Its window is drawn by WebView2, a part of Windows that [collects diagnostic data of its own](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) | The optional part: Windows Settings, Privacy & security, Diagnostics & feedback. Microsoft collects the required part in any case |
+
+If you reach your hub through Tailscale, Tailscale contacts its own service to connect your devices.
+It cannot read what passes.
+
+## When you install something
+
+| What | Where it comes from |
+|---|---|
+| The install script | `raw.githubusercontent.com` |
+| Node.js and git, where they are missing | `nodejs.org`, and for git `github.com` and `release-assets.githubusercontent.com` |
+| Vocorum | `github.com` |
+| Its packages, and the agent (Kimaki and OpenCode) | `registry.npmjs.org` |
+| [Talk](talk.md), when you press Download | `registry.npmjs.org`, `huggingface.co` and the servers it names. The stronger voice also `github.com` (from the source) |
+| The desktop app on Windows, where Microsoft's WebView2 is missing | `microsoft.com` (from the source) |
+| Voice messages on your hub's computer, when you set them up | `github.com`, `huggingface.co` (from the source) |
+
+## How we keep it that way
+
+`node scripts/try-contacts.mjs` starts the hub, an agent and Talk's hearing and voice in a network with no
+way out, and fails when one of them asks for a name that is not in `scripts/contacts.json`. We run it
+every night. You can run it too, on Linux.
+
+It cannot see what a program would contact later than about a minute after it starts, or only after a
+real answer. The desktop and phone apps, Windows and macOS have not been measured yet.

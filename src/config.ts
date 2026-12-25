@@ -235,11 +235,18 @@ export function botEnv(config: Pick<HubConfig, 'publicUrl' | 'botUserId'> & { po
     `KIMAKI_GATEWAY_APP_ID=${config.botUserId}`,
     `KIMAKI_GATEWAY_PROXY_URL=${base}`,
     websiteLine(base),
+    NOT_COUNTED,
   ].join('\n')
 }
 
 // Nothing may reach kimaki.dev. The hub stands in for it: after his own plans and keys Kimaki asks it to turn a voice
 // note into text (POST /api/transcribe, voice-notes.ts).
 export const websiteLine = (hub: string) => `KIMAKI_WEBSITE_URL=${hub.replace(/^ws/, 'http')}`
+// Kimaki reports its use to its makers unless it is told not to (docs/contacts.md).
+const NOT_COUNTED = 'KIMAKI_STRADA_ENABLED=0'
+/** An agent set up before that line was written gets it; a choice of the person's own stays. Read when it next starts. */
+export const notCounted = (env: string) => (/^KIMAKI_STRADA_ENABLED=/m.test(env) ? env : env.replace(/^KIMAKI_BOT_TOKEN=.*$/m, (line) => `${line}\n${NOT_COUNTED}`))
 /** An agent set up before the hub did: its line named a port where nothing answers. Read when it next starts. */
-export const askingTheHub = (env: string, port: number) => env.replace(/^KIMAKI_WEBSITE_URL=http:\/\/127\.0\.0\.1:9$/m, () => websiteLine(`http://127.0.0.1:${port}`))
+const askingTheHub = (env: string, port: number) => env.replace(/^KIMAKI_WEBSITE_URL=http:\/\/127\.0\.0\.1:9$/m, () => websiteLine(`http://127.0.0.1:${port}`))
+/** The env file of an agent on the hub's computer, as an earlier version wrote it, with what is written today. */
+export const mendedEnv = (env: string, port: number) => notCounted(askingTheHub(env, port))

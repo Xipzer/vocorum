@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { askingTheHub, botEnv } from '../src/config.ts'
+import { botEnv, mendedEnv } from '../src/config.ts'
 import { hasRecogniser, readState, voiceNoteObstacle, voiceNotePaths, writeState } from '../src/voice-note-setup.ts'
 import { VoiceNotes } from '../src/voice-notes.ts'
 import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
@@ -112,7 +112,7 @@ test('an agent is set up to ask the hub, and one from before is changed to', () 
   const env = botEnv({ ...t.hub.options.config, port: 47100 }, { clientId: 'a', secret: 'b' }, { local: true })
   expect(env).toContain('KIMAKI_WEBSITE_URL=http://127.0.0.1:47100')
   expect(botEnv({ ...t.hub.options.config, publicUrl: 'https://hub.example' }, { clientId: 'a', secret: 'b' }, { local: false })).toContain('KIMAKI_WEBSITE_URL=https://hub.example')
-  expect(askingTheHub('A=1\nKIMAKI_WEBSITE_URL=http://127.0.0.1:9\nB=2', 47100)).toBe('A=1\nKIMAKI_WEBSITE_URL=http://127.0.0.1:47100\nB=2')
+  expect(mendedEnv('A=1\nKIMAKI_WEBSITE_URL=http://127.0.0.1:9\nB=2', 47100)).toBe('A=1\nKIMAKI_WEBSITE_URL=http://127.0.0.1:47100\nB=2')
 })
 
 test('a computer it cannot run on says why', () => {

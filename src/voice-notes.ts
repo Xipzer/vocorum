@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { HttpError } from './auth.ts'
-import { askingTheHub } from './config.ts'
+import { mendedEnv } from './config.ts'
 import type { Hub } from './hub.ts'
 import { readBody, sendJson } from './http.ts'
 import { serviceManager } from './platform.ts'
@@ -60,9 +60,14 @@ export class VoiceNotes {
   start() {
     for (const name of fs.readdirSync(this.paths.root).filter((file) => file.endsWith('.env'))) {
       const file = path.join(this.paths.root, name)
-      const env = fs.readFileSync(file, 'utf8')
-      const next = askingTheHub(env, this.hub.options.config.port)
-      if (next !== env) writeWhole(file, next)
+      // One it may not read, or a full disk, does not keep the hub from starting.
+      try {
+        const env = fs.readFileSync(file, 'utf8')
+        const next = mendedEnv(env, this.hub.options.config.port)
+        if (next !== env) writeWhole(file, next)
+      } catch (error) {
+        console.error(`[agents] ${file} could not be brought up to date: ${(error as Error).message}`)
+      }
     }
     if (readState(this.paths)) this.watch()
   }
