@@ -170,8 +170,7 @@ export function headDay(iso: string, now = new Date()): string {
   return at.toDateString() === yesterday.toDateString() ? 'Yesterday at ' : `${shortDate(at)} `
 }
 
-// Machine names as people say them: "desktop" reads "Desktop".
-export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+export { machineLabel } from '../../src/shown-name.ts'
 
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')

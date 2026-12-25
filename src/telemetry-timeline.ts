@@ -8,6 +8,7 @@
 import fs from 'node:fs/promises'
 import { setImmediate as breathe } from 'node:timers/promises'
 import { HttpError } from './auth.ts'
+import { machineLabel } from './shown-name.ts'
 import { samplesOf, SPEED_DAYS, speedCounts, speedRows, type Samples } from './telemetry-speed.ts'
 import { controlWords, isControl, layerWords, placeWords, viewWords } from './telemetry-words.ts'
 import type { Span, SpeedReply, TimelineCount, TimelineDay, TimelineDays, TimelineLane, TimelineLine, TimelineLines } from './telemetry-timeline-types.ts'
@@ -209,7 +210,7 @@ export class Timeline {
   private async lanes(files: RecordFile[]) {
     const names = await this.names(), lanes = new Map<string, RecordFile[]>()
     for (const f of files) {
-      const name = upper(names.get(f.device)?.trim() ?? '') || REMOVED
+      const name = machineLabel(names.get(f.device)?.trim() ?? '') || REMOVED
       lanes.set(name, [...(lanes.get(name) ?? []), f])
     }
     return [...lanes].map(([name, files]) => ({ name, files })).sort((a, b) => Number(a.name === REMOVED) - Number(b.name === REMOVED) || a.name.localeCompare(b.name))
