@@ -28,7 +28,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::hub::Hub;
-use crate::pulse::{sent, Pulse};
+use crate::pulse::Pulse;
 
 // What one speaker's frame plays for.
 const FRAME: Duration = Duration::from_millis(20);
@@ -207,7 +207,7 @@ impl Voice {
       tokio::select! {
         ping = pulse.due() => {
           ping?;
-          sent(write.send(Message::Ping(Vec::new().into()))).await?;
+          pulse.sent(write.send(Message::Ping(Vec::new().into()))).await?;
         }
         frame = read.next() => match pulse.heard(frame) {
           Some(Ok(Message::Text(text))) => { let _ = page.send(InvokeResponseBody::Json(text.to_string())); }
@@ -240,7 +240,7 @@ impl Voice {
             match after {
               None | Some(Some(Ok(Message::Binary(_)))) => {}
               Some(Some(Ok(Message::Text(text)))) => { let _ = page.send(InvokeResponseBody::Json(text.to_string())); }
-              Some(Some(Ok(Message::Ping(data)))) => { let _ = sent(write.send(Message::Pong(data))).await; }
+              Some(Some(Ok(Message::Ping(data)))) => { let _ = pulse.sent(write.send(Message::Pong(data))).await; }
               Some(Some(Ok(Message::Close(frame)))) => {
                 return Ok(frame.map(|f| (u16::from(f.code), f.reason.to_string())).unwrap_or((1005, String::new())));
               }
@@ -249,7 +249,7 @@ impl Voice {
               Some(Some(Err(error))) => return Err(error.to_string()),
             }
           }
-          Some(Ok(Message::Ping(data))) => { let _ = sent(write.send(Message::Pong(data))).await; }
+          Some(Ok(Message::Ping(data))) => { let _ = pulse.sent(write.send(Message::Pong(data))).await; }
           Some(Ok(Message::Close(frame))) => {
             return Ok(frame.map(|f| (u16::from(f.code), f.reason.to_string())).unwrap_or((1005, String::new())));
           }
@@ -259,10 +259,10 @@ impl Voice {
         },
         out = rx.recv() => match out {
           Some(Message::Close(frame)) => {
-            let _ = sent(write.send(Message::Close(frame))).await;
+            let _ = pulse.sent(write.send(Message::Close(frame))).await;
             return Ok((1000, String::new()));
           }
-          Some(message) => sent(write.send(message)).await?,
+          Some(message) => pulse.sent(write.send(message)).await?,
           None => return Ok((1000, String::new())),
         },
       }

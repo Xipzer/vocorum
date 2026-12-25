@@ -25,7 +25,7 @@ use tokio_tungstenite::WebSocketStream;
 use crate::elsewhere::{self, Known, Place};
 use crate::homes::Home;
 use crate::hub::{greeted, Hub, HubConfig, HubError, GREETING};
-use crate::pulse::{sent, Pulse, QUIET};
+use crate::pulse::{Pulse, QUIET};
 
 #[derive(Default)]
 struct Inner {
@@ -110,7 +110,7 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
       frame = read.next() => {
         match pulse.heard(frame) {
           Some(Ok(Message::Text(text))) => heard(text).await,
-          Some(Ok(Message::Ping(data))) => { let _ = sent(write.send(Message::Pong(data))).await; }
+          Some(Ok(Message::Ping(data))) => { let _ = pulse.sent(write.send(Message::Pong(data))).await; }
           Some(Ok(Message::Pong(data))) => {
             if let Ok(n) = <[u8; 4]>::try_from(data.as_ref()).map(u32::from_be_bytes) {
               // An answer to one is an answer to those before it.
@@ -124,17 +124,17 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
         }
       }
       out = rx.recv() => match out {
-        Some(text) => sent(write.send(Message::Text(text.into()))).await?,
+        Some(text) => pulse.sent(write.send(Message::Text(text.into()))).await?,
         None => return Ok(()),
       },
       Some(tell) = asks.recv() => {
         number += 1;
         asked.push((number, tell));
-        sent(write.send(Message::Ping(number.to_be_bytes().to_vec().into()))).await?;
+        pulse.sent(write.send(Message::Ping(number.to_be_bytes().to_vec().into()))).await?;
       }
       ping = pulse.due() => {
         ping?;
-        sent(write.send(Message::Ping(Vec::new().into()))).await?;
+        pulse.sent(write.send(Message::Ping(Vec::new().into()))).await?;
       }
     }
   }

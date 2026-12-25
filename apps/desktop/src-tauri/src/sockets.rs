@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use crate::hub::Hub;
-use crate::pulse::{sent, Pulse};
+use crate::pulse::Pulse;
 
 pub const PATHS: &[&str] = &["/client/terminal"];
 
@@ -111,12 +111,12 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(socket: WebSocketStream<S>, pa
     tokio::select! {
       ping = pulse.due() => {
         ping?;
-        sent(write.send(Message::Ping(Vec::new().into()))).await?;
+        pulse.sent(write.send(Message::Ping(Vec::new().into()))).await?;
       }
       frame = read.next() => match pulse.heard(frame) {
         Some(Ok(Message::Text(text))) => { let _ = page.send(InvokeResponseBody::Json(text.to_string())); }
         Some(Ok(Message::Binary(data))) => { let _ = page.send(InvokeResponseBody::Raw(data.to_vec())); }
-        Some(Ok(Message::Ping(data))) => { let _ = sent(write.send(Message::Pong(data))).await; }
+        Some(Ok(Message::Ping(data))) => { let _ = pulse.sent(write.send(Message::Pong(data))).await; }
         Some(Ok(Message::Close(frame))) => {
           return Ok(frame.map(|f| (u16::from(f.code), f.reason.to_string())).unwrap_or((1005, String::new())));
         }
@@ -126,10 +126,10 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(socket: WebSocketStream<S>, pa
       },
       out = rx.recv() => match out {
         Some(Message::Close(frame)) => {
-          let _ = sent(write.send(Message::Close(frame))).await;
+          let _ = pulse.sent(write.send(Message::Close(frame))).await;
           return Ok((1000, String::new()));
         }
-        Some(message) => sent(write.send(message)).await?,
+        Some(message) => pulse.sent(write.send(message)).await?,
         None => return Ok((1000, String::new())),
       },
     }
@@ -148,14 +148,16 @@ mod tests {
     (WebSocketStream::from_raw_socket(here, Role::Client, None).await, WebSocketStream::from_raw_socket(there, Role::Server, None).await)
   }
 
+  /// A clock that jumps by an hour at the second look.
+  #[cfg(desktop)]
+  fn slept() -> impl Fn() -> std::time::SystemTime {
+    let looks = std::sync::atomic::AtomicU64::new(0);
+    move || std::time::UNIX_EPOCH + Duration::from_secs(if looks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { 1000 } else { 4600 })
+  }
+
   #[cfg(desktop)]
   #[tokio::test]
   async fn after_a_sleep_a_dead_line_ends_and_its_page_hears_so_and_one_that_answers_is_kept() {
-    // A clock that jumps by an hour at the second look.
-    let slept = || {
-      let looks = std::sync::atomic::AtomicU64::new(0);
-      move || std::time::UNIX_EPOCH + Duration::from_secs(if looks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { 1000 } else { 4600 })
-    };
     let ((ours, _dead_hub), (_tx, rx)) = (line().await, mpsc::unbounded_channel());
     let dead = tokio::spawn(async move { carry(ours, &Channel::new(|_| Ok(())), rx, slept()).await });
     let ((ours, mut hub), (_tx2, rx)) = (line().await, mpsc::unbounded_channel());
@@ -167,6 +169,7 @@ mod tests {
     (alive.abort(), reads.abort());
   }
 
+  #[cfg(desktop)]
   #[tokio::test]
   async fn a_dead_line_that_takes_no_more_ends_also_while_much_is_still_to_go_out() {
     let ((ours, _dead_hub), (tx, rx)) = (line().await, mpsc::unbounded_channel());
@@ -174,7 +177,7 @@ mod tests {
       tx.send(Message::Binary(vec![0; 1000].into())).unwrap();
     }
     let page = Channel::new(|_| Ok(()));
-    let ends = carry(ours, &page, rx, std::time::SystemTime::now);
+    let ends = carry(ours, &page, rx, slept());
     assert_eq!(tokio::time::timeout(Duration::from_secs(30), ends).await.expect("it still waits"), Err(crate::pulse::QUIET.to_string()));
   }
 

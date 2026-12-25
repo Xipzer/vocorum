@@ -15,18 +15,10 @@ const AWAKE_ANSWER: Duration = Duration::from_secs(4);
 /// How a connection ended on which nothing came any more, not even an answer to our pings.
 pub const QUIET: &str = "no traffic for 45 seconds";
 
-/// How long a write may stand still.
-const STUCK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 45 });
-
-/// What is written on a line that died stands still once the system holds no more of it, a call's voice within seconds, and
-/// with it whoever waits for both: the line is given up here too.
-pub async fn sent<E: std::fmt::Display>(write: impl std::future::Future<Output = Result<(), E>>) -> Result<(), String> {
-  tokio::time::timeout(STUCK, write).await.map_err(|_| QUIET)?.map_err(|e| e.to_string())
-}
-
 pub struct Pulse<C: Fn() -> SystemTime> {
   looks: Interval,
   quiet: u64,
+  owed: bool,
   looked: SystemTime,
   clock: C,
 }
@@ -42,7 +34,7 @@ impl<C: Fn() -> SystemTime> Pulse<C> {
     let mut looks = interval(ROUND);
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     looks.reset();
-    Pulse { looks, quiet: 0, looked: clock(), clock }
+    Pulse { looks, quiet: 0, owed: false, looked: clock(), clock }
   }
 
   /// Something came: `what`.
@@ -53,6 +45,32 @@ impl<C: Fn() -> SystemTime> Pulse<C> {
 
   /// Returns when the line is to be pinged, and with an error once it is dead.
   pub async fn due(&mut self) -> Result<(), String> {
+    if self.quiet <= LAST_ROUND && std::mem::take(&mut self.owed) {
+      return Ok(());
+    }
+    self.look().await
+  }
+
+  /// Writes, and the line's quiet goes on being counted meanwhile: what is written on a line that died stands still once the
+  /// system holds no more of it, and nothing is read until it is through.
+  pub async fn sent<E: std::fmt::Display>(&mut self, write: impl std::future::Future<Output = Result<(), E>>) -> Result<(), String> {
+    tokio::pin!(write);
+    loop {
+      tokio::select! {
+        biased;
+        done = &mut write => return done.map_err(|e| e.to_string()),
+        ping = self.look() => {
+          ping?;
+          self.owed = true;
+        }
+      }
+    }
+  }
+
+  async fn look(&mut self) -> Result<(), String> {
+    if self.quiet > LAST_ROUND {
+      return Err(QUIET.into());
+    }
     loop {
       self.looks.tick().await;
       // The computer slept: a Mac and Linux do not count that time, so a line that died in it would have its 45 s
@@ -71,5 +89,32 @@ impl<C: Fn() -> SystemTime> Pulse<C> {
         return Ok(());
       }
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[tokio::test]
+  async fn a_write_that_stands_still_gets_no_time_of_its_own() {
+    let mut pulse = Pulse::new();
+    pulse.quiet = LAST_ROUND;
+    let still = std::future::pending::<Result<(), String>>();
+    let ends = tokio::time::timeout(ROUND * 2, pulse.sent(still)).await;
+    assert_eq!(ends.expect("it still waits"), Err(QUIET.to_string()));
+    assert_eq!(pulse.due().await, Err(QUIET.to_string()));
+  }
+
+  #[tokio::test]
+  async fn a_ping_that_fell_due_during_a_slow_write_goes_after_it() {
+    let mut pulse = Pulse::new();
+    pulse.quiet = PING_ROUNDS - 1;
+    let slow = async {
+      tokio::time::sleep(ROUND + Duration::from_secs(1)).await;
+      Ok::<_, String>(())
+    };
+    assert_eq!(pulse.sent(slow).await, Ok(()));
+    assert_eq!(tokio::time::timeout(Duration::from_millis(100), pulse.due()).await.expect("the ping is forgotten"), Ok(()));
   }
 }
