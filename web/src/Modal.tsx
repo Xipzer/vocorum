@@ -3,7 +3,7 @@
 // interaction.
 
 import { useId, useRef, useState } from 'react'
-import { displayText } from '../../src/secret-patterns.ts'
+import { displayText } from '../../src/hidden-words.ts'
 import { api, pressOn, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Dialog } from './Dialog.tsx'

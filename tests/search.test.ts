@@ -260,7 +260,7 @@ test('an index from before version 4 (a copy of the text, text ids) is replaced,
 
 test('a search highlight cannot split a hidden value and reveal it', () => {
   const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
-  expect(snippet(`Before\n${line}\nAfter`, parseQuery('sample after'))).toBe('Before\n••••••\n**After**')
+  expect(snippet(`Before\n${line}\nAfter`, parseQuery('sample after'))).toBe('Before\nFIXTURE_PASSWORD=••••••\n**After**')
 })
 
 test('snippets mark prefix hits and phrases, and cut long text around the first hit', () => {

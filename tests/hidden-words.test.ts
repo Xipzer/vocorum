@@ -1,0 +1,53 @@
+// Passwords and keys in what people read: the same rule as in the logs, in the chat with a press that shows the value.
+import { expect, test } from 'vitest'
+import { coverSecrets, displayText, DOTS, uncovered } from '../src/hidden-words.ts'
+import { maskSecrets, REDACTED } from '../src/mask-secrets.ts'
+import { plainText } from '../src/sessions.ts'
+
+const VALUE = 'hunter2x9', KEY = ['ghp', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('_')
+// How people and agents write one down; @ is the value.
+const WAYS = ['password: @', '**Password:** @', '**Password:** `@`', '**Password**: **@**', '## Password\n@', '## Password\n\n@', '### Wi-Fi password\n`@`', 'Password\n---\n@', 'Password:\n```\n@\n```',
+  '| Name | Password |\n|---|---|\n| Sam | @ |', '| Name | Password |\n|---|---|\n| Sam | `@` |', '- Login: sam\n- Password: @', '> password: @', 'DB_PASSWORD=@', '```\nexport DB_PASSWORD="@"\n```', 'mysql -u sam -p@ shop',
+  'curl -u sam:@ https://example.com', 'postgres://sam:@@db.example.com/shop', '{"password": "@"}', '{\n  "user": "sam",\n  "password": "@"\n}']
+
+test('the chat holds a value back wherever it is written, keeps every other word, and has the text whole again', () => {
+  for (const way of WAYS) {
+    const text = way.replace('@', () => VALUE).replace('@@', '@'), covered = coverSecrets(text)
+    expect(covered.values, text).toEqual([VALUE])
+    expect(covered.text, text).not.toContain(VALUE)
+    expect(uncovered(covered.text, covered.values)).toBe(text)
+    expect(displayText(text)).toBe(text.replace(VALUE, DOTS))
+    expect(displayText(displayText(text)), text).toBe(displayText(text))
+  }
+})
+
+test('what the logs hide the chat hides too, also with the same words around it again and again', () => {
+  for (const text of [`password: ${VALUE}`, `a password: ab1.ab1.ab1, ab1.`, `x token=${KEY} x token=${KEY}`, `password: "x9 y"\npassword: "x9 y"`, `password: ${VALUE} and ${REDACTED} and password: ${VALUE}`]) {
+    const words = maskSecrets(text).split(REDACTED), shown = displayText(text).split(DOTS)
+    expect(shown.length, text).toBe(words.length - (text.split(REDACTED).length - 1))
+    expect(displayText(text), text).not.toMatch(/hunter2|ghp_|x9 y/)
+  }
+})
+
+test('several values have a number each; a number that is none stays dots', () => {
+  const text = Array.from({ length: 600 }, (_, i) => `password: ${VALUE}${i}`).join('\n'), { text: shown, values } = coverSecrets(text)
+  expect(values.length).toBe(600)
+  expect(uncovered(shown, values)).toBe(text)
+  expect(uncovered(shown, values.slice(0, 3)).split(VALUE).length).toBe(4)
+})
+
+test('a spoiler is the cover of what is in it, and a reference to a saved secret is a name', () => {
+  for (const text of [`password: ||${VALUE}||`, `||password: ${VALUE}||`, 'password: [secret: DB_PASSWORD]', 'The password is asked at the start.', '`key` is the row, "token" the word', '## Password\nIt is changed every month.']) expect(coverSecrets(text), text).toEqual({ text, values: [] })
+})
+
+test('a key over several lines is one press, a fence stays a fence', () => {
+  const block = `-----BEGIN ${['PRIVATE', 'KEY'].join(' ')}-----\nabc\ndef\n-----END ${['PRIVATE', 'KEY'].join(' ')}-----`
+  const { text, values } = coverSecrets(`Here:\n\`\`\`\n${block}\n\`\`\`\nDone`)
+  expect(values).toEqual([block])
+  expect(text).toMatch(/^Here:\n```\n•{6}[^\n]*\n```\nDone$/)
+})
+
+test('a line of a list and of an alert has dots', () => {
+  expect(plainText(`**Wi-Fi password:** \`${VALUE}\` for Sam`)).toBe(`Wi-Fi password: ${DOTS} for Sam`)
+  expect(plainText(`## Password\n${VALUE}`)).toBe(`Password ${DOTS}`)
+})

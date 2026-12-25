@@ -73,6 +73,14 @@ The message carries `secret_ask: { id, machine, names, why, user_id, state, save
 | `DELETE /client/secrets/<name>` | remove |
 | `GET /client/secrets/<name>/uses` | the last 200 uses |
 
+## Passwords and keys in the chat
+
+Passwords and keys in a message stand as `••••••`, whoever wrote it, and one press shows that one value until the chat is
+left. What is hidden is decided by the rule the logs and boards use (`src/mask-secrets.ts`): the shape of a key, or the name
+beside, above or in the head of the table. `src/hidden-words.ts` finds the places and `web/src/markdown.tsx` draws them.
+Copy on a code block, Copy Text, an edit and what an agent reads have the text as it was written, and a link keeps its whole
+address. Where nothing can be pressed (a list's line, a search hit, a pin, an alert on the lock screen) the dots stay.
+
 ## Secrets pasted into a message
 
 A message or edit from a Vocorum app whose text looks like a key or password (the high-confidence

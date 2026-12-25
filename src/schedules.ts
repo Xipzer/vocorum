@@ -18,6 +18,7 @@ import { messageText, type Viewer } from './client-api.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { schedulesRun } from './rehearsal.ts'
 import { runWords } from './run-words.ts'
+import { displayText } from './hidden-words.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
 import { knownZone, nextCron, parseCron, type ScheduleKind, type Schedule } from './schedule-contract.ts'
@@ -429,7 +430,7 @@ export class Schedules {
       if (!m || m.channelId !== r.channel_id || !((view.listed.get(m.channelId) ?? 0n) & P.READ_MESSAGE_HISTORY)) return { ...r, message: null }
       const author = authors.get(m.authorId)
       // A closing spoiler mark can lie beyond the excerpt: hide spoilers on the whole text first.
-      return { ...r, message: { content: hideSpoilers(runWords(m.components, withoutLines(m.content))).replace(/\s+/g, ' ').trim().slice(0, 160), author: author ? { id: author.id, username: author.username, global_name: author.globalName ?? null, bot: author.bot, ...written.get(m.id) } : null } }
+      return { ...r, message: { content: hideSpoilers(displayText(runWords(m.components, withoutLines(m.content)))).replace(/\s+/g, ' ').trim().slice(0, 160), author: author ? { id: author.id, username: author.username, global_name: author.globalName ?? null, bot: author.bot, ...written.get(m.id) } : null } }
     })
   }
 

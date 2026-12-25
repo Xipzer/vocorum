@@ -32,16 +32,6 @@ export const SECRET_PATTERNS: Record<string, RegExp> = {
   env_secret: new RegExp(`^(?:[A-Z]${NAME_PART}(?:KEY|PASS|SEED)${NAME_PART}|(?=[A-Z])${SECRET_NAME})\\s*=\\s*\\S{8,}`, 'gm'),
 }
 
-// Only transform display copies. Cutting the input or highlighting matches
-// first could split a value into fragments that are no longer recognisable.
-const displayPatterns = Object.values(SECRET_PATTERNS)
-export function displayText(text: string): string {
-  return aroundReferences(text, (shown) => {
-    for (const pattern of displayPatterns) shown = shown.replace(pattern, (found) => hideAround(found, '••••••'))
-    return shown
-  })
-}
-
 // What stands for a saved secret in a text: [secret: GITHUB_TOKEN]. It holds no value, so no rule masks it, whole or in
 // part. (A key pasted as a name is not one: AWS's shape, or sixteen and more capitals and digits without a "_".) At the very end of a text it may be cut short.
 const REFERENCE = /\[secret: ?(?!AKIA[0-9A-Z]{16}\]|(?=[A-Z]*\d)[A-Z0-9]{16,64}(?:\]|…?$))[A-Z][A-Z0-9_]{0,63}(?:\]|…?$)/g

@@ -271,6 +271,9 @@
   .spoiler:not(.shown):hover {
     background: var(--spoiler-bg-hover);
   }
+  .hidden-value:not(.shown):hover {
+    background: rgb(var(--tint-rgb) / 0.18);
+  }
 }
 /* Emoji images (Twemoji and custom): text size in names and labels, 22px in messages, as
    Discord. Selected, they copy as the emoji. */

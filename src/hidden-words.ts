@@ -1,0 +1,112 @@
+import { maskSecrets, REDACTED } from './mask-secrets.ts'
+import { secretsOf } from './secret-patterns.ts'
+import { spoilerSpans } from './spoiler-text.ts'
+
+// Passwords and keys in what people read: a chat, a list's line, a search hit, an alert. What is hidden is decided by the
+// one rule the logs and boards use (mask-secrets.ts); here is only where it stands and what is shown in its place.
+//
+//   coverSecrets ─▶ the chat (web/src/markdown.tsx): dots that hold their value's number, one press shows it
+//   displayText  ─▶ every line that cannot be pressed: dots
+//
+// Only display copies: what a person copies, edits, sends or hands to an agent is the text as it was written.
+export const DOTS = '••••••'
+type Span = [start: number, end: number]
+
+// Where the rule put its mark. The words between two marks stand in the text as they were, in their order, so a value lies
+// between the earliest end of the words before it and the latest start of the words after it: never less than was hidden.
+function marked(text: string): Span[] {
+  const shown = maskSecrets(text)
+  if (shown === text) return []
+  const parts = shown.split(REDACTED), ends: number[] = [], spans: Span[] = []
+  let at = 0
+  for (const part of parts) ends.push((at = text.indexOf(part, at) + part.length))
+  at = text.length
+  for (let i = parts.length - 1; i > 0; i--) {
+    at = text.lastIndexOf(parts[i]!, at - parts[i]!.length)
+    if (text.slice(ends[i - 1]!, at) !== REDACTED) spans.push([ends[i - 1]!, at])
+  }
+  return spans.reverse()
+}
+
+// NAME=value of the scanner's wider list (MONKEY=…): its value alone, the name is no secret.
+const named = (text: string): Span[] => (/^[A-Z][A-Z0-9_]*\s*=/m.test(text) ? secretsOf(text).filter((s) => s.kind === 'env_secret' && !s.value.includes('[secret:'))
+  .map((s): Span => [s.start + /^[^=]*=\s*/.exec(s.value)![0].length, s.end]) : [])
+
+// The marks around a value belong to the text: **value**, `value`, "value".
+function withoutMarks(text: string, [start, end]: Span): Span {
+  for (const mark of ['```', '**', '__', '~~', '`', '*', '_', '"', "'"]) {
+    const opens = text.startsWith(mark, start) && end - start > mark.length, closes = text.endsWith(mark, end) && text.slice(start, end).endsWith(mark) && end - start > mark.length
+    if (opens && closes && end - start > 2 * mark.length) return withoutMarks(text, [start + mark.length, end - mark.length])
+    if (opens && !closes && text.startsWith(mark, end)) return withoutMarks(text, [start + mark.length, end])
+    if (closes && !opens && text.slice(0, start).endsWith(mark)) return withoutMarks(text, [start, end - mark.length])
+  }
+  return [start, end]
+}
+
+/** Where a text's secrets stand, in order, none over another. */
+export function secretPlaces(text: string): Span[] {
+  const out: Span[] = []
+  for (const [start, end] of [...marked(text), ...named(text)].sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
+    const last = out.at(-1)
+    if (last && start < last[1]) last[1] = Math.max(last[1], end)
+    else if (end > start) out.push([start, end])
+  }
+  return out.map((span) => withoutMarks(text, span))
+}
+
+const short = new Map<string, string>()
+/** The text with dots for its secrets. */
+export function displayText(text: string): string {
+  if (text.length > 400) return dotted(text)
+  // Lists ask for the same lines at every change.
+  let shown = short.get(text)
+  if (shown === undefined) {
+    if (short.size >= 4000) short.clear()
+    short.set(text, (shown = dotted(text)))
+  }
+  return shown
+}
+function dotted(text: string) {
+  let out = '', from = 0
+  for (const [start, end] of secretPlaces(text)) {
+    out += text.slice(from, start) + DOTS
+    from = end
+  }
+  return from ? out + text.slice(from) : text
+}
+
+// In a covered text a value is the dots and, in signs nobody sees, its number: where nothing can be pressed the dots remain.
+const NUMBER = /•{6}((?:\uDB40[\uDD00-\uDDEF])+)/
+export const COVERED = NUMBER.source
+const numbered = (n: number): string => (n >= 240 ? numbered(Math.floor(n / 240) - 1) : '') + String.fromCharCode(0xdb40, 0xdd00 + (n % 240))
+export function coveredNumber(signs: string): number {
+  let n = -1
+  for (let i = 1; i < signs.length; i += 2) n = (n + 1) * 240 + signs.charCodeAt(i) - 0xdd00
+  return n
+}
+
+export type Covered = { text: string; values: string[] }
+/** For the chat. A secret in a spoiler stays as it is: the spoiler is its cover, and one press opens that. */
+export function coverSecrets(text: string): Covered {
+  const places = secretPlaces(text)
+  if (!places.length) return { text, values: [] }
+  const spoilers = text.includes('||') ? spoilerSpans(text) : [], values: string[] = []
+  let out = '', from = 0
+  for (const [start, end] of places) {
+    if (spoilers.some(([a, b]) => a < end && start < b)) continue
+    let at = start
+    // A fence is a line of the text also where the value runs over it.
+    for (const piece of text.slice(start, end).split(/(\n[ \t>]*```[^\n]*(?:\n|$))/)) {
+      if (piece && !/^\n[ \t>]*```/.test(piece)) {
+        out += text.slice(from, at) + DOTS + numbered(values.length)
+        values.push(piece)
+        from = at + piece.length
+      }
+      at += piece.length
+    }
+  }
+  return { text: out + text.slice(from), values }
+}
+/** The text as it was written, for a copy or an address. */
+export const uncovered = (text: string, values: readonly string[]) =>
+  values.length ? text.replace(new RegExp(COVERED, 'g'), (dots, signs: string) => values[coveredNumber(signs)] ?? dots) : text

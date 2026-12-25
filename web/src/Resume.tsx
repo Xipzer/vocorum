@@ -2,6 +2,7 @@
 // the error, what the controls will do for that cause, and the controls themselves.
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { displayText } from '../../src/hidden-words.ts'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
@@ -35,7 +36,7 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
     <div className="resume-row" data-cause={cause}>
       <div className="resume-error">
         <Icon name="error" size={16} />
-        <span ref={text} className={`resume-error-text${open ? ' open' : ''}`} title={open ? undefined : error}>{inline(error, ctx, 'e')}</span>
+        <span ref={text} className={`resume-error-text${open ? ' open' : ''}`} title={open ? undefined : displayText(error)}>{inline(displayText(error), ctx, 'e')}</span>
         {(long || open) && <button type="button" className="link-button resume-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
       </div>
       <span className="resume-why resume-act">{explain(cause, label)}</span>
@@ -109,7 +110,7 @@ function ErrorLine({ error, ctx, className }: { error: string; ctx: MarkdownCont
   }, [open, error])
   return (
     <div className={className}>
-      <span ref={text} className={`resume-error-text${open ? ' open' : ''}`} title={open ? undefined : error}>{inline(error, ctx, 'e')}</span>
+      <span ref={text} className={`resume-error-text${open ? ' open' : ''}`} title={open ? undefined : displayText(error)}>{inline(displayText(error), ctx, 'e')}</span>
       {(long || open) && <button type="button" className="link-button resume-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
     </div>
   )
@@ -185,7 +186,7 @@ export function SettledWait({ wait, ctx }: { wait: WaitLine; ctx: MarkdownContex
   return (
     <div className="subtext settled-wait">
       Retry set for <WaitBadges when={wait.at === null ? wait.when : dayTime(new Date(wait.at))} at={wait.at} attempt={wait.attempt} />
-      {wait.error && <> · {inline(wait.error, ctx, 's')}</>}
+      {wait.error && <> · {inline(displayText(wait.error), ctx, 's')}</>}
     </div>
   )
 }

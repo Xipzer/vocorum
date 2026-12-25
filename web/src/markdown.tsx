@@ -4,13 +4,13 @@
 
 import { Failsafe } from './Failsafe.tsx'
 import { highlight } from './highlight.tsx'
-import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { documentText } from './document-text.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { FriendThread } from './passes.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
-import { displayText } from '../../src/secret-patterns.ts'
+import { COVERED, coveredNumber, coverSecrets, displayText, DOTS, uncovered } from '../../src/hidden-words.ts'
 import { cutWords, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { agentWords, hourCycle, plain } from './text.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
@@ -56,7 +56,7 @@ const INLINE_MARKUP =
 // Only explicit address autolinks. Do not make arbitrary schemes, percent
 // escapes, mail headers or text inside a link into a second destination.
 const ADDRESS = /<(?<email>[\w.+-]{1,64}@[A-Za-z0-9.-]{1,253})>/
-const INLINE = new RegExp(`${INLINE_MARKUP.source}|${ADDRESS.source}`)
+const INLINE = new RegExp(`${INLINE_MARKUP.source}|${ADDRESS.source}|(?<covered>${COVERED})`)
 function emailAddress(address: string) {
   const [local, domain] = address.split('@')
   return local && domain && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..') &&
@@ -136,7 +136,9 @@ function useLinkPress(ctx: MarkdownContext, link: { url: string; channelId?: str
 
 function Link({ url, ctx, title, children }: { url: string; ctx: MarkdownContext; title?: string; children: ReactNode }) {
   const local = url.startsWith('/attachments/')
-  const href = local ? new URL(url, shareOrigin()).href : url
+  // The address itself is whole; only its words are dots.
+  const values = useContext(Values) ?? []
+  const href = local ? new URL(url, shareOrigin()).href : uncovered(url, values)
   const press = useLinkPress(ctx, { url: href, label: local ? 'Attachment' : undefined })
   return (
     <a href={href} target="_blank" rel="noreferrer noopener" title={local ? undefined : title} {...press}>
@@ -191,6 +193,40 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
       )}
     </a>
   )
+}
+
+// The passwords and keys of the message being drawn (src/hidden-words.ts). Null where none is: its words are not covered yet.
+const Values = createContext<readonly string[] | null>(null)
+const COVERS = new RegExp(`(${COVERED})`, 'g')
+
+// A password or key: dots, and one press shows it. Where only a line stands (in a link) the dots stay.
+function Hidden({ n }: { n: number }) {
+  const value = useContext(Values)?.[n]
+  // The value it was pressed for: another in its place, after an edit, is hidden again.
+  const [shown, setShown] = useState<string>()
+  if (value === undefined) return DOTS
+  if (shown === value) return <span className="hidden-value shown">{value}</span>
+  const show = (e: React.MouseEvent | React.KeyboardEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setShown(value)
+  }
+  return (
+    <span className="hidden-value" role="button" tabIndex={0} aria-label="Hidden value, show it" title="Show" onClick={show}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') show(e) }}>
+      {DOTS}
+    </span>
+  )
+}
+// Words already drawn (code in its colours), with what is hidden in them made pressable.
+function withHidden(node: ReactNode, key = 'h'): ReactNode {
+  if (typeof node === 'string') {
+    if (!node.includes(DOTS)) return node
+    // A split by a pattern with two groups: words, cover, number, words, …
+    return node.split(COVERS).flatMap((part, i, all): ReactNode[] => (i % 3 === 0 ? (part ? [part] : []) : i % 3 === 1 ? [<Hidden key={`${key}${i}`} n={coveredNumber(all[i + 1]!)} />] : []))
+  }
+  if (Array.isArray(node)) return node.map((n, i) => withHidden(n, `${key}${i}-`))
+  return isValidElement<{ children?: ReactNode }>(node) && node.props.children ? cloneElement(node, undefined, withHidden(node.props.children, key)) : node
 }
 
 // `block`: it holds a code block, a list or another block, so it is one itself.
@@ -368,16 +404,17 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     const sessionChannel = sessionId ? ctx.sessionThread?.(sessionId) : null
     const email = m.groups?.email
     if (ticks && code === '/login' && !ctx.inLink) out.push(<LoginCode key={k} />)
-    else if (ticks) out.push(<code key={k}>{inlineCode(code!.replace(/^ (.*) $/s, '$1'))}</code>)
+    else if (ticks) out.push(<code key={k}>{withHidden(inlineCode(code!.replace(/^ (.*) $/s, '$1')))}</code>)
+    else if (m.groups?.covered) out.push(ctx.inLink ? DOTS : <Hidden key={k} n={coveredNumber(m.groups.covered.slice(DOTS.length))} />)
     else if (email) out.push(!ctx.inLink && emailAddress(email) ? <Link key={k} url={`mailto:${email}`} ctx={ctx}>{email}</Link> : m[0])
     // Rich labels can contain emphasis, emoji, names and apparent addresses,
     // but only the outer link owns navigation, long press and the link menu.
-    else if (ctx.inLink && url) out.push(linkText ?? url)
+    else if (ctx.inLink && url) out.push((linkText ?? url).replace(COVERS, DOTS))
     else if (ctx.inLink && channel) out.push(<span key={k} className="mention">#{plain(ctx.channelName(channel) ?? 'unknown')}</span>)
     else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={internalMatch?.[2]} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
     else if (linkUrl?.startsWith('/') && !validAttachmentName(linkUrl)) out.push(m[0])
-    else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k, depth + 1) : url}</Link>)
+    else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k, depth + 1) : url.replace(COVERS, DOTS)}</Link>)
     else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
@@ -425,12 +462,13 @@ const FOLD = 24
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [result, setResult] = useState<'copied' | 'failed' | null>(null)
   const attempt = useRef(0)
+  const values = useContext(Values) ?? []
   // A late result or a previous check mark must not speak for a new copy.
   const copy = async () => {
     const id = ++attempt.current
     setResult(null)
     try {
-      await navigator.clipboard.writeText(code)
+      await navigator.clipboard.writeText(uncovered(code, values))
     } catch {
       if (id === attempt.current) setResult('failed')
       return
@@ -455,7 +493,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
             <Icon name={result === 'copied' ? 'check' : 'copy'} size={16} />
           </button>
         </div>
-        <code>{highlight(lang, code)}</code>
+        <code>{withHidden(highlight(lang, code))}</code>
       </pre>
       {lines > FOLD && (
         <button className="codeblock-fold" aria-expanded={open} onClick={(e) => {
@@ -786,7 +824,7 @@ export function StepTitle({ tool, text, ctx, live = false }: { tool: string; tex
     const body = text.trim()
     const command = /^([*_`])(.+)\1$/.exec(body)?.[2] ?? body
     if (/^(?:\$ |\.{0,2}\/\S|(?:git|npm|npx|pnpm|yarn|bun|node|python3?|cargo|go|make|cd|ls|rg|grep|sh|bash)\s|[\w.-]+\s+--?\w)/.test(command) && !/<#\d+>/.test(command)) {
-      return <> <code>{command}</code></>
+      return <> <code>{withHidden(command)}</code></>
     }
   }
   return live ? <> <em>{inline(text, ctx)}</em></> : <>{inline(text, ctx)}</>
@@ -1039,10 +1077,14 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
 })
 function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false }: MarkdownProps) {
   if (runFooter === undefined && !document) text = modelWords(text)
-  text = displayText(document && !depth ? documentText(text) : text)
+  const outer = useContext(Values)
+  const whole = document && !depth ? documentText(text) : text
+  // What stands in a quote, a box or a spoiler was covered with the message around it.
+  const covered = useMemo(() => (outer ? { text: whole, values: outer } : coverSecrets(whole)), [outer, whole])
+  text = covered.text
   if (limit !== undefined && text.length > limit) text = cutWords(text, limit)
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
-  return (
+  const drawn = (
     <div className={`markdown${ctx.jumbo ? ' jumbo' : ''}`}>
       {blocks(text, document).map((block, index) => {
         const key = `b${index}`
@@ -1149,4 +1191,5 @@ function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false
       })}
     </div>
   )
+  return <Values.Provider value={covered.values}>{drawn}</Values.Provider>
 }

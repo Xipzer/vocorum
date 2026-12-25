@@ -14,6 +14,7 @@ import type { Hub } from './hub.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { plainText } from './sessions.ts'
 import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './writers.ts'
+import { displayText } from './hidden-words.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
@@ -319,7 +320,7 @@ export class Links {
     for (const link of links) {
       const m = found.get(link.messageId)
       if (!m) continue
-      const named = hideSpoilers(withoutLines(m.content))
+      const named = hideSpoilers(displayText(withoutLines(m.content)))
         .replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d{17,20})(?:\/\d+)?/g, '<#$1>')
         .replace(SESSION, (id) => (this.sessionThread.get(id) ? `<#${this.sessionThread.get(id)}>` : 'another session'))
       const line = plainText(named.split('\n').find((l) => l.trim() && !/^-# /.test(l.trim())) ?? named)

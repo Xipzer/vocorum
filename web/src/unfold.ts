@@ -125,7 +125,7 @@ export function unfold(head: HTMLElement, change: () => void) {
  *  words are for reading. No layer over the words: a hold on them is still the message's. */
 export function byWords(e: ReactMouseEvent<HTMLElement>) {
   const own = e.currentTarget.querySelector<HTMLElement>(':scope > button[aria-expanded="false"], :scope > .step-toggle')
-  if (!own || !window.matchMedia('(pointer: coarse)').matches || (e.target as Element).closest('a, button, [role=button], .spoiler')) return
+  if (!own || !window.matchMedia('(pointer: coarse)').matches || (e.target as Element).closest('a, button, [role=button], .spoiler, .hidden-value')) return
   e.stopPropagation()
   own.click()
 }

@@ -18,7 +18,8 @@ test.skipIf(!ready)('a pin preview hides a value even when the preview ends insi
     await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
     const pin = p.locator('.pin-text', { hasText: 'Before' })
     await pin.waitFor()
-    expect((await pin.innerText()).includes('••••••')).toBe(true)
+    expect(await pin.innerText()).toContain('FIXTURE_PASSWORD=•')
+    expect(await pin.innerText()).not.toContain('sample')
   } finally { await note.unpin(); await p.context().close() }
 })
 

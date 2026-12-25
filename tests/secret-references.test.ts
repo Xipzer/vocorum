@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest'
 import { MaskedText, maskSecrets } from '../src/mask-secrets.ts'
 import { pageSecrets } from '../src/page-secrets.ts'
-import { displayText } from '../src/secret-patterns.ts'
+import { displayText } from '../src/hidden-words.ts'
 import { secretSpans } from '../src/vault.ts'
 
 const board = (text: string) => maskSecrets(`## Now\n${text}\n`).slice(7, -1)
@@ -15,10 +15,11 @@ test('a reference shows whole in the chat, in search and on a board, wherever it
   const broken: string[] = []
   for (const name of names) for (const spot of spots) {
     const text = spot.replaceAll('N', name).replaceAll('@@db', '@\uffffdb').replaceAll('@', () => `[secret: ${name}]`).replaceAll('\uffff', '@')
-    if (displayText(text) !== text) broken.push(`chat: ${displayText(text)}`)
-    // A long name, or a remark behind a phrase's name, may cost other words of the line on a board, never the reference.
-    const shown = board(text), rest = name.length > 40 || spot.includes('#')
-    if (rest ? shown.split(`[secret: ${name}]`).length !== text.split(`[secret: ${name}]`).length : shown !== text) broken.push(`board: ${shown}`)
+    // A long name, or a remark behind a phrase's name, may cost other words of the line, never the reference.
+    const rest = name.length > 40 || spot.includes('#')
+    for (const [where, shown] of [['chat', displayText(text)], ['board', board(text)]]) {
+      if (rest ? shown!.split(`[secret: ${name}]`).length !== text.split(`[secret: ${name}]`).length : shown !== text) broken.push(`${where}: ${shown}`)
+    }
     // The hub asks for the name in place of the value, so it does not hold the message back for it.
     if (secretSpans(text).length) broken.push(`held back: ${text}`)
   }

@@ -40,7 +40,7 @@ test('the first thing said, as one line', () => {
   // What is behind a spoiler stays there.
   expect(firstLine('The door code is ||4711|| and it works')).not.toContain('4711')
   // Nor is a secret shown that the chat hides: joined to the line above it, its name no longer begins a line.
-  expect(firstLine('The key stands in the file\nAPI_TOKEN=harbour22fence9931')).toBe('The key stands in the file ••••••')
+  expect(firstLine('The key stands in the file\nAPI_TOKEN=harbour22fence9931')).toBe('The key stands in the file API_TOKEN=••••••')
   // Nor a value that only the name above it or before it tells: out of its chat, that name may be left out.
   for (const said of ['**Password**\n\nharbour22fence9931', '## Password\n\nharbour22fence9931', '**Wifi password:** harbour22fence9931', 'The new one is set, password: harbour22fence9931']) expect(firstLine(said), said).not.toContain('harbour')
   // The name above it says more than the hidden value alone.

@@ -17,6 +17,7 @@ import { rehearsal } from './rehearsal.ts'
 import { plainText, type SessionSummary } from './sessions.ts'
 import { askWords } from './ask-words.ts'
 import { runWords } from './run-words.ts'
+import { displayText } from './hidden-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 import { relativeTimes } from './relative-time.ts'
@@ -339,7 +340,7 @@ export class Notifications {
    *  `**Done** <@123> <#456>`, nor a spoiler's words: a lock screen shows them to whoever holds the phone. */
   async worded(content: string, now = Date.now()): Promise<(userId: string) => Promise<string>> {
     // A block of code is left out beside other words, as in every list; alone it is what was said.
-    const text = relativeTimes(plainText(content) || hideSpoilers(content).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim(), now).replace(/<a?:(\w+):\d+>/g, ':$1:')
+    const text = relativeTimes(plainText(content) || hideSpoilers(displayText(content)).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim(), now).replace(/<a?:(\w+):\d+>/g, ':$1:')
     const named = (tag: RegExp) => ({ id: { in: [...new Set([...text.matchAll(tag)].map((m) => m[1]!))] } })
     const [users, roles, channels] = await Promise.all([
       text.includes('<@') ? this.hub.twin.prisma.user.findMany({ where: named(/<@!?(\d+)>/g), select: { id: true, username: true, globalName: true } }) : [],
@@ -390,7 +391,7 @@ export class Notifications {
   }
 
   private question(summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
-    const body = clip(hideSpoilers(askWords(summary.ask) || 'Waiting for you').replace(/\s+/g, ' ').trim(), 180)
+    const body = clip(hideSpoilers(displayText(askWords(summary.ask) || 'Waiting for you')).replace(/\s+/g, ' ').trim(), 180)
     return { kind: 'needs_you', title: `Needs you: ${summary.title}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId }
   }
 

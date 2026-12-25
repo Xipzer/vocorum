@@ -4,7 +4,7 @@
 import type { Component, Message } from './api.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
-import { displayText } from '../../src/secret-patterns.ts'
+import { displayText } from '../../src/hidden-words.ts'
 import { mediaType } from '../../src/media-type.ts'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'

@@ -125,4 +125,27 @@ li > .spoiler-block {
   background: rgb(var(--tint-rgb) / 0.06);
   color: inherit;
 }
+.hidden-value {
+  position: relative;
+  padding: 0 4px;
+  border-radius: var(--r-inline);
+  background: rgb(var(--tint-rgb) / 0.1);
+  cursor: pointer;
+  user-select: none;
+}
+.hidden-value:not(.shown)::after {
+  content: '';
+  position: absolute;
+  inset: -10px -8px;
+}
+.hidden-value.shown {
+  padding: 0;
+  background: rgb(var(--tint-rgb) / 0.06);
+  cursor: auto;
+  user-select: text;
+}
+.hidden-value:focus-visible {
+  outline: 2px solid var(--accent-mark);
+  outline-offset: 1px;
+}
 

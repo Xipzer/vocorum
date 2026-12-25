@@ -60,7 +60,7 @@ import { lasted, missed } from './friends/call-words.ts'
 import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal } from './outbox.ts'
 import { currentInput } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
-import { displayText } from '../../src/secret-patterns.ts'
+import { displayText } from '../../src/hidden-words.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
@@ -1667,7 +1667,7 @@ const MessageItem = memo(function MessageItem({
   // on a link, a button or a picture stays theirs. Already given, it stays.
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
   const tapTwice = (e: React.MouseEvent) => {
-    if ((e.target as Element).closest('.spoiler')) return
+    if ((e.target as Element).closest('.spoiler, .hidden-value')) return
     // A row of his own the hub does not have (waiting, or refused), on a phone: a tap on it offers
     // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
     const unsent = isPhone() && !(e.target as Element).closest('button, a') ? unsentOf(message, waits) : null

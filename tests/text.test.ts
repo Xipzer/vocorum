@@ -39,7 +39,7 @@ test('plain and summary round-trip literal slot characters in text, code and res
 test('plain masks before clipping and bounds repeated escape and code input', () => {
   const user = vi.fn(() => 'Not public')
   const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
-  expect(plain('\\@here\n'.padStart(16_000 - 18, ' ') + line)).toBe('@here ••••••')
+  expect(plain('\\@here\n'.padStart(16_000 - 18, ' ') + line)).toBe('@here FIXTURE_PASSWORD=•')
   expect(plain('\\'.repeat(40_000) + '<@1>', user)).toBe('\\'.repeat(8000))
   expect(plain('`<#1> ' + 'x'.repeat(40_000) + '`', user, user)).toMatch(/^<#1> x/)
   expect(plain('`'.repeat(40_000) + '<@2>', user).length).toBeLessThanOrEqual(16_000)
@@ -85,7 +85,7 @@ test('summary keeps unresolved fallbacks and masks before cutting a preview cont
   expect(summary(m, () => null, () => null)).toBe(summary(m))
   const prefix = '\\@here\n'.padStart(16_000 - 18, ' ')
   const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
-  expect(summary(preview(prefix + line))).toBe('@here ••••••')
+  expect(summary(preview(prefix + line))).toBe('@here FIXTURE_PASSWORD=•')
 })
 
 test('a code span closing beyond the preview limit cannot resolve names inside it', () => {
@@ -103,7 +103,7 @@ test('a preview keeps an invalid timestamp literal, including a very large negat
 test('a preview boundary cannot expose the beginning of a hidden value', () => {
   const prefix = 'SAFE\n'.padStart(16_000 - 18, ' ')
   const line = ['FIXTURE', 'PASSWORD'].join('_') + '=' + 'sample'.repeat(4)
-  expect(plain(prefix + line)).toBe('SAFE ••••••')
+  expect(plain(prefix + line)).toBe('SAFE FIXTURE_PASSWORD=•')
 })
 
 test("a project channel's topic reads as its folder, not as the bot's tags", () => {

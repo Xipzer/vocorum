@@ -51,7 +51,7 @@ test.skipIf(!ready)('real marked hits and filter-only excerpts resolve live tags
           await p.locator('.search-body:not([aria-busy]) .result').first().waitFor()
           await first.waitFor()
           await second.waitFor()
-          expect.soft((await first.innerText()).replace(/\s+/g, ' ')).toBe(`Grove @here <@71> <#72> ${names} ••••••`)
+          expect.soft((await first.innerText()).replace(/\s+/g, ' ')).toMatch(new RegExp(`^Grove @here <@71> <#72> ${names} FIXTURE_?PASSWORD=••••••$`))
           expect.soft(await second.innerText()).toBe(`Grove <@71> **example** <#72> ${names}`)
           expect.soft(await third.innerText()).toBe('**Grove** raw_value <@!71> *literal*')
           for (const row of [first, second, third]) expect.soft(await row.locator('mark').allTextContents()).toEqual(kind === 'marked' ? ['Grove'] : [])
