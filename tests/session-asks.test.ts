@@ -34,6 +34,19 @@ const RELAYED = (owner: string) => [
   `-# » Merged 2 queued messages\n-# **CLI** 21:55: Answer each of them:\n-# **Question:** may that be the shared record?\n-# Tell <@${owner}> in your answer.`,
 ]
 
+test('a question nobody answered for a week stops standing as open, also while nothing happens in its thread', async () => {
+  const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel
+  const thread = (await general.threads.create({ name: 'Long ago' })) as ThreadChannel
+  const { id } = await thread.send({ content: 'Shall I?', components: [{ type: 1, components: [{ type: 2, style: 2, label: 'Yes', custom_id: 'yes' }] }] })
+  await waitFor(() => hub.sessions.summaryOf(thread.id)?.state === 'waiting')
+  await hub.twin.prisma.message.update({ where: { id }, data: { timestamp: new Date(Date.now() - 7 * 86_400_000 + 3_000) } })
+  await thread.setName('Long since')
+  const asked = () => hub.sessions.summaryOf(thread.id)
+  await vi.waitFor(() => expect(Date.now() - Date.parse(asked()!.since)).toBeGreaterThan(6 * 86_400_000), { timeout: 5_000 })
+  expect(asked()!.state).toBe('waiting')
+  await vi.waitFor(() => expect(asked()!.state).toBe('idle'), { timeout: 20_000, interval: 200 })
+}, 40_000)
+
 test('relayed prompts mark no thread and alert nobody, before and after a restart of the hub; a real question does', async () => {
   const owner = t.config.ownerUserId
   const phone = await pairedDevice(hub, 'phone')

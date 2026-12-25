@@ -470,7 +470,7 @@ export class Sessions {
       if (event === 'MESSAGE_CREATE' && data?.author?.bot) this.typing.delete(channelId)
       if (/^(MESSAGE_(CREATE|UPDATE|DELETE)|TYPING_START|THREAD_(CREATE|UPDATE|DELETE))$/.test(event)) void this.recompute(channelId)
     })
-    this.health = setInterval(() => this.checkMachines(), 10_000)
+    this.health = setInterval(() => { this.checkMachines(); this.lapse() }, 10_000)
     this.health.unref()
   }
 
@@ -495,6 +495,11 @@ export class Sessions {
     }
   }
   private machinesThen: MachineSummary[] = []
+
+  // Nothing happens in a thread nobody answers, so nothing else would look at its question again.
+  private lapse(now = Date.now()) {
+    for (const s of this.summaries.values()) if ((s.state === 'waiting' || s.state === 'failed') && now - Date.parse(s.since) >= ASK_TTL) void this.recompute(s.id)
+  }
 
   private types(channelId: string, ms: number) {
     this.typing.set(channelId, performance.now() + ms)
