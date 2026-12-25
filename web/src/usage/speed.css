@@ -1,0 +1,18 @@
+/* Speed on the Usage page (speed.tsx): for each device what he waits for, in a word, with its times under it. */
+.usage .us.speed { max-width: 1200px; }
+.sp { container: speed / inline-size; margin-top: 20px; }
+.sp-rows { max-width: var(--measure-wide); margin: 0; padding: 0; list-style: none; font: 400 14px/20px var(--font); color: var(--text); }
+.sp-rows > li { display: grid; grid-template-columns: minmax(0, 260px) 112px minmax(0, 1fr); gap: 0 16px; align-items: baseline; padding: 6px 0; }
+.sp-rows > li + li { border-top: 1px solid var(--line); }
+.sp-word { font-weight: 500; color: var(--text-muted); }
+.sp-word[data-tone='quick'] { color: var(--ok-text); }
+.sp-word[data-tone='fine'] { color: var(--text); }
+.sp-word[data-tone='some'] { color: var(--warn-text); }
+.sp-word[data-tone='slow'] { color: var(--danger-text); }
+.sp-time { min-width: 0; font-size: 13px; color: var(--text-muted); }
+.sp .outlines[data-of='line'] { gap: 16px; margin-top: 12px; }
+/* A phone's width: the times under what they are of. */
+@container speed (max-width: 720px) {
+  .sp-rows > li { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; }
+  .sp-time { grid-column: 1 / -1; }
+}

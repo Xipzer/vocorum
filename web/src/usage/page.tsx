@@ -19,12 +19,13 @@ import { actionName, MINUTES_NOTE, minutes, perDay, share, startedText, surfaceN
 import { addedSurfaces, flushNow } from './observer.ts'
 import { Plans } from './plans-view.tsx'
 import { onUsageView, setCounting, takeUsageView, useUsageState } from './state.ts'
+import { hasSpeed, Speed } from './speed.tsx'
 import { hasTimeline, Timeline } from './timeline.tsx'
 
 type Range = (typeof RANGES)[number]
 
 // Limits first: what the page is for. What the owner uses of the app itself is its second view.
-const VIEWS = [['plans', 'Limits'], ['activity', 'Activity'], ['timeline', 'Timeline']] as const
+const VIEWS = [['plans', 'Limits'], ['activity', 'Activity'], ['timeline', 'Timeline'], ['speed', 'Speed']] as const
 type View = (typeof VIEWS)[number][0]
 
 const kept = known<UsageReport>()
@@ -143,10 +144,10 @@ function Tables({ report }: { report: UsageReport }) {
 
 export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id: string) => void }) {
   const state = useUsageState()
-  const timeline = useStore(hasTimeline)
+  const timeline = useStore(hasTimeline), speed = useStore(hasSpeed), offered = (view: View) => (view === 'timeline' ? timeline : view === 'speed' ? speed : true)
   const [asked, setView] = useState<View>(() => takeUsageView() ?? 'plans')
   useEffect(() => onUsageView(() => setView(takeUsageView() ?? 'plans')), [])
-  const view = asked === 'timeline' && !timeline ? 'plans' : asked
+  const view = offered(asked) ? asked : 'plans'
   const [days, setDays] = useState<Range>(7)
   const [report, setReport] = useState<UsageReport | null>(() => kept.get('7') ?? null)
   const [error, setError] = useState<string | null>(null)
@@ -198,13 +199,13 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             <Icon name="poll" size={20} className="title-icon" />
             Usage
           </span>
-          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : view === 'timeline' ? 'What your devices recorded, for you alone' : 'Counted on this hub, for you alone'}</span>
+          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : view === 'timeline' || view === 'speed' ? 'What your devices recorded, for you alone' : 'Counted on this hub, for you alone'}</span>
         </div>
       </header>
       <div className="messages">
         <div className={`ov us${view === 'activity' ? '' : ` ${view}`}`}>
           <div className="us-views segmented" role="tablist" aria-label="Usage">
-            {VIEWS.filter(([id]) => id !== 'timeline' || timeline).map(([id, label]) => (
+            {VIEWS.filter(([id]) => offered(id)).map(([id, label]) => (
               <button key={id} role="tab" aria-selected={view === id} className="segment" onClick={() => setView(id)}>
                 {label}
               </button>
@@ -214,6 +215,8 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             <Plans onOpen={onOpen} />
           ) : view === 'timeline' ? (
             <Timeline />
+          ) : view === 'speed' ? (
+            <Speed />
           ) : (
             <>
               <div className="us-range panel-tabs" role="group" aria-label="Range">

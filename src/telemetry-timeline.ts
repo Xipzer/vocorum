@@ -8,8 +8,9 @@
 import fs from 'node:fs/promises'
 import { setImmediate as breathe } from 'node:timers/promises'
 import { HttpError } from './auth.ts'
+import { samplesOf, SPEED_DAYS, speedCounts, speedRows, type Samples } from './telemetry-speed.ts'
 import { controlWords, isControl, layerWords, placeWords, viewWords } from './telemetry-words.ts'
-import type { Span, TimelineCount, TimelineDay, TimelineDays, TimelineLane, TimelineLine, TimelineLines } from './telemetry-timeline-types.ts'
+import type { Span, SpeedReply, TimelineCount, TimelineDay, TimelineDays, TimelineLane, TimelineLine, TimelineLines } from './telemetry-timeline-types.ts'
 import type { TelemetryBatch, TelemetryEvent } from './telemetry.ts'
 
 export const TIMELINE_FEATURE = 'telemetry-timeline'
@@ -35,7 +36,7 @@ const HIS = new Set<string>(['tap', 'hold', 'swipe', 'scroll', 'keys', 'view'])
 
 type Ev = TelemetryEvent & { session: string }
 type Recorded = { events: Ev[]; wrong: number[] }
-type Kept = { bytes: number; at: number; used?: Span[]; whole?: Recorded }
+type Kept = { bytes: number; at: number; used?: Span[]; speed?: Samples & { wrong: number }; whole?: Recorded }
 
 const leaves = (e: Ev) => e.k === 'app' && (e.s === 'back' || e.s === 'hidden')
 /** How long the app kept him waiting there, if it was slow: a gap over 100 ms between frames, or 200 ms to answer a gesture. */
@@ -193,9 +194,15 @@ export class Timeline {
     if (kept?.bytes !== f.bytes || kept.at !== f.at) this.kept.set(f.file, (kept = { bytes: f.bytes, at: f.at }))
     return kept
   }
-  private async used(f: RecordFile): Promise<Span[]> {
+  // What is kept of a file once it has been read: sums, so that the next page needs no second reading.
+  private sum(kept: Kept, { events, wrong }: Recorded) {
+    kept.used ??= inUse(events)
+    kept.speed ??= { ...samplesOf(events), wrong: wrong.length }
+  }
+  private async summed(f: RecordFile) {
     const kept = this.entry(f)
-    return (kept.used ??= inUse((kept.whole ?? (await this.read(f))).events))
+    if (!kept.used || !kept.speed) this.sum(kept, kept.whole ?? (await this.read(f)))
+    return { used: kept.used!, speed: kept.speed! }
   }
 
   // Devices by the name he knows them by: one paired anew under its name goes on in its lane.
@@ -218,7 +225,7 @@ export class Timeline {
     for (const f of files) {
       const kept = this.entry(f)
       kept.whole ??= await this.read(f)
-      kept.used ??= inUse(kept.whole.events)
+      this.sum(kept, kept.whole)
       all.push(kept.whole)
     }
     return { events: all.flatMap((r) => r.events).sort((a, b) => a.t - b.t), wrong: all.flatMap((r) => r.wrong).sort((a, b) => a - b) }
@@ -230,7 +237,7 @@ export class Timeline {
     const days: TimelineDays['days'] = edges.slice(0, -1).map((since) => ({ since, devices: [] }))
     for (const lane of await this.lanes(files)) {
       const used: Span[] = []
-      for (const f of lane.files) used.push(...(await this.used(f)))
+      for (const f of lane.files) used.push(...(await this.summed(f)).used)
       days.forEach((day, i) => {
         const here = cut(used, day.since, edges[i + 1]!)
         if (here.length) day.devices.push({ name: lane.name, minutes: minutes(here) })
@@ -268,8 +275,23 @@ export class Timeline {
     return { lines: lines.slice(skip, skip + LINES), total: lines.length }
   }
 
+  /** The last seven days, by the day the hub received them, and the seven before. A device it no longer knows is left out. */
+  async speed(now: number): Promise<SpeedReply> {
+    const from = (days: number) => new Date(now - days * DAY).toISOString().slice(0, 10), week = from(SPEED_DAYS - 1), before = from(2 * SPEED_DAYS - 1)
+    const devices: SpeedReply['devices'] = []
+    for (const { name, files } of await this.lanes(this.files().filter((f) => f.day >= before))) {
+      if (name === REMOVED) continue
+      const mine: Array<Samples & { wrong: number }> = [], was: Samples[] = []
+      for (const f of files) { const { speed } = await this.summed(f); (f.day >= week ? mine : was).push(speed) }
+      const rows = speedRows(mine, was), counts = speedCounts(mine), wrong = mine.reduce((n, s) => n + s.wrong, 0)
+      if (rows.length || wrong) devices.push({ name, rows, counts, wrong })
+    }
+    return { days: SPEED_DAYS, devices }
+  }
+
   /** GET /client/telemetry/timeline?days=<ms>,<ms>...: where each day begins, and the end of the last. .../day?since=&until=:
-   *  that day. .../lines?device=&since=&until=&skip=: what was done on it then. The owner's alone (telemetry.ts sees to it). */
+   *  that day. .../lines?device=&since=&until=&skip=: what was done on it then.
+   *  .../speed: how fast each device was in the last week. The owner's alone (telemetry.ts sees to it). */
   async handle(pathname: string, query: URLSearchParams): Promise<unknown | undefined> {
     const at = pathname.slice('/client/telemetry/timeline'.length)
     if (at === '') {
@@ -277,6 +299,7 @@ export class Timeline {
       if (edges.length < 2 || edges.length > DAYS_MOST + 1 || !edges.every((ms, i) => Number.isFinite(ms) && ms > 0 && ms < 1e13 && (i === 0 || ms > edges[i - 1]!))) throw new HttpError(400, 'days must be times in milliseconds, one after another')
       return this.days(edges)
     }
+    if (at === '/speed') return this.speed(Date.now())
     const since = Number(query.get('since')), until = Number(query.get('until'))
     if (!(since > 0 && until < 1e13 && until >= since && until - since <= LONGEST)) throw new HttpError(400, 'since and until must be times in milliseconds, a day apart at most')
     if (at === '/day') return this.day(since, until)

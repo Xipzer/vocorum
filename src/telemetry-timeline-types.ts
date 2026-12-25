@@ -8,3 +8,15 @@ export type TimelineDays = { days: Array<{ since: number; devices: Array<{ name:
 export type TimelineDay = { since: number; lanes: TimelineLane[]; most: TimelineCount[]; again: TimelineCount[] }
 export type TimelineLine = { at: number; text: string; tone?: 'wrong' | 'slow' | 'offline' }
 export type TimelineLines = { lines: TimelineLine[]; total: number }
+
+/** A wait he can feel, on the page Speed: a chat opened (its messages in memory, kept on the device, asked of the hub), the
+ *  app started, a list that follows the finger or the wheel, the longest gap between two frames under a finger or as the
+ *  keyboard comes, a sheet, the drawer of +, the microphone. */
+export type SpeedId = 'open-here' | 'open-kept' | 'open-hub' | 'start-kept' | 'start-hub' | 'list' | 'wheel' | 'touch' | 'keyboard' | 'sheet' | 'drawer' | 'mic'
+/** What has a number and no time: a chat left before it stood or that could not be opened, older messages waited for, a load that needed several tries,
+ *  one that failed, something that could not be drawn. */
+export type SpeedCount = 'left' | 'older' | 'retried' | 'failed' | 'broken'
+/** `mid`, `tenth`: the middle one and where the slowest tenth begins, in ms; not there when there are too few. `was`: the middle one of the week before. */
+export type SpeedRow = { id: SpeedId; n: number; mid?: number; tenth?: number; was?: number }
+export type SpeedDevice = { name: string; rows: SpeedRow[]; counts: Partial<Record<SpeedCount, number>>; wrong: number }
+export type SpeedReply = { days: number; devices: SpeedDevice[] }

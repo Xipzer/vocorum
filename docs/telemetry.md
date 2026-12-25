@@ -133,6 +133,17 @@ Privacy, "See the timeline" leads there.
   controls; the rest are called by what they are and where ("a button in Settings"). A path of class names is never sent.
 - **Devices** are told apart by their names on the hub; those it does not know any more are one lane, "Removed device".
 
+## The speed
+
+The fourth view, Speed (feature `telemetry-speed`): for each device what he waited for in the last seven days, as a word
+(quick, fine, sometimes slow, slow), the middle time and where the slowest tenth begins. Never the average, and no word
+under 30 of a kind. `src/telemetry-speed.ts` says which events count; `web/src/usage/speed.tsx` from when on one is slow.
+
+- **Left out, as they are no waits:** `run-line`, the `ms` of `history-landing`, how long a list glides on, a stroke at
+  the end of a list (it has no `wait`), and a sheet that a long press opens (its time holds the finger's own half second).
+- **Not one bar for all devices:** a finger, a wheel and screens of 60 and 120 Hz have different numbers by nature.
+- A time on a computer can be of a window that nobody looked at, which is drawn rarely.
+
 ## Show touches
 
 While recording is on, the owner can turn on **Show touches** in Privacy for a screen recording.
@@ -159,6 +170,7 @@ time nibbles. The time marks the page receiving the press, not the display prese
   day begins in the reader's zone, and the end of the last; 31 days at most.
 - `GET /client/telemetry/timeline/day?since=<ms>&until=<ms>`: `{since, lanes: [{id, name, minutes, used, offline, slow, wrong}], most, again}`.
 - `GET /client/telemetry/timeline/lines?device=<id>&since=<ms>&until=<ms>&skip=<n>`: `{lines: [{at, text, tone?}], total}`, 60 at a time.
+- `GET /client/telemetry/timeline/speed`: `{days, devices: [{name, rows: [{id, n, mid?, tenth?, was?}], counts, wrong}]}` of the last seven days, in ms.
 - `DELETE /client/telemetry`: erases everything recorded, and answers `{erased, gen}`.
 
 **An erase draws a line.** The hub keeps a generation number (`telemetry_gen` in the owner's
