@@ -35,7 +35,7 @@ const REASON: Record<string, string> = {
   hub_off: 'The terminal is off for this machine on the hub.',
   machine_off: 'The terminal is off on the machine itself.',
   offline: 'The machine is offline.',
-  level: 'The terminal opens once every browser has to pair with this hub (security level 3).',
+  level: 'The terminal opens once every browser has to pair with this hub.',
   not_private: 'Open the app over your private network to use the terminal.',
 }
 // A passkey he put away himself is not a failure.

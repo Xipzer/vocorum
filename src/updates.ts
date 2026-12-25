@@ -121,12 +121,12 @@ function preUpdateBackups(dir: string, isWhole: (dir: string) => boolean, partia
 async function upstream(repo: string): Promise<{ remote: string; branch: string } | string> {
   if (!fs.existsSync(path.join(repo, '.git'))) return 'This hub was not installed with git, so it cannot update itself. Update it the way it was installed.'
   const branch = await git(repo, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '')
-  if (!branch) return 'This checkout is not on a branch. Check out the branch you installed (usually main) to get updates.'
+  if (!branch) return 'This hub is held at one version, so it gets no updates. On its computer, check out the branch you installed (usually main).'
   const tracked = await git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).catch(() => '')
   if (tracked.includes('/')) return { remote: tracked.slice(0, tracked.indexOf('/')), branch: tracked.slice(tracked.indexOf('/') + 1) }
   const remotes = (await git(repo, ['remote']).catch(() => '')).split('\n').filter(Boolean)
   if (remotes.includes('origin')) return { remote: 'origin', branch }
-  return 'This checkout has no remote to update from. It is updated by hand.'
+  return 'This hub does not know where its updates come from. Update it the way it was installed.'
 }
 
 // What this checkout last held that was published: noted at every look, and at every install. The

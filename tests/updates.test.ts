@@ -150,7 +150,7 @@ test('a checkout changed by hand is told so; a fork or a checkout with no remote
   fs.writeFileSync(path.join(alone, 'a.txt'), 'a\n')
   git(alone, 'add', '-A')
   git(alone, 'commit', '-q', '-m', 'Only commit')
-  expect(await check(paths, alone)).toMatchObject({ supported: false, reason: expect.stringMatching(/no remote/) })
+  expect(await check(paths, alone)).toMatchObject({ supported: false, reason: expect.stringMatching(/does not know where its updates come from/) })
   expect(await check(paths, work)).toMatchObject({ supported: false, reason: expect.stringMatching(/not installed with git/) })
 })
 

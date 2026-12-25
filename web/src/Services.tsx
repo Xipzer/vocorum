@@ -436,7 +436,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
               </>
             )}
             {services?.length === 0 && !error && nothing && (
-              <Empty icon="service" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
+              <Empty icon="service" title="No services">{threadId ? 'Services this agent runs show here.' : 'What runs in the background on this machine shows here.'}</Empty>
             )}
             {rest.length > 0 && (
               <>
