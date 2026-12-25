@@ -1,30 +1,30 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 2,
- "app_number": 2,
- "at": "2026-12-24T15:08:37.063Z",
- "version": "0.2.106",
- "notes": "- Windows: from the next update on, updates install without a window of their own. One that fails leaves the app you had, which opens again and says so.\n- Linux: Ctrl+Q quits Vocorum.\n- Computers: a right click on an empty place no longer opens the browser's menu.",
- "pub_date": "2026-12-24T14:52:16Z",
+ "hub_number": 3,
+ "app_number": 3,
+ "at": "2026-12-25T14:54:13.183Z",
+ "version": "0.2.107",
+ "notes": "- On a weak line everything loads in a fraction of the time, and the app keeps its connection instead of starting over.\n- Windows: a right click on the title bar opens the window's own menu.",
+ "pub_date": "2026-12-25T14:21:29Z",
  "files": {
   "windows-x86_64": {
-   "name": "Vocorum_0.2.106_x64-setup.exe",
-   "size": 10511964,
-   "sha256": "00ff891a4c65f5915cdb4f29d12bdaf5f59bdb372092e60cb662fafa4d56e1ec",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelRORDZrd3FyY2dsSDF0cjBXdysvdUZnRGNPSFdvSGZSd1cwWFRlVktRZFpWS29wM3ZPaUJNZEpvVWd4TUlSWi90V2s3QmdhWkdjSkNjTU52dnQwWUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIzOTMxCWZpbGU6Vm9jb3J1bV8wLjIuMTA2X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTA2Ck9IVkdmY0huQUx0NVlrQnd1eVJrRk9EM05Zd2ZRV3AwM3BocTFSaHEvQUIzWkFNY05NVUhRU3FKNGlxMmRnZGZZWFBuSzQ1ZlBJM256bEpyMm1BU0RnPT0K"
+   "name": "Vocorum_0.2.107_x64-setup.exe",
+   "size": 10548629,
+   "sha256": "0a1f2a3dbe91d71979827297e1d81efdecb17e6594ebfba7215c2574462ed915",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelhnOUhIYjNLZk1DdVoyRjVxcUlPYU8zN2ozV2FPNVIxMjVqanFtM1hJcGtON2FLY1pwelpwVGExQkEwNGRBMzVXUkRvMERvMlhwNkNIdDV6ZzhXbHdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4NDc4CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTA3CmFZcURPazV0YUYzZnpWUGE4RzVMVmVRbHoyRFdLL093MTVJNHVQTzBiL2NPSVI3NGxEMjd1Nmo2VDYyei9oSG9kY2Q2VWZHTEVKcldweHZ6c0xSVUF3PT0K"
   },
   "linux-x86_64-appimage": {
-   "name": "Vocorum_0.2.106_amd64.AppImage",
-   "size": 96893432,
-   "sha256": "78ff2bf294fee7f7739fa7fecaa03c6a61791b36cf53291203b1218e43dccff9",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemEvNnlKK1FUeGdZRmFoZC8rc1lId0Zza3dKNUtUSEY2RGpOdVRTQncxZ3RscUJ5UjdTVWRuVW9yekxYQ0NmaXQ3eEVPNjl0dU5Dd0FEUmVua1E2K0FRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIzNzExCWZpbGU6Vm9jb3J1bV8wLjIuMTA2X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjEwNgpmcHJMbkhZQkZMOCtObFlGSjdpbWdXZEpjam5OTmRWUm94OVFLcCtLcDU0NUxFT081N250R1VJRnd0dUJ3MmxhYWZHSTFaUmFGbmI3cTJpNkNSV3ZCZz09Cg=="
+   "name": "Vocorum_0.2.107_amd64.AppImage",
+   "size": 96934392,
+   "sha256": "2dcdd82cb83c3f643fda1d0fc088e41573447c0986e5e4197e170d061a17742b",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemVUdUxITVVKelJCL3BOVVB3R2hrUlR4QXpGb0RhTFE5U0pWbEMwNGZXRmdYTzQ3dnEvS2RZbHh5Sjl2bnN4Mk9ZMTUraHUvdWhzQjBRditIWGwrRFFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4MTQ0CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjEwNwozLzhrelBhejhUZU5uVWtYa3o2RzZHYStMeVhDdGgvcy8xWVVlL0h4SmtyL0dOdUlWaFBxY3VnWnRodU5SWXBSQVlEOEFDRk9EOWIrcVBaNjZBQmRBdz09Cg=="
   },
   "linux-x86_64-deb": {
-   "name": "Vocorum_0.2.106_amd64.deb",
-   "size": 12805076,
-   "sha256": "2d8dfa331a6e2727b50f7c3257c17d4005772bc11769b443cbfb6600c9d33288",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelJhVHQ0bC9TTWRCUEN6cGJZVHdLUi9oeWtnZ3RVTEhaTVRpNW81MEUvME5sblVrVUpYRlgyWDhmaTVXNGhHdGNZQ2NXWGJleFJrVWs3VjA2ZDRmd0FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIzNzExCWZpbGU6Vm9jb3J1bV8wLjIuMTA2X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDYKU28vdHF3dHFzMU9vNVczTWxwSnU4VlA0MDFCMy9Tc3A2VWxGWk1jUzZTUDA5cEdnT1p6N1JnNDArOEw1V1o5RWpPY0JCN1VZTEF2OWhwMmYxWjZiQnc9PQo="
+   "name": "Vocorum_0.2.107_amd64.deb",
+   "size": 12848766,
+   "sha256": "e7b3437c2c937d110ff1bcf27a7d6b57548b7fa9f52f62c5c45c93dec9d41487",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelc2NjhRTmtBSnJBUW1zT2k0aVNJS0pLMUNrdDZla1gwSUVvSWxIOStiejl4NkFSZ0FyUWlTL3ZXZTJzVWVGYzJHQ2tHRGFrZU50MUszZWxRWFU5ZFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4MTQ0CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDcKRHhmVFN0YWhmeXp5QnlaY1FGWUFDc2tya2UvWEd6b25xNVlIYVEvUE1XZHlEUXZHK05nR0tTYjIyZXRRQ2xmRUJMb090c2hrM3VHS1VsTlRTZlptQ2c9PQo="
   }
  },
  "withdrawn": []
