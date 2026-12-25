@@ -133,6 +133,9 @@
   flex-direction: column;
   gap: 8px;
 }
+/* The space over a step that comes later comes with it. */
+.welcome-steps > .fold-box { margin-top: -8px; }
+.welcome-steps > .fold-box .welcome-step { margin-top: 8px; }
 .welcome-step {
   display: flex;
   align-items: center;

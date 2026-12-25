@@ -184,6 +184,49 @@ test.skipIf(!behaviour)('the first steps have their full height from their first
   }
 }, 60_000)
 
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the Talk step comes in one move, and stands there at once the next time: ${size}`, async () => {
+  const other = (await f.hub.twin.simulateChannelCreate({ guildId: f.hub.options.config.guildId, name: `side-${size}`, type: 0 })).id
+  const p = await f.page(size, {}, { motion: true })
+  try {
+    await rewriteState(p, (state) => ({ ...state, first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
+    let answer!: () => void
+    const held = new Promise<void>((done) => { answer = done })
+    await p.route('**/client/talk/setup', async (r) => { await held; await r.fulfill({ json: { state: 'none', strength: null, options: [{ id: 'light', recommended: true, off: null, download_gb: 1.2, memory_gb: 2 }] } }).catch(() => {}) })
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.welcome-step').first().waitFor()
+    await p.waitForTimeout(800)
+    const talk = p.locator('.welcome-step', { hasText: 'Talk' }), gaps = () => p.locator('.welcome-step').evaluateAll((all) => { const at = all.map((el) => el.getBoundingClientRect()); return at.slice(1).map((r, i) => Math.round(r.top - at[i]!.bottom)) })
+    expect(await talk.count()).toBe(0)
+    expect(new Set(await gaps())).toEqual(new Set([8]))
+    await watchLeaps(p)
+    // Where the first and the last step are drawn in each frame.
+    await p.evaluate(() => {
+      const tops: number[][] = []
+      Object.assign(window, { tops })
+      const look = () => { const all = [...document.querySelectorAll('.welcome-step')]; tops.push([all[0]!, all.at(-1)!].map((el) => el.getBoundingClientRect().top)); requestAnimationFrame(look) }
+      look()
+    })
+    answer()
+    await talk.waitFor()
+    await p.waitForTimeout(900)
+    expect((await leaps(p)).found).toEqual([])
+    const tops = await p.evaluate(() => (window as unknown as { tops: number[][] }).tops)
+    const way = [0, 1].map((i) => Math.abs(tops.at(-1)![i]! - tops[0]![i]!)), step = [0, 1].map((i) => Math.max(...tops.slice(1).map((at, n) => Math.abs(at[i]! - tops[n]![i]!))))
+    expect(way[0]! + way[1]!).toBeGreaterThan(50)
+    expect(Math.max(...step), `${way} in steps of up to ${step}`).toBeLessThan(45)
+    expect(new Set(await gaps())).toEqual(new Set([8]))
+    if (shots) await p.screenshot({ path: path.join(shots, `talk-step-${size}.png`) })
+    // Somewhere else and back, and nobody answers: it is known.
+    await p.unroute('**/client/talk/setup')
+    await p.route('**/client/talk/setup', () => {})
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, other)
+    await p.locator('.welcome-step').first().waitFor({ state: 'detached' })
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, home)
+    await p.locator('.welcome-step').first().waitFor()
+    expect(await talk.count()).toBe(1)
+  } finally { await p.context().close(); await f.hub.twin.prisma.channel.delete({ where: { id: other } }) }
+}, 60_000)
+
 test.skipIf(!behaviour)('a chat stands still from its first frame, before, while and after the hub is asked who answers', async () => {
   const owner = await pairedDevice(f.hub, 'laptop')
   const sent: string[] = []

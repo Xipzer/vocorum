@@ -16,6 +16,7 @@ import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
 import { TalkChoice, useTalkSetup } from './TalkSetup.tsx'
 import { Dialog } from './Dialog.tsx'
+import { Fold } from './Fold.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -132,21 +133,24 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
 function TalkStep() {
   const setup = useTalkSetup()
   const [open, setOpen] = useState(false)
-  if (!setup?.possible || setup.now.by_hand) return null
+  const can = !!setup?.possible && !setup.now.by_hand
+  // The hub's answer comes after the steps: they make room for it in one move, and the chat stays at its end.
   return (
     <>
-      <button className="welcome-step" onClick={() => setOpen(true)}>
-        <span className="welcome-icon">
-          <Icon name="headphones" size={20} />
-        </span>
-        <span className="welcome-text">
-          <b>Talk</b>
-          <span role="status">{setup.now.state === 'none' ? 'Speak to a thread, and hear its answers' : setup.line}</span>
-          {setup.percent !== null && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${setup.percent}%` }} /></span>}
-        </span>
-        <Icon name="chevron" size={16} />
-      </button>
-      {open && <Dialog title="Talk" onClose={() => setOpen(false)}><TalkChoice setup={setup} /></Dialog>}
+      <Fold open={can} onGrows={endKept}>{can && (
+        <button className="welcome-step" onClick={() => setOpen(true)}>
+          <span className="welcome-icon">
+            <Icon name="headphones" size={20} />
+          </span>
+          <span className="welcome-text">
+            <b>Talk</b>
+            <span role="status">{setup.now.state === 'none' ? 'Speak to a thread, and hear its answers' : setup.line}</span>
+            {setup.percent !== null && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${setup.percent}%` }} /></span>}
+          </span>
+          <Icon name="chevron" size={16} />
+        </button>
+      )}</Fold>
+      {open && setup && <Dialog title="Talk" onClose={() => setOpen(false)}><TalkChoice setup={setup} /></Dialog>}
     </>
   )
 }

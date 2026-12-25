@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from 'react'
 import { VOICES } from '../../src/talk/voices.ts'
 import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
+import { navigationViewer } from './navigation-viewer.ts'
 import { Icon } from './icons.tsx'
 import { Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { SendMark } from './SendMark.tsx'
 import { useSoundWaits } from './sound-waits.ts'
+import { store } from './store.ts'
 import { playingFile } from './VoiceMini.tsx'
 import { hubAway } from './writes.ts'
 
@@ -18,8 +20,12 @@ const NAME = { best: 'Best', light: 'Light' }
 const GOOD = { best: 'Hears you sooner, and answers sooner.', light: 'Runs without a graphics card.' }
 
 /** What the hub says of Talk, read again while it loads; null before its first answer and on a hub without it. */
+// What this hub said last: where it stood before it stands from the first frame, and is asked again.
+const heard = new Map<string, Setup>()
 export function useTalkSetup() {
-  const [now, setNow] = useState<Setup | null>(null)
+  const viewer = navigationViewer(store.data.state)
+  const [now, set] = useState<Setup | null>(() => heard.get(viewer) ?? null)
+  const setNow = (said: Setup) => { heard.set(viewer, said); set(said) }
   const [lost, setLost] = useState(false)
   const [again, setAgain] = useState<number | null>(0)
   const open = useRef(true)
