@@ -69,6 +69,8 @@ export function useSidebarPreview(anchor: Element | null, kind: 'card' | 'thread
   return ref
 }
 
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta'])
+
 export function useThreadCard() {
   const [at, setAt] = useState<HTMLElement | null>(null)
   const [out, setOut] = useState(false)
@@ -91,7 +93,11 @@ export function useThreadCard() {
     clearTimeout(timer.current)
     // Scrolling can keep the same row under the pointer. Cancel even a pending
     // preview, then wait for fresh pointer movement before arming another.
-    const off = listen(window, 'scroll', () => hide(), true)
+    const offScroll = listen(window, 'scroll', () => hide(), true)
+    // He went on with the keyboard: a card that came up now would take the Escape meant for what he opened.
+    const keyed = (e: KeyboardEvent) => { if (!MODIFIERS.has(e.key) && !(e.key === 'Escape' && current.shown)) hide() }
+    window.addEventListener('keydown', keyed, true)
+    const off = () => (offScroll(), window.removeEventListener('keydown', keyed, true))
     const current = { shown: false, off }
     hover.current = current
     setOut(false)
