@@ -56,7 +56,7 @@ for (const theme of ['vocorum', 'dark']) {
       await title.tap()
       const page = p.locator('.app > .channel-panel')
       await page.waitFor()
-      expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Members', 'Media', 'Pins', 'Links', 'Files'])
+      expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Agent', 'Media', 'Pins', 'Links', 'Files'])
     } finally { await p.context().close() }
   }, 60_000)
 }
@@ -77,9 +77,9 @@ for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }])
     await p.getByRole('button', { name: 'More options' }).tap()
     const sheet = p.locator('.sheet-layer .sheet')
     await sheet.waitFor()
-    // What left the header is on the page (Members and Pins its tabs, Notifications and Search at its top), and
+    // What left the header is on the page (Members, under its agent, and Pins its tabs, Notifications and Search at its top), and
     // what the page has no place for is here.
-    for (const name of ['Members', 'Pins']) expect(await p.locator('.channel-panel').getByRole('tab', { name }).count()).toBe(1)
+    for (const name of ['Agent', 'Pins']) expect(await p.locator('.channel-panel').getByRole('tab', { name }).count()).toBe(1)
     for (const name of ['Notifications', 'Search']) expect(await p.locator('.channel-panel .panel-head').getByRole('button', { name }).count()).toBe(1)
     expect(await sheet.getByRole('menuitem', { name: 'Threads', exact: true }).count()).toBe(1)
     await p.context().close()

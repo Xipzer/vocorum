@@ -34,7 +34,7 @@ const measure = (p: Page) =>
     return {
       inCard: Boolean(card),
       edge: (card ? Math.round(card.getBoundingClientRect().left) : words(line)) - words(head),
-      said: [...body.children].filter((el) => el !== head).map((el) => el.textContent?.trim()).filter(Boolean),
+      said: [...body.children].slice([...body.children].indexOf(head) + 1).map((el) => el.textContent?.trim()).filter(Boolean),
     }
   })
 

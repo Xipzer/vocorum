@@ -3325,7 +3325,7 @@ function Main() {
     const openAt = (e: Event) => {
       const { attachment, thread: named, item } = (e as CustomEvent<{ attachment?: string; thread?: string; item?: string }>).detail
       // Something an agent published, from its card in the chat.
-      if (named && item) return setBoardLocation(account, named, true, true, item)
+      if (named && item !== undefined) return setBoardLocation(account, named, true, true, item)
       if (!attachment) return
       const has = (id: string) => store.data.messages[id]?.list.some((m) => m.attachments.some((a) => a.id === attachment))
       const thread = current && has(current) ? current : Object.keys(store.data.messages).find(has)
@@ -4031,8 +4031,8 @@ function Main() {
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
       {panel?.kind === 'search' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={closeOver} onJump={jump} onOpen={(id) => (closeFor(id), open(id))} /></OverPage.Provider>}
       {panel?.kind === 'members' && (panel.modal && isPhone()
-        ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
-        : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}
+        ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openLinked} /></PanelDrawer>
+        : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openLinked} />)}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
       {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}

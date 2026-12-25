@@ -66,6 +66,8 @@ export const openInWorkspace = (attachment: string) => window.dispatchEvent(new 
 /** A site an agent launched, from a list outside its thread (Services): its thread, its Workspace open at it. */
 export const openSiteInWorkspace = (thread: string, item: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item } }))
 export const openItemInWorkspace = (thread: string, item: string, v: number) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item: `${item}@${v}` } }))
+/** The Workspace of a thread, as its own button opens it. */
+export const openWorkspace = (thread: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item: '' } }))
 /** The files the Workspace shows: Markdown, PDF, pictures, tables (csv, tsv, json), audio and video. */
 export const showsInWorkspace = (filename: string, type?: string | null) =>
   /\.(md|markdown|pdf|png|jpe?g|gif|webp|avif|csv|tsv|json|mp4|webm|mov|mp3|ogg|wav|m4a|opus)$/i.test(filename) || /^(image|video|audio)\//.test(type ?? '') || type === 'application/pdf'

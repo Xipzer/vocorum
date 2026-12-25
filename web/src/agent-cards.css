@@ -1,0 +1,74 @@
+/* A thread's agent, at the top of the thread's page and of its member list (AgentCards.tsx). */
+.agent-card {
+  margin: 0 8px 8px;
+  border-radius: var(--r-group);
+  background: var(--group);
+  overflow: hidden;
+}
+.agent-card:empty { display: none; }
+.agent-now, .agent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: var(--fw-regular) var(--fs-body) / 20px var(--font);
+  color: var(--text);
+  text-align: left;
+}
+.agent-now { width: auto; min-height: 56px; margin-top: 8px; }
+.agent-words { flex: 1; min-width: 0; display: grid; }
+.agent-words b { font-weight: var(--fw-semibold); color: var(--text-strong); overflow-wrap: anywhere; }
+.agent-under {
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.agent-moon, .agent-go { flex: none; color: var(--text-muted); }
+.agent-row { position: relative; }
+.agent-row + .agent-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 12px;
+  height: 1px;
+  background: var(--group-line);
+}
+.agent-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 70%;
+  font: var(--fw-regular) var(--fs-small) / 20px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* In one line also in a computer's column, which is as wide as the words and the button need. */
+.agent-context { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding-bottom: 12px; }
+.agent-context:has(.button) { grid-template-columns: 1fr auto auto; }
+.agent-context .usage-bar { grid-column: 1 / -1; }
+.agent-context .agent-value { max-width: none; }
+.agent-card .button { flex: none; height: 28px; padding: 0 10px; font-size: var(--fs-small); }
+/* A finger has more room, and needs it. */
+@media (pointer: coarse) {
+  .agent-now { margin-top: 14px; }
+  .agent-card .button { height: 44px; padding: 0 14px; }
+}
+@media (hover: hover) {
+  button.agent-row:hover { background: var(--hover); }
+}
+button.agent-row:active { background: var(--hover); }

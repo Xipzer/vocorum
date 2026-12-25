@@ -1,12 +1,13 @@
 // A channel's own page, as Discord's on a phone and an iPad (a tap on its name in the header): Back;
 // Search, its notifications and its settings at the top right; what it is (its glyph, its name and
 // "Text Channel", or "Thread in #channel"); its topic; then tabs, as Discord's: Members, Media, Pins,
-// Threads, Links, Files (a thread has no Threads). Members, Pins and Threads are the panels
-// themselves, shown without their own frames; Media, Links and Files are the lists Search's tabs of
-// the same names show (Finds.tsx). What else the header's menu held (Workspace, Linked sessions,
+// Threads, Links, Files (a thread has no Threads, and with an agent it opens on that, AgentCards.tsx).
+// Members, Pins and Threads are the panels themselves, shown without their own frames; Media, Links and
+// Files are the lists Search's tabs of the same names show (Finds.tsx). What else the header's menu held (Workspace, Linked sessions,
 // Scheduled, Select messages and the rest) is under More.
 
 import { useContext, useState } from 'react'
+import { useHasAgent } from './AgentCards.tsx'
 import { E } from './emoji.tsx'
 import { CHANNEL_TAB_LABEL, CHANNEL_TABS, Finds, type ChannelTab, type FindKind } from './Finds.tsx'
 import { Icon } from './icons.tsx'
@@ -41,6 +42,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   }
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const drawer = useContext(InDrawer)
+  const agent = useHasAgent(channelId)
   // The phone's title carries the Workspace's dot here; More, where the Workspace is listed, takes it on.
   const thread = state?.threads.find((t) => t.id === channelId)
   const channel = thread ?? state?.channels.find((c) => c.id === channelId)
@@ -48,7 +50,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined, inName = thread && parentName(state, thread)
   const topic = topicText(channel.topic)
   const mark = thread ? 'threadCrumb' : channelIcon(channel)
-  const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
+  const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: agent && id === 'members' ? 'Agent' : CHANNEL_TAB_LABEL[id] }))
   return (
     <PageMenus.Provider value>
     <Panel
@@ -79,7 +81,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
         <PanelTabs tabs={tabs} value={tab} onChange={setTab} label="About this channel" />
       </div>
       <EmbeddedPanels value>
-        {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
+        {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'members' }; onOpenThread(id) }} />}
         {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={jumpFrom('pins')} />}
         {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'threads' }; onOpenThread(id) }} onCreate={onCreate} />}
       </EmbeddedPanels>

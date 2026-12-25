@@ -33,6 +33,7 @@ import { focusWhenBack, MentionNotification, NotificationItem, Previewed } from 
 import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
+import { AgentCards, useHasAgent } from './AgentCards.tsx'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
@@ -2908,7 +2909,7 @@ export function useThreadRoster(id: string | undefined, left: boolean) {
   return { ids: now?.ids ?? (!left && id ? rosters.get(id) : undefined) ?? null, retry: now?.retry }
 }
 
-export function MembersPanel({ channelId, onClose }: { channelId: string; onClose: () => void }) {
+export function MembersPanel({ channelId, onClose, onOpen }: { channelId: string; onClose: () => void; /** A thread its agent works with. */ onOpen: (id: string) => void }) {
   const state = useSearchState()
   const thread = state?.threads.find(t => t.id === channelId)
   const here = thread ?? state?.channels.find(c => c.id === channelId)
@@ -2930,6 +2931,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const cards = !useDesktop()
   const compact = !useDesk()
   const checking = useStore((d) => Boolean(d.pendingAccess))
+  const hasAgent = useHasAgent(channelId)
   if (!state) return null
   // While his access is checked again the list is held back, but the panel and a profile open from it
   // stay: what he opened, and the way back to it, outlast the check. A channel that is gone closes it.
@@ -2939,10 +2941,13 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       {sheet && <Sheet spec={sheet} onClose={() => (setSheet(null), setOpened(null))} />}
     </Panel>
   ) : null
+  const agent = hasAgent && <AgentCards key={channelId} id={channelId} onOpen={onOpen} onSheet={(spec) => { setOpened(null); setSheet(spec) }} />
+  const asked = sheet && !opened && <Sheet spec={sheet} onClose={() => setSheet(null)} />
   // Not read yet: two groups, as those online and offline come, their heads not yet said.
   if (thread && !left && !participants && !retry) return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
+        {agent}
         {[3, 2].map((rows, i) => {
           const people = <Outlines of="person" rows={rows} label={i ? undefined : 'Loading members'} />
           return <Fragment key={rows}>
@@ -2951,11 +2956,13 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           </Fragment>
         })}
       </div>
+      {asked}
     </Panel>
   )
   if (thread && !participants?.size) return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
+        {agent}
         <div className="panel-section">Thread members</div>
         {/* Most threads: one he has not joined shows no roster. The line stands where the rows would, in their card. */}
         {cards ? (
@@ -2966,6 +2973,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           <RosterNote read={left || Boolean(participants)} retry={retry} />
         )}
       </div>
+      {asked}
     </Panel>
   )
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
@@ -3097,7 +3105,14 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
             <Icon name="chevron" size={24} />
           </button>
         )}
-        {hoisted.map((role) => {
+        {agent && <>
+          {agent}
+          <div className="panel-section">
+            Members — <span className="num">{rows.length}</span>
+          </div>
+          {rows.length > 0 && group([...rows.filter(isOn), ...discord, ...offline])}
+        </>}
+        {!agent && hoisted.map((role) => {
           const held = grouped.filter((g) => g.role?.id === role.id).map((g) => g.r)
           return (
             <Fragment key={role.id}>
@@ -3109,13 +3124,13 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
             </Fragment>
           )
         })}
-        {(online.length > 0 || hoisted.length === 0) && (
+        {!agent && (online.length > 0 || hoisted.length === 0) && (
           <div className="panel-section">
             Online — <span className="num">{online.length}</span>
           </div>
         )}
-        {online.length > 0 && group(online)}
-        {discord.length > 0 && (
+        {!agent && online.length > 0 && group(online)}
+        {!agent && discord.length > 0 && (
           <>
             <div className="panel-section">
               On Discord — <span className="num">{discord.length}</span>
@@ -3123,7 +3138,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
             {group(discord)}
           </>
         )}
-        {offline.length > 0 && (
+        {!agent && offline.length > 0 && (
           <>
             <div className="panel-section">
               Offline — <span className="num">{offline.length}</span>

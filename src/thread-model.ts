@@ -68,6 +68,17 @@ export function footerModel(content: string): Seen | null {
   return found && { id: found.id, ...(found.effort && { effort: found.effort }), ...(found.agent && { agent: found.agent }) }
 }
 
+/** What the same line says of the run itself: how long it took, and the share of the context in use at its end. */
+export function footerRun(content: string): { took: string; used?: number } | null {
+  // The footer can be the last line of the message that ends the run.
+  const m = FOOTER.exec(content.trim().split('\n').at(-1)!)
+  if (!m) return null
+  const items = m[1]!.replace(/\\_/g, '_').split(BETWEEN), at = footerItems(items)?.at
+  if (at === undefined) return null
+  const share = /^(\d+(?:\.\d+)?)%$/.exec(items[at - 1]!)
+  return share ? { took: items[at - 2]!, used: Number(share[1]) } : { took: items[at - 1]! }
+}
+
 /** Kimaki follows a switch with "-# Switched model to Claude Opus 5.5 (high)". */
 export function switchedLine(text: string) {
   const m = /^-# Switched model to (.+?)(?: \(([\w-]+)\))?$/.exec(text.trim())
