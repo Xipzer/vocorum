@@ -1,7 +1,7 @@
 # Changes to tao since 0.37.3
 
 This copy of tao (Tauri Programme and the winit contributors, Apache-2.0) is the crates.io release 0.37.3 without its
-examples, with one change taken from tao 0.38.0 and nine of our own.
+examples, with one change taken from tao 0.38.0 and ten of our own.
 
 - `src/platform_impl/ios/app_state.rs` and `scene.rs`: a link that starts an app which declares a scene reaches it
   (upstream `03cdd986`, pull request 1376). In 0.37.3 that link was lost.
@@ -29,6 +29,9 @@ examples, with one change taken from tao 0.38.0 and nine of our own.
   the last event could be from before the window manager put its frame around the window. Ours too, for upstream as well.
 - The same file, `util.rs` and `event_loop.rs`: on X11 the window's background colour is given to the X server too, so that it
   stands from the moment the window is seen. It was black until GTK first drew, up to two seconds. Ours too, likewise.
+- `src/platform_impl/macos/window_delegate.rs`: a hidden window that is minimized and then shown goes to the Dock and is not
+  seen on the way, as on Windows. Shown right after it was minimized, it stayed open. Ours; offer it upstream or
+  carry it over before this folder goes.
 - `src/event.rs`, `src/platform_impl/macos/view.rs`: a word in a comment each.
 
 Tauri's window layer asks for tao 0.37. Once it asks for 0.38 or newer, remove this folder and the `[patch.crates-io]`

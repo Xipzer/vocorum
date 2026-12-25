@@ -417,6 +417,11 @@ pub(super) struct State {
   // Used to prevent resized events from being fired
   // when we are using our workaround in the `is_zoomed` function.
   is_checking_zoomed_in: Cell<bool>,
+
+  // A window that is not on the screen is on its way to the Dock. That takes a second, and AppKit says
+  // `isMiniaturized` only then. For half a second more the Dock takes one that is called back off the screen
+  // again, and nothing says when that is over: it has to be opened once more.
+  to_dock: Cell<bool>,
 }
 
 impl WindowDelegate {
@@ -514,6 +519,7 @@ impl WindowDelegate {
       previous_position: Cell::new(None),
       previous_scale_factor: Cell::new(scale_factor),
       is_checking_zoomed_in: Cell::new(false),
+      to_dock: Cell::new(false),
     };
     let delegate = Self::alloc(mtm).set_ivars(state);
     let delegate: Retained<Self> = unsafe { msg_send![super(delegate), init] };
@@ -604,8 +610,13 @@ impl WindowDelegate {
 
   pub fn set_visible(&self, visible: bool) {
     match visible {
+      // Ordered to the front now, it would stay open and never get there.
+      true if self.ivars().to_dock.get() => {}
       true => unsafe { self.window().makeKeyAndOrderFront(None) },
-      false => unsafe { self.window().orderOut(None) },
+      false => {
+        self.ivars().to_dock.set(false);
+        unsafe { self.window().orderOut(None) }
+      }
     }
   }
 
@@ -964,15 +975,18 @@ impl WindowDelegate {
 
   #[inline]
   pub fn set_minimized(&self, minimized: bool) {
-    let is_minimized: bool = unsafe { self.window().isMiniaturized() };
-    if is_minimized == minimized {
+    if self.is_minimized() == minimized {
       return;
     }
 
     if minimized {
+      self.ivars().to_dock.set(!self.is_visible() && self.is_minimizable());
       unsafe {
         NSWindow::miniaturize(self.window(), Some(self.window()));
       }
+    } else if self.ivars().to_dock.take() {
+      // Not there yet, so it cannot come back from there; shown, it goes there no more.
+      self.set_visible(true);
     } else {
       unsafe {
         NSWindow::deminiaturize(self.window(), Some(self.window()));
@@ -1012,7 +1026,7 @@ impl WindowDelegate {
 
   #[inline]
   pub fn is_minimized(&self) -> bool {
-    unsafe { self.window().isMiniaturized() }
+    self.ivars().to_dock.get() || unsafe { self.window().isMiniaturized() }
   }
 
   #[inline]
@@ -1746,6 +1760,13 @@ define_class!(
       trace!("Triggered `windowDidMove:`");
       self.emit_move_event();
       trace!("Completed `windowDidMove:`");
+    }
+
+    #[unsafe(method(windowDidMiniaturize:))]
+    fn window_did_miniaturize(&self, _: Option<&AnyObject>) {
+      trace!("Triggered `windowDidMiniaturize:`");
+      self.ivars().to_dock.set(false);
+      trace!("Completed `windowDidMiniaturize:`");
     }
 
     #[unsafe(method(windowDidChangeBackingProperties:))]

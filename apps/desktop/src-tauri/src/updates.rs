@@ -230,7 +230,7 @@ impl Resume {
   /// Shown once `apply` has made it as it was. One that was minimized would stand open until its page is made. And Windows
   /// cannot make a window that has a least size and fills the screen: setting the one ends the other.
   pub fn kept_back(&self) -> bool {
-    self.minimized && !cfg!(target_os = "macos") || self.maximized && cfg!(windows)
+    self.minimized || self.maximized && cfg!(windows)
   }
 
   /// Whether it is made as a window that takes the keyboard. On Linux one in the taskbar takes none until it is opened, and
@@ -612,7 +612,7 @@ mod tests {
     let (large, own) = (Resume::with(Some(saved()), kept(true)).unwrap(), Resume::with(Some(saved()), kept(false)).unwrap());
     assert!(large.minimized && large.maximized && own.minimized && !own.maximized);
     assert_eq!((large.place, own.place), (Some((100, 80, 1400, 900)), Some((100, 80, 1400, 900))));
-    assert_eq!((large.kept_back(), own.kept_back()), (!cfg!(target_os = "macos"), !cfg!(target_os = "macos")));
+    assert!(large.kept_back() && own.kept_back());
     assert_eq!(own.takes_keys(), cfg!(target_os = "linux"));
   }
 
