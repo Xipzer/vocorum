@@ -6,7 +6,7 @@
 import type { ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { WebSocket } from 'ws'
-import { startLocked } from './pass-lock.ts'
+import { endLocked, startLocked } from './pass-lock.ts'
 
 export type Answer = { ok: boolean; over?: boolean; why?: string; [more: string]: unknown }
 export type RoadOptions = {
@@ -60,7 +60,7 @@ export class PassRoad {
     if (this.again) clearTimeout(this.again)
     const child = this.child
     this.gone()
-    if (child && child.exitCode === null && child.signalCode === null) await new Promise<void>((r) => { child.once('close', () => r()); child.kill('SIGKILL') })
+    if (child && child.exitCode === null && child.signalCode === null) await new Promise<void>((r) => { child.once('close', () => r()); endLocked(child) })
   }
 
   /** Asks the other hub. */
@@ -87,7 +87,7 @@ export class PassRoad {
       console.error('[pass]', (error as Error).message)
       return this.retry()
     }
-    if (!this.wanted) { child.kill('SIGKILL'); return }
+    if (!this.wanted) { endLocked(child); return }
     this.child = child
     let buffer: Buffer = Buffer.alloc(0), errors = ''
     child.stdin!.on('error', () => {})
@@ -97,7 +97,7 @@ export class PassRoad {
       buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk
       while (buffer.length >= 4) {
         const size = buffer.readUInt32BE(0)
-        if (size < 1 || size > MOST_FRAME) return void child.kill('SIGKILL')
+        if (size < 1 || size > MOST_FRAME) return void endLocked(child)
         if (buffer.length < 4 + size) return
         const kind = buffer[4], body = buffer.subarray(5, 4 + size)
         buffer = buffer.subarray(4 + size)
@@ -105,7 +105,7 @@ export class PassRoad {
           if (kind === 1) this.send(body)
           else this.heard(JSON.parse(body.toString('utf8')) as Record<string, unknown>)
         } catch {
-          return void child.kill('SIGKILL')
+          return void endLocked(child)
         }
       }
     })
@@ -137,7 +137,7 @@ export class PassRoad {
     this.lines.clear()
     for (const { no, late } of this.waits.values()) { clearTimeout(late); no(new Error('away')) }
     this.waits.clear()
-    child?.kill('SIGKILL')
+    if (child) endLocked(child)
   }
 
   private frame(kind: number, body: Buffer) {

@@ -260,12 +260,28 @@ async function startOf(inside: Inside, keep: string): Promise<Started> {
   throw new Error('This system has no lock for passes')
 }
 
+// On Linux what is started is the lock's outer half, and the program inside is asked to end with it: one that was taken over can
+// take that back. So the inner one goes first: it is number 1 of its room, and everything in there ends with it.
+function endPid(pid: number) {
+  const kill = (n: number) => { try { process.kill(n, 'SIGKILL') } catch { /* Gone already. */ } }
+  if (SYSTEM.platform === 'linux') {
+    let inner = ''
+    try { inner = fs.readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8') } catch { /* Gone already. */ }
+    for (const n of inner.split(' ').map(Number)) if (n > 1) kill(n)
+  }
+  kill(pid)
+}
+/** Ends a program that was started in the lock, whatever it did to itself. */
+export function endLocked(child: ChildProcess) {
+  if (child.pid && child.exitCode === null && child.signalCode === null) endPid(child.pid)
+}
+
 // A Mac has no limit on memory to start it with, so it is looked at. It can start no other program: one number is all of it.
 // One whose size cannot be read four times in a row is ended too. Half a GB, for what macOS has compressed is not counted: one of 1.2 GB was seen as 0.9.
 const MOST_KB = 500_000
 function lean(child: ChildProcess) {
   let blind = 0
-  const look = setInterval(() => void run('/bin/ps', ['-o', 'rss=', '-p', String(child.pid)], { timeout: 4_000 }).then(({ stdout }) => { blind = 0; return Number(stdout) > MOST_KB }, () => ++blind > 3).then((end) => { if (end) child.kill('SIGKILL') }), 5_000)
+  const look = setInterval(() => void run('/bin/ps', ['-o', 'rss=', '-p', String(child.pid)], { timeout: 4_000 }).then(({ stdout }) => { blind = 0; return Number(stdout) > MOST_KB }, () => ++blind > 3).then((end) => { if (end) endLocked(child) }), 5_000)
   look.unref()
   child.once('close', () => clearInterval(look))
   child.once('error', () => clearInterval(look))
@@ -278,6 +294,8 @@ async function born(pid: number): Promise<string | null> {
     return (await run('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: 5_000 })).stdout.trim() || null
   } catch { return null }
 }
+// The folder too: a copy of it made by hand has another hub's programs in its notes.
+const note = (at: string, keep: string) => `${at}\n${fs.realpathSync(keep)}`
 const RUNS = /^runs-(\d+)$/
 // Written down while it runs. A hub that is killed hard ends an honest program with it, and one that was taken over need not end.
 // Not on Windows: there the starter ends with the hub that started it (libuv's job), and the program with the starter.
@@ -287,7 +305,7 @@ async function noted(child: ChildProcess, keep: string) {
   child.once('close', gone)
   const at = await born(child.pid)
   if (!at || child.exitCode !== null || child.signalCode !== null) return
-  fs.writeFileSync(file, at)
+  fs.writeFileSync(file, note(at, keep))
 }
 /** Ends what a hub that was killed hard left running. For the hub's own folder only, before it starts one. */
 export async function endLeft(keep: string) {
@@ -295,8 +313,11 @@ export async function endLeft(keep: string) {
   for (const name of fs.readdirSync(keep)) {
     const pid = Number(RUNS.exec(name)?.[1]), file = path.join(keep, name)
     if (!pid) continue
-    if ((await born(pid)) === fs.readFileSync(file, 'utf8')) { try { process.kill(pid, 'SIGKILL') } catch { /* Gone in this moment. */ } }
-    fs.rmSync(file, { force: true })
+    try {
+      const at = await born(pid)
+      if (at && note(at, keep) === fs.readFileSync(file, 'utf8')) endPid(pid)
+      fs.rmSync(file, { force: true })
+    } catch (error) { console.error('[pass]', (error as Error).message) }
   }
 }
 
@@ -367,7 +388,7 @@ export async function proveLock(dir: string, keep: string): Promise<Proof & { se
     child = await start({ dir, file: 'pass-probe.mjs', flags: ['--no-warnings'] }, keep)
     const said = await new Promise<string>((r, no) => {
       let out = '', err = ''
-      const late = setTimeout(() => { child!.kill('SIGKILL'); no(new Error('no answer from the lock')) }, 30_000)
+      const late = setTimeout(() => { endLocked(child!); no(new Error('no answer from the lock')) }, 30_000)
       child!.stdout!.on('data', (c) => (out += c)); child!.stderr!.on('data', (c) => (err = (err + c).slice(0, 4000)))
       child!.once('error', (e) => { clearTimeout(late); no(e) })
       child!.once('close', (code) => { clearTimeout(late); out ? r(out) : no(new Error(/^.*(?:Error|lock):.*$/m.exec(err)?.[0] || err.trim() || `the lock did not start (${code})`)) })
@@ -381,6 +402,7 @@ export async function proveLock(dir: string, keep: string): Promise<Proof & { se
     const why = String((error as Error).message).split('\n')[0]!.slice(0, 300)
     return { ok: false, why: SYSTEM.platform === 'linux' && /unshare: .*(?:not permitted|denied|uid_map)/i.test(why) ? 'This Linux does not let a program make a locked room of its own (on Ubuntu a rule of AppArmor)' : why }
   } finally {
-    child?.kill('SIGKILL'); door.close(); fs.rmSync(mark, { force: true })
+    if (child) endLocked(child)
+    door.close(); fs.rmSync(mark, { force: true })
   }
 }

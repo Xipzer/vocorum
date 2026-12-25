@@ -1,10 +1,10 @@
 // The way of a pass: the lock holds on this system, and two hubs' small programs speak over a relay that sees sealed text.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
-import { endLeft, judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
+import { endLeft, endLocked, judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
 import { PassRoad, type Answer, type RoadOptions, type RoadState } from '../src/pass-road.ts'
 import { waitFor } from './helpers.ts'
 import { fakeRelay, passFolders } from './pass-kit.ts'
@@ -133,10 +133,26 @@ test('one that a hub killed hard left behind is ended at the next start, and nob
   // A number that is somebody else's by now: this very process, and one that is nobody.
   for (const pid of [process.pid, 4_000_000]) fs.writeFileSync(path.join(f.keep, `runs-${pid}`), 'another time')
   const over = new Promise((r) => child.once('close', (_, why) => r(why)))
+  // One that cannot be read stops nobody.
+  fs.mkdirSync(path.join(f.keep, 'runs-7'))
   await endLeft(f.keep)
   expect(await over).toBe('SIGKILL')
-  expect(fs.readdirSync(f.keep).filter((n) => n.startsWith('runs-'))).toEqual([])
+  expect(fs.readdirSync(f.keep).filter((n) => n.startsWith('runs-'))).toEqual(['runs-7'])
   f.clean()
+})
+
+// As native code in a program that was taken over could: the lock's outer half with an inner one that has taken back to end with it.
+test.runIf(process.platform === 'linux')('one that took back to end with the lock is ended all the same, and what waits for it goes on', { timeout: 30_000 }, async () => {
+  const outer = () => spawn('/usr/bin/unshare', ['--user', '--map-root-user', '--pid', '--fork', '--kill-child', '/usr/bin/setpriv', '--pdeathsig', 'clear', '/bin/sh', '-c', 'echo up; exec sleep 300'], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const inner = async (c: ChildProcess) => { await new Promise((up) => c.stdout!.once('data', up)); return Number(fs.readFileSync(`/proc/${c.pid}/task/${c.pid}/children`, 'utf8')) }
+  const a = outer(), left = await inner(a)
+  a.kill('SIGKILL'); await new Promise((r) => a.once('exit', r)); await new Promise((r) => setTimeout(r, 300))
+  // What is to be cured: only the outer half gone, the inner one still there.
+  expect(runs(left)).toBe(true)
+  process.kill(left, 'SIGKILL')
+  const b = outer(), held = await inner(b), closed = new Promise((r) => b.once('close', r))
+  endLocked(b); await closed
+  expect(runs(held)).toBe(false)
 })
 
 test('the Mac’s rules name nothing but node and its own folder', () => {
