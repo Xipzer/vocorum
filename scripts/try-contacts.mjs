@@ -172,7 +172,8 @@ async function inside(work, parts) {
       const value = (name) => Buffer.concat([part(1, name), part(2, part(1, [8, 1], part(2, part(1, [8, 1]))))])
       fs.writeFileSync(at('one.onnx'), Buffer.concat([Buffer.from([8, 8]), part(7, part(1, part(1, 'x'), part(2, 'y'), part(4, 'Identity')), part(2, 'g'), part(11, value('x')), part(12, value('y'))), part(8, [16, 13])]))
       fs.writeFileSync(at('sounds.json'), '{"model":{"vocab":{}}}')
-      fs.writeFileSync(at('style.bin'), Buffer.alloc(1024))
+      fs.mkdirSync(at('voices'))
+      fs.writeFileSync(at('voices/kokoro-af-heart.bin'), Buffer.alloc(522_240))
       const libs = path.join(root, 'src/talk/libs.ts')
       // Loaded as talk-run.ts and hearing.ts do it: by the program first, then in a thread of its own.
       fs.writeFileSync(at('talk-hears.mjs'), `
@@ -185,7 +186,7 @@ setTimeout(() => process.exit(), 40_000)
 `)
       const asWritten = await run(process.execPath, ['--import', 'tsx', '-e', `import(${JSON.stringify(libs)}).then((l) => console.log(JSON.stringify(l.NO_TELEMETRY ?? {})))`], { cwd: root })
       fs.copyFileSync(path.join(root, 'src/talk-programs/voice.mjs'), path.join(dir, 'voice.mjs'))
-      const voice = spawn(process.execPath, [path.join(dir, 'voice.mjs'), at('one.onnx'), at('sounds.json'), at('style.bin')], { cwd: dir, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: home, TALK_KEY: 'made-up', ...JSON.parse(asWritten.said) } })
+      const voice = spawn(process.execPath, [path.join(dir, 'voice.mjs'), at('one.onnx'), at('sounds.json'), at('voices')], { cwd: dir, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: home, TALK_KEY: 'made-up', ...JSON.parse(asWritten.said) } })
       const speaks = new Promise((resolve, reject) => voice.once('exit', () => reject(new Error('The voice ended by itself'))).stdout.once('data', resolve))
       const [heard] = await Promise.all([run(process.execPath, ['--import', 'tsx', at('talk-hears.mjs')], { cwd: root }), speaks])
       if (!heard.said.includes('heard 7')) throw new Error(`The hearing did not run: ${heard.said}`)

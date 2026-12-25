@@ -7,7 +7,7 @@ import { VOICES } from '../../src/talk/voices.ts'
 import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
 import { Icon } from './icons.tsx'
-import { Confirm, Feedback, Group, Radios, useFeedback } from './SettingsKit.tsx'
+import { Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { playingFile } from './VoiceMini.tsx'
 import { hubAway } from './writes.ts'
 
@@ -125,6 +125,9 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
   }
   const of = (id: TalkStrength) => now.options.find((o) => o.id === id)!
   const gb = (n: number) => `${n.toFixed(1)} GB`
+  const ask = (to: TalkStrength) => (of(to).download_gb === 0 ? void pick(to) : setAsked(to))
+  // What he has already, to be set up once more: its button is picked, and cannot be picked again.
+  const again = !asked && !sent && now.strength && !of(now.strength).off && (now.state === 'failed' || (now.state === 'on' && of(now.strength).download_gb > 0)) ? now.strength : null
   return (
     <>
       <Radios<Choice>
@@ -132,15 +135,20 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
         label="Talk"
         value={asked ?? sent ?? now.strength ?? (now.by_hand ? null : 'none')}
         saving={sent !== null}
-        onChange={(to) => (to === 'none' || of(to).download_gb === 0 ? void pick(to) : setAsked(to))}
+        onChange={(to) => (to === 'none' ? void pick(to) : ask(to))}
         options={[
           ...(['best', 'light'] as const).map((id) => {
-            const { recommended, off, download_gb, memory_gb } = of(id)
-            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${gb(memory_gb)} of memory${id === 'best' ? ' on the NVIDIA card' : ''}.` }
+            const { recommended, off, download_gb, memory_gb, card_gb } = of(id)
+            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${card_gb ? `${card_gb} GB on the NVIDIA card and ` : ''}${memory_gb} GB of memory.` }
           }),
           { id: 'none' as const, label: 'Off', off: now.by_hand ? of('light').off : null },
         ]}
       />
+      {again && (
+        <Item label={now.state === 'failed' ? `${NAME[again]} is not working` : 'Its voice can run on the card too'} note={now.state === 'failed' ? undefined : 'It then answers sooner.'}>
+          <button className="button small" onClick={() => ask(again)}>{of(again).download_gb ? 'Download' : 'Try again'}</button>
+        </Item>
+      )}
       {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small></Confirm>}
       <Feedback text={feedback.text} />
     </>

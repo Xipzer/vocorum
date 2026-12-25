@@ -56,7 +56,8 @@ headphones button in its header. The browser or app asks for the microphone the 
 After you add a server, run `vocorum talk setup` again: Talk can then be used there too. It downloads nothing twice.
 
 After an update of Vocorum, Talk moves to the new version by itself. If `vocorum talk status` then says that something
-is missing, run `vocorum talk setup` again.
+is missing, run `vocorum talk setup` again. Nothing is downloaded unasked: a Best from before its voice ran on the card
+keeps speaking from the processor until you press Download in Setup and health.
 
 ## Its voice
 

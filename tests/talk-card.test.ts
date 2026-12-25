@@ -6,13 +6,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { deflateRawSync } from 'node:zlib'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { fetchBest, lacksOfBest } from '../src/talk-best.ts'
-import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice, readyCardVoice } from '../src/talk-card.ts'
+import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice, readyCardVoice, startCardVoice } from '../src/talk-card.ts'
 import { talkTerms } from '../src/talk-setup.ts'
 import { cardFirst } from '../src/talk/card-first.ts'
 import { NO_TELEMETRY } from '../src/talk/libs.ts'
-import type { Voice } from '../src/talk/mouth.ts'
+import { voicePort, type Voice } from '../src/talk/mouth.ts'
 import { waitFor } from './helpers.ts'
 
 const dirs: string[] = []
@@ -128,6 +128,29 @@ test('an installation from before gets only what the voice needs, goes on where 
   expect(fs.readFileSync(path.join(cardVoiceIn(best), LIBRARY), 'utf8')).toBe(INSIDE[`runtimes/linux-x64/native/${LIBRARY}`])
   // Again: nothing to do.
   await fetchCardVoice(best, () => { throw new Error('not asked for') })
+})
+
+test('started on an installation from before, it asks no address and starts nothing there: he has not seen what it would fetch', async () => {
+  const best = folder(), asked = vi.fn()
+  fs.writeFileSync(path.join(best, 'whole-0.3.1'), '')
+  vi.stubGlobal('fetch', asked)
+  onTestFinished(() => void vi.unstubAllGlobals())
+  await expect(startCardVoice(best, best, asked, asked)).rejects.toThrow('Setup and health offers it')
+  expect([asked.mock.calls.length, lacksOfBest(best)]).toEqual([0, CARD_VOICE_BYTES])
+})
+
+test('a voice program that never says it is ready is ended at the limit, and gives back what it holds', async () => {
+  const program = (does: string) => {
+    const child = spawn(process.execPath, ['-e', `${does};setInterval(() => {}, 1000)`], { stdio: ['pipe', 'pipe', 'inherit'] })
+    onTestFinished(() => void child.kill('SIGKILL'))
+    return child
+  }
+  const hangs = program(''), gone = new Promise((resolve) => hangs.once('exit', (_, signal) => resolve(signal)))
+  await expect(voicePort(hangs, 300)).rejects.toThrow('not ready after 0.3 s')
+  expect(await gone).toBe('SIGKILL')
+  const speaks = program('console.log(JSON.stringify({ port: 4711 }))')
+  expect(await voicePort(speaks, 5000)).toBe(4711)
+  await expect(voicePort(program('process.exit(3)'), 5000)).rejects.toThrow('ended by itself (3)')
 })
 
 test('the library for the card is of the version of the runtime it is put into', () => {

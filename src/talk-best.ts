@@ -25,8 +25,8 @@ const MODEL_BYTES = 700_000_000
 const HEARS_BYTES = PROGRAM.bytes + MODEL_BYTES
 export const BEST_BYTES = HEARS_BYTES + CARD_VOICE_BYTES
 export const BEST_DISK_GB = 3.6
-/** On top of Light: on the disk, with its archive while it is unpacked, and on the card (measured). */
-export const BEST_COST = { diskGb: 3.7, cardGb: 2.8 }
+/** On top of Light: on the disk, with its archive while it is unpacked, on the card, and all of the computer's memory (measured). */
+export const BEST_COST = { diskGb: 3.7, cardGb: 2.8, memoryGb: 3 }
 const CARD_MB = 3_500
 const FREE_MB = 2_800
 
@@ -78,7 +78,7 @@ async function fetchHearing(dir: string, fetchFile: Fetch, got: (bytes: number) 
   fs.writeFileSync(whole(dir), '')
 }
 
-type Card = { name: string; totalMb: number; freeMb: number }
+export type Card = { name: string; totalMb: number; freeMb: number }
 /** The NVIDIA card with the most room, by the tool that comes with its driver. */
 export async function card(): Promise<Card | null> {
   // Under Windows' Linux the tool is not on every service's PATH.

@@ -1,5 +1,7 @@
 // The voice: sentences go to it one after another, and come back as 24 kHz sound.
 
+import type { ChildProcessByStdio } from 'node:child_process'
+import type { Readable, Writable } from 'node:stream'
 import { VOICE_RATE } from './audio.ts'
 import { log } from './libs.ts'
 import { FIRST_VOICE } from './voices.ts'
@@ -13,6 +15,25 @@ export const lightVoice = ({ url, key }: { url: string; key: string }, chosen: (
   if (!response.ok) throw new Error(`it answered ${response.status}`)
   return new Float32Array(await response.arrayBuffer())
 }
+
+/** The port the voice program says once it can speak. `within`: then it is ended, as one on a card that hangs would keep
+ *  its part of the card for ever. */
+export const voicePort = (program: ChildProcessByStdio<Writable, Readable, null>, within?: number) => new Promise<number>((resolve, reject) => {
+  const late = within && setTimeout(() => {
+    reject(new Error(`the voice was not ready after ${within / 1000} s`))
+    program.kill('SIGKILL')
+  }, within)
+  const over = (why: string) => (clearTimeout(late), reject(new Error(why)))
+  program.once('error', (error) => over(`the voice could not be started: ${error.message}`))
+  program.once('exit', (code, signal) => over(`the voice ended by itself (${signal ?? code})`))
+  let said = ''
+  program.stdout.on('data', (chunk) => {
+    const line = /^\{"port":(\d+)\}$/m.exec((said += String(chunk)))
+    if (!line) return
+    clearTimeout(late)
+    resolve(Number(line[1]))
+  })
+})
 
 const PIECE = VOICE_RATE * 0.08
 

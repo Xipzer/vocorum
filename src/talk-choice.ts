@@ -26,7 +26,7 @@ export type TalkSetupState = {
   by_hand?: true
   /** The voice he hears (talk/voices.ts), where one can be chosen. */
   voice?: string
-  options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number }>
+  options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number; card_gb?: number }>
 }
 
 const run = promisify(execFile)
@@ -100,9 +100,9 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   const byHand = !status.set_up && !loading && (await hasOwnBot(paths, bots))
   const general = byHand ? BY_HAND : (talkObstacles(lacking(at, 'light') ? { free } : {}).join(' ') || null)
   const off = { light: general, best: general ?? bestObstacle(await theCard(), runsBest(at) || (loading && progress?.strength === 'best')) ?? (loading ? null : roomForBest(at, free)) }
-  const option = (id: TalkStrength, memory_gb: number) => ({ id, recommended: off[id] === null && (id === 'best' || off.best !== null), off: off[id], download_gb: Math.round(lacking(at, id) / 1e8) / 10, memory_gb })
+  const option = (id: TalkStrength, memory: { memory_gb: number; card_gb?: number }) => ({ id, recommended: off[id] === null && (id === 'best' || off.best !== null), off: off[id], download_gb: Math.round(lacking(at, id) / 1e8) / 10, ...memory })
   const voice = status.set_up ? voiceNow(at) : null
-  const known = { options: [option('best', BEST_COST.cardGb), option('light', COST.memoryGb)], ...(voice && { voice }) }
+  const known = { options: [option('best', { memory_gb: BEST_COST.memoryGb, card_gb: BEST_COST.cardGb }), option('light', { memory_gb: COST.memoryGb })], ...(voice && { voice }) }
   if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, ...known }
   if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
   const strength = status.set_up ? (standsIn(at) ? 'light' : status.strength) : null

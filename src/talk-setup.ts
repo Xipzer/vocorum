@@ -205,7 +205,7 @@ words, as it gets typed ones.
 What it costs
 ${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e9).toFixed(1)} GB
   Disk       about ${(COST.diskGb + BEST_DISK_GB).toFixed(1)} GB
-  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and 3 GB of the computer's, all the time it is on
+  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and ${BEST_COST.memoryGb} GB of the computer's, all the time it is on
   When the card cannot do it, the processor takes over, as in Light: about one core while you talk.` : `  Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
   Memory     about ${COST.memoryGb} GB, all the time it is on

@@ -1227,6 +1227,6 @@ export type TalkSetup = {
   by_hand?: true
   /** The voice he hears (src/talk/voices.ts), where one can be chosen. */
   voice?: string
-  /** `off`: why it cannot run on that computer. `download_gb`: what is still missing there. */
-  options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number }>
+  /** `off`: why it cannot run on that computer. `download_gb`: what is still missing there. `card_gb`: of the graphics card's memory. */
+  options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number; card_gb?: number }>
 }

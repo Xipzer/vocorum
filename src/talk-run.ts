@@ -13,18 +13,19 @@ import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
 import { card, startBest } from './talk-best.ts'
-import { CARD_VOICE_BYTES, CARD_VOICE_MB, fetchCardVoice, hasCardVoice, readyCardVoice } from './talk-card.ts'
-import { chosenVoice, fetchFile, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
+import { startCardVoice } from './talk-card.ts'
+import { chosenVoice, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
 import { cardFirst } from './talk/card-first.ts'
 import { openHearing, type Hearing } from './talk/hearing.ts'
 import { loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
-import { lightVoice, type Voice } from './talk/mouth.ts'
+import { lightVoice, voicePort, type Voice } from './talk/mouth.ts'
 import { ownVoice } from './talk/own-voice.ts'
 import { twoStrengths, type Strength } from './talk/strengths.ts'
 import { FIRST_VOICE } from './talk/voices.ts'
 
+const CARD_VOICE_STARTS_MS = 120_000
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export async function talkRun(config: HubConfig, paths: HubPaths) {
@@ -71,27 +72,12 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     const program = path.join(at.programs, 'voice.mjs')
     fs.copyFileSync(at.voiceSource, program)
     const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
-    const port = await new Promise<number>((resolve, reject) => {
-      const over = (why: string) => (forCard ? reject(new Error(why)) : void end(1, why))
-      voice.once('error', (error) => over(`the voice could not be started: ${error.message}`))
-      voice.once('exit', (code, signal) => over(`the voice ended by itself (${signal ?? code})`))
-      let said = ''
-      voice.stdout.on('data', (chunk) => {
-        const line = /^\{"port":(\d+)\}$/m.exec((said += String(chunk)))
-        if (line) resolve(Number(line[1]))
-      })
-    })
-    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill('SIGKILL') }
-  }
-  const startCardVoice = async () => {
-    if (!hasCardVoice(at.best)) {
-      log(`talk: getting what the voice needs to run on the graphics card (${(CARD_VOICE_BYTES / 1e9).toFixed(1)} GB)`)
-      await fetchCardVoice(at.best, fetchFile)
+    if (!forCard) {
+      voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
+      voice.once('exit', (code, signal) => void end(1, `the voice ended by itself (${signal ?? code})`))
     }
-    const found = await card()
-    if (!found) throw new Error('there is none, or its driver is missing')
-    if (found.freeMb < CARD_VOICE_MB) throw new Error(`other programs leave ${found.freeMb} MB of its memory`)
-    return startVoice(readyCardVoice(at.best, at.programs))
+    const port = await (forCard ? voicePort(voice, CARD_VOICE_STARTS_MS) : voicePort(voice).catch(() => new Promise<never>(() => {})))
+    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill('SIGKILL') }
   }
   const light = async (): Promise<Strength> => ({ hearing: await openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), end() {} })
   const best = async (): Promise<Strength> => {
@@ -123,7 +109,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
 
   const address = process.env['VOCORUM_TALK_VOICE']
   const own = address ? ownVoice(address, onProcessor, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
-  const onCard = strengthOf(at) === 'best' && !own ? cardFirst(startCardVoice, onProcessor) : null
+  const onCard = strengthOf(at) === 'best' && !own ? cardFirst(() => startCardVoice(at.best, at.programs, card, startVoice), onProcessor) : null
   void onCard?.start()
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({

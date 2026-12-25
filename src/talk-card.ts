@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import type { Card } from './talk-best.ts'
 import { NO_TELEMETRY } from './talk/libs.ts'
 import { takeFromZip } from './zip-take.ts'
 
@@ -58,6 +59,16 @@ export async function fetchCardVoice(best: string, fetchFile: Fetch, got: (bytes
   }
   for (const archive of ARCHIVES) fs.rmSync(path.join(part, `${archive.name}.done`))
   fs.renameSync(part, cardVoiceIn(best))
+}
+
+/** Starts it there, or says why it cannot. Nothing is fetched for that: a setup does it, where he saw the size and the
+ *  licences. An installation from before its voice ran on the card has the processor's until then. */
+export async function startCardVoice<T>(best: string, programs: string, look: () => Promise<Card | null>, start: (surroundings: Record<string, string>) => Promise<T>): Promise<T> {
+  if (!hasCardVoice(best)) throw new Error('what it needs there was not downloaded yet; Setup and health offers it')
+  const found = await look()
+  if (!found) throw new Error('there is none, or its driver is missing')
+  if (found.freeMb < CARD_VOICE_MB) throw new Error(`other programs leave ${found.freeMb} MB of its memory`)
+  return start(readyCardVoice(best, programs))
 }
 
 /** ONNX Runtime looks for its library beside itself. What the voice program needs in its surroundings to find the rest. */

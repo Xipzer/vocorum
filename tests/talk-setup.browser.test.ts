@@ -10,7 +10,7 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(() => f?.stop())
 
-const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 3.7, memory_gb: 2.8 }
+const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 3.7, card_gb: 2.8, memory_gb: 3 }
 const light = { id: 'light', recommended: false, off: null as string | null, download_gb: 1.1, memory_gb: 2.5 }
 const NO_CARD = 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
 
@@ -156,6 +156,29 @@ test.skipIf(!ready)('what is here already is changed without a question, and a h
     expect(await q.getByRole('radiogroup', { name: 'Talk', exact: true }).count()).toBe(0)
     await q.context().close()
   } else await p.context().close()
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he has already and needs parts, or stopped, has a button of its own, as its choice cannot be picked again: ${size}`, async () => {
+  const { p, chosen, group, layer } = await page(size, { state: 'on', strength: 'best', options: [{ ...best, download_gb: 1.2 }, { ...light, download_gb: 0 }] })
+  await still(p, `talk-setup-card-voice-${size}`)
+  if (behaviour) {
+    expect(await group.getByText('2.8 GB on the NVIDIA card and 3 GB of memory.').count()).toBe(1)
+    await layer.getByText('Its voice can run on the card too').waitFor()
+    await layer.getByRole('button', { name: 'Download' }).click()
+    await layer.getByText("Best downloads 1.2 GB to the hub's computer.").waitFor()
+    expect([chosen, await layer.getByText('Its voice can run on the card too').count()]).toEqual([[], 0])
+    await layer.getByRole('button', { name: 'Download' }).click()
+    await expect.poll(() => chosen).toEqual(['best'])
+    await layer.getByText('Getting Best ready, 34%. You can go on meanwhile.').waitFor()
+  }
+  await p.context().close()
+  const stopped = await page(size, { state: 'failed', strength: 'light', why: 'It stopped.', options: [best, { ...light, download_gb: 0 }] })
+  await still(stopped.p, `talk-setup-stopped-${size}`)
+  if (behaviour) {
+    await stopped.layer.getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => stopped.chosen).toEqual(['light'])
+  }
+  await stopped.p.context().close()
 }, 60_000)
 
 test.skipIf(!ready || !behaviour)('set up by hand: nothing is ticked, and Off cannot be chosen either', async () => {
