@@ -847,10 +847,11 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-brief-grid > .vk-brief-item { display: block; break-inside: avoid; margin: 0 0 14px; }
 .vk-brief-item .vk-card-head { gap: 8px; }
 .vk-brief-item .vk-card-head > .vk-card-title { flex: 0 1 auto; overflow-wrap: anywhere; }
-/* On a phone a question has the row to itself, its badge and Skip the next one: beside them it had a third of the width. */
+.vk-brief-side { display: flex; align-items: center; gap: 8px; flex: 1 0 auto; max-width: 100%; }
+/* On a phone a question that needs it has the row to itself, its badge and Skip the next one: beside them it had a third
+   of the width. A short one shares its row with them. */
 @media (max-width: 599px) {
   .vk-brief-item .vk-card-head { flex-wrap: wrap; row-gap: 2px; }
-  .vk-brief-item[data-asks] .vk-card-head > .vk-card-title { flex-basis: 100%; }
 }
 .vk-brief-body { display: flex; flex-direction: column; gap: 10px; }
 .vk-brief-body p { margin: 0; }

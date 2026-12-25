@@ -615,7 +615,8 @@ function briefing(target, spec) {
       redraw()
       reveal(skip)
     } }, 'Skip')
-    head.append(h('span', { class: 'vk-spacer' }), skip)
+    // Its badge and Skip go to the next row together, where the question leaves them no room.
+    head.append(h('span', { class: 'vk-brief-side' }, [...head.children].slice(1), h('span', { class: 'vk-spacer' }), skip))
     const node = h('section', { class: 'vk-card vk-brief-item', 'data-item': item.id, 'data-asks': '', id: `vk-brief-${b.id}-${item.id}` }, head,
       h('div', { class: 'vk-brief-body' }, body,
         h('div', { class: 'vk-brief-ask' },

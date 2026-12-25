@@ -244,9 +244,10 @@ test.skipIf(!behaviour || !kit)('a desktop: the section that asks is above the t
   await p.context().close()
 }, 90_000)
 
-for (const [width, height] of [[393, 852], [744, 1133]] as const) inBoth(`a question has the width of its card, badge and Skip under it on a phone, and two notices stand as far apart as the rest (${width} wide)`, async (app, mode) => {
+for (const [width, height] of [[393, 852], [744, 1133]] as const) inBoth(`a question has the width of its card, badge and Skip under it on a phone where it is long, and two notices stand as far apart as the rest (${width} wide)`, async (app, mode) => {
   const id = own(`first-width-${width}`, mode), words = spec(id, `The width of a question (${width}, ${mode})`)
   words.callouts.push({ tone: 'info', title: 'Not tried yet', text: 'The lamp at the old mill.' })
+  Object.assign(words.sections[0]!.items[2]!, { title: '3. One lamp less?', badge: undefined })
   await publish(id, words)
   const p = await f.page({ width, height }, {}, { ...app, touch: true })
   await open(p, words.title, true)
@@ -254,9 +255,13 @@ for (const [width, height] of [[393, 852], [744, 1133]] as const) inBoth(`a ques
   const middle = (b: Box) => b.y + b.height / 2
   expect(Math.abs(middle(badge) - middle(skip)), 'badge and Skip in one row').toBeLessThanOrEqual(2)
   if (width < 600) {
-    expect(title.width).toBeGreaterThanOrEqual(head.width - 1)
+    expect(title.width).toBeGreaterThan(head.width * 0.9)
     expect(badge.y).toBeGreaterThanOrEqual(foot(title))
   } else expect(Math.abs(middle(title) - middle(badge)), 'one row where there is room').toBeLessThanOrEqual(2)
+  const short = card(p, 'panels'), named = await box(short.locator('.vk-card-title')), out = await box(short.getByRole('button', { name: 'Skip' }))
+  expect(Math.abs(middle(named) - middle(out)), 'a short question shares its row with Skip').toBeLessThanOrEqual(2)
+  const row = await box(short.locator('.vk-card-head'))
+  expect(row.x + row.width - out.x - out.width, 'Skip at its end').toBeCloseTo(0, 0)
   const [one, two] = await inPage(p).locator('.vk-callout').all(), next = await box(inPage(p).locator('.vk-brief-sec').first())
   const upper = await box(one!), lower = await box(two!)
   expect(lower.y - foot(upper)).toBeCloseTo(14, 0)
