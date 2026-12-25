@@ -724,6 +724,7 @@ const URL_USER = /\bhttps?:\/\/(?=[^\s:@/"'`]{0,255}\d)([^\s:@/"'`]{8,256})(?=@)
 const MORE = /(?:[\w@!#%^&*+=~/-]|["'][\w@!#%^&*+=~/-]|"'"')/y
 // The same with curl on a line above, or behind a name of its own. A number is a group and a path a branch.
 const LOGIN_FLAG = /(?<![\w-])(?:-u|--(?:proxy-)?user)(?:[ \t]{1,8}|=)\\{0,7}["']?[A-Za-z_][\w.@-]{0,80}:(?=[^\s"'\\]{5,4096})(?!\d+(?:[\s"'\\]|$))(?![^\s"'\\]{0,4096}\/)/g
+const CURL_LINES = /\bcurl\b[^\n]{0,1000}\\\r?\n(?:[^\n]{0,1000}\\\r?\n){0,40}/g
 // Services whose address holds the key: https://eth-mainnet.g.alchemy.com/v2/x, https://hooks.slack.com/services/T0/B0/x.
 const KEYED_URL = /\b(?:https?|wss?):\/\/([\w.-]{1,253})(?::\d{1,5})?(\/[^\s"'`<>\\]{1,2000})/gi
 const KEYED_HOST = /(?:^|\.)(?:moralis\.io|alchemy(?:api)?\.(?:com|io)|infura\.io|quiknode\.pro|ankr\.com|getblock\.io|chainstack\.com|drpc\.org|blastapi\.io|nodereal\.io|onfinality\.io|helius-rpc\.com|make\.com|zapier\.com|slack\.com|telegram\.org|pipedream\.net|webhook\.site|ifttt\.com)$|(?:^|[.-])(?:rpc|nodes?|hooks?|webhooks?)[.-]/i
@@ -788,8 +789,18 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
     if (value && value !== REDACTED && !STAND_IN.test(value)) spans.push([start, end])
     LISTED.lastIndex = end
   }
+  // A command that a backslash carries on is read to its last line.
+  const curls: Span[] = []
+  for (const m of text.matchAll(CURL_LINES)) {
+    const last = m.index + m[0].length, eol = text.indexOf('\n', last)
+    curls.push([m.index, eol < 0 ? text.length : eol])
+    reads(m.index, last)
+  }
   LOGIN_FLAG.lastIndex = 0
-  while (LOGIN_FLAG.exec(text)) LOGIN_FLAG.lastIndex = given(LOGIN_FLAG.lastIndex, WEAK)
+  for (let curl = 0; LOGIN_FLAG.exec(text); ) {
+    while (curls[curl] && curls[curl]![1] < LOGIN_FLAG.lastIndex) curl++
+    LOGIN_FLAG.lastIndex = given(LOGIN_FLAG.lastIndex, curls[curl] && curls[curl]![0] < LOGIN_FLAG.lastIndex ? COUNTED : WEAK)
+  }
   for (const rule of [LOGIN, PIPED, FED]) for (rule.lastIndex = 0; rule.exec(text); ) rule.lastIndex = given(rule.lastIndex)
   SETS.lastIndex = 0
   for (let m = SETS.exec(text); m; m = SETS.exec(text)) { if (nameStrength(m[1]!.replace(/\W+/g, '_'))) SETS.lastIndex = given(SETS.lastIndex) }
@@ -815,7 +826,7 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
 
 // A literal beside a secret's name with neither "=" nor ":" between them: password == "x", token || "x", IDENTIFIED BY 'x',
 // #define WIFI_PASSWORD "x"; also without quotes when it has letters and digits: password is x1y2z3w4.
-const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?(?:\*{2,3}(?=[ \t]{0,8}(?:->|=>|→|⇒)))?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<![ \t])(?:[!=]==?|\|\||\?\?)(?=["'`])|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
+const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?(?:\*{2,3}(?=[ \t]{0,8}(?:->|=>|→|⇒)))?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|[-–—]|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<![ \t])(?:[!=]==?|\|\||\?\?)(?=["'`])|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
 // <password>x</password>, <property name="password">x<, <input type="password" value="x">.
 const MARKUP = /<(?:([A-Za-z_][\w.:-]{0,80})(?=>)|[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["'])(?:[^<>\n]{0,200}?[ \t]value=(["'])(?=[^"'\s])|[^<>\n]{0,200}>(?=[^<\s]))/g
 // Seed phrase: twelve words, on one line with its name: behind a colon, an arrow, in the next cell, or in quotes. Up to eleven
@@ -836,6 +847,8 @@ function besides(text: string): Span[] {
     const [start, end] = m[2] ? [at, at + upTo(text, at, m[2])] : [at, at + /^\S*/.exec(text.slice(at, at + 260))![0].replace(/[,;.)]+$/, '').length], value = text.slice(start, end)
     // The folder a shell stands in: cp $PWD /srv/app-1.
     if (/^pwd$/i.test(m[1]!) && /^[~/.]/.test(value)) continue
+    // Words in quotes behind a dash are what somebody said about it.
+    if (/[–—][ \t]*["'`]$/.test(m[0]) && /\s/.test(value)) continue
     if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value) && !nameStrength(value.replace(/-/g, '_')) && !/^(?:string|number|undefined|object|boolean|function)$/.test(value) && secretLike(value, strength, true)) spans.push([start, end])
     BESIDE.lastIndex = Math.max(end, m.index + m[1]!.length)
   }
@@ -853,6 +866,16 @@ function besides(text: string): Span[] {
 // The name may stand in a list, in backticks, behind a number or a picture, and have a remark in brackets behind it. A seed
 // phrase's name needs no mark, only its colon.
 const TITLE = /(?:^|\n)([ \t>]{0,8})((?:[-*+]|\d{1,3}[.)])[ \t]{1,4})?(?:#{1,6}[ \t]{1,4}[*_]{0,3}|[*_]{2,3}|(?=[^\n]{0,60}(?:[Pp]hrase|[Ww]ords?|[Mm]nemonic)[^\n]{0,44}:[ \t]{0,40}\r?\n))(?:\d{1,3}[.)]?[ \t]{1,4})?(?:[^\w\s`*#|]{1,8}[ \t]{1,4})?`?([A-Za-z_](?:[\w -]{0,60}\w)?)`?(?:[ \t]{1,4}\([^()\n]{0,40}\))?[*_]{0,3}:?[*_]{0,3}(?:<br ?\/?>|\\)?[ \t]{0,40}\r?(?=\n)/g
+// Password with === or --- below it, which is a heading too.
+const UNDERLINED = /(?:^|\n)([ \t>]{0,8}([A-Za-z_](?:[\w -]{0,60}\w)?):?[ \t]{0,8}\r?\n)[ \t>]{0,8}(=*|-*)[ \t]{0,8}\r?(?=\n|$)/g
+// <h2>Password</h2><p>x</p>, <th>Password</th><td>x</td>.
+const HTML_TITLE = /<(h[1-6]|dt|th|td|b|strong|label)(?:[ \t][^<>\n]{0,200})?>[ \t]{0,8}([A-Za-z_](?:[\w -]{0,60}\w)?)[ \t]{0,8}:?[ \t]{0,8}<\/\1>:?/gi
+const HTML_VALUE = /\s{0,40}(?:<(?:p|pre|code|div|span|td|dd|b|strong|br)(?:[ \t][^<>\n]{0,200})?\/?>\s{0,40}){1,3}([^<\s]{1,300})/iy
+// A table as a program draws it: +-----+-----+ around its head, or -----+----- below it.
+const DRAWN_RULE = /\n[ \t>]{0,8}[+├╞]?[-=─═]{2,200}(?:[+┼╪][-=─═]{1,200}){1,60}[+┤╡]?[ \t]{0,40}\r?(?=\n)/g
+const DRAWN_LINE = /^[ \t>]{0,8}[+├╞]?[-=─═]{2,200}(?:[+┼╪][-=─═]{1,200}){1,60}[+┤╡]?[ \t]{0,40}\r?$/
+// The first line of a list with commas or tabs between its fields.
+const FIELDS = /(?:^|\n)([\w "'-]{1,60}(?:[,;\t][\w "'-]{1,60}){1,60})\r?(?=\n)/g
 const TABLE_RULE = /\n[ \t>]{0,8}(?=[^\n]{0,2000}\|)\|?[ \t]{0,40}:?-{1,200}:?[ \t]{0,40}(?:\|[ \t]{0,40}(?::?-{1,200}:?[ \t]{0,40})?){0,60}\r?(?=\n)/g
 const TABLE_ROWS = 1000, TABLE_LENGTH = 64_000
 // Key files, Key points: there the word says that they matter.
@@ -877,11 +900,13 @@ const bare = (text: string, from: number, to: number): [number, number, boolean]
 // The cells of a table's row.
 const cells = (text: string, from: number, to: number) => {
   const out: Span[] = []
-  let a = from + /^[ \t>]*\|?/.exec(text.slice(from, Math.min(to, from + 80)))![0].length
-  for (let i = a; i <= to && out.length < 60; i++) if (i === to || (text[i] === '|' && text[i - 1] !== '\\')) { out.push([a, i]); a = i + 1 }
+  let a = from + /^[ \t>]*[|│]?/.exec(text.slice(from, Math.min(to, from + 80)))![0].length
+  for (let i = a; i <= to && out.length < 60; i++) if (i === to || ((text[i] === '|' || text[i] === '│') && text[i - 1] !== '\\')) { out.push([a, i]); a = i + 1 }
   return out
 }
 const ofSecret = (name: string) => /^[A-Za-z_][\w -]*$/.test(name) && titleStrength(name) > 0
+// In such a list a token alone is a coin and a key an entry's own.
+const ofField = (name: string) => titleStrength(name) === STRONG && (!/token/i.test(name) || /(?:api|access|auth|bot|refresh|secret)[ _-]?token/i.test(name))
 const heads = (text: string, from: number, to: number) => cells(text, from, to).map(([a, b]) => { const [start, end] = bare(text, a, b); return text.slice(start, end).replace(/^[^\w`]{1,8}[ \t]+|[ \t]+\([^()]*\)$/g, '') })
 function titled(text: string, reads: Reads): Span[] {
   const spans: Span[] = []
@@ -892,23 +917,63 @@ function titled(text: string, reads: Reads): Span[] {
     const block = fenced(text, at, name, strength)
     if (block) { spans.push(...block.hide); reads(m.index + 1, block.end); continue }
     let from = at + 1, eol = text.indexOf('\n', from)
-    if (eol >= 0 && !text.slice(from, eol).trim()) { from = eol + 1; eol = text.indexOf('\n', from) }
+    for (let empty = 0; empty < 2 && eol >= 0 && !text.slice(from, eol).trim(); empty++) { from = eol + 1; eol = text.indexOf('\n', from) }
     const [start, end, code] = bare(text, from, eol < 0 ? text.length : eol)
     // The next point of the same list is not what stands under this one.
     const next = m[2] !== undefined && /^([ \t>]*)[-*+•][ \t]/.exec(text.slice(from, from + 40))
     if (!(next && next[1]!.length <= m[1]!.length) && underName(name, text.slice(start, end), code)) spans.push([start, end])
     reads(m.index + 1, eol < 0 ? text.length : from)
   }
-  TABLE_RULE.lastIndex = 0
-  for (let m = TABLE_RULE.exec(text); m; m = TABLE_RULE.exec(text)) {
+  UNDERLINED.lastIndex = 0
+  for (let m = UNDERLINED.exec(text); m; m = UNDERLINED.exec(text)) {
+    const name = m[2]!, end = UNDERLINED.lastIndex
+    // The next name may stand on the line that was looked at for a rule.
+    UNDERLINED.lastIndex = m.index + m[0].indexOf('\n', 1)
+    if (!titleStrength(name)) continue
+    if (end === text.length) { reads(m.index + 1, end); continue }
+    if (m[3]!.length < 3) continue
+    let from = end + 1, eol = text.indexOf('\n', from)
+    for (let empty = 0; empty < 2 && eol >= 0 && !text.slice(from, eol).trim(); empty++) { from = eol + 1; eol = text.indexOf('\n', from) }
+    const [start, stop, code] = bare(text, from, eol < 0 ? text.length : eol)
+    if (underName(name, text.slice(start, stop), code)) spans.push([start, stop])
+    reads(m.index + 1, eol < 0 ? text.length : from)
+  }
+  HTML_TITLE.lastIndex = 0
+  for (let m = HTML_TITLE.exec(text); m; m = HTML_TITLE.exec(text)) {
+    if (!titleStrength(m[2]!)) continue
+    HTML_VALUE.lastIndex = HTML_TITLE.lastIndex
+    const value = HTML_VALUE.exec(text), end = value ? HTML_VALUE.lastIndex : HTML_TITLE.lastIndex
+    if (value && underName(m[2]!, value[1]!, /<(?:pre|code)\b/i.test(value[0]))) spans.push([end - value[1]!.length, end])
+    // What is written so far may still become one: only marks and spaces behind the name.
+    const rest = value ? '' : text.slice(end, end + 700)
+    reads(m.index, value || !/^\s*(?:<[^<>\n]*>\s*){0,3}(?:<[^<>\n]*)?$/.test(rest) ? end : text.length)
+  }
+  FIELDS.lastIndex = 0
+  for (let m = FIELDS.exec(text); m; m = FIELDS.exec(text)) {
+    const apart = /[,;\t]/.exec(m[1]!)![0], split = (line: string) => line.replace(/\r$/, '').split(apart), names = split(m[1]!).map((name) => name.replace(/^(["'])(.*)\1$/, '$2'))
+    if (names.some((name) => !/^[A-Za-z_][\w -]*$/.test(name)) || !names.some(ofField)) continue
+    let line = FIELDS.lastIndex + 1, end = FIELDS.lastIndex
+    for (let row = 0; row < TABLE_ROWS && line - m.index < TABLE_LENGTH; row++) {
+      const newline = text.indexOf('\n', line), eol = newline < 0 ? text.length : newline, values = split(text.slice(line, Math.min(eol, line + 4000)))
+      if (newline >= 0 && values.length !== names.length) break
+      let at = line
+      values.forEach((value, n) => { const [start, stop] = bare(text, at, at + value.length); if (names[n] && ofField(names[n]!) && underName(names[n]!, text.slice(start, stop), false)) spans.push([start, stop]); at += value.length + 1 })
+      end = eol
+      if (newline < 0) break
+      line = eol + 1
+    }
+    reads(m.index, line >= text.length ? text.length : end)
+    FIELDS.lastIndex = Math.max(FIELDS.lastIndex, end)
+  }
+  for (const rule of [TABLE_RULE, DRAWN_RULE]) for (let m = (rule.lastIndex = 0, rule.exec(text)); m; m = rule.exec(text)) {
     const begin = text.lastIndexOf('\n', m.index - 1) + 1
-    if (m.index - begin > 4000) continue
+    if (m.index - begin > 4000 || (rule === DRAWN_RULE && !/[|│]/.test(text.slice(begin, m.index)))) continue
     const names = heads(text, begin, m.index)
     if (!names.some(ofSecret)) continue
-    let line = TABLE_RULE.lastIndex + 1, end = TABLE_RULE.lastIndex
+    let line = rule.lastIndex + 1, end = rule.lastIndex
     for (let row = 0; row < TABLE_ROWS && line <= text.length && line - begin < TABLE_LENGTH; row++) {
       const newline = text.indexOf('\n', line), eol = newline < 0 ? text.length : newline, said = text.slice(line, eol)
-      if (newline >= 0 && !said.includes('|')) break
+      if (newline >= 0 && !/[|│]/.test(said) && !DRAWN_LINE.test(said)) break
       cells(text, line, eol).forEach(([a, b], n) => { const [start, stop, code] = bare(text, a, b); if (names[n] && underName(names[n]!, text.slice(start, stop), code)) spans.push([start, stop]) })
       end = eol
       if (newline < 0) break
@@ -916,11 +981,46 @@ function titled(text: string, reads: Reads): Span[] {
       if (line >= text.length) { end = text.length; break }
     }
     reads(begin, end)
-    TABLE_RULE.lastIndex = Math.max(TABLE_RULE.lastIndex, end)
+    rule.lastIndex = Math.max(rule.lastIndex, end)
   }
   // The head of a table whose line below is still being written.
   const last = text.lastIndexOf('\n'), before = last > 0 ? text.lastIndexOf('\n', last - 1) + 1 : 0
-  if (last > 0 && last - before < 4000 && text.length - last < 2000 && /^[\s>|:-]*$/.test(text.slice(last)) && text.slice(before, last).includes('|') && heads(text, before, last).some(ofSecret)) reads(before, text.length)
+  if (last > 0 && last - before < 4000 && text.length - last < 2000 && /^[\s>|:=+─═├╞┼╪┤╡-]*$/.test(text.slice(last)) && /[|│]/.test(text.slice(before, last)) && heads(text, before, last).some(ofSecret)) reads(before, text.length)
+  return spans
+}
+// What people write by hand, where the name is short or stands for something else in code (a pin, a page's width), and
+// tools that take the secret in its place. In each the value is the first group, and the match ends with it.
+const BY_HAND: Array<[rule: RegExp, could: (value: string) => boolean]> = [
+  // Four digits or more: a pin of a board has fewer.
+  [/(?<![\w$.-])(?:PIN|PUK|[Pp]in|[Pp]uk)(?:[ _-]?(?:CODE|[Cc]ode))?[*_"'`\\]{0,4}(?:[ \t]{0,8}(?::=|[:=–—])(?!=)[*_]{0,3}|[ \t]{1,8}(?:is|was)(?=[ \t]))[ \t]{0,8}[*_"'`\\]{0,4}(\d{4,12})(?![\w%]|[.,:/-]\d)/g, () => true],
+  [/(?<![\w$.-])(?:wpa_)?(?:psk|pw)[*_"'`\\]{0,4}[ \t]{0,8}(?::=|[:=–—])(?!=)[*_]{0,3}[ \t]{0,8}[*_"'`\\]{0,4}(?=[^\s"'`\\]{0,200}\d)(?=[^\s"'`\\]{0,200}[A-Za-z])([^\s"'`\\,;<>(){}[\]*|]{6,128})(?![\w([])/gi, (value) => !/^[~.]{0,2}\//.test(value) && !PLACE.test(value) && secretLike(value, COUNTED, true)],
+  // An address without its https://: me:x@db.example.com:5432.
+  [/(?<![\w./@:%+-])(?!(?:mailto|sips?|xmpp|acct|npm|ssh|git|tel|cc|bcc|from|to):)[A-Za-z_][\w.-]{0,60}:([^\s:@/"'`\\]{4,200})(?=@(?:localhost|[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}):\d{2,5}(?!\w))/gi, (value) => secretLike(value, COUNTED, true)],
+  // One in JSON or in another address: https:\/\/me:x@, https%3A%2F%2Fme%3Ax%40.
+  [/:(?:\\{1,4}\/){2}[^\s:@/\\"'`<>[]{0,256}:([^\s@/\\"'`<>]{1,1024})(?=@)/g, () => true],
+  [/%3A(?:%2F){2}(?:[^\s:%@&?#"'`/]|%(?!40|3A|2F|3F|23)[\dA-F]{2}){0,256}(?::|%3A)((?:[^\s%@&?#"'`/]|%(?!40|2F|3F|23)[\dA-F]{2}){1,1024})(?=@|%40)/gi, () => true],
+  [/\bwpa_passphrase[ \t]{1,8}(?:"[^"\n]{1,64}"|'[^'\n]{1,64}'|[^\s"']{1,64})[ \t]{1,8}["']?([^\s"'`|;<>]{8,63})/g, (value) => secretLike(value, WEAK, false)],
+  [/\bnet1?(?:\.exe)?[ \t]{1,8}user[ \t]{1,8}(?:"[^"\n]{1,64}"|[^\s"'/]{1,64})[ \t]{1,8}["']?(?=[^\s"'\/]{0,200}\d|[^\s"'\/]{1,200}["']?[ \t]{1,8}\/(?:add|domain|active|expires)\b)([^\s"'\/][^\s"']{3,200})/gi, (value) => secretLike(value, COUNTED, true)],
+  // {"auths":{"registry.example.com":{"auth":"bWU6eA=="}}}.
+  [/(?<=^|[\s{,\\])\\{0,7}["']_?auth\\{0,7}["'][ \t]{0,8}:[ \t]{0,8}\\{0,7}["'](?=[^\s"']{0,400}\d)([A-Za-z\d+/]{8,2000}={0,2})(?=\\{0,7}["'])/g, () => true],
+]
+// So many of them, the first, name what a page's script counts with.
+const IN_CODE = 2
+// Username / Password: me / x, also with the two on the line below.
+const LOGIN_PAIR = /(?<!\w)(?:user(?:[ _-]?name)?|login|e-?mail|account)[ \t]{0,4}[/&+][ \t]{0,4}(?:password|passphrase|passcode|pass|pw)[*_`"']{0,4}[ \t]{0,8}(?:[:=–—][*_]{0,3}[ \t]{0,8}(?:\r?\n)?|\r?\n)/gi
+const LOGIN_VALUES = /[ \t>*_`"'-]{0,8}[^\s,;|]{1,100}?[*_`"']{0,4}([ \t]{0,8}[/,:|][ \t]{0,8}|[ \t]{1,8})[*_`"']{0,4}([^\s*`"'/,|]{4,200})/y
+function byHand(text: string, page: boolean, reads: Reads): Span[] {
+  const spans: Span[] = []
+  for (const [rule, could] of page ? BY_HAND.slice(IN_CODE) : BY_HAND) for (const m of text.matchAll(rule)) {
+    const end = m.index + m[0].length, value = m[1]!
+    if (!STAND_IN.test(value) && !value.includes(REDACTED) && could(value)) spans.push([end - value.length, end])
+  }
+  LOGIN_PAIR.lastIndex = 0
+  for (let m = LOGIN_PAIR.exec(text); m; m = LOGIN_PAIR.exec(text)) {
+    const at = LOGIN_VALUES.lastIndex = LOGIN_PAIR.lastIndex, value = LOGIN_VALUES.exec(text)
+    if (value && !STAND_IN.test(value[2]!) && !PLACE.test(value[2]!) && secretLike(value[2]!, value[1]!.trim() ? COUNTED : WEAK, false)) spans.push([LOGIN_VALUES.lastIndex - value[2]!.length, LOGIN_VALUES.lastIndex])
+    if (m[0].includes('\n')) reads(m.index, at)
+  }
   return spans
 }
 // How far a value goes to the mark that ends it, on its line.
@@ -982,7 +1082,7 @@ export function maskShapes(text: string, at = 0, blocks?: Span[]) {
 // once more as spaces, and what either reading hides is hidden.
 const REMARK_BETWEEN = /(?<=([=:,(|?][ \t]{0,8})?)\/\*(?:[^*\n]|\*(?!\/)){0,400}\*\/(?=([ \t]{0,8}(?:[=:|?!\]]|\/\*))?)/g
 const withoutRemarks = (text: string) => (text.includes('/*') ? text.replace(REMARK_BETWEEN, (remark, before?: string, after?: string) => (before ?? after ? ' '.repeat(remark.length) : remark)) : text)
-const spansOf = (text: string, page: boolean, reads: Reads): Span[] => [...argued(text, page, reads), ...assigned(text, page, reads), ...besides(text), ...titled(text, reads)]
+const spansOf = (text: string, page: boolean, reads: Reads): Span[] => [...argued(text, page, reads), ...assigned(text, page, reads), ...besides(text), ...titled(text, reads), ...byHand(text, page, reads)]
 // What is hidden for the name beside it or the command it stands in.
 export function spansIn(text: string, page = false, reads: Reads = () => {}): Span[] {
   const plain = withoutRemarks(text), spans = spansOf(text, page, reads)

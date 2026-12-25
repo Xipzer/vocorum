@@ -306,6 +306,24 @@ const hostile: Record<string, Shape> = {
   'one YAML block of many lines': fill('  abc def\n', 'token: |\n'),
   'a name with nothing behind it and long words below': fill(`password:\n${'x'.repeat(300)} y\n`),
   'a name with nothing behind it and short words below': fill(`mnemonic:\n${'abc '.repeat(90)}1\n`),
+  'addresses without a scheme that never reach their host': fill('me:hunter2'.repeat(20) + ' '),
+  'an address in JSON that never ends': fill(':\\/\\/me:x'),
+  'an address in an address that never ends': fill('%3A%2F%2Fme%3Ax'),
+  'network users': fill('net user me x9 '),
+  'user and password headings': fill('user / password\n'),
+  'user and password headings on one line': fill('login & pw: '),
+  'commands over many lines': fill('curl https://example.com \\\n'),
+  'many logins under one command over many lines': fill(' -u me:hunter \\\n', 'curl a \\\n'),
+  'names that may be underlined': fill('Password\n'),
+  'underlined names and empty lines': fill('Password\n====\n\n'),
+  'headings of a page': fill('<h2>Password</h2>'),
+  'headings of a page over many lines': fill('<h2>Password</h2>\n<p>\n'),
+  'heads of lists': fill('user,password\n'),
+  'a list whose head names a password': fill('me,hunter2x9\n', 'user,password\n'),
+  'a head of many fields': fill('password,', '', 'a\nb\n'),
+  'rules of a drawn table': fill('+---+---+\n', '| user | password |\n'),
+  'one long rule': fill('+---', '', '\n'),
+  'a drawn table': fill('| me | hunter2x9 |\n', '| user | password |\n+---+---+\n'),
   'names of every strength whose lines stay open': fill('token = [\nseed: {\nkey = f(\nsecretNames: {\n'),
   'names one after another on one line': fill('key: '),
   'names and brackets one after another on one line': fill('token = ( '),
@@ -877,4 +895,23 @@ test('a seed phrase goes by the names code has for it too', () => {
   const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
   for (const line of ['const seedPhrase = "@"', 'seedPhrase: @', '"recoveryPhrase": "@"', "backupWords = '@'", 'const RECOVERY_WORDS = "@"']) expect(masked(`## Now\n${line.replace('@', phrase)}\n`), line).not.toMatch(/abandon|absent|accident/)
   for (const line of ['backupWords: 12', 'seedPhrase: string', 'const seedPhrase = null']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('what people and tools write without a name or a mark that says so: a PIN, a Wi-Fi key, an address without its scheme: %s', (way, masked) => {
+  for (const line of ['me:§@db.example.com:5432/app', 'https:\\/\\/me:§@example.com\\/a', 'https%3A%2F%2Fme%3A§%40example.com', 'net user me §', 'net user "Sam Doe" § /add', 'wpa_passphrase "my net" §', 
+    ...(way === 'a board' ? ['psk="§"', 'wpa_psk=§', 'pw: §', '**PW:** `§`'] : []), '{"auths":{"registry.example.com":{"auth":"§"}}}', 'Password – §', 'Password — `§`', 'Username / Password: me / §', '**Login & password:** me §', 'curl https://example.com \\\n  -X POST \\\n  -u me:§'])
+    for (const secret of ['hunter2hunter2', 'hunter2x9']) expect(masked(`## Now\n${line.replace('§', secret)}\n`), line).not.toMatch(/hunter/)
+  // In a page's script a pin and a width are numbers like any other.
+  if (way === 'a board') for (const line of ['PIN: 482915', '**PIN:** 4829', 'The pin code is 482915', 'pin = 482915', 'PUK: 12345678', '{"pin": "4829"}']) expect(masked(`## Now\n${line}\n`), line).not.toMatch(/4829|1234/)
+  for (const line of ['GPIO pin: 17', 'pin: 3 of 4', 'pin: 2026-12-25', 'Pinned: 4829', 'pin: 4829px', 'message pin: 158000000000000000', 'pw = panel.width * 2', 'pw: see below', 'psk: ask Sam', '"auth": "oauth"', 'auth: basic', 'mailto:sam99@example.com:25', 'node:24@sha256:12ab', '10:30@office',
+    'Password — ask Sam', 'Password — "at least 8 letters, 1 number"', 'net user growth rose', 'Username / Password: required for each user']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+})
+
+test('a value under its name also where the heading is underlined, a page\'s own, or two lines away, and in tables drawn by a program or parted by commas and tabs', () => {
+  for (const text of ['Password\n========\n@', 'Wi-Fi password\n---\n\n@', '## Password\n\n\n@', '<h2>Password</h2>\n<p>@</p>', '<tr><th>Password</th><td>@</td></tr>', '<dt>Password</dt>\n<dd>\n  @\n</dd>',
+    '+------+----------+\n| user | password |\n+------+----------+\n| kim  | mia      |\n+------+----------+\n| me   | @ |\n+------+----------+', ' user | password\n------+----------\n me   | @', '│ user │ password │\n├──────┼──────────┤\n│ me   │ @ │',
+    'user,password,role\nkim,,admin\nme,@,admin', '"user";"password"\n"me";"@"', 'user\tpassword\nme\t@', 'Username / Password\nme / @'])
+    for (const [before, after] of [['', ''], ['First.\n\n', '\n\nThen.\n']] as const) expect(maskSecrets(before + text.replace('@', 'hunter2x9') + after), text).toBe(before + text.replace('@', '[redacted]') + after)
+  for (const text of ['Password\n========\nIt has 12 signs.', 'Password\n\nab12cd34', '<h2>Password</h2>\n<p>At least 12 signs</p>', 'token,symbol\nab12cd34ef56,ABC', 'name,key\nrow,ab12cd34', '  user, password,\n  user2, password2,', 'user,password\nand then ab12cd34', '| step | state |\n+---+---+\n| ab12cd34 | done |'])
+    expect(maskSecrets(text), text).toBe(text)
 })
