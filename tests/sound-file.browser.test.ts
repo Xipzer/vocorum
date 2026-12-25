@@ -95,6 +95,8 @@ test.skipIf(webkit)('one he has just sent plays from its own file, and goes on f
   await p.keyboard.press('Enter')
   const row = p.locator('.chat .message:not(.local)').filter({ hasText: 'My own sound' }), audio = row.locator('audio'), button = row.locator('.voice-play')
   await expect.poll(() => audio.getAttribute('src'), { timeout: 15_000 }).toMatch(/^blob:/)
+  // Its upload's line has closed: the row stands still under the press.
+  await expect.poll(() => row.locator('.upload-state').count()).toBe(0)
   await button.click()
   await expect.poll(() => audio.evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0)
   await audio.dispatchEvent('error')
