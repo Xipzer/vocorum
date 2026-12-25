@@ -145,19 +145,20 @@ export function rebootLine(paths: HubPaths, repo: string) {
 // The first port from `start` (stepping by 100) that nothing listens on at `address`.
 async function freePort(address: string, start: number, avoid: number[] = []): Promise<number> {
   const net = await import('node:net')
+  let why = ''
   for (let port = start; port < start + 2000; port += 100) {
     if (avoid.includes(port)) continue
     // An address not on this machine yet (the tailnet comes up later) holds no port: the hub
     // binds it when it appears (private-listener.ts).
     const free = await new Promise<boolean | 'absent'>((resolve) => {
       const server = net.createServer()
-      server.once('error', (error: NodeJS.ErrnoException) => resolve(error.code === 'EADDRNOTAVAIL' ? 'absent' : false))
+      server.once('error', (error: NodeJS.ErrnoException) => { why = error.code ?? error.message; resolve(why === 'EADDRNOTAVAIL' ? 'absent' : false) })
       server.listen(port, address, () => server.close(() => resolve(true)))
     })
     if (free === 'absent') return start
     if (free) return port
   }
-  throw new Error(`No free port near ${start} on ${address}`)
+  throw new Error(`No free port near ${start} on ${address} (${why})`)
 }
 
 // Waits until a TCP port accepts connections (the private listener starts after loopback).
