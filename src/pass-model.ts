@@ -16,7 +16,7 @@ import type { Answer } from './pass-road.ts'
 
 /** config.passes.model. An OpenAI-compatible server (`url` ends in /v1) that counts its requests under /metrics (`counts`, if
  *  elsewhere). `minutes` of it a day for each friend; `quiet`: seconds without anybody else before a friend is served;
- *  `tokens`: the longest text a friend may send. `is`: words that must stand in the server's /models while it is lent, for one that
+ *  `tokens`: the longest text a friend may send, at least LENT.least: an agent's first request alone is about 17,000. `is`: words that must stand in the server's /models while it is lent, for one that
  *  loads now this model and now another under one name. */
 export type ModelLent = { url: string; model: string; name?: string; keyFile?: string; counts?: string; minutes?: number; quiet?: number; tokens?: number; is?: string }
 /** What was used on one day: milliseconds of the model, requests, tokens in and out. */
@@ -27,7 +27,7 @@ type Piece = { c?: string; r?: string; t?: Array<{ i: number; id?: string; n?: s
 type Why = 'busy' | 'day' | 'late' | 'long' | 'bad' | 'away' | 'gone'
 type Job = { id: string; parts: string[]; size: number; say: Piece[]; first: number; sent: number; written: number; done: Why | 'ok' | null; running: boolean; stop: AbortController; heard: number; wake: Set<() => void> }
 
-export const LENT = { minutes: 30, quiet: 60, tokens: 100_000, out: 8_000, slice: 12_000, slices: 400, written: 2_000_000, days: 30 } as const
+export const LENT = { minutes: 30, quiet: 60, tokens: 100_000, least: 40_000, out: 8_000, slice: 12_000, slices: 400, written: 2_000_000, days: 30 } as const
 const LOOK = 5_000, WATCH = 250, WAIT = 6_000, FORGET = 45_000, LATE = 10 * 60_000
 const WHY: Record<Why, string> = {
   busy: 'is needed by its owner right now. Try again in a few minutes.', day: 'was used for as long as it is lent today. It goes on tomorrow.', late: 'was at this answer for ten minutes, the most for one. Ask for less at a time.', long: 'is lent for shorter texts than this.',
@@ -176,6 +176,7 @@ export class LentModel {
 
   get name() { return this.from.name ?? this.from.model }
   get minutes() { return this.from.minutes ?? LENT.minutes }
+  get tokens() { return this.from.tokens ?? LENT.tokens }
 
   /** While somebody may ask, the model is looked at now and then, or nobody could say it was quiet. */
   watch(on: boolean) {
@@ -196,7 +197,7 @@ export class LentModel {
   private tidy() { for (const [pass, j] of this.jobs) if (Date.now() - j.heard > FORGET) this.end(pass) }
 
   /** What his hub is told before it sends anything. */
-  stands(left: number): Answer { return { ok: true, name: this.name, tokens: this.from.tokens ?? LENT.tokens, minutes: this.minutes, left: Math.max(0, left), free: this.card.free && this.at === null } }
+  stands(left: number): Answer { return { ok: true, name: this.name, tokens: this.tokens, minutes: this.minutes, left: Math.max(0, left), free: this.card.free && this.at === null } }
 
   /** A question of the pass's program, in the pass's turn. `left`: milliseconds it may use today. */
   hear(pass: string, tag: string, q: Record<string, unknown>, left: number): Answer {
@@ -215,7 +216,7 @@ export class LentModel {
       j.heard = Date.now()
       if (j.running || typeof q['text'] !== 'string' || !Number.isInteger(n) || n < 0 || n >= LENT.slices) return { ok: false, why: 'bad' }
       if (j.parts[n] === undefined) { j.parts[n] = q['text']; j.size += Buffer.byteLength(q['text']) }
-      if (j.size > (this.from.tokens ?? LENT.tokens) * 5) { this.end(pass); return { ok: false, why: 'long' } }
+      if (j.size > this.tokens * 5) { this.end(pass); return { ok: false, why: 'long' } }
       return { ok: true }
     }
     if (q['op'] !== 'run' || j?.id !== id) return { ok: false, why: 'gone' }

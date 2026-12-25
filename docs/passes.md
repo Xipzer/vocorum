@@ -84,7 +84,7 @@ offers the model to his agents at an address of its own. It lasts until one of t
 - **30 minutes a day for each pass**, by this computer's clock; what runs is ended at the last one.
 - **What is asked and answered is kept nowhere** and stands in no log: of each day the milliseconds, the requests and the tokens.
 - **A new request is built** from the messages' words, the tools' names and fields, `tool_choice`, `temperature`, `top_p`, `max_tokens`
-  (at most 8,000), of 100,000 tokens together. No other field, no picture, no address and no pattern goes on. Before everything stands a line of that pass's own:
+  (at most 8,000), of 100,000 tokens together (`tokens`; under 40,000 no pass is made, as an agent could do nothing with it). No other field, no picture, no address and no pattern goes on. Before everything stands a line of that pass's own:
   a server is quicker with a beginning it has read before, and one friend could learn from it what another one wrote.
 - **Nothing runs here for a friend.** A tool the model asks for is text; his own agent runs it on his own computer.
 - The friend's texts and the answers cross the owner's computer in the open, and the model's server sees them.

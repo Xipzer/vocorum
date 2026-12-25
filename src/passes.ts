@@ -23,7 +23,7 @@ import type { Hub } from './hub.ts'
 import { match, readJson, sendJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
 import { GIVEN, answerFrom, type Said } from './pass-answers.ts'
-import { LentLine, LentModel, today, type Used } from './pass-model.ts'
+import { LENT, LentLine, LentModel, today, type Used } from './pass-model.ts'
 import { endLeft, proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
 import { rehearsal } from './rehearsal.ts'
@@ -254,6 +254,7 @@ export class Passes {
   private async lend(v: Viewer) {
     if (v.device.local) throw new HttpError(403, 'Make a pass on a device that is signed in with a passkey')
     if (!this.lent) throw new HttpError(409, 'No model is set that could be lent')
+    if (!(this.lent.tokens >= LENT.least)) throw new HttpError(409, `${this.lent.name} takes ${this.lent.tokens.toLocaleString('en')} tokens at a time. A friend’s agent needs at least ${LENT.least.toLocaleString('en')}.`)
     this.room()
     return this.given({ kind: 'model', tag: crypto.randomBytes(9).toString('base64url'), endsAt: FAR, days: {} })
   }

@@ -44,7 +44,7 @@ const said = async (r: Response) => ({ status: r.status, body: (await r.json()) 
 beforeAll(async () => {
   const keyFile = path.join(folders.keep, 'key')
   fs.writeFileSync(keyFile, 'the-owners-key\n')
-  ;[sam, mia, lee] = await Promise.all([side('Sam', { model: { url: engine.url, model: 'made-up', name: 'big model', keyFile, quiet: 0.5, minutes: 1, tokens: 20_000 } }), side('Mia'), side('Lee')])
+  ;[sam, mia, lee] = await Promise.all([side('Sam', { model: { url: engine.url, model: 'made-up', name: 'big model', keyFile, quiet: 0.5, minutes: 1, tokens: 40_000 } }), side('Mia'), side('Lee')])
   const { notifications } = sam.t.hub, all = notifications.pushAll.bind(notifications)
   notifications.pushAll = (async (payload, only) => { alerts.push(payload.title); return all(payload, only) }) as typeof notifications.pushAll
 }, 60_000)
@@ -55,7 +55,7 @@ test('pasted once, a friend’s agent uses the model at an address of his own hu
   expect((await list(sam)).lends).toEqual({ name: 'big model', minutes: 1 })
   const l = await lend(mia)
   expect(l.sent).toBe('**Sam’s big model** (lent by a friend, choose it with /model). Nothing to do here.')
-  expect(l.m).toMatchObject({ name: 'Sam’s big model', tokens: 20_000, path: expect.stringMatching(/^\/hub\/lent\/\d+\/v1$/) })
+  expect(l.m).toMatchObject({ name: 'Sam’s big model', tokens: 40_000, path: expect.stringMatching(/^\/hub\/lent\/\d+\/v1$/) })
   expect(alerts).toContain('A Vocorum that calls itself Mia took your pass for big model')
   await quiet()
   expect(await said(await ask(l))).toMatchObject({ status: 200, body: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hello' } }], usage: { prompt_tokens: 11, completion_tokens: 3 } } })
@@ -196,6 +196,15 @@ test('what one agent asks at once goes one after the other, and nothing of it is
   expect(engine.asked.length).toBe(asks + 2)
 })
 
+test('a model with too little room for an agent is not lent: he hears it before he sends a pass', async () => {
+  const { from } = lent(), before = (await list(sam)).passes.length
+  from.tokens = 20_000
+  try {
+    expect(await said(await sam.owner.fetch('/client/passes/model', { method: 'POST' }))).toMatchObject({ status: 409, body: { error: 'big model takes 20,000 tokens at a time. A friend’s agent needs at least 40,000.' } })
+  } finally { from.tokens = 40_000 }
+  expect((await list(sam)).passes.length).toBe(before)
+})
+
 test('a long text arrives whole, one too long is refused, one broken off is ended', { timeout: 60_000 }, async () => {
   const l = await lend(mia)
   await quiet()
@@ -203,7 +212,7 @@ test('a long text arrives whole, one too long is refused, one broken off is ende
   expect((await ask(l, { messages: [{ role: 'user', content: long }] })).status).toBe(200)
   expect(engine.asked.at(-1)!['messages'].at(-1).content).toBe(long)
   await quiet()
-  expect(await said(await ask(l, { messages: [{ role: 'user', content: 'x'.repeat(110_000) }] }))).toMatchObject({ status: 413, body: { error: { type: 'long' } } })
+  expect(await said(await ask(l, { messages: [{ role: 'user', content: 'x'.repeat(210_000) }] }))).toMatchObject({ status: 413, body: { error: { type: 'long' } } })
   engine.say = async function* () { for (let i = 0; i < 400; i++) { yield { content: `${i} ` }; await wait(50) } }
   await quiet()
   const cuts = engine.cut, stop = new AbortController(), r = await ask(l, { stream: true }, stop.signal)
