@@ -13,6 +13,7 @@ import { emojiData } from './emoji-data.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import type { Guild } from './api.ts'
 import { GuildMark } from './ServerRail.tsx'
+import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { groupGlyph } from './emoji-groups.tsx'
 import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
@@ -245,6 +246,8 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
   // Every name, plain once, for the search: Discord's short ones too ("tada").
   const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, searched(`${item[1]} ${short[item[0]] ?? ''}`)] as const), [groups, server])
   const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(searched(term))).map(([item]) => item) }] : all), [term, groups, index, all])
+
+  const none = Boolean(term) && shown[0]?.emoji.length === 0
 
   const scroll = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLElement>(null)
@@ -580,14 +583,14 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
             lost ? <NotLoaded reads={read}>Couldn't load the emoji.</NotLoaded> : <Outlines of="emoji" label="Loading the emoji" />
           )}
           <CellActions.Provider value={cellActions}>
-            {shown.map((g, i) => (
+            {!none && shown.map((g, i) => (
               <section key={g.name}>
                 <h4>{g.name}</h4>
                 <Grid emoji={g.emoji} cols={size.cols} from={span(i, rows)[0]} to={span(i, rows)[1]} lit={span(i, lit)[0]} unlit={span(i, lit)[1]} pick={pick} hover={setHover} />
               </section>
             ))}
           </CellActions.Provider>
-          {term && shown[0]?.emoji.length === 0 && <div className="loading-inline" role="status">No emoji found</div>}
+          {none && <div role="status"><Empty icon="search" title="No emoji found" /></div>}
         </div>
       </div>
       <div className="emoji-foot">{hover ? <><span className="emoji-big">{pickerGlyph(hover[0])}</span>:{hover[1].replace(/\s+/g, '_')}:</> : 'Pick an emoji'}</div>

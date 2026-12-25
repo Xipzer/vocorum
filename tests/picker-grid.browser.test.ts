@@ -145,3 +145,21 @@ for (const still of [false, true]) test.skipIf(!behaviour)(`Alt and a click put 
     expect(await p.locator('.composer textarea').first().inputValue()).toBe('')
   } finally { await p.context().close() }
 }, 30_000)
+
+test.skipIf(!behaviour)('a search that finds nothing says so in the middle, with no empty group over it, and goes with the next word', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Emoji', exact: true }).click()
+    const picker = p.locator('.emoji-picker'), field = picker.getByPlaceholder('Find the perfect emoji')
+    await field.fill('zzqq')
+    const none = picker.locator('.emoji-scroll [role=status]')
+    await none.getByText('No emoji found').waitFor()
+    expect(await picker.locator('.emoji-scroll h4').count()).toBe(0)
+    const [list, said] = [(await picker.locator('.emoji-scroll').boundingBox())!, (await none.locator('.empty').boundingBox())!]
+    expect(Math.abs(list.x + list.width / 2 - said.x - said.width / 2)).toBeLessThanOrEqual(8)
+    await field.fill('smile')
+    await picker.locator('.emoji-cell').first().waitFor()
+    expect(await none.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 30_000)
