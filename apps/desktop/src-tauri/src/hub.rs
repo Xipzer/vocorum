@@ -629,7 +629,7 @@ impl Hub {
     loop {
       let (http, over) = self.line.take().map_err(HubError::Other)?;
       let began = std::time::Instant::now();
-      match ask(&http).send().await {
+      match crate::line::send(ask(&http)).await {
         Ok(response) => return Ok(over.carries(response)),
         Err(error) if error.is_connect() && error.is_timeout() && self.line.heard.since(began) => continue,
         Err(error) => return Err(unreachable(error)),

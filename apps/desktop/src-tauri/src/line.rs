@@ -134,6 +134,17 @@ async fn let_go(shared: Weak<Mutex<Shared>>, kept: Duration) {
   }
 }
 
+/// The client asks for every answer packed and unpacks it. Not a part of a file, which cannot be unpacked alone, and not a
+/// HEAD, whose length is what was asked for.
+pub async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+  let (http, request) = request.build_split();
+  let mut request = request?;
+  if request.method() == reqwest::Method::HEAD || request.headers().contains_key(reqwest::header::RANGE) {
+    request.headers_mut().insert(reqwest::header::ACCEPT_ENCODING, reqwest::header::HeaderValue::from_static("identity"));
+  }
+  http.execute(request).await
+}
+
 /// An answer of the hub as it comes in.
 pub struct Carried {
   response: reqwest::Response,
@@ -236,6 +247,51 @@ mod tests {
     assert!(line.in_use() && line.heard.silent() < began.elapsed());
     assert_eq!(whole.await.unwrap(), [7; 1000]);
     assert!(parts.get() > 1 && !line.in_use());
+  }
+
+  /// A hub that packs what it is asked for packed, as the real one does with every longer JSON, and says what it was asked.
+  async fn packs() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}/", listener.local_addr().unwrap());
+    let (tell, told) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+      while let Ok((mut socket, _)) = listener.accept().await {
+        let mut asked = vec![0; 4096];
+        let n = socket.read(&mut asked).await.unwrap();
+        let asked = String::from_utf8_lossy(&asked[..n]).to_lowercase();
+        let packs = asked.contains("accept-encoding:") && asked.contains("gzip");
+        let _ = tell.send(asked);
+        let mut body = "word ".repeat(1000).into_bytes();
+        if packs {
+          let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+          std::io::Write::write_all(&mut gz, &body).unwrap();
+          body = gz.finish().unwrap();
+        }
+        let packed = if packs { "content-encoding: gzip\r\n" } else { "" };
+        let _ = socket.write_all(format!("HTTP/1.1 200 OK\r\n{packed}content-length: {}\r\nconnection: close\r\n\r\n", body.len()).as_bytes()).await;
+        let _ = socket.write_all(&body).await;
+      }
+    });
+    (at, told)
+  }
+
+  #[tokio::test]
+  async fn the_hub_is_asked_for_packed_answers_and_the_page_gets_them_unpacked() {
+    let line = Line::new(client).unwrap();
+    let (at, mut asked) = packs().await;
+    let (http, over) = line.take().unwrap();
+    let answer = over.carries(send(http.get(&at)).await.unwrap());
+    let said = asked.recv().await.unwrap();
+    assert!(said.lines().any(|line| line.starts_with("accept-encoding:") && line.contains("gzip") && line.contains("br")), "{said}");
+    // The page must not hear that it was packed, nor how long it was then.
+    assert!(answer.headers().get("content-encoding").is_none() && answer.headers().get("content-length").is_none());
+    assert_eq!(answer.whole(|| ()).await.unwrap(), "word ".repeat(1000).into_bytes());
+    // A part of a file and the length of one come as it lies there.
+    for request in [http.get(&at).header("range", "bytes=0-9"), http.head(&at)] {
+      let answer = send(request).await.unwrap();
+      assert!(asked.recv().await.unwrap().contains("accept-encoding: identity"));
+      assert_eq!(answer.headers()["content-length"], "5000");
+    }
   }
 
   #[tokio::test]
