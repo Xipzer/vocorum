@@ -35,7 +35,7 @@ span.service-filter { display: flex; align-items: center; }
 .service-project > svg { flex: none; transition: transform var(--fast); }
 .service-project[aria-expanded='true'] > svg { transform: rotate(90deg); }
 .service-project-rows .service-row { padding-left: 34px; }
-.service-project-rows > * + *, .db-card > .service-hold + .service-hold { box-shadow: inset 0 1px 0 var(--line-raised); }
+.service-project-rows > :where(:not(:first-child)), .db-card > .service-hold + .service-hold { box-shadow: inset 0 1px 0 var(--line-raised); }
 /* On a computer what can be done stands over the row's end while the pointer or the keyboard is on it. */
 .service-hold { position: relative; }
 .service-hold > .hold-row-content { min-width: 0; }

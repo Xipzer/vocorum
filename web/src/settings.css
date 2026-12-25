@@ -1048,10 +1048,10 @@ select.settings-input {
   margin-left: var(--lead, 0px);
 }
 /* What stands before the words, with the gap after it: it keeps its place beside them. */
-.settings-list-row > .settings-online ~ * {
+.settings-list-row > .settings-online ~ :is(.settings-item-text, .settings-actions) {
   --lead: 22px;
 }
-.settings-list-row > svg:first-child ~ * {
+.settings-list-row > svg:first-child ~ :is(.settings-item-text, .settings-actions) {
   --lead: 32px;
 }
 .settings-list-edit {
@@ -1378,7 +1378,7 @@ select.settings-input {
   border-end-start-radius: var(--r-group);
   border-end-end-radius: var(--r-group);
 }
-.settings-layer.phone :is(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > * + *)::before {
+.settings-layer.phone :is(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > :not(:first-child))::before {
   content: '';
   position: absolute;
   inset: 0 0 auto 16px;

@@ -77,6 +77,22 @@ const subject = (selector: string) => {
   }
   return selector.slice(from)
 }
+// Without what it is not: whether a compound names a class, an id or an attribute, or at least an element.
+const own = (compound: string) => compound.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')
+const bare = (compound: string) => !/[.#[]/.test(own(compound))
+const anyElement = (compound: string) => bare(compound) && !/(?:^|[(,\s])[a-z]/.test(own(compound))
+// A sibling combinator outside brackets whose left side has no name, or one of the ways of an :is().
+const afterAny = (selector: string): boolean => {
+  let depth = 0, from = 0
+  for (let i = 0; i < selector.length; i++) {
+    const c = selector[i]!
+    if (c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth--
+    else if (depth === 0 && /[+~]/.test(c)) { if (bare(selector.slice(from, i).trim())) return true; from = i + 1 }
+    else if (depth === 0 && /[\s>]/.test(c) && !/^\s*[+~]/.test(selector.slice(i))) from = i + 1
+  }
+  return false
+}
 
 // Rules whose cost is the whole page, whatever they were written for:
 // - a selector that begins with ::highlight() gives every element a highlight style to work out,
@@ -86,7 +102,11 @@ const subject = (selector: string) => {
 //   whenever anything under the :has() element changes (the header's search label, Dec 2026:
 //   every keystroke restyled every span on the page). One that ends in * or in :not(…) alone asks
 //   every element there is (the tips' line over the message box and the list of Give to my agent, Dec 2026: each took
-//   a new message at phone width in Chromium from 0.1 to some 4 ms).
+//   a new message at phone width in Chromium from 0.1 to some 4 ms);
+// - a selector that asks what stands after just anything (`* + *`, `tr + tr > *`) and ends in any element: whatever
+//   is put in anywhere has everything after it styled again (five such rules of Settings, Agents and Usage: a row that
+//   came in above a chat of 90 took Chromium 8 ms, and next to nothing without them).
+//   Say `:not(:first-child)`, or name what it ends in.
 // Name the place: `.settings-layer ::highlight(x)`, `.search-field .search-label`.
 test('no rule styles or restyles the whole page', () => {
   const wide: string[] = []
@@ -96,6 +116,7 @@ test('no rule styles or restyles the whole page', () => {
       if (prelude!.trim().startsWith('@')) continue
       for (const selector of split(prelude!)) {
         if (/^\*?::highlight\(/.test(selector)) wide.push(`${file}: ${selector}`)
+        if (afterAny(selector) && anyElement(subject(selector))) wide.push(`${file}: ${selector}`)
         if (!selector.includes(':has(')) continue
         const last = subject(selector), named = last.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')
         if (/^[a-z][a-z0-9]*(?![\w-])(?!.*[.#[])/.test(last) || /^(?![a-z])[^.#[]*$/.test(named)) wide.push(`${file}: ${selector}`)

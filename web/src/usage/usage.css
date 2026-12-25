@@ -50,7 +50,7 @@
   font-weight: 500;
   color: var(--text-strong);
 }
-.us-table tbody tr + tr > * {
+.us-table tbody tr:where(:not(:first-child)) > * {
   border-top: 1px solid var(--line);
 }
 .us-table .n {
