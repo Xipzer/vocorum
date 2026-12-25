@@ -64,10 +64,14 @@ function useAsks() {
   return { reply: reply ?? earlier, earlier: !reply && !!earlier, failed, again: useCallback(() => again((n) => n + 1), []) }
 }
 
+const days = (ms: number) => { const n = Math.floor(ms / 86_400_000); return n === 1 ? 'a day' : `${n} days` }
+
 type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a: Ask, state: 'done' | 'open') => void }
 const AskRow = memo(function AskRow({ a, dot, busy, go }: { a: Ask; dot: string; busy: boolean; go: Go }) {
   drawn('ask-row')
   const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => age(Date.now() - t))
+  // Being worked on says little once nothing has changed for days.
+  const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? days(silent) : ''
   const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
   return (
     <div className="today-row asked-row" data-row-action="">
@@ -76,7 +80,7 @@ const AskRow = memo(function AskRow({ a, dot, busy, go }: { a: Ask; dot: string;
         <span className="asked-words">{words}</span>
         <span className="today-time num">{time}</span>
         {a.note && <span className="asked-note">{go.names(a.note)}</span>}
-        <span className="asked-from">{a.state === 'not-doing' && 'Not done. '}{go.names(a.title)}</span>
+        <span className="asked-from">{a.state === 'not-doing' && 'Not done. '}{still && `No news for ${still}. `}{go.names(a.title)}</span>
       </button>
       <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} size={18} /></button>
     </div>
@@ -115,7 +119,7 @@ export function AskedBody({ onOpen, onJump }: { onOpen: (id: string) => void; on
           const open = all[title] || !!want
           return rows.length > 0 && <section key={title} aria-label={title}>
             <h3 className="db-list-head">{title} <span className="num">{rows.length}</span></h3>
-            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} dot={over(now) ? 'done' : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
+            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} dot={over(now) ? (now.state === 'done' ? 'done' : 'idle') : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
             {!want && rows.length > SHOWN && <button className="link-button today-all" onClick={() => setAll({ ...all, [title]: !open })}>{open ? 'Show fewer' : `Show ${rows.length - SHOWN} more`}</button>}
           </section>
         })}

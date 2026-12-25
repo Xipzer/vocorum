@@ -19,7 +19,7 @@ async function open(size: Size, touch: boolean) {
     ask(2, 'Can we have the shop open an hour earlier on Saturdays?', 'open', 1, { title: 'Shop hours' }),
     ask(3, 'Send the prices to Sam', 'queued', 2, { thread: other, title: 'kimaki' }),
     ask(4, 'Every picture on the page should load before the text jumps, on a phone too, and please look at the ones with a frame, those were the worst of all of them last week', 'doing', 5, { note: 'Site speed works on it: frames keep their place now, the gallery is next' }),
-    ask(5, 'The fence needs paint', 'waiting-agent', 26, { title: 'Garden', note: 'Waits for the yard thread, which has the brush' }),
+    ask(5, 'The fence needs paint', 'waiting-agent', 26, { title: 'Garden', changed: at(25), note: 'Waits for the yard thread, which has the brush' }),
     ask(6, 'Make the total stay still when a coupon is added', 'done', 28, { title: 'Shop checkout', note: 'Live since noon, looked at on a phone' }),
     ask(7, 'yes, go on', 'done', 29, { note: 'answered' }),
     ask(8, 'A second gate at the back', 'not-doing', 50, { title: 'Garden', note: 'There is a wall behind it' }),
@@ -47,6 +47,9 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
   try {
     expect(await heads(p)).toEqual(['Waits for you 1', 'Not started 2', 'Being worked on 2', 'Done 10'])
     expect(await p.locator('.asked').innerText()).not.toContain('yes, go on')
+    // What stood still for a day says so, and what was turned down is not green.
+    expect(await p.locator('.asked-row', { hasText: 'The fence needs paint' }).locator('.asked-from').innerText()).toBe('No news for a day. Garden')
+    expect(await p.locator('.asked-row', { hasText: 'A second gate' }).locator('.st').getAttribute('class')).toBe('st idle')
     // The rows' words are not cut at the panel's edge.
     expect(await p.locator('.agents-panel .panel-body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     const row = p.locator('.asked-row', { hasText: 'an hour earlier' }), top = await row.evaluate((e) => e.getBoundingClientRect().top)
