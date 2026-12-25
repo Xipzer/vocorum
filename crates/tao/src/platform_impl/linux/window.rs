@@ -469,6 +469,11 @@ impl Window {
   }
 
   pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
+    // The other half of `move_`: what the one says, the other takes, with the window manager's frame around it.
+    if self.window.display().backend().is_x11() {
+      let (x, y) = self.window.position();
+      return Ok(LogicalPosition::new(x, y).to_physical(self.window.scale_factor() as f64));
+    }
     let (x, y) = &*self.outer_position;
     Ok(
       LogicalPosition::new(x.load(Ordering::Acquire), y.load(Ordering::Acquire))

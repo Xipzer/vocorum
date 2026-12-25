@@ -544,6 +544,8 @@ fn build_main(home: &Home) -> tauri::Result<()> {
     Some(resume) => resume.place(&home.app, builder),
     None => builder,
   };
+  #[cfg(target_os = "linux")]
+  frame::aimed(resume.as_ref().and_then(|resume| resume.asks()));
   let window = builder.build()?;
   // The person's choice of app icon, on each window made (app_icons.rs).
   #[cfg(desktop)]
@@ -1493,6 +1495,8 @@ pub fn run() {
       };
       std::fs::create_dir_all(&dir)?;
       let handle = app.handle().clone();
+      #[cfg(target_os = "linux")]
+      frame::ask_display();
       let shell = Shell::new(&handle, dir.clone());
       #[cfg(any(target_os = "macos", windows))]
       app.manage(lock::Lock::new(&dir, shell.resume.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| !r.shut))));

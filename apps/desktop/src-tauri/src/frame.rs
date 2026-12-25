@@ -2,13 +2,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::homes::shell;
 
-/// Left, top, width and height, in pixels. On Linux only the size counts.
+/// Left, top, width and height, in pixels.
 pub type Place = (i32, i32, u32, u32);
 
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone, Copy, PartialEq, Debug)]
@@ -19,6 +20,69 @@ pub struct Frame {
   /// Pixels to a point on the screen it stood on, 0 when not known: on another screen it looks as large as it did.
   #[serde(default)]
   pub scale: f64,
+  /// Left and top are where it stood, not only the size counts (`placeable`). On Linux no version said it before this one did.
+  #[serde(default = "elsewhere")]
+  pub stood: bool,
+}
+
+fn elsewhere() -> bool {
+  !cfg!(target_os = "linux")
+}
+
+#[cfg(target_os = "linux")]
+static X11: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Asked of the display once, at the start: it answers only on the main thread.
+#[cfg(target_os = "linux")]
+pub fn ask_display() {
+  use gtk::gdk::{prelude::*, Display};
+  let _ = X11.set(Display::default().is_some_and(|d| d.backend().is_x11()));
+}
+
+/// Whether the window can be placed here, and says where it stands. Under Wayland the desktop alone knows, and what the
+/// window says is made up.
+pub fn placeable() -> bool {
+  #[cfg(target_os = "linux")]
+  return X11.get().copied().unwrap_or(false);
+  #[cfg(not(target_os = "linux"))]
+  true
+}
+
+/// Where the window was asked to stand, and how far beside that it says it does. A window manager on Linux may count the
+/// shadow it draws to its frame when it is asked and not when it is told: kept as said, the window crept at each start.
+#[derive(Default)]
+struct Aim {
+  asked: Option<(i32, i32)>,
+  beside: (i32, i32),
+}
+
+impl Aim {
+  /// The place to ask for to have it stand where it says it stands.
+  fn of(&mut self, (x, y): (i32, i32)) -> (i32, i32) {
+    if let Some(asked) = self.asked.take() {
+      self.beside = (x.saturating_sub(asked.0), y.saturating_sub(asked.1));
+    }
+    (x.saturating_sub(self.beside.0), y.saturating_sub(self.beside.1))
+  }
+}
+
+static AIM: Mutex<Aim> = Mutex::new(Aim { asked: None, beside: (0, 0) });
+
+/// A window was made, and asked to stand here or left to the desktop.
+#[cfg(target_os = "linux")]
+pub fn aimed(asked: Option<(i32, i32)>) {
+  *AIM.lock().unwrap() = Aim { asked, ..Default::default() };
+}
+
+/// Where it stands now; its size alone where that is all there is to know.
+pub fn stands(window: &WebviewWindow) -> Option<Place> {
+  let size = window.inner_size().ok()?;
+  if !placeable() {
+    return Some((0, 0, size.width, size.height));
+  }
+  let at = window.outer_position().ok()?;
+  let (x, y) = AIM.lock().unwrap().of((at.x, at.y));
+  Some((x, y, size.width, size.height))
 }
 
 /// The system's menu of the window, where the pointer is: Restore, Move, Size, Minimise, Maximise, Close. A window without
@@ -105,13 +169,12 @@ pub fn note(window: &WebviewWindow) {
   let scale = window.scale_factor().unwrap_or_default();
   let now = if is(|w| w.is_maximized(), false) {
     let screen = window.current_monitor().ok().flatten().map(|m| ((m.position().x, m.position().y, m.size().width, m.size().height), scale));
+    let stood = was.map_or(placeable(), |f| f.stood);
     let place = was.and_then(|f| Some((f.place?, f.scale))).and_then(|(place, old)| screen.map_or(Some(place), |screen| fit(place, old, &[screen])));
-    Frame { maximized: true, place, scale }
+    Frame { maximized: true, place, scale, stood }
   } else {
-    let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size()) else { return };
-    // On Linux the desktop places a window: what it says of the place there is off by its own frame, or made up.
-    let at = if cfg!(target_os = "linux") { Default::default() } else { at };
-    Frame { maximized: false, place: Some((at.x, at.y, size.width, size.height)), scale }
+    let Some(place) = stands(window) else { return };
+    Frame { maximized: false, place: Some(place), scale, stood: placeable() }
   };
   if was != Some(now) {
     if let Ok(bytes) = serde_json::to_vec(&now) {
@@ -169,13 +232,32 @@ mod tests {
   }
 
   #[test]
+  fn a_window_does_not_creep_where_the_desktop_says_another_place_than_it_was_given() {
+    // It says 32 less than it was asked, as one does that counts its shadow.
+    let says = |(x, y): (i32, i32)| (x - 32, y - 32);
+    let mut place = (1370, 730);
+    for _ in 0..10 {
+      let mut aim = Aim { asked: Some(place), ..Default::default() };
+      place = aim.of(says(place));
+      assert_eq!(place, (1370, 730));
+      // Moved by him: kept by as much.
+      assert_eq!(aim.of(says((1400, 700))), (1400, 700));
+    }
+    // Left to the desktop: there is only what it says.
+    assert_eq!(Aim::default().of((5, 6)), (5, 6));
+  }
+
+  #[test]
   fn what_was_written_is_read_and_nothing_else() {
     let dir = std::env::temp_dir().join(format!("vocorum-frame-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(read(&dir), None);
-    let frame = Frame { maximized: true, place: Some((-5, 7, 900, 700)), scale: 1.5 };
+    let frame = Frame { maximized: true, place: Some((-5, 7, 900, 700)), scale: 1.5, stood: true };
     std::fs::write(file(&dir), serde_json::to_vec(&frame).unwrap()).unwrap();
     assert_eq!(read(&dir), Some(frame));
+    // From a version that did not say whether it knew the place: on Linux none did.
+    std::fs::write(file(&dir), r#"{"maximized":false,"place":[0,0,900,700],"scale":1.0}"#).unwrap();
+    assert_eq!(read(&dir).unwrap().stood, !cfg!(target_os = "linux"));
     std::fs::write(file(&dir), "{\"maximized\":").unwrap();
     assert_eq!(read(&dir), None);
     std::fs::remove_dir_all(&dir).unwrap();
