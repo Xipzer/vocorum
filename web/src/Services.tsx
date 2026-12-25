@@ -160,6 +160,11 @@ export const chooseServicesTab = (tab: ServicesTab) => localStorage.setItem(SERV
 export type ServicesScope = { thread: string } | { agent: string }
 const inScope = (scope: ServicesScope, s: Service) => ('thread' in scope ? s.threads.includes(scope.thread) : Boolean(s.agents?.some((a) => a.toLowerCase() === scope.agent.toLowerCase())))
 
+function stillThere(all: readonly Service[], unit: string, target: string) {
+  const row = all.find((s) => s.unit === unit)
+  return Boolean(row && (target === unit || (row.runs === target && all.some((s) => s.unit === target))))
+}
+
 // The facts behind the question and its two histories. A sibling's update
 // or a timer's next tick leaves the current question alone.
 function serviceTarget(all: Service[] | null, unit: string | null, scope?: ServicesScope) {
@@ -321,23 +326,33 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   })
   // Wherever it was pressed, its button has the ring until the hub answers. Refused, that is said on the service's page,
   // or where he is by then.
-  const [doing, setDoing] = useState<ReadonlySet<string>>(new Set()), [done, setDone] = useState(0)
+  const [presses, setPresses] = useState<readonly Doing[]>([]), [done, setDone] = useState(0)
+  const doing = useMemo(() => new Set(presses.map(pressOf)), [presses])
   const [refused, setRefused] = useState<{ unit: string; words: string } | null>(null)
   const looksAt = useRef<string | null>(null)
   useEffect(() => { looksAt.current = unit; setRefused((was) => (was?.unit === unit ? was : null)); return () => { looksAt.current = null } }, [unit])
   const control = (of: string, d: Doing) => {
-    const same = store.viewerGuard(), press = pressOf(d)
+    const same = store.viewerGuard(), press = { ...d }
     setOutcome(null)
     setRefused(null)
-    setDoing((all) => new Set(all).add(press))
+    setPresses((all) => [...all, press])
+    const end = () => { off(); setPresses((all) => all.filter((p) => p !== press)) }
+    // Once the service is gone, or its timer runs another, what stands there is not what was pressed: no ring, no refusal.
+    let gone = false
+    const off = store.onServices(() => {
+      const now = store.data.services
+      if (!now || stillThere(now, of, d.target)) return
+      gone = true
+      end()
+    })
     store.controlService(d.target, d.verb)
       // A quick job can finish with the same status. Its request still belongs in History, even without another list event.
       .then((did) => { if (did) setOutcome({ unit: of, did }); setDone((n) => n + 1) }, (e: unknown) => {
-        if (!same()) return
+        if (gone || !same()) return
         if (looksAt.current === of) setRefused({ unit: of, words: because(`It ${NOT_DONE[d.verb]}.`, e) })
         else store.fail(because(`${short(d.target)} ${NOT_DONE[d.verb]}.`, e))
       })
-      .finally(() => setDoing((all) => new Set([...all].filter((p) => p !== press))))
+      .finally(end)
   }
   const status = (s: Service) => (s.kind === 'timer' ? scheduled(s, services ?? []) : s.status)
   const list = useMemo(() => (services ?? []).filter((s) => !s.timer), [services])
