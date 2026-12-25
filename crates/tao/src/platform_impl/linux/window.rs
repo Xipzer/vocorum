@@ -109,8 +109,14 @@ impl Window {
 
     window.set_default_size(width, height);
 
+    // X11 lets a window ask for it before it is shown. Asked for later it was seen small first.
+    let is_x11 = window.display().backend().is_x11();
+    if attributes.maximized && is_x11 {
+      window.maximize();
+    }
+
     // Trying to prevent Wayland Protocol Error about mismatched xdg_surface_buffer sizes
-    let maximized = attributes.maximized;
+    let maximized = attributes.maximized && !is_x11;
     let resizable = attributes.resizable;
     let configure_handler_id = Rc::new(RefCell::new(None));
     let configure_handler_id_ = configure_handler_id.clone();
