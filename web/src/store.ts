@@ -55,6 +55,9 @@ type BeforePrepend = (gap?: Gap) => Promise<void> | undefined
 // `through`: the channel's newest message when the newest page was asked for. Everything up to it is
 // in the list or no longer exists (deleted, or a Board's carrier): reaching the end reads that far.
 export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; initialPending?: boolean; initialFailed?: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true; readAt?: string; through?: string }
+/** Its newest page is in: only then does what is here say whether a message exists. A read on its way, as a press begins
+ * one before he lets go, is not it. */
+export const firstPageIn = (page: ChannelMessages | undefined): page is ChannelMessages => Boolean(page && !page.initialPending && !page.initialFailed)
 /** A chat on the page, as the read position asks it (Chat.tsx). */
 export type Reader = { open: () => boolean; atEnd: () => boolean }
 
@@ -1009,6 +1012,7 @@ class Store {
         this.asking.clear()
         for (const controller of this.initialPages.values()) controller.abort()
         this.initialPages.clear()
+        this.firstReads.clear()
         for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
         this.refreshAfter.clear()
         this.currentReads.clear()
@@ -1810,10 +1814,25 @@ class Store {
     return true
   }
 
+  // The first read of a chat on its way: a press asks for it, and what opens the chat a moment later has its outcome
+  // too, a refusal as well.
+  private firstReads = new Map<string, Promise<void>>()
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
   // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
   // space between them is a gap, which the open chat then loads by itself (fillGap).
-  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
+  loadMessages(channelId: string, options: { older?: boolean; refresh?: boolean; inPlace?: boolean } = {}): Promise<void> {
+    const first = !options.older && !options.refresh
+    const running = first ? this.firstReads.get(channelId) : undefined
+    if (running && !firstPageIn(this.data.messages[channelId])) return running
+    const read = this.readMessages(channelId, options)
+    if (first && !this.data.messages[channelId]?.list.length) {
+      this.firstReads.set(channelId, read)
+      const over = () => { if (this.firstReads.get(channelId) === read) this.firstReads.delete(channelId) }
+      read.then(over, over)
+    }
+    return read
+  }
+  private async readMessages(channelId: string, { older = false, refresh = false, inPlace = false }: { older?: boolean; refresh?: boolean; inPlace?: boolean }): Promise<void> {
     const epoch = this.accountEpoch
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
@@ -2102,7 +2121,6 @@ class Store {
   private initialPages = new Map<string, AbortController>()
   /** The chats the hub refused, and for whom (accountEpoch): whoever else asked for one draws no kept page of it either. */
   private refusedIn = new Map<string, number>()
-  refused = (channelId: string) => this.refusedIn.get(channelId) === this.accountEpoch
   private catchUpReads = new Map<string, { connection: number; abort: AbortController }>()
   private refreshAfter = new Set<string>()
   private currentReads = new Map<string, { connection: number; snapshot: number; gap: number; done: Promise<void> }>()

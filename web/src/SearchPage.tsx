@@ -23,7 +23,7 @@ import { memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, Roste
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { parentName } from './guests/frames.ts'
-import { byId, DM_GUILD, dmName, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, firstPageIn, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
@@ -516,14 +516,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     })
     return () => void off()
   }, [query, access, results])
-  const ahead = useRef<SearchResult | null>(null)
   useLayoutEffect(() => {
     const cancel = () => {
       request.current++
       setOpening(null)
       setRetry(null)
-      if (ahead.current) store.dropAhead(ahead.current.channel.id, ahead.current.message.id)
-      ahead.current = null
     }
     cancel()
     window.addEventListener('hashchange', cancel)
@@ -535,13 +532,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     setRetry(null)
     const id = r.channel.id
     const existing = store.data.messages[id]
-    const ready = !!existing && !existing.initialFailed && !existing.staleFrom
+    const ready = firstPageIn(existing) && !existing.staleFrom
     setOpening({ hit: r, from, ready })
-    if (ready) {
-      // His press has asked for the chat already (App.tsx): the message's stretch goes along.
-      if (existing.initialPending) store.windowAhead(id, (ahead.current = r).message.id)
-      return
-    }
+    if (ready) return
     const read = store.loadMessages(id, { refresh: !!existing?.initialFailed, inPlace: true })
     store.windowAhead(id, r.message.id)
     void read.then(() => {
@@ -564,12 +557,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     request.current++
     setOpening(null)
     if (!valid || store.data.accessVersion !== access) return store.dropAhead(hit.channel.id, hit.message.id)
-    ahead.current = null
-    if (page?.initialFailed || page?.staleFrom) {
-      store.dropAhead(hit.channel.id, hit.message.id)
-      if (store.refused(hit.channel.id)) return setDenied((old) => new Set(old).add(hit.channel.id))
-      return setRetry(hit)
-    }
+    if (page?.initialFailed || page?.staleFrom) return setRetry(hit)
     if (!page?.hasMore && !page?.list.some(m => m.id === hit.message.id && m.channel_id === hit.channel.id)) {
       setGone(old => new Set(old).add(hit.message.id))
       return

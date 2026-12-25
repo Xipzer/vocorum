@@ -131,14 +131,14 @@ test.skipIf(!ready)('a denied first page withdraws the hit instead of opening th
   } finally { await f.stop() }
 }, 30_000)
 
-for (const way of ['a search result', 'a link'] as const)
+for (const way of ['a search result', 'a link', 'a mention in the Inbox'] as const)
   test.skipIf(!ready)(`${way} in a chat not opened yet asks for the chat and for the message's place together, once each`, async () => {
     const f = await startFold()
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })
     try {
       const target = await f.demo.website.threads.create({ name: 'Seed trays' })
-      const seed = await target.send('Trellis checklist')
+      const seed = await target.send(`Trellis checklist <@${f.owner}>`)
       for (let i = 0; i < 160; i++) await target.send(`Tray ${i}`)
       const p = await f.page('desktop'), asked: string[] = []
       await p.route(`**/channels/${target.id}/messages?*`, async (route) => {
@@ -150,6 +150,10 @@ for (const way of ['a search result', 'a link'] as const)
       })
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       if (way === 'a link') await p.evaluate((to) => { location.hash = to }, `#/c/${target.id}/${seed.id}`)
+      else if (way === 'a mention in the Inbox') {
+        await p.locator('.inbox-button').click()
+        await p.locator(`.cm-main[data-opens="${target.id}"]`, { hasText: 'Trellis' }).click()
+      }
       else {
         await p.keyboard.press('Control+Shift+F')
         await p.locator('.search-page-field input').fill('Trellis')
