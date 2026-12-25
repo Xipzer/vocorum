@@ -37,6 +37,11 @@ test('query parsing', () => {
   expect(query).toMatchObject({ text: ['footer'], phrases: ['short turns'], from: ['kimaki'], in: ['general'], has: ['file'], mentionsMe: true })
   expect(query.before).toBe(Date.parse('2026-12-01T00:00:00Z'))
   expect(ftsExpression(query)).toBe('"footer"* AND "short turns"')
+
+  const day = parseQuery('during:2026-03-29', 'Europe/London')
+  expect([day.after, day.before]).toEqual([Date.parse('2026-03-29T00:00:00Z'), Date.parse('2026-03-29T23:00:00Z')])
+  expect(parseQuery('after:2026-07-01', 'Europe/London').after).toBe(Date.parse('2026-07-01T23:00:00Z'))
+  expect(parseQuery('before:2026-07-01', 'America/New_York').before).toBe(Date.parse('2026-07-01T04:00:00Z'))
   expect(ftsExpression(parseQuery('a"); DROP TABLE x; --'))).toBe('"a"* AND "DROP"* AND "TABLE"* AND "x"*')
 })
 
@@ -50,6 +55,12 @@ test('search finds text, phrases, components and files, with filters, and follow
   await phone.json(`/client/channels/${general.id}/messages`, { method: 'POST', json: { content: 'why is the footer missing?' } })
 
   expect((await search('footer')).total).toBe(2)
+
+  const local = (zone: string, at: number) => new Date(at + (zone === 'Pacific/Kiritimati' ? 14 : 0) * 3_600_000).toISOString().slice(0, 10)
+  for (const zone of ['Pacific/Kiritimati', 'Nowhere/Else']) {
+    const { total } = await phone.json(`/client/search?q=${encodeURIComponent(`footer during:${local(zone, Date.now())}`)}&zone=${encodeURIComponent(zone)}`)
+    expect(total).toBe(2)
+  }
   expect((await search('foot')).total).toBe(2)
   const phrase = await search('"no text"')
   expect(phrase.results.map((r: { message: { id: string } }) => r.message.id)).toEqual([answer.id])

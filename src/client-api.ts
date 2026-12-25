@@ -10,6 +10,7 @@ import { OPEN_ELSEWHERE_FEATURE } from './open-elsewhere.ts'
 import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, MACHINE_SERVICES_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { BIO_FEATURE } from './bio.ts'
+import { knownZone } from './schedule-contract.ts'
 import { MAKE_SERVER_FEATURE } from './settings.ts'
 import { BACKGROUND_FEATURE } from './thread-background.ts'
 import { STEPS_FEATURE } from './thread-steps.ts'
@@ -712,7 +713,7 @@ export class ClientApi {
       const query = new URL(req.url ?? '/', 'http://x').searchParams
       return send(200, await this.search(v, query.get('q') ?? '', {
         offset: Number(query.get('offset')) || 0, order: query.get('order') === 'oldest' ? 'oldest' : query.get('order') === 'relevance' ? 'relevance' : 'newest',
-        context: query.get('context') === '1',
+        context: query.get('context') === '1', zone: query.get('zone'),
         channelId: query.get('channel_id'), guildId: query.get('guild_id'),
       }))
     }
@@ -1362,7 +1363,7 @@ export class ClientApi {
     })
   }
 
-  async search(v: Viewer, q: string, options: { offset: number; order: 'newest' | 'oldest' | 'relevance'; context?: boolean; channelId?: string | null; guildId?: string | null }) {
+  async search(v: Viewer, q: string, options: { offset: number; order: 'newest' | 'oldest' | 'relevance'; context?: boolean; zone?: string | null; channelId?: string | null; guildId?: string | null }) {
     // The place the search was opened limits the channels searched. It is not
     // another in: term: those are alternatives, and the query has a size limit.
     const { channelId, guildId, offset, order } = options
@@ -1377,7 +1378,7 @@ export class ClientApi {
       if (channelId) within.add(channelId)
       for (const id of channels) if (!within.has(id)) channels.delete(id)
     }
-    const searched = await this.hub.search.search(q.slice(0, 500), { offset, order, userId: v.userId, channels, context: options.context })
+    const searched = await this.hub.search.search(q.slice(0, 500), { offset, order, userId: v.userId, channels, context: options.context, zone: options.zone && knownZone(options.zone) ? options.zone : null })
     const { total, results } = searched
     const found = await this.withChannels(v, results.map((r) => r.messageId))
     const snippets = new Map(results.map((r) => [r.messageId, r.snippet]))

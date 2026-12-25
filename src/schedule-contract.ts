@@ -68,6 +68,14 @@ export function knownZone(zone: string) {
   }
 }
 
+/** The instant at which the zone's clock reads `wall`, a time written as if it were UTC. One the clocks skip runs an hour on, one they repeat is the first. */
+export function instantAt(wall: number, zone: string) {
+  // The instants that could read it, by the zone's offset a day before and a day after: the earlier one that does, or
+  // for a skipped time the one by the old offset.
+  const [before, later] = [-86_400_000, 86_400_000].map((d) => wall - (wallClock(wall + d, zone) - (wall + d))) as [number, number]
+  return [before, later].filter((c) => wallClock(c, zone) === wall).sort((x, y) => x - y)[0] ?? before
+}
+
 // The first minute strictly after `after` that the expression matches, on the zone's clock when
 // one is given. A local time the clocks skip runs an hour on; one they repeat runs once.
 export function nextCron(expression: string, after: number, zone?: string | null): number | null {
@@ -76,10 +84,7 @@ export function nextCron(expression: string, after: number, zone?: string | null
   for (let wall = wallClock(after, zone), tries = 0; tries < 240; tries++) {
     const match = nextMatch(expression, wall)
     if (match === null) return null
-    // The instants that could read `match` on the zone's clock, by its offset a day before and a
-    // day after: the earlier one that does, or for a skipped time the one by the old offset.
-    const [before, later] = [-86_400_000, 86_400_000].map((d) => match - (wallClock(match + d, zone) - (match + d))) as [number, number]
-    const at = [before, later].filter((c) => wallClock(c, zone) === match).sort((x, y) => x - y)[0] ?? before
+    const at = instantAt(match, zone)
     if (at > after) return at
     wall = match
   }

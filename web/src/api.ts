@@ -845,7 +845,7 @@ export const api = {
     const { type, bytes } = await bytesOf(form)
     return post<Attachment>('/client/uploads', { 'content-type': type }, bytes, moved, signal)
   }, stop, LOST, stop && stillMs(file.size)),
-  search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
+  search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}${/(?:before|after|during):/i.test(q) ? '&zone=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone) : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
   services: () => call<{ available: boolean; services: Service[]; host?: ServicesHost; replicas?: ReplicaReports }>('/client/services'),
   startedPrograms: () => call<{ programs: StartedProgram[] }>('/client/services/programs'),

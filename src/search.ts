@@ -9,6 +9,7 @@ import { mediaType } from './media-type.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
+import { instantAt } from './schedule-contract.ts'
 import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import { modelWords } from './thread-model.ts'
 import { wholeAddress } from './whole-address.ts'
@@ -104,7 +105,8 @@ export type SearchQuery = {
 
 const DAY = 86_400_000
 
-export function parseQuery(input: string): SearchQuery {
+export function parseQuery(input: string, zone?: string | null): SearchQuery {
+  const starts = (day: number) => (zone ? instantAt(day, zone) : day)
   const query: SearchQuery = { text: [], phrases: [], from: [], in: [], has: [], mentionsMe: false, before: null, after: null }
   const tokens = input.match(/(\w+:"[^"]*"|\w+:\S+|"[^"]*"|\S+)/g) ?? []
   for (const token of tokens) {
@@ -123,11 +125,11 @@ export function parseQuery(input: string): SearchQuery {
       else if (key === 'has') query.has.push(value.toLowerCase())
       else if (key === 'mentions') query.mentionsMe ||= ['me', '@me'].includes(value.toLowerCase())
       else if (!Number.isNaN(day)) {
-        if (key === 'before') query.before = day
-        if (key === 'after') query.after = day + DAY
+        if (key === 'before') query.before = starts(day)
+        if (key === 'after') query.after = starts(day + DAY)
         if (key === 'during') {
-          query.after = day
-          query.before = day + DAY
+          query.after = starts(day)
+          query.before = starts(day + DAY)
         }
       }
       continue
@@ -471,9 +473,9 @@ export class SearchIndex {
     return [...ids]
   }
 
-  async search(input: string, { userId, channels, offset = 0, limit = 25, order = 'newest', context = false }: { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' | 'relevance'; context?: boolean }) {
+  async search(input: string, { userId, channels, offset = 0, limit = 25, order = 'newest', context = false, zone }: { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' | 'relevance'; context?: boolean; zone?: string | null }) {
     await this.settle()
-    const query = parseQuery(input)
+    const query = parseQuery(input, zone)
     const fts = ftsExpression(query)
     const scope = await this.channelScope(query.in)
     const held = query.has.flatMap((has) => HAS[has] ?? [])
