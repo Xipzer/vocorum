@@ -34,7 +34,7 @@ const SURFACES: Surface[] = [
   { name: 'machines', open: user('machines'), host: '.machines-panel', row: '.db-machine-words', control: '.db-machine-acts button', tab: '.machines-panel [role=tab]:not([aria-selected=true])' },
   { name: 'threads', open: page('Threads'), host: '.sheet-layer .sheet', row: '.thread-open', control: '.create-thread', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },
   { name: 'members', open: page(), host: '.sheet-layer .sheet', row: '.sheet-layer .member', control: '.invite-row', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },
-  { name: 'search', open: async (p) => { await p.locator('.phone-only-button[aria-label="Search messages"]').tap() }, host: '.search-panel', row: '.search-place', control: '.search-options', tab: '.search-panel .search-tab:not(.on)', full: true },
+  { name: 'search', open: async (p) => { await p.locator('.phone-only-button[aria-label="Search messages"]').tap() }, host: '.search-panel', row: '.search-panel .member', control: '.search-options', tab: '.search-panel .search-tab:not(.on)', full: true },
 ]
 
 async function seed(p: Page) {
