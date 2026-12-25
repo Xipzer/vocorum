@@ -25,6 +25,8 @@ export function loginError(e: unknown) {
   if (refused) return refused.note
   if (/challenge expired/i.test(message)) return 'That took too long. Try again.'
   if (/not enrolled or its device was revoked/i.test(message)) return 'This device was signed out. Pair it again with a new code.'
+  // A hub that broke off, or is just closing, and gave no reason: its number says nothing to him.
+  if (/^The hub answered \d+\.?$/.test(message)) return 'The hub could not do that now. Try again in a moment.'
   return failureText(e, 'Sign-in did not work. Try again.')
 }
 

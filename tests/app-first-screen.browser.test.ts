@@ -31,16 +31,17 @@ afterAll(async () => {
 })
 
 // The words the app rejects pair_by_code with, as a Tauri command does: a plain string.
-async function typeCode(said: string) {
+async function typeCode(said: string, by: 'code' | 'advanced' = 'code') {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
-  await ctx.addInitScript(`window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd) => { if (cmd === 'pair_by_code') throw ${JSON.stringify(said)}; return null } }`)
+  await ctx.addInitScript(`window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') throw ${JSON.stringify(said)}; return null } }`)
   await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'ios', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['scan', 'pair-code', 'pair-advanced'] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
   const p = await ctx.newPage()
   p.setDefaultTimeout(10_000)
   await p.goto(`http://localhost:${t.hub.port}/`)
-  await p.getByRole('button', { name: 'Enter code' }).click()
+  await p.getByRole('button', { name: by === 'code' ? 'Enter code' : 'Advanced setup' }).click()
   await p.getByLabel('Code').fill('ABC123')
+  if (by === 'advanced') await p.getByLabel('Hub address').fill('192.0.2.7')
   await p.getByRole('button', { name: 'Add this device' }).click()
   const alert = p.getByRole('alert')
   await alert.waitFor()
@@ -66,4 +67,21 @@ check('a hub that does not answer offers Advanced setup', async () => {
   const { text, advanced } = await typeCode('HUB_UNREACHABLE: the hub did not answer. Check the hub computer is on.')
   expect(text).toContain('Your hub did not answer.')
   expect(advanced).toBe(1)
+})
+
+check('an address where something else answers is said to be no hub, and nothing in Advanced setup points to itself', async () => {
+  const other = await typeCode('NOT_A_HUB: something answers at that address, but it is not a Vocorum hub. Check the address.')
+  expect(other.text).toContain('it is not a Vocorum hub. Check the hub name')
+  for (const said of ['HUB_UNREACHABLE: nothing answered at 192.0.2.7:47080.', 'NOT_A_HUB: something answers at that address.']) {
+    const { text, advanced } = await typeCode(said, 'advanced')
+    expect(text).toMatch(/Check .*the address and the setup port/)
+    expect(text).not.toContain('Advanced setup')
+    expect(advanced).toBe(0)
+  }
+})
+
+check('a hub that breaks off while it adds the device says to try again, not a number', async () => {
+  const { text } = await typeCode('The hub answered 421.')
+  expect(text).toContain('The hub could not do that now. Try again in a moment.')
+  expect(text).not.toContain('421')
 })

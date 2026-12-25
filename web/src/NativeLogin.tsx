@@ -36,10 +36,12 @@ const hubOf = (link: string) => {
 // Why quick setup failed, in plain words with its one fix. The app's errors start with one of
 // these words (the hub's own say which code problem it was; see web/src/login.ts). `then` is what
 // the screen offers next: the hub name field, or Advanced setup with everything kept.
-export const FAILURES: Record<string, { text: string; then?: 'hub' | 'advanced' | 'code' }> = {
+// `advanced`: the words in Advanced setup itself, where that is no way on.
+export const FAILURES: Record<string, { text: string; advanced?: string; then?: 'hub' | 'advanced' | 'code' }> = {
   NO_HUB: { text: 'This app did not find your hub by itself. Type the hub name shown under the code.', then: 'hub' },
   NOT_ON_TAILNET: { text: 'This device is not on your Tailscale network. Open Tailscale, sign in with the account your hub uses, then try again.' },
-  HUB_UNREACHABLE: { text: 'Your hub did not answer. Check the hub computer is on and online, or enter its address in Advanced setup.', then: 'advanced' },
+  HUB_UNREACHABLE: { text: 'Your hub did not answer. Check the hub computer is on and online, or enter its address in Advanced setup.', advanced: 'Nothing answered there. Check the hub computer is on and online, and that the address and the setup port are right.', then: 'advanced' },
+  NOT_A_HUB: { text: 'Something answers there, but it is not a Vocorum hub. Check the hub name: it is shown under the code.', advanced: 'Something answers there, but it is not a Vocorum hub. Check the address and the setup port.', then: 'hub' },
   NO_NETWORK: { text: 'This device is offline. Connect to Wi-Fi or mobile data, then try again.' },
   NO_CAMERA: { text: 'This device has no camera here. Enter the code instead.', then: 'code' },
   CAMERA_DENIED: { text: 'Vocorum may not use the camera. Allow it in Settings, Vocorum, Camera, or enter the code instead.', then: 'code' },
@@ -74,7 +76,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
     if (ofHubs) setError({ text: ofHubs })
     else if (kind === 'BAD_CODE') setError({ text: loginError(new Error(text.slice(kind.length + 2))) })
     else if (known) {
-      setError(known)
+      setError(step === 'advanced' && known.advanced ? { text: known.advanced } : known)
       if (known.then === 'hub') setHub((h) => h ?? '')
     } else if (text !== 'cancelled') setError({ text: loginError(new Error(kind ? text.slice(kind.length + 2) : text)), then: 'advanced' })
   }

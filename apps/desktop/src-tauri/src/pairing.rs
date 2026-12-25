@@ -7,7 +7,7 @@
 // enrolment port), and the CA fetched from the same place must match the fingerprint it states. A hub
 // this app knew must also match the CA it pinned. Places, in order: the name he typed (the "Hub name"
 // field), the hub this app knew, and on a computer the online Tailscale peers. Errors start with a
-// fixed word the page reads: hub-not-found, NOT_ON_TAILNET, HUB_UNREACHABLE, NO_NETWORK, CERT_MISMATCH, HUB_TOO_OLD,
+// fixed word the page reads: hub-not-found, NOT_ON_TAILNET, HUB_UNREACHABLE, NOT_A_HUB, NO_NETWORK, CERT_MISMATCH, HUB_TOO_OLD,
 // BAD_CODE (with the hub's own words), NO_CAMERA, CAMERA_DENIED.
 
 use std::time::Duration;
@@ -102,11 +102,15 @@ async fn tailscale_peers() -> Vec<String> {
   Vec::new()
 }
 
+const NO_HUB: &str = "NOT_A_HUB: something answers at that address, but it is not a Vocorum hub. Check the address.";
+
 // What one place answered.
 enum Answer {
   Hub(HubInfo, u16),
   // It answers on the setup port but has no /vocorum-hub.json: a hub from before codes.
   Old,
+  // Something else answers there: a router, another website.
+  NoHub,
   Nothing,
 }
 
@@ -115,14 +119,15 @@ async fn ask(client: &reqwest::Client, host: &str, port: u16) -> Answer {
   let Ok(r) = client.get(format!("http://{host}:{port}/vocorum-hub.json")).send().await else { return Answer::Nothing };
   if r.status() == reqwest::StatusCode::NOT_FOUND {
     let ca = client.get(format!("http://{host}:{port}/vocorum-ca.crt")).send().await;
-    return if ca.is_ok_and(|c| c.status().is_success()) { Answer::Old } else { Answer::Nothing };
+    return if ca.is_ok_and(|c| c.status().is_success()) { Answer::Old } else { Answer::NoHub };
   }
   if !r.status().is_success() {
-    return Answer::Nothing;
+    return Answer::NoHub;
   }
   match r.json::<HubInfo>().await {
     Ok(info) => Answer::Hub(info, port),
-    Err(_) => Answer::Nothing,
+    Err(error) if error.is_timeout() => Answer::Nothing,
+    Err(_) => Answer::NoHub,
   }
 }
 
@@ -191,27 +196,31 @@ pub async fn discover(code: &str, hint: Option<&str>, known: Option<&HubConfig>)
   let places = places(hint, known).await;
   // All at once: the first hub to answer is the one (a tailnet has one Vocorum hub per person).
   let mut asks = tokio::task::JoinSet::new();
-  for (host, port) in places.clone() {
+  let typed = hint.is_some_and(|h| !h.trim().is_empty());
+  for (at, (host, port)) in places.into_iter().enumerate() {
     let client = client.clone();
-    asks.spawn(async move { ask(&client, &host, port).await });
+    asks.spawn(async move { (typed && at == 0, ask(&client, &host, port).await) });
   }
   let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-  let mut old = false;
+  let (mut old, mut no_hub) = (false, false);
   while let Ok(Some(answer)) = tokio::time::timeout_at(deadline, asks.join_next()).await {
     match answer {
-      Ok(Answer::Hub(info, port)) => {
+      Ok((_, Answer::Hub(info, port))) => {
         let pinned = known.filter(|k| k.name == info.name.to_ascii_lowercase()).map(|k| k.ca_sha256.clone());
         return link_from(&info, port, &code, pinned.as_deref());
       }
-      Ok(Answer::Old) => old = true,
+      Ok((_, Answer::Old)) => old = true,
+      // Only of the place he named: other devices on his network may well have a website.
+      Ok((true, Answer::NoHub)) => no_hub = true,
       _ => {}
     }
   }
   if old {
     return Err("HUB_TOO_OLD: the hub answered but is too old for codes. Scan its QR code, or update the hub.".into());
   }
-  let typed = hint.is_some_and(|h| !h.trim().is_empty());
-  Err(if !tailnet && !typed {
+  Err(if no_hub {
+    NO_HUB.into()
+  } else if !tailnet && !typed {
     "NOT_ON_TAILNET: this device is not on a Tailscale network. Open Tailscale and sign in with the hub's account.".into()
   } else if typed || known.is_some() {
     "HUB_UNREACHABLE: the hub did not answer. Check the hub computer is on.".into()
@@ -246,6 +255,7 @@ pub async fn manual(m: &Manual) -> Result<(PairLink, String), String> {
       link_from(&info, port, &code, m.fingerprint.as_deref().filter(|f| !f.trim().is_empty()))
     }
     Answer::Old => Err("HUB_TOO_OLD: the hub answered but is too old for this. Use its pairing link, or update the hub.".into()),
+    Answer::NoHub => Err(NO_HUB.into()),
     Answer::Nothing => Err(format!("HUB_UNREACHABLE: nothing answered at {address}:{http}. Check the address and the setup port.")),
   }
 }
@@ -306,6 +316,27 @@ mod tests {
     assert_eq!(p.first().unwrap(), &("myhub".to_string(), 47999));
     let p = places(Some("http://10.0.0.2:47080/?code=X"), None).await;
     assert_eq!(p.first().unwrap(), &("10.0.0.2".to_string(), 47080));
+  }
+
+  #[tokio::test]
+  async fn a_website_that_is_no_hub_is_told_from_an_address_where_nothing_answers() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = site.local_addr().unwrap().port();
+    let answers = tokio::spawn(async move {
+      for (status, body) in [("200 OK", "<h1>Router</h1>"), ("302 Found", ""), ("404 Not Found", ""), ("404 Not Found", "")] {
+        let (mut to, _) = site.accept().await.unwrap();
+        let _ = to.read(&mut [0; 2048]).await;
+        let _ = to.write_all(format!("HTTP/1.1 {status}\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
+      }
+    });
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = client().unwrap();
+    for _ in 0..3 {
+      assert!(matches!(ask(&client, "127.0.0.1", port).await, Answer::NoHub));
+    }
+    answers.await.unwrap();
+    assert!(matches!(ask(&client, "127.0.0.1", port).await, Answer::Nothing));
   }
 
   #[test]
