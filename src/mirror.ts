@@ -225,6 +225,7 @@ export class Mirror {
   // machine's hub threads. Each hub thread must be a thread of the machine's servers; a copy the
   // hub already has must sit in the same channel, or have come from Discord in the same server.
   // `server`: the Discord server the copy is in, which decides who can read it (thread-reading.ts).
+  // Of several, those refused are named in `refused` and the others count; one alone is answered with its status.
   private async threadCopies(machine: string, body: Record<string, unknown>) {
     const list = Array.isArray(body['copies']) ? body['copies'] : null
     if (!list || list.length > 1000) throw new HttpError(400, 'copies must be a list of up to 1000 {copy, thread}')
@@ -234,9 +235,9 @@ export class Mirror {
     }
     const pairs = list.map((p, i) => ({ copy: id((p as Record<string, unknown>)?.['copy'], `copies[${i}].copy`), thread: id((p as Record<string, unknown>)?.['thread'], `copies[${i}].thread`), server: (p as Record<string, unknown>)['server'] === undefined ? null : id((p as Record<string, unknown>)['server'], `copies[${i}].server`) }))
     let added = 0
+    const refused: { copy: string; thread: string; message: string }[] = []
     const servers = new Map<string, string | null>()
-    for (const { copy, thread, server } of pairs) {
-      if (copy === thread) continue
+    const link = async ({ copy, thread, server }: (typeof pairs)[number]) => {
       const hubThread = await this.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, guildId: true, parentId: true } })
       if (!hubThread || !THREAD_TYPES.has(hubThread.type)) throw new HttpError(404, `Unknown hub thread ${thread}`)
       await this.ownGuild(machine, hubThread.guildId)
@@ -249,13 +250,20 @@ export class Mirror {
       added += done.rowsAffected
       if (server) await this.hub.store.db.execute({ sql: 'UPDATE thread_copies SET server = ? WHERE copy = ? AND thread = ? AND server IS NOT ?', args: [server, copy, thread, server] })
     }
+    for (const pair of pairs) {
+      if (pair.copy === pair.thread) continue
+      await link(pair).catch((error: unknown) => {
+        if (pairs.length === 1 || !(error instanceof HttpError)) throw error
+        refused.push({ copy: pair.copy, thread: pair.thread, message: error.message })
+      })
+    }
     // The row on Discord can come in before the link. The machine names all its copies at every hello, so what is missed here goes then.
     // Only Discord's own row, in the server of the hub thread (its channel can be another one there): not one made here that has an echo there.
     const known = await this.prisma.message.findMany({ where: { id: { in: [...servers.keys()] }, type: MessageType.ThreadCreated }, select: { id: true, type: true, channel: { select: { guildId: true } } } })
     const notices = await this.copyNotices(known.filter((m) => m.channel.guildId === servers.get(m.id)))
     const from = await this.origins([...notices.keys()])
     for (const [id, origin] of from) if (notices.has(id) && 'origin' in origin) await this.withMessage(id, () => this.deleteMessage(machine, id))
-    return { copies: pairs.length, added }
+    return { copies: pairs.length - refused.length, added, ...(refused.length && { refused }) }
   }
 
   private async checkedChannel(machine: string | null, channel: DiscordChannel) {

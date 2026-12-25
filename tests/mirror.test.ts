@@ -260,6 +260,10 @@ test('a thread moved to another channel here takes no second copy of what Discor
   expect(await words()).toEqual(['before the move'])
   // Made here, or in another server: no copy of a thread in another channel.
   expect((await pair(made)).status).toBe(409)
+  // Among others it is named, and the others count.
+  const [fine, unknown] = ['931000000000000036', '999999999999999999']
+  const several = await put('/thread-copies', { copies: [{ copy: made, thread: now }, { copy: fine, thread: unknown }, { copy: fine, thread: now }] })
+  expect([several.status, await several.json()]).toEqual([200, { copies: 1, added: 1, refused: [{ copy: made, thread: now, message: expect.stringContaining('another channel') }, { copy: fine, thread: unknown, message: expect.stringContaining('Unknown hub thread') }] }])
   const admin = { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
   for (const [path, body] of [['guild', { id: '931000000000000036', name: 'Elsewhere too' }], ['channels', [{ id: room, guild_id: '931000000000000036', name: 'room', type: 0 }, { id: foreign, guild_id: '931000000000000036', parent_id: room, name: 'Lamp', type: 11 }]]] as const) expect((await fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: admin, body: JSON.stringify(body) })).status).toBe(200)
   expect((await pair(foreign)).status).toBe(409)
