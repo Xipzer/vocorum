@@ -18,8 +18,8 @@ const MAX_ALL = 12_000_000
 const MAX_HELD_ONE = 512 * 512 * 4
 const MAX_HELD = 16_000_000
 
-/** `sure`: the hub says these bytes are that version for good. Others are looked at again once a start. */
-type Kept = { owner: string; path: string; src: string; type: string; bytes: ArrayBuffer; sure: boolean }
+/** `sure`: the hub says these bytes are that version for good. Others are looked at again once a start, by their `tag`. */
+type Kept = { owner: string; path: string; src: string; type: string; bytes: ArrayBuffer; sure: boolean; tag?: string }
 // `image`: held where there is room, so that the browser has it decoded and an element made for the same address shows it at once.
 type Face = Kept & { url: string; image?: HTMLImageElement }
 
@@ -144,7 +144,8 @@ export function keepFace(src: string) {
     await ready
     was = faces.get(path)
     if (!current() || (was?.src === src && was.sure)) return
-    const answer = await fetch(src, { credentials: 'same-origin', ...(was?.src === src && { cache: 'no-cache' as const }) })
+    const answer = await fetch(src, { credentials: 'same-origin', ...(was?.src === src && (was.tag ? { headers: { 'if-none-match': was.tag } } : { cache: 'no-cache' as const })) })
+    if (answer.status === 304) return void tries.delete(src)
     const type = answer.headers.get('content-type') ?? ''
     // No longer there, or not for him any more.
     if ([401, 403, 404].includes(answer.status) && current()) {
@@ -153,15 +154,15 @@ export function keepFace(src: string) {
       return
     }
     if (!answer.ok || !type.startsWith('image/')) throw new Error('No picture')
-    const bytes = await answer.arrayBuffer(), sure = /\bimmutable\b/.test(answer.headers.get('cache-control') ?? '')
+    const bytes = await answer.arrayBuffer(), sure = /\bimmutable\b/.test(answer.headers.get('cache-control') ?? ''), tag = answer.headers.get('etag') ?? undefined
     if (!current() || bytes.byteLength > MAX_ONE) return
-    const face = await draw({ owner: who, path, src, type, bytes, sure })
+    const face = await draw({ owner: who, path, src, type, bytes, sure, tag })
     // Asked here, with nothing waited for before it is counted: many arrive together on a first start.
     const all = [...faces.values()].reduce((n, f) => n + (f.path === path ? 0 : f.bytes.byteLength), bytes.byteLength)
     if (!current() || all > MAX_ALL) return release(face)
     tries.delete(src)
     put(face)
-    await change((store) => { if (current()) store.put({ owner: who, path, src, type, bytes, sure } satisfies Kept) })
+    await change((store) => { if (current()) store.put({ owner: who, path, src, type, bytes, sure, tag } satisfies Kept) })
   })().catch(() => {
     if (!current()) return
     looked.delete(src)

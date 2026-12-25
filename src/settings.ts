@@ -119,13 +119,16 @@ export class Settings {
   }
 
   // An address that names the picture's own bytes (`v`, their hash) never gives others, so it is kept for good. The hash of
-  // someone brought over from Discord is Discord's, set before the picture arrives: that one is asked for again.
+  // someone brought over from Discord is Discord's, set before the picture arrives: that one is asked for again, by the tag
+  // of the bytes the device has, and unchanged it is not sent again.
   serveImage(req: http.IncomingMessage, res: http.ServerResponse, file: string) {
     if (!fs.existsSync(file)) throw new HttpError(404, 'No image')
     const data = fs.readFileSync(file)
     const v = new URL(req.url ?? '/', 'http://localhost').searchParams.get('v')
-    const own = v !== null && v === imageHash(data)
-    res.writeHead(200, { 'content-type': imageType(data) ?? 'application/octet-stream', 'cache-control': `private, max-age=${own ? '31536000, immutable' : '86400'}`, 'x-content-type-options': 'nosniff' })
+    const hash = imageHash(data), etag = `"${hash}"`
+    const headers = { etag, 'cache-control': `private, max-age=${v === hash ? '31536000, immutable' : '86400'}`, 'x-content-type-options': 'nosniff' }
+    if (String(req.headers['if-none-match'] ?? '').split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)) return void res.writeHead(304, headers).end()
+    res.writeHead(200, { ...headers, 'content-type': imageType(data) ?? 'application/octet-stream' })
     res.end(data)
   }
 

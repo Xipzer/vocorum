@@ -1,7 +1,7 @@
 // The small pictures of people, machines and servers are kept on the device (kept-faces.ts): a second start draws them in
 // its first frame and asks for none of them again, a start with no hub draws them too, a new picture takes the place of the
 // old one with no letter between, and what he may no longer see, or a sign-out, takes them off the device.
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, ready, signedContext, startFold, type Fold } from './fold-kit.ts'
 import { memberDevice } from './helpers.ts'
@@ -104,6 +104,38 @@ test.skipIf(!behaviour)('a second start draws the faces at once and asks for non
     expect(asked).toEqual([])
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('a picture whose version is not its bytes (brought over from Discord) is asked about at a start, and sent again only when it is another', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    expect(await put(p, `/client/guilds/${guild()}/icon`, await picture(p, '#00c000'))).toBe(200)
+    await f.hub.store.setGuildIcon(guild(), 'a_discordsown')
+    await f.hub.refreshGuilds()
+    const answers: number[] = [], { settings } = f.hub, serve = settings.serveImage
+    settings.serveImage = function (req, res, file) {
+      serve.call(settings, req, res, file)
+      if (file.includes('guild-icon')) answers.push(res.statusCode)
+    }
+    onTestFinished(() => { settings.serveImage = serve })
+    await p.reload()
+    await expect.poll(() => onDevice(p)).toContainEqual(expect.stringContaining('a_discordsown'))
+    answers.length = 0
+    await p.reload()
+    await expect.poll(() => answers).toEqual([304])
+    await expect.poll(() => colour(p, '.rail-item[data-rail-server] .rail-guild img')).toBe('0,192,0')
+    // Others now, under the same version.
+    expect(await put(p, `/client/guilds/${guild()}/icon`, await picture(p, '#0000c0'))).toBe(200)
+    await f.hub.store.setGuildIcon(guild(), 'a_discordsown')
+    await f.hub.refreshGuilds()
+    await p.reload()
+    await expect.poll(() => colour(p, '.rail-item[data-rail-server] .rail-guild img')).toBe('0,0,192')
+  } finally {
+    await f.hub.store.setGuildIcon(guild(), null)
+    await f.hub.refreshGuilds()
+    await p.context().close()
+  }
+}, 60_000)
 
 test.skipIf(!behaviour)('a new picture comes behind the old one, a picture taken away goes, and a sign-out leaves none', async () => {
   const p = await f.page('desktop')
