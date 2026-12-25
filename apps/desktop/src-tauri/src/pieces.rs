@@ -10,9 +10,11 @@
 // FRESH after it came, however often it is read; all go once nothing was read for REST, and when this device leaves its hub.
 // A request that says anything of its own to the hub, as one in a look at the hub as a guest does, never comes here (protocol.rs).
 
-use crate::homes::Home;
+use crate::hub::HubError;
+use crate::line::Carried;
 use reqwest::{header, header::HeaderMap, header::HeaderValue, StatusCode};
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -196,40 +198,42 @@ impl Pieces {
   }
 }
 
-async fn fetch(home: Home, path: String, index: u64, piece: Arc<Piece>) {
+/// Has a piece come in, with the hub's answer to `ask` for its bytes.
+async fn fetch<A: Future<Output = Result<Carried, HubError>>>(ask: impl FnOnce(HeaderMap) -> A, index: u64, piece: Arc<Piece>) {
   let range = format!("bytes={}-{}", index * PIECE, (index + 1) * PIECE - 1);
   let asked = HeaderMap::from_iter([(header::RANGE, HeaderValue::from_str(&range).expect("digits"))]);
-  if let Some(hub) = home.hub() {
-    if let Ok(mut answer) = hub.send(reqwest::Method::GET, &path, asked, bytes::Bytes::new()).await {
-      let size = answer.headers().get(header::CONTENT_RANGE).and_then(total);
-      if let (StatusCode::PARTIAL_CONTENT, Some(size)) = (answer.status(), size) {
-        piece.begins(size, answer.headers().clone());
-        while let Ok(Some(bytes)) = answer.chunk().await {
-          if piece.over() {
-            return;
-          }
-          piece.adds(&bytes);
+  if let Ok(mut answer) = ask(asked).await {
+    let size = answer.headers().get(header::CONTENT_RANGE).and_then(total);
+    if let (StatusCode::PARTIAL_CONTENT, Some(size)) = (answer.status(), size) {
+      piece.begins(size, answer.headers().clone());
+      while let Ok(Some(bytes)) = answer.chunk().await {
+        if piece.over() {
+          return;
         }
+        piece.adds(&bytes);
       }
     }
   }
   piece.ends();
 }
 
-/// A part of an attachment, with the hub's own headers for it.
-pub async fn part(home: &Home, path: &str, range: &str) -> Option<(HeaderMap, Vec<u8>)> {
-  let (start, end) = wanted(range)?;
-  home.pieces.sweep();
-  let (head, bytes) = home
-    .pieces
-    .read(path, start, end, |index, piece| {
-      tauri::async_runtime::spawn(fetch(home.clone(), path.to_string(), index, piece));
-    })
-    .await?;
-  let mut headers = head.headers;
-  headers.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
-  headers.insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{}/{}", start + bytes.len() as u64 - 1, head.total)).ok()?);
-  Some((headers, bytes))
+impl Pieces {
+  /// A part of a file, with the hub's own headers for it. `ask` asks the hub for the file with these headers.
+  pub async fn part<A>(&self, path: &str, range: &str, ask: impl Fn(HeaderMap) -> A + Clone + Send + 'static) -> Option<(HeaderMap, Vec<u8>)>
+  where
+    A: Future<Output = Result<Carried, HubError>> + Send + 'static,
+  {
+    let (start, end) = wanted(range)?;
+    self.sweep();
+    let come = |index, piece| {
+      tauri::async_runtime::spawn(fetch(ask.clone(), index, piece));
+    };
+    let (head, bytes) = self.read(path, start, end, come).await?;
+    let mut headers = head.headers;
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
+    headers.insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes {start}-{}/{}", start + bytes.len() as u64 - 1, head.total)).ok()?);
+    Some((headers, bytes))
+  }
 }
 
 #[cfg(test)]

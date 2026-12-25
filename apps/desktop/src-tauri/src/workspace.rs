@@ -30,6 +30,7 @@ use crate::hub::HubError;
 use crate::homes::{shell, Home};
 use crate::kept::{page_of, Copy, Kept, ONE};
 use crate::line::Carried;
+use crate::pieces::Pieces;
 use crate::protocol::Answer;
 
 pub const SCHEME: &str = "hubws";
@@ -155,8 +156,17 @@ async fn fetch(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
     let (hub, url) = (hub.clone(), url.clone());
     async move { hub.asked(|http| http.request(method.clone(), &url).headers(headers.clone())).await }
   };
-  let headers = FORWARD.iter().filter_map(|name| Some((header::HeaderName::from_static(name), request.headers().get(*name)?.clone()))).collect();
-  answer(&home.kept, &pairing, address, method, headers, ask).await
+  let headers: HeaderMap = FORWARD.iter().filter_map(|name| Some((header::HeaderName::from_static(name), request.headers().get(*name)?.clone()))).collect();
+  let get = || answer(&home.kept, &home.pieces, &pairing, address, method.clone(), headers.clone(), ask.clone());
+  if request.headers().contains_key(header::RANGE) && home.pieces.played(address) {
+    return crate::protocol::until_back(home, get).await;
+  }
+  get().await
+}
+
+/// One of a page's own files: its number stands last.
+fn is_part(path: &str) -> bool {
+  page_of(path).is_some() && path.split('/').nth(4).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) && path.split('/').count() == 5
 }
 
 /// How the hub lets a file be kept.
@@ -173,8 +183,7 @@ enum Keep {
 /// for those is how the hub gets to say that the link has ended or the page is gone.
 fn keeps(address: &str, headers: &HeaderMap) -> Option<Keep> {
   let path = address.split('?').next().unwrap_or_default();
-  let part = page_of(path).is_some() && path.split('/').nth(4).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) && path.split('/').count() == 5;
-  if !part && !path.starts_with("/kit/") {
+  if !is_part(path) && !path.starts_with("/kit/") {
     return None;
   }
   let rule = headers.get(header::CACHE_CONTROL)?.to_str().ok()?.to_ascii_lowercase();
@@ -267,9 +276,9 @@ fn of_hub(response: &Carried) -> HeaderMap {
   RETURN.iter().chain([&policy]).filter_map(|name| Some((header::HeaderName::from_static(name), response.headers().get(*name)?.clone()))).collect()
 }
 
-async fn answer<F>(kept: &Arc<Kept>, pairing: &str, address: &str, method: Method, headers: HeaderMap, ask: impl Fn(Method, HeaderMap) -> F + Send + 'static) -> Response<Cow<'static, [u8]>>
+async fn answer<F>(kept: &Arc<Kept>, pieces: &Pieces, pairing: &str, address: &str, method: Method, mut headers: HeaderMap, ask: impl Fn(Method, HeaderMap) -> F + Clone + Send + 'static) -> Response<Cow<'static, [u8]>>
 where
-  F: Future<Output = Result<Carried, HubError>> + Send,
+  F: Future<Output = Result<Carried, HubError>> + Send + 'static,
 {
   let reads = method == Method::GET;
   if reads {
@@ -282,6 +291,17 @@ where
         tauri::async_runtime::spawn(async move { ask_behind(&kept, pairing, &address, ask(Method::GET, still)).await });
       }
       return from_copy(address, copy, &headers);
+    }
+    // A film or sound as it plays (pieces.rs).
+    let range = headers.get(header::RANGE).filter(|_| is_part(address.split('?').next().unwrap_or_default())).and_then(|r| r.to_str().ok()).map(str::to_string);
+    if let Some(range) = range {
+      let ask = ask.clone();
+      if let Some((said, bytes)) = pieces.part(address, &range, move |headers| ask(Method::GET, headers)).await {
+        return told(address, StatusCode::PARTIAL_CONTENT, &said, bytes);
+      }
+      if let Some(range) = crate::protocol::capped_range(&range).and_then(|r| HeaderValue::try_from(r).ok()) {
+        headers.insert(header::RANGE, range);
+      }
     }
   }
   let away = |words| {
@@ -405,6 +425,7 @@ mod tests {
 
   struct Device {
     kept: Arc<Kept>,
+    pieces: Pieces,
     hub: Arc<Fake>,
     line: Arc<Line>,
     at: String,
@@ -434,7 +455,7 @@ mod tests {
         let _ = rustls::crypto::ring::default_provider().install_default();
         reqwest::Client::builder().no_proxy().build().map_err(|e| e.to_string())
       });
-      Device { kept, hub, line: Arc::new(line.unwrap()), at, pairing }
+      Device { kept, pieces: Pieces::default(), hub, line: Arc::new(line.unwrap()), at, pairing }
     }
 
     async fn asks(&self, method: Method, address: &str, headers: &[(&'static str, &str)]) -> Response<Cow<'static, [u8]>> {
@@ -447,7 +468,7 @@ mod tests {
         }
       };
       let headers = headers.iter().map(|(name, value)| (header::HeaderName::from_static(name), HeaderValue::try_from(*value).unwrap())).collect();
-      answer(&self.kept, self.pairing, address, method, headers, ask).await
+      answer(&self.kept, &self.pieces, self.pairing, address, method, headers, ask).await
     }
 
     async fn gets(&self, address: &str) -> Vec<u8> {
@@ -600,6 +621,30 @@ mod tests {
       assert_eq!(said(&device.asks(Method::GET, &at, &[("range", range)]).await), (200, None, file.clone()), "{range}");
     }
     assert!(device.hub.asked().is_empty());
+  }
+
+  #[tokio::test]
+  async fn a_film_that_plays_is_asked_for_by_pieces_and_never_whole() {
+    let device = Device::new(Arc::new(Kept::with(None, 0)), "one").await;
+    let (at, film) = (part(0), noise(6 << 20));
+    device.hub.has(&at, film.clone());
+    let mut read = Vec::new();
+    while read.len() < 1 << 20 {
+      let range = format!("bytes={}-{}", read.len(), read.len() + 9_999);
+      let answer = device.asks(Method::GET, &at, &[("range", &range)]).await;
+      assert_eq!((answer.status(), answer.headers()["content-security-policy"].to_str().unwrap()), (StatusCode::PARTIAL_CONTENT, "default-src 'none'; sandbox"));
+      read.extend_from_slice(answer.body());
+    }
+    assert!(read == film[..read.len()]);
+    let asked = device.hub.asked();
+    assert!(asked.len() <= 9 && asked.iter().all(|(_, status, size)| *status == 206 && *size < 300_000), "{asked:?}");
+    // From here to the end, as a player begins: a part of it, not six megabytes at once.
+    let open = device.asks(Method::GET, &at, &[("range", "bytes=0-")]).await;
+    assert_eq!(open.headers()["content-range"].to_str().unwrap(), "bytes 0-4194303/6291456");
+    // The link has ended: the hub's own word, and no piece of before.
+    device.pieces.forget();
+    device.hub.gone(&at);
+    assert_eq!(device.asks(Method::GET, &at, &[("range", "bytes=0-9")]).await.status(), StatusCode::NOT_FOUND);
   }
 
   #[tokio::test]

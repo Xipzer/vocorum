@@ -316,6 +316,11 @@ fn features_on(os: &str) -> Vec<&'static str> {
     words.extend(WITH_AN_APPROVAL_KEY);
   }
   words.extend(if os == "ios" { ON_IOS } else { ON_DESKTOP });
+  // "workspace-films": a film or sound of a Workspace page plays from its own address, by parts (workspace.rs). WebKit on Linux
+  // plays nothing from an address of the app's own.
+  if os != "linux" {
+    words.push("workspace-films");
+  }
   // "dock": the docked chats are in this build (dock.rs: the dock_ commands).
   if cfg!(feature = "dock") {
     words.push("dock");
@@ -402,7 +407,8 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }
 
-fn capped_range(value: &str) -> Option<String> {
+/// An open end is given one: the web view takes an answer whole.
+pub fn capped_range(value: &str) -> Option<String> {
   let spec = value.strip_prefix("bytes=")?;
   let (start, end) = spec.split_once('-')?;
   if !end.is_empty() || spec.contains(',') {
@@ -434,9 +440,14 @@ async fn asked(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   if !plays {
     return proxy(home, request).await;
   }
+  until_back(home, || proxy(home, request.clone())).await
+}
+
+/// For what a player goes on with: the answer once the hub is there again, for as long as this device is on the same one.
+pub async fn until_back<T, A: std::future::Future<Output = Response<T>>>(home: &Home, ask: impl Fn() -> A) -> Response<T> {
   let device = || home.hub().filter(|hub| !hub.config.signed_out).map(|hub| hub.config.device_id.clone());
   let was = device();
-  until_there(WAITS, AGAIN, || proxy(home, request.clone()), || device() == was).await
+  until_there(WAITS, AGAIN, ask, || device() == was).await
 }
 
 const WAITS: Duration = Duration::from_secs(5 * 60);
@@ -574,7 +585,12 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   }
   // A film or sound as it plays (pieces.rs).
   if let Some(range) = playing(&method, &path, &headers) {
-    if let Some((said, bytes)) = crate::pieces::part(home, &path_and_query, range).await {
+    let (of, address) = (home.clone(), path_and_query.clone());
+    let ask = move |range| {
+      let (of, address) = (of.clone(), address.clone());
+      async move { of.hub().ok_or_else(|| HubError::Other("Not signed in".into()))?.send(reqwest::Method::GET, &address, range, bytes::Bytes::new()).await }
+    };
+    if let Some((said, bytes)) = home.pieces.part(&path_and_query, range, ask).await {
       return passed(StatusCode::PARTIAL_CONTENT, &said).body(Cow::Owned(bytes)).unwrap();
     }
   }
@@ -690,7 +706,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon", "add-computer", "export-file"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon", "add-computer", "export-file", "workspace-films"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));
