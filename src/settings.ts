@@ -326,8 +326,8 @@ export class Settings {
       // app: the app the device last connected with ({version, build, platform, ui, at}), when it said;
       // its ui is what the shell would serve. loaded: the bundle a page last said it drew ({seq, commit, at}).
       // added_on: the device whose code let it in, if one did; it may be gone.
-      // invited: the people who were invited on it and can come in, or are in.
-      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), ...(loaded.has(d.id) && { loaded: loaded.get(d.id) }), ...(addedOn.has(d.id) && { added_on: addedOn.get(d.id) }), ...(invited.has(d.id) && { invited: invited.get(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
+      // invited: the people who were invited on it and can come in, or are in. passes: how many made on it still open (passes.ts).
+      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), ...(loaded.has(d.id) && { loaded: loaded.get(d.id) }), ...(addedOn.has(d.id) && { added_on: addedOn.get(d.id) }), ...(invited.has(d.id) && { invited: invited.get(d.id) }), ...(this.hub.passes.madeOn(d.id) && { passes: this.hub.passes.madeOn(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
     }
   }
 

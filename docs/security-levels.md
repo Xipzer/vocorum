@@ -19,7 +19,7 @@ What you get from level 2 up, without doing anything:
 - **Private network only.** The hub answers on one private address and only to the networks you allow.
 - **Its own certificate authority.** The hub's names never appear in public certificate logs.
 - **One passkey per device.** Lose a phone and you sign out that device alone (Settings, Devices): its alerts, calls, terminal and the codes it made for
-  other devices end at once, and you are told which devices were added and which people were invited on it. What it had already loaded stays on it until it
+  other devices end at once, and you are told which devices were added, which people were invited and how many passes were made on it. What it had already loaded stays on it until it
   asks the hub again.
 - **One account per person.** People you invite see only the servers and channels you give them. See "Invite a friend" in [Daily use](daily-use.md).
 - **Agents ask first.** Your admin agent can look, but changes to people, roles and channels wait for you to approve each one with your passkey.

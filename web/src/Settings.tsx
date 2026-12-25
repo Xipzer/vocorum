@@ -905,7 +905,11 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   // Whoever held a lost device could have let another one in.
   const named = (names: string[]) => `${new Intl.ListFormat('en').format(names)} ${names.length === 1 ? 'was' : 'were'}`
   const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${named(names)} added on it: sign ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
-  const invited = (from: DeviceInfo[]) => { const names = [...new Set(from.flatMap((d) => d.invited ?? []))]; return names.length ? ` ${named(names)} invited on ${from.length === 1 ? 'it' : 'them'}: if that wasn’t you, remove them.` : '' }
+  const invited = (from: DeviceInfo[]) => {
+    const names = [...new Set(from.flatMap((d) => d.invited ?? []))], passes = from.reduce((n, d) => n + (d.passes ?? 0), 0), on = from.length === 1 ? 'it' : 'them'
+    return (names.length ? ` ${named(names)} invited on ${on}: if that wasn’t you, remove them.` : '') +
+      (passes ? ` ${passes === 1 ? 'A pass was' : `${passes} passes were`} made on ${on}: if that wasn’t you, end ${passes === 1 ? 'it' : 'them'} in Passes.` : '')
+  }
   const row = (d: NonNullable<typeof devices>[number]) => (
     <div key={d.id} className="settings-list-row">
       {renaming === d.id ? (

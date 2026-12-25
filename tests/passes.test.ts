@@ -300,6 +300,29 @@ test('what his agent writes for a friend is read by nobody with a pass: not befo
   expect([messages.map((m: any) => m.content), more]).toEqual([['Now something else, after decline.', 'Now something else, after send.'], true])
 })
 
+test('the device a pass was made on says how many still open', { timeout: 60_000 }, async () => {
+  const id = await thread(sam, 'Made on'), of = async () => (await sam.owner.json('/client/devices')).devices.find((d: any) => d.current).passes
+  const was = await of()
+  expect(was).toBeUndefined()
+  const a = await make(sam, id), b = await make(sam, id)
+  expect(await of()).toBe(2)
+  await post(sam.owner, `/client/passes/${a.pass.id}`, undefined, 'DELETE')
+  expect(await of()).toBe(1)
+  // To nobody but the page of devices.
+  expect(JSON.stringify(await passOf(sam, b.pass.id))).not.toContain((await sam.owner.json('/client/devices')).devices[0].id)
+})
+
+test('ten of friends are in use at most, and one that ended meanwhile takes no room', { timeout: 90_000 }, async () => {
+  const chat = await thread(mia, 'Full'), id = await thread(sam, 'Many'), passes = mia.t.hub.passes as any, links = [], made = []
+  for (let i = 0; i < 10; i++) { const p = await make(sam, id); made.push(p.pass.id); links.push(p.link) }
+  for (const link of links) expect((await write(mia, chat, link)).status).toBe(200)
+  const { link } = await make(lee, await thread(lee, 'Eleventh'))
+  expect((await write(mia, chat, link)).body.error).toContain('10 passes of friends are in use')
+  await post(sam.owner, `/client/passes/${made[0]}`, undefined, 'DELETE')
+  expect((await write(mia, chat, link)).status).toBe(200)
+  expect([...passes.carried.values()].filter((c: any) => c.state !== 'ended')).toHaveLength(10)
+})
+
 test('a second Vocorum with the same link ends it for both', { timeout: 60_000 }, async () => {
   const p = await used('Two hands'), chat = await thread(lee, 'Lee looks')
   const sent = await write(lee, chat, p.link)

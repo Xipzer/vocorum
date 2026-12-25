@@ -54,7 +54,7 @@ type Why = 'time' | 'you' | 'two' | 'left' | 'gone' | 'off'
 type Line = { at: number; what: 'took' | 'read' | 'asked' | 'answered' | 'declined' | 'stopped'; text?: string }
 // `kind` model: it opens no thread but the model that is lent; `tag` stands before all its friend sends, `days` counts what he used.
 // `secret` (its hash) is gone when it ended, `key` once the other hub has heard so, or a day later. `peer`: what the link names it by. `hub`: the key of the one hub that took it.
-type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; byItself?: boolean; log: Line[]; kind?: 'model'; tag?: string; days?: Record<string, Used> }
+type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; byItself?: boolean; log: Line[]; kind?: 'model'; tag?: string; days?: Record<string, Used>; on?: string }
 type Ask = { id: string; pass: string; theirs: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; byItself?: boolean; answer: string | null; reason: string | null; machine: string | null; message: string | null; askedAt: number; endedAt: number | null }
 // A friend's pass used here. `missed`: how often in a row nobody answered whether it stands. `id` stands for his thread, as a number of this hub's own. `chats`: where it was pasted.
 type Carried = { id: string; peer: string; relay: string; key: string | null; secret: string | null; by: string; chats: string[]; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; working: boolean; why: string | null; madeAt: number; endsAt: number; endedAt: number | null; open: string | null; kind?: 'model'; token?: string; tokens?: number; missed?: number }
@@ -244,7 +244,7 @@ export class Passes {
       const [found] = (await this.hub.shares.found({ kind: 'thread', ids: [threadId] }, () => false)).items
       if (found && (found.places || found.friends)) return { found: { places: found.places, friends: found.friends, names: found.names } }
     }
-    return this.given({ thread: threadId, from: now ? Date.now() : null })
+    return this.given({ thread: threadId, from: now ? Date.now() : null, on: v.device.id })
   }
 
   private async given(more: Partial<Pass>) {
@@ -265,8 +265,11 @@ export class Passes {
     if (!this.lent) throw new HttpError(409, 'No model is set that could be lent')
     if (!(this.lent.tokens >= LENT.least)) throw new HttpError(409, `${this.lent.name} takes ${this.lent.tokens.toLocaleString('en')} tokens at a time. A friend’s agent needs at least ${LENT.least.toLocaleString('en')}.`)
     this.room()
-    return this.given({ kind: 'model', tag: crypto.randomBytes(9).toString('base64url'), endsAt: FAR, days: {} })
+    return this.given({ kind: 'model', tag: crypto.randomBytes(9).toString('base64url'), endsAt: FAR, days: {}, on: v.device.id })
   }
+
+  /** How many that still open were made on this device. */
+  madeOn(device: string) { return [...this.passes.values()].filter((p) => p.on === device && !p.endedAt).length }
 
   private room() { if ([...this.passes.values()].filter((p) => !p.endedAt).length >= PASS_LIMITS.alive) throw new HttpError(409, `${PASS_LIMITS.alive} passes are alive. End one first.`) }
 
@@ -565,7 +568,10 @@ export class Passes {
     let c = [...this.carried.values()].find((x) => x.peer === peer)
     if (c?.state === 'ended') throw new HttpError(409, 'This pass has ended. Ask for a new one. Nothing was sent.')
     if (!c) {
-      if ([...this.carried.values()].filter((x) => x.state !== 'ended').length >= PASS_LIMITS.alive) throw new HttpError(409, `${PASS_LIMITS.alive} passes of friends are in use. Stop one first. Nothing was sent.`)
+      const inUse = () => [...this.carried.values()].filter((x) => x.state !== 'ended')
+      // One that has ended meanwhile takes no room: they are asked once an hour only.
+      if (inUse().length >= PASS_LIMITS.alive) await Promise.race([Promise.all(inUse().map((x) => this.glance(x.id))), new Promise((ok) => setTimeout(ok, REACH).unref())])
+      if (inUse().length >= PASS_LIMITS.alive) throw new HttpError(409, `${PASS_LIMITS.alive} passes of friends are in use. Stop one first. Nothing was sent.`)
       const madeAt = Date.now()
       c = { id: generateSnowflake(), peer, relay, key: crypto.randomBytes(32).toString('hex'), secret: secret.toString('base64url'), by: v.userId, chats: [], name: kind ? 'A friend’s model' : 'A friend’s thread', owner: '', state: 'reaching', working: false, why: null, madeAt, endsAt: madeAt + PASS_LIMITS.mostUnused, endedAt: null, open: null, ...(kind && { kind, token: crypto.randomBytes(24).toString('base64url') }) }
     }
