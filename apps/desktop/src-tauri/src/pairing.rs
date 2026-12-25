@@ -3,7 +3,7 @@
 // `scan_qr`; `pair` (lib.rs) takes what the scanner read or a vocorum://pair link.
 //
 // A typed code carries no certificate fingerprint, so the hub is found and trusted on first use:
-// each place it may be is asked for GET http://<host>:<httpPort>/vocorum-hub.json (the hub's plain
+// each place it may be is asked for GET http://<host>:<setup port>/vocorum-hub.json (the hub's plain
 // enrolment port), and the CA fetched from the same place must match the fingerprint it states. A hub
 // this app knew must also match the CA it pinned. Places, in order: the name he typed (the "Hub name"
 // field), and then nowhere else; or the hub this app knew and, on a computer, the online Tailscale peers. Errors start with a
@@ -16,8 +16,19 @@ use serde::Deserialize;
 
 use crate::hub::{HubConfig, PairLink};
 
-/// The hub's plain enrolment port when nothing else is known (src/cli.ts).
-const HTTP_PORT: u16 = 47080;
+/// The setup ports a hub may be on when nothing else is known, the newest first. All are asked, side by side. The page
+/// (pair-link.ts) reads the same file.
+fn setup_ports() -> &'static [u16] {
+  #[derive(Deserialize)]
+  struct Usual {
+    setup: u16,
+  }
+  static PORTS: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| {
+    let usual: Vec<Usual> = serde_json::from_str(include_str!("../../../../src/hub-ports.json")).expect("hub-ports.json is a list of ports");
+    usual.iter().map(|u| u.setup).collect()
+  });
+  &PORTS
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,38 +51,31 @@ pub fn clean_code(code: &str) -> Result<String, String> {
   Ok(code)
 }
 
-// Where the hub may be, best first, without repeats.
-async fn places(hint: Option<&str>, known: Option<&HubConfig>) -> Vec<(String, u16)> {
-  let mut out: Vec<(String, u16)> = Vec::new();
-  let mut add = |host: String, port: u16| {
-    let host = host.trim().trim_end_matches('.').to_string();
-    if !host.is_empty() && !out.iter().any(|(h, p)| *h == host && *p == port) {
-      out.push((host, port));
-    }
+// "myhub", "myhub:48080" or an address, also out of a web address: the host, and the port he gave.
+fn named(hint: &str) -> (String, Option<u16>) {
+  let hint = hint.trim().trim_start_matches("http://").trim_start_matches("https://").split('/').next().unwrap_or("");
+  let (host, port) = match hint.strip_prefix('[').and_then(|h| h.split_once(']')) {
+    Some((host, rest)) => (host, rest.strip_prefix(':')),
+    None => hint.split_once(':').filter(|(_, port)| !port.contains(':')).map_or((hint, None), |(host, port)| (host, Some(port))),
   };
-  if let Some(hint) = hint.map(str::trim).filter(|h| !h.is_empty()) {
-    // "myhub", "myhub:47080", or an address; a typed setup address works too.
-    let hint = hint.trim_start_matches("http://").trim_start_matches("https://").split('/').next().unwrap_or("").to_string();
-    match hint.rsplit_once(':').and_then(|(h, p)| p.parse::<u16>().ok().map(|p| (h.to_string(), p))) {
-      // The port he knows may be the one the hub itself is on, as his browser shows it.
-      Some((host, port)) if !host.contains(':') => {
-        add(host.clone(), port);
-        add(host, HTTP_PORT);
-      }
-      _ => add(hint, HTTP_PORT),
-    }
-    // He named the hub: another one that answers sooner must never be given his code.
-    return out;
-  }
-  if let Some(known) = known {
-    add(known.address.clone(), HTTP_PORT);
-    add(known.name.clone(), HTTP_PORT);
-  }
+  (host.trim().trim_end_matches('.').to_string(), port.and_then(|p| p.parse().ok()))
+}
+
+// The hub he named, and no other: one that answers sooner must never be given his code. The port he gave may be the setup
+// page's or, as his browser shows it, the hub's own, so the usual setup ports are asked beside it.
+fn places_named(host: &str, port: Option<u16>) -> Vec<(String, u16)> {
+  let usual = setup_ports().iter().copied().filter(|p| Some(*p) != port);
+  port.into_iter().chain(usual).map(|port| (host.to_string(), port)).collect()
+}
+
+// Where the hub may be when he named none, without repeats.
+async fn places(known: Option<&HubConfig>) -> Vec<(String, u16)> {
+  let mut hosts: Vec<String> = known.iter().flat_map(|k| [k.address.clone(), k.name.trim_end_matches('.').to_string()]).collect();
   #[cfg(desktop)]
-  for host in tailscale_peers().await {
-    add(host, HTTP_PORT);
-  }
-  out
+  hosts.extend(tailscale_peers().await);
+  let mut seen = std::collections::HashSet::new();
+  hosts.retain(|host| !host.is_empty() && seen.insert(host.clone()));
+  hosts.iter().flat_map(|host| places_named(host, None)).collect()
 }
 
 // The online peers of this computer's tailnet, by address (Tailscale's own CLI; none if it is not there).
@@ -205,13 +209,19 @@ pub async fn discover(code: &str, hint: Option<&str>, known: Option<&HubConfig>)
   if !online {
     return Err("NO_NETWORK: this device is not connected to a network.".into());
   }
-  find(&code, places(hint, known).await, hint.is_some_and(|h| !h.trim().is_empty()), known, tailnet).await
+  let (info, port) = match hint.map(named).filter(|(host, _)| !host.is_empty()) {
+    Some((host, port)) => find(places_named(&host, port), Some(port), known, tailnet).await?,
+    None => find(places(known).await, None, known, tailnet).await?,
+  };
+  let pinned = known.filter(|k| k.name == info.name.to_ascii_lowercase()).map(|k| k.ca_sha256.clone());
+  link_from(&info, port, &code, pinned.as_deref())
 }
 
-/// `typed`: he named the hub, and these are its places alone.
-async fn find(code: &str, places: Vec<(String, u16)>, typed: bool, known: Option<&HubConfig>, tailnet: bool) -> Result<(PairLink, String), String> {
+/// The one hub at these places, and the setup port it answered on. `named`: he named the hub, with this port if he gave one,
+/// and these are its places alone.
+async fn find(places: Vec<(String, u16)>, named: Option<Option<u16>>, known: Option<&HubConfig>, tailnet: bool) -> Result<(HubInfo, u16), String> {
   let client = client()?;
-  let named = places.first().filter(|_| typed).map(|(_, port)| *port);
+  let (typed, given) = (named.is_some(), named.flatten());
   // All at once: the first hub to answer is the one (a tailnet has one Vocorum hub per person).
   let mut asks = tokio::task::JoinSet::new();
   for (host, port) in places {
@@ -222,11 +232,8 @@ async fn find(code: &str, places: Vec<(String, u16)>, typed: bool, known: Option
   let (mut old, mut no_hub) = (false, false);
   while let Ok(Some(answer)) = tokio::time::timeout_at(deadline, asks.join_next()).await {
     match answer {
-      // One computer may run two hubs: that at the usual setup port is the one he named only when it is on the port he gave.
-      Ok(Answer::Hub(info, port)) if named.is_none_or(|named| port == named || info.port == named) => {
-        let pinned = known.filter(|k| k.name == info.name.to_ascii_lowercase()).map(|k| k.ca_sha256.clone());
-        return link_from(&info, port, code, pinned.as_deref());
-      }
+      // One computer may run two hubs: that at a usual setup port is the one he named only when it is on the port he gave.
+      Ok(Answer::Hub(info, port)) if given.is_none_or(|given| port == given || info.port == given) => return Ok((info, port)),
       Ok(Answer::Old) => old = true,
       // Only of the place he named: other devices on his network may well have a website.
       Ok(Answer::NoHub) if typed => no_hub = true,
@@ -263,19 +270,17 @@ pub async fn manual(m: &Manual) -> Result<(PairLink, String), String> {
   if !online {
     return Err("NO_NETWORK: this device is not connected to a network.".into());
   }
-  let http = m.http_port.unwrap_or(HTTP_PORT);
-  let address = m.address.trim().trim_start_matches("http://").trim_start_matches("https://").trim_end_matches('/').to_string();
-  match ask(&client()?, &address, http).await {
-    Answer::Hub(mut info, port) => {
-      if let Some(p) = m.port {
-        info.port = p;
-      }
-      link_from(&info, port, &code, m.fingerprint.as_deref().filter(|f| !f.trim().is_empty()))
-    }
-    Answer::Old => Err("HUB_TOO_OLD: the hub answered but is too old for this. Use its pairing link, or update the hub.".into()),
-    Answer::NoHub => Err(NO_HUB.into()),
-    Answer::Nothing => Err(format!("HUB_UNREACHABLE: nothing answered at {address}:{http}. Check the address and the setup port.")),
+  let (host, beside) = named(&m.address);
+  let port = m.port.or(beside);
+  let (mut info, http) = match m.http_port {
+    Some(http) => find(vec![(host, http)], Some(None), None, true).await?,
+    None => find(places_named(&host, port), Some(port), None, true).await?,
+  };
+  // With the setup port given too, the other one can only be the hub's own.
+  if let Some(port) = m.port.filter(|_| m.http_port.is_some()) {
+    info.port = port;
   }
+  link_from(&info, http, &code, m.fingerprint.as_deref().filter(|f| !f.trim().is_empty()))
 }
 
 /// The name this device gives itself: the computer's name on a desktop, "iPad" or "iPhone" on iOS.
@@ -328,21 +333,31 @@ mod tests {
     assert!(clean_code("ab").unwrap_err().starts_with("BAD_CODE"));
   }
 
-  #[tokio::test]
-  async fn the_typed_hub_name_comes_first_with_its_port() {
-    let p = places(Some("myhub:47999"), None).await;
-    assert_eq!(p.first().unwrap(), &("myhub".to_string(), 47999));
-    let p = places(Some("http://10.0.0.2:47080/?code=X"), None).await;
-    assert_eq!(p.first().unwrap(), &("10.0.0.2".to_string(), 47080));
-    let p = places(Some("https://myhub:47443/"), None).await;
-    assert_eq!(p, [("myhub".to_string(), 47443), ("myhub".to_string(), 47080)]);
+  #[test]
+  fn a_hub_is_asked_at_every_usual_setup_port_beside_the_port_he_gave() {
+    assert_eq!(setup_ports(), [17080, 47080]);
+    let asked = |hint: &str| {
+      let (host, port) = named(hint);
+      places_named(&host, port).into_iter().map(|(h, p)| format!("{h} {p}")).collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(asked("myhub"), "myhub 17080, myhub 47080");
+    assert_eq!(asked("myhub:47999"), "myhub 47999, myhub 17080, myhub 47080");
+    assert_eq!(asked("https://myhub:47443/"), "myhub 47443, myhub 17080, myhub 47080");
+    assert_eq!(asked("https://myhub:17443/"), "myhub 17443, myhub 17080, myhub 47080");
+    assert_eq!(asked("http://203.0.113.7:47080/?code=X"), "203.0.113.7 47080, 203.0.113.7 17080");
+    assert_eq!(asked("2001:db8::1"), "2001:db8::1 17080, 2001:db8::1 47080");
+    assert_eq!(asked("[2001:db8::1]:48443"), "2001:db8::1 48443, 2001:db8::1 17080, 2001:db8::1 47080");
   }
 
   #[tokio::test]
-  async fn a_code_with_a_hub_named_goes_to_no_other_hub() {
+  async fn the_hub_this_app_knew_is_asked_at_every_usual_setup_port() {
     let known: HubConfig = serde_json::from_value(serde_json::json!({ "name": "old.example.com", "address": "203.0.113.7", "port": 47443, "caDer": "", "caSha256": "ab", "keyId": "k", "deviceId": "d", "deviceName": "this computer" })).unwrap();
-    assert!(places(None, Some(&known)).await.contains(&("203.0.113.7".to_string(), HTTP_PORT)));
-    assert_eq!(places(Some("myhub"), Some(&known)).await, [("myhub".to_string(), HTTP_PORT)]);
+    let asked = places(Some(&known)).await;
+    for host in ["203.0.113.7", "old.example.com"] {
+      for port in setup_ports() {
+        assert_eq!(asked.iter().filter(|(h, p)| h == host && p == port).count(), 1);
+      }
+    }
   }
 
   #[tokio::test]
@@ -387,10 +402,10 @@ mod tests {
     let router = site("<h1>Router</h1>".into(), Duration::ZERO).await;
     // A port nobody listens on, as the first of the two that are asked.
     let nobody = ("127.0.0.1".to_string(), std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port());
-    let said = |typed| find("ABC123", vec![nobody.clone(), router.clone()], typed, None, true);
-    assert!(said(true).await.err().unwrap().starts_with("NOT_A_HUB"));
+    let said = |named| find(vec![nobody.clone(), router.clone()], named, None, true);
+    assert!(said(Some(None)).await.err().unwrap().starts_with("NOT_A_HUB"));
     // One he did not name is some device of his, not his hub.
-    assert!(said(false).await.err().unwrap().starts_with("hub-not-found"));
+    assert!(said(None).await.err().unwrap().starts_with("hub-not-found"));
   }
 
   fn hub(name: &str, port: u16) -> String {
@@ -401,7 +416,8 @@ mod tests {
   async fn of_two_hubs_on_one_computer_the_code_goes_to_the_one_on_the_port_he_gave() {
     let slow = Duration::from_millis(300);
     let (his, other) = (site(hub("his.example.com", 48443), slow).await, site(hub("other.example.com", 47443), Duration::ZERO).await);
-    let found = |places: Vec<(String, u16)>| async { find("ABC123", places, true, None, true).await.map(|(link, _)| link.name) };
+    // As `places_named` puts them: the port he gave first.
+    let found = |places: Vec<(String, u16)>| async { let given = places[0].1; find(places, Some(Some(given)), None, true).await.map(|(info, _)| info.name) };
     assert_eq!(found(vec![his.clone(), other.clone()]).await.unwrap(), "his.example.com");
     // The port his browser shows, where nothing answers a setup question: the hub at the usual place says that it is its own.
     let silent = |port| ("127.0.0.2".to_string(), port);

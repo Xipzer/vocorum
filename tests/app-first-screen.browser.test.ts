@@ -119,7 +119,9 @@ check('Advanced setup takes the port typed into the address, and a pasted web ad
   const asked = await s.add()
   expect(asked).toContain('203.0.113.7"')
   expect(asked).toContain('48443')
-  expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['203.0.113.7', '48443', '47080'])
+  expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['203.0.113.7', '48443', ''])
+  // What he did not say the app finds out: it asks at every port a hub usually has.
+  expect(asked).toContain('"httpPort":null')
   await s.p.locator('#adv-hub').fill('')
   await s.paste('#adv-hub', 'http://box.example.com:48080/')
   expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['box.example.com', '48443', '48080'])
@@ -184,18 +186,31 @@ check('the setup port given in quick setup is the setup port in Advanced setup, 
   const all = async () => [await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]
   await s.paste('#pairing-code', 'http://box:48080/')
   await to('Advanced setup')
-  expect(await all()).toEqual(['box', '47443', '48080'])
+  expect(await all()).toEqual(['box', '', '48080'])
   await to('Quick setup')
   await to('Enter code')
   expect(await of('#pairing-hub')).toBe('box:48080')
   // Typed there it means the same; the port his browser shows is the app's own.
   await s.p.locator('#pairing-hub').fill('box:49080')
   await to('Advanced setup')
-  expect(await all()).toEqual(['box', '47443', '49080'])
-  await to('Quick setup')
-  await to('Enter code')
-  await s.p.locator('#pairing-hub').fill('box:47443')
-  await to('Advanced setup')
-  expect(await all()).toEqual(['box', '47443', '49080'])
+  expect(await all()).toEqual(['box', '', '49080'])
   await s.close()
+})
+
+check('a usual port goes to its own field, whichever hub it is from', async () => {
+  for (const [app, setup] of [['17443', '17080'], ['47443', '47080']] as const) {
+    for (const [typed, port, httpPort] of [[`box:${app}`, app, ''], [`box:${setup}`, '', setup]] as const) {
+      const s = await screen('Enter code'), of = (id: string) => s.p.locator(id).inputValue()
+      await s.paste('#pairing-code', `${typed === `box:${app}` ? 'https' : 'http'}://${typed}/`)
+      expect(await of('#pairing-hub')).toBe(typed)
+      await s.p.getByRole('button', { name: 'Advanced setup' }).click()
+      expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['box', port, httpPort])
+      await s.close()
+      const a = await screen('Advanced setup')
+      await a.p.locator('#adv-hub').fill(typed)
+      await a.p.locator('#adv-code').fill('ABC123')
+      expect([await a.p.locator('#adv-port').inputValue(), await a.p.locator('#adv-http').inputValue()]).toEqual([port, httpPort])
+      await a.close()
+    }
+  }
 })

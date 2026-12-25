@@ -1,3 +1,5 @@
+import usual from '../../src/hub-ports.json' with { type: 'json' }
+
 // What the app's pairing takes from a scanned QR code: the app's own link, or the hub's setup page
 // address with the code and the hub's fingerprint in it (what Add a device shows).
 export function pairLinkOf(text: string): string | null {
@@ -26,3 +28,12 @@ export function hubAddressOf(text: string): { host: string; port: string | null;
 
 /** Whether a pasted text can be a code, or a part of one. */
 export const canBeCode = (text: string) => /^[a-z0-9]{1,10}$/i.test(text.replace(/[\s-]/g, ''))
+
+/** A port a hub may be on when nobody says otherwise: its own, or its setup page's. */
+export const usualPort = (port: string): 'app' | 'setup' | null => {
+  const at = usual.find((u) => u.app === Number(port) || u.setup === Number(port))
+  return at ? (at.setup === Number(port) ? 'setup' : 'app') : null
+}
+
+/** A host with its port, as `hubAddressOf` reads it. */
+export const withPort = (host: string, port: string | null) => (port ? `${host.includes(':') ? `[${host}]` : host}:${port}` : host)

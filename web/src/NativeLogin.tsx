@@ -11,7 +11,7 @@ import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
-import { canBeCode, hubAddressOf, pairLinkOf } from './pair-link.ts'
+import { canBeCode, hubAddressOf, pairLinkOf, usualPort, withPort } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -20,8 +20,6 @@ type Step = 'start' | 'code' | 'advanced'
 
 // "ABC123", "abc 123" or "ABC-123" all read as ABC123.
 // The app's camera, by the name of either app build.
-// The hub's setup page, unless he says otherwise (src/cli.ts).
-const SETUP_PORT = '47080'
 const YES_LINK = 'pair-link-yes'
 const canScan = () => appCan('scan') || appCan('scan-qr')
 
@@ -61,8 +59,9 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   // One set of fields for both ways, so switching keeps what was typed.
   const [code, setCode] = useState('')
   const [hub, setHub] = useState<string | null>(null)
-  const [port, setPort] = useState('47443')
-  const [httpPort, setHttpPort] = useState(SETUP_PORT)
+  // Empty: the app asks at the ports a hub usually has.
+  const [port, setPort] = useState('')
+  const [httpPort, setHttpPort] = useState('')
   const [fingerprint, setFingerprint] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -152,12 +151,12 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const shown = typed.length > 3 && typed.length <= 6 ? `${typed.slice(0, 3)} ${typed.slice(3)}` : typed
   const type = (text: string) => setCode(pairLinkOf(text) ? text.trim() : clean(text).slice(0, 10))
   // The address and the ports as they are with this text for the address: a port in it goes to its own field, where he sees it.
-  // http:// is the setup page's. Without either word it is the port the app talks on, unless it is the setup port that stands there,
-  // or it was given in quick setup, whose one field takes the setup port.
+  // http:// is the setup page's. Without either word it is the port the app talks on, unless it is known as a setup port. One given
+  // in quick setup, whose one field takes both, is the setup port unless it is known as the other.
   const placed = (text: string, quick = false) => {
     const at = hubAddressOf(text)
     if (!at) return null
-    const setup = at.web === 'http' || (!at.web && (at.port === httpPort || (quick && at.port !== port)))
+    const setup = at.web === 'http' || (!at.web && (at.port === httpPort || usualPort(at.port ?? '') === 'setup' || (quick && at.port !== port && usualPort(at.port ?? '') !== 'app')))
     return { hub: at.host, port: (!setup && at.port) || port, httpPort: (setup && at.port) || httpPort, code: at.code }
   }
   const place = (text: string, quick = false) => {
@@ -185,8 +184,8 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
     const at = /^\s*https?:/i.test(text) ? hubAddressOf(text) : null
     if (!at) return fail('NO_CODE: ')
     place(text)
-    // Quick setup has one field for the place, with the setup page's port in it.
-    if (step !== 'advanced' && at.web === 'http' && at.port) setHub(`${at.host}:${at.port}`)
+    // Quick setup has one field for the place, with the port in it.
+    if (step !== 'advanced') setHub(withPort(at.host, at.port))
     if (!at.code) setMoved(`That is your hub's address, so it is under ${step === 'advanced' ? 'Hub address' : 'Hub'} now. The code is the 6 characters shown under the QR code.`)
   }
   const go = (next: Step) => {
@@ -194,7 +193,10 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
     setStep(next)
     if (!hub?.trim()) return
     if (next === 'advanced') place(hub, true)
-    else if (step === 'advanced' && httpPort && httpPort !== SETUP_PORT && /^[^:]+$/.test(hub.trim())) setHub(`${hub.trim()}:${httpPort}`)
+    else if (step === 'advanced') {
+      const at = placed(hub)
+      if (at) setHub(withPort(at.hub, at.httpPort || at.port))
+    }
   }
   // Advanced: a link carries everything; a code goes to the address given, checked against the
   // fingerprint when there is one.
@@ -204,7 +206,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       const at = placed(hub ?? '')
       if (!at) throw new Error('NOT_AN_ADDRESS: ')
       place(hub ?? '')
-      await pairAppAdvanced({ address: at.hub, port: Number(at.port) || 47443, httpPort: Number(at.httpPort) || 47080, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
+      await pairAppAdvanced({ address: at.hub, port: Number(at.port) || null, httpPort: Number(at.httpPort) || null, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
     })
   const quiet = (label: string, next: Step) => (
     <button className="link-button login-help" onClick={() => go(next)}>
@@ -297,13 +299,13 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
                     <label className="login-label" htmlFor="adv-port">
                       Port
                     </label>
-                    <input id="adv-port" className="code-input link" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+                    <input id="adv-port" className="code-input link" inputMode="numeric" placeholder="Optional" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
                   </div>
                   <div>
                     <label className="login-label" htmlFor="adv-http">
                       Setup port
                     </label>
-                    <input id="adv-http" className="code-input link" inputMode="numeric" value={httpPort} onChange={(e) => setHttpPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+                    <input id="adv-http" className="code-input link" inputMode="numeric" placeholder="Optional" value={httpPort} onChange={(e) => setHttpPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
                   </div>
                 </div>
                 <label className="login-label" htmlFor="adv-fp">
