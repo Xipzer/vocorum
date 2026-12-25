@@ -255,11 +255,12 @@ test('a second Vocorum with the same link ends it for both', { timeout: 60_000 }
   expect(await read(mia, p.chat, p.id)).toMatchObject({ status: 409, body: { error: expect.stringContaining('has ended') } })
 })
 
-test('End is at once, and the key is gone', { timeout: 60_000 }, async () => {
+test('End is at once, and the key is gone when the friend has heard it', { timeout: 60_000 }, async () => {
   const p = await used('Short'), hub = sam.t.hub
   expect((await sam.owner.fetch(`/client/passes/${p.pass.id}`, { method: 'DELETE' })).status).toBe(204)
   expect((await read(mia, p.chat, p.id)).status).toBe(409)
-  expect((hub.passes as any).passes.get(p.pass.id)).toMatchObject({ key: null, secret: null, why: 'you' })
+  expect((hub.passes as any).passes.get(p.pass.id)).toMatchObject({ secret: null, why: 'you' })
+  await waitFor(() => (hub.passes as any).passes.get(p.pass.id).key === null, { timeout: 20_000 })
   expect((await mia.owner.json('/client/passes')).friends.find((c: any) => c.id === p.id)).toMatchObject({ state: 'ended' })
   expect((await write(mia, p.chat, p.link)).status).toBe(409)
 })

@@ -34,7 +34,10 @@ tried again before the program starts.
 - It belongs to the first Vocorum that uses it. From then on that one is known by its key. A second one with the same link within
   that first day ends the pass, as nobody can say which was meant.
 - The owner is told when it is taken, by the name the other Vocorum gives itself, which is no proof.
-- End, the switch in Settings, Passes, or the end of the thread end it at once: its key is wiped and its program stopped.
+- End, the switch in Settings, Passes, or the end of the thread end it at once: nothing is read, asked or answered by it any more.
+- The Vocorum that used it hears so when it asks, and it asks once an hour, and at its start. Until then, a day at most, the ended pass
+  keeps its key and its program, and says that one word to that one Vocorum. Then the key is wiped and the program stopped; with the
+  switch at once. A lent model has no last day: when two weeks of asking reached nobody, it is over at the friend's.
 - `passes.db` is in no backup and no copy, and a restore deletes the one that is there: a hub put back has no pass, so none that
   ended comes alive again. Of a friend's thread only its name is kept elsewhere, so an old message still says whose it was;
   it goes with the last message that shows it.

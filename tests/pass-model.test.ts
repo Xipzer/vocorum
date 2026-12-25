@@ -251,12 +251,57 @@ test('the friend’s bot hears that the list changed, and nothing of what stands
     await waitFor(() => heard.length === 1)
     expect(await models()).toBe(before + 1)
     await sam.owner.fetch(`/client/passes/${l.pass.id}`, { method: 'DELETE' })
-    // His hub does not ask all day whether it is still lent: it hears it at the next use.
+    // His hub asks once an hour whether it is still lent, and hears it at the next use.
     expect(await said(await ask(l))).toMatchObject({ status: 400, body: { error: { type: 'gone' } } })
     await waitFor(() => heard.length === 2)
     expect(await models()).toBe(before)
     expect(heard).toEqual([{}, {}])
   } finally { await bot.destroy() }
+})
+
+test('ended while nobody asked, it leaves the friend’s list by itself, also after a restart of both', { timeout: 90_000 }, async () => {
+  const l = await lend(mia), [his, hers] = [sam.t.hub.passes as any, mia.t.hub.passes as any], row = () => his.passes.get(l.pass.id)
+  await hers.shut(l.m.id)
+  expect((await sam.owner.fetch(`/client/passes/${l.pass.id}`, { method: 'DELETE' })).status).toBe(204)
+  await his.stop(); await his.start()
+  // Ended is ended for everybody else: they hear nothing, and he hears only that.
+  expect(row()).toMatchObject({ why: 'you', secret: null, key: expect.any(String) })
+  for (const op of ['look', 'open', 'give']) expect(await his.hear(l.pass.id, 'f'.repeat(64), { op })).toEqual({ ok: false })
+  const offered = () => hers.lentHere().models.some((m: { id: string }) => m.id === l.m.id)
+  expect(offered()).toBe(true)
+  await hers.stop(); hers.tried.clear(); await hers.start()
+  await waitFor(() => !offered(), { timeout: 30_000 })
+  expect(hers.carried.get(l.m.id)).toMatchObject({ state: 'ended', why: 'ended', key: null })
+  await waitFor(() => row().key === null && !his.roads.has(l.pass.id), { timeout: 20_000 })
+})
+
+test('a friend who never asks again: the key is gone after a day', { timeout: 60_000 }, async () => {
+  const l = await lend(mia), his = sam.t.hub.passes as any
+  await (mia.t.hub.passes as any).shut(l.m.id)
+  await sam.owner.fetch(`/client/passes/${l.pass.id}`, { method: 'DELETE' })
+  await his.sweep()
+  expect(his.passes.get(l.pass.id).key).not.toBeNull()
+  his.passes.set(l.pass.id, { ...his.passes.get(l.pass.id), endedAt: Date.now() - 25 * 60 * 60_000 })
+  await his.sweep()
+  expect(his.passes.get(l.pass.id).key).toBeNull()
+  expect(his.roads.has(l.pass.id)).toBe(false)
+})
+
+test('a model whose hub answers nothing for two weeks is over, one missed look is not', { timeout: 60_000 }, async () => {
+  const l = await lend(mia), hers = mia.t.hub.passes as any, look = hers.to, now = () => hers.carried.get(l.m.id)
+  hers.to = async () => null
+  try {
+    await hers.glance(l.m.id)
+    expect(now()).toMatchObject({ state: 'open', missed: 1 })
+    hers.carried.set(l.m.id, { ...now(), missed: 14 * 24 - 2 })
+    hers.to = look
+    await hers.glance(l.m.id)
+    expect(now()).toMatchObject({ state: 'open', missed: 0 })
+    hers.to = async () => null
+    hers.carried.set(l.m.id, { ...now(), missed: 14 * 24 - 1 })
+    await hers.glance(l.m.id)
+    expect(now()).toMatchObject({ state: 'ended', why: 'away' })
+  } finally { hers.to = look }
 })
 
 test('a model’s pass opens no thread, and a thread’s pass no model', { timeout: 40_000 }, async () => {

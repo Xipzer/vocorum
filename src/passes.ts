@@ -38,7 +38,10 @@ export const PASS_LIMITS = { alive: 10, unused: DAY, mostUnused: DAY, lasts: DAY
 // A model is lent until one of the two ends it.
 const FAR = Date.UTC(9999, 0)
 const ENDED = 'This pass has ended. The user can ask for a new one'
-const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, SOON = 3 * 60_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
+const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, SOON = 3 * 60_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
+// Whoever used a pass is told for a day that it ended, and asks once an hour. A model has no last day: when two weeks of
+// asking reached nobody, it is over.
+const TOLD = DAY, ASKS = HOUR, LOST = 14 * 24
 const LINK = /vocorum-pass:([A-Za-z0-9_-]{40,600})/g
 // What is copied: the link, with words for a person who gets it in a messenger. The friend's hub takes both out (`take`).
 const passText = (link: string) => `A pass to one of my agents. Paste this whole message into a chat with your own agent in Vocorum. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
@@ -49,11 +52,11 @@ const WORDS = /A pass to (?:one of my agents|my own model)\.\s+Paste this whole 
 type Why = 'time' | 'you' | 'two' | 'left' | 'gone' | 'off'
 type Line = { at: number; what: 'took' | 'read' | 'asked' | 'answered' | 'declined' | 'stopped'; text?: string }
 // `kind` model: it opens no thread but the model that is lent; `tag` stands before all its friend sends, `days` counts what he used.
-// `key`, `secret` (its hash) are gone when it ended. `peer`: what the link names it by. `hub`: the key of the one hub that took it.
+// `secret` (its hash) is gone when it ended, `key` once the other hub has heard so, or a day later. `peer`: what the link names it by. `hub`: the key of the one hub that took it.
 type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; byItself?: boolean; log: Line[]; kind?: 'model'; tag?: string; days?: Record<string, Used> }
 type Ask = { id: string; pass: string; theirs: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; byItself?: boolean; answer: string | null; reason: string | null; machine: string | null; message: string | null; askedAt: number; endedAt: number | null }
-// A friend's pass used here. `id` stands for his thread, as a number of this hub's own. `chats`: where it was pasted.
-type Carried = { id: string; peer: string; relay: string; key: string | null; secret: string | null; by: string; chats: string[]; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; working: boolean; why: string | null; madeAt: number; endsAt: number; endedAt: number | null; open: string | null; kind?: 'model'; token?: string; tokens?: number }
+// A friend's pass used here. `missed`: how often in a row nobody answered whether it stands. `id` stands for his thread, as a number of this hub's own. `chats`: where it was pasted.
+type Carried = { id: string; peer: string; relay: string; key: string | null; secret: string | null; by: string; chats: string[]; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; working: boolean; why: string | null; madeAt: number; endsAt: number; endedAt: number | null; open: string | null; kind?: 'model'; token?: string; tokens?: number; missed?: number }
 type Row = Pass | Ask | Carried
 
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest()
@@ -95,7 +98,10 @@ export class Passes {
   private asks = new Map<string, Ask>()
   private carried = new Map<string, Carried>()
   private roads = new Map<string, { road: PassRoad; used: number; online: boolean }>()
-  private lingers = new Map<string, { hub: string; until: number }>()
+  /** Ended passes whose hub has just heard so. */
+  private heardEnd = new Set<string>()
+  /** Those of the round before. */
+  private saidEnd = new Set<string>()
   private tried = new Map<string, number>()
   private polled = new Map<string, number>()
   /** Friends' threads of before a restore: their names stand in messages, and passes.db began anew. */
@@ -282,12 +288,23 @@ export class Passes {
   private async end(id: string, why: Why) {
     const p = this.passes.get(id)
     if (!p || p.endedAt) return
-    await this.put('passes', { ...p, endedAt: Date.now(), why, key: null, secret: null })
+    await this.put('passes', { ...p, endedAt: Date.now(), why, key: p.hub ? p.key : null, secret: null })
+    // He left himself, or knows its last day.
+    if (why === 'left' || why === 'time') this.heardEnd.add(id)
     this.lent?.end(id)
     for (const a of this.asks.values()) if (a.pass === id && !a.endedAt) await this.takeBack(a)
-    // Whoever used it hears that it is over, if he asks within a moment. Nothing else is said any more.
-    if (p.hub && this.roads.has(id)) this.lingers.set(id, { hub: p.hub, until: Date.now() + LINGER })
-    else await this.shut(id)
+    // Whoever used it hears that it is over when he asks. Nothing else is said any more.
+    if (!p.hub) return this.shut(id)
+    const waits = [...this.passes.values()].filter((x) => x.endedAt && x.key).sort((a, b) => a.endedAt! - b.endedAt!)
+    for (const old of waits.slice(0, -PASS_LIMITS.alive)) await this.quiet(old.id)
+  }
+
+  /** An ended pass says nothing any more, and its key is gone. */
+  private async quiet(id: string) {
+    const p = this.passes.get(id)
+    this.heardEnd.delete(id)
+    if (p?.endedAt && p.key) await this.put('passes', { ...p, key: null })
+    await this.shut(id)
   }
 
   // What the model writes is waited for outside the turn, so that ending the pass need not wait too.
@@ -298,10 +315,13 @@ export class Passes {
 
   /** Another hub's question, `by` the key it proved. Everything is looked at anew. */
   private async hear(id: string, by: string, q: Record<string, unknown>): Promise<Answer> {
-    const linger = this.lingers.get(id)
-    if (linger) return { ok: false, ...(linger.hub === by && { over: true, why: 'ended' }) }
     const p = this.passes.get(id), now = Date.now()
-    if (!p || p.endedAt || !this.on) return { ok: false }
+    if (!p || !this.on) return { ok: false }
+    if (p.endedAt) {
+      if (p.hub !== by) return { ok: false }
+      this.heardEnd.add(id)
+      return { ok: false, over: true, why: 'ended' }
+    }
     if (now >= p.endsAt || (!p.hub && now >= p.unusedUntil)) { await this.end(id, 'time'); return { ok: false, ...(p.hub === by && { over: true, why: 'ended' }) } }
     if (p.kind) {
       if (!this.lent) return { ok: false }
@@ -579,6 +599,18 @@ export class Passes {
   private async look(id: string) {
     const a = await this.to(id, { op: 'look' })
     if (a?.ok) await this.heard(id, a)
+    return a !== null
+  }
+
+  /** Whether it still stands, though nobody uses it now. */
+  private async glance(id: string) {
+    const reached = await this.look(id), now = this.carried.get(id), r = this.roads.get(id)
+    // The way closes in half a minute, unless somebody uses it.
+    if (r) r.used -= IDLE - 30_000
+    if (!now?.kind || now.state !== 'open') return
+    const missed = reached ? 0 : (now.missed ?? 0) + 1
+    if (missed >= LOST) await this.drop(id, 'away')
+    else if (missed !== (now.missed ?? 0)) await this.put('carried', { ...now, missed })
   }
 
   private async heard(id: string, a: Answer) {
@@ -727,10 +759,16 @@ export class Passes {
     this.tellLent()
     this.lent?.watch(this.on && [...this.passes.values()].some((p) => p.kind && p.hub && !p.endedAt))
     if (!this.db) return
-    const now = Date.now()
-    for (const [id, l] of this.lingers) if (now > l.until) { this.lingers.delete(id); await this.shut(id) }
+    const now = Date.now(), told = this.saidEnd
+    this.saidEnd = new Set(this.heardEnd)
     for (const p of this.passes.values()) {
-      if (p.endedAt) { if (now - p.endedAt > KEPT) await this.forget('passes', p.id); continue }
+      if (p.endedAt) {
+        // The answer that tells it is out by the next round.
+        if (told.has(p.id) || (p.key && now - p.endedAt > TOLD)) await this.quiet(p.id)
+        else if (p.key && this.on) this.roadOf(p)
+        if (now - p.endedAt > KEPT) await this.forget('passes', p.id)
+        continue
+      }
       if (now >= p.endsAt || (!p.hub && now >= p.unusedUntil)) await this.turn(p.id, () => this.end(p.id, 'time'))
       else if (p.secret && now >= p.unusedUntil) await this.turn(p.id, async () => { const q = this.passes.get(p.id)!; if (!q.endedAt) await this.put('passes', { ...q, secret: null }) })
       else if (this.on) this.roadOf(p)
@@ -746,6 +784,7 @@ export class Passes {
       else if (!this.on) continue
       else if (c.state === 'reaching') { if (now - (this.tried.get(c.id) ?? 0) > AGAIN) void this.look(c.id) }
       else if (c.open) { if (now - (this.polled.get(c.id) ?? 0) > (now - (this.lately.get(c.id) ?? 0) < SOON ? 0 : POLL)) void this.poll(c).catch((error) => console.error('[passes]', error)) }
+      else if (now - (this.tried.get(c.id) ?? 0) > ASKS) void this.glance(c.id).catch((error) => console.error('[passes]', error))
       else if (now - (this.roads.get(c.id)?.used ?? now) > IDLE) await this.shut(c.id)
     }
   }
@@ -813,7 +852,7 @@ export class Passes {
       for (const p of this.passes.values()) await this.turn(p.id, () => this.end(p.id, 'off'))
       for (const c of this.carried.values()) await this.drop(c.id, 'off')
       // Off is off: nobody is told goodbye.
-      this.lingers.clear()
+      for (const p of this.passes.values()) if (p.endedAt && p.key) await this.quiet(p.id)
       await Promise.all([...this.roads.keys()].map((id) => this.shut(id)))
     }
     this.on_ = on
