@@ -102,6 +102,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 @media (pointer: coarse) { .asked-settle::after { content: ''; position: absolute; inset: -4px -6px -8px; } }
 /* What is from before today keeps its own rows (Overview.tsx), in this list's sizes and columns. */
 .agents-panel .today > .ov:not(:empty) { margin-top: 20px; }
+.agents-panel .today > div:empty + .ov:not(:empty) { margin-top: 0; }
 .today .ov-section > h3 { margin: 0 0 8px; font: 600 13px/18px var(--font); color: var(--text-muted); }
 .today .ov-item .ov-title { font: 600 14px/18px var(--font); color: var(--text); }
 .today .ov-item .ov-age { font-size: 12px; line-height: 18px; color: var(--text-faint); }

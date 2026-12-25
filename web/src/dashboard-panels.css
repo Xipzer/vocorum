@@ -28,6 +28,11 @@
   & .ov-main { min-width: 0; }
   & .ov-age { align-self: start; }
 }
+/* The first heading of every tab of Agents stands where Scheduled has its own: the body's 8 and a list heading's 14.
+   Running's shares its line with a button, 36 tall and 44 under a finger; its words stay at the same height. */
+.agents-panel .panel-body:has(> :is(.today, .ov) h3) { padding-top: 22px; }
+.agents-panel .run-head:first-child { margin-top: -8px; }
+@media (pointer: coarse) { .agents-panel .run-head:first-child { margin-top: -12px; } }
 @media (hover: hover) {
   .dashboard-panel .ov-item:hover { background: var(--fill-hover); }
 }
