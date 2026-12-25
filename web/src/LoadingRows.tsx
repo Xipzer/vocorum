@@ -1,5 +1,5 @@
 import { WaitLine } from './WaitRing.tsx'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { waitSeen } from './history-record.ts'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
@@ -88,6 +88,17 @@ export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; l
   )
 }
 const V = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path className="mark-v" d="M12 14 24 34 36 14" /></svg>
+
+/** The V of a start. The page has one before any script runs (index.html), and this one takes its place while that still
+ *  draws or turns: it goes on where that one was, or the V went and was drawn anew. */
+export function Splash() {
+  const [since] = useState(() => document.querySelector('.splash .mark-v')?.getAnimations()[0]?.startTime ?? null)
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (since !== null) for (const a of box.current!.getAnimations({ subtree: true })) a.startTime = since
+  }, [since])
+  return <div className="splash" ref={box}><LoadingMark /></div>
+}
 
 /** The same V in the empty room where more of a list is on its way: in the middle of that room, which it neither makes
  *  nor changes (`fetching-room`, 36-loading.css), and never held to a place of the screen. Where outlines stand there

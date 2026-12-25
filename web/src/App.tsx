@@ -110,7 +110,7 @@ import { lift, lower, navSlide, navSliding, pageStands, navStop, navTurn, pageHo
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
-import { LoadingMark } from './LoadingRows.tsx'
+import { LoadingMark, Splash } from './LoadingRows.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
 initColumns()
@@ -3776,11 +3776,7 @@ function Main() {
   )
 
   if (!state)
-    return (
-      <div className="splash">
-        <LoadingMark />
-      </div>
-    )
+    return <Splash />
   const page = pageAt(current, state.hub_owner === true)
   const leaveList = (channelId: string) => {
     if (panel && RETURNING.has(panel.kind)) {
@@ -4265,11 +4261,7 @@ export function App() {
     />
   )
   if (phase === 'loading' && !slow)
-    return (
-      <div className="splash">
-        <LoadingMark />
-      </div>
-    )
+    return <Splash />
   if (unreachable) return card
   if (noServer)
     return (
