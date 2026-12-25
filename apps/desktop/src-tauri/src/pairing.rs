@@ -42,6 +42,12 @@ struct HubInfo {
   fingerprint: String,
 }
 
+impl HubInfo {
+  fn certificate(&self) -> String {
+    self.fingerprint.replace(':', "").to_ascii_lowercase()
+  }
+}
+
 /// A code as typed: letters and digits only, upper case ("abc 123" is ABC123).
 pub fn clean_code(code: &str) -> Result<String, String> {
   let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase();
@@ -187,7 +193,7 @@ fn client() -> Result<reqwest::Client, String> {
 
 // A pairing link from what a hub said about itself; `expect` is a fingerprint he gave or this app pinned.
 fn link_from(info: &HubInfo, port: u16, code: &str, expect: Option<&str>) -> Result<(PairLink, String), String> {
-  let fingerprint = info.fingerprint.replace(':', "").to_ascii_lowercase();
+  let fingerprint = info.certificate();
   if let Some(expect) = expect {
     if expect.replace(':', "").to_ascii_lowercase() != fingerprint {
       return Err("CERT_MISMATCH: the hub that answered has a different certificate from the one expected, so pairing stopped.".into());
@@ -217,28 +223,66 @@ pub async fn discover(code: &str, hint: Option<&str>, known: Option<&HubConfig>)
   link_from(&info, port, &code, pinned.as_deref())
 }
 
+// How long a second hub may take after the first has answered. This much is all that one hub alone waits longer.
+const SECOND_HUB: Duration = Duration::from_millis(300);
+
+// A code is good at one hub alone, so with several he says which. A line each: what to call it, a tab, where it answered.
+fn which_hub(hubs: &[(HubInfo, String)]) -> String {
+  let plain = |s: &str| s.chars().filter(|c| !c.is_control()).take(64).collect::<String>();
+  let short = |i: &HubInfo| plain(i.short.as_deref().unwrap_or(i.name.split('.').next().unwrap_or(&i.name)));
+  // The shortest that tells them apart: two hubs of one computer may well share their name.
+  let ways: [Vec<String>; 3] = [
+    hubs.iter().map(|(i, _)| short(i)).collect(),
+    hubs.iter().map(|(i, _)| plain(&i.name)).collect(),
+    hubs.iter().map(|(i, at)| format!("{} ({at})", short(i))).collect(),
+  ];
+  let apart = |names: &&Vec<String>| names.iter().all(|n| !n.is_empty()) && names.iter().collect::<std::collections::HashSet<_>>().len() == names.len();
+  let names = ways.iter().find(apart).unwrap_or(&ways[2]);
+  let mut lines: Vec<String> = names.iter().zip(hubs).map(|(name, (_, at))| format!("{name}\t{at}")).collect();
+  // Not as they answered: the names must not change places under his finger from one try to the next.
+  lines.sort();
+  format!("WHICH_HUB: more than one hub answered, and the code went to none of them. Type the name of yours.\n{}", lines.join("\n"))
+}
+
 /// The one hub at these places, and the setup port it answered on. `named`: he named the hub, with this port if he gave one,
 /// and these are its places alone.
 async fn find(places: Vec<(String, u16)>, named: Option<Option<u16>>, known: Option<&HubConfig>, tailnet: bool) -> Result<(HubInfo, u16), String> {
   let client = client()?;
   let (typed, given) = (named.is_some(), named.flatten());
-  // All at once: the first hub to answer is the one (a tailnet has one Vocorum hub per person).
   let mut asks = tokio::task::JoinSet::new();
   for (host, port) in places {
     let client = client.clone();
-    asks.spawn(async move { ask(&client, &host, port).await });
+    asks.spawn(async move { (ask(&client, &host, port).await, host) });
   }
-  let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+  let mut deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+  let mut hubs: Vec<(HubInfo, u16, String)> = Vec::new();
   let (mut old, mut no_hub) = (false, false);
   while let Ok(Some(answer)) = tokio::time::timeout_at(deadline, asks.join_next()).await {
+    let Ok((answer, host)) = answer else { continue };
     match answer {
       // One computer may run two hubs: that at a usual setup port is the one he named only when it is on the port he gave.
-      Ok(Answer::Hub(info, port)) if given.is_none_or(|given| port == given || info.port == given) => return Ok((info, port)),
-      Ok(Answer::Old) => old = true,
+      Answer::Hub(info, port) if given.is_some_and(|given| port == given || info.port == given) => return Ok((info, port)),
+      Answer::Hub(..) if given.is_some() => {}
+      // One hub answers at each of its addresses and ports: its certificate says that it is the same.
+      Answer::Hub(info, _) if hubs.iter().any(|(h, ..)| h.certificate() == info.certificate()) => {}
+      Answer::Hub(info, port) => {
+        if hubs.is_empty() {
+          deadline = deadline.min(tokio::time::Instant::now() + SECOND_HUB);
+        }
+        let at = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
+        hubs.push((info, port, at));
+      }
+      Answer::Old => old = true,
       // Only of the place he named: other devices on his network may well have a website.
-      Ok(Answer::NoHub) if typed => no_hub = true,
+      Answer::NoHub if typed => no_hub = true,
       _ => {}
     }
+  }
+  if hubs.len() > 1 {
+    return Err(which_hub(&hubs.into_iter().map(|(info, _, at)| (info, at)).collect::<Vec<_>>()));
+  }
+  if let Some((info, port, _)) = hubs.pop() {
+    return Ok((info, port));
   }
   if old {
     return Err("HUB_TOO_OLD: the hub answered but is too old for codes. Scan its QR code, or update the hub.".into());
@@ -409,7 +453,44 @@ mod tests {
   }
 
   fn hub(name: &str, port: u16) -> String {
-    serde_json::json!({ "name": name, "address": "127.0.0.1", "port": port, "httpPort": 47080, "fingerprint": "ab".repeat(32) }).to_string()
+    hub_with(name, port, "ab")
+  }
+
+  fn hub_with(name: &str, port: u16, certificate: &str) -> String {
+    serde_json::json!({ "name": name, "address": "127.0.0.1", "port": port, "httpPort": 47080, "fingerprint": certificate.repeat(32) }).to_string()
+  }
+
+  #[tokio::test]
+  async fn with_two_hubs_and_no_name_the_code_goes_to_neither_and_he_is_asked() {
+    let soon = SECOND_HUB / 3;
+    // The one that answers later is still named first.
+    let one = site(hub_with("one.example.com", 47443, "ab"), soon).await;
+    let two = site(hub_with("two.example.com", 47443, "cd"), Duration::ZERO).await;
+    let at = |(host, port): &(String, u16)| format!("{host}:{port}");
+    let said = find(vec![one.clone(), two.clone()], None, None, true).await.err().unwrap();
+    assert!(said.starts_with("WHICH_HUB: "));
+    assert_eq!(said.lines().skip(1).collect::<Vec<_>>(), [format!("one\t{}", at(&one)), format!("two\t{}", at(&two))]);
+    // The same of one computer he named, where both have its name. What he presses is a place, and leads to that hub alone.
+    let twin = site(hub_with("one.example.com", 17443, "cd"), soon).await;
+    let said = find(vec![one.clone(), twin.clone()], Some(None), None, true).await.err().unwrap();
+    assert!(said.lines().any(|l| l == format!("one ({0})\t{0}", at(&twin))), "{said}");
+    let (host, port) = named(&at(&twin));
+    assert_eq!(find(vec![(host, port.unwrap()), one], Some(port), None, true).await.unwrap().0.port, 17443);
+  }
+
+  #[tokio::test]
+  async fn one_hub_that_answers_at_two_places_is_one_hub_and_is_not_waited_for_long() {
+    let first = site(hub_with("one.example.com", 47443, "ab"), Duration::ZERO).await;
+    let again = site(hub_with("one.example.com", 47443, "AB"), Duration::ZERO).await;
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow = ("127.0.0.1".to_string(), silent.local_addr().unwrap().port());
+    let start = std::time::Instant::now();
+    assert_eq!(find(vec![first.clone(), again.clone()], None, None, true).await.unwrap().0.name, "one.example.com");
+    // Every place has answered: nobody is left to wait for.
+    assert!(start.elapsed() < SECOND_HUB, "{:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    assert_eq!(find(vec![first, again, slow], None, None, true).await.unwrap().0.name, "one.example.com");
+    assert!(start.elapsed() >= SECOND_HUB && start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
   }
 
   #[tokio::test]

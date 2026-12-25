@@ -73,16 +73,20 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const [further, setFurther] = useState(false)
   const called = useHubName(), others = useOtherHubs(), beside = others.find((h) => h.own) ?? others[0]
   const [asked, setAsked] = useState<string | null>(null)
-  const quieten = () => (setError(null), setMoved(null))
+  // More than one hub answered: what to call each, and where it is. The code went to none of them.
+  const [hubs, setHubs] = useState<Array<[name: string, at: string]> | null>(null)
+  const quieten = () => (setError(null), setMoved(null), setHubs(null))
   // What went wrong, from the app's 'WORD: message' or the hub's own words, as its sentence and fix.
-  const fail = (text: string) => {
+  // `to`: the hub he had named, if any.
+  const fail = (text: string, to = hub) => {
     // The app also says hub-not-found in words: the same as NO_HUB.
     const kind = /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : undefined)
     const known = kind ? FAILURES[kind] : undefined, ofHubs = kind && hubFailure(text, '')
     if (ofHubs) setError({ text: ofHubs })
+    else if (kind === 'WHICH_HUB') setHubs(text.split('\n').slice(1).map((line) => line.split('\t') as [string, string]))
     else if (kind === 'BAD_CODE') {
       // The app chose the hub: with two on his network it may have been the other one.
-      const which = step === 'code' && !hub?.trim() && /unknown pairing code/i.test(text)
+      const which = step === 'code' && !to?.trim() && /unknown pairing code/i.test(text)
       setError({ text: `${loginError(new Error(text.slice(kind.length + 2)))}${which ? ' If you have more than one hub, type its name.' : ''}` })
       if (which) setHub('')
     }
@@ -91,7 +95,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       if (known.then === 'hub') setHub((h) => h ?? '')
     } else if (text !== 'cancelled') setError({ text: loginError(new Error(kind ? text.slice(kind.length + 2) : text)), then: 'advanced' })
   }
-  const run = async (doing: string, fn: () => Promise<void>) => {
+  const run = async (doing: string, fn: () => Promise<void>, to = hub) => {
     setBusy(doing)
     quieten()
     try {
@@ -99,7 +103,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       onDone()
     } catch (e) {
       // As the app said it: fail() reads its WORD first, then puts the rest in plain words.
-      fail(e instanceof Error ? e.message : String(e))
+      fail(e instanceof Error ? e.message : String(e), to)
     } finally {
       setBusy(null)
     }
@@ -200,14 +204,37 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   }
   // Advanced: a link carries everything; a code goes to the address given, checked against the
   // fingerprint when there is one.
-  const advanced = () =>
+  const advanced = (to = hub ?? '') =>
     void run('Adding this device', async () => {
       if (link) return void (await pairAppAdvanced({ link, name: name.trim() || null }))
-      const at = placed(hub ?? '')
+      const at = placed(to)
       if (!at) throw new Error('NOT_AN_ADDRESS: ')
-      place(hub ?? '')
+      place(to)
       await pairAppAdvanced({ address: at.hub, port: Number(at.port) || null, httpPort: Number(at.httpPort) || null, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
     })
+  const quick = (to = hub?.trim() || null) =>
+    void run('Adding this device', async () => {
+      if (link) return void (await pairApp(link))
+      if (to && !hubAddressOf(to)) throw new Error('NOT_AN_ADDRESS: ')
+      await pairAppByCode(typed, to)
+    }, to)
+  const add = (can: boolean) =>
+    hubs ? (
+      <>
+        <p className="settings-note" role="status">More than one hub answered. Which one is your code from?</p>
+        <div className="login-choices">
+          {hubs.map(([called, at]) => (
+            <button key={at} type="button" className="button wide" onClick={() => (setHub(at), step === 'advanced' ? advanced(at) : quick(at))}>
+              {called}
+            </button>
+          ))}
+        </div>
+      </>
+    ) : (
+      <button className="button success wide" disabled={busy !== null || !can}>
+        Add this device
+      </button>
+    )
   const quiet = (label: string, next: Step) => (
     <button className="link-button login-help" onClick={() => go(next)}>
       {label}
@@ -251,11 +278,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
             onChange={quieten}
             onSubmit={(e) => {
               e.preventDefault()
-              void run('Adding this device', async () => {
-                if (link) return void (await pairApp(link))
-                if (hub?.trim() && !hubAddressOf(hub)) throw new Error('NOT_AN_ADDRESS: ')
-                await pairAppByCode(typed, hub?.trim() || null)
-              })
+              quick()
             }}
           >
             <label className="login-label" htmlFor="pairing-code">
@@ -270,9 +293,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
                 <PasteField id="pairing-hub" className="code-input link" value={hub} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" spellCheck={false} />
               </>
             )}
-            <button className="button success wide" disabled={busy !== null || (!link && typed.length < 6)}>
-              Add this device
-            </button>
+            {add(Boolean(link) || typed.length >= 6)}
           </form>
         )}
         {step === 'advanced' && (
@@ -318,9 +339,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
               This device's name
             </label>
             <input id="adv-name" className="code-input link" value={name} onChange={(e) => setName(e.target.value)} placeholder="Leave empty to use its own" maxLength={64} autoComplete="off" />
-            <button className="button success wide" disabled={busy !== null || !(link || (typed.length >= 6 && (hub ?? '').trim()))}>
-              Add this device
-            </button>
+            {add(Boolean(link || (typed.length >= 6 && (hub ?? '').trim())))}
           </form>
         )}
         {step === 'advanced' ? quiet('Quick setup', 'start') : step === 'code' ? (

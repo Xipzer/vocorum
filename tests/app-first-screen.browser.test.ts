@@ -90,7 +90,7 @@ check('a hub that breaks off while it adds the device says to try again, not a n
 // Advanced setup or the code step, with each command's words kept for the test.
 async function screen(step: 'Enter code' | 'Advanced setup', said = 'HUB_UNREACHABLE: nothing answered.') {
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
-  await ctx.addInitScript(`window.asked = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw ${JSON.stringify(said)} } return null } }`)
+  await ctx.addInitScript(`window.asked = []; window.said = ${JSON.stringify(said)}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw window.said } return null } }`)
   await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
   const p = await ctx.newPage()
@@ -212,5 +212,35 @@ check('a usual port goes to its own field, whichever hub it is from', async () =
       expect([await a.p.locator('#adv-port').inputValue(), await a.p.locator('#adv-http').inputValue()]).toEqual([port, httpPort])
       await a.close()
     }
+  }
+})
+
+check('with two hubs he is asked which one, and one press sends the code there', async () => {
+  const said = 'WHICH_HUB: more than one hub answered.\nattic\t203.0.113.7:47080\ncellar\t203.0.113.8:17080'
+  for (const step of ['Enter code', 'Advanced setup'] as const) {
+    const s = await screen(step, said), last = () => s.p.evaluate(`JSON.stringify(window.asked.at(-1))`)
+    if (step === 'Advanced setup') await s.p.locator('#adv-hub').fill('box')
+    await s.p.locator(step === 'Enter code' ? '#pairing-code' : '#adv-code').fill('ABC123')
+    await s.p.getByRole('button', { name: 'Add this device' }).click()
+    await s.p.getByText('Which one is your code from?').waitFor()
+    expect(await s.p.getByRole('alert').count()).toBe(0)
+    // The hub he presses does not know the code: he has said which hub, so nobody asks him for it again.
+    if (step === 'Enter code') await s.p.evaluate(`window.said = 'BAD_CODE: unknown pairing code'`)
+    await s.p.getByRole('button', { name: 'cellar' }).click()
+    await s.p.waitForFunction('window.asked.length === 2')
+    expect(await last()).toContain(step === 'Enter code' ? '"hub":"203.0.113.8:17080"' : '"address":"203.0.113.8","port":null,"httpPort":17080')
+    if (step === 'Enter code') {
+      expect(await s.p.getByRole('alert').innerText()).not.toContain('type its name')
+      expect(await s.p.locator('#pairing-hub').inputValue()).toBe('203.0.113.8:17080')
+      await s.p.evaluate((said) => Object.assign(window, { said }), said)
+      await s.p.locator('#pairing-hub').fill('')
+      await s.p.getByRole('button', { name: 'Add this device' }).click()
+    }
+    // Another code is a new question.
+    await s.p.getByRole('button', { name: 'attic' }).waitFor()
+    await s.p.locator(step === 'Enter code' ? '#pairing-code' : '#adv-code').fill('ABC124')
+    await s.p.getByRole('button', { name: 'Add this device' }).waitFor()
+    expect(await s.p.getByRole('button', { name: 'attic' }).count()).toBe(0)
+    await s.close()
   }
 })
