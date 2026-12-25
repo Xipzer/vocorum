@@ -87,9 +87,10 @@ export { isSpoiler }
 
 // --- lightbox
 
-/** `alt`: the description the sender gave the picture (Discord's alt text). `file`: what Download
- *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
-export type Viewable = { fileId?: string; url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
+/** `url`: empty while the picture is still being made (a PDF's page). `small`: what else there is of it. `alt`: the description
+ *  the sender gave the picture (Discord's alt text). `file`: what Download saves when the picture is a view of a file (a PDF's
+ *  page): the file itself, not the picture. */
+export type Viewable = { fileId?: string; url: string; small?: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: { url: string; name: string }) => void }
 
@@ -151,15 +152,18 @@ function pictureBox(item: Viewable, seen?: { naturalWidth?: number; naturalHeigh
   return { '--picture-width': fill ? '100%' : `${w}px`, '--picture-ratio': String(w / h) } as CSSProperties
 }
 
+// A page opened before it was drawn: nothing, at its shape.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+
 /** A picture in the viewer's strip: at first what there is of it (`first`), then what is better, each only once it is
  *  decoded, as an <img> new on the page shows nothing until then. `copy`: the hub's for this screen. */
 function ViewerPicture({ item, first, copy, current, fill, ready, style, ...img }: Omit<ComponentProps<'img'>, 'src'> & { item: Viewable; first: () => Stand | undefined; copy?: string; current: boolean; fill?: boolean; ready: ReadyPictures }) {
-  const [shown, setShown] = useState<Stand>(() => first() ?? { src: item.url, bare: true })
+  const [shown, setShown] = useState<Stand>(() => first() ?? { src: item.url || BLANK, bare: true })
   useEffect(() => {
     let live = true
     const rank = (src: string) => (src === item.url ? 0 : src === copy ? 1 : 2)
     // The file itself only of the one he looks at: a photo is tens of megabytes decoded.
-    const better = [...(current && !item.video ? [item.url] : []), ...(copy && (shown.rough || ready.holds(copy)) ? [copy] : [])].filter((src) => rank(src) < rank(shown.src))
+    const better = [...(current && !item.video ? [item.url] : []), ...(copy && (shown.rough || ready.holds(copy)) ? [copy] : [])].filter((src) => src && rank(src) < rank(shown.src))
     void Promise.all(better.map(async (src) => {
       await ready.ask(src)
       const here = ready.here(src)
@@ -179,7 +183,9 @@ function ViewerPicture({ item, first, copy, current, fill, ready, style, ...img 
 }
 
 const ALONE: number[] = []
-export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles, onJump }: { items: Viewable[]; start: number; onClose: (index: number) => void; posted?: Posted; onSize?: (size: { index: number; pixels: number }) => void; tiles?: HTMLElement | null; onJump?: () => void }) {
+/** `onWant`: the items are a document's pages, drawn as the viewer asks for them: which it wants, the most urgent first, and how
+ *  many pixels wide each stands in it. */
+export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles, onJump }: { items: Viewable[]; start: number; onClose: (index: number) => void; posted?: Posted; onWant?: (pages: { index: number; pixels: number }[]) => void; tiles?: HTMLElement | null; onJump?: () => void }) {
   // `turns` count on round the end, so each picture of the strip keeps its element as it becomes this one. `opened`: the one
   // he pressed, not come to by a step.
   const [{ index: place, turns, opened }, setPlace] = useState({ index: start, turns: 0, opened: true })
@@ -217,11 +223,13 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     if (it.video) return sentFilm(it.url)?.still ?? (it.url.startsWith('/attachments/') ? posterOf(it.url) : undefined)
     return previewUrl(it.url, it.width, it.width && it.height ? Math.min(room.width, room.height * it.width / it.height) : room.width)
   }
+  /** What can stand for it while the file itself is on its way. */
+  const standIns = (it: Viewable) => [screenCopy(it), it.small].flatMap((src) => src || [])
   // The best there is of a picture that can be painted in the next frame.
   const best = (i: number): Stand | undefined => {
     const it = items[i]!, tint = tintOf(it)
-    for (const src of [it.url, screenCopy(it)]) {
-      const here = src && ready.here(src)
+    for (const src of [it.url, ...standIns(it)]) {
+      const here = ready.here(src)
       if (here) return standOf(src, here)
     }
     const tile = previewAt(i)
@@ -251,23 +259,31 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   // picture's colours. The file itself stays while there is no copy of it yet, for a turn straight back.
   const next = items.length > 1 ? [...new Set([beside(1), beside(-1)])].map((i) => items[i]!) : []
   useEffect(() => {
-    const colours = items.flatMap((it) => tintOf(it) ?? []), copies = next.flatMap((it) => screenCopy(it) ?? [])
-    ready.keep([item.url, screenCopy(item) ?? '', ...colours, ...copies, ...next.filter((it) => !ready.here(screenCopy(it) ?? '')).map((it) => it.url)])
+    const colours = items.flatMap((it) => tintOf(it) ?? []), copies = next.flatMap(standIns)
+    ready.keep([item.url, ...standIns(item), ...colours, ...copies, ...next.filter((it) => !ready.here(screenCopy(it) ?? '')).map((it) => it.url)])
     for (const src of [...colours, ...copies]) void ready.ask(src, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, item.url, items.length, next.map((it) => it.url).join(' ')])
   useEffect(() => () => ready.keep([]), [ready])
+  // The page he waits for, the one he looks at, as large as he has zoomed it, and those he can turn to, as they fit the stage.
+  const fitted = useRef({ width: 0, height: 0 })
+  const want = () => {
+    const box = stage.current
+    if (!box?.clientWidth || !onWant) return
+    if (!zoom) fitted.current = { width: box.clientWidth, height: box.clientHeight }
+    onWant([...new Set([waiting.current?.by ?? 0, 0, 1, -1].map(beside))].map((i) => {
+      const { width, height } = fitted.current, fit = Math.min(width, height * (items[i]!.width! / items[i]!.height!))
+      return { index: i, pixels: Math.ceil((i === index ? zoom?.width ?? fit * pinchScale : fit) * devicePixelRatio) }
+    }))
+  }
   useLayoutEffect(() => {
     const box = stage.current
-    if (!box || !onSize || !item.width || !item.height) return
-    const ratio = item.width / item.height
-    const observer = new ResizeObserver(() => {
-      const width = zoom?.width ?? Math.min(box.clientWidth, box.clientHeight * ratio) * pinchScale
-      if (width) onSize({ index, pixels: Math.ceil(width * devicePixelRatio) })
-    })
+    if (!box || !onWant) return
+    const observer = new ResizeObserver(() => now.current.want())
     observer.observe(box)
     return () => observer.disconnect()
-  }, [index, zoom, pinchScale, item.width, item.height, onSize])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, zoom, pinchScale, items.length, onWant])
   // On a phone and an iPad it comes out of its tile.
   useLayoutEffect(() => {
     const img = picture.current, tile = tileAt(index)
@@ -299,20 +315,30 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     const go = (waiting.current?.by ?? 0) + by, mine = go ? { by: go } : undefined
     waiting.current = mine
     if (!mine) return
-    const { best, beside, move } = now.current, i = beside(go)
-    if (best(i)) return move(go)
-    const it = items[i]!, some = [tintOf(it), screenCopy(it)].flatMap((src) => src ?? [])
+    const { best, beside, move, arrive } = now.current
+    if (best(beside(go))) return move(go)
+    arrive(mine)
+  }
+  const arrive = (mine: { by: number }) => {
+    const it = items[beside(mine.by)]!, some = [tintOf(it), ...standIns(it)].flatMap((src) => src ?? [])
+    if (!it.url) return want()
     void Promise.any(some.map(async (src) => { if (!(await ready.ask(src))) throw new Error(src) })).catch(() => (it.video ? undefined : ready.ask(it.url))).then(() => {
       if (waiting.current !== mine || !layer.current?.isConnected) return
       strip.current.finish()
-      now.current.move(go)
+      now.current.move(mine.by)
     })
   }
+  // The page he waits for has been drawn.
+  const came = waiting.current && items[beside(waiting.current.by)]!.url
+  useEffect(() => {
+    if (came && waiting.current) arrive(waiting.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [came])
   // An iPad's is Discord's iPad app's: X, the picture's menu, and who posted it at the foot.
   const tablet = useTablet()
   const ours = readable(item.file?.url ?? item.url)
   const forward = posted?.forward && (() => { closed(current.current); posted.forward!() })
-  const image = useImageMenu(item.video ? null : item, {
+  const image = useImageMenu(item.video || !item.url ? null : item, {
     forward: tablet ? forward : undefined,
     draw: posted?.draw && !item.file ? () => { closed(current.current); posted.draw!(item) } : undefined,
   })
@@ -396,7 +422,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     flushSync(() => setSides(stands.current))
     return true
   }
-  const latest = { best, beside, move, step, joined, onClose, many: items.length > 1 }, now = useRef(latest)
+  const latest = { best, beside, move, step, arrive, want, joined, onClose, many: items.length > 1 }, now = useRef(latest)
   now.current = latest
   /** `finish`: a turn on its way is done, and a finger's own drag is dropped. `close`: only the turn. `cancel`: both are dropped. */
   const strip = useRef({ finish: () => {}, close: () => {}, cancel: () => {} })
@@ -636,10 +662,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
           <Icon name="close" size={24} />
         </button>
       </div>}
-      <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onSize ? ' lone-picture' : ''}`}>
+      <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onWant ? ' lone-picture' : ''}`}>
         {[-1, 0, 1].filter((by) => !by || sides.includes(by)).map((by) => {
           const i = beside(by), it = by ? items[i]! : item, still = it.video ? best(i) : undefined
-          const picturing = { item: it, first: () => best(i), copy: screenCopy(it), current: !by, fill: Boolean(onSize), ready }
+          const picturing = { item: it, first: () => best(i), copy: screenCopy(it), current: !by, fill: Boolean(onWant), ready }
           return (
             <Fragment key={`${turns + by} ${pictureOf(it)}`}>
               {by ? (still || !it.video) && <ViewerPicture {...picturing} className="viewer-neighbour" style={{ translate: `${way(by)}px` }} alt="" />

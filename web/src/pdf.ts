@@ -100,3 +100,39 @@ export async function openPdf(url: string, { tries, told, gone }: { tries?: numb
   }
   return { sizes, draw, close }
 }
+
+/** The pages the viewer asks for, drawn one after the other in that order and held for as long as it wants them. One wanted at
+ *  another size stays as it is until it has been drawn anew. `told`: what there is of each; null, one that cannot be drawn. */
+export function drawnPages(doc: PdfDoc, told: (pages: Record<number, string | null>) => void) {
+  type Drawing = { n: number; pixels: number; job: AbortController; done: Promise<void>; src?: string | null }
+  let all: Drawing[] = [], round = 0
+  const keep = (wanted: (one: Drawing) => boolean) => {
+    const were = all
+    all = were.filter(wanted)
+    for (const one of were) if (!all.includes(one)) one.job.abort()
+    const pages: Record<number, string | null> = {}
+    for (const { n, src } of all) if (src !== undefined) pages[n] = src ?? pages[n] ?? null
+    told(pages)
+  }
+  const start = (n: number, pixels: number) => {
+    const job = new AbortController()
+    const came = (src: string | null) => {
+      if (job.signal.aborted) return
+      one.src = src
+      keep((other) => !src || other.n !== n || other === one)
+    }
+    const one: Drawing = { n, pixels, job, done: doc.draw(n, pixels, job.signal).then(came, () => came(null)) }
+    all.push(one)
+    return one
+  }
+  return {
+    async want(pages: { index: number; pixels: number }[]) {
+      const mine = ++round
+      keep(({ n, pixels, src }) => pages.some((page) => page.index + 1 === n && (src !== undefined || page.pixels === pixels)))
+      for (const { index, pixels } of pages) {
+        await (all.find((one) => one.n === index + 1 && one.pixels === pixels) ?? start(index + 1, pixels)).done
+        if (mine !== round) return
+      }
+    },
+  }
+}

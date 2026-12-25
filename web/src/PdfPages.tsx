@@ -4,18 +4,18 @@
 // The Workspace draws every PDF this way, a thread's file and a published document alike, in the
 // browser and in the apps (whose web views show no PDF themselves).
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
 import { Coming, Outlines } from './LoadingRows.tsx'
 import { onBack } from './hub-away.ts'
-import { openPdf, type PdfDoc } from './pdf.ts'
+import { drawnPages, openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
 import { motion } from './text.ts'
 
-// A page not drawn yet, in the viewer: nothing, at the page's shape.
-const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+// A page that could not be drawn, for the viewer: a picture that will not load, so its name stands there.
+const NONE = 'data:,'
 
 function centre(el: HTMLElement, n: number) {
   const page = el.querySelector<HTMLElement>(`[data-page="${n}"]`)
@@ -31,9 +31,8 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const [failed, setFailed] = useState(false)
   const [away, setAway] = useState(false)
   const [small, setSmall] = useState<Record<number, string>>({})
-  const [big, setBig] = useState<Record<number, string>>({})
+  const [big, setBig] = useState<Record<number, string | null>>({})
   const [viewer, setViewer] = useState<number | null>(null)
-  const [view, setView] = useState<{ index: number; pixels: number } | null>(null)
   const [at, setAt] = useState(1)
   const box = useRef<HTMLDivElement>(null)
   const returning = useRef<number | null>(null)
@@ -50,7 +49,6 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     setSmall({})
     setBig({})
     setViewer(null)
-    setView(null)
     setAt(1)
     openPdf(source, { told: (is) => live && setAway(is), gone: gone.signal }).then(
       (d) => {
@@ -130,23 +128,15 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     centre(box.current, n)?.focus({ preventScroll: true })
   }, [viewer])
 
-  // Fit and zoom each draw only the current page. Keep showing the previous resolution while drawing.
-  useEffect(() => {
-    if (!doc || !view) return
-    const job = new AbortController()
-    const n = view.index + 1
-    setBig(s => s[n] ? s : {})
-    void doc.draw(n, view.pixels, job.signal).then(src => {
-      if (!job.signal.aborted) setBig({ [n]: src })
-    }, () => {})
-    return () => job.abort()
-  }, [doc, view])
+  // For the viewer, as it asks for them.
+  const large = useMemo(() => doc && drawnPages(doc, setBig), [doc])
+  useEffect(() => () => void large?.want([]), [large])
 
   const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: motion() })
 
   if (failed)
     return <NotLoaded retry={retry} actions={[{ label: 'Download', run: () => {}, href: url, download }]}>Couldn't show this PDF.</NotLoaded>
-  if (!doc)
+  if (!doc || !large)
     return (
       <div className="look-pdf">
         <Outlines of="page" label="Opening the PDF" />
@@ -154,7 +144,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
       </div>
     )
   const count = doc.sizes.length
-  const items: Viewable[] = doc.sizes.map((s, i) => ({ url: big[i + 1] ?? small[i + 1] ?? BLANK, name: `${name}, page ${i + 1} of ${count}`, width: s.width, height: s.height, file: { url, name: download } }))
+  const items: Viewable[] = doc.sizes.map((s, i) => ({ url: big[i + 1] ?? small[i + 1] ?? (big[i + 1] === null ? NONE : ''), small: small[i + 1], name: `${name}, page ${i + 1} of ${count}`, width: s.width, height: s.height, file: { url, name: download } }))
   return (
     <div className="look-pdf pdf-view">
       <div className="pdf-pages" ref={box} role="document" aria-label={name}>
@@ -177,13 +167,12 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
           </button>
         </div>
       )}
-      {viewer !== null && <Lightbox items={items} start={viewer} onSize={setView} onClose={last => {
+      {viewer !== null && <Lightbox items={items} start={viewer} onWant={large.want} onClose={last => {
         // The selection is current even before the next page has been measured.
         returning.current = last === viewer ? null : last + 1
         if (returning.current !== null) setAt(returning.current)
         setViewer(null)
-        setView(null)
-        setBig({})
+        void large.want([])
       }} />}
     </div>
   )

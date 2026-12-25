@@ -2,6 +2,7 @@
 // again, never nothing. The strip was put to rest before the next picture was drawn, so the old one stood there once more
 // after every turn; and the next one's <img> was emptied until its file was decoded. And both come and go over the edge of the
 // stage: the pictures stood a gutter apart, so beside one narrower than the stage a piece of the other was in sight to the end.
+// The pages of a document are drawn on the device: one he had not come near was an empty screen until it was drawn.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { AttachmentBuilder } from 'discord.js'
@@ -18,16 +19,32 @@ const NAMES = ['desk', 'laptop', 'studio', 'lamp'] as const
 const SHAPES = [[1500, 2100], [1600, 1600], [2400, 1000], [1179, 2556]] as const
 const V2 = 1 << 15
 type Sent = { thread: string; message: string }
-let f: Fold, numbered: Sent, together: Sent, film: Sent
+let f: Fold, numbered: Sent, together: Sent, film: Sent, reader: string
 // A photo's grain, so the browser has something to decode.
 const photo = async (name: Name, i: number) => {
   const [width, height] = SHAPES[i]!, raw = Buffer.alloc(width * height * 3)
   for (let n = 0, seed = 7 + i; n < raw.length; n++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; raw[n] = COLOURS[name][n % 3]! + (seed % 13) - 6 }
   return new AttachmentBuilder(await sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 85 }).toBuffer(), { name: `${name}.jpg` })
 }
+// A document whose pages have one colour each.
+const PAGES = ['desk', 'laptop', 'studio', 'lamp', 'walk', 'desk', 'laptop', 'studio'] as const
+function pages() {
+  const count = PAGES.length, fill = PAGES.map((name) => `${COLOURS[name].map((v) => (v / 255).toFixed(3)).join(' ')} rg 0 0 612 792 re f`)
+  const parts = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${PAGES.map((_, i) => `${3 + i} 0 R`).join(' ')}] /Count ${count} >>`,
+    ...PAGES.map((_, i) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${3 + count + i} 0 R /Resources << >> >>`),
+    ...fill.map((page) => `<< /Length ${page.length} >>\nstream\n${page}\nendstream`),
+  ]
+  let out = '%PDF-1.4\n'
+  const at = parts.map((part, i) => { const from = out.length; out += `${i + 1} 0 obj\n${part}\nendobj\n`; return from }), xref = out.length
+  return Buffer.from(`${out}xref\n0 ${parts.length + 1}\n0000000000 65535 f \n${at.map((from) => `${String(from).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${parts.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
+}
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold({ motion: true })
+  reader = (await f.demo.kimaki.threads.create({ name: 'The plans on paper' })).id
+  expect((await fetch(`${f.hub.localUrl}/hub/workspace/${reader}/items/plans`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/pdf', 'x-ws-kind': 'doc', 'x-ws-title': 'Plans' }, body: new Uint8Array(pages()) })).status).toBe(200)
   const thread = await f.demo.kimaki.threads.create({ name: 'Pictures of the studio' }), films = await f.demo.kimaki.threads.create({ name: 'A film of the studio' })
   const files = await Promise.all(NAMES.map(photo))
   // As an agent sends them: numbered, each in a gallery of its own. And as a person does.
@@ -229,4 +246,95 @@ test.skipIf(!behaviour)('phone: with nothing yet to show of the next, not even i
     expect(waited).toMatchObject({ back: 0, nothing: 0, last: 'studio' })
     expect(await says.jsonValue()).toEqual([said('desk'), said('studio')])
   } finally { free(); await p.context().close() }
+}, 90_000)
+
+type Drawing = { late: number; held: boolean; lost: boolean; free: () => void; large: string[]; alive: Set<string> }
+/** The viewer on that page of the document. The test has its hand on the drawing: `late`: ms more for each page, `held`: none
+ *  is done before `free`, `lost`: none can be. It is told which were drawn for the viewer, and which drawings are still held. */
+async function read(size: { width: number; height: number }, page: number) {
+  const p = await f.page(size, { theme: 'dark' }, { touch: size !== DESKTOP, ios: size !== DESKTOP, scale: 2 })
+  await p.addInitScript((colours) => {
+    const wait: Array<() => void> = [], drawn = new WeakSet<Blob>()
+    const hand: Drawing = { late: 0, held: false, lost: false, free: () => { hand.held = false; for (const go of wait.splice(0)) go() }, large: [], alive: new Set() }
+    Object.assign(window, { hand })
+    const { createObjectURL, revokeObjectURL } = URL
+    // Made at once: Chromium does it in its idle time, and a paced page has none.
+    HTMLCanvasElement.prototype.toBlob = function (done, type) {
+      const [r, g, b] = this.getContext('2d')!.getImageData(9, 9, 1, 1).data as unknown as number[], near = (c: readonly number[]) => Math.abs(c[0]! - r!) + Math.abs(c[1]! - g!) + Math.abs(c[2]! - b!)
+      const stage = document.querySelector('.lightbox-stage'), fits = stage && Math.abs(this.width - Math.min(stage.clientWidth, (stage.clientHeight * 612) / 792) * devicePixelRatio) < 2
+      const blob = new Blob([Uint8Array.from(atob(this.toDataURL(type).split(',')[1]!), (c) => c.charCodeAt(0))], { type })
+      drawn.add(blob)
+      const go = () => setTimeout(() => {
+        done(hand.lost ? null : blob)
+        if (fits) hand.large.push(Object.entries(colours).sort(([, x], [, y]) => near(x) - near(y))[0]![0])
+      }, hand.late)
+      if (hand.held) wait.push(go)
+      else go()
+    }
+    URL.createObjectURL = (what) => { const url = createObjectURL.call(URL, what); if (drawn.has(what as Blob)) hand.alive.add(url); return url }
+    URL.revokeObjectURL = (url) => { hand.alive.delete(url); revokeObjectURL.call(URL, url) }
+  }, COLOURS)
+  await f.go(p, `#/c/${reader}?w=plans`)
+  const there = p.locator(`.pdf-page[data-page="${page}"]`)
+  await there.locator('img').waitFor({ timeout: 20_000 })
+  await (size === DESKTOP ? there.click() : there.tap())
+  await viewer(p).waitFor()
+  await p.waitForTimeout(1000)
+  await paced(p)
+  return p
+}
+const hand = <T>(p: Page, run: (hand: Drawing) => T) => p.evaluate(`(${run})(window.hand)`) as Promise<T>
+const onPage = (p: Page, n: number) => expect.poll(() => label(p)).toMatch(new RegExp(`, page ${n} of ${PAGES.length}$`))
+
+for (const [name, size, way] of [['phone', PHONE, -240], ['iPad', TABLET, -400], ['computer', DESKTOP, 0]] as const) test.skipIf(!behaviour)(`${name}: a document's pages turn as pictures do, also those he had not come near`, async () => {
+  const p = await read(size, 2)
+  try {
+    expect.soft(await hand(p, (hand) => hand.large), 'the one he looks at, then those he can turn to').toEqual(['laptop', 'studio', 'desk'])
+    await hand(p, (hand) => { hand.late = 300 })
+    const on = (times = 1) => (way ? swipes(p, Array(times).fill(way)) : p.locator('.lightbox-nav.next').click({ clickCount: times }))
+    const near = await painted(p, ['laptop', 'studio'], on)
+    const far = await painted(p, ['studio', 'lamp'], on)
+    const quick = await painted(p, ['lamp', 'walk', 'desk'], () => on(2))
+    await onPage(p, 6)
+    const key = await painted(p, ['desk', 'laptop'], () => p.keyboard.press('ArrowRight'))
+    const back = await painted(p, ['laptop', 'desk', 'walk'], async () => { await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft') })
+    await onPage(p, 5)
+    const still = { back: 0, nothing: 0 }
+    expect({ near, far, quick, key, back }).toMatchObject({ near: { ...still, last: 'studio' }, far: { ...still, last: 'lamp' }, quick: { ...still, last: 'desk' }, key: { ...still, two: 0, last: 'laptop' }, back: { ...still, two: 0, last: 'walk' } })
+    expect([near, far].every(({ two }) => (way ? two > 0 : !two)), 'the finger takes the next page along').toBe(true)
+    // Held: the pages of the column, and three for the viewer. Once it is closed, those of the column alone.
+    const column = () => p.locator('.pdf-page img').count()
+    await expect.poll(async () => (await hand(p, (hand) => hand.alive.size)) - (await column())).toBe(3)
+    await p.keyboard.press('Escape')
+    await viewer(p).waitFor({ state: 'detached' })
+    await expect.poll(async () => (await hand(p, (hand) => hand.alive.size)) - (await column())).toBe(0)
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('phone: a page not drawn yet is waited for on the one before, with its name; one that cannot be drawn says its own in its place', async () => {
+  const p = await read(PHONE, 2)
+  try {
+    await onPage(p, 2)
+    await swipes(p, [-240])
+    await onPage(p, 3)
+    await expect.poll(() => hand(p, (hand) => hand.large)).toEqual(['laptop', 'studio', 'desk', 'lamp'])
+    await hand(p, (hand) => { hand.held = true })
+    const says = await p.evaluateHandle(() => { const all: string[] = []; const look = () => { const now = document.querySelector('.lightbox')!.getAttribute('aria-label')!; if (all.at(-1) !== now) all.push(now); requestAnimationFrame(look) }; look(); return all })
+    await p.keyboard.press('ArrowRight')
+    await onPage(p, 4)
+    const waited = await painted(p, ['lamp', 'desk'], async () => { await swipes(p, [-240]); await p.keyboard.press('ArrowRight') }, () => { void hand(p, (hand) => hand.free()) })
+    expect(waited).toMatchObject({ back: 0, nothing: 0, last: 'desk' })
+    expect((await says.jsonValue()).map((name) => /page \d/.exec(name)![0])).toEqual(['page 3', 'page 4', 'page 6'])
+    await p.waitForTimeout(600)
+    await hand(p, (hand) => { hand.lost = true })
+    await p.keyboard.press('ArrowRight')
+    await onPage(p, 7)
+    await p.keyboard.press('ArrowRight')
+    await onPage(p, 8)
+    const lost = viewer(p).locator('.lightbox-stage img')
+    expect(await lost.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.alt])).toEqual([0, 'Plans, page 8 of 8'])
+    await hand(p, (hand) => { hand.lost = false })
+    await p.keyboard.press('ArrowLeft')
+    await onPage(p, 7)
+  } finally { await p.context().close() }
 }, 90_000)
