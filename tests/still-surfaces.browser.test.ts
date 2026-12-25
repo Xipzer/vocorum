@@ -38,6 +38,32 @@ for (const [name, size, touch] of SIZES) {
   }
   const late = (p: Page) => p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, LATE)); await r.fallback().catch(() => {}) })
 
+  check(`${name}: Search's tabs, tools and rows stand still as he goes through it`, async () => {
+    const p = await f.page(size, {}, { touch })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await late(p)
+      if (touch) await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+      else await p.keyboard.press('Control+f')
+      await p.locator('.search-panel').waitFor()
+      await p.waitForTimeout(1200)
+      const tab = (t: string) => p.getByRole('tab', { name: t })
+      for (const t of ['Media', 'Links', 'Files', 'Threads', 'Members']) await still(p, t, '.search-panel', () => press(tab(t)))
+      const field = p.getByRole('textbox', { name: 'Search messages' })
+      await still(p, 'the first letters', '.search-panel', () => field.pressSequentially('lan', { delay: 60 }))
+      await still(p, 'the words', '.search-panel', () => field.fill('lantern'))
+      await still(p, 'Messages', '.search-panel', () => press(tab('Messages')))
+      if (!touch) {
+        await p.locator('.search-toolbar').getByRole('button', { name: 'Sort' }).click()
+        await still(p, 'Oldest', '.search-toolbar', () => p.getByRole('menuitemradio', { name: 'Oldest' }).click())
+      }
+      await still(p, 'Clear', '.search-panel', () => press(p.getByRole('button', { name: 'Clear search' })))
+      await still(p, 'the whole server', '.search-panel', () => press(p.getByRole('button', { name: 'Search the whole server' })))
+      await still(p, 'Channels', '.search-panel', () => press(tab('Channels')))
+      await still(p, 'a channel', '.search-panel', () => press(p.locator('.search-place', { hasText: 'website' }).first()))
+    } finally { await p.context().close() }
+  }, 120_000)
+
   check(`${name}: a Workspace page goes to another size in one move, and its tools stand still`, async () => {
     const p = await f.page(size, {}, { touch })
     try {

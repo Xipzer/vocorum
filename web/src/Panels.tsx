@@ -292,9 +292,15 @@ export function revealTab(strip: HTMLElement) {
   for (let el = on?.parentElement; on && el && el !== strip.parentElement; el = el.parentElement) {
     if (el.scrollWidth <= el.clientWidth) continue
     // With the strip's own room beside it: flush at the edge it looks cut off, and as if nothing came after it.
-    const box = el.getBoundingClientRect(), r = on.getBoundingClientRect(), room = parseFloat(getComputedStyle(el).paddingInlineStart) || 0
-    if (r.left - room < box.left) el.scrollLeft -= box.left - r.left + room
-    else if (r.right + room > box.right) el.scrollLeft += r.right + room - box.right
+    // Where it stands in the strip, not where it is drawn: it may be on its way there (line-glide.ts).
+    let left = 0
+    for (let at: Element | null = on; at instanceof HTMLElement && at !== el; at = at.offsetParent) {
+      left += at.offsetLeft
+      if (at.offsetParent === el.offsetParent) { left -= el.offsetLeft; break }
+    }
+    const room = parseFloat(getComputedStyle(el).paddingInlineStart) || 0
+    if (left - room < el.scrollLeft) el.scrollLeft = left - room
+    else if (left + on.offsetWidth + room > el.scrollLeft + el.clientWidth) el.scrollLeft = left + on.offsetWidth + room - el.clientWidth
     return
   }
 }

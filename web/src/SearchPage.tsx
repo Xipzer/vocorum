@@ -32,6 +32,8 @@ import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { keepPlace, takePlace } from './list-place.ts'
+import { useLineGlide } from './line-glide.ts'
+import { restTop, useRowsGlide } from './rows-glide.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
@@ -148,6 +150,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // The chosen tab is in view in its strip, also when the strip changed under it (revealTab).
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (strip.current) revealTab(strip.current) }, [tab, tabs.join()])
+  useLineGlide(strip, '.search-tab')
+  const toolbar = useRef<HTMLDivElement>(null)
+  useLineGlide(toolbar, 'button')
   const [history, setRecent] = useState(recentSearches.list)
   // A recent in: filter can itself name a private thread. Resolve every
   // directed term against this viewer's listed places, including on reload.
@@ -313,7 +318,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     recalled.current = null
     if (!at || at.guildId !== guildId) return
     const row = el.querySelectorAll('.search-recent-text')[recent.indexOf(at.value)]
-    if (row) el.scrollTop = row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y
+    if (row) el.scrollTop = restTop(row) - el.getBoundingClientRect().top - at.y
   }, [query, order, within, tab, found.page])
   useLayoutEffect(() => {
     if (resume) resultPlace.current = { ...resume.at }
@@ -327,7 +332,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     if (!focused && !el.scrollTop) return
     const top = el.getBoundingClientRect().top
     const row = focused ?? Array.from(el.querySelectorAll<HTMLElement>('[data-result]')).find(r => r.getBoundingClientRect().bottom > top)
-    if (row) resultPlace.current = { id: row.dataset.result!, y: row.getBoundingClientRect().top - top, top: el.scrollTop, focused: !!focused }
+    if (row) resultPlace.current = { id: row.dataset.result!, y: restTop(row) - top, top: el.scrollTop, focused: !!focused }
   }
   const turnPage = async (load: () => Promise<void>) => {
     if (busy || paging.current) return
@@ -393,7 +398,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     }
     if (!row) { el.scrollTop = at.top; return }
     if (at.restored !== undefined && el.scrollTop !== at.restored) return
-    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y
+    el.scrollTop += restTop(row) - el.getBoundingClientRect().top - at.y
     // Fresh results can arrive before the directory supplies full labels.
     // Recheck their geometry once, unless the reader has moved in between.
     if (checking) resultPlace.current = { ...at, restored: el.scrollTop }
@@ -559,7 +564,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const el = body.current, row = el?.querySelector<HTMLElement>(`[data-result="${CSS.escape(hit.message.id)}"]`)
     if (el && row && q) {
       keepPlace<SearchReturn>('search', el, row, hit.message.id, { from, scope, q, tab, sort, inChannel,
-        at: { id: hit.message.id, y: row.getBoundingClientRect().top - el.getBoundingClientRect().top,
+        at: { id: hit.message.id, y: restTop(row) - el.getBoundingClientRect().top,
           top: el.scrollTop, focused: true, parked: true, through: found.results.length } })
     }
     onJump(hit.channel.id, hit.message.id)
@@ -569,6 +574,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // to the left as he types, so the caret and his last words always show. The input is as wide as
   // what it holds (its placeholder when empty), so the line scrolls rather than the input in it.
   const line = useRef<HTMLSpanElement>(null)
+  useLineGlide(line, '.search-chip, input')
+  useRowsGlide(body, `${tab}:${query}`)
   const measure = useRef<CanvasRenderingContext2D | null>(null)
   const placeholder = dm ? `Search in @${dmName(channel!, state?.me.id ?? '')}` : channel ? 'Search' : guildName ? `Search in ${guildName}` : 'Search messages'
   const chip = Boolean(inChannel && !dm)
@@ -721,12 +728,13 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           return desktop || t !== 'messages' ? button : <span key={t} role="presentation" className="search-tab-room"><span aria-hidden="true">{LABEL[t]} (9999)</span>{button}</span>
         })}
       </div>
-      {desktop && <div className="search-toolbar">
+      {desktop && <div ref={toolbar} className="search-toolbar">
         <b className="num" role="status">{searching ? count : 'Search'}</b>
         <button className="button" aria-haspopup="dialog" onClick={() => setFiltering(true)}><Icon name="filter" size={16} />Filters</button>
-        {searching && <button className="button" aria-haspopup="menu" title={`Sort: ${SORT[order]}`} onClick={e => sortMenu(below(e.currentTarget, 'end'))}>
+        {/* It stays where there is nothing to sort: Filters stands beside it. */}
+        <button className="button" disabled={!searching} aria-haspopup="menu" title={`Sort: ${SORT[order]}`} onClick={e => sortMenu(below(e.currentTarget, 'end'))}>
           <Icon name="arrowDown" size={16} className={order === 'oldest' ? 'reverse' : undefined} />{order === 'newest' ? 'Sort' : SORT[order]}
-        </button>}
+        </button>
       </div>}
       <div className="panel-body search-body" aria-busy={found.held || undefined} ref={body}>
         {retry && destination(retry) && <FormError retry={() => open(retry)}>Could not open that message.</FormError>}
@@ -758,7 +766,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   <HoldRow key={s} className="search-recent" label={s} title={s} actions={[{ id: 'remove', label: 'Remove From Recent', name: `Remove ${s}`, icon: 'close', tone: 'destructive', quick: true, run: () => forget(s) }]}>
                   <button className="search-recent-text" onClick={e => {
                     const el = body.current
-                    if (el) recalled.current = { value: s, y: e.currentTarget.getBoundingClientRect().top - el.getBoundingClientRect().top, guildId }
+                    if (el) recalled.current = { value: s, y: restTop(e.currentTarget) - el.getBoundingClientRect().top, guildId }
                     // Focus synchronously while this activation still owns the keyboard.
                     input.current?.focus({ preventScroll: true })
                     setQ(s)
