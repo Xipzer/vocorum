@@ -22,6 +22,8 @@ const named = async (id: string) => (await f.hub.twin.prisma.channel.findUniqueO
 
 const why = { refused: 'You cannot rename this thread.', unreachable: 'Couldn’t connect to the hub.' }
 type Failure = keyof typeof why
+// What the hub refuses is sent once; what gets no answer goes once more by itself, and is given up when that fails too.
+const tries = { refused: 1, unreachable: 2 }
 
 for (const failure of ['refused', 'unreachable'] as const) {
   test.skipIf(!behaviour)(`header rename: a ${failure} save gives the typed name back`, async () => {
@@ -47,8 +49,9 @@ for (const failure of ['refused', 'unreachable'] as const) {
       await expect.poll(() => field.inputValue()).toBe(before)
       await field.fill(name)
       await field.press('Enter')
-      await expect.poll(() => sent).toEqual([name])
       await p.getByText(`Thread not renamed. ${why[failure]}`, { exact: true }).waitFor()
+      const failed = Array(tries[failure]).fill(name)
+      expect(sent).toEqual(failed)
       // Not saved: the field is back with what he typed, and the thread is as it was.
       await field.waitFor()
       expect(await field.inputValue()).toBe(name)
@@ -57,7 +60,7 @@ for (const failure of ['refused', 'unreachable'] as const) {
       // Saving again once the hub takes it renames the thread and closes the field.
       fail = false
       await field.press('Enter')
-      await expect.poll(() => sent).toEqual([name, name])
+      await expect.poll(() => sent).toEqual([...failed, name])
       await expect.poll(() => named(id)).toBe(name)
       await field.waitFor({ state: 'detached' })
       expect(await p.locator('.chat-titles input.rename').count()).toBe(0)
@@ -77,7 +80,7 @@ async function held(size: Size, failure: Failure, label: string) {
   const sent: string[] = []
   await p.route(`**/client/channels/${id}`, async (r) => {
     if (r.request().method() !== 'PATCH') return r.fallback()
-    if (sent.push(r.request().postDataJSON().name) > 1) return r.fallback()
+    if (sent.push(r.request().postDataJSON().name) > tries[failure]) return r.fallback()
     await gate.promise
     return failure === 'refused' ? r.fulfill({ status: 403, json: { error: why.refused } }) : r.abort()
   })
@@ -120,6 +123,8 @@ for (const size of ['desktop', 'phone'] as const) for (const failure of ['refuse
       s.settle()
       await s.p.getByText(`“${s.before}” not renamed. ${why[failure]}`, { exact: true }).waitFor()
       expect(await s.field.count()).toBe(0)
+      // Read and put away: it stands over the head of a window.
+      await s.p.locator('.snackbar').getByRole('button', { name: 'Dismiss' }).click()
 
       // Back in the chat, the name is in the field, which does not take what he types next.
       await s.back()
@@ -134,7 +139,8 @@ for (const size of ['desktop', 'phone'] as const) for (const failure of ['refuse
       await expect.poll(() => s.field.inputValue()).toBe(s.typed)
       expect(await focused(s.p)).toBe(true)
       expect(await kept(s.p)).not.toContain(s.typed)
-      expect(s.sent).toEqual([s.typed])
+      const failed = Array(tries[failure]).fill(s.typed)
+      expect(s.sent).toEqual(failed)
       expect(await named(s.id)).toBe(s.before)
 
       // Saved: it is not offered again.
@@ -145,7 +151,7 @@ for (const size of ['desktop', 'phone'] as const) for (const failure of ['refuse
       await s.p.evaluate((hash) => { location.hash = hash }, `#/c/${s.id}`)
       await s.p.locator('.chat-title', { hasText: s.typed }).waitFor()
       expect(await s.field.count()).toBe(0)
-      expect(s.sent).toEqual([s.typed, s.typed])
+      expect(s.sent).toEqual([...failed, s.typed])
     } finally {
       s.settle()
       await s.p.context().close()
