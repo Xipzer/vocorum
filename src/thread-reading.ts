@@ -463,7 +463,9 @@ export class ThreadReading {
     const now = await this.toRead(id)
     const again = await this.asking(machine, from), how = await this.may(again, now)
     if (!how) return refused(others(again))
-    return { thread: this.about(now!, project, how === 'pointed'), messages, more }
+    // Its agent may be read here, and not be asked: said with the reading, or it is told only once it has tried.
+    const unasked = !(await this.may(again, now, 'drive'))
+    return { thread: { ...this.about(now!, project, how === 'pointed'), ...(unasked && { unasked: true }) }, messages, more }
   }
 
   /** The chat an agent works in, or the no for everybody. */
