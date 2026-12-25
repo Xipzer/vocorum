@@ -3,12 +3,6 @@
 Vocorum works like Discord. This page covers what is different, and the
 commands you will use on the hub.
 
-> **Not in the public version yet:** the agent that Vocorum sets up for you does not have all of
-> this today. Missing are its reasoning as it happens, the choice between Interrupt, Add, Queue and
-> Fork in the message box with the list of what waits, a failed run's Resume, the Workspace, and
-> under Machines the load, services, log and accounts. A new message interrupts the agent. To let
-> it finish first, end your message with `. queue`; to start a new thread from it, with `. fork`.
-
 ## Agents, Machines and the Inbox
 
 These cover every server and open over what you are reading: from the title bar on
@@ -21,8 +15,9 @@ a computer, from the bar under the channel list on a phone.
   **Failed** have the runs with their controls. **Waiting** has
   those that need an answer, such as a question with buttons, and you can answer them
   there. **Scheduled** lists your reminders and scheduled messages.
-- **Machines** shows each machine with its load, services and log, and the accounts
-  and keys the agents run on.
+- **Machines** shows each machine with its load and log, and on Linux and Mac its services.
+  **Usage** there is for the accounts and keys the agents run on. The agent that Vocorum sets
+  up for you does not report those yet, so it stays empty.
 - **Inbox** lists what is for you, what is unread and the messages that mention you.
 
 ## Preview an image and check delivery

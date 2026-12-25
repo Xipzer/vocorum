@@ -13,13 +13,14 @@ runs programs on your computer. Vocorum is where you run many of them at once.
 
 ## You are in command
 
-- **See everything.** Which agents are working, which are done and which need you, across
-  every computer, on one screen.
+- **See everything.** Which agents are working, which are done, which failed and which need
+  you, across every computer, on one screen.
 - **Direct any of them.** Stop one and send it another way, queue its next job, or fork it to
   try something else. Switch its model whenever you like. Type, or leave a voice note.
-- **Watch them work.** Every step, live.
-- **Decide in seconds.** An agent that needs you asks with buttons. Tap your answer and it
-  carries on.
+- **Watch them work.** Their thinking and every step, live. If a run fails, one press picks
+  it up where it stopped.
+- **Decide in seconds.** An agent that needs you asks with buttons, or lays out its plan,
+  charts and questions on one page. Tap your answers and it carries on.
 
 ## Turn any chat into a conversation
 
@@ -55,17 +56,14 @@ company sets up the connection but cannot read what passes. With WireGuard you r
 
 ## Also in it
 
-- The agents run on [Kimaki](https://github.com/remorses/kimaki). Other bots written for Discord,
+- The agents run on [Kimaki](https://github.com/remorses/kimaki), in
+  [an edition with changes for Vocorum](https://github.com/Xipzer/vocorum-kimaki). Other bots written for Discord,
   for example with discord.js, connect unchanged too.
 - Buttons, menus, slash commands and files, direct messages, reminders and scheduled messages.
 - An Admin server where you ask your own agent to run Vocorum, and approve each change.
 - A passkey for each device, and Vocorum's own look or a Discord-style one.
 - Updates in the app: what changed, then one click, or automatic.
 - One small program with its data in one folder. No Docker, no database server.
-
-Some of these pictures show parts that are not in the public version yet: live
-reasoning, a session's own model menu (`/model` does it today), the Workspace, Briefings,
-job cards, resuming a failed run and each machine's load.
 
 <p>
   <img src="docs/images/flow.gif" width="100%" alt="Asking an agent, answering its question with one click, and seeing it finish">
@@ -120,7 +118,7 @@ Settings, under Appearance.
   been confirmed yet. Reading and sending text and pictures work.
 - Notifications on an iPhone while the app is closed have not been confirmed yet.
 - To write out a voice note, your agent needs a ChatGPT sign-in, or an OpenAI or Gemini key.
-  Without one it says so, and how to add it. If the hub runs on Linux or Windows, its computer can do it instead.
+  Without one it says so, and how to add it. The hub's computer can do it instead: Linux, Windows or a Mac with Apple silicon.
 
 ## Get started
 
