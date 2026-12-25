@@ -61,6 +61,8 @@ html:not([data-desktop]) {
   & .pin-by { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
   & .pin-by .num { flex: none; max-width: 100%; white-space: normal; }
   & .pin-actions button, & .mentions-page .cm-group-head button { min-width: 44px; min-height: 44px; }
+  /* What a finger reaches takes no room of the line: the words stand right under the name, the arrow at their end. */
+  & .pin-actions button { margin: -12px -14px -12px 0; }
   & .mentions-page .cm-group-head .hold-row-content { display: flex; align-items: center; }
   & .mentions-page .cm-group-head .cm-where { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; row-gap: 2px; }
   & .mentions-page .cm-group-head .cm-server { max-width: 100%; }

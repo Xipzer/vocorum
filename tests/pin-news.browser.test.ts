@@ -1,7 +1,7 @@
 // Live pins announce a change in their own chat. Reading a message, or just
 // opening the panel while its request fails, has not shown the new pin.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -43,6 +43,30 @@ test.skipIf(!ready)('the open list follows its messages: an edit, one unpinned e
     await p.waitForTimeout(1500)
     await edited.edit('Ferry at half past six')
     await expect.poll(shown).toEqual(['Ferry at half past six'])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('on a phone a pin has its words right under the name, whole or ending in three dots, and an arrow a finger hits', async () => {
+  const room = await f.demo.kimaki.threads.create({ name: 'Pier' })
+  await (await room.send('Lamps are lit at nine.')).pin()
+  await (await room.send(`Long one. ${'The ferry leaves from the far pier and comes back before noon. '.repeat(14)}`)).pin()
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${room.id}`)
+    await p.locator('button.chat-title').first().tap()
+    await p.getByRole('tab', { name: 'Pins' }).tap()
+    await p.locator('.pin').nth(1).waitFor()
+    for (const pin of await p.locator('.pin').all()) {
+      const at = await pin.evaluate((el) => {
+        const of = (s: string) => el.querySelector(s)!.getBoundingClientRect(), text = el.querySelector('.pin-text')!
+        return { gap: of('.pin-text').top - of('b').bottom, button: of('.pin-actions button').toJSON(), arrow: of('.pin-actions svg').right, end: of('.pin-body').right, cut: text.scrollHeight - text.clientHeight }
+      })
+      expect(at.gap, 'the words belong to the name over them').toBeLessThanOrEqual(8)
+      expect(Math.min(at.button.width, at.button.height)).toBeGreaterThanOrEqual(44)
+      expect(Math.abs(at.end - at.arrow), 'the arrow ends where the words do').toBeLessThanOrEqual(6)
+      expect(at.cut).toBeLessThanOrEqual(0)
+    }
+    expect((await p.locator('.pin-text', { hasText: 'Long one' }).innerText()).trim()).toMatch(/…$/)
   } finally { await p.context().close() }
 }, 60_000)
 

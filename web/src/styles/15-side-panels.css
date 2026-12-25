@@ -221,8 +221,9 @@ mark {
 .pin-body {
   margin-top: 4px;
 }
+/* Its words are cut by letters, with three dots (Panels.tsx). The height is for a message of very many short lines. */
 .pin-text {
-  max-height: 220px;
+  max-height: 480px;
   overflow: hidden;
 }
 /* What a pinned message carries never runs past the popout. */
