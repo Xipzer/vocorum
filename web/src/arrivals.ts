@@ -46,11 +46,12 @@ export function useNeedsLight(id: string, needs: boolean) {
   }, [id, needs])
 }
 
-/** Its row in the list is lit with it: the same event in the same colour. */
-export function useRowLight(row: RefObject<HTMLElement | null>, waiting: boolean) {
+/** Its row in the list is lit with it: the same event in the same colour. `waiting` is undefined while nothing is known of
+ *  its agent, as at a start: what the first answer says was so before he came. */
+export function useRowLight(row: RefObject<HTMLElement | null>, waiting: boolean | undefined) {
   const was = useRef(waiting)
   useEffect(() => {
-    if (waiting && !was.current && row.current) light(row.current)
+    if (waiting && was.current === false && row.current) light(row.current)
     was.current = waiting
   }, [row, waiting])
 }

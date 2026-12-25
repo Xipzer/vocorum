@@ -80,6 +80,34 @@ for (const reduced of [false, true]) test.skipIf(!behaviour)(`a message that wai
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a thread that already waited as the app starts is not lit in the list; one that starts to wait then is', async () => {
+  const thread = await talk('Already asked')
+  await thread.send(question('Asked before the start?'))
+  const p = await f.page('desktop', {}, { motion: true })
+  await p.route('**/client/overview*', async (r) => { await new Promise((d) => setTimeout(d, 800)); await r.continue() })
+  await p.addInitScript(() => {
+    const lit: string[] = []
+    Object.assign(window, { lit })
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('needs-light')) lit.push(n.parentElement!.dataset['nav'] ?? n.parentElement!.id)
+    }).observe(document, { childList: true, subtree: true })
+  })
+  const lit = () => p.evaluate(() => (window as unknown as { lit: string[] }).lit)
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const row = p.locator(`.channel-list [data-nav="${thread.id}"]`)
+    await row.waitFor()
+    expect(await row.getAttribute('data-thread-activity')).not.toBe('waiting')
+    await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('waiting')
+    await p.waitForTimeout(300)
+    expect(await lit()).toEqual([])
+    await f.hub.twin.simulateUserMessage({ channelId: thread.id, userId: f.owner, content: 'Yes.' })
+    await expect.poll(() => row.getAttribute('data-thread-activity')).not.toBe('waiting')
+    await thread.send(question('And now?'))
+    await expect.poll(lit, { timeout: 5000 }).toEqual([thread.id])
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a new step comes up once; steps that come together, and the one a chat opens with, just stand there', async () => {
   const thread = await talk('Steps')
   await thread.send(Array.from({ length: 60 }, (_, i) => `Entry ${i + 1} is in order.`).join('\n'))

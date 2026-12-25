@@ -918,7 +918,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const background = inBackground(session)
   const mark = threadMark(state, unread, retrying, background)
   const row = useRef<HTMLButtonElement>(null)
-  useRowLight(row, state === 'waiting')
+  useRowLight(row, session && state === 'waiting')
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
   // Thread names that last: the first title on hover, the role under the name, a routine's mark.
   const was = wasTitle(thread)
@@ -1160,7 +1160,7 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
   const state = useRowState(link.id, session, summary)
   const mark = threadMark(state, unread, false, inBackground(session))
   const row = useRef<HTMLButtonElement>(null)
-  useRowLight(row, state === 'waiting')
+  useRowLight(row, session && state === 'waiting')
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
@@ -1288,7 +1288,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   const state = useRowState(session ? channel.id : '', session)
   const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session), inBackground(session))
   const row = useRef<HTMLButtonElement>(null)
-  useRowLight(row, state === 'waiting')
+  useRowLight(row, session && state === 'waiting')
   return (
     <button ref={row} data-nav={channel.id} {...(session ? mark : { 'aria-description': mark['aria-description'] })} aria-current={current ? 'page' : undefined} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
