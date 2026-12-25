@@ -160,6 +160,36 @@ test('a photo from the phone\'s library: fetched from iCloud without a limit, en
   await vi.advanceTimersByTimeAsync(61_000)
   expect(is.is).toBe('ended 0')
   expect(invoke.mock.calls.map((c) => c[0])).toEqual(['photos_upload', 'photos_upload_cancel'])
+  // It goes again from what the hub has of it.
+  expect(invoke.mock.calls[1]![1]).toMatchObject({ keep: true })
+})
+
+test('a photo from the phone\'s library: the hub keeps what it has of one that stood still, and not of one he took back', async () => {
+  can.add('photos')
+  let word = (_: { sent: number; total: number }) => {}
+  invoke.mockImplementation((command: string, args: { progress: { onmessage: typeof word } }) => {
+    if (command !== 'photos_upload') return Promise.resolve(null)
+    word = (w) => args.progress.onmessage(w)
+    return new Promise(() => {})
+  })
+  const { photoLibrary } = await import('../web/src/photos.ts')
+  const library = (await photoLibrary())!
+  const cancels = () => invoke.mock.calls.filter((c) => c[0] === 'photos_upload_cancel').map((c) => (c[1] as { keep?: boolean }).keep)
+  const still = library.upload('photo-1', 'photo.jpg'), is = outcome(still.done)
+  await vi.advanceTimersByTimeAsync(0)
+  word({ sent: 30, total: 100 })
+  await vi.advanceTimersByTimeAsync(61_000)
+  expect(is.is).toBe('ended 0')
+  // The next try lets go of this one (draft.ts), and is on its way under the same name at the hub.
+  still.cancel()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(cancels()).toEqual([true])
+  const back = library.upload('photo-1', 'photo.jpg')
+  outcome(back.done)
+  await vi.advanceTimersByTimeAsync(0)
+  back.cancel()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(cancels()).toEqual([true, false])
 })
 
 test('a file removed, renamed or edited while it goes up: that request ends, and only the new one is kept', async () => {

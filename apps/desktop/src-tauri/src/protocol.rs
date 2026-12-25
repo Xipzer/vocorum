@@ -12,7 +12,7 @@ use tauri::{AppHandle, UriSchemeResponder};
 
 use crate::hub::{Hub, HubError, APP_SAYS, NO_CONNECTION};
 use crate::homes::{shell, Home};
-use crate::line::Heard;
+use crate::line::{Carried, Heard};
 
 /// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
 /// this file sends the same with a page from a UI bundle. (They were two texts before, and the
@@ -460,10 +460,11 @@ async fn until_there<T, A: std::future::Future<Output = Response<T>>>(waits: Dur
 /// How long an answer may stand still before it is asked for again over a line that is new since.
 const STOOD: Duration = Duration::from_secs(5);
 
-/// A read, to its last byte. After a change of network the line is a new one, and what still came over the old one may stand
-/// for minutes, or end as a picture that the page takes for lost: such a read is asked for again over the new line. `newer`: the
-/// line that took this one's place, if one did. A line that is only slow stays, for as long as it is the one in use.
-async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
+/// What may be asked twice (a read, a part of an upload), to its last byte. After a change of network the line is a new one, and
+/// what still came over the old one may stand for minutes, or end as a picture that the page takes for lost: it is asked for
+/// again over the new line. `newer`: the line that took this one's place, if one did. A line that is only slow stays, for as
+/// long as it is the one in use.
+pub async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
   mut line: L, stood: Duration, newer: impl Fn(&L) -> Option<L>, cut: impl Fn(&E) -> bool, mut ask: impl FnMut(&L, Heard) -> A,
 ) -> Result<T, E> {
   loop {
@@ -487,6 +488,37 @@ async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
       }
     };
   }
+}
+
+/// Whether the hub may be asked this twice. Of an upload in parts it takes each byte once: a part only where the last one
+/// ended, and else it says where that is. Begun or finished twice it is still one file.
+fn twice(method: &reqwest::Method, path: &str) -> bool {
+  method == reqwest::Method::GET || path.starts_with("/client/uploads/parts")
+}
+
+/// The hub's answer to what may be asked twice (`twice`), over `line` or one that took its place meanwhile. `begun`: the answer so far.
+pub async fn over_lines(
+  home: &Home, line: Arc<Hub>, mut begun: Option<Carried>, method: &reqwest::Method, path_and_query: &str, headers: &HeaderMap, body: &bytes::Bytes,
+) -> Result<(StatusCode, HeaderMap, Vec<u8>), HubError> {
+  // The same hub and the same sign-in over another line; what he asked on one account is never asked on the next.
+  let newer = |old: &Arc<Hub>| home.hub().filter(|now| !Arc::ptr_eq(now, old) && !now.config.signed_out && now.config.origin() == old.config.origin() && now.config.device_id == old.config.device_id);
+  got(line, STOOD, newer, |error| matches!(error, HubError::Unreachable(_)), |line, heard| {
+    let (line, begun) = (line.clone(), begun.take());
+    async move {
+      let response = match begun {
+        Some(response) => response,
+        None => line.send(method.clone(), path_and_query, headers.clone(), body.clone()).await?,
+      };
+      heard.now();
+      let (status, said) = (response.status(), response.headers().clone());
+      Ok((status, said, response.whole(|| heard.now()).await.map_err(closed)?))
+    }
+  })
+  .await
+}
+
+fn closed(_: reqwest::Error) -> HubError {
+  HubError::Unreachable("The hub closed the connection.".into())
 }
 
 async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
@@ -544,7 +576,6 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   // still answers, the hub is only slow and the first ask goes on.
   let launch = method == reqwest::Method::GET && (path == "/client/auth/status" || path == "/client/state");
   let body = bytes::Bytes::from(request.into_body());
-  let closed = |_| HubError::Unreachable("The hub closed the connection.".into());
   // The launch's answer so far, and the line it comes over.
   let begun = if launch {
     let first = hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
@@ -569,39 +600,21 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   };
   let answered = match begun {
     Err(error) => Err(error),
-    Ok((line, mut begun)) if method == reqwest::Method::GET => {
-      // The same hub and the same sign-in over another line; what he asked on one account is never asked on the next.
-      let newer = |old: &Arc<Hub>| home.hub().filter(|now| !Arc::ptr_eq(now, old) && !now.config.signed_out && now.config.origin() == old.config.origin() && now.config.device_id == old.config.device_id);
-      got(line, STOOD, newer, |error| matches!(error, HubError::Unreachable(_)), |line, heard| {
-        let (line, begun, path, headers) = (line.clone(), begun.take(), path_and_query.clone(), headers.clone());
-        async move {
-          let response = match begun {
-            Some(response) => response,
-            None => line.send(reqwest::Method::GET, &path, headers, bytes::Bytes::new()).await?,
-          };
-          heard.now();
-          let (status, said) = (response.status(), response.headers().clone());
-          Ok((status, said, response.whole(|| heard.now()).await.map_err(closed)?))
-        }
-      })
-      .await
-    }
-    Ok(_) => {
-      let length = body.len();
-      let send = || hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
-      let sent = if method == reqwest::Method::PUT {
-        crate::away::part(home, &path_and_query, length, send, |sent| sent.as_ref().is_ok_and(|r| r.status().is_success())).await
+    Ok((line, begun)) if twice(&method, &path) => {
+      if method == reqwest::Method::PUT {
+        let send = || over_lines(home, line.clone(), None, &method, &path_and_query, &headers, &body);
+        crate::away::part(home, &path_and_query, body.len(), send, |said| said.as_ref().is_ok_and(|(status, ..)| status.is_success())).await
       } else {
-        send().await
-      };
-      match sent {
-        Ok(response) => {
-          let (status, said) = (response.status(), response.headers().clone());
-          response.whole(|| ()).await.map(|bytes| (status, said, bytes)).map_err(closed)
-        }
-        Err(error) => Err(error),
+        over_lines(home, line, begun, &method, &path_and_query, &headers, &body).await
       }
     }
+    Ok(_) => match hub.send(method, &path_and_query, headers, body).await {
+      Ok(response) => {
+        let (status, said) = (response.status(), response.headers().clone());
+        response.whole(|| ()).await.map(|bytes| (status, said, bytes)).map_err(closed)
+      }
+      Err(error) => Err(error),
+    },
   };
   let (status, said, bytes) = match answered {
     Ok(answer) => answer,
@@ -632,7 +645,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
 #[cfg(test)]
 mod tests {
   use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
-  use super::{got, Heard, STOOD};
+  use super::{got, twice, Heard, STOOD};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
 
@@ -811,6 +824,15 @@ mod tests {
     assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Ok(7)])).await, Ok(7));
     assert_eq!(got(0, STOOD, next, cut, ask([Err("cut"), Err("cut")])).await, Err("cut"));
     assert_eq!(got(0, STOOD, next, cut, ask([Err("refused"), Ok(7)])).await, Err("refused"));
+  }
+
+  #[test]
+  fn only_a_read_and_an_upload_in_parts_are_asked_twice() {
+    use reqwest::Method;
+    assert!(twice(&Method::GET, "/client/state") && twice(&Method::POST, "/client/uploads/parts"));
+    assert!(twice(&Method::PUT, "/client/uploads/parts/a1") && twice(&Method::POST, "/client/uploads/parts/a1/done"));
+    // Twice there is a second file, or a second message.
+    assert!(!twice(&Method::POST, "/client/uploads") && !twice(&Method::POST, "/client/channels/1/messages"));
   }
 
   #[test]

@@ -7,7 +7,7 @@
 //   photos_recent({ limit, before? }), photos_get({ ids })  -> Item[]
 //   photos_upload({ id, filename?, token, progress, parts? }) -> the hub's Attachment; fails with an UploadFailure
 //       `parts`: the page's name for an upload that goes on where it stopped (parts.rs), for a hub that takes parts
-//   photos_upload_cancel({ token })
+//   photos_upload_cancel({ token, keep? })          `keep`: it goes on later, so the hub keeps the parts it has
 //   GET /app/photos/thumb/<id>?w=N                  -> JPEG, or 404 when the photo is gone
 //   GET /app/photos/thumb/<id>?edit=1&w=N           -> the picture for the editor (longer side N, up to 4096)
 //   GET|HEAD /app/photos/video/<id>                 -> a muted preview of a video, by byte ranges (see `video`)
@@ -115,6 +115,7 @@ mod ios {
   use tauri::{AppHandle, Manager, Wry};
 
   use crate::homes::Home;
+  use crate::parts::Stop;
   use tokio::sync::{mpsc, watch, Notify};
   use vocorum_photos::Photos;
 
@@ -157,8 +158,8 @@ mod ios {
     }
   }
 
-  fn stops() -> &'static Mutex<HashMap<String, Arc<Notify>>> {
-    static STOPS: OnceLock<Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
+  fn stops() -> &'static Mutex<HashMap<String, Arc<Stop>>> {
+    static STOPS: OnceLock<Mutex<HashMap<String, Arc<Stop>>>> = OnceLock::new();
     STOPS.get_or_init(Default::default)
   }
 
@@ -206,12 +207,11 @@ mod ios {
     format!("{} {token}", home.label)
   }
 
-  pub async fn cancel(home: &Home, token: &str) {
+  pub async fn cancel(home: &Home, token: &str, keep: bool) {
     let token = own_token(home, token);
     let stop = stops().lock().unwrap().get(&token).cloned();
     if let Some(stop) = stop {
-      // notify_one keeps the notice for an upload that is between two waits.
-      stop.notify_one();
+      stop.end(keep);
       let _ = call::<Value>(&home.app, "cancel", json!({ "token": token })).await;
     }
   }
@@ -244,14 +244,14 @@ mod ios {
 
   pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
     let app = &home.app;
-    let stop = Arc::new(Notify::new());
+    let stop = Arc::new(Stop::default());
     // Two pages may name an upload alike.
     let token = own_token(home, &token);
     stops().lock().unwrap().insert(token.clone(), stop.clone());
     let result = async {
       let _turn = tokio::select! {
         turn = turns().acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
-        _ = stop.notified() => return Err(CANCELLED.into()),
+        _ = stop.ended() => return Err(CANCELLED.into()),
       };
       let _hold = held(app).await;
       send(home, &id, filename, &token, &progress, parts, &stop).await
@@ -261,12 +261,12 @@ mod ios {
     result
   }
 
-  async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Notify) -> Result<Value, UploadFailure> {
+  async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Stop) -> Result<Value, UploadFailure> {
     let app = &home.app;
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
     let export: Export = tokio::select! {
       export = call(app, "export", json!({ "id": id, "token": token })) => export?,
-      _ = stop.notified() => return Err(CANCELLED.into()),
+      _ = stop.ended() => return Err(CANCELLED.into()),
     };
     let file = Temporary(export.path.clone());
     let total = export.size;
@@ -329,7 +329,7 @@ mod ios {
       .send();
     let response = tokio::select! {
       response = request => response.map_err(|_| UploadFailure::unreached("Can't reach the hub. Check the connection and try again."))?,
-      _ = stop.notified() => return Err(CANCELLED.into()),
+      _ = stop.ended() => return Err(CANCELLED.into()),
     };
     drop(file);
     let status = response.status();
@@ -700,10 +700,10 @@ pub async fn haptic_prepare(app: AppHandle, kind: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub async fn photos_upload_cancel(home: Home, token: String) -> Result<(), String> {
+pub async fn photos_upload_cancel(home: Home, token: String, keep: Option<bool>) -> Result<(), String> {
   #[cfg(target_os = "ios")]
-  ios::cancel(&home, &token).await;
-  let _ = (home, token);
+  ios::cancel(&home, &token, keep == Some(true)).await;
+  let _ = (home, token, keep);
   Ok(())
 }
 

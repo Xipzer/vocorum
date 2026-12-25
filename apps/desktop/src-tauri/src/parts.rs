@@ -11,6 +11,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
@@ -23,6 +24,7 @@ use crate::away;
 use crate::homes::Home;
 use crate::hub::HubError;
 use crate::photos::{UploadFailure, CANCELLED};
+use crate::protocol::over_lines;
 
 const SMALLEST: usize = 256 * 1024;
 const LARGEST: usize = 4 * 1024 * 1024;
@@ -40,8 +42,30 @@ pub struct File<'a> {
   pub key: &'a str,
 }
 
+/// Ends an upload on its way.
+#[derive(Default)]
+pub struct Stop {
+  told: Notify,
+  keep: AtomicBool,
+}
+
+impl Stop {
+  /// `keep`: it goes on later from what the hub has. One that he took back does not.
+  pub fn end(&self, keep: bool) {
+    self.keep.store(keep, Ordering::SeqCst);
+    // One notice is kept for an upload that is between two waits.
+    self.told.notify_one();
+  }
+
+  /// Waits for that, and says `keep`.
+  pub async fn ended(&self) -> bool {
+    self.told.notified().await;
+    self.keep.load(Ordering::SeqCst)
+  }
+}
+
 /// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has.
-pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &Notify) -> Result<Value, UploadFailure> {
+pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &Stop) -> Result<Value, UploadFailure> {
   let (path, name) = (file.path.to_path_buf(), file.key.to_string());
   let key = tokio::task::spawn_blocking(move || hash(&path, &name)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
   let mut headers = HeaderMap::new();
@@ -63,10 +87,12 @@ pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &
       let (going, binary, body) = (&going, &binary, bytes::Bytes::from(body));
       async move { going.here(|| ask(home, method.clone(), to.clone(), binary, body.clone())).await }
     }) => done,
-    _ = stop.notified() => {
-      // He does not want it: the hub need not keep what it has.
-      let home = home.clone();
-      tauri::async_runtime::spawn(async move { let _ = away::let_go(&home, &id).await; ask(&home, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
+    keep = stop.ended() => {
+      if !keep {
+        // He does not want it: the hub need not keep what it has.
+        let home = home.clone();
+        tauri::async_runtime::spawn(async move { let _ = away::let_go(&home, &id).await; ask(&home, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
+      }
       Err(CANCELLED.into())
     }
   }
@@ -107,20 +133,25 @@ where
   }
 }
 
-/// One request, on whatever connection the app has by then, and again when the hub was not reached.
+/// One request to the hub (`asked`), which goes on over a new line when the one it stands on is an old one.
 async fn ask(home: &Home, method: Method, path: String, headers: &HeaderMap, body: impl Into<bytes::Bytes>) -> Result<Value, UploadFailure> {
   let body = body.into();
+  asked(|| async {
+    let hub = home.signed_in().ok_or_else(|| HubError::Other("Not signed in".into()))?;
+    over_lines(home, hub, None, &method, &path, headers, &body).await.map(|(status, _, body)| (status, body))
+  })
+  .await
+}
+
+/// `one`: a request on whatever connection the app has by then. Again when the hub was not reached.
+async fn asked<F>(one: impl Fn() -> F) -> Result<Value, UploadFailure>
+where
+  F: std::future::Future<Output = Result<(StatusCode, Vec<u8>), HubError>>,
+{
   let mut tries = 0;
   loop {
     tries += 1;
-    let hub = home.signed_in().ok_or("Not signed in")?;
-    let one = async {
-      let answer = hub.send(method.clone(), &path, headers.clone(), body.clone()).await?;
-      let status = answer.status();
-      let body = answer.bytes().await.map_err(|_| HubError::Unreachable("The hub closed the connection.".into()))?;
-      Ok::<_, HubError>((status, body))
-    };
-    let answer = tokio::time::timeout(PART_LIMIT, one).await.unwrap_or_else(|_| Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())));
+    let answer = tokio::time::timeout(PART_LIMIT, one()).await.unwrap_or_else(|_| Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())));
     match answer {
       Ok((status, body)) if status.is_success() => return Ok(serde_json::from_slice(&body).unwrap_or(Value::Null)),
       // Its words are where the hub is.
@@ -172,6 +203,8 @@ fn hash(path: &Path, key: &str) -> std::io::Result<String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::protocol::got;
+  use std::sync::{Arc, Mutex};
 
   #[test]
   fn a_part_grows_on_a_fast_line_and_shrinks_on_a_slow_one_within_its_limits() {
@@ -243,6 +276,83 @@ mod tests {
     assert!(*hub.kept.borrow() == whole);
     assert_eq!((told.borrow()[0], *told.borrow().last().unwrap()), (had, file.size));
     std::fs::remove_file(path).unwrap();
+  }
+
+  /// The hub on a line of its own, with the bytes `kept` that every line brings it. `carries`: how many of them this line
+  /// takes before it says nothing any more and does not end either.
+  async fn hub_on_a_line(kept: Arc<Mutex<Vec<u8>>>, mut carries: usize) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+      let mut open = Vec::new();
+      while let Ok((mut socket, _)) = listener.accept().await {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+          head.push(socket.read_u8().await.unwrap());
+        }
+        let head = String::from_utf8(head).unwrap().to_lowercase();
+        let number = |after: &str| head.split_once(after).map_or(0, |(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<usize>().unwrap());
+        let mut left = number("content-length: ");
+        let follows = head.starts_with("post") || number("?at=") == kept.lock().unwrap().len();
+        while left > 0 && carries > 0 {
+          let mut bytes = vec![0; left.min(carries).min(64 * 1024)];
+          let n = socket.read(&mut bytes).await.unwrap();
+          (left, carries) = (left - n, carries - n);
+          if follows {
+            kept.lock().unwrap().extend(&bytes[..n]);
+          }
+        }
+        if carries > 0 {
+          let have = serde_json::json!({ "have": kept.lock().unwrap().len() }).to_string();
+          let status = if follows { "200 OK" } else { "409 Conflict" };
+          socket.write_all(format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{have}", have.len()).as_bytes()).await.unwrap();
+        }
+        open.push(socket);
+      }
+    });
+    at
+  }
+
+  #[tokio::test]
+  async fn a_part_that_stands_on_an_old_line_goes_on_over_the_new_one_from_what_the_hub_has() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let whole: Vec<u8> = (0..2_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
+    let path = std::env::temp_dir().join(format!("vocorum-parts-line-{}", std::process::id()));
+    std::fs::write(&path, &whole).unwrap();
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k" };
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let (old, new) = (hub_on_a_line(kept.clone(), 1_000_000).await, hub_on_a_line(kept.clone(), usize::MAX).await);
+    // The network changed as the line went silent, and the app has a new one.
+    let now = || if kept.lock().unwrap().len() < 1_000_000 { old.clone() } else { new.clone() };
+    let told = Mutex::new(Vec::new());
+    let sent = |n| told.lock().unwrap().push(n);
+    let sending = rest(&file, "/up", 0, &sent, |method, to, body| {
+      let now = &now;
+      let newer = move |old: &String| Some(now()).filter(|now| now != old);
+      async move { asked(|| got(now(), Duration::from_millis(200), newer, |error| matches!(error, HubError::Unreachable(_)), |line: &String, _| over(line.clone(), method.clone(), to.clone(), body.clone()))).await }
+    });
+    let done = tokio::time::timeout(Duration::from_secs(10), sending).await.expect("it stood on the old line").unwrap();
+    assert_eq!(done["have"], file.size);
+    assert!(*kept.lock().unwrap() == whole);
+    // Not a byte that had arrived went again: from the place where the line went silent, in the middle of a part.
+    assert!(told.lock().unwrap().contains(&1_000_000));
+    std::fs::remove_file(path).unwrap();
+  }
+
+  async fn over(line: String, method: Method, to: String, body: Vec<u8>) -> Result<(StatusCode, Vec<u8>), HubError> {
+    let lost = |e: reqwest::Error| HubError::Unreachable(e.to_string());
+    let answer = reqwest::Client::builder().no_proxy().build().unwrap().request(method, format!("{line}{to}")).body(body).send().await.map_err(lost)?;
+    Ok((answer.status(), answer.bytes().await.map_err(lost)?.to_vec()))
+  }
+
+  #[tokio::test]
+  async fn an_upload_that_is_ended_hears_whether_it_goes_on_later() {
+    let stop = Stop::default();
+    for keep in [true, false] {
+      stop.end(keep);
+      assert_eq!(stop.ended().await, keep);
+    }
   }
 
   #[tokio::test]
