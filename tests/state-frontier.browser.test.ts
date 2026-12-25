@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { snowflake } from '../src/config.ts'
 import { P } from '../src/access.ts'
 import { api, type ChannelIn, type HubStateIn, type Message } from '../web/src/api.ts'
-import { onIncoming, store } from '../web/src/store.ts'
+import { machineOf, onIncoming, shownAuthor, store } from '../web/src/store.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
 beforeEach(() => {
@@ -73,6 +73,33 @@ test('Home refreshes once after discovery and ignores event contents, older stat
   expect(read).toHaveBeenCalledTimes(1)
   s.apply('CHANNEL_DELETE', { id: '6' })
   expect(s.data.state?.general_agent).toBeFalsy()
+})
+
+test('the agent of Home #general is its computer', () => {
+  const state = { machines: ['desk'], channels: [{ id: '1', type: 0, name: 'general' }, { id: '2', type: 0, name: 'talk' }], threads: [], general_agent: { channel_id: '1', machine: 'desk' } } as unknown as Parameters<typeof machineOf>[0]
+  expect(machineOf(state, state!.channels[0])).toBe('desk')
+  expect(machineOf(state, state!.channels[1])).toBeNull()
+  expect(shownAuthor({ ...state!, general_agent: null }, '1', { id: '9', username: 'Kimaki', bot: true })).toBe('Kimaki')
+})
+
+test('the first agent of Home shows together with where it answers, and what comes meanwhile is kept', async () => {
+  const s = fresh()
+  await hold({ ...snapshot(), agent: 'setup' } as HubStateIn, s).land()
+  s.setOnline(true)
+  const current = Promise.withResolvers<HubStateIn>()
+  const read = vi.mocked(api.state).mockClear().mockReturnValueOnce(current.promise)
+  s.apply('GENERAL_AGENT_CHANGED', {})
+  s.apply('HOME_AGENT', { agent: 'connected' })
+  // Neither the first steps of a hub without an agent nor its #general would show in between.
+  expect(s.data.state?.agent).toBe('setup')
+  await expect.poll(() => read.mock.calls.length, { timeout: 2000 }).toBe(1)
+  s.apply('HOME_AGENT', { agent: 'away' })
+  expect(s.data.state?.agent).toBe('setup')
+  current.resolve({ ...home('6'), agent: 'connected' } as HubStateIn)
+  await expect.poll(() => s.data.state?.general_agent?.channel_id).toBe('6')
+  expect(s.data.state?.agent).toBe('away')
+  s.apply('HOME_AGENT', { agent: 'connected' })
+  expect(s.data.state?.agent).toBe('connected')
 })
 
 test.each(['owner', 'device', 'access', 'disconnect', 'newer binding'])('an interrupted Home read cannot restore a stale assignment: %s', async reason => {

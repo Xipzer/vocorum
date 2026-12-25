@@ -7,10 +7,12 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { HttpError } from './auth.ts'
 import { restoredFile } from './backup.ts'
 import type { AgentState, Computers } from './computers.ts'
+import { kimakiDbMade } from './kimaki-db.ts'
 import { ADMIN_MACHINE, machineName, TALK_MACHINE } from './machine-names.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -73,6 +75,15 @@ export function promise(paths: HubPaths, message: { id: string; timestamp: Date 
   const before = readPromised(paths)
   if (!before.includes(message.id)) writeWhole(promisedFile(paths), JSON.stringify([...before, message.id].slice(-MOST)))
   return true
+}
+/** An agent whose #general was there before its first start (first-start.ts) gets what is written while it starts by itself. */
+export function hears(paths: HubPaths, channelId: string): boolean {
+  const file = path.join(paths.root, 'kimaki-data/kimaki.db')
+  if (!kimakiDbMade(file)) return false
+  try {
+    const db = new DatabaseSync(file, { readOnly: true })
+    try { return db.prepare("SELECT 1 FROM channel_directories WHERE channel_id = ? AND channel_type = 'text'").get(channelId) !== undefined } finally { db.close() }
+  } catch { return false }
 }
 /** The messages promised an answer, and from when on they count: an hour before this try was started, or before now where the hub has none (`vocorum kimaki general`). */
 export function promised(paths: HubPaths): { ids: string[]; since: Date } {

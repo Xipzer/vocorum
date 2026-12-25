@@ -74,7 +74,7 @@ import { KEY_LIMIT_FEATURE, PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './p
 import { TODAY_FEATURE } from './today.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
-import { cancelConnect, localMachine, localMachineAtOnce, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
+import { cancelConnect, localMachine, localMachineAtOnce, hears, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import { PASSES_FEATURE, withoutPass } from './passes.ts'
 import { LIAISON_FEATURE } from './questions.ts'
@@ -784,7 +784,7 @@ export class ClientApi {
       const row = await this.hub.twin.prisma.message.findUnique({ where: { id }, select: { id: true, authorId: true, channelId: true, timestamp: true } })
       if (!row || row.authorId !== v.userId || row.channelId !== await this.hub.homeGeneral()) throw new HttpError(404, 'Not a message of yours in Home #general')
       const { agent } = await this.hub.sessions.computers()
-      return send(200, { promised: (agent === 'none' || agent === 'setup') && promise(this.hub.options.paths, row) })
+      return send(200, { promised: (agent === 'none' || agent === 'setup') && (hears(this.hub.options.paths, row.channelId) || promise(this.hub.options.paths, row)) })
     }
     if (method === 'POST' && pathname === '/client/setup/health/ignore') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')

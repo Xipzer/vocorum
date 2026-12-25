@@ -6,6 +6,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { loadConfig } from '../src/config.ts'
+import { hears } from '../src/connect-machine.ts'
 import { firstStart, greeting } from '../src/first-start.ts'
 import { startTestHub } from './helpers.ts'
 
@@ -69,6 +70,9 @@ test('the first agent stands in Home #general with its greeting before it has st
   expect(await t.hub.twin.prisma.channel.count({ where: { parentId: home.id } })).toBe(0)
   expect(await t.hub.twin.prisma.channel.count({ where: { name: { startsWith: 'Kimaki' } } })).toBe(0)
   expect(fs.readFileSync(path.join(directory(), 'AGENTS.md'), 'utf8')).toContain('kimaki project add')
+  // What is written while it starts reaches it by itself, so the hub does not give it a second time.
+  expect(hears(t.paths, home.id)).toBe(true)
+  expect(hears(t.paths, '1')).toBe(false)
   // The hub's own way to #general finds it done.
   const { kimakiGeneral } = await import('../src/kimaki-general.ts')
   expect(await kimakiGeneral(loadConfig(t.paths)!, t.paths, { machine: 'desk', waitMs: 1000, hubUrl: t.hub.localUrl })).toEqual({ channelId: home.id, created: false, removed: [], kept: [] })

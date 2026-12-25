@@ -723,6 +723,7 @@ class Store {
   // The fleet can be unchanged when the first machine finally binds Home.
   // Invalidate immediately, then read the owner's own authorised snapshot.
   private generalRead?: AbortController
+  private generalCovered?: () => boolean
   private generalChanged() {
     const state = this.data.state
     if (!this.data.online || state?.hub_owner !== true) return
@@ -733,7 +734,7 @@ class Store {
     // A scheduled access check will start after this signal. A read already
     // in flight cannot cover it, even if it finishes after this point.
     if (this.data.pendingAccess && this.accessTimer !== undefined) return
-    const covered = this.stateReadAfterNow()
+    const covered = this.generalCovered = this.stateReadAfterNow()
     const refresh = (delay = 2000) => {
       if (signal.aborted || covered()) return
       void this.loadState(true, signal).catch(() => {
@@ -3710,6 +3711,9 @@ class Store {
         this.generalChanged()
         break
       case 'HOME_AGENT':
+        // The first agent of Home comes with the read on its way, which also says where it answers. Without that
+        // #general would be a channel with neither the first steps nor an agent for a moment, and leap twice.
+        if (!replay && this.data.online && this.generalCovered?.() === false) break
         if (this.data.state) this.set({ state: { ...this.data.state, agent: d.agent } })
         break
       case 'MACHINES_UPDATE':
@@ -4235,7 +4239,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'HOME_AGENT', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.
