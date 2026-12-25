@@ -266,6 +266,32 @@ html[data-still],
     margin-top: calc(12px - (44px - var(--lh-meta)));
   }
 }
+/* And for the small controls that stand in rows and columns of their own, 8 or more apart: they meet in the gap. Their
+   ::before is their mark's (the emoji picker's), so this is their ::after. A phone's emoji groups share one row's
+   width (32-emoji-picker.css): only the wide layout's stand in a column with gaps. */
+@media (pointer: coarse) {
+  :where(.settings-subnav-item, .accent-swatch, .activity-set, .commands-tab, .vcard-choice) {
+    position: relative;
+    isolation: isolate;
+  }
+  :where(.settings-subnav-item, .accent-swatch, .activity-set, .commands-tab, .vcard-choice)::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    z-index: -1;
+  }
+}
+@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
+  :where(.emoji-rail-item) {
+    isolation: isolate;
+  }
+  :where(.emoji-rail-item)::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    z-index: -1;
+  }
+}
 /* What is folded in a chat opens under a finger by its words (unfold.ts byWords), and what has none beside it gets room.
    Rows of steps are lower than 44px and tile at their edges; an arrow reaches into the margin, open also down beside
    the words; "Show all" under long code or words reaches up, over their last lines, as the next line is the message's. */

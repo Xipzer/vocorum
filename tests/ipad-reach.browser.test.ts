@@ -66,3 +66,47 @@ for (const [name, size] of [['portrait', { width: 820, height: 1180 }], ['landsc
       expect(tabs).toEqual(reached(tabs))
     } finally { await q.context().close() }
   }, 90_000)
+
+// Small controls in a row or a column: from the first one's edge to the last one's, every px is one of them, and
+// each keeps the whole of what is drawn of it.
+const dead = (what: Locator, along: 'x' | 'y') => what.evaluateAll((els, along) => {
+  const rects = els.map((el) => el.getBoundingClientRect()), out: string[] = []
+  const hit = (x: number, y: number) => els.findIndex((el) => el.contains(document.elementFromPoint(x, y)))
+  rects.forEach((r, i) => {
+    const x = r.x + r.width / 2, y = r.y + r.height / 2, next = rects[i + 1]
+    const from = along === 'x' ? r.left : r.top, own = along === 'x' ? r.right : r.bottom
+    // A row wraps: its last one has no neighbour there.
+    const to = next && (along === 'x' ? Math.abs(next.y - r.y) < 2 && next.left - r.right < 20 : next.top - r.bottom < 20) ? (along === 'x' ? next.left : next.top) : own
+    for (let at = Math.ceil(from) + 1; at < to; at++) {
+      const got = along === 'x' ? hit(at, y) : hit(x, at)
+      if (at < own - 1 ? got !== i : got < 0) out.push(`${i}: ${Math.round(at - from)}`)
+    }
+  })
+  return { some: els.length > 1, out }
+}, along)
+
+test.skipIf(!behaviour)('an iPad: no gap between small controls in a row or a column is dead to a finger', async () => {
+  const p = await f.page({ width: 1180, height: 820 }, { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const box = p.locator('.app > .chat .composer textarea')
+    await box.fill('/')
+    await p.locator('.commands-tab').first().waitFor()
+    expect(await dead(p.locator('.commands-tab'), 'y'), 'the apps beside the commands').toEqual({ some: true, out: [] })
+    await box.fill('')
+    await p.locator('.app > .chat .composer').getByRole('button', { name: 'Emoji' }).tap()
+    await p.locator('.emoji-rail-item').first().waitFor()
+    await p.waitForTimeout(400)
+    expect(await dead(p.locator('.emoji-rail-item'), 'y'), 'the emoji groups').toEqual({ some: true, out: [] })
+    await p.keyboard.press('Escape')
+    await p.locator('.user-panel .avatar').first().tap()
+    await p.locator('.profile-dock button').first().tap()
+    await p.locator('.settings-nav-item', { hasText: 'Appearance' }).tap()
+    await p.locator('.settings-subnav-item').nth(2).waitFor()
+    await p.waitForTimeout(400)
+    expect(await dead(p.locator('.settings-subnav-item'), 'y'), 'the parts of a page of Settings').toEqual({ some: true, out: [] })
+    await p.locator('.accent-swatch').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    expect(await dead(p.locator('.accent-swatch'), 'x'), 'the accent colours').toEqual({ some: true, out: [] })
+    for (const row of ['.accent-swatch', '.activity-set']) expect(await reach(p.locator(row).first()), row).toEqual([true, true, true])
+  } finally { await p.context().close() }
+}, 90_000)
