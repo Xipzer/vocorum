@@ -1,6 +1,7 @@
 // The packages the Talk bot runs on are not Vocorum's own: `vocorum talk setup` fetches them into the
 // talk folder (programs.ts), and they are loaded from there.
 
+import type { ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import type * as Voice from '@discordjs/voice'
@@ -37,5 +38,13 @@ export const onnx = () => load('onnxruntime-node') as Onnx
 
 export const openModel = (file: string, threads: number) =>
   onnx().InferenceSession.create(file, { intraOpNumThreads: threads, interOpNumThreads: 1, enableCpuMemArena: false, extra: { session: { intra_op: { allow_spinning: '0' } } } })
+
+/** Asks a program to end and waits until it has: one that is computing ends after that, one that hangs is killed. */
+export const endProgram = (program: ChildProcess, ask: () => void, within = 5000) => new Promise<void>((resolve) => {
+  if (!program.pid || program.exitCode !== null || program.signalCode !== null) return resolve()
+  const late = setTimeout(() => program.kill('SIGKILL'), within)
+  program.once('exit', () => (clearTimeout(late), resolve()))
+  ask()
+})
 
 export const log = (...words: string[]) => console.log(new Date().toISOString(), ...words)

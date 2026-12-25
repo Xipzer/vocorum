@@ -16,6 +16,8 @@ export type Words = {
   close(): void
 }
 export type HearingModels = { words(): Words; turn: TurnModels }
+/** Whether he is heard: `soon` while the hearing is on its way, and what he says is kept; `not` once that is too much. */
+export type Hears = 'yes' | 'soon' | 'not'
 export type EarsEvents = {
   word(text: string): void
   /** Every 80 ms from when he speaks until his turn is long over: how sure it is that he has finished, 0 to 1;
@@ -25,6 +27,8 @@ export type EarsEvents = {
   speaking(ms: number): void
   /** After `finish`: all he said is spelled. */
   over(): void
+  /** `yes` until it is told otherwise. */
+  hears?(state: Hears): void
 }
 
 /** Silent for so long, he has said it all, also where the words are not read that far: they hang, or it was a cough and
@@ -55,6 +59,7 @@ export class Ears {
   private ticker: NodeJS.Timeout
   private waiting = new Float32Array(0)
   private frames: Float32Array[] = []
+  private most = MOST_WAITING
   private busy = false
   private quiet = 0
   private word = ''
@@ -77,6 +82,10 @@ export class Ears {
     all.set(this.waiting)
     all.set(sound, this.waiting.length)
     this.waiting = all
+    if (sound.length <= RATE) return
+    // It was kept while the hearing was on its way (strengths.ts): late, not too much.
+    for (; this.waiting.length >= FRAME; this.waiting = this.waiting.subarray(FRAME)) this.frames.push(this.waiting.slice(0, FRAME))
+    this.most = this.frames.length + MOST_WAITING
   }
 
   /** He has muted himself: what he said is his turn, at once. The silence that shows it is not waited for but put in. */
@@ -128,7 +137,8 @@ export class Ears {
       this.waiting = new Float32Array(0)
       this.frames.push(frame)
     }
-    if (this.frames.length > MOST_WAITING) {
+    this.most = Math.max(MOST_WAITING, Math.min(this.most, this.frames.length + MOST_WAITING))
+    if (this.frames.length > this.most) {
       log('talk: this computer is too busy to listen in time, so some of what was said is lost')
       this.frames.length = 0
       this.recognizer.close()

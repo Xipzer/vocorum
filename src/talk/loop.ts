@@ -8,7 +8,7 @@
 
 import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import { hear, SoundOut, VOICE_RATE, type HeardStats } from './audio.ts'
-import type { EarsEvents } from './ears.ts'
+import type { EarsEvents, Hears } from './ears.ts'
 import type { EarsLike, Hearing } from './hearing.ts'
 import { voiceLib } from './libs.ts'
 import { Mouth, type Voice } from './mouth.ts'
@@ -58,7 +58,7 @@ const JOIN_HOLD_MS = 3000
 
 /** `onOpen`: his sentence so far, before it is his turn; empty when it was none. `onSound`: the first sound of the reply goes out. Until then what he says belongs to the turn before. `onVoice`: the
  *  reply is quieter, as he may be speaking over it, full again, or cut off: his device still holds some of it. */
-export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void; onOpen?(text: string): void; onVoice?(voice: 'low' | 'full' | 'cut'): void }
+export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void; onOpen?(text: string): void; onVoice?(voice: 'low' | 'full' | 'cut'): void; onHears?(state: Hears): void }
 export type LoopParts = { hearing: Hearing; voice: Voice }
 
 export class TalkLoop {
@@ -109,7 +109,7 @@ export class TalkLoop {
 
   start() {
     if (this.stopped) return
-    const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms), over: () => this.onOver() }
+    const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms), over: () => this.onOver(), hears: (state) => this.hooks.onHears?.(state) }
     this.ears = this.parts.hearing(on)
     this.leave = hear(this.connection.receiver, this.userId, (sound) => this.ears?.push(sound), (rms) => (this.loudest = Math.max(this.loudest, rms)), this.heard)
     this.liveAt = Date.now()
@@ -201,7 +201,12 @@ export class TalkLoop {
     // The news of it and his last sound come on two ways.
     this.muting = setTimeout(() => {
       this.ears?.finish()
-      this.muting = setTimeout(() => this.onOver(), SPELLS_MS)
+      const through = () => {
+        // Not while the hearing itself is on its way: his words come with it.
+        if (this.ears?.behind?.()) this.muting = setTimeout(through, 100)
+        else this.onOver()
+      }
+      this.muting = setTimeout(through, SPELLS_MS)
     }, LAST_SOUND_MS)
   }
 

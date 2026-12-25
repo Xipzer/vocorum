@@ -1,7 +1,7 @@
 // When he has finished, and the sums both listening models are fed with. The models themselves are
 // fetched by `vocorum talk setup` and are not here: small stand-ins take their place.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,9 +9,10 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { openHearing } from '../src/talk/hearing.ts'
-import { loadFrom } from '../src/talk/libs.ts'
+import { endProgram, loadFrom } from '../src/talk/libs.ts'
 import { mel, spectrum } from '../src/talk/mel.ts'
 import { features, FRAME, NEW_TURN_AFTER_S, Turn, type TurnModels } from '../src/talk/turn.ts'
+import { waitFor } from './helpers.ts'
 
 let dir = ''
 beforeAll(() => {
@@ -130,6 +131,33 @@ test('while the hearing works, the sound of the reply is not held up', async () 
   expect(longest).toBeGreaterThan(300)
   expect(late).toBeLessThan(250)
 })
+
+test('sound that was kept is all heard, however much; asked to end it finishes what it computes, and one that hangs is ended', async () => {
+  const programs = path.join(dir, 'kept'), at = path.join(programs, 'node_modules/onnxruntime-node')
+  fs.mkdirSync(at, { recursive: true })
+  fs.writeFileSync(path.join(at, 'index.js'), standIn(300))
+  const tokens = path.join(programs, 'tokens')
+  fs.writeFileSync(tokens, '\u2581No 0\n<blk> 1\n')
+  const files = { encoder: '', decoder: '', joiner: '', tokens, vad: '', turn: '' }
+  const broke: string[] = []
+  const hearing = await openHearing(programs, files, (error) => void broke.push(error.message))
+  let longest = 0
+  const ears = hearing({ word() {}, finished() {}, speaking: (ms) => void (longest = Math.max(longest, ms)), over() {} })
+  // More than what is ever let wait of a talk that goes on.
+  ears.push(new Float32Array(16_000 * 15).fill(0.5))
+  await waitFor(() => longest > 14_500, { timeout: 40_000 })
+  // A stop of the whole service reaches it too: that is the bot's to hear.
+  process.kill(hearing.pid!, 'SIGTERM')
+  ears.push(new Float32Array(16_000).fill(0.5))
+  await hearing.end()
+  expect(() => process.kill(hearing.pid!, 0)).toThrow()
+  expect(broke).toEqual([])
+
+  const hangs = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log(1); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  await new Promise((resolve) => hangs.stdout.once('data', resolve))
+  await endProgram(hangs, () => hangs.kill(), 300)
+  expect(hangs.signalCode).toBe('SIGKILL')
+}, 60_000)
 
 test('the built program, one file for all of it, starts its hearing too, and one that stops says so', async () => {
   const root = path.resolve(import.meta.dirname, '..'), file = path.join(root, `tests/.talk-built-${process.pid}.mjs`)

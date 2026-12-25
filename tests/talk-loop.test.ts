@@ -314,3 +314,19 @@ test('muted after a cough or in silence it is through as well, without a word, a
   expect([isOver(), heard]).toEqual([1, []])
   ears.close()
 })
+
+test('muted while the hearing is still on its way: his turn waits for his words, however long that takes', async () => {
+  const turns: string[] = []
+  let on: EarsEvents, behind = true
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (events) => ((on = events), { push() {}, finish() {}, goOn() {}, close() {}, behind: () => behind }) })
+  loop.start()
+  loop.mute(true)
+  await wait(3500)
+  expect(turns).toEqual([])
+  for (const word of ['put', 'it', 'off']) on!.word(word)
+  behind = false
+  on!.over()
+  await waitFor(() => turns.length)
+  expect(turns).toEqual(['put it off'])
+  loop.stop()
+}, 20_000)

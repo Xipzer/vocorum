@@ -12,6 +12,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { runningPid, writePid } from './folder-owner.ts'
 import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice } from './talk-card.ts'
+import { endProgram } from './talk/libs.ts'
 
 const run = promisify(execFile)
 const VERSION = '0.3.1'
@@ -114,7 +115,7 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 })
 
 /** Starts it and waits until it can hear; `ended` once it is gone after that. It ends with this process. */
-export async function startBest(dir: string, ended: (why: string) => void): Promise<{ hears: string; stop(): void }> {
+export async function startBest(dir: string, ended: (why: string) => void): Promise<{ hears: string; stop(): Promise<void> }> {
   // One whose Talk was killed: it would hold its part of the card.
   const pid = path.join(dir, 'program.pid')
   const before = runningPid(pid)
@@ -124,8 +125,10 @@ export async function startBest(dir: string, ended: (why: string) => void): Prom
   const key = crypto.randomBytes(24).toString('hex')
   const child = spawn(programIn(dir), ['serve', '--host', '127.0.0.1', '--port', String(port), '--no-ui', '--device', 'cuda', '--asr-model', HEARS, '--asr.endpointing.enable=false', '--asr.streaming.rnnt_right_context', '1'], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], env: { ...surroundings(dir), NEMO_SPEECH_HTTP_API_KEY: key } })
   if (child.pid) writePid(pid, child.pid)
-  const stop = () => void child.kill()
-  process.once('exit', stop)
+  const kill = () => void child.kill()
+  let stopping = false
+  const stop = () => ((stopping = true), endProgram(child, kill))
+  process.once('exit', kill)
   let last = ''
   child.stderr.on('data', (chunk) => (last = (last + String(chunk)).slice(-2000)))
   let gone: string | null = null
@@ -133,8 +136,8 @@ export async function startBest(dir: string, ended: (why: string) => void): Prom
   const over = (why: string) => {
     if (gone !== null) return
     gone = why
-    process.off('exit', stop)
-    if (ready) ended(why)
+    process.off('exit', kill)
+    if (ready && !stopping) ended(why)
   }
   child.once('error', (error) => over(error.message))
   child.once('exit', (code, signal) => over(`it ended (${signal ?? code}): ${last.trim().split('\n').at(-1) ?? ''}`.replaceAll(os.homedir(), '~')))
@@ -145,7 +148,7 @@ export async function startBest(dir: string, ended: (why: string) => void): Prom
       return { hears: `ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime?api_key=${key}`, stop }
     }
     if (Date.now() > until) {
-      stop()
+      void stop()
       throw new Error('it was not ready after 90 seconds')
     }
   }

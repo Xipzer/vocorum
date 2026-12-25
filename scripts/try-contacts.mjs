@@ -202,12 +202,13 @@ async function inside(work, parts) {
       fs.mkdirSync(at('voices'))
       fs.writeFileSync(at('voices/kokoro-af-heart.bin'), Buffer.alloc(522_240))
       const libs = path.join(root, 'src/talk/libs.ts')
-      // Loaded as talk-run.ts and hearing.ts do it: by the program first, then in a thread of its own.
+      // Loaded as talk-run.ts and hearing.ts do it: by the program first, then in one of its own.
       fs.writeFileSync(at('talk-hears.mjs'), `
-import { Worker, isMainThread } from 'node:worker_threads'
-const { loadFrom, openModel, onnx } = await import(${JSON.stringify(libs)})
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+const { loadFrom, openModel, onnx, NO_TELEMETRY } = await import(${JSON.stringify(libs)})
 loadFrom(${JSON.stringify(dir)})
-if (isMainThread) new Worker(new URL(import.meta.url))
+if (!process.send) fork(fileURLToPath(import.meta.url), [], { env: { PATH: process.env.PATH, HOME: process.env.HOME, ...NO_TELEMETRY } })
 else console.log('heard', (await (await openModel(${JSON.stringify(at('one.onnx'))}, 1)).run({ x: new (onnx().Tensor)('float32', Float32Array.of(7), [1]) })).y.data[0])
 setTimeout(() => process.exit(), 40_000)
 `)

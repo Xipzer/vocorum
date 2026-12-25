@@ -26,13 +26,16 @@ const fine = async () => null
 test('Best breaks off in the middle of a talk: Light hears on in the same talk, and is put in its place once', async () => {
   const log: string[] = [], words: string[] = [], why: string[] = []
   const best = made('best', log), light = made('light', log)
-  const parts = twoStrengths(async () => best, async () => light, (w) => void why.push(w))
+  let over = (_: string) => {}
+  const parts = twoStrengths(async (ended) => ((over = ended), best), async () => light, (w) => void why.push(w))
   await parts.start('best', fine)
   const ears = parts.hearing(listen(words))
   best.say('one')
   ears.push(new Float32Array(1))
   // Its hearing and the program itself both say that it is over.
-  await Promise.all([parts.standIn('it is gone'), parts.standIn('it ended')])
+  over('it is gone')
+  over('it ended')
+  await parts.wake()
   ears.push(new Float32Array(1))
   light.say('two')
   best.say('lost')

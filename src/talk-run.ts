@@ -1,8 +1,8 @@
 // `vocorum talk run`: what the Talk service runs: a hearing, a voice, and the bot. The voice (talk-programs/voice.mjs) is
 // a program of its own, on a local port, with a key made for this run. It ends with this one, also when it is killed: it
-// watches the input this holds open. In Light the hearing is loaded here; in Best it is the program on the graphics card
-// (talk-best.ts), and Light's starts when that one does not, or ends. A second voice program then runs on the card
-// (talk-card.ts), and is asked first.
+// watches the input this holds open. The hearing is one too (talk/hearing.ts); in Best it asks the program on the
+// graphics card (talk-best.ts), and Light's starts when that one does not, or ends. A second voice program then runs on
+// the card (talk-card.ts), and is asked first.
 
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -22,7 +22,7 @@ import { openHearing, type Hearing } from './talk/hearing.ts'
 import { loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
 import { lightVoice, voicePort, type Voice } from './talk/mouth.ts'
 import { ownVoice } from './talk/own-voice.ts'
-import { twoStrengths, type Strength } from './talk/strengths.ts'
+import { twoStrengths, type Opens } from './talk/strengths.ts'
 import { FIRST_VOICE } from './talk/voices.ts'
 
 const CARD_VOICE_STARTS_MS = 120_000
@@ -79,21 +79,24 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     const port = await (forCard ? voicePort(voice, CARD_VOICE_STARTS_MS) : voicePort(voice).catch(() => new Promise<never>(() => {})))
     return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill('SIGKILL') }
   }
-  const light = async (): Promise<Strength> => ({ hearing: await openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), end() {} })
-  const best = async (): Promise<Strength> => {
-    const program = await startBest(at.best, (why) => void parts.standIn(why))
-    const ears = await openHearing(at.programs, files(at), (error) => void parts.standIn(error.message), { best: program.hears }).catch((error) => {
-      program.stop()
+  const light: Opens = async (ended) => {
+    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message))
+    return { hearing, end: hearing.end }
+  }
+  const best: Opens = async (ended) => {
+    const program = await startBest(at.best, (why) => ending || ended(why))
+    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message), { best: program.hears }).catch((error) => {
+      void program.stop()
       throw error
     })
-    return { hearing: ears, end: () => (ears.end(), program.stop()) }
+    return { hearing, end: () => Promise.all([hearing.end(), program.stop()]) }
   }
   fs.rmSync(at.standIn, { force: true })
   const parts = twoStrengths(best, light, (why) => {
     log(`talk: Best does not run, and Light stands in: ${why}`)
     fs.writeFileSync(at.standIn, why)
     fs.rmSync(at.speed, { force: true })
-  })
+  }, (why) => void end(1, `there is no hearing: ${why}`))
   const starts = startVoice()
   await parts.start(strengthOf(at), async (hearing) => {
     // Once after a setup; with this computer's work of the moment it would be another number each time.

@@ -1,67 +1,88 @@
-// The hearing works in a thread of its own. ONNX Runtime holds up the thread it is called on until it has
-// its answer (for the words up to half a second on a slow computer, twice a second), and the sound of the
-// reply is sent every 20 ms from the thread of the bot.
+// The hearing is a program of its own. ONNX Runtime holds up the thread it is called on until it has its answer (for the
+// words up to half a second on a slow computer, twice a second), and the sound of the reply is sent every 20 ms from the
+// thread of the bot. And its memory goes back only with the program: a thread that ends leaves a gigabyte behind, and
+// takes the bot with it when it is ended in the middle of a computation.
 
-import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { Ears, type EarsEvents } from './ears.ts'
-import { loadFrom } from './libs.ts'
+import { endProgram, loadFrom, NO_TELEMETRY } from './libs.ts'
 import { NemoWords } from './nemo.ts'
 import { Recognizer, recognizerModels } from './recognizer.ts'
 import { turnModels } from './turn.ts'
 
+/** A computer that is busy with its own start takes long; one that hangs would never say so. */
+const STARTS_MS = 120_000
+
 type Files = Parameters<typeof recognizerModels>[0] & Parameters<typeof turnModels>[0]
+/** The first word to the program that hears, also where Vocorum is built as one file (cli.ts). */
+export const HEARS = 'talk-hearing'
+/** What it is told first: `best` holds a key, which is nothing for its command line. */
+type Begin = { programs: string; files: Files; best: string | undefined }
 type Order = { talk: number; open?: true; sound?: Float32Array; finish?: boolean; close?: true }
-type News = { ready: true } | { talk: number; on: keyof EarsEvents; what: never }
-export type EarsLike = Pick<Ears, 'push' | 'finish' | 'goOn' | 'close'>
+type Told = Exclude<keyof EarsEvents, 'hears'>
+type News = { ready: true } | { talk: number; on: Told; what: never }
+/** `behind`: he waits for the hearing itself, not for the end of his words. */
+export type EarsLike = Pick<Ears, 'push' | 'finish' | 'goOn' | 'close'> & { behind?(): boolean }
 export type Hearing = (on: EarsEvents) => EarsLike
 
 /** `ended`: the hearing broke off, and nothing more is heard. `best`: where the program on the graphics card listens. */
-export async function openHearing(programs: string, files: Files, ended: (error: Error) => void, { best, program = new URL(import.meta.url) }: { best?: string; program?: URL } = {}): Promise<Hearing & { end(): void }> {
-  const worker = new Worker(program, { workerData: { talkHearing: true, programs, files, best } })
+export async function openHearing(programs: string, files: Files, ended: (error: Error) => void, { best, program = new URL(import.meta.url) }: { best?: string; program?: URL } = {}): Promise<Hearing & { end(): Promise<void>; pid: number | undefined }> {
+  // The bot's key is nothing for it.
+  const child = fork(fileURLToPath(program), [HEARS], { serialization: 'advanced', env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...NO_TELEMETRY } })
+  const tell = (order: Begin | Order) => void (child.connected && child.send(order, () => {}))
   let closing = false
+  const end = () => ((closing = true), endProgram(child, () => child.connected && child.disconnect()))
   const talks = new Map<number, EarsEvents>()
   await new Promise<void>((resolve, reject) => {
-    const over = (error: Error) => (reject(error), closing || ended(error))
-    worker.on('error', over)
-    worker.on('exit', (code) => over(new Error(`it stopped with code ${code}`)))
-    worker.on('message', (news: News) => ('ready' in news ? resolve() : talks.get(news.talk)?.[news.on](news.what)))
+    const late = setTimeout(() => (reject(new Error(`it was not ready after ${STARTS_MS / 1000} s`)), void end()), STARTS_MS)
+    const over = (error: Error) => (clearTimeout(late), reject(error), closing || ended(error))
+    child.on('error', over)
+    child.on('exit', (code, signal) => over(new Error(`it stopped with code ${signal ?? code}`)))
+    child.on('message', (news: News) => ('ready' in news ? (clearTimeout(late), resolve()) : talks.get(news.talk)?.[news.on](news.what)))
+    tell({ programs, files, best })
   })
   let last = 0
   const open: Hearing = (on) => {
     const talk = ++last
-    const tell = (order: Omit<Order, 'talk'>) => worker.postMessage({ talk, ...order })
+    const say = (order: Omit<Order, 'talk'>) => tell({ talk, ...order })
     talks.set(talk, on)
-    tell({ open: true })
+    say({ open: true })
     return {
-      push: (sound) => tell({ sound }),
-      finish: () => tell({ finish: true }),
-      goOn: () => tell({ finish: false }),
+      push: (sound) => say({ sound }),
+      finish: () => say({ finish: true }),
+      goOn: () => say({ finish: false }),
       close() {
         talks.delete(talk)
-        tell({ close: true })
+        say({ close: true })
       },
     }
   }
-  return Object.assign(open, { end: () => void ((closing = true), worker.terminate()) })
+  return Object.assign(open, { end, pid: child.pid })
 }
 
-if (!isMainThread && workerData?.talkHearing) {
-  const { programs, files, best } = workerData as { programs: string; files: Files; best?: string }
-  loadFrom(programs)
-  const [models, turn] = await Promise.all([best ? null : recognizerModels(files), turnModels(files)])
-  const words = () => (models ? new Recognizer(models) : new NemoWords(best!))
+if (process.argv[2] === HEARS && process.send) {
+  // Between two computations: the bot asks it to end, or is gone. A stop of the whole service is the bot's to hear.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => {})
+  process.on('disconnect', () => process.exit(0))
+  const tell = (news: News) => void (process.connected && process.send!(news, () => {}))
   const open = new Map<number, Ears>()
-  parentPort!.on('message', ({ talk, ...order }: Order) => {
-    if (order.open) {
-      const tell = (on: keyof EarsEvents) => (what?: string | number) => parentPort!.postMessage({ talk, on, what })
-      open.set(talk, new Ears({ words, turn }, { word: tell('word'), finished: tell('finished'), speaking: tell('speaking'), over: tell('over') }))
-    }
-    if (order.sound) open.get(talk)?.push(order.sound)
-    if (order.finish !== undefined) open.get(talk)?.[order.finish ? 'finish' : 'goOn']()
-    if (order.close) {
-      open.get(talk)?.close()
-      open.delete(talk)
-    }
+  process.once('message', async ({ programs, files, best }: Begin) => {
+    loadFrom(programs)
+    const [models, turn] = await Promise.all([best ? null : recognizerModels(files), turnModels(files)])
+    const words = () => (models ? new Recognizer(models) : new NemoWords(best!))
+    process.on('message', ({ talk, ...order }: Order) => {
+      if (order.open) {
+        const on = (on: Told) => (what?: string | number) => tell({ talk, on, what: what as never })
+        open.set(talk, new Ears({ words, turn }, { word: on('word'), finished: on('finished'), speaking: on('speaking'), over: on('over') }))
+      }
+      if (order.sound) open.get(talk)?.push(order.sound)
+      if (order.finish !== undefined) open.get(talk)?.[order.finish ? 'finish' : 'goOn']()
+      if (order.close) {
+        open.get(talk)?.close()
+        open.delete(talk)
+      }
+    })
+    tell({ ready: true })
   })
-  parentPort!.postMessage({ ready: true })
 }
