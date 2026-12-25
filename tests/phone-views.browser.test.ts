@@ -352,3 +352,19 @@ test.skipIf(!behaviour)('a Workspace page keeps its outline until it can be draw
     await p.frameLocator('.wsp-frame').getByText('Oak posts').waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('the shapes of the picture editor each take a finger 44 tall', async () => {
+  const { default: sharp } = await import('sharp')
+  const buffer = await sharp({ create: { width: 600, height: 400, channels: 3, background: '#7a5c3a' } }).png().toBuffer()
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await p.locator('.composer > input[type=file]').first().setInputFiles({ name: 'gate.png', mimeType: 'image/png', buffer })
+    await p.locator('.upload-thumb:not(.busy) .upload-thumb-open').first().tap()
+    await p.getByRole('menuitem', { name: 'Edit Image' }).tap()
+    const shapes = p.locator('.image-editor-chip')
+    await p.locator('.image-editor canvas').waitFor()
+    await p.waitForTimeout(400)
+    for (let i = 0; i < await shapes.count(); i++) expect(await tall(shapes.nth(i))).toBeGreaterThanOrEqual(43)
+  } finally { await p.context().close() }
+}, 60_000)

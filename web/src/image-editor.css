@@ -131,6 +131,9 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* A row that scrolls cuts what stands out of it: the 44 a finger has of a 36 tall shape. */
+  padding-block: 4px;
+  margin-block: -4px;
 }
 .image-editor-chip {
   position: relative;
