@@ -321,9 +321,9 @@ impl Hub {
         // itself every 10 s when quiet, so a dead one fails in about 25 s, and a kept connection is
         // dropped after 30 s unused, so the next request opens a fresh one. No read timeout: a large
         // upload hears nothing back until it is sent, which can take longer than any fixed limit.
-        .tcp_keepalive(Duration::from_secs(10))
-        .tcp_keepalive_interval(Duration::from_secs(5))
-        .tcp_keepalive_retries(3u32)
+        .tcp_keepalive(PROVES.0)
+        .tcp_keepalive_interval(PROVES.1)
+        .tcp_keepalive_retries(PROVES.2)
         .pool_idle_timeout(Duration::from_secs(30))
         // Only on HTTP/1.1, where a request in flight has a connection to itself (a hub that does not
         // speak HTTP/2 yet, and the transfers): six stay open between bursts, as a browser keeps for
@@ -692,6 +692,15 @@ impl Hub {
 
 pub type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+/// A quiet connection is asked for a sign of life after the first time, then in rounds of the second, this many before it ends.
+const PROVES: (Duration, Duration, u32) = (Duration::from_secs(10), Duration::from_secs(5), 3);
+
+/// The same for a connection that is not the client's: after a sleep or a change of network nothing else tells that it is dead.
+pub fn proves_itself(tcp: &tokio::net::TcpStream) {
+  let keepalive = socket2::TcpKeepalive::new().with_time(PROVES.0).with_interval(PROVES.1).with_retries(PROVES.2);
+  let _ = socket2::SockRef::from(tcp).set_tcp_keepalive(&keepalive);
+}
+
 pub const GREETING: Duration = Duration::from_secs(10);
 
 /// A socket to the hub. One that takes the connection and then says nothing (a line that lets only small packets through)
@@ -816,6 +825,17 @@ mod socket_tests {
     let tls = Arc::new(trust.with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth());
     let asked = greeted("wss://hub.example.com/client/voice".into_client_request().unwrap(), to, tls, Duration::from_millis(200));
     assert_eq!(tokio::time::timeout(Duration::from_secs(20), asked).await.expect("it still waits").err().as_deref(), Some("greeting timed out"));
+  }
+
+  #[tokio::test]
+  async fn a_quiet_connection_is_asked_for_a_sign_of_life() {
+    let hub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tcp = tokio::net::TcpStream::connect(hub.local_addr().unwrap()).await.unwrap();
+    assert!(!socket2::SockRef::from(&tcp).keepalive().unwrap());
+    proves_itself(&tcp);
+    assert!(socket2::SockRef::from(&tcp).keepalive().unwrap());
+    #[cfg(target_os = "linux")]
+    assert_eq!(socket2::SockRef::from(&tcp).tcp_keepalive_time().unwrap(), PROVES.0);
   }
 }
 

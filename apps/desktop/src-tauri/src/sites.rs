@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::pki_types::ServerName;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -25,9 +25,21 @@ use crate::hub::Hub;
 const MAX_SITES: usize = 64;
 const MAX_HEAD: usize = 64 * 1024;
 
-// The page that frames it (homes.rs) and the site's origin (https://<private address>:<site port>), and the local port
-// that proxies it. Never one proxy for two hubs: each site is reached over its own hub's certificate.
-type Proxies = Mutex<HashMap<(String, SocketAddr), u16>>;
+// The page that frames it (homes.rs) and the site's origin (https://<private address>:<site port>). Never one proxy for
+// two hubs: each site is reached over its own hub's certificate.
+type Key = (String, SocketAddr);
+type Proxies = Mutex<HashMap<Key, Proxy>>;
+
+struct Proxy {
+  /// The local one.
+  port: u16,
+  /// The hub's certificate as it is now: after another pairing it is not the one the proxy began with.
+  tls: Arc<rustls::ClientConfig>,
+  used: Instant,
+  /// What runs through it now.
+  runs: Arc<()>,
+  listens: tokio::task::AbortHandle,
+}
 
 fn proxies() -> &'static Proxies {
   static P: OnceLock<Proxies> = OnceLock::new();
@@ -38,7 +50,7 @@ fn proxies() -> &'static Proxies {
 pub fn is_proxy(page: &str, url: &Url) -> bool {
   url.scheme() == "http"
     && url.host_str() == Some("127.0.0.1")
-    && url.port().is_some_and(|p| proxies().lock().map(|m| m.iter().any(|((of, _), &v)| of == page && v == p)).unwrap_or(false))
+    && url.port().is_some_and(|p| proxies().lock().map(|m| m.iter().any(|((of, _), proxy)| of == page && proxy.port == p)).unwrap_or(false))
 }
 
 /// The site's address on the hub, from an item's `url`: https, the paired hub's own address, a port
@@ -72,33 +84,49 @@ pub fn site_of(url: &str, hub_address: &str, hub_port: u16) -> Result<(SocketAdd
 pub async fn frame(page: &str, hub: Arc<Hub>, url: &str) -> Result<String, String> {
   let (site, rest) = site_of(url, &hub.config.address, hub.config.port)?;
   let key = (page.to_string(), site);
-  let known = proxies().lock().map_err(|e| e.to_string())?.get(&key).copied();
-  let port = match known {
-    Some(port) => port,
-    None => {
-      if proxies().lock().map_err(|e| e.to_string())?.len() >= MAX_SITES {
-        return Err("Too many sites open".into());
-      }
-      let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
-      let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-      proxies().lock().map_err(|e| e.to_string())?.insert(key.clone(), port);
-      tokio::spawn(serve(listener, port, key, hub));
-      port
-    }
-  };
+  let port = proxy(proxies(), key, hub.tls.clone()).await?;
   Ok(format!("http://127.0.0.1:{port}{rest}"))
 }
 
-async fn serve(mut listener: TcpListener, port: u16, key: (String, SocketAddr), hub: Arc<Hub>) {
+async fn proxy(proxies: &'static Proxies, key: Key, tls: Arc<rustls::ClientConfig>) -> Result<u16, String> {
+  if let Some(known) = proxies.lock().map_err(|e| e.to_string())?.get_mut(&key) {
+    (known.tls, known.used) = (tls, Instant::now());
+    return Ok(known.port);
+  }
+  let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
+  let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+  let mut open = proxies.lock().map_err(|e| e.to_string())?;
+  // An app that runs for weeks sees more sites than it can hold open: the one unused for longest makes room, never one with
+  // a connection through it.
+  while open.len() >= MAX_SITES {
+    let idle = open.iter().filter(|(_, proxy)| Arc::strong_count(&proxy.runs) == 1);
+    let Some(oldest) = idle.min_by_key(|(_, proxy)| proxy.used).map(|(key, _)| key.clone()) else { break };
+    if let Some(gone) = open.remove(&oldest) {
+      gone.listens.abort();
+    }
+  }
+  let listens = tokio::spawn(serve(proxies, listener, port, key.clone())).abort_handle();
+  if let Some(twin) = open.insert(key, Proxy { port, tls, used: Instant::now(), runs: Arc::default(), listens }) {
+    twin.listens.abort();
+  }
+  Ok(port)
+}
+
+async fn serve(proxies: &'static Proxies, mut listener: TcpListener, port: u16, key: Key) {
   let site = key.1;
   loop {
     match listener.accept().await {
       Ok((stream, _)) => {
-        let hub = hub.clone();
+        let Some((tls, runs)) = proxies.lock().ok().and_then(|mut open| {
+          let proxy = open.get_mut(&key)?;
+          proxy.used = Instant::now();
+          Some((proxy.tls.clone(), proxy.runs.clone()))
+        }) else { return };
         tokio::spawn(async move {
-          if let Err(error) = pass(stream, port, site, &hub).await {
+          if let Err(error) = pass(stream, port, site, tls).await {
             eprintln!("[vocorum] site {site}: {error}");
           }
+          drop(runs);
         });
       }
       // iOS takes a suspended app's sockets away; on its return the same port is opened again, so a
@@ -116,7 +144,7 @@ async fn serve(mut listener: TcpListener, port: u16, key: (String, SocketAddr), 
         match again {
           Some(l) => listener = l,
           None => {
-            if let Ok(mut m) = proxies().lock() {
+            if let Ok(mut m) = proxies.lock() {
               m.remove(&key);
             }
             return;
@@ -143,6 +171,7 @@ async fn to_site(tls: Arc<rustls::ClientConfig>, site: SocketAddr, within: Durat
   let reach = async {
     let tcp = TcpStream::connect(site).await.map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
+    crate::hub::proves_itself(&tcp);
     let name = ServerName::IpAddress(site.ip().into());
     tokio_rustls::TlsConnector::from(tls).connect(name, tcp).await.map_err(|e| e.to_string())
   };
@@ -151,7 +180,7 @@ async fn to_site(tls: Arc<rustls::ClientConfig>, site: SocketAddr, within: Durat
 
 const SITE_WITHIN: Duration = Duration::from_secs(8);
 
-async fn pass(mut local: TcpStream, port: u16, site: SocketAddr, hub: &Hub) -> Result<(), String> {
+async fn pass(mut local: TcpStream, port: u16, site: SocketAddr, tls: Arc<rustls::ClientConfig>) -> Result<(), String> {
   // The first request's head, to check its Host; after that the bytes pass as they are.
   let mut head = Vec::with_capacity(2048);
   let mut buf = [0u8; 4096];
@@ -172,7 +201,7 @@ async fn pass(mut local: TcpStream, port: u16, site: SocketAddr, hub: &Hub) -> R
     let _ = local.write_all(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
     return Ok(());
   }
-  let mut remote = match to_site(hub.tls.clone(), site, SITE_WITHIN).await {
+  let mut remote = match to_site(tls, site, SITE_WITHIN).await {
     Ok(s) => s,
     Err(error) => {
       let _ = local.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
@@ -188,6 +217,64 @@ async fn pass(mut local: TcpStream, port: u16, site: SocketAddr, hub: &Hub) -> R
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  fn trust() -> Arc<rustls::ClientConfig> {
+    Arc::new(
+      rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(rustls::RootCertStore::empty())
+        .with_no_client_auth(),
+    )
+  }
+
+  // An app that runs for weeks: more sites than it holds open, and a hub paired again with another certificate.
+  #[tokio::test]
+  async fn the_site_unused_for_longest_makes_room_and_a_known_one_follows_the_hubs_certificate() {
+    let open: &'static Proxies = Box::leak(Default::default());
+    let key = |n: usize| ("main".to_string(), SocketAddr::from(([100, 64, 0, 1], 47500 + n as u16)));
+    let first = proxy(open, key(0), trust()).await.unwrap();
+    let second = proxy(open, key(1), trust()).await.unwrap();
+    let paired_again = trust();
+    assert_eq!(proxy(open, key(0), paired_again.clone()).await.unwrap(), first);
+    assert!(Arc::ptr_eq(&open.lock().unwrap()[&key(0)].tls, &paired_again));
+    for n in 2..=MAX_SITES {
+      proxy(open, key(n), trust()).await.unwrap();
+    }
+    assert_eq!(open.lock().unwrap().len(), MAX_SITES);
+    assert!(open.lock().unwrap().contains_key(&key(0)) && !open.lock().unwrap().contains_key(&key(1)));
+    assert!(TcpStream::connect(("127.0.0.1", first)).await.is_ok());
+    let mut closed = false;
+    for _ in 0..100 {
+      closed = TcpStream::connect(("127.0.0.1", second)).await.is_err();
+      if closed {
+        break;
+      }
+      tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(closed);
+  }
+
+  #[tokio::test]
+  async fn a_site_with_a_connection_through_it_never_makes_room() {
+    let open: &'static Proxies = Box::leak(Default::default());
+    let key = |n: usize| ("main".to_string(), SocketAddr::from(([100, 64, 0, 1], 47500 + n as u16)));
+    let port = proxy(open, key(0), trust()).await.unwrap();
+    // It has not said yet what it wants, as a connection kept for later.
+    let held = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    for _ in 0..200 {
+      if Arc::strong_count(&open.lock().unwrap()[&key(0)].runs) > 1 {
+        break;
+      }
+      tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    for n in 1..=MAX_SITES {
+      proxy(open, key(n), trust()).await.unwrap();
+    }
+    assert!(open.lock().unwrap().contains_key(&key(0)) && !open.lock().unwrap().contains_key(&key(1)));
+    assert_eq!(open.lock().unwrap().len(), MAX_SITES);
+    drop(held);
+  }
 
   #[test]
   fn only_this_hubs_sites() {
@@ -212,15 +299,8 @@ mod tests {
       tokio::time::sleep(Duration::from_secs(10)).await;
       drop(stream);
     });
-    let tls = Arc::new(
-      rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(rustls::RootCertStore::empty())
-        .with_no_client_auth(),
-    );
     let started = std::time::Instant::now();
-    let reached = to_site(tls, site, Duration::from_millis(300)).await;
+    let reached = to_site(trust(), site, Duration::from_millis(300)).await;
     assert_eq!(reached.err().as_deref(), Some("site timed out"));
     assert!(started.elapsed() < Duration::from_secs(2));
     held.abort();
