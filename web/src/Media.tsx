@@ -1658,7 +1658,8 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   const one = !video && images.length === 1 ? images[0]! : null
   const pictured = one?.width && one.height ? Math.round(one.width * Math.min(1, 400 / one.width, 300 / one.height)) : 0
   const worded = Boolean(e.title || e.description || e.fields?.length || e.author?.name || e.footer?.text)
-  const hug = pictured >= 300 || !worded ? pictured : 0
+  // Several share the widest room a single one gets: left to the words, a short title made them stamps.
+  const hug = !video && images.length > 1 ? 400 : pictured >= 300 || !worded ? pictured : 0
   // A link's preview: made by the hub (its picture is the hub's own file) or by Discord.
   const linkCard = (e.type === 'link' || e.type === 'article' || e.type === 'video') && Boolean(web(e.url))
   const shown = thumbUrl ?? images[0]?.url

@@ -38,3 +38,19 @@ for (const as of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a bot's car
     await expect.poll(() => row.locator('img:not(.avatar)').evaluateAll((all) => all.every((el) => (el as HTMLImageElement).naturalWidth > 0))).toBe(true)
   } finally { await f.stop() }
 }, 60_000)
+
+for (const as of ['desktop', 'phone'] as const) test.skipIf(!ready)(`several pictures of one page have the room of one, however short its title (${as})`, async () => {
+  const f = await startFold()
+  try {
+    const names = ['a.png', 'b.png', 'c.png', 'd.png']
+    const m = await f.demo.website.send({ files: names.map((name) => new AttachmentBuilder(PNG, { name })), embeds: names.map((name, i) => ({ url: 'https://shop.example.com/', ...(!i && { title: 'Four mugs' }), image: { url: `attachment://${name}` } })) })
+    const p = await f.page(as)
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const row = p.locator(`#m-${m.id}`), media = row.locator('.embed-media')
+    await media.locator('.media-cell').nth(3).waitFor()
+    const [wide, words] = await Promise.all([media.evaluate((el) => el.getBoundingClientRect().width), row.locator('.embed-card').evaluate((el) => el.parentElement!.getBoundingClientRect().width)])
+    expect(Math.round(wide)).toBeGreaterThanOrEqual(as === 'desktop' ? 400 : Math.floor(words * 0.85))
+    expect(wide).toBeLessThanOrEqual(401)
+    expect(await row.locator('.attachments').count()).toBe(0)
+  } finally { await f.stop() }
+}, 60_000)
