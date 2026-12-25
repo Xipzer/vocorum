@@ -110,6 +110,48 @@ test.skipIf(!behaviour)('Server settings wait for the hub, and report a failed c
   } finally { answer.resolve(); await p.context().close() }
 }, 60_000)
 
+for (const where of ['server', 'channel'] as const) test.skipIf(!behaviour)(`the setting that could not be read keeps its place and says so, and is read again: ${where}`, async () => {
+  const { p, dialog } = where === 'server' ? await serverSettings('phone') : await channelSettings(f.demo.website.id, 'phone')
+  let answer: 'lost' | 'older' | 'good' = 'lost'
+  try {
+    await p.route('**/client/discord-copy', (r) => (answer === 'lost' ? r.abort() : answer === 'older' ? r.fulfill({ status: 404, json: {} }) : r.fallback()))
+    await p.reload()
+    const open = async () => {
+      if (await dialog.isVisible()) return
+      if (where === 'server') {
+        await p.getByRole('button', { name: 'Channels' }).first().tap()
+        await p.locator('.side-title').click()
+        await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
+      } else {
+        await p.locator('.chat-header .chat-title').first().tap()
+        await p.getByRole('button', { name: 'More options' }).tap()
+        await p.locator('.sheet-item', { hasText: /Edit (Channel|Thread)/ }).click()
+      }
+      await dialog.waitFor()
+      const nav = dialog.getByRole('button', { name: 'Overview', exact: true })
+      if (await nav.isVisible().catch(() => false)) await nav.click()
+    }
+    await p.locator('.chat-header').waitFor()
+    await open()
+    await dialog.getByText("Couldn't load this setting.").waitFor()
+    expect(await dialog.getByText('Copy conversations to Discord').count()).toBe(1)
+    expect(await dialog.getByRole(where === 'server' ? 'switch' : 'radio', { name: /Copy conversations|^On$/ }).count()).toBe(0)
+    answer = 'good'
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+    await (where === 'server' ? dialog.getByRole('switch', { name: 'Copy conversations to Discord' }) : radio(dialog, 'On')).first().waitFor()
+    expect(await dialog.locator('.not-loaded').count()).toBe(0)
+    // One that knows no such setting has nothing to say of it.
+    answer = 'older'
+    await p.reload()
+    await p.locator('.chat-header').waitFor()
+    const read = p.waitForResponse('**/client/discord-copy')
+    await open()
+    await read
+    await expect.poll(() => dialog.innerText()).not.toContain('Copy conversations to Discord')
+    expect(await dialog.locator('.not-loaded').count()).toBe(0)
+  } finally { await p.close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a server manager without hub ownership can see the welcome but not the copy setting', async () => {
   const p = await f.page('desktop')
   try {
