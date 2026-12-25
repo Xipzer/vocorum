@@ -1,6 +1,6 @@
 vocorum-hub-update-v1
 {
  "source": "vocorum",
- "commit": "893cebf6d678f4ad4dc4cb4d3d3388469455116e",
- "at": "2026-12-25T18:12:11.332Z"
+ "commit": "5a0fab5ceb1d832bbce8e796f74e421c5e69d053",
+ "at": "2026-12-25T18:20:28.688Z"
 }
