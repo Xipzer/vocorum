@@ -559,7 +559,7 @@
 .vk-input,
 .vk-select,
 .vk-textarea,
-:where(.vk) :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], input[type='number'], input[type='password'], input[type='date'], input[type='time'], input[type='datetime-local'], select, textarea) {
+:where(.vk) :is(input:where(:not([type]), [type='text'], [type='search'], [type='email'], [type='url'], [type='number'], [type='password'], [type='date'], [type='time'], [type='datetime-local']), select, textarea) {
   width: 100%;
   min-width: 0;
   height: var(--vk-control);
@@ -800,10 +800,12 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
   .vk-form > .vk-btn { font-size: 14px; line-height: 18px; }
   .vk-input,
   .vk-select,
-  :where(.vk) :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], input[type='number'], input[type='password'], input[type='date'], input[type='time'], input[type='datetime-local'], select) {
+  :where(.vk) :is(input:where(:not([type]), [type='text'], [type='search'], [type='email'], [type='url'], [type='number'], [type='password'], [type='date'], [type='time'], [type='datetime-local']), select) {
     height: 44px;
     font-size: 16px;
   }
+  .vk-textarea,
+  :where(.vk) textarea { font-size: 16px; }
   .vk-check { min-height: 44px; }
 }
 
