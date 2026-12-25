@@ -277,7 +277,10 @@ export class Mirror {
     const parent = channel.parent_id ? await this.prisma.channel.findUnique({ where: { id: channel.parent_id }, select: { guildId: true } }) : null
     if (parent && parent.guildId !== guildId) throw new HttpError(409, 'Its channel is in another guild')
     const meta = channel.thread_metadata
-    const archiveTime = typeof meta?.archive_timestamp === 'string' ? Date.parse(meta.archive_timestamp) : NaN
+    const saidAt = typeof meta?.archive_timestamp === 'string' ? Date.parse(meta.archive_timestamp) : NaN
+    // Closed or opened here later than there: that stands, or every import would open again what was closed here.
+    const later = existing?.archiveTimestamp && saidAt < existing.archiveTimestamp.getTime() ? existing : null
+    const archiveTime = later ? NaN : saidAt
     // What a later copy leaves out stays as the hub has it: a rename that says only the name must
     // not unarchive the thread, drop its topic or forget who started it.
     const said = (key: keyof DiscordChannel) => channel[key] !== undefined
@@ -290,7 +293,7 @@ export class Mirror {
       parentId: said('parent_id') || !existing ? (channel.parent_id ?? null) : existing.parentId,
       position: channel.position ?? existing?.position ?? 0,
       ownerId: channel.owner_id ? this.userId(channel.owner_id) : (existing?.ownerId ?? null),
-      archived: meta?.archived ?? existing?.archived ?? false,
+      archived: (later ? undefined : meta?.archived) ?? existing?.archived ?? false,
       locked: meta?.locked ?? existing?.locked ?? false,
       autoArchiveDuration: meta?.auto_archive_duration ?? existing?.autoArchiveDuration ?? 1440,
       ...(Number.isFinite(archiveTime) && { archiveTimestamp: new Date(archiveTime) }),

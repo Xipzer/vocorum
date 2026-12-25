@@ -92,6 +92,20 @@ test('old imported threads expose their Discord archive or reopen time across pa
   expect(await metadata(old)).toMatchObject({ archived: false, auto_archive_duration: 60, archive_timestamp: reopened.replace('Z', '+00:00') })
 })
 
+test('a thread closed or opened here stays so through an import, until Discord says otherwise later', async () => {
+  const id = '950000000000000071', parent = await t.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: t.config.guildId, type: 0 } })
+  const said = async (archived: boolean, archive_timestamp: string) => {
+    expect((await put(`/channels/${id}`, { id, guild_id: t.config.guildId, parent_id: parent.id, type: 11, name: 'Closed here', thread_metadata: { archived, archive_timestamp } })).status).toBe(200)
+    return (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id } })).archived
+  }
+  const early = '2026-01-02T03:04:05.000Z', hour = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
+  expect(await said(false, early)).toBe(false)
+  await phone.json(`/client/channels/${id}`, { method: 'PATCH', json: { archived: true } })
+  expect(await said(false, early)).toBe(true)
+  expect(await said(false, hour(1))).toBe(false)
+  expect(await said(true, hour(2))).toBe(true)
+})
+
 test('a voice channel made on the hub is not doubled by Discord\'s channel of the same name', async () => {
   const guild_id = t.config.guildId
   const admin = { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
