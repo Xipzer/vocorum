@@ -145,7 +145,7 @@ export class OwedAlerts {
           continue
         }
         const inChat = o.kind !== 'reminder' && o.kind !== 'security'
-        if (inChat && c.visible && c.channelId === o.channelId) {
+        if (inChat && c.visible && c.front && c.channelId === o.channelId) {
           tell(null, [o.id])
           continue
         }

@@ -25,7 +25,7 @@ async function device(kind: 'app' | 'web', user: string | null = null) {
 async function connect(id: string, userId = owner) {
   const login = await t.hub.store.createSession(id, 60_000, 'bearer')
   const c: DeviceConnection & { sequence: number } = {
-    userId, deviceId: id, name: 'synthetic', kind: 'app', channelId: null, visible: false, sequence: 0,
+    userId, deviceId: id, name: 'synthetic', kind: 'app', channelId: null, visible: false, front: true, sequence: 0,
     live: null, typing: null, takes: new Set(), session: { kind: 'bearer', token: login.token },
   }
   const socket = { readyState: 1, ping() {}, send: (frame: string) => {

@@ -73,7 +73,7 @@ export const CLIENT_EVENTS = new Set([
 ])
 
 // What a guest's window may say: which chat it shows, whether it is in front, whose typing it draws, and that it reads pulses.
-const GUEST_FOCUS = ['channel_id', 'visible', 'typing', 'takes'] as const
+const GUEST_FOCUS = ['channel_id', 'visible', 'front', 'typing', 'takes'] as const
 const pickOut = <T extends object>(from: T, keys: readonly (keyof T)[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(from, k)).map((k) => [k, from[k]])) as Partial<T>
 
 // The most threads one window is sent live runs of, and channels typing notices of.
@@ -104,13 +104,15 @@ const COUNTED = new Set(['MESSAGE_CREATE', 'MESSAGE_DELETE', 'MESSAGE_DELETE_BUL
 const ACCESS = new Set(['GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE'])
 
 // One open app window: which device and person, the channel it shows, and
-// whether it is in front. The client reports the last two with {op: 'focus'}.
+// whether it can be seen. The client reports the last two with {op: 'focus'}.
+// `front`: it has the keyboard too, so its chat is being read; one beside another program's window is seen and not read.
+// A window that does not say counts as in front, as older apps do.
 // `live`: the threads whose live run the window shows (docs/live-runs.md); null for a window
 // that has not said, which is sent every thread's.
 // `typing`: the channels whose typing notices it shows, in the same way.
 // `takes`: the smaller forms of events the window said it reads (its focus message's `takes`), e.g.
 // 'services-delta'; a window that did not say gets the whole form, as older apps expect.
-export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' };
+export type DeviceConnection = { deviceId: string; userId: string; name: string; kind: 'web' | 'app'; channelId: string | null; visible: boolean; front: boolean; live: Set<string> | null; typing: Set<string> | null; takes: Set<string>; session?: { token: string; kind: 'bearer' | 'cookie' };
   // The owner looking as a guest (guest-view.ts): it hears what the guest hears and stands for nobody's presence.
   view?: { pass: string; deviceId: string } }
 // What an app was asked to answer for: the number its ping held, and the alerts sent before it.
@@ -430,7 +432,7 @@ export class ClientEvents {
   reading(userId: string, channelId: string): Set<string> {
     const devices = new Set<string>()
     for (const [ws, c] of this.sockets) {
-      if (!c.view && ws.readyState === WebSocket.OPEN && c.userId === userId && c.visible && c.channelId === channelId) devices.add(c.deviceId)
+      if (!c.view && ws.readyState === WebSocket.OPEN && c.userId === userId && c.visible && c.front && c.channelId === channelId) devices.add(c.deviceId)
     }
     return devices
   }
@@ -885,7 +887,7 @@ export class ClientEvents {
   private opened(ws: WebSocket, req: http.IncomingMessage, device: DeviceRow, pass?: string) {
     const userId = this.hub.userOf(device)
     const guest = this.hub.guests.is(userId)
-    const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
+    const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, front: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
     const only = ![...this.sockets.values()].some((other) => other.userId === userId)
     this.sockets.set(ws, connection)
     void this.accessNews.connected(userId, only).catch((error) => console.error('[access news]', error))
@@ -911,9 +913,9 @@ export class ClientEvents {
       this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
       this.hub.presence.changed()
     })
-    // {op: 'focus', d: {channel_id: string | null, visible: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
+    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
     ws.on('message', (raw) => {
-      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
+      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
       try {
         message = JSON.parse(String(raw))
       } catch {
@@ -931,6 +933,7 @@ export class ClientEvents {
       const previous = connection.channelId
       connection.channelId = typeof channelId === 'string' && /^\d{1,20}$/.test(channelId) ? channelId : null
       connection.visible = message.d.visible !== false
+      connection.front = message.d.front !== false
       if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
       if (Array.isArray(message.d.live)) {
         const before = connection.live

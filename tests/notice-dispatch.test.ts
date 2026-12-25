@@ -24,7 +24,7 @@ async function device(kind: 'app' | 'web', user: string | null = null) {
 async function connect(id: string, userId = owner) {
   const login = await t.hub.store.createSession(id, 60_000, 'bearer')
   const c: DeviceConnection & { sequence: number } = {
-    userId, deviceId: id, name: 'synthetic', kind: 'app', channelId: null, visible: false, sequence: 0,
+    userId, deviceId: id, name: 'synthetic', kind: 'app', channelId: null, visible: false, front: true, sequence: 0,
     live: null, typing: null, takes: new Set(), session: { kind: 'bearer', token: login.token },
   }
   const socket = { readyState: 1, send: (frame: string) => {
@@ -196,7 +196,7 @@ test('an app that connects again during the lookup is told', async () => {
 })
 test('one reading browser leaves the non-reading app eligible', async () => {
   await during(async () => {
-    const tab = { deviceId: browser, userId: owner, kind: 'web', channelId: channel, visible: true }
+    const tab = { deviceId: browser, userId: owner, kind: 'web', channelId: channel, visible: true, front: true }
     ;(sockets['sockets'] as unknown as Map<object, object>).set({ readyState: 1 }, tab)
   })
   expect(counts()).toEqual([1, 0])

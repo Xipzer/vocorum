@@ -23,7 +23,7 @@ function fixture() {
     const frames: Frame[] = []
     const socket = { readyState: 1, send: (text: string) => frames.push(JSON.parse(text)) } as unknown as WebSocket
     events['sockets'].set(socket, {
-      userId, deviceId: 'test', name: 'test', kind: 'web', channelId: null, visible: true,
+      userId, deviceId: 'test', name: 'test', kind: 'web', channelId: null, visible: true, front: true,
       takes: new Set(), typing: null, live: null, sequence: 0, since: 0,
     })
     return frames

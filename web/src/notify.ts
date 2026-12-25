@@ -37,14 +37,17 @@ async function nativeAlerts(on: boolean): Promise<string> {
 }
 
 const IDLE_MS = 5 * 60_000
+// One app fills such a screen, and its page may say it has no focus until something in it is tapped.
+const touch = () => window.matchMedia('(pointer: coarse)').matches
 
 // Tells the hub which channel this window shows and whether anyone is looking:
-// hidden, or 5 minutes without input, counts as away (Discord's idle).
+// hidden, or 5 minutes without input, counts as away (Discord's idle). Beside another program it can
+// be seen, but only what has the focus is being read: its chat then alerts like any other.
 export function useFocusReporting(channelId: string | null) {
   useEffect(() => {
     let idle: ReturnType<typeof setTimeout>
     let away = false
-    const send = () => reportFocus({ channel_id: channelId, visible: document.visibilityState === 'visible' && !away })
+    const send = () => reportFocus({ channel_id: channelId, visible: document.visibilityState === 'visible' && !away, front: touch() || document.hasFocus() })
     const active = () => {
       clearTimeout(idle)
       if (away) {
@@ -59,12 +62,16 @@ export function useFocusReporting(channelId: string | null) {
     const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
     for (const e of events) window.addEventListener(e, active, { passive: true })
     document.addEventListener('visibilitychange', send)
+    window.addEventListener('focus', send)
+    window.addEventListener('blur', send)
     active()
     send()
     return () => {
       clearTimeout(idle)
       for (const e of events) window.removeEventListener(e, active)
       document.removeEventListener('visibilitychange', send)
+      window.removeEventListener('focus', send)
+      window.removeEventListener('blur', send)
     }
   }, [channelId])
 }

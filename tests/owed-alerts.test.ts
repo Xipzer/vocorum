@@ -135,7 +135,7 @@ test('access lost meanwhile: neither the alert nor its words reach the device', 
   expect(await rows()).toHaveLength(1)
   await t.hub.twin.removeGuildMember({ guildId: t.config.guildId, userId })
   t.hub.access.invalidate()
-  const c = { deviceId: theirs, userId, name: 'their phone', kind: 'app' as const, channelId: null, visible: false, live: null, typing: null, takes: new Set<string>() }
+  const c = { deviceId: theirs, userId, name: 'their phone', kind: 'app' as const, channelId: null, visible: false, front: true, live: null, typing: null, takes: new Set<string>() }
   const told: unknown[] = []
   await t.hub.notifications.owed.back(c, (payload) => told.push(payload))
   expect(told).toEqual([])

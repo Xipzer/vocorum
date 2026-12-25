@@ -199,6 +199,14 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
   await t.hub.notifications.flush()
   expect(events.filter((e) => e.t === 'NOTIFY')).toEqual([])
 
+  // The same chat beside another program's window: he sees it, and does not read it.
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true, front: false } }))
+  await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 0)
+  expect(t.hub.presence.visibleDevices(t.config.ownerUserId).size).toBe(1)
+  await general.send(`<@${t.config.ownerUserId}> and now you are not`)
+  expect(await waitFor(() => events.find((e) => e.t === 'NOTIFY'))).toMatchObject({ d: { body: '@you and now you are not' } })
+  events.length = 0
+
   // The test notification reaches the app too.
   expect(await (await app('/client/push/test', { token, json: {} })).json()).toMatchObject({ sent: 1 })
   expect(await waitFor(() => events.find((e) => e.t === 'NOTIFY'))).toBeTruthy()
