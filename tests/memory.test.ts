@@ -11,8 +11,9 @@ import { startTestHub } from './helpers.ts'
 
 const DIST = path.resolve(import.meta.dirname, '../dist/hub.mjs')
 const built = fs.existsSync(DIST)
-// Idle with a large history; measured 135 MB on a real 370k-message hub.
-const BUDGET_MB = 160
+// Idle with a large history: 156 to 163 MB over 40 starts, of which 15 are the second thread for the
+// databases (aside.ts).
+const BUDGET_MB = 170
 // What the hub holds itself (heap used): where a leak or a heavy addition shows. Measured 32 to 37
 // MB.
 const HEAP_BUDGET_MB = 60
