@@ -1,11 +1,16 @@
-// What a button's colour says: green confirms. In every theme.
+// What a button's colour says: green confirms, the theme's accent sends a message. In every theme, over every accent.
 
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
-let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+let f: Fold, message = ''
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  message = (await f.demo.thread.send('The new palette is ready')).id
+}, 120_000)
 afterAll(async () => { await f?.stop() })
 
 const wear = (p: Page, theme: string) => p.evaluate((theme) => { document.documentElement.dataset['theme'] = theme }, theme)
@@ -36,3 +41,31 @@ test.skipIf(!behaviour)('Create of a new server is green, as whatever else makes
     for (const theme of THEMES) { await wear(p, theme); await holds(create, '--success-button', theme) }
   } finally { await p.context().close() }
 }, 60_000)
+
+const forward = async (p: Page) => {
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.locator(`#m-${message}`).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Forward' }).click()
+  return p.getByRole('dialog', { name: 'Forward To' })
+}
+const shareTo = async (p: Page) => {
+  if (engine === 'webkit') await pairedEvents(f, p)
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.evaluate(async () => { await (await caches.open('vocorum-share')).put('/share/meta', Response.json({ id: 'one', text: 'Look at this', files: 0 })); location.hash = '#/share' })
+  return p.getByRole('dialog', { name: 'Share to' })
+}
+
+for (const [name, open] of [['Forward', forward], ['Share to', shareTo]] as const)
+  test.skipIf(!behaviour)(`${name}: Send has the accent of the message box's own Send`, async () => {
+    for (const accent of [null, 'cyan', 'pink', 'green', 'violet', 'white', '#767676']) {
+      const p = await f.page('desktop', accent ? { accentColour: accent } : {})
+      try {
+        const dialog = await open(p)
+        await dialog.locator('[role=option], [role=radio]').first().click()
+        const send = dialog.getByRole('button', { name: 'Send', exact: true })
+        await expect.poll(() => send.isEnabled()).toBe(true)
+        await dialog.getByRole('textbox').last().hover()
+        for (const theme of THEMES) { await wear(p, theme); await holds(send, '--accent', `${accent ?? 'its own'}, ${theme}`) }
+      } finally { await p.context().close() }
+    }
+  }, 180_000)

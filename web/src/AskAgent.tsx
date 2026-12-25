@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { useDestinations } from './destinations.ts'
 import { Icon } from './icons.tsx'
 import { send, unreached } from './outbox.ts'
+import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { below, DrawerClose, sessionActions, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
@@ -86,7 +87,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
       <FormError key={error.time}>{error.words}</FormError>
       <div className="modal-footer">
         <button type="button" className="button" onClick={() => finish(() => {})}>Cancel</button>
-        <button type="submit" className="button primary" disabled={!text.trim()}>Send</button>
+        <SendButton disabled={!text.trim()} />
       </div>
     </form>
   )

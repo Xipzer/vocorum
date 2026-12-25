@@ -12,6 +12,7 @@ import { useKept } from './kept.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { can, channelIcon, P } from './perms.ts'
+import { SendButton } from './SendButton.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
 import { plain } from './text.ts'
@@ -184,9 +185,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       footer={
         <>
           <input className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
-          <button type="submit" className="button success" disabled={!picked.length || busy}>
-            <Waits on={busy} failed={!!error}>Send</Waits>
-          </button>
+          <SendButton disabled={!picked.length || busy} on={busy} failed={!!error} />
         </>
       }
     >

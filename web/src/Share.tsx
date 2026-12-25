@@ -11,10 +11,10 @@ import { focusHome, liveRows } from './live-rows.ts'
 import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { channelIcon } from './perms.ts'
+import { SendButton } from './SendButton.tsx'
 import { store } from './store.ts'
 import { FormError, reasonFor } from './ErrorNote.tsx'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
-import { Waits } from './WaitRing.tsx'
 import { fits } from './window-fits.ts'
 
 const SHARE_CACHE = 'vocorum-share'
@@ -163,9 +163,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button success" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
-            <Waits on={busy} failed={!!error}>Send</Waits>
-          </button>
+          <SendButton type="button" disabled={!target || busy || (!text.trim() && !files.length)} on={busy} failed={!!error} onClick={() => void send()} />
         </>
       )}
     >

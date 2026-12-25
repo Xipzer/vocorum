@@ -19,6 +19,7 @@ import { startsThreads } from './new-thread-model.ts'
 import { nonceNow, send, unreached } from './outbox.ts'
 import { can, P } from './perms.ts'
 import { useRecorder } from './recorder.ts'
+import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -317,7 +318,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
           {speaks && <button type="button" className="icon-button" aria-label="Record voice message" title="Record voice message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" size={20} /></button>}
         </div>}
-        <button type="submit" className="button primary" disabled={!to || !(recording || note || words.trim())}>Send</button>
+        <SendButton disabled={!to || !(recording || note || words.trim())} />
       </div>
       {queue && <p className="give-waits"><Icon name="clock" size={16} />It is working. It gets this when it is done.</p>}
     </form>
