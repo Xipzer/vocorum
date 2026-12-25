@@ -1834,7 +1834,7 @@ const MessageItem = memo(function MessageItem({
         {(editing === null || inBox) && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
           <EditedMark at={message.edited_timestamp} />
         )}
-        {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
+        {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={sourceOf(message, ctx)} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
         {/* Written beside it by who sent it: no transcript, whose note says so (voice_note). */}
         {player && !message.voice_note && message.content && <Markdown text={message.content} ctx={ctx} />}
@@ -2309,6 +2309,14 @@ const when = (iso: string) => {
 }
 
 type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean; after?: string; before?: string } | { kind: 'retries'; id: string; messages: Message[]; head: boolean } | { kind: 'day'; id: string; label: string; count?: number }
+
+/** What a press on a forwarded message's source opens: that message where it is named, else its chat. */
+function sourceOf({ message_reference: from }: Message, ctx: MarkdownContext) {
+  const { channel_id: channel, message_id: message } = from ?? {}
+  if (!channel) return
+  if (message && ctx.openMessage) return () => ctx.openMessage!(channel, message)
+  return ctx.openChannel && (() => ctx.openChannel!(channel))
+}
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.

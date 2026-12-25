@@ -131,7 +131,7 @@ test.skipIf(!ready)('a denied first page withdraws the hit instead of opening th
   } finally { await f.stop() }
 }, 30_000)
 
-for (const way of ['a search result', 'a link', 'a mention in the Inbox'] as const)
+for (const way of ['a search result', 'a link', 'a link he presses', 'the source of a forward', 'a mention in the Inbox'] as const)
   test.skipIf(!ready)(`${way} in a chat not opened yet asks for the chat and for the message's place together, once each`, async () => {
     const f = await startFold()
     let release!: () => void
@@ -139,6 +139,8 @@ for (const way of ['a search result', 'a link', 'a mention in the Inbox'] as con
     try {
       const target = await f.demo.website.threads.create({ name: 'Seed trays' })
       const seed = await target.send(`Trellis checklist <@${f.owner}>`)
+      await f.demo.website.send(`https://discord.com/channels/${f.hub.options.config.guildId}/${target.id}/${seed.id}`)
+      await seed.forward(f.demo.website)
       for (let i = 0; i < 160; i++) await target.send(`Tray ${i}`)
       const p = await f.page('desktop'), asked: string[] = []
       await p.route(`**/channels/${target.id}/messages?*`, async (route) => {
@@ -148,8 +150,10 @@ for (const way of ['a search result', 'a link', 'a mention in the Inbox'] as con
         await held
         await route.fulfill({ response }).catch(() => {})
       })
-      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await f.go(p, `#/c/${way === 'a link he presses' || way === 'the source of a forward' ? f.demo.website.id : f.demo.kimaki.id}`)
       if (way === 'a link') await p.evaluate((to) => { location.hash = to }, `#/c/${target.id}/${seed.id}`)
+      else if (way === 'a link he presses') await p.locator(`.message a[href*="${seed.id}"]`).last().click()
+      else if (way === 'the source of a forward') await p.locator('.forwarded .link-button').last().click()
       else if (way === 'a mention in the Inbox') {
         await p.locator('.inbox-button').click()
         await p.locator(`.cm-main[data-opens="${target.id}"]`, { hasText: 'Trellis' }).click()

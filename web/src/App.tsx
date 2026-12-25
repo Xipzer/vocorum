@@ -3753,6 +3753,10 @@ function Main() {
           setLinkSheet(userMenu({ user, machine: user.bot ? machineOf(s, here) : null }, at, beside(el, 'right'), here?.id ?? null, setLinkSheet))
         },
         openChannel: (id) => setCurrent(id),
+        openMessage: (channelId, messageId) => {
+          setJumpTo({ channelId, messageId, nonce: Date.now() })
+          setCurrent(channelId)
+        },
         openRole: (id, at) => {
           const channelId = currentRef.current
           if (channelId) setRoleSheet({ id, channelId, at: beside(at, 'right') })
