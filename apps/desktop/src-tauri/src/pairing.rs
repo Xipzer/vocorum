@@ -6,7 +6,7 @@
 // each place it may be is asked for GET http://<host>:<httpPort>/vocorum-hub.json (the hub's plain
 // enrolment port), and the CA fetched from the same place must match the fingerprint it states. A hub
 // this app knew must also match the CA it pinned. Places, in order: the name he typed (the "Hub name"
-// field), the hub this app knew, and on a computer the online Tailscale peers. Errors start with a
+// field), and then nowhere else; or the hub this app knew and, on a computer, the online Tailscale peers. Errors start with a
 // fixed word the page reads: hub-not-found, NOT_ON_TAILNET, HUB_UNREACHABLE, NOT_A_HUB, NO_NETWORK, CERT_MISMATCH, HUB_TOO_OLD,
 // BAD_CODE (with the hub's own words), NO_CAMERA, CAMERA_DENIED.
 
@@ -60,6 +60,8 @@ async fn places(hint: Option<&str>, known: Option<&HubConfig>) -> Vec<(String, u
       }
       _ => add(hint, HTTP_PORT),
     }
+    // He named the hub: another one that answers sooner must never be given his code.
+    return out;
   }
   if let Some(known) = known {
     add(known.address.clone(), HTTP_PORT);
@@ -321,7 +323,14 @@ mod tests {
     let p = places(Some("http://10.0.0.2:47080/?code=X"), None).await;
     assert_eq!(p.first().unwrap(), &("10.0.0.2".to_string(), 47080));
     let p = places(Some("https://myhub:47443/"), None).await;
-    assert_eq!(p[..2], [("myhub".to_string(), 47443), ("myhub".to_string(), 47080)]);
+    assert_eq!(p, [("myhub".to_string(), 47443), ("myhub".to_string(), 47080)]);
+  }
+
+  #[tokio::test]
+  async fn a_code_with_a_hub_named_goes_to_no_other_hub() {
+    let known: HubConfig = serde_json::from_value(serde_json::json!({ "name": "old.example.com", "address": "203.0.113.7", "port": 47443, "caDer": "", "caSha256": "ab", "keyId": "k", "deviceId": "d", "deviceName": "this computer" })).unwrap();
+    assert!(places(None, Some(&known)).await.contains(&("203.0.113.7".to_string(), HTTP_PORT)));
+    assert_eq!(places(Some("myhub"), Some(&known)).await, [("myhub".to_string(), HTTP_PORT)]);
   }
 
   #[tokio::test]
