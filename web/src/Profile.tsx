@@ -4,10 +4,11 @@
 import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { CountBadge } from './CountBadge.tsx'
-import { useLayoutEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
 import type { GuildMember, HubState, User } from './api.ts'
 import { Avatar, StatusDot } from './Avatar.tsx'
 import { E } from './emoji.tsx'
+import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
@@ -96,6 +97,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const latest = usePresence(of.user.id)
   const p = pending ? undefined : latest
   const removed = current && !current()
+  useEffect(() => haptic('light'), [])
   useLayoutEffect(() => {
     if (removed) finish(() => {})
   }, [removed, finish])

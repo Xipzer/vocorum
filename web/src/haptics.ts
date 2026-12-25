@@ -7,7 +7,7 @@
 // past its point), 'success' / 'warning' / 'error' (an outcome).
 //
 // The shared controls give their own, so a new screen has them without asking: a switch 'light', a
-// choice in a group, a mark of a slider and an emoji 'selection', a reaction and a copy 'light'.
+// choice in a group, a mark of a slider and an emoji 'selection', a reaction, a copy and a profile that opens 'light'.
 
 import { appCan, invoke } from './native.ts'
 

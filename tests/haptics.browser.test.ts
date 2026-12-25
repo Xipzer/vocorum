@@ -137,7 +137,7 @@ test.skipIf(!ready)('without the app haptics: the same long press uses navigator
   } finally { await page.context().close() }
 }, 60_000)
 
-test.skipIf(!ready)('in the app: a reaction, a copy, an emoji, a switch, a choice and a slider are each felt once; turned off in Accessibility, nothing is', async () => {
+test.skipIf(!ready)('in the app: a reaction, a copy, a profile, an emoji, a switch, a choice and a slider are each felt once; turned off in Accessibility, nothing is', async () => {
   const page = await open(['haptics'])
   try {
     await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }) })
@@ -155,6 +155,9 @@ test.skipIf(!ready)('in the app: a reaction, a copy, an emoji, a switch, a choic
     expect(await taps(() => row.locator('.reaction').first().tap()), 'the reaction pressed again').toEqual(['haptic:light'])
     await menu()
     expect(await taps(() => page.getByRole('menuitem', { name: 'Copy Text' }).tap()), 'a copy').toEqual(['haptic:light'])
+    expect(await taps(async () => { await page.locator('.message-head .author').last().tap(); await page.locator('.profile-card, .sheet').first().waitFor() }), 'a profile').toEqual(['haptic:light'])
+    await page.keyboard.press('Escape')
+    await page.locator('.sheet').waitFor({ state: 'detached' })
     await page.locator('.composer .emoji-button').tap()
     await page.locator('.emoji-drawer').waitFor()
     expect(await taps(() => page.locator('.emoji-drawer .emoji-cell, .emoji-drawer [role=gridcell], .emoji-drawer .emoji-grid button').first().tap()), 'an emoji for the box').toEqual(['haptic:selection'])
