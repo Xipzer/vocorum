@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 3,
- "app_number": 3,
- "at": "2026-12-25T14:54:13.183Z",
+ "hub_number": 4,
+ "app_number": 4,
+ "at": "2026-12-25T15:19:56.799Z",
  "version": "0.2.107",
  "notes": "- On a weak line everything loads in a fraction of the time, and the app keeps its connection instead of starting over.\n- Windows: a right click on the title bar opens the window's own menu.",
  "pub_date": "2026-12-25T14:21:29Z",
@@ -25,6 +25,18 @@ vocorum-app-list-v1
    "size": 12848766,
    "sha256": "e7b3437c2c937d110ff1bcf27a7d6b57548b7fa9f52f62c5c45c93dec9d41487",
    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelc2NjhRTmtBSnJBUW1zT2k0aVNJS0pLMUNrdDZla1gwSUVvSWxIOStiejl4NkFSZ0FyUWlTL3ZXZTJzVWVGYzJHQ2tHRGFrZU50MUszZWxRWFU5ZFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4MTQ0CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDcKRHhmVFN0YWhmeXp5QnlaY1FGWUFDc2tya2UvWEd6b25xNVlIYVEvUE1XZHlEUXZHK05nR0tTYjIyZXRRQ2xmRUJMb090c2hrM3VHS1VsTlRTZlptQ2c9PQo="
+  },
+  "darwin-aarch64": {
+   "name": "Vocorum_0.2.107_universal.app.tar.gz",
+   "size": 23872006,
+   "sha256": "eb76ef5b303cbfa9411880b9d2858cff1ce6c2fb1bda455baf260e466f357b83",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemNiellELzNkZTJpU2Rmbk8rQ1NkQk5lbit5WjZ2TUZiMFBrZU44N1Z4SkEybGhZbGNjQ3pla2pZNEVDd3BMMVdzZ0lSVkJ0bGpCRStIMFNlL3dYN2dJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjExNjExCWZpbGU6Vm9jb3J1bV8wLjIuMTA3X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwNwptb0Y4Ni8wUGJzNjZpVEV4V3ZJOCszVlBuWjVTNmJQQm9aNDRiVTZSQWZYbk0vaWxQbTJLK0djRTBaeUR1bWN6WEJSblh0ZjBybUtuK1RtbDNMaG9DZz09Cg=="
+  },
+  "darwin-x86_64": {
+   "name": "Vocorum_0.2.107_universal.app.tar.gz",
+   "size": 23872006,
+   "sha256": "eb76ef5b303cbfa9411880b9d2858cff1ce6c2fb1bda455baf260e466f357b83",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemNiellELzNkZTJpU2Rmbk8rQ1NkQk5lbit5WjZ2TUZiMFBrZU44N1Z4SkEybGhZbGNjQ3pla2pZNEVDd3BMMVdzZ0lSVkJ0bGpCRStIMFNlL3dYN2dJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjExNjExCWZpbGU6Vm9jb3J1bV8wLjIuMTA3X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwNwptb0Y4Ni8wUGJzNjZpVEV4V3ZJOCszVlBuWjVTNmJQQm9aNDRiVTZSQWZYbk0vaWxQbTJLK0djRTBaeUR1bWN6WEJSblh0ZjBybUtuK1RtbDNMaG9DZz09Cg=="
   }
  },
  "withdrawn": []
