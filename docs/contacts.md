@@ -31,8 +31,9 @@ host. No list can name that. You can read each step they take in their thread.
 
 ## What your devices load
 
-The app on your devices talks to your hub alone, with these exceptions. They were read in the
-code, the last on Microsoft's own page.
+The app on your devices talks to your hub alone, with these exceptions. We ran the app for Linux with
+no way out, new and then with a hub: it asked for one name, the picture of an old Discord card we had put
+in a chat. The rest was read in the code, the last on Microsoft's own page.
 
 | When | What it loads from | Switch it off |
 |---|---|---|
@@ -61,5 +62,8 @@ It cannot read what passes.
 way out, and fails when one of them asks for a name that is not in `scripts/contacts.json`. We run it
 every night. You can run it too, on Linux.
 
+`APP=<Vocorum.AppImage> node scripts/try-contacts.mjs app` does the same with the desktop app for Linux. It opens
+a window for two minutes.
+
 It cannot see what a program would contact later than about a minute after it starts, or only after a
-real answer. The desktop and phone apps, Windows and macOS have not been measured yet.
+real answer. The phone apps, Windows and macOS have not been measured yet.

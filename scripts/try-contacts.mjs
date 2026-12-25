@@ -3,10 +3,12 @@
 // src/agent-programs, src/talk-programs or pnpm-lock.yaml changes: a library can begin to report its use in any of them.
 //
 //   node scripts/try-contacts.mjs [hub] [agent] [talk]     without a word: all three
+//   APP=<Vocorum.AppImage> node scripts/try-contacts.mjs app
 //   PROGRAMS=<folder with agent/ and talk/>                 their packages, already there (npm ci of the two locks)
 //
 //   hub     the hub, and what its app asks it at the start. Its first look for an update comes after a minute
 //   agent   Kimaki and OpenCode, connected as the app does it, with one question to a model that is a few lines below
+//   app     the desktop app for Linux, new and then paired with a hub, on the display that is there (DISPLAY)
 //   talk    what Talk hears and speaks with, on a model of one step: the real ones are 1 GB
 //
 // How: a network of its own (user namespaces, Linux only) in which every address is this computer. Its DNS server writes
@@ -22,7 +24,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '..')
-const PARTS = ['hub', 'agent', 'talk']
+const PARTS = ['hub', 'agent', 'talk', 'app']
 const allowed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'contacts.json'), 'utf8')).names
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -31,11 +33,12 @@ else outside(process.argv.slice(2))
 
 function outside(asked) {
   if (asked.some((p) => !PARTS.includes(p))) throw new Error(`usage: node scripts/try-contacts.mjs [${PARTS.join('] [')}]`)
-  const parts = asked.length ? asked : PARTS
+  const parts = asked.length ? asked : PARTS.filter((p) => p !== 'app')
+  if (parts.includes('app') && !fs.existsSync(process.env.APP ?? '')) throw new Error('APP=<Vocorum.AppImage>: which app')
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-contacts-'))
   try {
     const programs = process.env.PROGRAMS ? path.resolve(process.env.PROGRAMS) : path.join(work, 'programs')
-    for (const part of parts.filter((p) => p !== 'hub')) {
+    for (const part of parts.filter((p) => p === 'agent' || p === 'talk')) {
       if (fs.existsSync(path.join(programs, part, 'node_modules'))) continue
       console.log(`Getting what ${part} runs on...`)
       fs.cpSync(path.join(root, `src/${part}-programs`), path.join(programs, part), { recursive: true })
@@ -47,13 +50,37 @@ function outside(asked) {
     fs.symlinkSync(process.execPath, path.join(work, 'bin/node'))
     fs.writeFileSync(path.join(work, 'hosts'), `127.0.0.1 localhost\n127.0.1.1 ${os.hostname()}\n`)
     fs.writeFileSync(path.join(work, 'resolv.conf'), 'nameserver 127.0.0.1\n')
+    // The display's key lies in the real home or in /run, which are not there inside.
+    const key = process.env.XAUTHORITY || path.join(os.homedir(), '.Xauthority'), XAUTHORITY = path.join(work, 'xauthority')
+    if (parts.includes('app')) {
+      if (fs.existsSync(key)) fs.copyFileSync(key, XAUTHORITY)
+      // As downloaded it may not be run yet.
+      const app = path.join(work, 'app.AppImage')
+      fs.copyFileSync(path.resolve(process.env.APP), app)
+      fs.chmodSync(app, 0o700)
+      execFileSync(app, ['--appimage-extract'], { cwd: work, stdio: 'ignore' })
+      fs.rmSync(app)
+    }
     // Two halves of all addresses, as a whole one may stand there already; ports under 1024 are free to its own root.
-    const own = `mount -t tmpfs t /run && ip link set lo up && ip route add local 0.0.0.0/1 dev lo && ip route add local 128.0.0.0/1 dev lo
-      for f in hosts resolv.conf; do at=/etc/$f; [ ! -L $at ] || at=$(readlink -m $at); mkdir -p "$(dirname "$at")"; [ -e "$at" ] || : > "$at"; mount --bind "$WORK/$f" "$at" || exit 1; done
+    // And a network card of straw: a program that finds none, as the app's page, takes itself to be offline and asks for nothing.
+    const own = `set -e
+      mount -t tmpfs t /run
+      ip link set lo up
+      ip link add net0 type dummy
+      ip addr add 203.0.113.2/24 dev net0
+      ip link set net0 up
+      ip route add default via 203.0.113.1 dev net0
+      ip route add local 0.0.0.0/1 dev lo
+      ip route add local 128.0.0.0/1 dev lo
+      for f in hosts resolv.conf; do at=/etc/$f; [ ! -L $at ] || at=$(readlink -m $at); mkdir -p "$(dirname "$at")"; [ -e "$at" ] || : > "$at"; mount --bind "$WORK/$f" "$at"; done
       exec "$0" "$@"`
+    // The hub looks for a new version where its folder was cloned from: for everybody else that is GitHub.
+    let from = ''
+    try { from = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch {}
+    const github = from && { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.https://github.com/Xipzer/vocorum.insteadOf', GIT_CONFIG_VALUE_0: from }
     const done = spawnSync('unshare', ['-Urnmpf', '--mount-proc', '--kill-child', 'sh', '-c', own, process.execPath, import.meta.filename, '--inside', work, ...parts], {
       stdio: 'inherit',
-      env: { WORK: work, PROGRAMS: programs, HOME: path.join(work, 'home'), USER: 'trial', LANG: 'C.UTF-8', PATH: `${path.join(work, 'bin')}:/usr/sbin:/usr/bin:/sbin:/bin` },
+      env: { DISPLAY: process.env.DISPLAY || ':0', ...(fs.existsSync(XAUTHORITY) && { XAUTHORITY }), WORK: work, PROGRAMS: programs, ...(process.env.WAIT && { WAIT: process.env.WAIT }), HOME: path.join(work, 'home'), USER: 'trial', LANG: 'C.UTF-8', ...github, PATH: `${path.join(work, 'bin')}:/usr/sbin:/usr/bin:/sbin:/bin` },
     })
     process.exitCode = done.status ?? 1
   } finally {
@@ -74,7 +101,7 @@ async function inside(work, parts) {
       try {
         if (!fs.readdirSync(`/proc/${pid}/fd`).some((fd) => { try { return fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === `socket:[${inode}]` } catch { return false } })) continue
         const line = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ')
-        const known = [[/opencode\S* serve/, 'opencode'], [/kimaki\/dist\/cli\.js/, 'kimaki'], [/(^|\/)git(-remote-https?)? /, 'git'], [/voice\.mjs/, 'talk (voice)'], [/talk-hears\.mjs/, 'talk (hearing)'], [/(hub\.mjs|cli\.ts|vocorum\.js) start/, 'hub']]
+        const known = [[/opencode\S* serve/, 'opencode'], [/kimaki\/dist\/cli\.js/, 'kimaki'], [/(^|\/)git(-remote-https?)? /, 'git'], [/voice\.mjs/, 'talk (voice)'], [/talk-hears\.mjs/, 'talk (hearing)'], [/vocorum-app/, 'app'], [/WebKit(Network|Web|GPU)Process/, 'app (page)'], [/(hub\.mjs|cli\.ts|vocorum\.js) start/, 'hub']]
         return known.find(([like]) => like.test(line))?.[1] ?? line.slice(0, 120)
       } catch {}
     }
@@ -192,6 +219,44 @@ setTimeout(() => process.exit(), 40_000)
       if (!heard.said.includes('heard 7')) throw new Error(`The hearing did not run: ${heard.said}`)
       voice.removeAllListeners('exit').kill()
     },
+  }
+
+  tries.app = async () => {
+    // A hub of its own, with the address an app needs, that says a link for each word it is given.
+    fs.writeFileSync(path.join(work, 'hub.mjs'), `
+const { throwawayHub } = await import(${JSON.stringify(path.join(root, 'tests/apps-e2e/hub.ts'))})
+const { hub, pairLink } = await throwawayHub()
+// A card with a picture of Discord's in the channel it opens on: one of the few things the page may load from elsewhere.
+const { clientId, secret } = await hub.store.addBot('trial'), headers = { authorization: 'Bot ' + clientId + ':' + secret, 'content-type': 'application/json' }
+await hub.reload()
+const api = hub.localUrl + '/api/v10', channels = await (await fetch(api + '/guilds/' + hub.options.config.guildId + '/channels', { headers })).json()
+const { id } = channels.find((c) => c.name === 'general')
+const sent = await fetch(api + '/channels/' + id + '/messages', { method: 'POST', headers, body: JSON.stringify({ embeds: [{ title: 'Old', image: { url: 'https://cdn.discordapp.com/attachments/1/2/old.png' } }] }) })
+if (!sent.ok) throw new Error(await sent.text())
+console.log('LINK ' + (await pairLink('trial')))
+`)
+    const its = spawn(process.execPath, ['--import', 'tsx', path.join(work, 'hub.mjs')], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] })
+    let said = ''
+    its.stdout.on('data', (d) => (said += d))
+    const link = await until('The hub of the app starts', async () => /LINK (\S+)/.exec(said)?.[1], 60_000)
+    const { DISPLAY, XAUTHORITY, PATH } = process.env
+    const start = (...args) => spawn('dbus-run-session', ['--', path.join(work, 'squashfs-root/AppRun'), ...args], { cwd: home, detached: true, stdio: ['ignore', 'ignore', fs.openSync(path.join(work, 'app.log'), 'a')], env: { DISPLAY, ...(XAUTHORITY && { XAUTHORITY }), PATH, HOME: home, GDK_BACKEND: 'x11', XDG_RUNTIME_DIR: work, VOCORUM_DATA_DIR: path.join(work, 'app'), VOCORUM_NO_APPROVAL_KEY: '1' } })
+    const log = () => fs.readFileSync(path.join(work, 'app.log'), 'utf8')
+    // New, on its first screen; then with its hub.
+    const first = start()
+    await wait(30_000)
+    if (first.exitCode !== null) throw new Error(`The app ended: ${log().slice(-600)}`)
+    // Written by the page itself, so it was there and ran.
+    const wrote = path.join(work, 'app/webview/localstorage')
+    if (!fs.existsSync(wrote) || !fs.readdirSync(wrote).length) throw new Error(`The app shows no page: ${log().slice(-600)}`)
+    process.kill(-first.pid, 'SIGKILL')
+    const second = start('--pair', link)
+    await until('The app is paired', async () => log().includes('[vocorum] paired'), 60_000).catch((e) => { throw new Error(`${e.message}\n${log().slice(-600)}`) })
+    await wait(Number(process.env.WAIT ?? 75) * 1000)
+    if (second.exitCode !== null) throw new Error(`The app ended: ${log().slice(-600)}`)
+    process.kill(-second.pid, 'SIGKILL')
+    its.kill()
+    if (!seen.has('app (page)\ncdn.discordapp.com')) throw new Error('the app did not ask for the picture it was shown, so nobody knows what else it did not get to')
   }
 
   try {

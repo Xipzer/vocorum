@@ -2,6 +2,7 @@
   "about": "Every name a program of ours may ask for by itself, and why. scripts/try-contacts.mjs fails on any other. A name goes in only with its reason and the way to switch it off.",
   "names": [
     { "program": "git", "name": "github.com", "why": "The hub looks for a new version: a minute after its start, then every six hours. Off: vocorum config set updates off." },
-    { "program": "opencode", "name": "models.opencode.ai", "why": "The list of models and their prices, at the start and every five minutes. Off: OPENCODE_DISABLE_MODELS_FETCH=1, and new models are then not offered." }
+    { "program": "opencode", "name": "models.opencode.ai", "why": "The list of models and their prices, at the start and every five minutes. Off: OPENCODE_DISABLE_MODELS_FETCH=1, and new models are then not offered." },
+    { "program": "app (page)", "name": "cdn.discordapp.com", "why": "The trial itself shows the app an old card with a picture of Discord's, to see that it is heard. Without such a chat the app asks for no name." }
   ]
 }
