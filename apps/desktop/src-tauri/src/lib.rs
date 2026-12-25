@@ -1137,8 +1137,22 @@ pub fn set_update_item(app: &AppHandle, version: Option<&str>) {
   }
 }
 
+/// What the tray's icon asks for on Linux, by the names it is looked for. Without any of them that ends the whole app.
+#[cfg(target_os = "linux")]
+const TRAY_LIBRARIES: [&std::ffi::CStr; 4] = [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1", c"libayatana-appindicator3.so", c"libappindicator3.so"];
+
+#[cfg(target_os = "linux")]
+fn loads(any: &[&std::ffi::CStr]) -> bool {
+  // It stays loaded, as the icon needs it.
+  any.iter().any(|name| !unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY) }.is_null())
+}
+
 #[cfg(desktop)]
 fn tray(app: &AppHandle) -> tauri::Result<()> {
+  #[cfg(target_os = "linux")]
+  if !loads(&TRAY_LIBRARIES) {
+    return Err(std::io::Error::other("this computer has no library for it").into());
+  }
   use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
   use tauri_plugin_autostart::ManagerExt;
   #[cfg(target_os = "macos")]
@@ -1586,7 +1600,10 @@ pub fn run() {
       }
       #[cfg(desktop)]
       {
-        tray(&handle)?;
+        // Without a tray the app is still all there: its window, and the alerts.
+        if let Err(error) = tray(&handle) {
+          eprintln!("[vocorum] no tray: {error}");
+        }
         #[cfg(target_os = "linux")]
         events::on_press(&handle);
         updates::start(handle.clone());
@@ -1683,6 +1700,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  // Such a name ends the app where the icon asks for it (libappindicator-sys).
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn a_computer_without_the_trays_library_is_seen() {
+    assert!(!loads(&[c"libvocorum-is-not-there.so.1"]));
+    assert!(loads(&[c"libvocorum-is-not-there.so.1", c"libc.so.6"]));
+  }
 
   // The page's place is answered without waiting on the hub. Nothing in
   // ui_loaded, nor in the page and bundle steps it calls, awaits: their reports go on their own tasks.
