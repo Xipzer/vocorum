@@ -16,6 +16,11 @@
   display: inline-grid;
   place-items: center;
 }
+/* The large one stands for a whole page or dialog: in the middle of whatever holds it. */
+.loading-mark:not(.quiet) {
+  display: grid;
+  margin: auto;
+}
 .loading-mark .mark {
   width: 100%;
   height: 100%;

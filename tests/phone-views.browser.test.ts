@@ -112,3 +112,16 @@ test.skipIf(!behaviour)('a row with a list to choose from: the list never lies o
     expect(choice.width, 'and the list is still wide enough to read').toBeGreaterThanOrEqual(160)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('the mark of a page that loads stands in the middle of it', async () => {
+  const p = await phone()
+  try {
+    // No answer comes for the docked chats here: the page stays as it is while it asks.
+    await f.go(p, '#/x/docked')
+    const mark = p.locator('.dock-page > .loading-mark')
+    await mark.waitFor()
+    const [m, page, head] = [await box(mark), await box(p.locator('.dock-page')), await box(p.locator('.dock-page > .chat-header'))]
+    expect(Math.abs((m.left + m.right) / 2 - (page.left + page.right) / 2)).toBeLessThanOrEqual(1)
+    expect(Math.abs((m.top + m.bottom) / 2 - (head.bottom + page.bottom) / 2)).toBeLessThanOrEqual(24)
+  } finally { await p.context().close() }
+}, 60_000)
