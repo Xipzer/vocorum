@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import type { Attachment, Message } from './api.ts'
-import { highlight } from './highlight.tsx'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
 import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
@@ -384,7 +383,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         {text === null && textKinds.includes(output.kind) && <TextWait {...reading} />}
         {text !== null && output.kind === 'markdown' && source && (
           <pre className="look-code">
-            <code>{highlight('md', text)}</code>
+            <code><FileWords lang="md" text={text} /></code>
           </pre>
         )}
         {text !== null && output.kind === 'markdown' && !source && (

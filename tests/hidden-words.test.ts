@@ -1,6 +1,6 @@
 // Passwords and keys in what people read: the same rule as in the logs, in the chat with a press that shows the value.
 import { expect, test } from 'vitest'
-import { coverSecrets, displayText, DOTS, uncovered } from '../src/hidden-words.ts'
+import { coverFile, coverSecrets, displayText, DOTS, uncovered } from '../src/hidden-words.ts'
 import { maskSecrets, REDACTED } from '../src/mask-secrets.ts'
 import { plainText } from '../src/sessions.ts'
 
@@ -58,4 +58,20 @@ test('a key over several lines is one press, a fence stays a fence', () => {
 test('a line of a list and of an alert has dots', () => {
   expect(plainText(`**Wi-Fi password:** \`${VALUE}\` for Sam`)).toBe(`Wi-Fi password: ${DOTS} for Sam`)
   expect(plainText(`## Password\n${VALUE}`)).toBe(`Password ${DOTS}`)
+})
+
+test('a file is covered as the chat is; in a program only what is written out between quotes, or has a known key\'s form', () => {
+  const held = (kind: string, text: string) => coverFile(kind, text).values
+  expect(held('env', 'NAME=Sam\nDB_PASSWORD=hunter2-Kx91mQpz\nPORT=8080\n')).toEqual(['hunter2-Kx91mQpz'])
+  expect(held('json', '{ "user": "sam", "password": "hunter2-Kx91mQpz" }')).toEqual(['hunter2-Kx91mQpz'])
+  expect(held('tsx', `const KEY = 'voice:bubble'\nconst token = readSecret(paths.token)\nreturn <Row key={\`x${'$'}{row.id}\`} onKeyDown={(e) => { if (e.key === 'Enter') go(e) }} />\nconst secret = Buffer.from(target.auth, 'base64url')`)).toEqual([])
+  expect(held('py', 'token = os.environ["APP_TOKEN"]\nAPI_KEY = "q9ZxT41mWc77kd"\n')).toEqual(['q9ZxT41mWc77kd'])
+  expect(held('ts', `const client = login('sk-ant-api03-Q7mZx2Lp9VtR4wYc8NbD1fHs6KjE3gAu0001abcdEFGH')`)).toHaveLength(1)
+})
+
+test('what a terminal coloured keeps its colours: their numbers are no part of a value', () => {
+  const at = (words: string) => `\x1b[33m${words}\x1b[39m`
+  expect(coverSecrets(`password: ${at('hunter2-Kx91mQpz')} tokens: [ ${at('true')}, ${at('false')} ]`).values.join()).toContain('hunter2-Kx91mQpz')
+  expect(coverSecrets(`password: ${at('hunter2-Kx91mQpz')}`).text.startsWith('password: \x1b[33m')).toBe(true)
+  expect(coverSecrets(`hidden tokens: [ ${at('true')}, ${at('false')} ]`).values).toEqual([])
 })

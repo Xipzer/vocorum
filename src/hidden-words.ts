@@ -23,9 +23,18 @@ function marked(text: string): Span[] {
   at = text.length
   for (let i = parts.length - 1; i > 0; i--) {
     at = text.lastIndexOf(parts[i]!, at - parts[i]!.length)
-    if (text.slice(ends[i - 1]!, at) !== REDACTED) spans.push([ends[i - 1]!, at])
+    if (text.slice(ends[i - 1]!, at) === REDACTED) continue
+    // A colour of a terminal (\x1b[33m) is no part of the word it stands around.
+    const [start, end] = withoutColours(text, [ends[i - 1]!, at])
+    if (end > start && !(start > ends[i - 1]! && /^(?:true|false|null|undefined|\d{1,3}|[a-z]{1,2})$/.test(text.slice(start, end)))) spans.push([start, end])
   }
   return spans.reverse()
+}
+
+function withoutColours(text: string, [start, end]: Span): Span {
+  const value = text.slice(start, end), begun = text.slice(0, start).endsWith('\x1b[')
+  const before = (begun ? /^[\d;]*m(?:\x1b\[[\d;]*m)*/ : /^(?:\x1b\[[\d;]*m)+/).exec(value)?.[0].length ?? 0
+  return [start + before, end - (/(?:\x1b\[[\d;]*m?)+$/.exec(value.slice(before))?.[0].length ?? 0)]
 }
 
 // NAME=value of the scanner's wider list (MONKEY=…): its value alone, the name is no secret.
@@ -44,9 +53,20 @@ function withoutMarks(text: string, [start, end]: Span): Span {
 }
 
 /** Where a text's secrets stand, in order, none over another. */
-export function secretPlaces(text: string): Span[] {
+export const secretPlaces = (text: string) => inOrder(text, [...marked(text), ...named(text)])
+
+// In a program names like key= and token: stand before code. There a secret has the form of a known key, or is written
+// out between quotes: letters and numbers without a space.
+const PROGRAM = /^(?:[jt]sx?|[cm]js|javascript|typescript|py|python|rs|rust|go|s?css|html?|xml|svg|java|[ch]|cpp|cs|swift|kt|php|rb|sql|lua|vue|svelte)$/i
+const WRITTEN = /^(?=\S*\d)(?=\S*[A-Za-z])[^\s"'`{}()]{8,}$/, CODINGS = /^(?:base64(?:url)?|sha-?\d+|utf-?\d+\w*|aes-?\d+\S*)$/i
+const inProgram = (text: string) => inOrder(text, [
+  ...secretsOf(text).filter((s) => s.kind !== 'env_secret').map((s): Span => [s.start, s.end]),
+  ...[...marked(text), ...named(text)].map((span) => withoutMarks(text, span)).filter(([start, end]) => /["'`]/.test(text[start - 1] ?? '') && WRITTEN.test(text.slice(start, end)) && !CODINGS.test(text.slice(start, end))),
+])
+
+function inOrder(text: string, spans: Span[]): Span[] {
   const out: Span[] = []
-  for (const [start, end] of [...marked(text), ...named(text)].sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
     const last = out.at(-1)
     if (last && start < last[1]) last[1] = Math.max(last[1], end)
     else if (end > start) out.push([start, end])
@@ -97,7 +117,12 @@ export function coverSecrets(text: string, under?: string): Covered {
     const whole = coverSecrets(head + text)
     if (whole.values.length && whole.text.startsWith(head)) return { ...whole, text: whole.text.slice(head.length) }
   }
-  const places = secretPlaces(text)
+  return covered(text, secretPlaces(text))
+}
+/** A file as it stands, by the ending of its name. */
+export const coverFile = (kind: string, text: string) => covered(text, PROGRAM.test(kind) ? inProgram(text) : secretPlaces(text))
+
+function covered(text: string, places: Span[]): Covered {
   if (!places.length) return { text, values: [] }
   const spoilers = text.includes('||') ? spoilerSpans(text) : [], values: string[] = []
   let out = '', from = 0

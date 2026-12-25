@@ -10,7 +10,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { FriendThread } from './passes.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
-import { COVERED, coveredNumber, coverSecrets, displayText, DOTS, uncovered } from '../../src/hidden-words.ts'
+import { COVERED, coverFile, coveredNumber, coverSecrets, displayText, DOTS, uncovered } from '../../src/hidden-words.ts'
 import { cutWords, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { agentWords, hourCycle, plain } from './text.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
@@ -154,11 +154,14 @@ export function WordsWithLinks({ text }: { text: string }) {
 const withLinks = (text: string, words: (part: string, key: string) => ReactNode) =>
   text.split(/(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/).map((part, i) => i % 2 ? <Link key={i} url={part} ctx={PLAIN}>{part}</Link> : words(part, `${i}`))
 
-/** A file's text as it stands: code in its colours, and in plain words the addresses can be pressed. */
-export function FileWords({ lang, text }: { lang: string; text: string }) {
-  const drawn = highlight(lang, text)
-  return typeof drawn === 'string' && drawn.length <= 60_000 ? withLinks(drawn, (part) => part) : drawn
-}
+/** A file's text as it stands: code in its colours, in plain words the addresses can be pressed, its passwords and keys
+ *  behind dots as in the chat. */
+export const FileWords = memo(function FileWords({ lang, text }: { lang: string; text: string }) {
+  const covered = coverFile(lang, text)
+  const drawn = highlight(lang, covered.text)
+  const words = typeof drawn === 'string' && drawn.length <= 60_000 ? withLinks(drawn, (part) => part) : drawn
+  return covered.values.length ? <Values.Provider value={covered.values}>{withHidden(words)}</Values.Provider> : words
+})
 const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
 
 const firstWord = (text: string) => text.match(/^\S*/)![0]

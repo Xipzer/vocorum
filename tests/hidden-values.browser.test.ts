@@ -70,6 +70,19 @@ test.skipIf(!behaviour)('a link keeps its whole address, and an edit to another 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a file shown in the chat has dots too, and keeps its lines', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const m = await f.demo.kimaki.send({ content: 'The settings', files: [{ name: 'settings.txt', attachment: Buffer.from(`NAME=Sam\nDB_PASSWORD=${VALUE}\nPORT=8080\n`) }] })
+    const file = p.locator(`#m-${m.id} .text-file-body`)
+    await file.getByText('NAME=Sam').waitFor()
+    expect(await file.innerText()).toBe(`NAME=Sam\nDB_PASSWORD=••••••\nPORT=8080`)
+    await file.getByRole('button', { name: 'Hidden value, show it' }).click()
+    expect(await file.innerText()).toBe(`NAME=Sam\nDB_PASSWORD=${VALUE}\nPORT=8080`)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('under a thumb: a press shows it and does nothing else with the message', async () => {
   const p = await chat('phone')
   try {

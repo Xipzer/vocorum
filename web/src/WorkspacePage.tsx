@@ -17,9 +17,9 @@ import { can, P } from './perms.ts'
 import { refusesMessage } from './takes-message.ts'
 import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
 import { Dialog } from './Dialog.tsx'
-import { highlight } from './highlight.tsx'
 import { LitIcon } from './Empty.tsx'
 import { Icon } from './icons.tsx'
+import { FileWords } from './markdown.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
@@ -405,7 +405,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
             <TextWait {...reading} />
           ) : (
             <pre className="look-code">
-              <code>{highlight('html', text)}</code>
+              <code><FileWords lang="html" text={text} /></code>
             </pre>
           )}
         </div>
