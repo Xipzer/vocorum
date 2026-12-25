@@ -1,6 +1,8 @@
 // The owner's model lent to a friend by a pass (src/pass-model.ts): whole hubs, a made-up relay and a made-up model server.
 import fs from 'node:fs'
 import path from 'node:path'
+import { once } from 'node:events'
+import { Client, GatewayIntentBits } from 'discord.js'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { asked } from '../src/pass-model.ts'
 import { fakeEngine, fakeRelay, passFolders } from './pass-kit.ts'
@@ -225,6 +227,27 @@ test('End ends what runs, and the key opens nothing then, nor anything else ever
   expect((await ask(l)).status).toBe(401)
   // Of the model's server nothing was ever asked but these two.
   expect(new Set(engine.paths)).toEqual(new Set(['/metrics', '/v1/chat/completions']))
+})
+
+test('the friend’s bot hears that the list changed, and nothing of what stands in it', { timeout: 40_000 }, async () => {
+  const heard: unknown[] = [], bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${lee.t.hub.localUrl}/api` } }), ready = once(bot, 'clientReady')
+  bot.on('raw', (p: { t: string; d: unknown }) => { if (p.t === 'LENT_CHANGED') heard.push(p.d) })
+  await bot.login(lee.bot)
+  await ready
+  try {
+    const models = async () => ((await (await fetch(`${lee.t.hub.localUrl}/hub/lent`, { headers: { authorization: `Bot ${lee.bot}` } })).json()) as { models: unknown[] }).models.length
+    const hello = await fetch(`${lee.t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${lee.bot}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: ['lent-models'] }) })
+    expect(((await hello.json()) as { features: string[] }).features).toContain('lent-models')
+    const before = await models(), l = await lend(lee)
+    await waitFor(() => heard.length === 1)
+    expect(await models()).toBe(before + 1)
+    await sam.owner.fetch(`/client/passes/${l.pass.id}`, { method: 'DELETE' })
+    // His hub does not ask all day whether it is still lent: it hears it at the next use.
+    expect(await said(await ask(l))).toMatchObject({ status: 400, body: { error: { type: 'gone' } } })
+    await waitFor(() => heard.length === 2)
+    expect(await models()).toBe(before)
+    expect(heard).toEqual([{}, {}])
+  } finally { await bot.destroy() }
 })
 
 test('a model’s pass opens no thread, and a thread’s pass no model', { timeout: 40_000 }, async () => {

@@ -31,6 +31,8 @@ import { SqliteDb } from './sqlite.ts'
 
 /** In /client/state features: this hub can make and use passes now. */
 export const PASSES_FEATURE = 'passes-v1'
+/** A bot that says it hears LENT_CHANGED, without contents, when it should read GET /hub/lent again. */
+export const LENT_FEATURE = 'lent-models'
 const HOUR = 60 * 60_000, DAY = 24 * HOUR
 export const PASS_LIMITS = { alive: 10, unused: DAY, mostUnused: DAY, lasts: DAY, mostLasts: 30 * DAY, question: 2_000, answer: 20_000, aDay: 50, page: 50, bytes: 600_000 } as const
 // A model is lent until one of the two ends it.
@@ -106,6 +108,7 @@ export class Passes {
   private namesAt = 0
   private lent: LentModel | null = null
   private readonly line = new LentLine()
+  private lentTold = '[]'
 
   constructor(private readonly hub: Hub) {}
 
@@ -186,6 +189,7 @@ export class Passes {
     ;(this[table] as Map<string, Row>).set(row.id, row)
     await this.db!.execute({ sql: `INSERT INTO ${table} (id, json) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json`, args: [row.id, JSON.stringify(row)] })
     if (table === 'carried' && !(row as Carried).kind) await this.keepName(row as Carried)
+    if (table === 'carried' && (row as Carried).kind) this.tellLent()
     if (table === 'carried') this.hub.events.send('PASSES_CHANGED', {}, { userId: (row as Carried).by })
     else this.hub.events.send('PASSES_CHANGED', { thread: table === 'passes' ? (row as Pass).thread : this.passes.get((row as Ask).pass)?.thread }, { hubOwner: true })
   }
@@ -698,6 +702,13 @@ export class Passes {
     return { models: [...this.carried.values()].filter((c) => c.kind && c.state === 'open' && this.on).map((c) => ({ id: c.id, name: this.nameOf(c.id), path: `/hub/lent/${c.id}/v1`, key: c.token, tokens: c.tokens })) }
   }
 
+  private tellLent() {
+    const now = JSON.stringify(this.lentHere().models)
+    if (now === this.lentTold) return
+    this.lentTold = now
+    for (const machine of this.hub.queues.saying(LENT_FEATURE)) if (machineTrust(this.hub.options.config, machine) === 'full') this.hub.queues.dispatch(machine, 'LENT_CHANGED', {}, LENT_FEATURE)
+  }
+
   /** /hub/lent/<number>/v1: a friend's model, as an OpenAI server. Its key opens this and nothing else. */
   async handleLent(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
     const [, id, what] = /^\/hub\/lent\/(\d{1,20})\/v1\/(models|chat\/completions)$/.exec(pathname) ?? [], c = id ? this.carried.get(id) : undefined
@@ -711,6 +722,8 @@ export class Passes {
   // --- time
 
   async sweep() {
+    // Passes went on or off.
+    this.tellLent()
     this.lent?.watch(this.on && [...this.passes.values()].some((p) => p.kind && p.hub && !p.endedAt))
     if (!this.db) return
     const now = Date.now()

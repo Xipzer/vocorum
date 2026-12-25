@@ -92,6 +92,7 @@ offers the model to his agents at an address of its own. It lasts until one of t
   `path` (`/hub/lent/{id}/v1`) has `models` and `chat/completions`; `key` opens these two and nothing else. Busy is `503` with
   `retry-after`, too long `413`, the day used up or ten minutes at one answer `400`. Several requests at once
   go one after the other.
+  A bot that says `lent-models` in its hello gets the gateway event `LENT_CHANGED`, empty, when that list is another one: it reads it again.
 
 ## Routes
 
