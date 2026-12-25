@@ -55,14 +55,16 @@ export class AccessNews {
   }
 
   private async look() {
-    const people = this.people()
     const guildOf = new Map((await this.hub.twin.channels.all()).flatMap((c) => (c.guildId ? [[c.id, c.guildId] as const] : [])))
     for (const [userId, before] of this.known) {
-      if (!people.has(userId)) {
+      // Asked at each one: who connected while this look waited is there, and what his windows know stays.
+      if (!this.people().has(userId)) {
         this.known.delete(userId)
         continue
       }
       const now = await this.now(userId)
+      // He came back meanwhile, or was told: what his windows know is newer than this look.
+      if (this.known.get(userId) !== before) continue
       this.known.set(userId, now)
       if (now.grants === before.grants) continue
       const guilds = new Set<string>()
