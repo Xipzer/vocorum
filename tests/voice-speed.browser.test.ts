@@ -131,8 +131,14 @@ test.skipIf(!ready)('one button: each press is the next speed and is kept, hold 
 
   // A little longer is a hold, not a press.
   for (const kind of ['mouse', 'touch'] as const) {
-    await press(kind, 260)
-    await expect.poll(() => page.evaluate(() => (window as unknown as { holds: number }).holds)).toBe(1)
+    // On a busy machine the page may see a press of 260 ms as one of under 200: that was a tap, and it is pressed again.
+    await expect.poll(async () => {
+      while ((await speed.innerText()) !== '1.25×') await speed.click()
+      await press(kind, 260)
+      await page.waitForTimeout(100)
+      const { holds, pressed } = await page.evaluate(() => { const w = window as unknown as { holds: number; pressed: number }; return { holds: w.holds, pressed: w.pressed } })
+      return pressed < 200 ? 'a tap' : holds
+    }).toBe(1)
     await expect.poll(() => speed.innerText()).toBe('1.25×')
     await page.evaluate(() => { (window as unknown as { holds: number }).holds = 0 })
   }

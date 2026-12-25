@@ -37,7 +37,7 @@ let voice: typeof import('../web/src/voice.ts')
 beforeAll(async () => {
   const store = new Map<string, string>()
   Object.assign(globalThis, {
-    window: { __TAURI_INTERNALS__: {} },
+    window: { __TAURI_INTERNALS__: {}, addEventListener: () => undefined },
     localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
     location: { protocol: 'https:', host: 'app.local' },
     // The page the call runs in: voice.ts resumes the call's audio when it is shown again or touched.
