@@ -276,9 +276,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const [at, setAt] = useState(0)
   // A clicked section keeps the beam until he scrolls himself (the page may not scroll that far).
   const held = useRef(false)
-  // The page settings opened on shows its sections at once; one picked later opens them.
+  // The page settings opened on shows its sections at once; one picked later opens them, and so do sections that wait for the hub.
   const firstSection = useRef<string | null>(section)
   if (section !== firstSection.current) firstSection.current = null
+  useEffect(() => {
+    const timer = setTimeout(() => { firstSection.current = null }, 100)
+    return () => clearTimeout(timer)
+  }, [])
   const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content h3.settings-heading') ?? [])]
   // What scrolls the page: the dialog's body, or the full-screen layer's main column.
   const scroller = () => {

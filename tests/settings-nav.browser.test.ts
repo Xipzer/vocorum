@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { shownTexts } from './helpers.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -50,6 +51,27 @@ test.skipIf(!behaviour)('Server settings (a full-screen layer): a page with sect
     await expect.poll(() => shownTexts(sub.locator('.settings-subnav-item'))).toEqual(headings)
     await sub.locator('.settings-subnav-item').last().click()
     expect(await sub.locator('.settings-subnav-item').last().getAttribute('aria-current')).toBe('location')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('opened on a page that waits for the hub, its sections open in the list when they come, not in one frame', async () => {
+  const p = await f.page('desktop', {}, { motion: true })
+  try {
+    let answer!: () => void
+    const held = new Promise<void>((done) => { answer = done })
+    await p.route('**/client/setup/health', async (r) => { await held; await r.fallback() })
+    await p.goto(`${f.origin}/settings/setup`)
+    const layer = p.getByRole('dialog', { name: 'User settings' })
+    await layer.locator('.settings-nav-item[aria-current=page]', { hasText: 'Setup and health' }).waitFor()
+    await p.waitForTimeout(1000)
+    expect(await layer.locator('.settings-subnav-item').count()).toBe(0)
+    await watchLeaps(p)
+    answer()
+    await expect.poll(() => layer.locator('.settings-subnav-item').count()).toBeGreaterThan(1)
+    await p.waitForTimeout(800)
+    expect((await leaps(p)).found.filter((l) => l.what.includes('settings-nav'))).toEqual([])
   } finally {
     await p.context().close()
   }
