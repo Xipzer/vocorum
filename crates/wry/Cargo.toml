@@ -269,6 +269,9 @@ version = "0.6"
 [target.'cfg(target_vendor = "apple")'.dependencies.dirs]
 version = "7"
 
+[target.'cfg(target_vendor = "apple")'.dependencies.dispatch2]
+version = "0.3"
+
 [target.'cfg(target_vendor = "apple")'.dependencies.objc2]
 version = "0.6.4"
 features = [
@@ -309,6 +312,8 @@ features = [
     "NSRange",
     "NSRunLoop",
     "NSURLResponse",
+    "NSError",
+    "NSURLError",
 ]
 default-features = false
 
