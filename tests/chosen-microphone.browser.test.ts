@@ -12,7 +12,8 @@ test.skipIf(!behaviour)('a voice message opens the microphone chosen in Settings
     await p.addInitScript(() => {
       const asked: unknown[] = []
       Object.assign(window, { asked })
-      const media = navigator.mediaDevices
+      // On its class: WebKit drops navigator.mediaDevices when nothing holds it and makes it anew, without what was put on it.
+      const media = MediaDevices.prototype
       media.enumerateDevices = async () => [['head', 'Headset'], ['desk', 'Desk microphone']].map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label, groupId: '' }) as MediaDeviceInfo)
       media.getUserMedia = async (c) => {
         asked.push((c?.audio as MediaTrackConstraints).deviceId ?? null)
@@ -43,10 +44,25 @@ test.skipIf(!behaviour)('a microphone that names no sample rate is recorded from
   const p = await f.page('desktop')
   try {
     await p.addInitScript(() => {
-      const takes: Array<{ direct: boolean; mime: string; from: number; long?: number }> = []
+      const takes: Array<{ direct: boolean; mime: string; from: number; long?: number; afterKey?: number }> = []
+      let key = 0
       Object.assign(window, { takes })
+      addEventListener('keydown', () => { key = performance.now() }, true)
       let mic: MediaStream
-      navigator.mediaDevices.getUserMedia = async () => {
+      // The WebKit of these tests has no recorder: one stands in, with bytes that come as a recorder's do.
+      window.MediaRecorder ??= class {
+        static isTypeSupported = () => true
+        state = 'inactive'
+        mimeType = 'audio/mp4'
+        ondataavailable?: (e: { data: Blob }) => void
+        onstop?: () => void
+        every = 0
+        constructor(public stream: MediaStream) {}
+        give() { this.ondataavailable?.({ data: new Blob([new Uint8Array(2_000)], { type: this.mimeType }) }) }
+        start(ms?: number) { this.state = 'recording'; this.every = window.setInterval(() => this.give(), ms) }
+        stop() { this.state = 'inactive'; clearInterval(this.every); setTimeout(() => { this.give(); this.onstop?.() }) }
+      } as unknown as typeof MediaRecorder
+      MediaDevices.prototype.getUserMedia = async () => {
         const audio = new AudioContext(), out = audio.createMediaStreamDestination(), tone = audio.createOscillator()
         tone.connect(out)
         tone.start()
@@ -60,10 +76,10 @@ test.skipIf(!behaviour)('a microphone that names no sample rate is recorded from
         asked: string
         constructor(stream: MediaStream, o?: MediaRecorderOptions) { super(stream); this.asked = o?.mimeType ?? '' }
         override start(ms?: number) { takes.push({ direct: this.stream === mic, mime: this.asked, from: performance.now() }); start.call(this, ms) }
-        override stop() { const t = takes.at(-1)!; t.long ??= performance.now() - t.from; stop.call(this) }
+        override stop() { const t = takes.at(-1)!; t.long ??= performance.now() - t.from; t.afterKey ??= performance.now() - key; stop.call(this) }
       }
     })
-    const takes = () => p.evaluate(() => (window as unknown as { takes: Array<{ direct: boolean; mime: string; long?: number }> }).takes)
+    const takes = () => p.evaluate(() => (window as unknown as { takes: Array<{ direct: boolean; mime: string; long?: number; afterKey?: number }> }).takes)
     await f.go(p, `#/c/${f.demo.website.id}`)
     for (const n of [1, 2]) {
       await p.getByRole('button', { name: 'Record a voice message' }).click()
@@ -74,10 +90,10 @@ test.skipIf(!behaviour)('a microphone that names no sample rate is recorded from
       await p.locator('.message .voice-play, .message .voice-message, .message .voice-wave').nth(n - 1).waitFor()
     }
     expect((await takes()).map(({ direct, mime }) => ({ direct, mime }))).toEqual([{ direct: false, mime: 'audio/mp4;codecs=opus' }, { direct: false, mime: 'audio/mp4;codecs=opus' }])
-    // Dropped: nothing to keep, so it ends at once.
+    // Dropped: nothing to keep, so it ends at once. Timed from his key: how long it ran before is the computer's affair.
     await p.getByRole('button', { name: 'Record a voice message' }).click()
     await expect.poll(async () => (await takes()).length).toBe(3)
     await p.keyboard.press('Escape')
-    await expect.poll(async () => (await takes())[2]!.long).toBeLessThan(1000)
+    await expect.poll(async () => (await takes())[2]!.afterKey).toBeLessThan(1000)
   } finally { await p.context().close() }
 }, 60_000)
