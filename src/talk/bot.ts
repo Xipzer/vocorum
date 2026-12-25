@@ -6,6 +6,7 @@
 import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import type { Client, Message, PartialMessage, VoiceState } from 'discord.js'
 import { discordLib, log, voiceLib } from './libs.ts'
+import type { Hears } from './ears.ts'
 import { TalkLoop, type LoopHooks, type LoopParts } from './loop.ts'
 import { heardOf, LiveReply } from './live-reply.ts'
 import { agentText, readable, runBegan, runEnded, Sentences } from './speech.ts'
@@ -35,6 +36,8 @@ type Room = {
   connection: VoiceConnection
   loop: TalkLoop
   presence: NodeJS.Timeout
+  /** While it does not hear him yet: his device is told so. */
+  deaf?: NodeJS.Timeout | undefined
   over: AbortController
   reply: Sentences | null
   /** He spoke over the reply: the rest of it is not said. */
@@ -77,6 +80,7 @@ export type Unheard = { id: string; from: string }
 /** The hub's THREAD_ANSWER: the text of `block` from `offset` on; `run` null: the run ended. */
 type Answer = { thread_id: string; run: string | null; block?: unknown; offset?: unknown; text?: unknown }
 
+const HEARS_AGAIN_MS = 5000
 // From the end of a run to its last message.
 const LAST_WORDS_MS = 3000
 // How his turns are known when they come back from the hub as his messages.
@@ -154,9 +158,9 @@ export class TalkBot {
     await fetch(`${this.options.hub}/hub/talk/speed`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}` }, signal: AbortSignal.timeout(10_000) }).catch((error: Error) => log('talk: the hub was not told that the speed can change:', error.message))
   }
 
-  // His device is told what the voice does, and what he has said so far. An older hub has no such calls: then it
+  // His device is told what the voice does, what he has said so far, and that it does not hear him yet. An older hub has no such calls: then it
   // plays on what it still holds, and shows his words once they are sent.
-  private async tell(what: 'voice' | 'open', body: { channel_id: string; voice?: string; text?: string }) {
+  private async tell(what: 'voice' | 'open' | 'hears', body: { channel_id: string; voice?: string; text?: string; hears?: Hears }) {
     await fetch(`${this.options.hub}/hub/talk/${what}`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(2000) }).catch(() => {})
   }
 
@@ -270,6 +274,14 @@ export class TalkBot {
         room.reply = null
         room.cut = true
       },
+      // Again and again, or the hub takes it that this bot is gone (voice.ts talkHears).
+      onHears: (hears) => {
+        if (hears === 'yes' && !room.deaf) return
+        clearInterval(room.deaf)
+        const say = () => (room.telling = room.telling.then(() => this.tell('hears', { channel_id: threadId, hears })))
+        room.deaf = hears === 'yes' ? undefined : setInterval(say, HEARS_AGAIN_MS)
+        void say()
+      },
       onVoice: (voice) => (room.telling = room.telling.then(() => this.tell('voice', { channel_id: threadId, voice }))),
     }
     // His leaving is not always told: after a new connection to the hub the library only fills its list
@@ -315,6 +327,7 @@ export class TalkBot {
     this.rooms.delete(room.threadId)
     room.over.abort()
     clearInterval(room.presence)
+    clearInterval(room.deaf)
     room.loop.stop()
     if (room.connection.state.status !== voiceLib().VoiceConnectionStatus.Destroyed) room.connection.destroy()
     log(`talk: ended in thread ${room.threadId}`)

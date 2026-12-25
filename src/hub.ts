@@ -1256,6 +1256,13 @@ export class Hub {
           this.voice.talkVoice(channel_id, voice)
           return sendJson(res, 200, {})
         }
+        if (pathname === '/hub/talk/hears' && req.method === 'POST') {
+          if (machine !== TALK_MACHINE) throw new HttpError(403, 'Only the Talk bot hears a talk')
+          const { channel_id, hears } = await readJson<{ channel_id?: unknown; hears?: unknown }>(req)
+          if (typeof channel_id !== 'string' || (hears !== 'yes' && hears !== 'soon' && hears !== 'not')) throw new HttpError(400, 'channel_id, and hears: yes, soon or not')
+          this.voice.talkHears(channel_id, hears)
+          return sendJson(res, 200, {})
+        }
         if (pathname === '/hub/talk/open' && req.method === 'POST') {
           const { channel_id, text, user_id } = await readJson<{ channel_id?: unknown; text?: unknown; user_id?: unknown }>(req)
           if (typeof channel_id !== 'string') throw new HttpError(400, 'channel_id and text')

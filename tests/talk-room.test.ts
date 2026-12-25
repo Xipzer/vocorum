@@ -168,3 +168,26 @@ test('losing the thread closes his talk room', async () => {
   expect(await s.closed).toBe(4003)
   await owner.fetch(`/client/channels/${general}/permissions/${samId}`, { method: 'DELETE' })
 })
+
+test('it does not hear him yet: told on every device he goes on with, by the Talk bot alone, and over by itself when that is gone', async () => {
+  const say = (hears: unknown, bot = talk) => fetch(`${t.hub.localUrl}/hub/talk/hears`, { method: 'POST', headers: { authorization: `Bot ${bot.clientId}:${bot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: thread, hears }) }).then((r) => r.status)
+  const states = (s: Socket) => s.text.filter((m) => m.op === 'hears').map((m) => m.hears)
+  const a = await open(owner, thread)
+  expect([await say('soon', other), await say('perhaps'), await say('soon'), await say('soon')]).toEqual([403, 400, 200, 200])
+  await waitFor(() => states(a).length === 1)
+  // It is on its way still as he goes on with another device.
+  const b = await open(await pairedDevice(t.hub, 'owner-phone'), thread)
+  await waitFor(() => states(b).length === 1)
+  expect([states(a), states(b)]).toEqual([['soon'], ['soon']])
+  // And nothing more from the bot.
+  await waitFor(() => states(b).length === 2, { timeout: 20_000 })
+  expect(states(b)).toEqual(['soon', 'yes'])
+  b.ws.close()
+  await b.closed
+  expect(await say('soon')).toBe(200)
+  const c = await open(owner, thread)
+  await new Promise((r) => setTimeout(r, 300))
+  expect(states(c)).toEqual([])
+  c.ws.close()
+  await c.closed
+}, 60_000)

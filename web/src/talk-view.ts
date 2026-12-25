@@ -20,6 +20,8 @@ export type TalkInput = {
   mute: boolean
   deaf: boolean
   listenOnly: boolean
+  /** `soon`: it hears him in a moment, and what he says is kept until then. `not`: it is lost. */
+  hears?: 'yes' | 'soon' | 'not'
   /** What he has said that is not sent yet, and whether he holds it open. */
   open?: { text: string; held: boolean } | null
   // The thread's newest message when this talk began: his turns before it were another talk's.
@@ -80,6 +82,10 @@ export function talkView(i: TalkInput): TalkView {
   const base = { heard, said: said || null, ended, steps, agentId: agent?.id ?? null, agentName: agent ? (agent.global_name ?? agent.username) : null }
   const waiting = heard !== null && !ended
   if (i.connecting) return { ...base, phase: 'offline', label: 'Connecting', sub: null }
+  if (i.hears && i.hears !== 'yes' && !i.open?.held && !i.botSpeaking && !i.mute && !i.listenOnly) {
+    if (i.hears === 'soon') return { ...base, phase: 'offline', label: 'Getting ready', sub: null }
+    return { ...base, phase: 'offline', label: 'It does not hear you', sub: 'Talk did not start. Try again later' }
+  }
   if (i.open) {
     const his = { ...base, heard: i.open.text, said: null, ended: false, steps: 0, open: true }
     if (i.open.held) return { ...his, phase: 'muted', label: 'On hold', sub: 'Nothing is sent until you resume' }

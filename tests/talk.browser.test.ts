@@ -884,6 +884,25 @@ for (const [view, engine] of engines) {
   }, 90_000)
 }
 
+test.skipIf(!ready)('"Getting ready" shows only when it does not hear him a second into the call, and goes by itself', async () => {
+  const { context, page } = await open('phone')
+  const { face } = await talkTo(page)
+  const label = async () => (await page.locator('.talk-stage b').first().textContent())!
+  await face.click()
+  await page.getByRole('button', { name: /Open|Return|Show/ }).first().click()
+  // Long into the call: at once.
+  await page.waitForTimeout(1000)
+  hub.voice.talkHears(demo.thread.id, 'soon')
+  await vi.waitFor(async () => expect(await label()).toBe('Getting ready'), 3000)
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-getting-ready.png') })
+  hub.voice.talkHears(demo.thread.id, 'not')
+  await vi.waitFor(async () => expect(await label()).toBe('It does not hear you'), 3000)
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-not-hearing.png') })
+  hub.voice.talkHears(demo.thread.id, 'yes')
+  await vi.waitFor(async () => expect(await label()).not.toMatch(/ready|hear you$/), 3000)
+  await context.close()
+}, 60_000)
+
 // His device can hold up to a second of the voice (web/src/playout.ts). The app's own output is measured, not its messages.
 test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the cut silent, whatever the device still held', async () => {
   const { context, page } = await open('phone')

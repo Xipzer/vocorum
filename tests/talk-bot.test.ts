@@ -28,6 +28,7 @@ let ears: EarsEvents | null = null
 let earsClosed = 0
 let finishes = 0
 let said: string[] = []
+let order: string[] = []
 const VOICE_KEY = 'voice-key'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -37,13 +38,14 @@ async function talk() {
   // The run before is over.
   await answers(FOOTER)
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
-  const heard = { open: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean } }
+  const heard = { open: [] as string[], hears: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean } }
   ws.on('message', (data, binary) => {
     if (!binary) {
       const { op, ...rest } = JSON.parse(String(data))
       if (op === 'speed') heard.speed = rest
       if (op === 'voice') heard.voice.push(rest.voice)
       if (op === 'open') heard.open.push(rest.text)
+      if (op === 'hears') heard.hears.push(rest.hears)
       return
     }
     heard.frames++
@@ -119,6 +121,7 @@ beforeAll(async () => {
     voice: lightVoice({ url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: VOICE_KEY }),
     hearing: (on) => {
       ears = on
+      order.push('listens')
       let ms = 0
       let at = 0
       const push = (sound: Float32Array) => (at = Date.now(), on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0)))
@@ -126,6 +129,7 @@ beforeAll(async () => {
       const quiet = setInterval(() => { if (Date.now() - at > 160) on.speaking((ms = 0)) }, 80)
       return { push, finish: () => { finishes++; on.over() }, goOn: () => {}, close: () => { clearInterval(quiet); earsClosed++; ears = null } }
     },
+    opens: () => void order.push('opens'),
     beforeJoin: () => tls.setDefaultCACertificates([...usual, fs.readFileSync(t.hub.options.paths.voiceCert, 'utf8')]),
   }
   bot = new TalkBot(options)
@@ -160,6 +164,23 @@ test('his turn is his own message, and the answer is said to him', async () => {
   await waitFor(() => room.heard.frames > 150)
   await room.leave()
   expect(earsClosed).toBe(1)
+}, 60_000)
+
+test('what the talk needs is sent for as he comes in; his device is told while it does not hear him, and once it does', async () => {
+  order = []
+  const room = await talk()
+  expect(order).toEqual(['opens', 'listens'])
+  expect(bot.inUse).toBe(true)
+  ears!.hears!('yes')
+  ears!.hears!('soon')
+  await waitFor(() => room.heard.hears.length === 1)
+  ears!.hears!('not')
+  await waitFor(() => room.heard.hears.length === 2)
+  ears!.hears!('yes')
+  await waitFor(() => room.heard.hears.length === 3)
+  expect(room.heard.hears).toEqual(['soon', 'not', 'yes'])
+  await room.leave()
+  expect(bot.inUse).toBe(false)
 }, 60_000)
 
 test('he hears it at his own speed, also when he changes it or holds in the middle of it', async () => {

@@ -49,6 +49,17 @@ test('the call state comes first: connecting, its voice, his voice; then muted, 
   expect(talkView({ ...base, messages: [msg(AGENT, 'Earlier answer.')] })).toMatchObject({ said: null, agentId: AGENT })
 })
 
+test('until it hears him it says so, unless he is muted, holds, or hears it speak', () => {
+  expect(talkView({ ...base, messages: [], hears: 'yes' }).label).toBe('Listening')
+  expect(talkView({ ...base, messages: [], hears: 'soon', connecting: true }).label).toBe('Connecting')
+  expect(talkView({ ...base, messages: [], hears: 'soon' })).toMatchObject({ phase: 'offline', label: 'Getting ready', sub: null })
+  expect(talkView({ ...base, messages: [], hears: 'soon', meSpeaking: true }).label).toBe('Getting ready')
+  expect(talkView({ ...base, messages: [], hears: 'soon', mute: true }).label).toBe('Muted')
+  expect(talkView({ ...base, messages: [], hears: 'soon', open: { text: 'And', held: true } }).label).toBe('On hold')
+  expect(talkView({ ...base, messages: [], hears: 'soon', botSpeaking: true }).label).toBe('Speaking')
+  expect(talkView({ ...base, messages: [], hears: 'not' }).label).toBe('It does not hear you')
+})
+
 test('the words are plain: no markdown marks or list bullets', () => {
   expect(agentWords('**Question:** pick `one`\n- first\n2. second').text).toBe('Question: pick one\nfirst\nsecond')
   expect(agentWords('The pin is ||hunter2\nand more|| now.').text).toBe('The pin is Spoiler now.')

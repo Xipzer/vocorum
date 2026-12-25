@@ -20,7 +20,7 @@ agent gets your message as it gets a typed one, so its AI provider sees the text
 | Computer | Linux on a 64-bit Intel or AMD processor with AVX2 (from about 2013), glibc 2.28 or later. Not Alpine, not ARM. Or a Mac with Apple's own chip (M1 or later) and macOS 14 or later |
 | Node.js | 22.19 or later, or 24.5 or later. The rest of Vocorum also runs on 22.16 |
 | Download and disk | About 1.1 GB |
-| Memory | About 2.5 GB, all the time it is on |
+| Memory | About 2.5 GB while you talk, 0.1 GB when it rests |
 | Processor | About one core while you talk. No graphics card |
 
 ## Two strengths
@@ -30,12 +30,19 @@ graphics card:
 
 | | |
 |---|---|
-| Graphics card | NVIDIA with 4 GB of memory or more, of which it takes 2.3 to 2.8, all the time it is on, and 1 GB more after a very long sentence if there is room. Its driver must be installed, version 580 or later |
+| Graphics card | NVIDIA with 4 GB of memory or more, of which it takes 2.3 to 2.8 while you talk, 1 GB more after a very long sentence if there is room, and nothing when it rests. Its driver must be installed, version 580 or later |
 | Download | 2.6 GB more than Light (3.7 GB in all). Disk: 3.6 GB more, and a little room to unpack |
-| Memory | About 3 GB: the voice also stands ready on the processor, for when the card has no room |
+| Memory | About 3 GB while you talk, 0.1 GB when it rests: the voice also stands ready on the processor, for when the card has no room |
+
+**It rests when nobody talks.** After 15 minutes without a talk, or an hour on a computer that needs 4 seconds or more to
+get ready again, Talk gives its memory and the graphics card back. It gets ready as you open the next talk. Begin to speak
+at once: what you say meanwhile is kept, up to a minute of it. The call shows "Getting ready" if that takes longer than a
+second. To keep Talk ready all the time, add the line `VOCORUM_TALK_READY=always` to `~/.vocorum/talk/talk.env` and run
+`vocorum talk setup` again.
 
 Everything else is the same in both, the voice too. Light is always set up beside Best. If the card or
-its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. When the card is
+its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. Best is tried
+again after each talk. When the card is
 full, or its driver older than 580, the voice alone goes on from the processor, and tries the card again every ten
 minutes. AMD and Intel cards are not used yet, and there is no Best on a Mac yet.
 

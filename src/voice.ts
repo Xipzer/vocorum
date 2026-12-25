@@ -10,7 +10,8 @@
 // format (0: an Opus packet, 48 kHz mono 20 ms; 1: 20 ms of PCM s16le 48 kHz
 // mono, which the hub encodes), then the payload.
 // Hub to client: text {op:'speaking', user_id, speaking}, {op:'error',
-// message}, {op:'open', text} (openWords; null: the last bot has left) and, in a talk, {op:'voice', user_id, voice} (talkVoice); binary: one byte length of the speaker's user id, the id in
+// message}, {op:'open', text} (openWords; null: the last bot has left) and, in a talk, {op:'voice', user_id, voice} (talkVoice) and
+// {op:'hears', hears} (talkHears); binary: one byte length of the speaker's user id, the id in
 // ASCII, then one Opus packet.
 //
 // A direct message (/client/voice?channel=<dm>) is a room for its two people. It has no guild, and
@@ -58,6 +59,11 @@ const WAITED_MS = 24 * 3_600_000
 const PAUSE_MS = 5 * 60_000
 // Not asked for so long: that update waits no more (it went in another way, or was called off).
 const ASKED_MS = 3_600_000
+// The Talk bot says every 5 s that it does not hear yet.
+const HEARS_MS = 12_000
+
+/** `soon`: what he says is kept until then. `not`: it is lost. */
+export type Hears = 'yes' | 'soon' | 'not'
 
 type Connection = {
   ws: WebSocket
@@ -94,7 +100,7 @@ export class VoiceRooms {
   private rechecking: Promise<void> | null = null
   private changedAgain = false
   // Open talk rooms: the thread, and the person whose room it is.
-  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint }>()
+  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null }>()
   // The Talk bot's user (hub.ts sets it from the bots), or none.
   talkBot: string | null = null
   readonly speed: VoiceSpeed
@@ -143,6 +149,25 @@ export class VoiceRooms {
     const room = this.talkRooms.get(channelId)
     const c = room && this.byUser.get(room.userId)
     if (this.talkBot && c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify({ op: 'voice', user_id: this.talkBot, voice }))
+  }
+
+  /** Whether the Talk bot hears him yet. It says so again and again until it does: one that is gone is not on its way. */
+  talkHears(channelId: string, hears: Hears) {
+    const room = this.talkRooms.get(channelId)
+    if (!room) return
+    const before = room.deaf?.hears ?? 'yes'
+    room.deaf = hears === 'yes' ? null : { hears, until: performance.now() + HEARS_MS }
+    if (hears !== before) this.tellHears(channelId)
+    if (room.deaf) setTimeout(() => {
+      const now = this.talkRooms.get(channelId)
+      if (now?.deaf && now.deaf.until <= performance.now()) this.talkHears(channelId, 'yes')
+    }, HEARS_MS + 50).unref()
+  }
+
+  private tellHears(channelId: string) {
+    const room = this.talkRooms.get(channelId)
+    const c = room && this.byUser.get(room.userId)
+    if (c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify({ op: 'hears', hears: room!.deaf?.hears ?? 'yes' }))
   }
 
   /** What he has said that is not sent yet, for his eyes alone: it is kept nowhere. Without `userId` it is told only
@@ -327,7 +352,8 @@ export class VoiceRooms {
   // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
   // but one may have joined before) that is not the Talk bot is put out.
   private openTalk(c: Connection) {
-    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n })
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null })
+    if (this.talkRooms.get(c.channelId)!.deaf) this.tellHears(c.channelId)
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.user_id !== this.talkBot && s.guild_id) this.putOut(s.guild_id, s.user_id)
     }

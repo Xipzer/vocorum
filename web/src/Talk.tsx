@@ -95,6 +95,7 @@ function useTalkCall(state: HubState) {
     meSpeaking: Boolean(voice.speaking[state.me.id]),
     botSpeaking: Boolean(botId && voice.speaking[botId]),
     open: voice.open,
+    hears: voice.hears,
     mute: voice.mute,
     deaf: voice.deaf,
     listenOnly: voice.listenOnly,
@@ -293,7 +294,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
 // For a screen reader: the call's lasting states once each (not its every breath: Listening and
 // Hearing you come and go with each pause), and each turn once it is whole: what it heard, then the
 // reply when it has ended. The captions themselves are read in place, not spoken again as they grow.
-const STEADY = new Set(['Connecting', 'On hold', 'Muted', 'Speaker off', 'No microphone'])
+const STEADY = new Set(['Connecting', 'Getting ready', 'It does not hear you', 'On hold', 'Muted', 'Speaker off', 'No microphone'])
 function Spoken({ view, agent }: { view: TalkView; agent: string }) {
   const turn = view.said && view.ended ? `${agent}: ${view.said}` : view.heard ? `You: ${view.heard}` : ''
   return (

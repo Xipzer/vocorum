@@ -193,7 +193,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he h
   const { p, chosen, group, layer } = await page(size, { state: 'on', strength: 'best', options: [{ ...best, download_gb: 1.2 }, { ...light, download_gb: 0 }] })
   await still(p, `talk-setup-card-voice-${size}`)
   if (behaviour) {
-    expect(await group.getByText('2.8 GB on the NVIDIA card and 3 GB of memory.').count()).toBe(1)
+    expect(await group.getByText('2.8 GB on the NVIDIA card and 3 GB of memory while you talk.').count()).toBe(1)
     await layer.getByText('Its voice can run on the card too').waitFor()
     await layer.getByRole('button', { name: 'Download' }).click()
     await layer.getByText("Best downloads 1.2 GB to the hub's computer.").waitFor()

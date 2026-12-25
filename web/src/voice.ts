@@ -40,6 +40,8 @@ export type VoiceUi = {
   open: { text: string; held: boolean } | null
   // Someone in this call tells it (a talk's bot, or a bot in the voice room that can).
   opens: boolean
+  // Whether the agent hears him yet: until then what he says is kept (`soon`), or lost (`not`).
+  hears: 'yes' | 'soon' | 'not'
   // How fast the agent talks to him: his speed, the speed while he holds, and whether he holds
   // one. Null until the hub says that this agent's can be changed, so no control shows before.
   speed: { rate: number; holdRate: number; hold: boolean } | null
@@ -68,6 +70,7 @@ let ui: VoiceUi = {
   talkEnded: null,
   open: null,
   opens: false,
+  hears: 'yes',
   speed: null,
 }
 const listeners = new Set<() => void>()
@@ -116,6 +119,8 @@ let session: Session | null = null
 type Output = Pick<Session, 'ctx' | 'player' | 'audio'>
 let pending: Output | null = null
 type Closed = Pick<CloseEvent, 'code' | 'reason'>
+// So long into a call he is not told that the agent does not hear him yet.
+const HEARS_WITHIN_MS = 1000
 // As long as any other question to the hub may take.
 const OPEN_MS = 15_000
 // Why the hub ended the call.
@@ -558,7 +563,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   if (!leaveOther && asksToLeaveCall(() => void join(channelId, meId, live, true))) return
   leave()
   // Talking is the point of a talk: it opens with the mic live, and so does a call to a person.
-  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, open: null, ...(live && { mute: false }) })
+  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, open: null, hears: 'yes', ...(live && { mute: false }) })
   if (live) background(live.title)
   // Must start inside the click: iPhone only plays audio started by a tap.
   const ctx = new AudioContext({ sampleRate: 48000 })
@@ -613,7 +618,9 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     if (live) set({ talkEnded: (person ? callClosed : talkClosed)(e, opened) })
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
+  let unheard = 0
   const listen = (ws: WebSocket) => {
+    window.clearTimeout(unheard)
     // A line that swallows everything opens nothing and says nothing: a browser waits minutes for it.
     const late = setTimeout(() => { if (session !== s || s.ws !== ws) return; const opened = ui.status === 'connected'; leave(); ended({ code: 1006, reason: '' }, opened) }, OPEN_MS)
     ws.onopen = () => {
@@ -632,7 +639,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       // An update restarted the hub under a room nobody else was in (one with people in it holds the update): the
       // microphone and the sound stay, and the room is opened again on the new hub. A call to a person would ring him.
       if (opened && !person && performance.now() < hubBackBy) {
-        set({ speaking: {}, open: null })
+        set({ speaking: {}, open: null, hears: 'yes' })
         const end = () => { if (session !== s) return; leave(); ended(e, opened) }
         const timer = window.setTimeout(end, hubBackBy - performance.now())
         awaited = () => {
@@ -647,7 +654,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null }
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null; hears?: VoiceUi['hears'] }
         // The last agent has left the room: people alone have no speed.
         if (msg.op === 'speed' && msg.rate === null) {
           pressed = null
@@ -669,6 +676,14 @@ export async function join(channelId: string, meId: string, live?: { title: stri
           if (!msg.text) setHold(false, undefined, { mute: mutedBefore || ui.deaf, deaf: ui.deaf })
           set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null, opens: true })
           if (ui.open?.held) keepHeld()
+        }
+        if (msg.op === 'hears' && msg.hears) {
+          const hears = msg.hears
+          window.clearTimeout(unheard)
+          // It mostly hears him before he has begun.
+          const early = hears === 'yes' ? 0 : HEARS_WITHIN_MS - (performance.now() - ui.elapsedSince)
+          if (early <= 0) set({ hears })
+          else unheard = window.setTimeout(() => { if (session === s && s.ws === ws) set({ hears }) }, early)
         }
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {

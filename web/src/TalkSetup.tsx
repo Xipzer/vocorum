@@ -164,7 +164,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
         options={[
           ...(['best', 'light'] as const).map((id) => {
             const { recommended, off, download_gb, memory_gb, card_gb } = of(id)
-            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${card_gb ? `${card_gb} GB on the NVIDIA card and ` : ''}${memory_gb} GB of memory.` }
+            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${card_gb ? `${card_gb} GB on the NVIDIA card and ` : ''}${memory_gb} GB of memory while you talk.` }
           }),
           { id: 'none' as const, label: 'Off', off: now.by_hand ? of('light').off : null },
         ]}
