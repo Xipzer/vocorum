@@ -124,6 +124,8 @@ test.skipIf(!behaviour)('a computer: under no pins the tip is read three times, 
     await p.getByText('No pinned messages').waitFor()
     // A screen reader has it each time.
     expect((await p.locator('.side-panel').getByText('Users with the Pin Messages permission').innerText()).replace(/\s+/g, ' ')).toBe(words)
+    // The panel grows to its rows in one glide.
+    await p.locator('.side-panel').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
     const { there, height } = { there: await tip.count(), height: (await p.locator('.side-panel').boundingBox())!.height }
     await p.keyboard.press('Escape')
     await p.locator('.side-panel').waitFor({ state: 'detached' })
