@@ -38,6 +38,8 @@ mod outside;
 mod place;
 mod protocol;
 mod reports;
+#[cfg(windows)]
+mod runtime;
 mod secrets;
 mod kept;
 mod sites;
@@ -1320,6 +1322,10 @@ pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  #[cfg(windows)]
+  if !runtime::there() {
+    return;
+  }
   #[cfg(target_os = "ios")]
   vocorum_photos::away::start();
   // Started by the build it replaces, to take the device key over (secrets.rs): no app, no window.

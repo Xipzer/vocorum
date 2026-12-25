@@ -87,7 +87,8 @@ What each system needs:
 - **Linux:** `pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
   Builds a `.deb` and an AppImage.
 - **Windows:** the Visual Studio C++ Build Tools. Builds a per-user installer
-  (no admin needed). WebView2 ships with Windows 10 and 11.
+  (no admin needed). WebView2 ships with Windows 10 and 11; the installer fetches it from
+  Microsoft where it is missing, and the app says so if it was removed later.
 - **macOS and iPhone:** Xcode. Builds a `.app` and a `.dmg`, and the iPhone app.
   For alerts that arrive while the iPhone app is closed, run
   `python3 alerts/ios/project.py <version> <build number>` between
