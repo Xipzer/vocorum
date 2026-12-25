@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, ready, startFold, type Fold, type Size } from './fold-kit.ts'
 import { folderKimaki } from './folder-kimaki.ts'
 import { memberDevice, shownText, shownTexts, waitFor } from './helpers.ts'
+import { initHub } from '../src/config.ts'
 
 let f: Fold
 let guild: string
@@ -186,6 +187,32 @@ test.skipIf(!behaviour)('no agent: a plain channel; a computer that does not ans
     expect(maple.rows.size).toBe(0)
   } finally {
     await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('under no category the agent of #general is there by itself, and its channel has it', async () => {
+  const general = (await f.hub.twin.simulateChannelCreate({ guildId: guild, name: 'lounge', type: 0 })).id
+  initHub(f.hub.options.paths, { generalAgent: { machine: 'maple', channelId: general } })
+  await f.hub.reload()
+  const { p, d, name, line, create } = await opened()
+  try {
+    await name.fill('oak')
+    await expect.poll(() => shownText(line)).toMatch(/Projects\/oak$/)
+    await p.keyboard.press('Escape')
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item', { hasText: 'Create Channel' }).click()
+    await d.waitFor()
+    await name.fill('Tea Shop')
+    await expect.poll(() => shownText(line)).toMatch(/Maple\s+Projects\/tea-shop$/)
+    await create.click()
+    await expect.poll(() => d.count()).toBe(0)
+    const [made] = await channelsNamed('tea-shop')
+    expect(made!.parentId).toBeNull()
+    expect(maple.rows.get(made!.id)?.directory).toBe('/srv/Projects/tea-shop')
+  } finally {
+    await p.context().close()
+    initHub(f.hub.options.paths, { generalAgent: null })
+    await f.hub.reload()
   }
 }, 60_000)
 
