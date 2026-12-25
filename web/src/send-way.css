@@ -199,19 +199,19 @@
 .wait-pending { padding-block: var(--wait-inset); }
 /* What opens in place (WaitSection.tsx, Fold), on the panel's own clocks (--panel-in with --ease-out, --panel-out with
    --panel-out-ease); with reduced motion, at once. */
-.fold {
+.wait-fold {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   transition: grid-template-rows var(--panel-out) var(--panel-out-ease), opacity var(--panel-out) var(--panel-out-ease);
 }
-.fold[data-open] {
+.wait-fold[data-open] {
   grid-template-rows: 1fr;
   opacity: 1;
   transition-duration: var(--panel-in);
   transition-timing-function: var(--ease-out);
 }
-.fold-clip { min-height: 0; min-width: 0; overflow: hidden; }
+.wait-fold-clip { min-height: 0; min-width: 0; overflow: hidden; }
 .strip-count:focus-visible, .queue-main:focus-visible, .queue-parts-more:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
 
 /* A narrow chat (a board docked beside it): the sleep's reason goes first. */

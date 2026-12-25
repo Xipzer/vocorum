@@ -35,10 +35,10 @@ export function Fold({ open, id, labelledBy, onOpened, onGrows, children }: { op
     else setLeaving(false)
   }
   return (
-    <div ref={box} id={id} className="fold" data-open={open || undefined} role="group" aria-labelledby={labelledBy}
+    <div ref={box} id={id} className="wait-fold" data-open={open || undefined} role="group" aria-labelledby={labelledBy}
       // A fold cut short (the panel put away mid-way) ends without transitionend.
       onTransitionEnd={settle} onTransitionCancel={settle}>
-      <div className="fold-clip" inert={!open}>{(open || leaving) && children}</div>
+      <div className="wait-fold-clip" inert={!open}>{(open || leaving) && children}</div>
     </div>
   )
 }
