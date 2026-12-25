@@ -7,7 +7,7 @@
 // user changed (their picture arrived) asks again.
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { dmName, dmUser, givenBack, machineOf, sameButCounts, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
+import { dmName, dmUser, givenBack, machineOf, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
@@ -280,7 +280,7 @@ export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' |
 /** Keeps on this device the pictures the hub's state names, and no others (kept-faces.ts). */
 export function useNamedFaces() {
   // Used by the whole app: a message in another thread moves only a count in the state, and names no picture.
-  const state = useStore((d) => (d.keptAt === undefined && !d.pendingAccess ? d.state : null), sameButCounts)
+  const state = useStore((d) => (d.keptAt === undefined && !d.pendingAccess ? d.state : null), sameShown)
   const guilds = state ? store.guilds() : null
   useLayoutEffect(() => {
     if (!state || !guilds) return

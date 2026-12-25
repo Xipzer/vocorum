@@ -47,7 +47,7 @@ test.each(['earlier first', 'later first', 'live count', 'live identical', 'arri
       }
       const repaired = ['earlier first', 'later first', 'new edit'].includes(order)
       const tip = repaired ? first : order === 'arrival' ? row('14') : last
-      expect(s.channel('8')?.message_count).toBe(repaired ? 1 : order === 'live count' ? 7 : order === 'arrival' ? 3 : 2)
+      expect(s.messageCount('8')).toBe(repaired ? 1 : order === 'live count' ? 7 : order === 'arrival' ? 3 : 2)
       expect(s.lasts['8']).toBe(tip.id)
       expect(s.lastWriter('8')).toBe(tip.author.id)
       expect(s.preview('8')?.content).toBe(order === 'new edit' ? 'Edited' : tip.content)
@@ -102,7 +102,7 @@ test.each(['edited neighbour', 'edited target', 'new reply', 'updated count', 'l
     const unchanged = kept || ['wrong thread', 'legacy', 'updated count'].includes(scenario)
     const tip = unchanged ? target : scenario === 'new reply' || bounded ? newest : empty ? undefined : previous
     const visible = scenario === 'hidden carrier' ? undefined : tip
-    expect(s.channel('3')?.message_count).toBe(scenario === 'updated count' ? 75 : unchanged ? 81 : scenario === 'new reply' ? 82 : empty ? 0 : 67)
+    expect(s.messageCount('3')).toBe(scenario === 'updated count' ? 75 : unchanged ? 81 : scenario === 'new reply' ? 82 : empty ? 0 : 67)
     expect(s.lasts['3']).toBe(tip?.id)
     expect(s.lastWriter('3')).toBe(visible?.author.id)
     expect(s.preview('3')?.content).toBe(scenario === 'edited neighbour' ? 'Later edit' : visible?.content)

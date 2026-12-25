@@ -110,7 +110,16 @@ export type Message = {
 // A direct message's newest message, for the Messages list's line under the name (dms.ts lastMessage).
 export type DmPreview = { id: string; author_id: string; content: string; attachments: number; /** As in the message's author. */ writer?: Writer; /** A call's line has no words. */ call?: Message['call'] }
 export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null; count_epoch?: string; count_revision?: number }
-export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null }
+// The same goes for a thread's message count and where it is in its life (useMessageCount, useLifecycle).
+export type ChannelIn = Channel & {
+  last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null
+  message_count?: number
+  // The Hub's order for message_count: a new epoch at each Hub start, and a revision within it.
+  count_epoch?: string
+  count_revision?: number
+  // Threads (hub feature "thread-names").
+  lifecycle?: 'live' | 'routine' | 'done' | null
+}
 export type Channel = {
   /** To a guest: the name its agent is shown by, since no category tells it there. */
   agent_name?: string | null
@@ -122,10 +131,6 @@ export type Channel = {
   parent_id?: string | null
   position?: number
   thread_metadata?: { archived: boolean; locked?: boolean; archive_timestamp?: string; auto_archive_duration?: number }
-  message_count?: number
-  // The Hub's order for message_count: a new epoch at each Hub start, and a revision within it.
-  count_epoch?: string
-  count_revision?: number
   owner_id?: string
   // Forums: their tags; posts in a forum: the ids of the tags applied.
   available_tags?: ForumTag[]
@@ -138,12 +143,11 @@ export type Channel = {
   machine?: string
   // Why this channel takes no messages (a DM with a machine: agents work in project channels).
   note?: string | null
-  // Threads (hub feature "thread-names"): the first title, every title it has had, a line saying
-  // what it is for, and where it is in its life.
+  // Threads (hub feature "thread-names"): the first title, every title it has had and a line saying
+  // what it is for.
   original_title?: string | null
   title_history?: Array<{ name: string; at: string }>
   role_line?: string | null
-  lifecycle?: 'live' | 'routine' | 'done' | null
   /** Its bot says it only reports: an output feed for whoever has not chosen otherwise (store.isOutput). */
   output?: boolean
 }

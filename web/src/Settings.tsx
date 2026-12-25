@@ -47,7 +47,7 @@ import { PressButton, usePressed } from './PressButton.tsx'
 import { arranged, holdMoves, useArranged } from './arrange.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
-import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
+import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
@@ -2360,7 +2360,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   }
   const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
-  const works = useWorksIn(channel)
+  const works = useWorksIn(channel), life = useLifecycle(channel.id)
   const editable = !checking && mayEdit(channel)
   const tagsFeedback = useFeedback({ target: `tags:${target}` })
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
@@ -2370,7 +2370,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         ['Project', session?.project],
         ['Machine', session?.machine],
         ['State', session?.state],
-        ['Lifecycle', channel.lifecycle ? `${LIFECYCLE_TEXT[channel.lifecycle]}: ${LIFECYCLE_NOTE[channel.lifecycle].toLowerCase()}` : undefined],
+        ['Lifecycle', life ? `${LIFECYCLE_TEXT[life]}: ${LIFECYCLE_NOTE[life].toLowerCase()}` : undefined],
       ]
     : category || noAgents
       ? []

@@ -351,9 +351,12 @@ class Changes<T> {
 }
 
 type Seen = Record<string, string>
+type Counted = { count: number; epoch?: string; revision?: number }
+type Lifecycle = NonNullable<ChannelIn['lifecycle']>
 
 type ThreadRepair = {
   thread: Channel
+  count: number | undefined
   last: string | undefined
   access: number | undefined
   card: ThreadCardSummary
@@ -675,20 +678,24 @@ class Store {
   onLasts = this.newest.onAll
   // Each thread's message count as the Hub stamped it (thread-counts.ts on the Hub): within one
   // Hub start the highest revision wins, from a state, a history card or a THREAD_COUNT frame.
-  private counts = new Map<string, { epoch: string; revision: number; count: number }>()
-  private counted<T extends ChannelIn>(row: T, snapshot: boolean): T {
-    if (!THREAD_TYPES.has(row.type)) return row
-    const held = this.counts.get(row.id)
-    const { count_epoch: epoch, count_revision: revision, message_count: count } = row
+  // It moves with every message in the thread, so it is kept apart from the thread (useMessageCount).
+  private counts = new Keyed<Counted>(() => this.quietly)
+  onCount = (threadId: string, listener: () => void) => this.counts.on(threadId, listener)
+  messageCount = (threadId: string) => this.counts.get(threadId)?.count
+  private newerCount({ id, count_epoch: epoch, count_revision: revision, message_count: count }: ChannelIn, snapshot: boolean): Counted | undefined {
+    const held = this.counts.get(id)
     if (typeof epoch !== 'string' || !Number.isSafeInteger(revision) || !Number.isSafeInteger(count)) {
       // A full state from an older Hub is the count again; a gateway update cannot order against a stamp.
-      if (snapshot) this.counts.delete(row.id)
-      return held && !snapshot ? { ...row, message_count: held.count } : row
+      if (!snapshot && (held?.epoch !== undefined || count === undefined)) return held
+      return count === undefined ? undefined : { count }
     }
-    if (held && held.epoch === epoch && held.revision > revision!) return { ...row, message_count: held.count, count_epoch: epoch, count_revision: held.revision }
-    this.counts.set(row.id, { epoch, revision: revision!, count: count! })
-    return row
+    if (held && held.epoch === epoch && (held.revision! > revision! || (held.revision === revision && held.count === count))) return held
+    return { count: count!, epoch, revision }
   }
+  // Where a thread is in its life: it goes on and is done with each turn of its agent, and two places say it (useLifecycle).
+  private lives = new Keyed<Lifecycle>(() => this.quietly)
+  onLifecycle = (threadId: string, listener: () => void) => this.lives.on(threadId, listener)
+  lifecycle = (threadId: string) => this.lives.get(threadId)
   // Each direct message's newest message, for its row in the Messages list (useDmPreview).
   private previews = new Keyed<DmPreview>(() => this.quietly)
   onPreview = (channelId: string, listener: () => void) => this.previews.on(channelId, listener)
@@ -849,7 +856,9 @@ class Store {
     this.startSaved = performance.now()
     const { channels, threads, users, ...rest } = state
     const newest = this.newest.all, writers = this.writers.all, previews = this.previews.all
-    const whole = (c: Channel): ChannelIn => ({ ...c, last_message_id: newest[c.id] ?? null, last_author_id: writers[c.id], last_message: previews[c.id] })
+    const counts = this.counts.all, lives = this.lives.all
+    const whole = (c: Channel): ChannelIn => ({ ...c, last_message_id: newest[c.id] ?? null, last_author_id: writers[c.id], last_message: previews[c.id],
+      lifecycle: lives[c.id], message_count: counts[c.id]?.count, count_epoch: counts[c.id]?.epoch, count_revision: counts[c.id]?.revision })
     // A closed thread is kept by its name and place, so a link to it reads as it should: a hub has thousands, and
     // without the hub only one whose messages this device has can be read.
     const brief = (c: Channel): ChannelIn => (!c.thread_metadata?.archived || keptPage(c.id) ? whole(c) : {
@@ -910,17 +919,17 @@ class Store {
     const lasts: Record<string, string> = {}
     const writers: Record<string, string> = {}
     const previews: Record<string, DmPreview> = {}
+    const lives: Record<string, Lifecycle> = {}
+    const threads = state.threads
     const apart = (list: ChannelIn[]): Channel[] =>
       list.map((row) => {
-        const { id, last_message_id, last_author_id, last_message } = row
+        const { id, last_message_id, last_author_id, last_message, lifecycle } = row
         if (last_message) previews[id] = last_message
         if (last_message_id) lasts[id] = last_message_id
         if (last_message_id && last_author_id) writers[id] = last_author_id
+        if (lifecycle) lives[id] = lifecycle
         let own = this.ownRows.get(row)
-        if (!own) {
-          const { last_message_id: _, last_author_id: __, last_message: ___, ...rest } = row
-          this.ownRows.set(row, own = rest)
-        }
+        if (!own) this.ownRows.set(row, own = ownRow(row))
         return own
       })
     state.channels = apart(state.channels)
@@ -946,8 +955,6 @@ class Store {
       local = {}
       try { local = JSON.parse(localStorage.getItem(`seen:${owner}`) ?? '{}') ?? {} } catch { /* no usable local copy */ }
     }
-    if (switched) this.counts.clear()
-    state.threads = state.threads.map((c) => this.counted(c, true))
     this.remote = { ...state.read }
     // Kept earlier than what the hub confirmed since (a computer that went off): a read made on top of that is not
     // one the hub took back, and is still to be told.
@@ -1034,6 +1041,15 @@ class Store {
       this.justCounted = justCounted
       this.writers.replace(writers)
       this.previews.replace(previews)
+      this.lives.replace(lives)
+      const counts = switched ? {} : { ...this.counts.all }
+      if (switched) this.counts.replace(counts)
+      for (const row of threads) {
+        const count = this.newerCount(row, true)
+        if (count) counts[row.id] = count
+        else delete counts[row.id]
+      }
+      this.counts.replace(counts)
       this.present.replace(presence ?? {})
       // Navigation replaces the subscription when the viewer changes. Its
       // first greeting must be its own, not the former viewer's.
@@ -2951,8 +2967,9 @@ class Store {
     }
     const access = this.data.accessVersion
     // Its newest message is not kept in `lasts`: nothing counts it unread.
-    const { last_message_id: _newest, ...channel } = await api.channel(id).catch(() => ({ id: '', type: -1 }) as ChannelIn)
+    const heard = await api.channel(id).catch(() => ({ id: '', type: -1 }) as ChannelIn), channel = ownRow(heard)
     if (access !== this.data.accessVersion || this.channel(id)) return
+    if (channel.id === id) this.lives.set(id, heard.lifecycle)
     this.set({ opened: { ...this.data.opened, [id]: channel.id === id ? channel : null } })
   }
 
@@ -3001,7 +3018,10 @@ class Store {
   private upsertChannel(heard: ChannelIn) {
     const state = this.data.state
     if (!state) return
-    const { last_message_id, last_author_id, last_message, ...channel } = this.counted(heard, false)
+    const { last_message_id, last_author_id, last_message, lifecycle } = heard, channel = ownRow(heard)
+    const count = this.counts.get(channel.id)
+    if (THREAD_TYPES.has(channel.type)) this.counts.set(channel.id, this.newerCount(heard, false))
+    if (lifecycle !== undefined) this.lives.set(channel.id, lifecycle)
     // The hub's newest at its answer; a message heard since is newer, and stays.
     const shown = this.previews.get(channel.id)
     if (last_message !== undefined && (!shown || (last_message && !snowflakeGt(shown.id, last_message.id)))) this.previews.set(channel.id, last_message)
@@ -3013,10 +3033,9 @@ class Store {
     const list = state[key]
     // Told again with nothing new in it (an import names every thread): nothing is drawn for it.
     const held = byId(list, channel.id)
-    if (held && (Object.keys(channel) as Array<keyof Channel>).every((k) => held[k] === channel[k] || JSON.stringify(held[k]) === JSON.stringify(channel[k]))) return void this.toldAgain.add(held)
-    const next = { ...state, [key]: withRow(list, { ...held, ...channel }) }
-    if (held && Object.keys(channel).every((k) => COUNT_KEYS.has(k) || held[k as keyof Channel] === channel[k as keyof Channel])) sameShape(next, state)
-    this.set({ state: next })
+    if (held && (Object.keys(channel) as Array<keyof Channel>).every((k) => held[k] === channel[k] || JSON.stringify(held[k]) === JSON.stringify(channel[k])))
+      return void (count !== this.counts.get(channel.id) && this.threadRepairs.has(held) ? this.renew(held) : this.toldAgain.add(held))
+    this.set({ state: { ...state, [key]: withRow(list, { ...held, ...channel }) } })
   }
 
   removeMessages(channelId: string, ids: readonly string[]) {
@@ -3073,25 +3092,31 @@ class Store {
 
   // An older state in flight can still name the missing reply. Repair only
   // the same visible card, never a later count, grant, writer or new reply.
-  private repairThread({ thread, last, access, card, preview, intermediate }: ThreadRepair) {
-    const current = this.visibleThread(thread, access)
+  private repairThread({ thread, count, last, access, card, preview, intermediate }: ThreadRepair) {
+    const current = this.visibleThread(thread, access), now = this.messageCount(thread.id)
     if (!current || this.last(thread.id) !== last) return false
-    if (current.message_count !== thread.message_count &&
-        (current.message_count === undefined || !intermediate?.has(current.message_count))) return false
+    if (now !== count && (now === undefined || !intermediate?.has(now))) return false
     if (card.last_message_id !== last) {
       this.previews.set(thread.id, preview)
       this.writers.set(thread.id, preview?.author_id)
       this.newest.set(thread.id, card.last_message_id)
     }
     this.upsertChannel({ id: thread.id, type: thread.type, message_count: card.message_count, count_epoch: card.count_epoch, count_revision: card.count_revision })
+    if (this.messageCount(thread.id) !== now) this.renew(current)
     return true
+  }
+
+  // The same thread as another object: what was read of it before is told from what is read after.
+  private renew(thread: Channel) {
+    const state = this.data.state!
+    this.set({ state: { ...state, threads: state.threads.map((c) => (c === thread ? { ...c } : c)) } })
   }
 
   // Reads started on the same thread object can finish in either order.
   // A page proving the absence of a row the installed page still contained
   // is newer. Any intervening thread update replaces the installed object, or names it as told again.
   private toldAgain = new WeakSet<Channel>()
-  private threadRepairs = new WeakMap<Channel, { installed: Channel; change: ThreadRepair; removed: string; present: Set<string> }>()
+  private threadRepairs = new WeakMap<Channel, { installed: Channel; count: number | undefined; change: ThreadRepair; removed: string; present: Set<string> }>()
 
   // A single-message 404 can also mean a different reader. Only a new,
   // authorised history page spanning this row can establish its absence.
@@ -3110,7 +3135,7 @@ class Store {
       if (++next === 2) { before = row.id; break }
     }
     const thread = this.data.state && byId(this.data.state.threads, channelId)
-    const last = this.last(channelId)
+    const last = this.last(channelId), count = this.messageCount(channelId)
     const access = this.data.accessVersion
     const page = await (thread ? api.messages(channelId, before, undefined, true) : api.messages(channelId, before)).catch(() => null)
     if (!current() || !page || !Array.isArray(page.messages) || typeof page.hasMore !== 'boolean') return
@@ -3176,13 +3201,13 @@ class Store {
         if (tip?.author?.id && !tip.board_carrier && !reply?.board_carrier && !tip.private_reply && !unfinished(tip))
           preview = replyPreview(tip)
       }
-      const change = { thread: base, last: tipId, access, card, preview }
+      const change = { thread: base, count: prior ? prior.count : count, last: tipId, access, card, preview }
       if (!this.repairThread(change)) return
       const installed = this.channel(channelId)!
       this.toldAgain.delete(installed)
       const present = new Set(rows.map(m => m.id))
       if (newest) present.add(newest)
-      this.threadRepairs.set(thread, { installed, change, removed: id, present })
+      this.threadRepairs.set(thread, { installed, count: this.messageCount(channelId), change, removed: id, present })
       if (this.stateLoads.size) this.duringStateLoad('THREAD_REPAIR', change)
     })
   }
@@ -3286,6 +3311,8 @@ class Store {
       this.tellAll()
       this.tellTyping()
       this.newest.tell()
+      this.counts.tell()
+      this.lives.tell()
       this.writers.tell()
       this.previews.tell()
       this.present.tell()
@@ -4443,6 +4470,14 @@ function openGaps(list: Message[], gaps: Gap[] | undefined) {
   return open.length ? open : undefined
 }
 
+// The row the state holds of a channel as the hub sends it: without what the store keeps apart, and without the
+// library's own count of what was ever sent, which nothing here shows and every message moves.
+function ownRow(row: ChannelIn): Channel {
+  const { last_message_id: _, last_author_id: __, last_message: ___, message_count: ____, count_epoch: _____, count_revision: ______, lifecycle: _______, ...own } = row
+  delete (own as { total_message_sent?: number }).total_message_sent
+  return own
+}
+
 // A page from the hub is authoritative, including fields that disappeared. Compare the
 // final rows in snowflake order so an insertion or deletion doesn't invalidate its neighbours.
 function reuseHistory(previous: Message[], next: Message[]) {
@@ -4696,58 +4731,38 @@ export function useAccessScope(allowed: () => boolean = () => true): string | nu
 }
 
 // `same` keeps the earlier value while it holds, for a component that shows less of a part of
-// the store than changes in it: it is drawn again only for what it shows. Without one, a state that
-// differs from the one before in a thread's message count alone is the same: a count comes with every
-// message, and what shows one reads it itself (useMessageCount).
+// the store than changes in it: it is drawn again only for what it shows.
 export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => boolean): T {
   const kept = useRef<{ value: T } | null>(null)
   return useSyncExternalStore(store.subscribe, () => {
     const value = select(store.data)
-    if (!kept.current || !(same ?? alike)(kept.current.value, value)) kept.current = { value }
+    if (!same) return value
+    if (!kept.current || !same(kept.current.value, value)) kept.current = { value }
     return kept.current.value
   })
 }
-const alike = (a: unknown, b: unknown) => Object.is(a, b) || (shapes.has(a as HubState) && shapes.has(b as HubState) && shapeOf(a as HubState) === shapeOf(b as HubState))
-// A thread's message count comes with every message, stamped with the Hub's order for it. Two states
-// that differ in nothing else are the same to every part that shows no count. `history` is the store's own.
-const COUNT_KEYS = new Set<string>(['message_count', 'count_epoch', 'count_revision'] satisfies Array<keyof Channel>)
-// Those are of one shape. The store knows which state it made of another by a count alone, and what was gone through
-// once and found the same stays so: thousands of threads were compared with every message, by each part that asks.
-type Shape = { is?: Shape }
-const shapes = new WeakMap<HubState, Shape>()
-function shapeOf(state: HubState): Shape {
-  let shape = shapes.get(state)
-  if (!shape) shapes.set(state, shape = {})
-  while (shape.is) shape = shape.is
-  return shape
-}
-const sameShape = (next: HubState, of: HubState) => {
-  const a = shapeOf(of), b = shapeOf(next)
-  if (a !== b) b.is = a
-}
-function sameRows(before: Channel[], after: Channel[]) {
-  if (before === after) return true
-  if (before.length !== after.length) return false
-  for (let i = 0; i < after.length; i++) {
-    const x = before[i]!, y = after[i]!
-    if (x === y) continue
-    if (x.id !== y.id) return false
-    for (const key of Object.keys(y) as Array<keyof Channel>) if (!COUNT_KEYS.has(key) && x[key] !== y[key]) return false
-    for (const key in x) if (!(key in y)) return false
-  }
-  return true
-}
-export function sameButCounts(a: HubState | null, b: HubState | null) {
+// `history` is the store's own, and his status another object each time the hub says it.
+export function sameShown(a: HubState | null, b: HubState | null) {
   if (a === b) return true
   if (!a || !b) return false
-  if (shapeOf(a) === shapeOf(b)) return true
-  for (const key of Object.keys(b) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && key !== 'history' && a[key] !== b[key] && !(key === 'user_status' && keepSame(a[key], b[key]) === a[key])) return false
+  for (const key of Object.keys(b) as Array<keyof HubState>) if (key !== 'history' && a[key] !== b[key] && !(key === 'user_status' && keepSame(a[key], b[key]) === a[key])) return false
   for (const key in a) if (!(key in b)) return false
-  if (!sameRows(a.channels, b.channels) || !sameRows(a.threads, b.threads)) return false
-  sameShape(b, a)
   return true
 }
-export const useMessageCount = (threadId: string) => useStore((d) => (d.state ? byId(d.state.threads, threadId)?.message_count : undefined))
+// One thread's message count and where it is in its life, drawn again only when that one moves.
+export function useMessageCount(threadId: string): number | undefined {
+  const subscribe = useCallback((listener: () => void) => store.onCount(threadId, listener), [threadId])
+  return useSyncExternalStore(subscribe, () => store.messageCount(threadId))
+}
+export function useLifecycle(threadId: string) {
+  const subscribe = useCallback((listener: () => void) => store.onLifecycle(threadId, listener), [threadId])
+  return useSyncExternalStore(subscribe, () => store.lifecycle(threadId))
+}
+/** Started on a schedule: that stays, while the rest of its life moves with each turn. */
+export function useRoutine(threadId: string) {
+  const subscribe = useCallback((listener: () => void) => store.onLifecycle(threadId, listener), [threadId])
+  return useSyncExternalStore(subscribe, () => store.lifecycle(threadId) === 'routine')
+}
 // One thread's session, drawn again only when it changes, and asked about only then.
 export function useSession(threadId: string): SessionSummary | undefined {
   const subscribe = useCallback((listener: () => void) => store.onSession(threadId, listener), [threadId])

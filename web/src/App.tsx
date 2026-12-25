@@ -73,7 +73,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
+import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useRoutine, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -922,7 +922,7 @@ const byFinger = () => finger.matches
 // each row should redraw only when its own thread, session, unread or mention count does.
 const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, pin, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; pin?: Pin; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   // Its own session: one changes with every message of its agent, and only this row shows it.
-  const session = useSession(thread.id)
+  const session = useSession(thread.id), routine = useRoutine(thread.id)
   // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
   // summary's own busy also covers a message still unanswered, which is not an agent at work.
   const state = useRowState(thread.id, session)
@@ -999,7 +999,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       <span className="channel-name"><E>{title}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
-      {thread.lifecycle === 'routine' && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
+      {routine && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
       {role && <span className="channel-role">{role}</span>}
       {card.at && <ThreadCard at={card.at} out={card.out} title={title} role={role} was={was} session={session} state={state} />}
@@ -1472,7 +1472,7 @@ function ThreadDivider() {
 // person's avatar with the count; a line parts them from the global entries.
 function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: string) => void }) {
   const { current: icon } = useHomeIcon()
-  const state = useStore((d) => d.state, sameButCounts)!
+  const state = useStore((d) => d.state, sameShown)!
   const mentions = useStore((d) => d.mentions)
   useMarks()
   const unread = state.channels.filter((c) => isDm(c) && snowflakeGt(store.last(c.id), store.data.seen[c.id]))
@@ -1821,7 +1821,7 @@ type SidebarProps = Parameters<typeof SidebarView>[0]
 function sameSidebar(a: SidebarProps, b: SidebarProps) {
   if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.railPick !== b.railPick) return false
   if (a.marks !== b.marks) return false
-  return sameButCounts(a.state, b.state)
+  return sameShown(a.state, b.state)
 }
 // The column's layout containment (18-columns.css) holds fixed layers to its box: what it opens is
 // a sheet of the screen (Sheet.tsx HoldsLayers).
@@ -2965,7 +2965,7 @@ function DeleteNotices() {
 function Main() {
   drawn('app')
   // Without the threads' counts, which move with every message: what shows one reads it itself.
-  const state = useStore((d) => d.state, sameButCounts)
+  const state = useStore((d) => d.state, sameShown)
   const opened = useStore((d) => d.opened)
   const [current, setCurrent] = useRoute()
   const [drawer, setDrawer] = useState(() => (!location.hash || location.hash === '#/channels') && isPhone())

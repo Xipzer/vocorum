@@ -215,7 +215,7 @@ for (const timing of ['before', 'after'] as const) test.each(['prior text', 'two
     if (kind === 'new grant') s.data.accessVersion = 2
     await delayed.land()
     expect(s.lasts['8']).toBe(id)
-    expect(s.channel('8')?.message_count).toBe(2)
+    expect(s.messageCount('8')).toBe(2)
     expect(s.lastWriter('8')).toBe(thread.last_author_id)
     expect(s.preview('8')?.attachments).toBe(thread.last_message?.attachments)
     expect(s.preview('8')?.content).toBe(kind === 'prior text' || kind === 'two edits' ? edit : thread.last_message?.content)
@@ -272,12 +272,12 @@ test.each(['matching', 'no summary', 'wrong count', 'other tip', 'new grant', 'd
     older.resolve({ messages: kind === 'uncovered' ? [last] : [first, last], hasMore: kind === 'uncovered',
       thread_card: kind === 'no summary' ? undefined : { id: '8', message_count: 2, last_message_id: '13' } })
     await a
-    expect(s.channel('8')?.message_count).toBe(1)
+    expect(s.messageCount('8')).toBe(1)
     if (kind === 'new grant') s.data.accessVersion = 2
     await pending.land()
     const supported = kind === 'matching' || kind.startsWith('edit ')
     const tip = supported ? '11' : id
-    expect(s.channel('8')?.message_count).toBe(supported ? 1 : count)
+    expect(s.messageCount('8')).toBe(supported ? 1 : count)
     expect(s.lasts['8']).toBe(tip)
     expect(s.lastWriter('8')).toBe(tip)
     expect(s.preview('8')?.content).toBe(kind.startsWith('edit ') ? 'Edited' : row(tip).content)
@@ -311,9 +311,9 @@ test.each(['overlap', 'disjoint'] as const)('held intermediate count from bounde
     thread_card: { id: '8', message_count: 7, last_message_id: '18' } })
   await a
   expect(reads.mock.calls.map(call => call[1])).toEqual([overlap ? '16' : '14', '17'])
-  expect(s.channel('8')?.message_count).toBe(6)
+  expect(s.messageCount('8')).toBe(6)
   await pending.land()
-  expect(s.channel('8')?.message_count).toBe(overlap ? 6 : 7)
+  expect(s.messageCount('8')).toBe(overlap ? 6 : 7)
   expect(s.lasts['8']).toBe('18')
   expect(s.lastWriter('8')).toBe('18')
   expect(s.preview('8')?.content).toBe('Row 18')
@@ -382,7 +382,7 @@ test.each(['old', 'newer', 'hidden', 'other viewer', 'access changed'] as const)
   expect(s.lasts['8']).toBe(id)
   expect(s.lastWriter('8')).toBe(id)
   expect(s.preview('8')?.id).toBe(id)
-  expect(s.channel('8')?.message_count).toBe(id && Number(id) - 10)
+  expect(s.channel('8') && s.messageCount('8')).toBe(id && Number(id) - 10)
   expect(read).toHaveBeenCalledTimes(1)
 })
 

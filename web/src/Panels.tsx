@@ -39,7 +39,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
-import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
@@ -685,7 +685,7 @@ function useMentions(guildId?: string, channelId?: string) {
   const place = `${channelId ?? ''}/${guildId ?? ''}`
   const [read, setMentions] = useState<Mention[] | null>(() => mentionLists.get(place) ?? null)
   // The rows stand while they are read again, without those of a chat the hub no longer lets him read.
-  const chats = useStore((d) => (d.keptAt === undefined ? d.state : null), sameButCounts)
+  const chats = useStore((d) => (d.keptAt === undefined ? d.state : null), sameShown)
   const mentions = useMemo(() => (read && chats && !read.every(m => readable(store.channel(m.channel.id))) ? read.filter(m => readable(store.channel(m.channel.id))) : read), [read, chats])
   useEffect(() => { if (mentions) mentionLists.set(place, mentions, [...new Set(mentions.map((m) => m.channel.id))]) }, [mentions])
   const [failure, setError] = useState<string | null>(null)
@@ -2616,7 +2616,7 @@ const RANK: Partial<Record<SessionSummary['state'], number>> = { waiting: 0, fai
 function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: { thread: Channel; session?: SessionSummary; unread: boolean; starter?: Message; from: string | null; names: (text: string) => string; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null)
   const first = useStarter(root, thread.id, starter, from)
-  const newest = useLast(thread.id), count = useMessageCount(thread.id)
+  const newest = useLast(thread.id), count = useMessageCount(thread.id), life = useLifecycle(thread.id)
   const state = session?.state
   const beside = shownState(session) === 'background'
   const edge = EDGES.find((e) => e === state) ?? (beside ? 'background' : unread ? 'unread' : undefined)
@@ -2631,7 +2631,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
         <b>{plain(thread.name ?? '')}</b>
-        {thread.lifecycle && <span className={`life ${thread.lifecycle}`} title={LIFECYCLE_NOTE[thread.lifecycle]}>{LIFECYCLE_TEXT[thread.lifecycle]}</span>}
+        {life && <span className={`life ${life}`} title={LIFECYCLE_NOTE[life]}>{LIFECYCLE_TEXT[life]}</span>}
       </button>
       {thread.role_line && <span className="ov-line thread-role">{thread.role_line}</span>}
       {line ? <span className="ov-line">{line}</span> : !raw && first === undefined && <Outlines of="line" label="Loading its first message" />}

@@ -19,7 +19,7 @@ import { usePicture } from './picture.ts'
 import { markOf, useRailDrag } from './rail-drag.ts'
 import { hex } from './SettingsKit.tsx'
 import { usePress } from './Sheet.tsx'
-import { callersIn, nameOfUser, sameButCounts, sameValues, snowflakeGt, store, useStore, useWithLasts } from './store.ts'
+import { callersIn, nameOfUser, sameShown, sameValues, snowflakeGt, store, useStore, useWithLasts } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
 
@@ -137,7 +137,7 @@ function useNews(clock: number): News {
   const last = useRef<{ of: HubState; mentions: Record<string, number>; marks: number; clock: number; news: News } | null>(null)
   return useWithLasts(({ state, seen, mentions }) => {
     const { marks } = store, kept = last.current
-    if (kept?.marks === marks && kept.mentions === mentions && kept.clock === clock && sameButCounts(kept.of, state)) return kept.news
+    if (kept?.marks === marks && kept.mentions === mentions && kept.clock === clock && sameShown(kept.of, state)) return kept.news
     const news: News = { unread: {}, count: {} }
     for (const list of [state!.channels, state!.threads]) for (const c of list) {
       const id = c.guild_id ?? state!.guild.id
@@ -157,7 +157,7 @@ export const ServerRail = memo(function ServerRail({ current, open, clock, onGui
   drawn('server-rail')
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
-  const state = useStore((d) => d.state, sameButCounts)!
+  const state = useStore((d) => d.state, sameShown)!
   const kept = useStore((d) => d.serverOrder)
   const heard = useNews(clock)
   const callId = useCallChannel()

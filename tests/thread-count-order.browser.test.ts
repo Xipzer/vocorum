@@ -51,7 +51,7 @@ const state = (threads: ChannelIn[], user = '1') => ({
   bot: { id: '3' }, me: { id: user }, device: { id: '4' }, hub_owner: true,
   channels: [{ id: PARENT, type: 0, guild_id: '9' }], threads, read: {}, mentions: {}, guilds: [],
 } as unknown as HubStateIn)
-const counted = (s: typeof store, id = THREAD) => s.data.state?.threads.find((c) => c.id === id)?.message_count
+const counted = (s: typeof store, id = THREAD) => s.messageCount(id)
 const frame = (count: number, epoch: string, revision: number, id = THREAD) =>
   ({ id, guild_id: '9', parent_id: PARENT, message_count: count, count_epoch: epoch, count_revision: revision })
 
