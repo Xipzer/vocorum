@@ -138,8 +138,9 @@ On the hub's computer, open Vocorum and choose **Connect this computer** in
 3. makes it answer in #general, also what you asked there before. The first start can take a few
    minutes.
 
-Then, in #general, type `/login` to use your own AI plan and `/model` to pick a model. Until then
-it uses a free model with tight limits.
+Your agent greets you there with a fixed text. It asks no model before you have written your first
+message. Type `/login` to use your own AI plan and `/model` to pick a model. Until then your messages
+go to a free model of OpenCode (opencode.ai), which has tight limits. What else Vocorum contacts: [Contacts](contacts.md).
 
 The agent can use the files and programs of that computer, so only the hub's owner can start this,
 and only there: on a phone the same place says how far it is. In a terminal it is

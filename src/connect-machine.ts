@@ -148,23 +148,27 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     say({ stage })
     const logFile = path.join(paths.root, 'kimaki.log')
     const already = before.here !== null && await runs(config, paths, machine)
+    // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
+    const general = before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)
     if (already) log(`${machine} runs already.`)
-    else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], service: true, extraArgs: [] })).unit}. Log: ${logFile}`)
+    else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], service: true, general, extraArgs: [] })).unit}. Log: ${logFile}`)
     stage = 'start'
     say({ stage })
-    // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
-    if (before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)) {
+    if (general) {
       log('Waiting for its first start (this can take a few minutes)...')
       const { kimakiGeneral } = await import('./kimaki-general.ts')
       // Without a service manager its process id is kept (platform.ts), and nothing starts it again.
       const pid = path.join(paths.root, 'kimaki.pid')
       const { runningPid } = await import('./platform.ts')
       const { otherPort } = await import('./opencode-port.ts')
-      await kimakiGeneral(config, paths, { machine, stopped: async () => {
+      const stopped = async () => {
         const moved = await otherPort(config, paths)
         if (moved) log(`Port ${moved.from} is held by another program, so OpenCode uses ${moved.to}.`)
         return !already && fs.existsSync(pid) && runningPid(pid) === null
-      } })
+      }
+      // Its channel can be there before it is (first-start.ts), so that alone does not say that it answers.
+      for (const until = Date.now() + 300_000; Date.now() < until && !(await runs(config, paths, machine)) && !(await stopped()); ) await new Promise((resolve) => setTimeout(resolve, 1000))
+      await kimakiGeneral(config, paths, { machine, stopped })
     }
     say({ stage: 'ready' })
     fs.rmSync(restoredFile(paths), { force: true })

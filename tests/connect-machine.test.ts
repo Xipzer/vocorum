@@ -162,6 +162,14 @@ test.skipIf(process.platform !== 'linux')('a name another computer has: the next
   }
 }, 60_000)
 
+// The stand-in Kimaki never logs in; its bot does so here once it was started, and is gone again after.
+async function comes<T>(connecting: Promise<T>, started: number): Promise<T> {
+  await expect.poll(() => starts().length, { timeout: 20_000 }).toBe(started)
+  const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, retries: 0 } })
+  await bot.login(/^KIMAKI_BOT_TOKEN=(.+)$/m.exec(fs.readFileSync(path.join(t.paths.root, 'desk.env'), 'utf8'))![1]!)
+  try { return await connecting } finally { await bot.destroy() }
+}
+
 test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki and Home #general; a failed try is carried on, not made twice', async () => {
   expect(await local()).toMatchObject({ needs: null, here: true, machine: null, state: 'none', stage: null })
   // It cannot be set up yet: the page says at which step.
@@ -201,12 +209,12 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   await expect(promise(owner, elsewhere.id)).rejects.toThrow(/404/)
   const given: string[] = []
   const give = vi.spyOn(t.hub.twin, 'giveMessage').mockImplementation(async (id) => (given.push(id), 1))
-  await connectMachine(config(), t.paths, { machine: 'desk' })
+  await comes(connectMachine(config(), t.paths, { machine: 'desk' }), 3)
   await expect.poll(() => given).toEqual([asked.id])
   give.mockRestore()
   // It has one now: nothing more is promised.
   expect(await promise(owner, asked.id)).toEqual({ promised: false })
-  expect(await local(false)).toMatchObject({ machine: 'desk', state: 'away', stage: 'ready', failed: null, here: false })
+  await expect.poll(() => local(false)).toMatchObject({ machine: 'desk', state: 'away', stage: 'ready', failed: null, here: false })
   const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
   expect(pid).toBeGreaterThan(0)
   // One that broke, one whose port was held, and this one.
@@ -224,15 +232,14 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   expect(await t.hub.twin.prisma.channel.count({ where: { name: 'kimaki' } })).toBe(0)
 
   // Again: the same machine, the same bot, the same process.
-  await connectMachine(config(), t.paths)
+  await comes(connectMachine(config(), t.paths), 3)
   expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBe(pid)
   expect((await t.hub.store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk')).toHaveLength(1)
   await expect(connectMachine(config(), t.paths, { machine: 'other' })).rejects.toThrow(/already connected as desk/)
   // Stopped: started again.
   process.kill(pid!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
-  await connectMachine(config(), t.paths)
-  await expect.poll(() => starts().length).toBe(4)
+  await comes(connectMachine(config(), t.paths), 4)
   // Stopped, and its login is at the hub all the same: he started it another way.
   process.kill(runningPid(path.join(t.paths.root, 'kimaki.pid'))!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()

@@ -315,7 +315,7 @@ export class AddComputer {
     if (req.method === 'GET') {
       const online = (await this.hub.sessions.machines()).some((m) => m.name === machine && m.online)
       if (online) await this.look()
-      return { machine, online }
+      return { machine, online, guild: this.hub.options.config.guildId }
     }
     if (req.method !== 'DELETE') throw new HttpError(405, 'Method not allowed')
     await this.remove(machine)

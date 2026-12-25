@@ -16,6 +16,7 @@ import https from 'node:https'
 import path from 'node:path'
 import { typed } from './ask.ts'
 import { botEnv, notCounted, websiteLine, type HubPaths } from './config.ts'
+import { firstStart } from './first-start.ts'
 import { agentEnv, findKimaki, hasPrograms, installPrograms, kimakiArgs, kimakiCommand, kimakiService, ownPrograms, PROGRAMS, PROGRAMS_SIZE, startKimaki, tooLittleRoom } from './kimaki-setup.ts'
 import { NAME } from './machine-names.ts'
 import { portTaken, takeOtherPort } from './opencode-free-port.ts'
@@ -176,6 +177,9 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   await ownCommand(paths, repo)
   if (await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).then(({ body }) => body['online'] === true, () => false) && before?.address === state.address && before.port === state.port) return { machine, online: true }
   if (key) await stopHere(paths, machine)
+  // A hub from before this does not name its server: the agent then greets as it always did.
+  const { guild } = (await call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']).catch(() => ({ body: {} as Record<string, unknown> }))).body
+  if (typeof guild === 'string') await firstStart(paths, { machine, command: await kimaki(paths), ca: caFile(paths), guild })
   await startKimaki(paths, { machine, command: await kimaki(paths), args: kimakiArgs(paths), ca: caFile(paths), keep: false })
   log('Waiting for its first start (this can take a few minutes)...')
   return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log) }

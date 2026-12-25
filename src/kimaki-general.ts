@@ -74,18 +74,22 @@ async function onlyKimaki(bot: DiscordRest, guild: string, channel: string) {
   }
 }
 
+async function homeGeneral(bot: DiscordRest, guild: string): Promise<{ general: Channel; created: boolean }> {
+  const general = generalOf(await bot.get<Channel[]>(`/guilds/${guild}/channels`))
+  if (general) return { general, created: false }
+  const made = await bot.call<Channel>('POST', `/guilds/${guild}/channels`, { name: 'general', type: 0, position: 0 })
+  if (!made.data) throw new Error(`Home #general could not be made (${made.status}${made.message ? `: ${made.message}` : ''})`)
+  return { general: made.data, created: true }
+}
+
+/** Home #general for an agent that has not started yet (first-start.ts). */
+export const generalFor = async (config: HubConfig, paths: HubPaths, machine: string) =>
+  (await homeGeneral(new DiscordRest(botToken(paths, machine), `http://127.0.0.1:${config.port}/api/v10`), config.guildId)).general.id
+
 export async function kimakiGeneral(config: HubConfig, paths: HubPaths, { machine, waitMs = 300_000, hubUrl = `http://127.0.0.1:${config.port}`, stopped = () => false }: { machine: string; waitMs?: number; hubUrl?: string; /** Its process has ended, so there is nothing to wait for. */ stopped?: () => boolean | Promise<boolean> }): Promise<GeneralResult> {
   const bot = new DiscordRest(botToken(paths, machine), `${hubUrl}/api/v10`)
   const guild = config.guildId
-  const channels = await bot.get<Channel[]>(`/guilds/${guild}/channels`)
-  let general = generalOf(channels)
-  let created = false
-  if (!general) {
-    const made = await bot.call<Channel>('POST', `/guilds/${guild}/channels`, { name: 'general', type: 0, position: 0 })
-    if (!made.data) throw new Error(`Home #general could not be made (${made.status}${made.message ? `: ${made.message}` : ''})`)
-    general = made.data
-    created = true
-  }
+  const { general, created } = await homeGeneral(bot, guild)
 
   const dataDir = path.join(paths.root, 'kimaki-data')
   const db = path.join(dataDir, 'kimaki.db')

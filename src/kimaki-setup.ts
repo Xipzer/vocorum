@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { botEnv, mendedEnv, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
+import { firstStart } from './first-start.ts'
 import { readEnv, serviceName, startAgent, WINDOWS } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
@@ -261,7 +262,7 @@ export async function startKimaki(paths: HubPaths, { machine, command, args, ca,
 // machines. The person's own --coordinator after -- wins.
 export const kimakiArgs = (paths: HubPaths, extra: string[] = [], peerDataDir?: string) => ['--data-dir', path.join(paths.root, 'kimaki-data'), ...(peerDataDir ? ['--peer-data-dir', peerDataDir] : []), ...(extra.some((arg) => COORDINATOR.test(arg)) ? [] : DEFAULT_ARGS), ...extra]
 
-export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; extraArgs: string[] }
+export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; /** The first one: it answers in Home #general. */ general?: boolean; extraArgs: string[] }
 
 export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: KimakiOptions) {
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(options.machine)) throw new Error('Machine names are lower case letters, digits and dashes')
@@ -301,6 +302,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   const args = kimakiArgs(paths, options.extraArgs, options.peerDataDir)
   const log = path.join(paths.root, 'kimaki.log')
   const ca = config.privateListener ? path.join(paths.ca, 'ca.crt') : null
+  await firstStart(paths, { machine: options.machine, command, ca, guild: config.guildId, general: options.general ? async () => (await import('./kimaki-general.ts')).generalFor(config, paths, options.machine) : undefined })
   const unit = options.service
     ? await startKimaki(paths, { machine: options.machine, command, args, ca, keep: resumed })
     : null

@@ -874,7 +874,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       store.close()
     }
     const { kimakiSetup } = await import('./kimaki-setup.ts')
-    const result = await kimakiSetup(config, paths, { machine, guilds, kimaki: str(flags['kimaki']), lockPort: str(flags['lock-port']) ? Number(flags['lock-port']) : undefined, peerDataDir: str(flags['peer-data-dir']), service: flags['no-service'] !== true, extraArgs: extra })
+    const result = await kimakiSetup(config, paths, { machine, guilds, kimaki: str(flags['kimaki']), lockPort: str(flags['lock-port']) ? Number(flags['lock-port']) : undefined, peerDataDir: str(flags['peer-data-dir']), general: first, service: flags['no-service'] !== true, extraArgs: extra })
     await emit(result, () => {
       console.log(`Hub bot "${machine}" ${result.resumed ? 'was made before and is used again' : 'made'}. Its token is only in ${result.envFile} (0600).`)
       console.log(result.unit ? `Service: ${result.unit} (started). Log: ${result.log}` : `Start it with:\n  ${result.command}`)

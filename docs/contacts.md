@@ -19,7 +19,7 @@ code and not measured.
 | What you do | What it contacts | Why | Switch it off |
 |---|---|---|---|
 | Write to an agent | The provider of the model you chose | It gets the conversation, and what the agent reads for it | Use a model on your own computer |
-| Write to an agent before you choose a model | `opencode.ai` | OpenCode's free model answers | Sign in to a provider with `/login`, or choose a model with `/model` |
+| Write to an agent before you choose a model | `opencode.ai` | OpenCode's free model answers. Nothing is asked of it before you write | Sign in to a provider with `/login`, or choose a model with `/model` |
 | Post a link | The site of the link | The hub reads the page once, for its [preview](link-previews.md). The site sees your hub's address, not who sent the link | Link previews in the settings |
 | Send a voice message | The provider of your plan or key, if it can turn speech into text (from the source) | Else your hub's computer does it itself | Remove that key |
 | Turn on notifications | Apple's, Google's, Microsoft's or Mozilla's service, by the device (from the source) | It passes the notification to your device, encrypted | Turn notifications off on that device |
