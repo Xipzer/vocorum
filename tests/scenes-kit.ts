@@ -8,7 +8,8 @@ import { AttachmentBuilder, ChannelType, type Guild, type Message, type TextChan
 import type { CDPSession, Locator, Page } from 'playwright-core'
 import { vi } from 'vitest'
 import { startFold, type Fold } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { friendly } from './friends-kit.ts'
+import { rewriteState, waitFor } from './helpers.ts'
 
 export type Size = { id: string; width: number; height: number; touch: boolean; kind: 'desktop' | 'tablet' | 'phone'; insets?: { top: number; bottom: number } }
 export const SIZES: Size[] = [
@@ -220,6 +221,36 @@ const desktop = (size: Size) => size.kind === 'desktop'
 const touch = (size: Size) => size.touch
 const routines = (stage: Stage) => stage.p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: NOW - 5 * MIN, routines: [['r1', 'Post the morning summary', '0 9 * * 1-5 (UTC)', 'active'], ['r2', 'Re-index the docs', '30 2 * * * (UTC)', 'paused']].map(([id, prompt, schedule, status]) => ({ id, prompt, schedule, channel_id: stage.s.gallery.id, thread_id: null, agent: 'build', model: null, next_run: new Date(NOW + 19 * HOUR).toISOString(), status })) }] } }))
 
+// A new hub: the start of its #general with the first steps, nobody there to answer, and this computer's setup as far as `at` says. Connect,
+// Try again and Cancel go through as with a real one.
+async function newHub(stage: Stage, at: Record<string, unknown> | null) {
+  const { p, f } = stage
+  const home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: f.hub.options.config.guildId, name: 'general', type: 0 } })).id
+  let local: Record<string, unknown> = { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, saved: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, general: home, stage: null, failed: null, ...at }
+  await p.route('**/client/setup/machine', (r) => {
+    const method = r.request().method()
+    if (method === 'POST') local = { ...local, state: 'setup', stage: 'install', failed: null, machine: 'studio-pc' }
+    if (method === 'DELETE') local = { ...local, state: 'none', stage: null, failed: null, machine: null, gotMb: null, saved: null }
+    return r.fulfill({ status: method === 'POST' ? 202 : 200, json: local })
+  })
+  await rewriteState(p, (state) => ({ ...state, first_steps: true, ...(at ? { machines: [], agent: 'none', general_agent: null, local_machine: local } : { general_agent: { channel_id: home, machine: state.machines[0] } }) }))
+  await open(stage, `#/c/${home}`)
+  await p.locator(at ? '.welcome-connect' : '.welcome-step').first().waitFor()
+}
+// Computers of his: none added yet, a line of his that stands open, or one that came with it.
+async function computers(stage: Stage, line: 'open' | null = null, came = false) {
+  const { p, s } = stage
+  const now = { line: line && { id: 'l1', made_on: 'my-phone', expires_at: NOW + 30 * MIN, asking: null }, added: came ? [{ name: 'laptop', system: 'Windows', at: NOW - MIN, connected: true, news: true }] : [] }
+  await friendly(p, ['full-access-v1', 'add-computer-v1'], { full_access: [], computers: now, hub_owner: true })
+  await p.route('**/client/computers**', (r) => {
+    const at = new URL(r.request().url()).pathname, method = r.request().method()
+    if (method === 'GET') return r.fulfill({ json: { ...now, reach: true, tailscale: true, again: ['tower'], confirm: false } })
+    if (method === 'POST' && at.endsWith('/line')) return r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: NOW + 30 * MIN, unix: 'sh install.sh --join 100.64.0.9:47080/3f9a07c2', windows: 'install.ps1 -Join 100.64.0.9:47080/3f9a07c2' } })
+    return r.fulfill({ status: 204 })
+  })
+  await list(stage, s.work.id)
+}
+
 const SETTINGS = ['My Account', 'Devices', 'Privacy', 'Secrets', 'Appearance', 'Accessibility', 'Notifications', 'Advanced', 'Updates']
 const SERVER_SETTINGS = ['Overview', 'Channels', 'Roles', 'Members', 'Permissions']
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z]+/g, '-')
@@ -344,6 +375,26 @@ export const SCENES: Scene[] = [
   { name: 'agents-waiting', run: async (st) => { await list(st); await press(st, st.p.locator('.agents-button')); await press(st, st.p.locator('.agents-panel').getByRole('tab', { name: /^Waiting/ })); await st.p.locator('.agents-panel .ov-item').first().waitFor() } },
   { name: 'voice-room', run: async (st) => { await st.p.routeWebSocket(/\/client\/voice/, () => {}); await open(st, `#/c/${st.s.lounge.id}`); await st.p.getByRole('button', { name: 'Join voice' }).waitFor() } },
   // Settings.
+  // A new hub, its first agent, the sign-in to an AI plan, and more computers.
+  { name: 'first-steps', run: (st) => newHub(st, null) },
+  { name: 'connect-agent', run: (st) => newHub(st, {}) },
+  { name: 'connect-agent-loading', run: async (st) => { await newHub(st, { state: 'setup', stage: 'install', machine: 'studio-pc', gotMb: 84 }); await st.p.locator('.connect-progress').waitFor() } },
+  { name: 'connect-agent-failed', run: async (st) => { await newHub(st, { state: 'setup', stage: 'failed', failed: 'start', machine: 'studio-pc' }); await st.p.getByRole('button', { name: 'Try again' }).first().waitFor() } },
+  { name: 'ai-plan', run: async (st) => {
+    // The demo's agent has no /login; with one the way out is a button.
+    await rewriteState(st.p, (state) => ({ ...state, guildCommands: Object.fromEntries(Object.entries(state.guildCommands).map(([id, all]) => [id, all.length ? [...all, { ...all[0]!, id: `${all[0]!.id}9`, name: 'login', description: 'Sign in to an AI plan', options: [] }] : all])) }))
+    await st.p.route(`**/client/channels/${st.s.rollout.id}/messages*`, async (r) => {
+      const response = await r.fetch(), body = await response.json() as Array<{ id: string; content: string }> | { messages: Array<{ id: string; content: string }> }
+      const last = (Array.isArray(body) ? body : body.messages).reduce((a, b) => (BigInt(a.id) > BigInt(b.id) ? a : b))
+      last.content = '-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.'
+      await r.fulfill({ response, json: body })
+    })
+    await chat(st, st.s.rollout.id)
+    await st.p.locator('.resume-row').getByRole('button', { name: 'Sign in to your AI plan' }).waitFor()
+  } },
+  { name: 'add-computer', run: async (st) => { await computers(st); await press(st, st.p.locator('.machines-button')); await press(st, st.p.locator('.machines-panel').getByRole('tab', { name: /^Stats/ })); await press(st, st.p.getByRole('button', { name: 'Add a computer' })); await st.p.getByRole('dialog', { name: 'Add a computer' }).getByRole('button', { name: 'Get a code' }).waitFor() } },
+  { name: 'add-computer-line', run: async (st) => { await computers(st, 'open'); await st.p.locator('.access-line').waitFor() } },
+  { name: 'add-computer-came', run: async (st) => { await computers(st, null, true); await press(st, st.p.locator('.access-line').getByRole('button', { name: 'Show' })); await st.p.getByRole('dialog', { name: 'New computer' }).waitFor() } },
   { name: 'settings', run: (st) => settings(st) },
   ...SETTINGS.map((section): Scene => ({ name: `settings-${slug(section)}`, run: (st) => settings(st, section) })),
   { name: 'server-settings', on: (size) => size.kind !== 'phone', run: (st) => settings(st, undefined, true) },
