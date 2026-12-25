@@ -320,15 +320,16 @@ html[data-still],
     margin-top: calc(12px - (44px - var(--lh-meta)));
   }
 }
-/* And for the small controls that stand in rows and columns of their own, 8 or more apart: they meet in the gap. Their
+/* And for the small controls that stand in rows and columns of their own, 8 or more apart, or alone in a corner (the
+   note on a link's preview): they meet in the gap. Their
    ::before is their mark's (the emoji picker's), so this is their ::after. A phone's emoji groups share one row's
    width (32-emoji-picker.css): only the wide layout's stand in a column with gaps. */
 @media (pointer: coarse) {
-  :where(.settings-subnav-item, .accent-swatch, .commands-tab) {
+  :where(.settings-subnav-item, .accent-swatch, .commands-tab, .preview-info-dot) {
     position: relative;
     isolation: isolate;
   }
-  :where(.settings-subnav-item, .accent-swatch, .commands-tab)::after {
+  :where(.settings-subnav-item, .accent-swatch, .commands-tab, .preview-info-dot)::after {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));

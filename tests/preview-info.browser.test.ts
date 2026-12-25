@@ -92,6 +92,24 @@ test.skipIf(!behaviour)('on a phone a tap opens the note and a tap elsewhere clo
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('under a finger the note is 44 to press, drawn as it was, and the picture and the title stay their own', async () => {
+  const p = await chat('phone')
+  for (const name of ['hub', 'discord']) {
+    await card(p, name).scrollIntoViewIfNeeded()
+    expect(await card(p, name).evaluate((el) => {
+      const dot = el.querySelector('.preview-info-dot')!, r = dot.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+      const at = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('.preview-info-dot') ?? null
+      const title = document.createRange(); title.selectNodeContents([...el.querySelectorAll('a')].find((a) => a.textContent)!)
+      const words = title.getClientRects()[0]!, thumb = el.querySelector('.embed-thumb')?.getBoundingClientRect()
+      return {
+        drawn: [r.width, r.height], reach: [[-21, 0], [21, 0], [0, -21], [0, 21], [-21, 21], [21, -21]].every(([dx, dy]) => at(x + dx!, y + dy!) === dot),
+        title: !at(words.left + 4, words.top + words.height / 2), picture: !thumb || !at(thumb.left + thumb.width / 3, thumb.top + thumb.height * 2 / 3),
+      }
+    }), name).toEqual({ drawn: [22, 22], reach: true, title: true, picture: true })
+  }
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('end to end: a link sent here gets the hub’s card and its note; the owner’s switch in Privacy turns previews off on the hub', async () => {
   const PAGE = '<title>Tide tables</title><meta property="og:site_name" content="Harbour office"><meta property="og:description" content="Times for the week"><meta property="og:image" content="https://tides.example/card.png">'
   f.hub.linkPreviews.fetcher = async (url, accept) => {
