@@ -331,3 +331,24 @@ test.skipIf(!behaviour)('a person met in a direct message has no empty tab on hi
     expect(await body.getByRole('tab').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a Workspace page keeps its outline until it can be drawn, with its stylesheet', async () => {
+  const work = await f.demo.kimaki.threads.create({ name: 'Fence and gate' })
+  const put = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/posts`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'Posts' }, body: '<!doctype html><title>Posts</title><link rel="stylesheet" href="/kit/v1/kit.css"><body><h1>Oak posts</h1><p>Three metres apart.</p>' })
+  expect(put.ok).toBe(true)
+  const p = await phone()
+  try {
+    let free = () => {}
+    const freed = new Promise<void>((go) => { free = go })
+    await p.route('**/kit/v1/kit.css', async (r) => { await freed; await r.fallback() })
+    const asked = p.waitForRequest('**/kit/v1/kit.css')
+    await f.go(p, `#/c/${work.id}?w=posts`)
+    await asked
+    await p.waitForTimeout(900)
+    const outline = p.locator('.wsp-arriving[data-waiting]')
+    expect(await outline.count(), 'nothing of the page can be seen yet').toBe(1)
+    free()
+    await outline.waitFor({ state: 'detached' })
+    await p.frameLocator('.wsp-frame').getByText('Oak posts').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

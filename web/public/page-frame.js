@@ -115,12 +115,18 @@
       return all.slice(0, cut).replace(/(<(?:video|audio|source)\b[^>]*?\s)src(?=\s*=\s*["']?\/w\/)/gi, `$1${PUT_BY}`)
     }
 
-    // Until there is something to see, the app shows that the page is coming.
+    // Until there is something to see, the app shows that the page is coming. A browser draws nothing before the page's
+    // stylesheets are in, so its words alone are not yet that.
     let drawn = false
-    const look = () => {
-      if (drawn || !document.body?.querySelector('img, svg, video, canvas') && !document.body?.innerText.trim()) return
+    const lacking = new Set()
+    const show = () => {
+      if (drawn) return
       drawn = true
       requestAnimationFrame(() => port.postMessage({ drawn }))
+    }
+    const look = () => {
+      const styled = [...document.querySelectorAll('link[rel~="stylesheet" i][href]')].every((l) => l.sheet || l.disabled || lacking.has(l) || !matchMedia(l.media || 'all').matches)
+      if (styled && (document.body?.querySelector('img, svg, video, canvas') || document.body?.innerText.trim())) show()
     }
 
     let hands = false
@@ -131,6 +137,10 @@
           begun = true
           document.open()
           addEventListener('error', failed, true)
+          addEventListener('error', (e) => { if (e.target instanceof HTMLLinkElement) { lacking.add(e.target); look() } }, true)
+          // An element's own load never reaches the window.
+          document.addEventListener('load', (e) => { if (e.target instanceof HTMLLinkElement) look() }, true)
+          addEventListener('load', show)
           if (hands) hand()
         }
         document.write(hands ? quiet(data.words) : data.words)
@@ -138,8 +148,7 @@
       } else if ('end' in data) {
         if (rest) document.write(quiet('', true))
         document.close()
-        drawn = true
-        port.postMessage({ drawn })
+        look()
       }
       else if ('again' in data) for (const [el, was] of lost) { was.tries = 0; if (el.isConnected && broken(el)) again(el) }
       else if ('film' in data) {
