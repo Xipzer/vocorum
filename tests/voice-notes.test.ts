@@ -119,6 +119,17 @@ test('a long note is asked for again by the hub as soon as its text is there, an
   Object.assign(notes, { answerMs: 90_000 })
 })
 
+test('a hub that stopped while it wrote a long note asks for it again when it starts, and leaves old ones alone', async () => {
+  here()
+  const words = 'This is a long note. Its text comes here by itself in a few minutes.'
+  const row = await answered(words), old = await answered(words)
+  await t.hub.twin.prisma.message.update({ where: { id: old.id }, data: { timestamp: new Date(Date.now() - 2 * 3600_000) } })
+  presses.length = 0
+  notes.start()
+  await expect.poll(() => presses, { timeout: 5000 }).toEqual([{ type: 'button', channelId: channel, messageId: row.id, customId: 'voice_retry:78' }])
+  await t.hub.twin.prisma.message.deleteMany({ where: { id: { in: [row.id, old.id] } } })
+})
+
 test('a long note says so in time, and its Retry gets the words that came meanwhile, not a second go', async () => {
   here()
   Object.assign(notes, { answerMs: 200 })

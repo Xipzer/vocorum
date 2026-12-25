@@ -12,6 +12,7 @@ import { mendedEnv } from './config.ts'
 import type { Hub } from './hub.ts'
 import { readBody, sendJson } from './http.ts'
 import { serviceManager } from './platform.ts'
+import { snowflake } from './today.ts'
 import { atWork, hasRecogniser, lackingBytes, readState, removeRecogniser, voiceNoteObstacle, writeState, type Note } from './voice-note-setup.ts'
 import type { FromWriter, ToWriter } from './voice-note-writer.ts'
 import { writeWhole } from './whole-file.ts'
@@ -76,6 +77,8 @@ export class VoiceNotes {
       }
     }
     if (readState(this.paths)) this.watch()
+    // What was being written when the hub stopped is lost, and stands there as coming by itself.
+    if (hasRecogniser(this.paths)) void this.agents().then((agents) => this.pressLong(agents, new Date(Date.now() - KEPT_MS))).catch((error: Error) => console.error('[voice notes]', error.message))
   }
 
   close() {
@@ -204,24 +207,38 @@ export class VoiceNotes {
     void this.tick()
   }
 
-  /** Presses Retry under what that agent said of long notes since; one whose text is not there yet says so again. */
+  /** Asks again for the long notes that agent was told of; one whose text is not there yet is told so again. */
   private async askAgain({ bot, since }: Told): Promise<void> {
     try {
       const authorId = (await this.hub.store.botUsers()).get(bot)?.userId ?? this.hub.options.config.botUserId
-      for (const end = Date.now() + SAID_MS; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 1000).unref())) {
-        const rows = await this.hub.twin.prisma.message.findMany({ where: { authorId, timestamp: { gte: since }, content: { contains: LONG } }, select: { id: true, channelId: true } })
-        if (!rows.length) continue
-        for (const row of rows) await this.press({ channel: row.channelId, message: row.id })
-        return
-      }
+      // The answer may reach its place a moment after the text.
+      for (const end = Date.now() + SAID_MS; Date.now() < end && !(await this.pressLong([authorId], since)); ) await new Promise((resolve) => setTimeout(resolve, 1000).unref())
     } catch (error) {
       console.error('[voice notes]', (error as Error).message)
     }
   }
 
+  /** Presses Retry under what these agents said of long notes since; how many there are. */
+  private async pressLong(agents: string[], since: Date): Promise<number> {
+    // By their id first: the only one of these with an index. A minute wider, for clocks.
+    const where = { id: { gte: snowflake(since.getTime() - 60_000) }, authorId: { in: agents }, timestamp: { gte: since }, content: { contains: LONG } }
+    const rows = await this.hub.twin.prisma.message.findMany({ where, select: { id: true, channelId: true } })
+    for (const row of rows) await this.press({ channel: row.channelId, message: row.id })
+    return rows.length
+  }
+
   private async press(note: Note): Promise<void> {
-    const customId = await this.retryOf(note)
-    if (customId) await this.hub.api.interaction(this.hub.byHand, { type: 'button', channelId: note.channel, messageId: note.message, customId })
+    // One that cannot be pressed keeps its Retry, and the others are still done.
+    try {
+      const customId = await this.retryOf(note)
+      if (customId) await this.hub.api.interaction(this.hub.byHand, { type: 'button', channelId: note.channel, messageId: note.message, customId })
+    } catch (error) {
+      console.error('[voice notes]', (error as Error).message)
+    }
+  }
+
+  private async agents(): Promise<string[]> {
+    return [this.hub.options.config.botUserId, ...[...(await this.hub.store.botUsers()).values()].map((bot) => bot.userId)]
   }
 
   async tick(): Promise<void> {
@@ -235,14 +252,7 @@ export class VoiceNotes {
       if (!state?.done) return
       // The wish is gone from the disk before a note is pressed: a hub that stops here never does one twice.
       writeState(this.paths, null)
-      for (const note of state.notes ?? []) {
-        // One that cannot be pressed keeps its Retry, and the others are still done.
-        try {
-          await this.press(note)
-        } catch (error) {
-          console.error('[voice notes]', (error as Error).message)
-        }
-      }
+      for (const note of state.notes ?? []) await this.press(note)
     } catch (error) {
       console.error('[voice notes]', (error as Error).message)
     } finally {
@@ -253,8 +263,7 @@ export class VoiceNotes {
   /** Kimaki's own Retry under the note, as the owner presses it: null where it no longer stands. */
   private async retryOf({ channel, message }: Note): Promise<string | null> {
     const row = await this.hub.twin.prisma.message.findUnique({ where: { id: message }, select: { channelId: true, authorId: true, components: true } })
-    const agents = [this.hub.options.config.botUserId, ...[...(await this.hub.store.botUsers()).values()].map((bot) => bot.userId)]
-    if (!row || row.channelId !== channel || !agents.includes(row.authorId)) return null
+    if (!row || row.channelId !== channel || !(await this.agents()).includes(row.authorId)) return null
     return /"custom_id":"(voice_retry:[^"]+)"/.exec(row.components)?.[1] ?? null
   }
 }

@@ -30,7 +30,7 @@ const SENTENCE = new RegExp(`^.{${SHORT},}?[.!?](?=\\s|$)`)
 const ABOVE = 14
 const RUNS = 20
 
-const snowflake = (ms: number) => String((BigInt(Math.max(0, Math.floor(ms) - 1_420_070_400_000))) << 22n)
+export const snowflake = (ms: number) => String((BigInt(Math.max(0, Math.floor(ms) - 1_420_070_400_000))) << 22n)
 const timeOf = (id: string) => Number((BigInt(id) >> 22n) + 1_420_070_400_000n)
 
 /** The first thing said, as one line: its first sentence, not a heading, a table or code, unless there is nothing else.
