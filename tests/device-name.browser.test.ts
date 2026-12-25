@@ -67,7 +67,8 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
     await frames()
     expect(await field.inputValue()).toBe(name)
     expect(await alert.count()).toBe(0)
-    expect(await save.count()).toBe(0)
+    // Save shows that it is under way, and goes with the hub's answer.
+    await save.waitFor({ state: 'detached' })
   }
   try {
     await rewriteState(p, s => {
