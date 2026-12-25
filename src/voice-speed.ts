@@ -7,7 +7,7 @@
 // connects), and with VOCORUM_VOICE_SPEED=1 for every room with a bot that has its own user.
 //
 // Client to hub: {op:'speed', rate} (1 to 2, kept) and {op:'hold', on}. Hub to client: {op:'speed',
-// rate, hold_rate, hold} once the pace can change, and after each change.
+// rate, hold_rate, hold} once the pace can change, and after each change; {rate: null} when the last bot has left.
 // Hub to bot: {guild_id, channel_id, user_id, rate, hold, hold_rate}, always the whole state, on a
 // change, when a bot is in his room that was not yet told, every 2 s while held (a bot drops a hold
 // 5 s after the last), after a bot identifies again, and hold:false when he leaves.
@@ -23,9 +23,11 @@ export const MAX_RATE = 2
 // Holding is 1.5 times his own speed, up to the limit.
 export const holdRate = (rate: number) => Math.min(Math.round(rate * 1.5 * 100) / 100, MAX_RATE)
 const TICK_MS = 2_000
+// A bot that joins again at once has not left: the button does not blink.
+const GONE_MS = 5_000
 
 export type SpeedListener = { ws: WebSocket; userId: string; guildId: string | null; channelId: string; talk: boolean }
-type Told = { hold: boolean; sent: Map<string, string>; /** A bot has been in his room. */ bot: boolean }
+type Told = { hold: boolean; sent: Map<string, string>; /** When a bot was last in his room; null: people alone. */ bot: number | null }
 
 export class VoiceSpeed {
   readonly enabled: boolean
@@ -73,7 +75,7 @@ export class VoiceSpeed {
 
   /** Somebody in this room can change the pace. */
   private can(c: SpeedListener): boolean {
-    return (c.talk && this.talkCan) || (this.listeners.get(c)?.bot ?? false)
+    return (c.talk && this.talkCan) || (this.listeners.get(c)?.bot ?? null) !== null
   }
 
   private async load(userId: string) {
@@ -86,7 +88,7 @@ export class VoiceSpeed {
   async joined(c: SpeedListener) {
     // A call between two people has no agent in it.
     if (!c.guildId) return
-    this.listeners.set(c, { hold: false, sent: new Map(), bot: false })
+    this.listeners.set(c, { hold: false, sent: new Map(), bot: null })
     await this.load(c.userId)
     if (!this.listeners.has(c)) return
     this.tellClient(c)
@@ -151,9 +153,16 @@ export class VoiceSpeed {
     const told = this.listeners.get(c)
     if (!told) return
     const bots = this.botsIn(c)
-    if (this.enabled && !told.bot && bots.size) {
-      told.bot = true
-      this.tellClient(c)
+    if (this.enabled && bots.size) {
+      const first = told.bot === null
+      told.bot = performance.now()
+      if (first) this.tellClient(c)
+    } else if (told.bot !== null && performance.now() - told.bot >= GONE_MS) {
+      told.bot = null
+      if (!this.can(c)) {
+        told.hold = false
+        if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ op: 'speed', rate: null }))
+      }
     }
     if (!this.can(c)) return
     const state = this.state(c, told.hold)

@@ -633,7 +633,12 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; voice?: string; text?: string }
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string }
+        // The last agent has left the room: people alone have no speed.
+        if (msg.op === 'speed' && msg.rate === null) {
+          pressed = null
+          set({ speed: null })
+        }
         if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') {
           if (msg.rate === pressed) pressed = null
           if (pressed === null) set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false } })

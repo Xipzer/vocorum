@@ -230,6 +230,13 @@ test.skipIf(!ready)('in a voice room the button comes once an agent\'s bot is th
     expect(boxes[4]!.x + boxes[4]!.width, name).toBeLessThanOrEqual(width)
     if (process.env['SPEED_SHOTS']) await page.screenshot({ path: path.join(process.env['SPEED_SHOTS'], `room-${name}.png`) })
   }
+  // It leaves: people alone have no button.
+  await page.setViewportSize({ width: 375, height: 812 })
+  guild.shard.send({ op: 4, d: { guild_id: guild.id, channel_id: null, self_mute: false, self_deaf: false } })
+  await speed.waitFor({ state: 'detached' })
+  expect(await page.locator('.voice-controls > button:visible').count()).toBe(4)
+  guild.shard.send({ op: 4, d: { guild_id: guild.id, channel_id: room.id, self_mute: false, self_deaf: false } })
+  await speed.waitFor()
   await bot.destroy()
   await context.close()
 }, 60_000)
