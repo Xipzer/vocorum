@@ -368,3 +368,21 @@ test.skipIf(!behaviour)('the shapes of the picture editor each take a finger 44 
     for (let i = 0; i < await shapes.count(); i++) expect(await tall(shapes.nth(i))).toBeGreaterThanOrEqual(43)
   } finally { await p.context().close() }
 }, 60_000)
+
+// The test machine's WebKit does not keep what another app shared over a reload: Chromium only.
+test.skipIf(!behaviour || engine === 'webkit')('Share to: the whole search box takes the finger, not its line of words alone', async () => {
+  const p = await phone()
+  try {
+    await f.go(p, '#/channels')
+    await p.evaluate(async () => (await caches.open('vocorum-share')).put('/share/meta', Response.json({ id: 'one', text: 'Look at this', files: 0 })))
+    await p.reload()
+    const field = p.getByRole('dialog', { name: 'Share to' }).locator('.share-search'), input = field.locator('input')
+    await input.waitFor()
+    await p.waitForTimeout(400)
+    await input.evaluate((el) => (el as HTMLElement).blur())
+    const at = await box(field)
+    // A press at the very point: Chromium moves a finger's to the nearest field by itself.
+    await p.mouse.click(at.left + 100, at.top + 5)
+    expect(await input.evaluate((el) => el === document.activeElement)).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)

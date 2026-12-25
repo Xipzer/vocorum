@@ -168,10 +168,10 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         </>
       )}
     >
-      <div className="share-search">
+      <label className="share-search">
         <Icon name="search" size={16} />
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search channels and DMs" spellCheck={false} />
-      </div>
+      </label>
       <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
         {rows.map((r) => (
           <button key={r.channel.id} role="option" disabled={frozen} aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
