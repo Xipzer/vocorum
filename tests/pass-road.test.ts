@@ -133,11 +133,12 @@ test('one that a hub killed hard left behind is ended at the next start, and nob
   child.stdin!.end()
   // A number that is somebody else's by now: this very process, and one that is nobody.
   for (const pid of [process.pid, 4_000_000]) fs.writeFileSync(path.join(f.keep, `runs-${pid}`), 'another time')
-  const over = new Promise((r) => child.once('close', (_, why) => r(why)))
+  const inner = process.platform === 'linux' ? Number(fs.readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, 'utf8')) : child.pid!, over = new Promise((r) => child.once('close', r))
   // One that cannot be read stops nobody.
   fs.mkdirSync(path.join(f.keep, 'runs-7'))
   await endLeft(f.keep)
-  expect(await over).toBe('SIGKILL')
+  await over
+  await waitFor(() => !runs(inner))
   expect(fs.readdirSync(f.keep).filter((n) => n.startsWith('runs-'))).toEqual(['runs-7'])
   f.clean()
 })
