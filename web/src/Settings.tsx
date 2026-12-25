@@ -883,12 +883,14 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   }
   // Every other device he paired (an open-access computer signs straight back in, so it stays).
   const others = devices?.filter((d) => !d.current && !d.open) ?? []
-  const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
+  const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.${invited(others)}`)
   // Nothing of his is left then to make a code with.
   const only = devices?.length === 1, owner = store.data.state?.hub_owner !== false
   const from = (d: DeviceInfo) => { const by = devices?.find((x) => x.id === d.added_on); return by ? ` on ${by.name}` : '' }
   // Whoever held a lost device could have let another one in.
-  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${new Intl.ListFormat('en').format(names)} ${names.length === 1 ? 'was' : 'were'} added on it: sign ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
+  const named = (names: string[]) => `${new Intl.ListFormat('en').format(names)} ${names.length === 1 ? 'was' : 'were'}`
+  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${named(names)} added on it: sign ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
+  const invited = (from: DeviceInfo[]) => { const names = [...new Set(from.flatMap((d) => d.invited ?? []))]; return names.length ? ` ${named(names)} invited on ${from.length === 1 ? 'it' : 'them'}: if that wasn’t you, remove them.` : '' }
   const row = (d: NonNullable<typeof devices>[number]) => (
     <div key={d.id} className="settings-list-row">
       {renaming === d.id ? (
@@ -909,7 +911,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           </button>
         </div>
       ) : revoking === d.id ? (
-        <Confirm text={d.current ? only ? `Sign out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.${letIn(d)}`)} >
+        <Confirm text={d.current ? only ? `Sign out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.${letIn(d)}${invited([d])}`)} >
           {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
         </Confirm>
       ) : (

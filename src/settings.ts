@@ -315,12 +315,16 @@ export class Settings {
     const apps = await this.hub.store.deviceApps()
     const loaded = await this.hub.store.deviceLoaded()
     const addedOn = await this.hub.store.addedOn()
+    const letIn = (await this.hub.store.invitedOn()).filter((i) => devices.some((d) => d.id === i.device)), invited = new Map<string, string[]>()
+    const people = letIn.length ? await this.prisma.user.findMany({ where: { id: { in: letIn.map((i) => i.userId) } }, orderBy: { username: 'asc' } }) : []
+    for (const p of people) for (const { device } of letIn.filter((i) => i.userId === p.id)) invited.set(device, [...(invited.get(device) ?? []), p.globalName || p.username])
     return {
       // open: the row open access signs this computer's browsers in as; no pairing to undo.
       // app: the app the device last connected with ({version, build, platform, ui, at}), when it said;
       // its ui is what the shell would serve. loaded: the bundle a page last said it drew ({seq, commit, at}).
       // added_on: the device whose code let it in, if one did; it may be gone.
-      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), ...(loaded.has(d.id) && { loaded: loaded.get(d.id) }), ...(addedOn.has(d.id) && { added_on: addedOn.get(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
+      // invited: the people who were invited on it and can come in, or are in.
+      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), ...(loaded.has(d.id) && { loaded: loaded.get(d.id) }), ...(addedOn.has(d.id) && { added_on: addedOn.get(d.id) }), ...(invited.has(d.id) && { invited: invited.get(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
     }
   }
 

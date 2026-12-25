@@ -1316,11 +1316,12 @@ export class HubStore {
 
   // userId: who the new device belongs to (null: the owner). An invite for a new person lasts longer.
   // A device name of '' lets the device name itself when it pairs.
-  async createPairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000 }: { userId?: string | null; ttlMs?: number } = {}): Promise<string> {
+  // madeBy: the device it is made on.
+  async createPairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null }: { userId?: string | null; ttlMs?: number; madeBy?: string | null } = {}): Promise<string> {
     // 10 characters of Crockford-ish base32: ~50 bits, single use.
     for (;;) {
       const code = randomCode(10)
-      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId, Date.now()] })
+      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id, created_at, made_by) VALUES (?, ?, ?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId, Date.now(), madeBy] })
       if (!added.rowsAffected) continue
       this.onDevices()
       return code
@@ -1331,12 +1332,12 @@ export class HubStore {
   // another screen, both for the same single use. Only typed codes come under the hub-wide guess cap,
   // so many peers guessing can never stop a QR or a link from working.
   async createDevicePairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null }: { userId?: string | null; ttlMs?: number; madeBy?: string | null } = {}): Promise<{ code: string; short: string }> {
-    const code = await this.createPairing(deviceName, { userId, ttlMs })
+    const code = await this.createPairing(deviceName, { userId, ttlMs, madeBy })
     for (;;) {
       const short = randomCode(SHORT_CODE_LENGTH)
       const taken = await this.rows('SELECT 1 FROM pairings WHERE short_hash = ? AND used_at IS NULL AND expires_at > ?', [sha256(short), Date.now()])
       if (taken.length) continue
-      await this.db.execute({ sql: 'UPDATE pairings SET short_hash = ?, made_by = ? WHERE code_hash = ?', args: [sha256(short), madeBy, sha256(code)] })
+      await this.db.execute({ sql: 'UPDATE pairings SET short_hash = ? WHERE code_hash = ?', args: [sha256(short), sha256(code)] })
       return { code, short }
     }
   }
@@ -1374,6 +1375,12 @@ export class HubStore {
   /** Which device each one was added on, for those whose code came from another device. */
   async addedOn(): Promise<Map<string, string>> {
     return new Map((await this.rows('SELECT device_id, made_by FROM pairings WHERE device_id IS NOT NULL AND made_by IS NOT NULL')).map((r) => [String(r['device_id']), String(r['made_by'])]))
+  }
+
+  /** Who else was let in on each device: by a code that still opens, or that signed in a device which still is. */
+  async invitedOn(): Promise<Array<{ device: string; userId: string }>> {
+    return (await this.rows(`SELECT DISTINCT p.made_by, p.user_id FROM pairings p JOIN devices m ON m.id = p.made_by LEFT JOIN devices d ON d.id = p.device_id
+      WHERE p.user_id IS NOT NULL AND p.user_id IS NOT m.user_id AND ((p.used_at IS NULL AND p.expires_at > ?) OR (d.id IS NOT NULL AND d.revoked_at IS NULL))`, [Date.now()])).map((r) => ({ device: String(r['made_by']), userId: String(r['user_id']) }))
   }
 
   async consumePairing(codeHash: string): Promise<boolean> {
@@ -1465,7 +1472,8 @@ export class HubStore {
       await this.db.execute({ sql: 'DELETE FROM sessions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
-      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND used_at IS NULL', args: [device.id] })
+      // An invitation of somebody else goes on, and is named (invitedOn).
+      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND user_id IS ? AND used_at IS NULL', args: [device.id, device.userId] })
     }
     this.onDevices()
     return devices.map((device) => device.id)

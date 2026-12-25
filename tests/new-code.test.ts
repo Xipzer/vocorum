@@ -185,3 +185,24 @@ test('Log Out leaves the device its passkey: it signs in again without a code', 
   await pat.device.login()
   expect((await pat.device.json('/client/state')).me.id).toBe(pat.userId)
 })
+
+test('a device that is signed out: its codes for his own devices end, and who was invited on it is named and may still come', async () => {
+  const phone = await pairedDevice(hub, 'phone'), of = async () => (await owner.json('/client/devices')).devices.find((d: any) => d.name === 'phone')
+  const by = (username: string) => phone.json(`/client/guilds/${G}/invites`, { method: 'POST', json: { username, global_name: username.toUpperCase() } })
+  const comes = async (who: { user: { id: string }; code: string }, login: string) => { await hub.store.setProfile(who.user.id, { tailscaleLogin: login }); await hub.refreshLogins(); return signsIn(login, who.code) }
+  const mine = await phone.json('/client/devices/pair', { method: 'POST', json: { name: 'other' } })
+  expect((await of()).invited).toBeUndefined()
+  const [ann, bea, cid, dan] = [await by('ann'), await by('bea'), await by('cid'), await by('dan')]
+  await comes(bea, 'bea@example.test')
+  // Too late, and one who came and was removed again.
+  await hub.store.db.execute({ sql: 'UPDATE pairings SET expires_at = 1 WHERE user_id = ?', args: [cid.user.id] })
+  await comes(dan, 'dan@example.test')
+  await owner.json(`/client/people/${dan.user.id}/end`, { method: 'POST', json: {} })
+  expect((await of()).invited).toEqual(['ANN', 'BEA'])
+  // Only on the one it was, and for nobody else to read.
+  expect((await owner.json('/client/devices')).devices.filter((d: any) => d.invited && d.name !== 'phone' && d.invited.some((n: string) => /ANN|BEA/.test(n)))).toEqual([])
+  const id = (await of()).id
+  expect((await owner.fetch(`/client/devices/${id}`, { method: 'DELETE' })).status).toBe(200)
+  await expect(new TestDevice(hub).pair(mine.code)).rejects.toThrow()
+  expect(await comes(ann, 'ann@example.test')).toBe(ann.user.id)
+})

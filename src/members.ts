@@ -134,7 +134,7 @@ export class Members {
     const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? body['global_name'].trim().slice(0, 32) : null
     const userId = await this.hub.twin.createUser({ username, globalName })
     await this.hub.community.letIn(guildId, userId)
-    const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS })
+    const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS, madeBy: v.device.id })
     return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS, ways: this.hub.codeWays(code) }
   }
 

@@ -48,7 +48,7 @@ export class Shares {
     if (method === 'POST' && pathname === '/client/shares/look') return this.look(await readJson(req))
     if (method === 'POST' && pathname === '/client/shares/found') return this.found(await readJson(req), () => req.socket.destroyed)
     if (method === 'GET' && pathname === '/client/shares/readers') return this.readers()
-    if (method === 'POST' && pathname === '/client/shares') return this.make(await readJson(req))
+    if (method === 'POST' && pathname === '/client/shares') return this.make(v, await readJson(req))
     if (method === 'POST' && (params = match('/client/shares/undo/:undo', pathname))) return this.undo(params['undo']!)
     if (method === 'DELETE' && (params = match('/client/shares/:share', pathname))) return this.stop(params['share']!, new URL(req.url ?? '/', 'http://x').searchParams.get('only'))
     if (method === 'GET' && (params = match('/client/people/:id/shares', pathname))) return this.person(params['id']!)
@@ -160,7 +160,7 @@ export class Shares {
 
   // --- sharing, stopping
 
-  async make(body: Body) {
+  async make(v: Viewer, body: Body) {
     const { from, files } = body
     if (from !== 'now' && from !== 'start') throw new HttpError(400, 'from must be now or start')
     if (typeof files !== 'boolean') throw new HttpError(400, 'files must be true or false')
@@ -181,7 +181,7 @@ export class Shares {
     const userId = name === null ? (body['user_id'] as string) : await this.hub.guests.make(await this.username(name), name)
     try {
       const shares = await this.hub.guests.add(userId, made)
-      const person = name === null ? undefined : { id: userId, name, ...(await this.code(userId, name)) }
+      const person = name === null ? undefined : { id: userId, name, ...(await this.code(v, userId, name)) }
       return { shares: shares.map((s) => s.id), ...(person && { person }) }
     } catch (error) {
       // A guest without a share is not left behind.
@@ -198,8 +198,8 @@ export class Shares {
     }
   }
 
-  private async code(userId: string, name: string) {
-    const code = await this.hub.store.createPairing(`${name}'s first device`, { userId, ttlMs: CODE_MS })
+  private async code(v: Viewer, userId: string, name: string) {
+    const code = await this.hub.store.createPairing(`${name}'s first device`, { userId, ttlMs: CODE_MS, madeBy: v.device.id })
     return { code, expires_at: Date.now() + CODE_MS, ways: this.hub.codeWays(code) }
   }
 

@@ -78,6 +78,8 @@ test('Someone new and the share are one act: made together, or nobody is left be
   for (const bad of [{ ids: ['404'] }, { ids: [plans], from: 'then' }, { ids: [plans], files: 'yes' }, { ids: [] }, { new_name: ' ' }]) expect((await owner.fetch('/client/shares', { method: 'POST', json: { new_name: 'Toni', kind: 'channel', ids: [plans], from: 'now', files: false, ...bad } })).status).toBeGreaterThanOrEqual(400)
   expect(t.hub.guests.all()).toEqual([])
   const made = await c('/client/shares', 'POST', { new_name: 'Toni', kind: 'category', ids: [plans], category_id: area, from: 'start', files: false })
+  // Named when the device he was invited on is signed out.
+  expect((await c('/client/devices', 'GET')).devices.find((d: any) => d.current).invited).toContain('Toni')
   toni = made.person
   expect(made).toMatchObject({ shares: [expect.any(String)], person: { name: 'Toni', code: expect.stringMatching(/^\w{10}$/) } })
   expect(made.person.expires_at - Date.now()).toBeGreaterThan(23 * 3600_000)

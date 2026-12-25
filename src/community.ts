@@ -397,7 +397,7 @@ export class Community {
     if (signedIn) await this.hub.fullAccess.signOut(userId)
     await this.db.execute({ sql: 'DELETE FROM pairings WHERE user_id = ? AND used_at IS NULL', args: [userId] })
     const ttlMs = guest ? GUEST_TTL_MS : WELCOME_TTL_MS
-    const code = await this.hub.store.createPairing(`${user.username}'s first device`, { userId, ttlMs })
+    const code = await this.hub.store.createPairing(`${user.username}'s first device`, { userId, ttlMs, madeBy: v.device.id })
     return { code, expires_at: Date.now() + ttlMs, ways: this.hub.codeWays(code) }
   }
 
