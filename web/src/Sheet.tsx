@@ -154,6 +154,15 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   return nested ? createPortal(cards, document.body) : cards
 }
 
+// Where the words a field in a message answers begin: the last lines written over it, when they stand close to it.
+const NEAR_WORDS = 132
+function wordsOver(field: Element, top: number) {
+  const said = [...(field.closest('.message')?.querySelectorAll('.markdown') ?? [])].filter((el) => el.getBoundingClientRect().height && el.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+  const line = said && ([...said.children].filter((el) => el.getBoundingClientRect().height).at(-1) ?? said)
+  const at = line?.getBoundingClientRect()
+  return at && at.top < top && top - at.top <= NEAR_WORDS ? at.top : top
+}
+
 function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetProps & { onLeaving: () => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
@@ -477,10 +486,13 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
         const below = floor - r.bottom - 16, above = r.top - 16 - clear
         const wants = Math.min(264, (el.querySelector('[role=listbox]')?.scrollHeight ?? 0) + (el.querySelector('.choice-foot')?.clientHeight ?? 0) + el.offsetHeight - el.clientHeight + 2 * parseFloat(getComputedStyle(el).paddingTop))
         const up = below < wants && above > below
+        // Upward it would lie over the very words it answers: it stands above them where all of it fits there.
+        const words = up ? wordsOver(trigger, r.top) : r.top
+        const over = words - 16 - clear >= wants ? words : r.top
         el.style.maxHeight = `${Math.max(0, Math.min(264, up ? above : below))}px`
         const { width, height } = el.getBoundingClientRect()
         const left = fitX(r.left, width)
-        const top = Math.max(8 + clear, up ? r.top - 8 - height : r.bottom + 8)
+        const top = Math.max(8 + clear, up ? over - 8 - height : r.bottom + 8)
         setPos((p) => p && 'top' in p && p.left === left && p.top === top ? p : { left, top })
       }
       place()

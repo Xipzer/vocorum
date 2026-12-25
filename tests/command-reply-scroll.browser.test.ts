@@ -139,7 +139,7 @@ check('a private reply to his command ends in view, from the end and from a litt
 
 // Opened at the end as it lands; under a tall draft in the message box; and with the field half
 // under the box after a scroll (clicked on the part still showing).
-check('a select at the end of the chat opens with every option in view, clear of the message box', async () => {
+check('a select at the end of the chat opens with every option in view, clear of the message box and of the words it answers', async () => {
   for (const scene of ['end', 'tall draft', 'half hidden'] as const) {
     const p = await view()
     const row = await login(p)
@@ -163,15 +163,17 @@ check('a select at the end of the chat opens with every option in view, clear of
       const trigger = document.querySelector('[aria-expanded=true].select-trigger')!.getBoundingClientRect()
       const pane = document.querySelector('.chat-history')!.getBoundingClientRect()
       const box = document.querySelector('.footer')!.getBoundingClientRect()
+      const words = document.querySelector('[aria-expanded=true].select-trigger')!.closest('.message')!.querySelector('.markdown')!.getBoundingClientRect()
       const options = [...document.querySelectorAll('.choice-sheet [role=option]')].map((o) => o.getBoundingClientRect())
       return {
         count: options.length,
         allShown: options.every((o) => o.top >= sheet.top - 1 && o.bottom <= sheet.bottom + 1 && o.top >= 0 && o.bottom <= innerHeight),
         clearOfBox: sheet.bottom <= box.top + 1,
+        questionShown: sheet.bottom <= words.top || sheet.top >= words.bottom,
         fieldShown: trigger.top >= pane.top - 1 && trigger.bottom <= Math.min(pane.bottom, box.top) + 1,
       }
     })
-    expect(seen, scene).toEqual({ count: PROVIDERS.length, allShown: true, clearOfBox: true, fieldShown: true })
+    expect(seen, scene).toEqual({ count: PROVIDERS.length, allShown: true, clearOfBox: true, questionShown: true, fieldShown: true })
     await p.context().close()
   }
 }, 90_000)

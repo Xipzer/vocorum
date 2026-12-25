@@ -1634,7 +1634,10 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
     const field = (await level.boundingBox())!, popup = (await menu.boundingBox())!
     expect(Math.abs(field.x - popup.x)).toBeLessThan(1)
     expect(Math.abs(field.width - popup.width)).toBeLessThan(1)
-    expect(Math.min(Math.abs(popup.y - field.y - field.height - 8), Math.abs(field.y - popup.y - popup.height - 8))).toBeLessThan(1)
+    // Under the field, or over it: then above the words it answers, where all of it fits there.
+    const words = await prompt.locator('.markdown > *').last().boundingBox()
+    const over = [field.y, words?.y ?? field.y].map((top) => Math.abs(top - popup.y - popup.height - 8))
+    expect(Math.min(Math.abs(popup.y - field.y - field.height - 8), ...over)).toBeLessThan(1)
     // Discord's rows: edge to edge, 38px, 16px text 8px in from the list's border.
     const option = (await menu.getByRole('option', { name: 'Standard' }).boundingBox())!
     expect([Math.round(option.height), Math.round(option.x - popup.x), Math.round(option.width - popup.width)]).toEqual([38, 1, -2])
