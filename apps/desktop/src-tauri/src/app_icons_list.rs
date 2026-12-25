@@ -1,6 +1,9 @@
 // Written by apps/desktop/scripts/icons.mjs from web/src/app-icons.json. Do not edit.
 
-// The icon choices this app was built with; the first is the default.
+// The icon choices this app was built with; the first is the default. An iPhone and an iPad have more: iOS draws those.
+#[cfg(target_os = "ios")]
+pub const IDS: [&str; 16] = words("blurple-satin vocorum-satin pink-satin cyan-satin paper-satin onyx-satin dusk-satin blurple-glass mercury blurple vocorum pink cyan paper onyx dusk");
+#[cfg(not(target_os = "ios"))]
 pub const IDS: [&str; 15] = words("blurple-satin vocorum-satin pink-satin cyan-satin paper-satin onyx-satin dusk-satin mercury blurple vocorum pink cyan paper onyx dusk");
 
 // Choices taken out (web/src/app-icons-retired.json), each followed by the one a device that kept it shows.

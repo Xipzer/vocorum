@@ -8,10 +8,10 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { expect, test } from 'vitest'
 // @ts-expect-error a plain ES module without types
-import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, RETIRED, appIconFiles, tileBody } from '../scripts/app-icons.mjs'
+import { COLOURWAYS, INK_BOX, MARK, PAGE_PNGS, RETIRED, appIconFiles, iosLayers, tileBody } from '../scripts/app-icons.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
-const colourways = COLOURWAYS as Array<{ id: string; name: string; tile: string | string[]; ink: string; finish?: string }>
+const colourways = COLOURWAYS as Array<{ id: string; name: string; tile: string | string[]; ink: string; finish?: string; only?: string }>
 const body = tileBody as (c: (typeof colourways)[number], rx?: number, flat?: boolean, picture?: boolean) => string
 const files = appIconFiles() as Record<string, string>
 
@@ -19,7 +19,7 @@ test('app icons: the tiles, the page’s own icon and the picker’s list are wh
   for (const [file, text] of Object.entries(files)) expect(fs.readFileSync(path.join(root, file), 'utf8'), file).toBe(text)
   // No tile is left over from a choice that was taken out.
   for (const dir of ['web/public/icons', 'web/public/icons/small']) expect(fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.svg')).sort(), dir).toEqual(colourways.map((c) => `${c.id}.svg`).sort())
-  expect(JSON.parse(files['web/src/app-icons.json']!)).toEqual(colourways.map(({ id, name }) => ({ id, name })))
+  expect(JSON.parse(files['web/src/app-icons.json']!)).toEqual(colourways.map(({ id, name, only }) => ({ id, name, ...(only && { only }) })))
   for (const [size, file] of Object.entries(PAGE_PNGS as Record<string, string>)) {
     const meta = await sharp(path.join(root, file)).metadata()
     expect([file, meta.format, meta.width, meta.height]).toEqual([file, 'png', Number(size), Number(size)])
@@ -39,6 +39,26 @@ test('app icons: every flat colour has a satin twin, and a choice taken out beco
   expect(list).toContain(`= words("${Object.entries(RETIRED as Record<string, string>).flat().join(' ')}");`)
   // No name stands in the program as a text of its own: run together, "dusk-satin" and the next read like a key (sk-...).
   expect(list).not.toMatch(/"[a-z-]*sk-[a-z-]*"/)
+})
+
+test('app icons: a choice of glass is for an iPhone and an iPad alone, a document iOS draws it from and no set beside it', () => {
+  const glass = colourways.filter((c) => c.finish === 'glass')
+  expect(glass.map((c) => [c.id, c.only])).toEqual([['blurple-glass', 'ios']])
+  expect(colourways.filter((c) => c.only)).toEqual(glass)
+  const icons = path.join(root, 'apps/desktop/src-tauri/icons'), rust = fs.readFileSync(path.join(icons, '../src/app_icons_list.rs'), 'utf8')
+  const ids = (cfg: string) => new RegExp(`#\\[cfg\\(${cfg}\\)\\]\\npub const IDS: \\[&str; (\\d+)\\] = words\\("(.*)"\\);`).exec(rust)!.slice(1)
+  const [all, computers] = [colourways, colourways.filter((c) => !c.only)].map((l) => [String(l.length), l.map((c) => c.id).join(' ')])
+  expect(ids('target_os = "ios"')).toEqual(all)
+  expect(ids('not\\(target_os = "ios"\\)')).toEqual(computers)
+  for (const c of glass) {
+    const at = path.join(icons, `ios/AppIcon-${c.id}.icon`)
+    for (const [file, text] of Object.entries((iosLayers as (c: object) => Record<string, string>)(c))) expect(fs.readFileSync(path.join(at, file), 'utf8')).toBe(text)
+    const doc = JSON.parse(fs.readFileSync(path.join(at, 'icon.json'), 'utf8')) as { groups: Array<{ layers: Array<{ glass: boolean; 'image-name': string }> }> }
+    expect(doc.groups.flatMap((g) => g.layers).map((l) => [l.glass, fs.existsSync(path.join(at, 'Assets', l['image-name']))])).toEqual([[true, true]])
+    // Xcode takes the document over a set of the same name.
+    expect(fs.existsSync(path.join(icons, `ios/AppIcon-${c.id}.appiconset`))).toBe(false)
+    expect(fs.readdirSync(path.join(icons, 'alt')).filter((f) => f.startsWith(c.id))).toEqual([])
+  }
 })
 
 // What apps/desktop/scripts/icons.mjs writes for the apps, by path, from a folder of icons.

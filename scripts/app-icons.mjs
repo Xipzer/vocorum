@@ -20,6 +20,8 @@ export const INK_BOX = { x: 9.75, y: 11.75, width: 28.5, height: 24.5 }
 // a soft fall-off to the foot, a lit rim and a soft shadow under the mark, which is lit at its
 // top and picks up the ground's colour at its foot. Every flat colour has a satin twin.
 // 'mercury' is a liquid silver ground under a satin mark.
+// 'glass' is drawn by iOS itself, live, from two layers (iosLayers): the tile here is its picture for the picker, as an
+// iPhone shows it in Light. `only: 'ios'`: nothing else can draw it, so no other place offers it.
 const FLAT = [
   { id: 'blurple', name: 'Blurple', tile: '#5865f2', ink: '#ffffff' },
   { id: 'vocorum', name: 'Vocorum', tile: '#060608', ink: '#00d2ff' },
@@ -33,6 +35,7 @@ const satin = (id) => ({ ...FLAT.find((c) => c.id === id), id: `${id}-satin`, na
 // By finish, so what is alike stands together, and each finish in the same order of colours.
 export const COLOURWAYS = [
   ...FLAT.map((c) => satin(c.id)),
+  { ...FLAT[0], id: 'blurple-glass', name: 'Blurple Glass', finish: 'glass', only: 'ios' },
   { id: 'mercury', name: 'Mercury', tile: '#d9dbe3', ink: '#5865f2', finish: 'mercury' },
   ...FLAT,
 ]
@@ -115,6 +118,32 @@ const FINISHES = {
       mark: picture ? softShadow('#8a90a6', 0.5) + MARK('url(#i)') : `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
   },
+  glass: (c, rx, picture) => ({
+    // iOS sets the light upright, whatever way the document gives it.
+    defs: grad('t', [0, 0, 0, 1], glassGround(c).map((v, i) => [i, v])) +
+      grad('r', [0, 0, 0, 1], [[0, mix(c.tile, W, 0.45), 0.7], [0.3, mix(c.tile, W, 0.3), 0.4], [1, mix(c.tile, W, 0.45), 0.7]]) +
+      inkSpan('i', [[0, c.ink], [0.3, mix(c.ink, c.tile, 0.03)], [0.93, mix(c.ink, c.tile, 0.45)], [1, mix(c.ink, c.tile, 0.12)]]) + (picture ? '' : shadow(c.tile, 0.4)),
+    ground: square(rx, 'url(#t)') + `<rect x="0.25" y="0.25" width="47.5" height="47.5" rx="${(rx || MASK) - 0.25}" fill="none" stroke="url(#r)" stroke-width="0.5"/>`,
+    mark: picture ? softShadow(c.tile, 0.4) + MARK('url(#i)') : `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
+  }),
+}
+
+// A glass icon's ground, lit at its top as the satin one's.
+const GLASS_LIGHT = [0.25, 0, 0.75, 1]
+const glassGround = (c) => [mix(c.tile, W, 0.12), mix(c.tile, K, 0.16)]
+/** What iOS draws a glass choice from (an Icon Composer document, AppIcon-<id>.icon): the ground, and the mark as the one
+ * layer of glass on it. Light, dark, clear and tinted are all iOS's own from these. */
+export function iosLayers(c) {
+  const srgb = (v) => `srgb:${[...hex(v).map((n) => (n / 255).toFixed(5)), '1.00000'].join(',')}`
+  const [x1, y1, x2, y2] = GLASS_LIGHT
+  return {
+    'icon.json': JSON.stringify({
+      fill: { 'linear-gradient': glassGround(c).map(srgb), orientation: { start: { x: x1, y: y1 }, stop: { x: x2, y: y2 } } },
+      groups: [{ layers: [{ glass: true, 'image-name': 'mark.svg', name: 'mark' }], shadow: { kind: 'neutral', opacity: 0.5 }, specular: true, translucency: { enabled: true, value: 0.5 } }],
+      'supported-platforms': { squares: ['iOS'] },
+    }, null, 2) + '\n',
+    'Assets/mark.svg': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="1024" height="1024">${MARK(c.ink)}</svg>\n`,
+  }
 }
 
 /** A choice's tile and mark, without the <svg> around them. `rx` rounds the ground (and its rim);
@@ -147,7 +176,7 @@ export function appIconFiles() {
     ...Object.fromEntries(COLOURWAYS.map((c) => [`web/public/icons/small/${c.id}.svg`, svg(c, 0, true)])),
     'web/public/icon.svg': svg(COLOURWAYS[0], ROUND),
     'web/public/favicon.svg': svg(COLOURWAYS[0], ROUND, true),
-    'web/src/app-icons.json': `[\n${COLOURWAYS.map((c) => `  { "id": "${c.id}", "name": "${c.name}" }`).join(',\n')}\n]\n`,
+    'web/src/app-icons.json': `[\n${COLOURWAYS.map((c) => `  { "id": "${c.id}", "name": "${c.name}"${c.only ? `, "only": "${c.only}"` : ''} }`).join(',\n')}\n]\n`,
     'web/src/app-icons-retired.json': JSON.stringify(RETIRED, null, 2) + '\n',
   }
 }

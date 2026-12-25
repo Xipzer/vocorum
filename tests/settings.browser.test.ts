@@ -585,8 +585,8 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   await onDevice(page)
   const icons = row(page)
   await icons.scrollIntoViewIfNeeded()
-  // The list and order are web/src/app-icons.json's; the first is the default.
-  const list = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../web/src/app-icons.json'), 'utf8')) as Array<{ id: string; name: string }>
+  // The list and order are web/src/app-icons.json's, but for what only a Home Screen can show; the first is the default.
+  const list = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../web/src/app-icons.json'), 'utf8')) as Array<{ id: string; name: string; only?: string }>).filter((i) => !i.only)
   expect(await icons.getByRole('radio').evaluateAll((all) => all.map((r) => (r as HTMLInputElement).value))).toEqual(list.map((i) => i.id))
   expect(await icons.locator('.settings-theme-label').allInnerTexts()).toEqual(list.map((i) => i.name))
   expect(await icons.getByRole('radio', { name: list[0]!.name }).isChecked()).toBe(true)

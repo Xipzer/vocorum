@@ -6,6 +6,7 @@
   { "id": "paper-satin", "name": "Paper Satin" },
   { "id": "onyx-satin", "name": "Onyx Satin" },
   { "id": "dusk-satin", "name": "Dusk Satin" },
+  { "id": "blurple-glass", "name": "Blurple Glass", "only": "ios" },
   { "id": "mercury", "name": "Mercury" },
   { "id": "blurple", "name": "Blurple" },
   { "id": "vocorum", "name": "Vocorum" },

@@ -4,7 +4,8 @@
 // The page asks app_icons() -> { current, choices, scope } and set_app_icon({ id }) -> { current }.
 // `choices` are the ids this build carries, so a new icon reaches an app with its next build. The
 // choice is kept on the device and not sent to the hub.
-// - iPhone and iPad (scope "home"): the Home Screen icon, one of the alternate icon sets AppIcon-<id>.
+// - iPhone and iPad (scope "home"): the Home Screen icon, one of the alternate icons AppIcon-<id> (a set of pictures, or
+//   for glass, which only they offer, a document iOS draws it from).
 //   iOS tells the person each time that the icon changed.
 // - Computers (scope "running"): the icon of the app's windows and its taskbar button, on a Mac its Dock
 //   icon, while the app runs. The icon of the installed program (Finder, Start menu, a pinned

@@ -10,8 +10,10 @@ import list from './app-icons.json'
 import retired from './app-icons-retired.json'
 import { appCan, appReady, invoke, native as installed } from './native.ts'
 
-export type AppIcon = { id: string; name: string }
-export const APP_ICONS: AppIcon[] = list
+export type AppIcon = { id: string; name: string; only?: string }
+// Glass is drawn by iOS alone (`only`): it is a choice for a Home Screen, not for a tab, a computer or a button of ours.
+const EVERY: AppIcon[] = list
+const APP_ICONS = EVERY.filter((i) => !i.only)
 const FIRST = APP_ICONS[0]!.id
 const KEY = 'appIcon'
 export const iconUrl = (id: string) => `/icons/${id}.svg`
@@ -19,16 +21,16 @@ export const iconUrl = (id: string) => `/icons/${id}.svg`
 const tabUrl = (id: string) => `/icons/small/${id}.svg`
 
 type Native = { current: string; choices: string[]; scope: 'home' | 'running' }
-const known = (id: string | null): id is string => Boolean(id) && APP_ICONS.some((i) => i.id === id)
+const known = (id: string | null, of = APP_ICONS): id is string => Boolean(id) && of.some((i) => i.id === id)
 // A choice that was taken out becomes its twin.
 const twin = (id: string | null) => (id && (retired as Record<string, string>)[id]) || id
 // The iOS confirmation can outlive the Settings page. Finish writes in tap order, even
 // across a remount, and always roll back to the last choice the app confirmed.
 let pending: Promise<string> | null = null
 
-function artwork(id: string | null) {
+function artwork(id: string | null, of = APP_ICONS) {
   const v = twin(id)
-  return known(v) ? v : FIRST
+  return known(v, of) ? v : FIRST
 }
 /** This browser's choice (a browser keeps it; an app keeps its own). */
 export const savedAppIcon = () => artwork(read(KEY))
@@ -91,7 +93,7 @@ async function load() {
     await appReady
     if (!appCan('app-icon')) return
     const n = await invoke<Native>('app_icons')
-    show(artwork(n.current), n.scope, APP_ICONS.filter(i => n.choices.includes(i.id)))
+    show(artwork(n.current, EVERY), n.scope, (n.scope === 'home' ? EVERY : APP_ICONS).filter(i => n.choices.includes(i.id)))
   } catch {
     // Keep the default and retry on the next mount, e.g. when Settings opens.
   } finally { loading = false }
@@ -117,7 +119,7 @@ function pick(id: string) {
   const write = (pending ?? Promise.resolve(state.current)).then(async previous => {
     try {
       const result = await invoke<{ current: string }>('set_app_icon', { id })
-      return artwork(result.current)
+      return artwork(result.current, EVERY)
     } catch { return previous }
   })
   pending = write
@@ -130,7 +132,10 @@ function pick(id: string) {
 }
 
 export function useAppIcon() {
-  return { ...useSyncExternalStore(subscribe, () => state), pick }
+  const now = useSyncExternalStore(subscribe, () => state)
+  // An installed app offers only the icons its build carries: `fewer` when it lacks one of those every place has. One it
+  // cannot draw is just not there.
+  return { ...now, fewer: now.scope !== null && now.offered.length > 0 && APP_ICONS.some((i) => !now.offered.includes(i)), pick }
 }
 
 if (typeof window !== 'undefined') {

@@ -23,7 +23,8 @@ const picker = async (p: Page) => {
 }
 
 const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('group', { name: 'Icon location' }).getByRole('button', { name }).click()
-const ids = icons.map(i => i.id)
+// Glass is iOS's to draw: the Home Screen has it, our own button does not.
+const ids = icons.map(i => i.id), own = icons.filter(i => !('only' in i)).map(i => i.id)
 const legacy = ['vocorum', 'pink', 'blurple', 'cyan', 'paper', 'onyx']
 const checked = (p: Page) => p.locator('input[name="app-icon"]:checked').inputValue()
 const choices = (p: Page) => p.locator('input[name="app-icon"]').evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))
@@ -38,7 +39,7 @@ for (const device of ['windows', 'tablet', 'phone', 'old iOS', 'unsupported'] as
       { appIcon: 'paper', theme: touch ? 'dark' : 'vocorum' }, touch ? { touch, ios: [...IOS_APP_FEATURES, 'app-icon'] } : { windows: true })
     try {
       if (!touch) await p.route('**/app/info', r => r.fulfill({ json: { platform: 'windows', version: '0.2.80', paired: true, signedOut: false, origin: f.origin, features: device === 'unsupported' ? [] : ['app-icon'] } }))
-      const supported = old ? legacy : touch ? ids : ['pink-satin', 'cyan', 'mercury', 'onyx', 'future']
+      const supported = old ? legacy : touch ? ids : ['pink-satin', 'cyan', 'mercury', 'onyx', 'blurple-glass', 'future']
       let current = device === 'tablet' ? 'blurple-satin' : 'onyx', reads = 0
       const writes: string[] = []
       const replies: ((ok: boolean) => void)[] = []
@@ -65,7 +66,7 @@ for (const device of ['windows', 'tablet', 'phone', 'old iOS', 'unsupported'] as
       expect(await home(p).locator('.rail-home svg').evaluate(el => el.getBoundingClientRect().width)).toBe(touch ? 48 : 40)
       if (process.env['DM_ICON_SHOTS']) await home(p).screenshot({ path: `${process.env['DM_ICON_SHOTS']}/${device}.png` })
       const group = await picker(p)
-      expect(await choices(p)).toEqual(['theme', ...ids])
+      expect(await choices(p)).toEqual(['theme', ...own])
       expect(await checked(p)).toBe('theme')
       expect(await group.locator('.home-mark').evaluate(el => [el.clientWidth, el.clientHeight])).toEqual([56, 56])
       if (process.env['DM_ICON_SHOTS']) await group.locator('..').screenshot({ path: `${process.env['DM_ICON_SHOTS']}/${device}-picker.png` })
@@ -80,7 +81,7 @@ for (const device of ['windows', 'tablet', 'phone', 'old iOS', 'unsupported'] as
         return
       }
       expect(await checked(p)).toBe(current)
-      expect(await choices(p)).toEqual(ids.filter(id => supported.includes(id)))
+      expect(await choices(p)).toEqual((touch ? ids : own).filter(id => supported.includes(id)))
       await group.getByText('Cyan', { exact: true }).click()
       const last = old ? 'pink' : 'pink-satin'
       await group.getByText(old ? 'Pink' : 'Pink Satin', { exact: true }).click()

@@ -14,10 +14,11 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const LINE = 'More icons come with the next app update.'
-const ids = icons.map(i => i.id)
+const ids = icons.map(i => i.id), own = icons.filter(i => !('only' in i)).map(i => i.id)
 const six = ['vocorum', 'pink', 'blurple', 'cyan', 'paper', 'onyx']
 const SHELLS = {
   'six-choice iOS app': six,
+  'iOS app from before the glass one': own,
   'iOS app with every icon': ids,
   'iOS app with every icon and a newer one': [...ids, 'future'],
   browser: null,
@@ -35,7 +36,7 @@ const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('group',
 const choices = (p: Page) => p.locator('input[name="app-icon"]').evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))
 
 for (const [shell, supported] of Object.entries(SHELLS))
-  test.skipIf(!behaviour)(`${shell}: On device says more icons are coming only when the app carries fewer`, async () => {
+  test.skipIf(!behaviour)(`${shell}: On device says more icons are coming only when the app lacks one that every place has`, async () => {
     const app = supported !== null
     const p = await f.page('phone', { theme: 'dark' }, app ? { touch: true, ios: [...IOS_APP_FEATURES, 'app-icon'] } : { touch: true })
     try {
@@ -55,9 +56,9 @@ for (const [shell, supported] of Object.entries(SHELLS))
       // In app is the whole set wherever it runs: no line.
       expect(await line.count()).toBe(0)
       await location(p, 'On device')
-      const offered = supported === null ? ids : ids.filter(id => supported.includes(id))
+      const offered = supported === null ? own : ids.filter(id => supported.includes(id))
       await expect.poll(() => choices(p)).toEqual(offered)
-      const fewer = offered.length < ids.length
+      const fewer = app && own.some(id => !offered.includes(id))
       expect(await line.count(), shell).toBe(fewer ? 1 : 0)
       if (fewer) {
         // Under the grid, in the muted note colour, and nothing to press.

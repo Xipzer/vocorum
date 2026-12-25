@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
-import { COLOURWAYS, INK_BOX, MARK, markBody, pageIconSource, tileBody } from '../../../scripts/app-icons.mjs'
+import { COLOURWAYS, INK_BOX, MARK, iosLayers, markBody, pageIconSource, tileBody } from '../../../scripts/app-icons.mjs'
 
 const web = path.resolve(import.meta.dirname, '../../../web/public')
 const dest = path.resolve(import.meta.dirname, '../src-tauri/icons')
@@ -114,8 +114,18 @@ if (!process.argv.includes('--tray')) {
     if (!choices.some((c) => c.id === twin) || choices.some((c) => c.id === old)) throw new Error(`app-icons-retired.json: ${old} -> ${twin}`)
     await iosSet(old, await tileOf(twin))
   }
-  for (const { id } of choices.slice(1)) {
+  for (const { id, only } of choices.slice(1)) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`app-icons.json: bad id ${id}`)
+    // Glass: AppIcon-<id>.icon, which iOS draws itself in every appearance. A file of the Xcode project, not of its
+    // catalog, and with no set of the same name, for that would lose to it. No computer has it.
+    if (only === 'ios') {
+      for (const [file, text] of Object.entries(iosLayers(COLOURWAYS.find((c) => c.id === id)))) {
+        const at = path.join(dest, `ios/AppIcon-${id}.icon`, file)
+        await fs.mkdir(path.dirname(at), { recursive: true })
+        await fs.writeFile(at, text)
+      }
+      continue
+    }
     const tile = await tileOf(id)
     await iosSet(id, tile)
     await sharp(Buffer.from(rounded(tile, 256, 0))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
@@ -124,13 +134,16 @@ if (!process.argv.includes('--tray')) {
   }
   // The names stand in the program as one text with a space between any two. As texts of their own the compiler
   // runs them together, and "dusk-satin" with its neighbour then reads like a key ("sk-...") to a scan for secrets.
-  const names = choices.map(({ id }) => id), taken = Object.entries(retired).flat()
+  const every = choices.map(({ id }) => id), names = choices.filter((c) => !c.only).map(({ id }) => id), taken = Object.entries(retired).flat()
   const pictures = (suffix) => names.map((id, i) => i ? `Some(include_bytes!("../icons/alt/${id}${suffix}.png"))` : 'None').join(',\n    ')
   await fs.writeFile(
     path.resolve(dest, '../src/app_icons_list.rs'),
     `// Written by apps/desktop/scripts/icons.mjs from web/src/app-icons.json. Do not edit.
 
-// The icon choices this app was built with; the first is the default.
+// The icon choices this app was built with; the first is the default. An iPhone and an iPad have more: iOS draws those.
+#[cfg(target_os = "ios")]
+pub const IDS: [&str; ${every.length}] = words("${every.join(' ')}");
+#[cfg(not(target_os = "ios"))]
 pub const IDS: [&str; ${names.length}] = words("${names.join(' ')}");
 
 // Choices taken out (web/src/app-icons-retired.json), each followed by the one a device that kept it shows.

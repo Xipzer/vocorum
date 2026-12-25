@@ -15,7 +15,7 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const SCALE = 3
-const ids = icons.map(i => i.id).filter(id => fs.existsSync(path.resolve(import.meta.dirname, `../web/public/icons/${id}.svg`)))
+const ids = icons.filter(i => !('only' in i)).map(i => i.id).filter(id => fs.existsSync(path.resolve(import.meta.dirname, `../web/public/icons/${id}.svg`)))
 
 const sharpness = async (png: Buffer) => {
   const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true })
