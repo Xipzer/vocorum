@@ -155,3 +155,36 @@ test.skipIf(!ready)('no other device can connect yet: it leads there first; and 
     expect(await other.p.getByRole('button', { name: 'Add a computer' }).count()).toBe(0)
   } finally { await other.p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) {
+  test.skipIf(!ready)(`${size}: while the hub says nothing the mark waits in the middle; what it refuses is said quietly, once, and read again`, async () => {
+    const { p } = await page(size)
+    let answers = false, letGo = () => {}
+    const held = new Promise<void>((done) => { letGo = done })
+    await p.route('**/client/computers', async (r) => {
+      if (r.request().method() !== 'GET' || answers) return r.fallback()
+      await held
+      return r.abort()
+    })
+    const off = (selector: string) => dialog(p).locator(selector).evaluate((el) => {
+      const a = el.getBoundingClientRect(), b = el.closest('.modal-body')!.getBoundingClientRect()
+      return Math.abs(a.left + a.right - b.left - b.right) / 2
+    })
+    try {
+      await machines(p)
+      await p.getByRole('button', { name: 'Add a computer' }).click()
+      await dialog(p).locator('.loading-mark .mark').waitFor()
+      expect(await off('.loading-mark .mark')).toBeLessThan(2)
+      await still(p, `add-${size}-waits`)
+      letGo()
+      await dialog(p).locator('.not-loaded').waitFor()
+      expect(await off('.not-loaded button')).toBeLessThan(2)
+      expect(await dialog(p).locator('.error-note').count()).toBe(0)
+      await still(p, `add-${size}-refused`)
+      answers = true
+      await dialog(p).getByRole('button', { name: 'Retry' }).click()
+      await dialog(p).getByText('can run commands on the others').waitFor()
+      expect(await dialog(p).locator('.not-loaded').count()).toBe(0)
+    } finally { await p.close() }
+  }, 60_000)
+}

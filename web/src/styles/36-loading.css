@@ -25,6 +25,11 @@
   width: 100%;
   height: 100%;
 }
+/* A dialog's whole content that is still to come: in its middle, however the dialog lays out its lines. */
+.modal-body > .loading-mark {
+  display: grid;
+  margin: 24px auto;
+}
 /* It waits a moment before it shows (outlines.css), and draws itself from then on. */
 .loading-mark.quiet { --mark-wait: 200ms; }
 .loading-mark.quiet .mark-v { stroke: var(--text-muted); }

@@ -10,6 +10,7 @@ import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { LoadingMark } from './LoadingRows.tsx'
 import { appCan, native } from './native.ts'
+import { NotLoaded } from './NotLoaded.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
@@ -112,7 +113,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
         : page && can && <button type="button" className="button primary" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
   return (
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
-      {!page ? (loading.text ? <><Feedback text={loading.text} /><button type="button" className="button small" onClick={read}>Try again</button></> : <LoadingMark />)
+      {!page ? (loading.text ? <NotLoaded reads={read}>The hub did not answer.</NotLoaded> : <LoadingMark />)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{came.name} is connected.</WaitLine> : <WaitLine>{came.name} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>
