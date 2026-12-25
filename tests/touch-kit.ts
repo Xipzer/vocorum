@@ -119,6 +119,20 @@ export async function springAt(p: Page, selector: string, ms: number) {
   return () => p.waitForFunction((key) => (globalThis as unknown as Record<string, boolean>)[key] === true, key)
 }
 
+/** For a page whose fingers rest, and never as long as a press: call it before the page loads. The hold a finger
+ *  begins as it comes down (gesture.ts, 450 ms and up) does not come due. It runs on the page's time, so between two
+ *  commands a loaded machine made a long press of a short rest, and the app then keeps the moves after it to itself. */
+export const shortRests = (p: Page) => p.addInitScript(() => {
+  // Loosely typed: this file is checked without the DOM's types too.
+  const w = globalThis as any, later = w.setTimeout
+  let down = false
+  for (const type of ['pointerdown', 'touchstart']) {
+    w.addEventListener(type, () => { down = true }, { capture: true })
+    w.addEventListener(type, () => { down = false })
+  }
+  w.setTimeout = (run: unknown, ms = 0, ...rest: unknown[]) => later.call(w, run, down && ms >= 450 ? 2 ** 31 - 1 : ms, ...rest)
+})
+
 /** A long press: the finger goes down on `at` and stays until `opened` shows (the press's own menu or
  *  sheet), then lifts. The page's hold timer runs on the page's time, so the wait is for what it opens,
  *  however late a loaded machine fires it. */

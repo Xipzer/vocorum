@@ -6,7 +6,7 @@ import path from 'node:path'
 import { build } from 'esbuild'
 import { chromium, type Browser, type CDPSession, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { finger as hand, springAt, type Finger } from './touch-kit.ts'
+import { finger as hand, shortRests, springAt, type Finger } from './touch-kit.ts'
 
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) && fs.readdirSync(cache).sort().reverse()
@@ -111,6 +111,7 @@ async function open(kind: Kind, theme: string, keyboard = false) {
     if (req.url() === url + 'emoji.json') return r.fulfill({ path: 'web/src/emoji.json' })
     return r.abort()
   })
+  await shortRests(p)
   await p.goto(url)
   await p.addStyleTag({ url: '/picker.css' })
   await p.addScriptTag({ url: '/picker.js' })
