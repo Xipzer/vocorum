@@ -23,6 +23,7 @@ import type { Hub } from './hub.ts'
 import { match, readJson, sendJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
 import { GIVEN, answerFrom, type Said } from './pass-answers.ts'
+import { PassDrafts } from './pass-drafts.ts'
 import { LENT, LentLine, LentModel, today, type Used } from './pass-model.ts'
 import { endLeft, proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
@@ -114,9 +115,10 @@ export class Passes {
   private namesAt = 0
   private lent: LentModel | null = null
   private readonly line = new LentLine()
+  private readonly drafts: PassDrafts
   private lentTold = '[]'
 
-  constructor(private readonly hub: Hub) {}
+  constructor(private readonly hub: Hub) { this.drafts = new PassDrafts(hub) }
 
   private get keep() { return path.join(this.hub.options.paths.root, 'pass-lock') }
   private get relays() { return this.hub.options.config.passes?.relays ?? [] }
@@ -144,6 +146,7 @@ export class Passes {
     // Names alone, no key: these go into a backup, so a number in an old message still says whose thread it was.
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS pass_names (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, user_id TEXT NOT NULL, chats TEXT NOT NULL)')
     for (const r of (await this.hub.store.db.execute('SELECT * FROM pass_names')).rows) this.former.set(String(r['id']), { name: String(r['name']), owner: String(r['owner']), by: String(r['user_id']), chats: JSON.parse(String(r['chats'])) as string[] })
+    await this.drafts.start()
     this.on_ = !(await this.db.execute("SELECT 1 FROM settings WHERE id = 'off'")).rows.length
     const { model } = this.hub.options.config.passes!
     if (model) this.lent = new LentModel(model, (id, used) => this.turn(id, () => this.spend(id, used)))
@@ -339,7 +342,7 @@ export class Passes {
       case 'look': return this.welcome(p, thread.name ?? '')
       case 'read': {
         const before = typeof q['before'] === 'string' && /^\d{1,20}$/.test(q['before']) ? q['before'] : null
-        const page = await this.hub.threadReading.passed(p.thread, { before, limit: PASS_LIMITS.page, from: p.from })
+        const page = await this.readable(p, before)
         while (page.messages.length > 1 && Buffer.byteLength(JSON.stringify(page)) > PASS_LIMITS.bytes) { page.messages.shift(); page.more = true }
         await this.note(id, { what: 'read' })
         return Buffer.byteLength(JSON.stringify(page)) > PASS_LIMITS.bytes ? { ok: false, why: 'too long' } : { ...this.welcome(p, thread.name ?? ''), ...page }
@@ -443,12 +446,17 @@ export class Passes {
     } finally { this.thinking.delete(id) }
   }
 
+  /** A page of the thread as its pass shows it: all but what was written for a friend and not sent. */
+  private async readable(p: Pass, before: string | null) {
+    return this.hub.threadReading.passed(p.thread, { before, limit: PASS_LIMITS.page, from: p.from, without: await this.drafts.of(p.thread) })
+  }
+
   /** The thread's newest words, as its pass shows them to the friend himself. */
   private async known(p: Pass): Promise<Said[]> {
     const all: Said[] = []
     let size = 0, before: string | null = null
     for (;;) {
-      const page: Awaited<ReturnType<typeof this.hub.threadReading.passed>> = await this.hub.threadReading.passed(p.thread, { before, limit: PASS_LIMITS.page, from: p.from })
+      const page: Awaited<ReturnType<typeof this.readable>> = await this.readable(p, before)
       for (const m of [...page.messages].reverse() as Array<Record<string, any>>) {
         const words = [m['content'], ...list(m['embeds'], 10).flatMap((e) => [e['title'], e['description']]), ...inside(m['components']), ...list(m['attachments'], 20).map((f) => `[file: ${f['filename']}]`)].filter(Boolean).join('\n')
         if ((size += words.length) > GIVEN) return all
@@ -484,6 +492,7 @@ export class Passes {
         case 'agent': {
           if (a.state !== 'waits' && a.state !== 'thinking' && a.state !== 'draft') throw new HttpError(409, 'Your agent is at it')
           const name = `${p.calls} (somebody else, by a pass)`
+          await this.drafts.begin(p.thread)
           const { machine, message } = await this.hub.questions.lay({
             thread: p.thread, id: a.id, asker: name,
             // Quoted, so nothing in it counts as said by anybody here (thread-reading.ts ownWords).
@@ -774,6 +783,8 @@ export class Passes {
       else if (this.on) this.roadOf(p)
     }
     for (const a of this.asks.values()) if (!this.passes.has(a.pass)) await this.forget('asks', a.id)
+    const drafting = new Set([...this.asks.values()].filter((a) => a.state === 'working' || a.state === 'draft').map((a) => this.passes.get(a.pass)?.thread))
+    await this.drafts.sweep((thread) => drafting.has(thread))
     // Cut off by a stop of this hub: asked again.
     if (this.on) for (const a of this.asks.values()) if (a.state === 'thinking') void this.think(a.id)
     if (now - this.namesAt > DAY) { this.namesAt = now; await this.forgetNames() }
@@ -797,6 +808,7 @@ export class Passes {
   /** The thread is gone, and with it every pass to it. */
   async removed(thread: string) {
     for (const p of this.passes.values()) if (p.thread === thread && !p.endedAt) await this.turn(p.id, () => this.end(p.id, 'gone'))
+    if (this.db) await this.drafts.forget(thread)
   }
 
   // --- the app

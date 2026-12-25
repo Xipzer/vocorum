@@ -54,7 +54,10 @@ named fields, without invisible characters, as it could hold anything, and says 
 
 A question to the owner is no message. It waits in `passes.db`, where no agent, search or transcript sees it, and stands at the
 thread's end in the app, whole and as plain text. The owner lets an agent answer, answers in person, or does not. The agent gets
-the words only then, quoted, and its answer is a draft until the owner sends it. One question at a time, 50 a day, 2,000 characters.
+the words only then, quoted, and its answer is a draft until the owner sends it.
+The draft stands in the thread, as all an agent writes. So **no pass reads that stretch of the thread, then or later**: from the moment the question
+is laid until the agent rests and the answer was sent or declined (`src/pass-drafts.ts`). What else is said there meanwhile is left out too.
+The friend gets the answer that was sent, and nothing else of it. One question at a time, 50 a day, 2,000 characters.
 
 ### Answers by itself
 

@@ -64,7 +64,14 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await Promise.all([sam, mia, lee].map((s) => s?.t.cleanup())); await relay.stop(); folders.clean() })
 
-afterEach(async () => { for (const s of [sam, mia]) for (const p of (await list(s)).passes) if (!p.ended_at) await s.owner.fetch(`/client/passes/${p.id}`, { method: 'DELETE' }) })
+afterEach(async () => {
+  for (const s of [sam, mia]) for (const p of (await list(s)).passes) if (!p.ended_at) await s.owner.fetch(`/client/passes/${p.id}`, { method: 'DELETE' })
+  // Ten of friends are in use at most, and a friend's hub asks only once an hour: it hears now what has ended.
+  for (const s of [sam, mia, lee]) {
+    const passes = s.t.hub.passes as any
+    for (const c of [...passes.carried.values()]) if (c.state !== 'ended') await passes.drop(c.id, 'ended')
+  }
+})
 
 test('pasted once: the friend’s agent reads this thread, and the link is nowhere', { timeout: 40_000 }, async () => {
   const p = await used('Login page', 'the port is 4100', 'the token=sk-ant-REDACTED stays here')
@@ -242,6 +249,44 @@ test('taken back by who asked; declined by who was asked', { timeout: 60_000 }, 
   const question = (await passOf(sam, p.pass.id)).questions.find((q: any) => !q.ended_at)
   await post(sam.owner, `/client/pass-questions/${question.id}`, { act: 'decline' })
   await waitFor(async () => (await rows(mia, p.chat)).at(-1)!.content.includes('your friend did not answer'), { timeout: 30_000 })
+})
+
+test('what his agent writes for a friend is read by nobody with a pass: not before he sends it, not after, not when he declines', { timeout: 90_000 }, async () => {
+  const p = await used('Prices', 'We bake on Mondays.'), passes = sam.t.hub.passes as any, drafts = passes.drafts, waits = () => drafts.open.get(p.thread)
+  const other = await make(sam, p.thread, { sure: true }), lees = await thread(lee, 'Lee looks'), at = number((await write(lee, lees, other.link)).body.content)
+  const seen = async () => { const words = await Promise.all([read(mia, p.chat, p.id), read(lee, lees, at)]); return words.map((r) => { expect(r.status).toBe(200); return r.body.messages.map((m: any) => m.content).join('\n') }) }
+  const says = (content: string) => api(sam, `/channels/${p.thread}/messages`, { content })
+  const nothing = async () => { for (const words of await seen()) { expect(words).toContain('We bake on Mondays.'); expect(words).not.toMatch(/flour|38 cents/) } }
+  // The agent is at rest for as long as it takes.
+  const rests = async () => { await waitFor(async () => { await passes.sweep(); return !waits() }, { timeout: 20_000 }) }
+  drafts.quiet = 300
+
+  for (const act of ['decline', 'send']) {
+    await ask(mia, p.chat, p.id, 'What do you pay for flour?')
+    const question = (await passOf(sam, p.pass.id)).questions.find((q: any) => !q.ended_at)
+    await post(sam.owner, `/client/pass-questions/${question.id}`, { act: 'agent' })
+    await says('For flour we pay 38 cents a kilo.')
+    await nothing()
+    await call(sam, `/hub/questions/${question.id}/state`, { state: 'answered', text: 'We pay 38 cents a kilo.' })
+    // However long he looks at it.
+    await passes.sweep(); await passes.sweep()
+    expect(waits()).toMatchObject({ rest: null })
+    await nothing()
+    await post(sam.owner, `/client/pass-questions/${question.id}`, { act, ...(act === 'send' && { text: 'That stays with us.' }) })
+    await says('38 cents, as I said.')
+    await nothing()
+    if (act === 'send') { drafts.open.clear(); await drafts.start(); expect(waits()).toBeDefined() }
+    await rests()
+    await new Promise((r) => setTimeout(r, 20))
+    await says(`Now something else, after ${act}.`)
+    await nothing()
+    for (const words of await seen()) expect(words).toContain(`after ${act}.`)
+    await waitFor(async () => (await rows(mia, p.chat)).at(-1)!.content.includes(act === 'send' ? 'That stays with us.' : 'your friend did not answer'), { timeout: 30_000 })
+  }
+  // A page is filled with what may be read, and what a model may answer from is the same.
+  expect((await passes.known(passes.passes.get(p.pass.id))).map((m: any) => m.text).join('\n')).not.toMatch(/flour|38 cents/)
+  const { messages, more } = await sam.t.hub.threadReading.passed(p.thread, { before: null, limit: 2, from: null, without: await drafts.of(p.thread) })
+  expect([messages.map((m: any) => m.content), more]).toEqual([['Now something else, after decline.', 'Now something else, after send.'], true])
 })
 
 test('a second Vocorum with the same link ends it for both', { timeout: 60_000 }, async () => {

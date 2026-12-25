@@ -17,6 +17,7 @@ import { drivesAgents } from './full-access.ts'
 import { components as drawn, covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
+import type { Span } from './pass-drafts.ts'
 import { RELAY_FOOTER } from './writers.ts'
 import { bestMatches, namedIn, plain, searched } from './thread-find.ts'
 
@@ -473,11 +474,12 @@ export class ThreadReading {
     return (await this.asking(machine, from)).chat
   }
 
-  /** A page of a thread for whoever has a pass to it (passes.ts, which decides that he may). `from`: nothing from before. */
-  async passed(id: string, { before, limit, from }: { before: string | null; limit: number; from: number | null }) {
+  /** A page of a thread for whoever has a pass to it (passes.ts, which decides that he may). `from`: nothing from before.
+   *  `without`: nothing from these times either. */
+  async passed(id: string, { before, limit, from, without }: { before: string | null; limit: number; from: number | null; without: Span[] }) {
     const thread = await this.channel(id)
     if (!thread) return { messages: [], more: false }
-    const { rows, more } = await this.page(thread, { before, limit })
+    const { rows, more } = await this.page(thread, { before, limit, without })
     const since = rows.filter((row) => from === null || row.timestamp.getTime() >= from)
     return { messages: await this.written(since, true), more: more && since.length === rows.length }
   }
@@ -491,11 +493,11 @@ export class ThreadReading {
   }
 
   // Oldest first. A thread's start is the message it was made from, as in the app.
-  private async page(thread: Channel, { before, limit }: { before: string | null; limit: number }): Promise<{ rows: Row[]; more: boolean }> {
+  private async page(thread: Channel, { before, limit, without = [] }: { before: string | null; limit: number; without?: Span[] }): Promise<{ rows: Row[]; more: boolean }> {
     const at = before && ((await this.prisma.message.findFirst({ where: { id: before, channelId: thread.id }, select: { timestamp: true } }))?.timestamp ?? snowflakeDate(before))
     const carrier = await this.hub.boards.carrierOf(thread.id)
     const found = await this.prisma.message.findMany({
-      where: { channelId: thread.id, type: { in: SAID }, AND: [...(carrier ? [{ id: { not: carrier } }] : []), ...(before && at ? [{ timestamp: { lte: at }, NOT: { timestamp: at, id: { gte: before } } }] : [])] },
+      where: { channelId: thread.id, type: { in: SAID }, AND: [...without.map(({ since, until }) => ({ NOT: { timestamp: { gte: new Date(since), ...(until !== null && { lte: new Date(until) }) } } })), ...(carrier ? [{ id: { not: carrier } }] : []), ...(before && at ? [{ timestamp: { lte: at }, NOT: { timestamp: at, id: { gte: before } } }] : [])] },
       orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: limit + 1,
     })
     const rows = found.slice(0, limit)
