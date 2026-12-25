@@ -70,6 +70,8 @@ export class TalkLoop {
   private unfinishedSince = 0
   private muting: NodeJS.Timeout | null = null
   private held = false
+  /** After a hold, until his next word: a pause heard now is still the one of before. */
+  private backIn = false
   /** He has heard a question since his last turn. */
   private asked = false
   /** The reply is silent and waits for what he says: `left` seconds of it, where it is whole. */
@@ -124,6 +126,7 @@ export class TalkLoop {
     // The full stop of the turn before, heard only as he speaks again.
     if (!this.words.length && !/[\p{L}\p{N}]/u.test(word)) return
     this.words.push(word)
+    this.backIn = false
     this.unfinishedSince = 0
     // "Mm hum" comes as two.
     if ((this.sounds || this.silenced) && (this.words.length >= 2 || word.length > 3) && !ALONG.test(this.words.join(' '))) this.cutIn()
@@ -138,8 +141,9 @@ export class TalkLoop {
 
   onFinished(p: number) {
     this.finished = this.finished * 0.6 + p * 0.4
-    if (!this.words.length) {
+    if (!this.words.length || this.backIn) {
       this.ending = false
+      this.finished = 0
       return
     }
     // He speaks again: 0 comes at once, his next word only later.
@@ -165,6 +169,7 @@ export class TalkLoop {
   hold(on: boolean) {
     if (this.stopped || this.held === on) return
     this.held = on
+    this.backIn = !on
     this.ending = false
     this.finished = 0
     if (this.words.length) this.endIn(BACK_IN_MS)
@@ -178,6 +183,7 @@ export class TalkLoop {
   goOnWith(words: string[], held: boolean) {
     this.words = words
     this.held = held
+    this.backIn = true
     this.endIn(BACK_IN_MS)
   }
 
@@ -223,6 +229,7 @@ export class TalkLoop {
     }
     this.unfinishedSince = 0
     this.words = []
+    this.backIn = false
     this.finished = 0
     this.ending = false
     this.waiting = true

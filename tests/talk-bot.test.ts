@@ -883,7 +883,12 @@ test('on hold his sentence stays open, muted and past every wait; he sees it, go
     expect(await mine()).toEqual([])
     room.send({ op: 'keep', on: false })
     mute(false)
-    await wait(200)
+    // The quiet after it is still the pause of before, and the hearing says so with every frame of it.
+    for (let i = 0; i < 20; i++) {
+      await wait(80)
+      ears!.finished(1)
+    }
+    expect(await mine()).toEqual([])
     says('green.')
     await posted('Varnish the door green.')
     expect(await mine()).toEqual(['Varnish the door green.'])
