@@ -2054,7 +2054,11 @@ class Store {
       if (epoch !== this.accountEpoch || !now || !history.valid()) return
       const last = old.at(-1)!.id, end = page.hasMore ? page.messages.at(-1)?.id : last
       if (!end) return
-      const { rows, latest } = this.acceptHistory(channelId, page.messages.filter((m) => !snowflakeGt(m.id, last)), now, history.changed)
+      // Those that left the list meanwhile (Jump to present, a jump elsewhere) stay away: put back, they would stand
+      // before the newest page as if nothing lay between.
+      const asked = new Set(old.map((m) => m.id)), first = now.list.find((m) => asked.has(m.id))?.id
+      if (!first) return
+      const { rows, latest } = this.acceptHistory(channelId, page.messages.filter((m) => !snowflakeGt(m.id, last) && !snowflakeGt(first, m.id)), now, history.changed)
       // The hub's word on all of them: what it has no more goes, and one deleted here meanwhile does not come back.
       const told = new Set([...rows, ...old.filter((m) => !snowflakeGt(m.id, end))].map((m) => m.id))
       const list = mergeById(latest.filter((m) => !told.has(m.id)), rows)

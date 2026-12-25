@@ -174,6 +174,26 @@ test.each(['edited and deleted', 'one deleted live meanwhile', 'no answer', 'all
   if (kind !== 'one deleted live meanwhile') expect(s.data.messages['8']!.gaps).toEqual([{ after: '13', before: '40' }])
 })
 
+test.each(['all of it', 'its first half', 'all of it, for a place further up'] as const)('what left the list while the rows from this device are asked for again stays away: %s', async kind => {
+  const s = thread()
+  s.data.messages['8'] = { list: [row('11', 'One'), row('12', 'Two'), row('13', 'Three'), row('14', 'Four')], loading: false, hasMore: true, staleFrom: '14', kept: true }
+  vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: [row('40', 'New')], hasMore: true })
+  const gate = Promise.withResolvers<Awaited<ReturnType<typeof api.messagesAfter>>>()
+  vi.spyOn(api, 'messagesAfter').mockReturnValueOnce(gate.promise)
+  await s.loadMessages('8', { refresh: true, inPlace: true })
+  const now = s.data.messages['8']!
+  if (kind === 'all of it') s.toPresent('8', undefined)
+  else if (kind === 'its first half') s.data.messages['8'] = { ...now, list: now.list.slice(2), hasMore: true }
+  else s.data.messages['8'] = { ...now, list: [row('5', 'Far up'), row('40', 'New')], gaps: [{ after: '5', before: '40' }] }
+  const { hasMore, gaps } = s.data.messages['8']!
+  gate.resolve({ messages: [row('11', 'One'), row('12', 'Two'), row('13', 'Changed', 50), row('14', 'Four')], hasMore: true })
+  await new Promise(done => setTimeout(done))
+  expect(s.data.messages['8']!.list.map(m => m.content)).toEqual(kind === 'all of it' ? ['New'] : kind === 'its first half' ? ['Changed', 'Four', 'New'] : ['Far up', 'New'])
+  // What it left out is asked for as he comes to it: earlier ones, or the hole.
+  expect(s.data.messages['8']).toMatchObject({ hasMore })
+  expect(s.data.messages['8']!.gaps).toEqual(gaps)
+})
+
 test.each(['some of them', 'all of them', 'none'] as const)('older messages came into a chat this device kept whole: the newest page has %s', async kind => {
   const s = thread(), old = Array.from({ length: 60 }, (_, i) => row(String(100 + i), `Old ${i}`)), short = [row('200', 'One'), row('201', 'Two')]
   s.data.messages['8'] = { list: short, loading: false, hasMore: false, staleFrom: '201', kept: true }
