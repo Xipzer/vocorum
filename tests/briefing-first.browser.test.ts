@@ -244,6 +244,27 @@ test.skipIf(!behaviour || !kit)('a desktop: the section that asks is above the t
   await p.context().close()
 }, 90_000)
 
+for (const [width, height] of [[393, 852], [744, 1133]] as const) inBoth(`a question has the width of its card, badge and Skip under it on a phone, and two notices stand as far apart as the rest (${width} wide)`, async (app, mode) => {
+  const id = own(`first-width-${width}`, mode), words = spec(id, `The width of a question (${width}, ${mode})`)
+  words.callouts.push({ tone: 'info', title: 'Not tried yet', text: 'The lamp at the old mill.' })
+  await publish(id, words)
+  const p = await f.page({ width, height }, {}, { ...app, touch: true })
+  await open(p, words.title, true)
+  const item = card(p, 'credit'), title = await box(item.locator('.vk-card-title')), badge = await box(item.locator('.vk-badge').first()), skip = await box(item.getByRole('button', { name: 'Skip' })), head = await box(item.locator('.vk-card-head'))
+  const middle = (b: Box) => b.y + b.height / 2
+  expect(Math.abs(middle(badge) - middle(skip)), 'badge and Skip in one row').toBeLessThanOrEqual(2)
+  if (width < 600) {
+    expect(title.width).toBeGreaterThanOrEqual(head.width - 1)
+    expect(badge.y).toBeGreaterThanOrEqual(foot(title))
+  } else expect(Math.abs(middle(title) - middle(badge)), 'one row where there is room').toBeLessThanOrEqual(2)
+  const [one, two] = await inPage(p).locator('.vk-callout').all(), next = await box(inPage(p).locator('.vk-brief-sec').first())
+  const upper = await box(one!), lower = await box(two!)
+  expect(lower.y - foot(upper)).toBeCloseTo(14, 0)
+  expect(next.y - foot(lower), 'a section begins further down').toBeGreaterThan(14)
+  expect(await inPage(p).locator('html').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await p.context().close()
+}, 90_000)
+
 inBoth('a Briefing with nothing to answer reads as a report: tiles first, and no answers bar', async (app, mode) => {
   const report = await publish(own('first-report', mode), spec(own('first-report', mode), `Only a report (${mode})`, { asks: false }))
   const p = await f.page('phone', {}, app)

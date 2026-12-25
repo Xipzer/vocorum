@@ -827,6 +827,7 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
    kit.js puts the tiles after the last section that asks while there is something to answer. */
 .vk-brief { display: flex; flex-direction: column; gap: 14px; }
 .vk-brief [hidden] { display: none !important; }
+.vk-brief > .vk-callout { margin: 0; }
 /* Nothing in a Briefing is wider than the page. A table's cells keep to one line, and "What happens next" made a phone's
    page 630 wide in 440, so two fingers slid it sideways and left it there. */
 .vk-brief { overflow-wrap: anywhere; }
@@ -844,6 +845,11 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-brief-grid > .vk-brief-item { display: block; break-inside: avoid; margin: 0 0 14px; }
 .vk-brief-item .vk-card-head { gap: 8px; }
 .vk-brief-item .vk-card-head > .vk-card-title { flex: 0 1 auto; overflow-wrap: anywhere; }
+/* On a phone a question has the row to itself, its badge and Skip the next one: beside them it had a third of the width. */
+@media (max-width: 599px) {
+  .vk-brief-item .vk-card-head { flex-wrap: wrap; row-gap: 2px; }
+  .vk-brief-item[data-asks] .vk-card-head > .vk-card-title { flex-basis: 100%; }
+}
 .vk-brief-body { display: flex; flex-direction: column; gap: 10px; }
 .vk-brief-body p { margin: 0; }
 .vk-brief-body ul { margin: 0; padding-left: 18px; }
