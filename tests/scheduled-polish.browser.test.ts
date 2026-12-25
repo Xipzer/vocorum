@@ -85,10 +85,10 @@ test.skipIf(!behaviour)('the drawer keeps its layout: sections, one row each, wh
   expect(new Set(rights).size).toBe(1)
   // How often in words, the schedule as written on hover; Kimaki's usual "planned" is not said.
   const meta = (text: string) => rows(p).filter({ hasText: text }).locator('.routine-meta')
-  expect(await meta('Weekly summary').textContent()).toBe('every Monday 09:00 UTC')
+  expect(await meta('Weekly summary').textContent()).toMatch(/^(Mon|Sun|Tues)days at \d\d:\d\d$/)
   expect(await meta('Weekly summary').getAttribute('title')).toBe('0 9 * * 1 (UTC)')
-  expect(await meta('heartbeat').textContent()).toBe('every 30 minutes')
-  expect(await meta('rerun the slow').textContent()).toMatch(/^once, \d+ \w+ \d\d:\d\dpaused$/)
+  expect(await meta('heartbeat').textContent()).toBe('Every 30 minutes')
+  expect(await meta('rerun the slow').textContent()).toMatch(/^Once, \d+ \w+ \d\d:\d\dpaused$/)
   // Paused: a quiet pill with the pause mark, and the row in the muted colour.
   const paused = rows(p).filter({ hasText: 'rerun the slow' })
   expect(await paused.getAttribute('class')).toContain('paused')

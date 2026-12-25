@@ -157,7 +157,7 @@ test.skipIf(!behaviour)('a routine with no next time says how often in words, on
     await rows.nth(1).waitFor()
     for (const words of await rows.allInnerTexts()) {
       expect(words).not.toContain('*')
-      expect(words.match(/every 30 minutes/g)).toHaveLength(1)
+      expect(words.match(/Every 30 minutes/g)).toHaveLength(1)
     }
   } finally { await p.context().close() }
 }, 60_000)
@@ -270,5 +270,21 @@ test.skipIf(!behaviour)('a sheet redrawn while it slides away does not come back
     await field.fill('At the allotment')
     await dialog.getByRole('button', { name: 'Save' }).tap()
     await expect.poll(() => sheets.count(), { timeout: 4000 }).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a routine\'s hours are those of the device, not of the computer it runs on', async () => {
+  const p = await phone()
+  try {
+    // Noon UTC tomorrow, daily; what the device calls that is asked of the page itself.
+    const next = new Date(Math.ceil(Date.now() / 86_400_000) * 86_400_000 + 12 * 3_600_000).toISOString()
+    await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: [{ id: 'Tidy', prompt: 'Tidy', schedule: '0 12 * * * (UTC)', channel_id: f.demo.kimaki.id, thread_id: null, agent: null, model: null, next_run: next, status: 'planned' }] }] } }))
+    await f.go(p, '#/channels')
+    await p.locator('.user-panel .agents-button').tap()
+    await p.getByRole('tab', { name: 'Scheduled' }).tap()
+    const words = p.locator('.routine-meta').first()
+    await words.waitFor()
+    const here = await p.evaluate((at) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }, next)
+    expect(await words.innerText()).toBe(`Every day at ${here}`)
   } finally { await p.context().close() }
 }, 60_000)

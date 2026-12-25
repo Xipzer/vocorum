@@ -2220,7 +2220,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                     </span>
                     <span className="reminder-text">{r.prompt}</span>
                     <span className="routine-meta" title={r.schedule}>
-                      {Number.isFinite(next) && cadence(r.schedule)}
+                      {Number.isFinite(next) && cadence(r.schedule, undefined, next)}
                       {state && (
                         <span className="routine-state">
                           {state === 'paused' && <Icon name="pause" size={10} />}
