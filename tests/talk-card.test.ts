@@ -39,16 +39,38 @@ test('the card fails in the middle of an answer: that sentence and the next come
   await waitFor(async () => (await voice('e', now()))[0] === CARD)
 })
 
-test('a card that never starts is said once however often it is tried, and one that hangs is not waited for', async () => {
+test('a card that never starts is said once, however often it is tried', async () => {
   const told: string[] = []
   let tries = 0
   const none = cardFirst(async () => { tries++; throw new Error('there is none') }, says(PROCESSOR), { againMs: 10, say: (line) => told.push(line) })
   await none.start()
   await waitFor(() => tries > 3)
   expect(told).toHaveLength(1)
-  const hangs = cardFirst(async () => ({ voice: (_, signal) => new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('late')))), end() {} }), says(PROCESSOR), { lateMs: 30, say() {} })
-  await hangs.start()
-  expect([...(await hangs.voice('a', now()))]).toEqual([PROCESSOR])
+})
+
+/** It answers after `ms`, or never. */
+const takes = (ms: number | null): Voice => (_, signal) => new Promise((yes, no) => {
+  if (ms !== null) setTimeout(() => yes(Float32Array.of(CARD)), ms)
+  signal.addEventListener('abort', () => no(new Error('late')))
+})
+
+test('a card that never answers: he waits once, for the limit, and what stands in line behind it not again', async () => {
+  const told: string[] = [], asked: string[] = []
+  let ended = 0
+  const { start, voice } = cardFirst(async () => ({ voice: (text, signal) => (asked.push(text), takes(null)(text, signal)), end: () => void ended++ }), says(PROCESSOR), { lateMs: 200, say: (line) => told.push(line) })
+  await start()
+  const began = performance.now()
+  const three = await Promise.all(['a', 'b', 'c'].map((text) => voice(text, now())))
+  expect(three.map((s) => s[0])).toEqual([PROCESSOR, PROCESSOR, PROCESSOR])
+  expect(performance.now() - began).toBeLessThan(390)
+  expect([asked, ended, told.length]).toEqual([['a'], 1, 2])
+})
+
+test('a sentence that waits in line for longer than the limit is still the card\'s', async () => {
+  const { start, voice } = cardFirst(async () => ({ voice: takes(120), end() {} }), says(PROCESSOR), { lateMs: 300, say() {} })
+  await start()
+  const four = await Promise.all(['a', 'b', 'c', 'd'].map((text) => voice(text, now())))
+  expect(four.map((s) => s[0])).toEqual([CARD, CARD, CARD, CARD])
 })
 
 test('he speaks over it: the card is not given up for that, and nothing is said in its place', async () => {
@@ -57,6 +79,7 @@ test('he speaks over it: the card is not given up for that, and nothing is said 
   await start()
   const stop = new AbortController()
   const said = voice('a', stop.signal)
+  await new Promise((resolve) => setTimeout(resolve, 20))
   stop.abort()
   await expect(said).rejects.toThrow('stopped')
   expect([ended, asked]).toEqual([0, 0])

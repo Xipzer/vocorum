@@ -6,7 +6,9 @@ import { log } from './libs.ts'
 import type { Voice } from './mouth.ts'
 
 const AGAIN_MS = 10 * 60_000
-const LATE_MS = 10_000
+/** A card that hangs is silence for him, so no longer than a healthy one needs: under a load of 90 a very long sentence
+ *  took it 1.1 s at the most, and 15% more with another program on the card. The processor then needs about 0.7 s. */
+const LATE_MS = 3_000
 
 export function cardFirst(open: () => Promise<{ voice: Voice; end(): void }>, processor: Voice, { againMs = AGAIN_MS, lateMs = LATE_MS, say = log as (line: string) => void } = {}) {
   let card: Awaited<ReturnType<typeof open>> | null = null
@@ -27,17 +29,24 @@ export function cardFirst(open: () => Promise<{ voice: Voice; end(): void }>, pr
       without((error as Error).message)
     }
   }
-  const voice: Voice = async (text, signal) => {
-    const on = card
-    if (on) {
+  // One after another, so that a sentence has its time from its own turn on.
+  let line: Promise<unknown> = Promise.resolve()
+  const byCard = (text: string, signal: AbortSignal): Promise<Float32Array | null> => {
+    const turn = line.then(async () => {
+      const on = card
+      if (!on) return null
+      signal.throwIfAborted()
       try {
         return await on.voice(text, AbortSignal.any([signal, AbortSignal.timeout(lateMs)]))
       } catch (error) {
         if (signal.aborted) throw error
         if (card === on) without((error as Error).message)
+        return null
       }
-    }
-    return processor(text, signal)
+    })
+    line = turn.catch(() => {})
+    return turn
   }
+  const voice: Voice = async (text, signal) => (card && (await byCard(text, signal))) || processor(text, signal)
   return { start, voice }
 }

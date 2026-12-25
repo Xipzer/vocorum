@@ -81,7 +81,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
         if (line) resolve(Number(line[1]))
       })
     })
-    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill() }
+    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill('SIGKILL') }
   }
   const startCardVoice = async () => {
     if (!hasCardVoice(at.best)) {
