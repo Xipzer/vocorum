@@ -201,6 +201,25 @@ test('by itself: switched off or ended while the model writes, nothing goes out'
   } finally { await p.stop() }
 })
 
+test('by itself: switched off and on again while another pass is being answered, it is answered in its turn, and nobody is called', { timeout: 60_000 }, async () => {
+  const first = await talking('In front', 'the port is 4100'), p = await talking('Behind', 'the port is 4200')
+  let write = (_: string) => {}
+  sam.t.config.passes!.answers = { url: first.model.url, model: 'made-up' }
+  first.model.say = (words) => (words.includes('4200') ? Promise.resolve('4200') : new Promise((r) => { write = r }))
+  try {
+    await ask(mia, first.chat, first.id, 'port?')
+    await waitFor(() => first.model.asked.length === 1)
+    await ask(mia, p.chat, p.id, 'port?')
+    await waitFor(async () => (await p.question())?.state === 'thinking')
+    alerts.length = 0
+    await p.by(false)
+    await p.by(true)
+    write('4100')
+    await waitFor(async () => (await p.question()).state === 'answered', { timeout: 30_000 })
+    expect(alerts).toEqual([])
+  } finally { await p.stop(); await first.stop() }
+})
+
 test('by itself only where a model is set; six rounds without a person, then a pause', { timeout: 120_000 }, async () => {
   const p = await used('Rounds')
   expect((await post(sam.owner, `/client/passes/${p.pass.id}`, { by_itself: true }, 'PATCH')).status).toBe(409)

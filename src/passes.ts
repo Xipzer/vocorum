@@ -349,6 +349,8 @@ export class Passes {
       await this.turn(pass, async () => {
         const a = this.asks.get(id), p = this.passes.get(pass)
         if (a?.state !== 'thinking' || !p || p.endedAt) return
+        // Broken off is not unanswered: nobody is called, and the next look asks again.
+        if (stop.signal.aborted) return
         const answer = p.byItself && text ? masked(text).slice(0, PASS_LIMITS.answer) : null
         await this.put('asks', answer ? { ...a, state: 'answered', byItself: true, answer, endedAt: Date.now() } : { ...a, state: 'waits', reason: away ? 'away' : 'unsaid' })
         if (answer) return this.note(p.id, { what: 'answered', text: answer })
