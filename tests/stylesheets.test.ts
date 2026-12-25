@@ -363,3 +363,17 @@ test('a place counted from the end names the elements it counts', () => {
   const bare = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[\s>+~,(])\*?:nth-last-(?:child|of-type)[^{;]*\{/gm)].map((m) => `${file}: ${m[0].trim()}`))
   expect(bare).toEqual([])
 })
+
+test('a height of the keyboard is known only to what asks for it', () => {
+  // Written at each of its moves. One that is inherited has every element under it styled again: on the root the whole
+  // page, 190 to 250 ms of its time on an iPhone, before the message box could set off. How long the keyboard takes and
+  // by which curve are the same at every move, and are inherited.
+  const read = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
+  const app = fs.readFileSync(path.resolve(dir, '../../apps/desktop/src-tauri/photos/ios/Sources/Keyboard.swift'), 'utf8')
+  const passed = [...read('pass-down.ts').matchAll(/'(--kb-[\w-]+)'/g)]
+  const written = [app, ...files.filter((f) => /\.tsx?$/.test(f)).map(read)].flatMap((text) => [...text.matchAll(/setProperty\(\s*'(--kb-[\w-]+)'/g)])
+  const alone = new Set(listed.flatMap((f) => [...read(f).matchAll(/@property\s+(--kb-[\w-]+)\s*\{[^}]*inherits:\s*false/g)].map((m) => m[1]!)))
+  const names = new Set([...written, ...passed].map((m) => m[1]!).filter((name) => !['--kb-duration', '--kb-curve'].includes(name)))
+  expect(names.size).toBeGreaterThan(2)
+  expect([...names].filter((name) => !alone.has(name))).toEqual([])
+})
