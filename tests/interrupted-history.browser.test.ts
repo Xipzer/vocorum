@@ -130,7 +130,7 @@ check('a current history failure still offers Retry and preserves the anchor on 
     await release()
     expect(await errors.count()).toBe(1)
     expect.soft(await y()).toBeCloseTo(at, 0)
-    await errors.evaluate(el => el.closest('button')!.click())
+    await errors.evaluate(el => el.closest('.not-loaded')!.querySelector('button')!.click())
     await pane.locator(`#m-${notes[95]}`).waitFor({ state: 'attached', timeout: 2000 })
     expect(await errors.count()).toBe(0)
     expect(await y()).toBeCloseTo(at, 0)
