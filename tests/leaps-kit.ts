@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core'
 
 /** One moment in which things leapt: the outermost of them, by how far, and how many in all went along. */
 export type Leap = { at: number; x: number; y: number; what: string; count: number }
-type State = { found: Leap[]; frames: number; stop: () => void }
+type State = { found: Leap[]; frames: number; /** It found the leap planted for it. */ open: boolean; stop: () => void }
 
 /** From now on, until `leaps` asks: whatever of `within` he sees, each thing by itself, frame by frame. `kept`: he scrolls
  *  nothing meanwhile, so a list that scrolls by itself (a chat kept at its end) moves its rows like anything else. */
@@ -12,11 +12,26 @@ export const watchLeaps = (page: Page, within = 'body', kept = false) => page.ev
 /** The same from the page's first drawing on: before it is opened. */
 export const watchOpening = (page: Page, within = 'body') => page.addInitScript(recorder, { within, kept: false })
 
-export const leaps = (page: Page) => page.evaluate(() => {
-  const s = (window as unknown as { leaps: State }).leaps
-  s.stop()
-  return { found: s.found, frames: s.frames }
-})
+/** What leapt since. The eye is tried at the end of every watch, in the same page: a leap of the kit's own must be found, or
+ *  this fails. An eye that never opened finds nothing, and that looked like a page in which all is well. */
+export async function leaps(page: Page) {
+  const { found, frames, open } = await page.evaluate(async () => {
+    const s = (window as unknown as { leaps: State }).leaps, planted = document.createElement('i'), frames = s.frames
+    planted.dataset['planted'] = ''
+    planted.style.cssText = 'position: fixed; left: 8px; top: 8px; width: 8px; height: 8px; z-index: 2147483647; pointer-events: none; transition: none; animation: none'
+    document.body.append(planted)
+    const frame = () => new Promise((done) => requestAnimationFrame(done))
+    for (let n = 0; n < 60 && !s.open; n++) {
+      planted.style.top = `${n % 2 ? 8 : 48}px`
+      for (let i = 0; i < 5 && !s.open; i++) await frame()
+    }
+    planted.remove()
+    s.stop()
+    return { found: s.found, frames, open: s.open }
+  })
+  if (!frames || !open) throw new Error(`The eye for leaps was shut: ${frames ? 'it did not find the leap planted for it' : 'it looked at no frame'}. What it did not find proves nothing.`)
+  return { found, frames }
+}
 
 function recorder({ within, kept }: { within: string; kept: boolean }) {
   const w = window as unknown as { leaps?: State }
@@ -45,7 +60,7 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
     for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') { const box = up.getBoundingClientRect(); if (y < box.top || y > box.bottom) return false }
     return !top || el.contains(top) || top.contains(el) || getComputedStyle(el).pointerEvents === 'none'
   }
-  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, stop: () => { running = false; document.removeEventListener('input', types, true) } }
+  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true) } }
   let columns = document.querySelectorAll('.app > .side-panel').length
   let running = true, ledBefore: Element[] = [], drawnBefore: Element[] = []
   // Read once the frame is done: what the page puts right as it hears of new sizes comes after a frame's own callbacks, and
@@ -67,7 +82,7 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
       if (a.effect.target && frames.some((k) => DRAWN.some((m) => m in k))) drawn.push(a.effect.target)
     }
     const now = new Map<Element, Seen>(), scrolls = new Map<Element, number>(), high = innerHeight, wide = innerWidth
-    if (document.body) for (const root of document.querySelectorAll(within)) for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (document.body) for (const root of document.querySelectorAll(`${within}, [data-planted]`)) for (const el of [root, ...root.querySelectorAll('*')]) {
       if (el.closest('svg') && el.localName !== 'svg') continue
       const up = el.parentElement, scroll = up ? (scrolls.get(up) ?? 0) + up.scrollTop : 0
       scrolls.set(el, scroll)
@@ -94,6 +109,7 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
         moving.set(el, go)
       } else if (m) {
         moving.delete(el)
+        if (el instanceof HTMLElement && 'planted' in el.dataset) { state.open ||= !m.led && Math.abs(m.y) > 2; continue }
         // Over in up to three frames: nobody followed it.
         if (!m.led && m.frames <= 3 && (Math.abs(m.x) > 2 || Math.abs(m.y) > 2) && performance.now() - typed > 700 && seen(el)) leapt.push([el, m])
       }

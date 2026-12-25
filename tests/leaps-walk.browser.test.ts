@@ -29,7 +29,7 @@ afterAll(async () => {
 })
 
 type Found = { size: string; scene: string; press: string | null } & Leap
-const found: Found[] = [], missed: string[] = [], blind: string[] = []
+const found: Found[] = [], missed: string[] = []
 const pressed = new Set<string>(), said = new Set<string>()
 
 async function opened(scene: Scene, size: Size, watch: boolean) {
@@ -66,12 +66,6 @@ const buttons = (p: Page, box: string) => p.evaluate((within) => {
     return [{ at, key: `${kind} ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').replace(/\d+/g, '0').slice(0, 40)}` }]
   })
 }, box)
-/** What leapt; that it was looked at at all is asked too, or an eye that never opened finds nothing. */
-const looked = async (p: Page) => {
-  const { found, frames } = await leaps(p)
-  if (frames < 10) blind.push(`${frames} frames`)
-  return found
-}
 const surface = (p: Page) => p.evaluate(() => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .side-panel, .overlay').length}`)
 
 async function walk(scene: Scene, size: Size) {
@@ -85,7 +79,7 @@ async function walk(scene: Scene, size: Size) {
   try {
     p = await opened(scene, size, true)
     await p.waitForTimeout(900)
-    say(null, await looked(p))
+    say(null, (await leaps(p)).found)
     for (let n = 0; n < 60; n++) {
       p ??= await opened(scene, size, false)
       const next = (await buttons(p, boxOf(scene))).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
@@ -97,7 +91,7 @@ async function walk(scene: Scene, size: Size) {
         await (size.touch ? button.tap({ timeout: 3000 }) : button.click({ timeout: 3000 }))
         // The press, the late answer, and what that asks for in its turn.
         await p.waitForTimeout(LATE * 2 + 600)
-        say(next.key, await looked(p))
+        say(next.key, (await leaps(p)).found)
         if ((await surface(p)) !== before) { await p.context().close(); p = null }
       } catch (e) {
         missed.push(`${size.id} ${scene.name} ${next.key}: ${String(e).split('\n')[0]}`)
@@ -132,6 +126,27 @@ test.skipIf(!ready)('a jump is seen, the same way as one move is not', async () 
   }
 }, 60_000)
 
+test.skipIf(!ready)('an eye that is shut says so, and is never taken for a page in which nothing leaps', async () => {
+  const p = await fold!.f.page('desktop')
+  try {
+    await p.setContent('<main>Words</main>')
+    // A page that draws no frame for it, and one whose clock a test holds.
+    await p.evaluate(() => { window.requestAnimationFrame = ((draw) => { const w = window as unknown as { held: number }; w.held = (w.held ?? 0) + 1; return w.held === 1 ? 0 : window.setTimeout(() => draw(0), 8) }) as typeof requestAnimationFrame })
+    await watchLeaps(p)
+    await p.waitForTimeout(100)
+    await expect(leaps(p)).rejects.toThrow('The eye for leaps was shut')
+    const held = await fold!.f.page('desktop')
+    await held.clock.setFixedTime(NOW)
+    await held.setContent('<main>Words</main>')
+    await watchLeaps(held)
+    await held.waitForTimeout(300)
+    expect((await leaps(held)).frames).toBeGreaterThan(5)
+    await held.context().close()
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 for (const size of SIZES.filter((s) => (onlySizes ? onlySizes.test(s.id) : s.id === 'desktop' || s.id === 'phone-390')))
   test.skipIf(!ready)(`nothing leaps at a press or an answer: ${size.id}`, async () => {
     for (const scene of SCENES) if (onlyScenes.test(scene.name) && (!scene.on || scene.on(size))) {
@@ -141,6 +156,7 @@ for (const size of SIZES.filter((s) => (onlySizes ? onlySizes.test(s.id) : s.id 
         fs.writeFileSync(path.join(out, `${size.id}.json`), JSON.stringify({ pressed: [...pressed], missed, found: found.filter((x) => x.size === size.id) }, null, 1))
       }
     }
-    expect(blind).toEqual([])
+    // A press or a view the eye was shut at counts as missed, and as no proof.
+    expect(missed.filter((x) => x.includes('The eye for leaps was shut'))).toEqual([])
     expect(found.filter((x) => x.size === size.id)).toEqual([])
   }, 3_600_000)
