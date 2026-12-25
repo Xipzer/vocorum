@@ -602,10 +602,15 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Res
   await expect.poll(() => (says('Move the hours'), hold.count())).toBe(1)
   expect(await page.locator('.figure-words').textContent()).toContain('Move the hours')
   const box = async (l: import('playwright-core').Locator) => (await l.boundingBox())!
-  expect((await box(hold)).height).toBeGreaterThanOrEqual(44)
+  // A row of its own over the others, in the middle, for a thumb: Hold and Resume lie on the same place, and nothing else moves.
+  const row = await box(page.locator('.talk-screen-controls')), place = await box(hold)
+  expect(place.height).toBeGreaterThanOrEqual(52)
+  expect(place.x + place.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0)
+  expect(row.y - (place.y + place.height)).toBeLessThan(2)
   await sent()
   await hold.click()
   await page.getByText('On hold', { exact: true }).first().waitFor()
+  expect([await box(resume), await box(page.locator('.talk-screen-controls'))]).toEqual([place, row])
   await expect.poll(async () => (await page.evaluate(() => (window as unknown as { sent: string[] }).sent)).length).toBe(2)
   expect(await sent()).toMatchObject([{ op: 'keep', on: true }, { op: 'state', self_mute: true }])
   says('Move the hours up')

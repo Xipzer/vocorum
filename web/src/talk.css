@@ -33,6 +33,7 @@
   }
   .talk-stage-state,
   .talk-stage-words,
+  .talk-screen-hold,
   .talk-screen-controls {
     animation: talk-rise var(--move) var(--pop-ease) var(--fast) backwards;
   }
@@ -45,7 +46,7 @@
   &[data-leaving]::before {
     animation: talk-ground-out var(--fast) var(--pop-ease) calc(var(--panel-out) - var(--fast)) both;
   }
-  &[data-leaving] :is(.talk-screen-top, .talk-stage-state, .talk-stage-words, .talk-screen-controls) {
+  &[data-leaving] :is(.talk-screen-top, .talk-stage-state, .talk-stage-words, .talk-screen-hold, .talk-screen-controls) {
     animation: talk-words-out calc(var(--panel-out) - var(--fast)) var(--pop-ease) forwards;
   }
   &[data-leaving]:not([data-circle]) .voice-figure {
@@ -149,32 +150,36 @@
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-/* Hold comes and goes with his open sentence: over the mic, so that no other button moves. */
-.talk-mic {
-  position: relative;
+/* Hold comes and goes with his open sentence: its row is always there, so nothing else moves. */
+.talk-screen-hold {
+  flex: none;
   display: grid;
+  place-items: center;
+  height: 56px;
+  margin-top: 4px;
 }
-.talk-hold {
-  position: absolute;
-  bottom: calc(100% + 12px);
-  left: 50%;
-  translate: -50%;
+.talk-screen-hold button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 96px;
-  height: 44px;
-  padding: 0 16px;
+  gap: 8px;
+  width: 220px;
+  height: 56px;
+  padding: 0;
   border: 0;
-  border-radius: 22px;
+  border-radius: 28px;
   background: var(--bg-4, #2e2f34);
   color: var(--text-strong);
-  font: 600 15px/20px var(--font);
-  white-space: nowrap;
+  font: 600 17px/22px var(--font);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.talk-hold.on {
+.talk-screen-hold button:active {
+  background: var(--fill-press);
+}
+.talk-screen-hold button.on {
   background: var(--accent);
   color: var(--accent-ink, #fff);
 }

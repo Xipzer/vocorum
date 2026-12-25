@@ -274,16 +274,16 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         <Words view={view} agent={call.agentName} />
         <Spoken view={view} agent={call.agentName} />
       </div>
+      <div className="talk-screen-hold">
+        {voice.open && (
+          <button className={voice.open.held ? 'on' : undefined} onClick={() => setHold(!voice.open!.held)}>
+            <Icon name={voice.open.held ? 'play' : 'pause'} size={22} />
+            {voice.open.held ? 'Resume' : 'Hold'}
+          </button>
+        )}
+      </div>
       <div className="talk-screen-controls">
-        <span className="talk-mic">
-          {voice.open && (
-            <button className={`talk-hold${voice.open.held ? ' on' : ''}`} onClick={() => setHold(!voice.open!.held)}>
-              <Icon name={voice.open.held ? 'play' : 'pause'} size={20} />
-              {voice.open.held ? 'Resume' : 'Hold'}
-            </button>
-          )}
-          <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
-        </span>
+        <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
         <HoldButton action={speaker} />
         <SpeedButton className="talk-screen-control" />
         <button className="talk-screen-stop" onClick={leave}>
