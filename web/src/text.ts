@@ -233,7 +233,7 @@ export const pageStep = (el: HTMLElement) => el.clientHeight * 0.875
 
 /** A fold's own transition ended or was cut short, and none took its place (folded and unfolded again half way). */
 export const foldEnded = ({ target, currentTarget }: { target: EventTarget; currentTarget: Element }) =>
-  target === currentTarget && !currentTarget.getAnimations().length
+  target === currentTarget && !currentTarget.getAnimations().some((a) => a instanceof CSSTransition)
 
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).

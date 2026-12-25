@@ -186,27 +186,6 @@
 /* The open page's sections, nested under it as Discord's: one track under the page's icon, the
    beam on it beside the section in view, sliding from one to the next. The text is the page
    row's own size at its regular weight, at the x of the page's own label; no fills. */
-.settings-subnav-wrap {
-  display: grid;
-  grid-template-rows: 1fr;
-}
-/* Opened by picking its page (not as settings opens): its height grows, then it fades in. */
-.settings-subnav-wrap.opening {
-  animation: settings-sub-open var(--settings-sub-open) var(--ease-out);
-}
-.settings-subnav-wrap.opening > .settings-subnav {
-  animation: settings-sub-fade var(--settings-sub-fade) var(--ease-out) var(--settings-sub-wait) both;
-}
-@keyframes settings-sub-open {
-  from {
-    grid-template-rows: 0fr;
-  }
-}
-@keyframes settings-sub-fade {
-  from {
-    opacity: 0;
-  }
-}
 .settings-subnav {
   position: relative;
   display: flex;
@@ -214,9 +193,10 @@
   gap: var(--set-sub-gap);
   min-height: 0;
   overflow: hidden;
-  /* Close under the page row (its own gap taken back), and the page rows' gap after. */
-  margin: calc(-1 * var(--set-nav-gap)) 0 var(--set-nav-gap);
-  padding: var(--set-sub-pad) 0;
+  /* Close under the page row (its own gap is part of the room over them), and the page rows' gap after. */
+  --sub-top: calc(var(--set-sub-pad) - var(--set-nav-gap));
+  margin-bottom: var(--set-nav-gap);
+  padding: var(--sub-top) 0 var(--set-sub-pad);
 }
 .settings-subnav::before,
 .settings-beam {
@@ -226,13 +206,13 @@
   width: var(--settings-beam-w);
 }
 .settings-subnav::before {
-  top: var(--set-sub-pad);
+  top: var(--sub-top);
   bottom: var(--set-sub-pad);
   border-radius: calc(var(--settings-beam-w) / 2);
   background: var(--line-strong);
 }
 .settings-beam {
-  top: var(--set-sub-pad);
+  top: var(--sub-top);
   height: var(--set-beam-h);
   border-radius: var(--settings-beam-w);
   background: var(--settings-highlight);

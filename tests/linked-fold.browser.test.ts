@@ -249,7 +249,7 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   expect(mark.x + mark.width).toBeLessThanOrEqual(line.x + line.width - 7.5)
   expect(Math.abs(mark.y + mark.height / 2 - (line.y + line.height / 2))).toBeLessThanOrEqual(0.5)
 
-  const folded = await places(page)
+  const folded = await settled(page)
   await chip(page).click()
   await expect.poll(() => linked(page).allTextContents()).toEqual(['Sign the Mac build', 'Windows installer smoke testliaison', 'Refresh the docs screenshots', 'Release notes pageliaison', '3 more linked'])
   expect(await chip(page).getAttribute('aria-expanded')).toBe('true')
@@ -284,7 +284,7 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   await expect.poll(() => chip(page).textContent()).toBe('7')
   expect(await chip(page).getAttribute('aria-expanded')).toBe('false')
   expect(await linked(page).count()).toBe(0)
-  expect(await moved(page, folded)).toEqual([])
+  await expect.poll(() => moved(page, folded)).toEqual([])
 
   // The row grows (its thread is given a role line): the count stays on its middle.
   const role = (text: string | null) => page.evaluate(async ([id, text]) => {
@@ -351,7 +351,7 @@ test.skipIf(!behaviour)('a resting pointer peeks at the linked sessions beside t
   await open(page, ROWS[2]!)
   await expect.poll(() => chip(page).textContent()).toBe('7')
   await page.mouse.move(900, 600)
-  const before = await places(page)
+  const before = await settled(page)
   await chip(page).hover()
   // Not at once: a pointer passing over shows nothing.
   await page.waitForTimeout(150)

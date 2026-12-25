@@ -15,7 +15,7 @@ import { mayStopBackground, stopBackground, useThreadBackground } from './backgr
 import { handling } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Waits } from './WaitRing.tsx'
-import { Fold } from './WaitSection.tsx'
+import { Fold } from './Fold.tsx'
 import { workName } from './work-names.ts'
 export { legacyOutcome } from './job-outcome.ts'
 

@@ -15,6 +15,7 @@ import { hubAway } from './writes.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
+import { useRowsGlide } from './rows-glide.ts'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -433,6 +434,7 @@ export function RolesPage({ state }: { state: HubState }) {
   // The order he asked for, shown until the hub has answered.
   const [moving, setMoving] = useState<string[] | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  useRowsGlide(panel, editing)
   const editorReturn = useEditorReturn()
   const edit = (id: string) => { editorReturn.leave(panel.current); setEditing(id) }
   const feedback = useFeedback()

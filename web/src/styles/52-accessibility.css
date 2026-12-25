@@ -131,9 +131,6 @@ html[data-motion='reduce'] {
   --card-out: 0ms;
   --settings-in: 0ms;
   --settings-out: 0ms;
-  --settings-sub-open: 0ms;
-  --settings-sub-fade: 0ms;
-  --settings-sub-wait: 0ms;
   --confirm-out: 0ms;
   --menu-in: 0ms;
   --tip-in: 0ms;

@@ -43,6 +43,7 @@ import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { useRowLight } from './arrivals.ts'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
+import { restTop, useRowsGlide } from './rows-glide.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { pageAt } from './pages.tsx'
 import { ShellMark, useLeftShells } from './TerminalPage.tsx'
@@ -394,7 +395,7 @@ function Tree({ children }: { children: React.ReactNode }) {
       const elbow = last && getComputedStyle(last, '::before')
       // Two into the bend, where the two lines are still one: further down the trunk would stand out of the curve.
       const bend = Math.max(4, parseFloat(elbow?.borderBottomLeftRadius.split(' ').at(-1) ?? '') - 2 || 0)
-      const height = last && elbow ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + parseFloat(elbow.height) - bend || 0 : 0
+      const height = last && elbow ? restTop(last) - restTop(el) + parseFloat(elbow.height) - bend || 0 : 0
       // Written here, not drawn: the line is right in the frame its rows change in.
       trunk.current!.style.height = `${height}px`
     }
@@ -1850,7 +1851,7 @@ function useListSearch(scope: string) {
         const box = row.getBoundingClientRect()
         if (box.bottom <= view.top || !box.height) continue
         if (box.top >= view.bottom) break
-        rows.set(row.dataset['nav']!, box.top - view.top)
+        rows.set(row.dataset['nav']!, restTop(row) - view.top)
       }
     }
     anchors.current.set(key, rows)
@@ -1878,7 +1879,7 @@ function useListSearch(scope: string) {
         if (was === undefined) continue
         const box = row.getBoundingClientRect()
         if (!box.height) continue
-        const shift = box.top - top - was
+        const shift = restTop(row) - top - was
         if (Math.abs(shift) < Math.abs(offsets.get(id) ?? Infinity)) offsets.set(id, shift)
       }
       const shifts = [...offsets.values()].sort((a, b) => a - b)
@@ -1933,6 +1934,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
   }, [scope])
   // Threads rise and arrive by themselves: what he is looking at stays where it is.
   useScrollAnchor(listRef, `${scope}:${q}`)
+  useRowsGlide(listRef, `${scope}:${q}`)
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
@@ -1980,8 +1982,8 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
     const view = list.getBoundingClientRect()
     const box = older.getBoundingClientRect()
     const delta = saved.centre !== undefined
-      ? box.top + box.height / 2 - view.top - saved.centre
-      : Math.min(0, saved.block.getBoundingClientRect().top - view.top - (parseFloat(getComputedStyle(list).paddingTop) || 0))
+      ? restTop(older) + box.height / 2 - view.top - saved.centre
+      : Math.min(0, restTop(saved.block) - view.top - (parseFloat(getComputedStyle(list).paddingTop) || 0))
     if (Math.abs(delta) >= 1) scrollList(list, () => { list.scrollTop += delta })
     older.focus({ preventScroll: true })
   }, [showOlder])

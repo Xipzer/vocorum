@@ -1,47 +1,11 @@
 // A part of the list over a thread's message box (send-way.css): the queue, the jobs, the subagents, the background
 // shells, and any later one. Each has the same line over it, the same heading, and the same air round it, so none of
 // them places itself. The whole heading folds and opens it; what is chosen there is his, on all his devices (open-lists.ts).
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { OPEN_AT_FIRST, type OpenList } from '../../src/open-lists.ts'
+import { Fold } from './Fold.tsx'
 import { Icon } from './icons.tsx'
 import { store, useStore } from './store.ts'
-import { foldEnded } from './text.ts'
-
-/** What opens under its row or heading and folds back into it. It stays drawn while it folds away, then leaves the tree. */
-export function Fold({ open, id, labelledBy, onOpened, onGrows, children }: { open: boolean; id: string; labelledBy: string; onOpened?: (el: Element) => void; /** Each frame in which it stands taller, on its way open. */ onGrows?: (el: Element) => void; children: ReactNode }) {
-  const [leaving, setLeaving] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  const was = useRef(open)
-  const opening = useRef(false)
-  if (was.current !== open) {
-    was.current = open
-    opening.current = open
-    const moving = !open && box.current !== null && parseFloat(getComputedStyle(box.current).transitionDuration) > 0
-    if (moving !== leaving) setLeaving(moving)
-  }
-  const grows = useRef(onGrows)
-  grows.current = onGrows
-  useEffect(() => {
-    const el = box.current
-    if (!el || !grows.current) return
-    const observer = new ResizeObserver(() => { if (opening.current) grows.current?.(el) })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  const settle = (e: React.TransitionEvent) => {
-    if (!foldEnded(e)) return
-    opening.current = false
-    if (open) onOpened?.(e.currentTarget)
-    else setLeaving(false)
-  }
-  return (
-    <div ref={box} id={id} className="wait-fold" data-open={open || undefined} role="group" aria-labelledby={labelledBy}
-      // A fold cut short (the panel put away mid-way) ends without transitionend.
-      onTransitionEnd={settle} onTransitionCancel={settle}>
-      <div className="wait-fold-clip" inert={!open}>{(open || leaving) && children}</div>
-    </div>
-  )
-}
 
 /** Its rows come into sight as they open, the heading never leaving at the top. */
 const inSight = (fold: Element) => {

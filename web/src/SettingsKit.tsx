@@ -7,6 +7,7 @@ import { FormError } from './ErrorNote.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { cardGrows } from './card-grows.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
@@ -103,11 +104,12 @@ export function Page({ title, stacked, children }: { title: string; stacked?: bo
 }
 
 // `action`: the section's own buttons, at the right edge beside its title and note, as Discord
-// puts them (never alone on a line under the note). `grows`: what an answer adds to it or takes from it
-// moves what stands below in one short glide.
-export function Group({ title, note, action, grows, children }: { title?: string; note?: ReactNode; action?: ReactNode; grows?: boolean; children?: ReactNode }) {
+// puts them (never alone on a line under the note). What an answer or a press adds to it or
+// takes from it moves what stands below in one short glide.
+export function Group({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children?: ReactNode }) {
   const box = useRef<HTMLElement>(null)
-  useLayoutEffect(() => (grows && box.current ? cardGrows(box.current) : undefined), [grows])
+  useLayoutEffect(() => (box.current ? cardGrows(box.current) : undefined), [])
+  useRowsGlide(box)
   const head = (
     <>
       {title && <h3 className="settings-heading">{title}</h3>}

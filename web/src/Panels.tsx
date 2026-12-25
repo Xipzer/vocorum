@@ -13,6 +13,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
+import { cardGrows } from './card-grows.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { goes } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
@@ -531,6 +532,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     for (const body of bodies) if (!anchored.current.has(body)) anchored.current.set(body, anchorScroll(body))
   })
   useEffect(() => () => anchored.current.forEach((stop) => stop()), [])
+  // As tall as what it holds: a list that arrives, or another tab, takes it there in one glide.
+  useLayoutEffect(() => (popout && placed && box.current ? cardGrows(box.current) : undefined), [!popout, placed])
   useLayoutEffect(() => {
     const el = box.current
     if (!el || leaving.current) return

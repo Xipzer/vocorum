@@ -34,6 +34,8 @@ import { saveChatBackground, savedChatBackground, type ChatBackground } from './
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
+import { Fold } from './Fold.tsx'
+import { cardGrows } from './card-grows.ts'
 import { chrome, WindowFrame } from './TitleBar.tsx'
 import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
@@ -58,6 +60,7 @@ import { couldNotRead } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, canArrange, channelIcon, P } from './perms.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
 import { CommandLine } from './CommandLine.tsx'
@@ -96,6 +99,28 @@ function AppVersion() {
 }
 
 // --- the shell
+
+const NONE: string[] = []
+/** The open page's sections under its row. Another page is picked: they fold back as that one's open, and one that comes
+ *  later (its part of the page had to load) takes its place without a leap. */
+function SubNav({ label, names, at, still, go }: { label: string; names: string[]; at: number; still: boolean; go: (i: number) => void }) {
+  const open = names.length > 1, list = useRef<HTMLDivElement>(null)
+  // What folds back is what stood there.
+  const last = useRef(names)
+  if (open) last.current = names
+  const shown = last.current
+  useLayoutEffect(() => (open && list.current ? cardGrows(list.current) : undefined), [open])
+  return <Fold open={open} still={still}>
+    <div ref={list} className="settings-subnav" role="group" aria-label={`${label} sections`} style={{ '--at': Math.min(at, shown.length - 1) } as CSSProperties}>
+      <i className="settings-beam" aria-hidden="true" />
+      {shown.map((name, i) => (
+        <button key={`${i}${name}`} className="settings-subnav-item" aria-current={open && i === at ? 'location' : undefined} onClick={() => go(i)}>
+          <span>{name}</span>
+        </button>
+      ))}
+    </div>
+  </Fold>
+}
 
 function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {
   const phone = usePhone()
@@ -252,7 +277,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // A clicked section keeps the beam until he scrolls himself (the page may not scroll that far).
   const held = useRef(false)
   // The page settings opened on shows its sections at once; one picked later opens them.
-  const firstSection = useRef(section)
+  const firstSection = useRef<string | null>(section)
+  if (section !== firstSection.current) firstSection.current = null
   const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content h3.settings-heading') ?? [])]
   // What scrolls the page: the dialog's body, or the full-screen layer's main column.
   const scroller = () => {
@@ -577,18 +603,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                   {item.icon && <Icon name={item.icon} size={20} />}
                   <span>{item.label}</span>
                 </button>
-                {item.id === section && subs.length > 1 && (
-                  <div className={`settings-subnav-wrap${section !== firstSection.current ? ' opening' : ''}`}>
-                    <div className="settings-subnav" role="group" aria-label={`${item.label} sections`} style={{ '--at': Math.min(at, subs.length - 1) } as CSSProperties}>
-                      <i className="settings-beam" aria-hidden="true" />
-                      {subs.map((name, i) => (
-                        <button key={`${i}${name}`} className="settings-subnav-item" aria-current={i === at ? 'location' : undefined} onClick={() => goSub(i)}>
-                          <span>{name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <SubNav label={item.label} names={item.id === section ? subs : NONE} at={at} still={section === firstSection.current} go={goSub} />
               </Fragment>
             ))}
           </div>
@@ -1632,6 +1647,8 @@ function channelGroups(state: HubState, guild: string) {
 function ChannelsPage({ state }: { state: HubState }) {
   const guild = currentGuild(state)
   const [creating, setCreating] = useState<'channel' | 'category' | null>(null)
+  const rows = useRef<HTMLDivElement>(null)
+  useRowsGlide(rows)
   const feedback = useFeedback()
   const viewer = store.viewerGuard()
   const access = useStore(d => d.accessVersion)
@@ -1696,7 +1713,7 @@ function ChannelsPage({ state }: { state: HubState }) {
       >
         <Feedback text={feedback.text} />
       </Group>
-      {groups.map(({ category, list }) =>
+      <div ref={rows}>{groups.map(({ category, list }) =>
         !category && list.length === 0 ? null : (
           <section key={category?.id ?? 'none'} className="settings-channel-group" aria-label={category?.name ?? 'No category'}>
             {category ? row(category, categories, categories.indexOf(category)) : <div className="settings-channel-head">No category</div>}
@@ -1704,7 +1721,7 @@ function ChannelsPage({ state }: { state: HubState }) {
             {category && list.length === 0 && <p className="settings-empty">No channels in this category.</p>}
           </section>
         ),
-      )}
+      )}</div>
       {creating && <CreateChannelDialog guildId={guild.id} category={creating === 'category'} categories={categories.filter((c) => can(P.MANAGE_CHANNELS, c))} onClose={() => setCreating(null)} />}
     </Page>
   )

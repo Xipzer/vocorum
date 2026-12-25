@@ -1,0 +1,104 @@
+// The rows of a list that change by themselves or under his press: one comes, goes, or changes its height, a part folds.
+// The list has its new shape at once, so its scroll and its places are true; what he sees goes from where it stood to
+// where it stands, by transform, in the time a new message glides in, and what is new comes up in its place. In one frame
+// all of it leaped, and nothing said which row was which. A box that changes as a whole: card-grows.ts. A chat: follow.ts.
+import { useLayoutEffect, type RefObject } from 'react'
+import { reducedMotion } from './motion.ts'
+import { listen } from './perf.ts'
+import { TAP_GLIDE } from './text.ts'
+
+const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
+/** How many boxes deep a row may stand in its list. */
+const DEEP = 5
+
+const gliding = new Set<Element>()
+/** Where its top stands in the layout: what is on its way there, or stands in a row that is, is drawn off that place. */
+export function restTop(el: Element): number {
+  let top = el.getBoundingClientRect().top
+  if (gliding.size) for (let at: Element | null = el; at; at = at.parentElement) if (gliding.has(at)) top -= drawnOff(at)
+  return top
+}
+const drawnOff = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m42
+
+export function rowsGlide(list: HTMLElement): () => void {
+  // Where each stood in the list, and how far the list was scrolled.
+  let stood = new Map<Element, number>(), scrolled = list.scrollTop
+  const runs = new Map<Element, Animation>()
+  const each = (box: Element, deep: number, see: (el: Element) => boolean | void) => {
+    for (const el of box.children) if (see(el) !== false && deep < DEEP && !el.matches('button, a')) each(el, deep + 1, see)
+  }
+  const at = (el: Element, from: number) => el.getBoundingClientRect().top - from
+  const note = () => {
+    if (runs.size) return
+    const from = list.getBoundingClientRect().top - list.scrollTop, now = new Map<Element, number>()
+    // A box that is only its rows (display: contents) has no place of its own.
+    each(list, 1, (el) => { if ((el as HTMLElement).offsetHeight) now.set(el, at(el, from)) })
+    stood = now
+    scrolled = list.scrollTop
+  }
+  note()
+  const sizes = new ResizeObserver(note)
+  const watch = () => { sizes.disconnect(); sizes.observe(list); for (const el of list.children) sizes.observe(el) }
+  watch()
+  const scrolls = () => { scrolled = list.scrollTop }
+  const offScroll = listen(list, 'scroll', scrolls, { passive: true })
+  // Words he writes find other rows: those are there at once.
+  let typed = false
+  const types = () => { typed = true; setTimeout(() => { typed = false }) }
+  document.addEventListener('input', types, true)
+  const run = (el: Element, frames: Keyframe[]) => {
+    const a = el.animate(frames, { duration: TAP_GLIDE.ms, easing: EASE })
+    runs.set(el, a)
+    gliding.add(el)
+    a.onfinish = a.oncancel = () => { if (runs.get(el) === a) { runs.delete(el); gliding.delete(el) } }
+  }
+  const changes = new MutationObserver(() => {
+    // Each on its way is drawn off its place by so much; from there it goes on.
+    const off = new Map<Element, number>()
+    for (const [el, a] of runs) {
+      off.set(el, drawnOff(el))
+      a.onfinish = a.oncancel = null
+      a.cancel()
+      gliding.delete(el)
+    }
+    runs.clear()
+    const was = stood, before = scrolled
+    note()
+    watch()
+    if (typed || reducedMotion() || document.hidden || !was.size) return
+    // Another list altogether.
+    if (![...stood.keys()].some((el) => was.has(el))) return
+    const high = list.clientHeight
+    const go = (box: Element, deep: number, led: number, drawn: number) => {
+      for (const el of box.children) {
+        const old = was.get(el), now = stood.get(el)
+        if (now === undefined) {
+          if (!el.matches('button, a') && deep < DEEP) go(el, deep + 1, led, drawn)
+          continue
+        }
+        if (old === undefined) {
+          if (now - scrolled < high && now - scrolled > -high) run(el, [{ opacity: 0 }, {}])
+          continue
+        }
+        const off_ = drawn + (off.get(el) ?? 0), shift = old - before + off_ - (now - scrolled), own = shift - led
+        const seen = Math.min(old - before, now - scrolled) < high
+        if (Math.abs(own) >= 1 && seen) run(el, [{ transform: `translateY(${own}px)` }, { transform: 'none' }])
+        if (deep < DEEP && !el.matches('button, a')) go(el, deep + 1, Math.abs(own) >= 1 && !seen ? led : shift, off_)
+      }
+    }
+    go(list, 1, 0, 0)
+  })
+  changes.observe(list, { childList: true, characterData: true, subtree: true })
+  return () => {
+    changes.disconnect()
+    sizes.disconnect()
+    offScroll()
+    document.removeEventListener('input', types, true)
+    for (const [el, a] of [...runs]) { a.cancel(); gliding.delete(el) }
+  }
+}
+
+/** `list` is drawn, or another one in its place, as `of` changes. After useScrollAnchor, whose place it reads. */
+export function useRowsGlide(list: RefObject<HTMLElement | null>, of: unknown = null) {
+  useLayoutEffect(() => (list.current ? rowsGlide(list.current) : undefined), [of])
+}

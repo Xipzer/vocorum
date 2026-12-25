@@ -416,16 +416,16 @@ test.skipIf(!ready)('settings nav: the open page’s sections are nested under i
   const names = await user.locator('.settings-content .settings-heading').allInnerTexts()
   await expect.poll(() => sub.locator('.settings-subnav-item').allInnerTexts()).toEqual(names)
   expect(names.length).toBeGreaterThan(1)
-  expect(await sub.evaluate((el) => el.parentElement!.previousElementSibling?.getAttribute('aria-current'))).toBe('page')
+  expect(await sub.evaluate((el) => el.closest('.fold-box')!.previousElementSibling?.getAttribute('aria-current'))).toBe('page')
   const current = () => sub.locator('[aria-current="location"]').innerText()
   expect(await current()).toBe(names[0])
   // Measured on Discord (settings-nav.md): rows of one 20 line at a 36 pitch, 8 above the first and
   // below the last; the text at the page label's x, regular weight; one track 2 wide and
   // 36 x N - 16 tall under the page's icon; the beam 2 by 20 beside the current row.
-  // Picked here, the list opens (height, then a fade): measured once it has.
-  await sub.evaluate((el) => Promise.all(el.parentElement!.getAnimations({ subtree: true }).map((a) => a.finished)))
+  // Picked here, the list opens (Fold.tsx): measured once it has.
+  await sub.evaluate((el) => Promise.all(el.closest('.fold-box')!.getAnimations({ subtree: true }).map((a) => a.finished)))
   const geometry = () => sub.evaluate((el) => {
-    const parent = el.parentElement!.previousElementSibling!
+    const parent = el.closest('.fold-box')!.previousElementSibling!
     const beam = el.querySelector('.settings-beam')!.getBoundingClientRect()
     const track = getComputedStyle(el, '::before')
     const rows = [...el.querySelectorAll('.settings-subnav-item')].map((r) => r.getBoundingClientRect())
@@ -436,7 +436,7 @@ test.skipIf(!ready)('settings nav: the open page’s sections are nested under i
     const box = el.getBoundingClientRect()
     return {
       beam: [Math.round(beam.width), Math.round(beam.height)], row: Math.round(rows[0]!.height), pitch: Math.round(rows[1]!.top - rows[0]!.top),
-      pad: [Math.round(rows[0]!.top - box.top), Math.round(box.bottom - rows.at(-1)!.bottom)],
+      pad: [Math.round(rows[0]!.top - parent.getBoundingClientRect().bottom), Math.round(box.bottom - rows.at(-1)!.bottom)],
       track: [parseFloat(track.width), Math.round(box.height - parseFloat(track.top) - parseFloat(track.bottom)) === 36 * rows.length - 16],
       textX: Math.round(text.left - label.left), weight: getComputedStyle(el.querySelector('.settings-subnav-item')!).fontWeight,
       centred: Math.abs(beam.top + beam.height / 2 - (now.top + now.height / 2)) < 1, underIcon: Math.abs(beam.left + beam.width / 2 - (icon.left + icon.width / 2)) < 1,
@@ -463,9 +463,9 @@ test.skipIf(!ready)('settings nav: the open page’s sections are nested under i
   await expect.poll(current).toBe(names[0])
   // Another page: its own sections, the beam at its first.
   await user.locator('.settings-nav-item', { hasText: /^Accessibility$/ }).click()
-  await expect.poll(() => user.locator('.settings-subnav').count().then((n) => (n ? user.locator('.settings-subnav').evaluate((el) => el.parentElement!.previousElementSibling?.textContent) : 'Accessibility'))).toBe('Accessibility')
-  // Picked here, its sections open (height, then a fade); the page settings opened on did not.
-  if (await user.locator('.settings-subnav').count()) expect(await user.locator('.settings-subnav-wrap').evaluate((w) => w.classList.contains('opening'))).toBe(true)
+  await expect.poll(() => user.locator('.settings-subnav').count().then((n) => (n ? user.locator('.settings-subnav').last().evaluate((el) => el.closest('.fold-box')!.previousElementSibling?.textContent) : 'Accessibility'))).toBe('Accessibility')
+  // The sections of the page before are folded away.
+  await expect.poll(() => user.locator('.settings-subnav').count()).toBeLessThan(2)
   await page.keyboard.press('Escape')
   await user.waitFor({ state: 'detached' })
 })

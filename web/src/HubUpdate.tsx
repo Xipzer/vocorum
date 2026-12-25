@@ -153,7 +153,7 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const action = first ? failed ? 'Try again' : 'Update now' : restart ? 'Restart to update' : 'Check now'
   // One ring a row: its button has it while it checks, the bar shows an install.
   const ringed = installing ? !step : loading || (checking && !waiting && !canCheck)
-  return <Group grows>
+  return <Group>
     <Item label={<span role="status">{ringed ? <WaitLine>{label}</WaitLine> : label}</span>} note={note}>
       {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}><Waits on={checking} failed={!!wrong}>{action}</Waits></button>}
     </Item>

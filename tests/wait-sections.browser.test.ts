@@ -70,7 +70,7 @@ const air = (p: Page) => p.evaluate(() => {
     const gap = r.top - end
     end = r.bottom
     const round = (v: number) => Math.round(v * 10) / 10
-    return { name: s.querySelector('.queue-title')!.textContent, open: s.querySelector('.wait-fold')!.hasAttribute('data-open'), over: round(name.top - r.top - s.clientTop), under: round(head.bottom - name.bottom), button: button && [round(button.top - r.top - s.clientTop), round(head.bottom - button.bottom), round(right - button.right)], gap: round(gap), rest: round(r.bottom - head.bottom) }
+    return { name: s.querySelector('.queue-title')!.textContent, open: s.querySelector('.fold-box')!.hasAttribute('data-open'), over: round(name.top - r.top - s.clientTop), under: round(head.bottom - name.bottom), button: button && [round(button.top - r.top - s.clientTop), round(head.bottom - button.bottom), round(right - button.right)], gap: round(gap), rest: round(r.bottom - head.bottom) }
   })
 })
 
@@ -191,7 +191,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
       await p.evaluate(() => {
         const w = window as unknown as { seen: number[][]; on: boolean }
         w.seen = []; w.on = true
-        const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .wait-fold')!.getBoundingClientRect().height, performance.now()]); if (w.on) requestAnimationFrame(look) }
+        const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold-box')!.getBoundingClientRect().height, performance.now()]); if (w.on) requestAnimationFrame(look) }
         requestAnimationFrame(look)
       })
       await press(p, touch, /^Background Shells/)

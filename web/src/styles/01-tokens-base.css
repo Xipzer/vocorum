@@ -555,10 +555,6 @@
   /* User Settings: Discord's card grows in over ~270 ms (most of it in the first half) and
      shrinks out with its backdrop over ~100 ms. */
   --settings-in: 270ms;
-  /* Settings nav, a page's sections opening under it (Discord's, measured): height, then the fade after a short wait. */
-  --settings-sub-open: 200ms;
-  --settings-sub-fade: 150ms;
-  --settings-sub-wait: 80ms;
   --settings-out: 100ms;
   --confirm-out: 120ms;
   --menu-in: 130ms;

@@ -31,16 +31,29 @@ function recorder(within: string) {
   const shift = (by: number, more: number) => [by, by + more / 2, by + more].sort((a, b) => Math.abs(a) - Math.abs(b))[0]!
   let before = new Map<Element, Seen>()
   const moving = new Map<Element, Move>()
-  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, stop: () => { running = false } }
+  // What he types finds other rows, and those are there at once.
+  let typed = -1e9
+  const types = () => { typed = performance.now() }
+  document.addEventListener('input', types, true)
+  // Under a page or a sheet that covers it, nobody sees it go back to its place. A tip goes to what it names, at once.
+  const seen = (el: Element) => {
+    if (el.closest('[role=tooltip]')) return false
+    const r = el.getBoundingClientRect(), [l, t] = [Math.max(r.left, 0), Math.max(r.top, 0)]
+    const top = document.elementsFromPoint((l + Math.min(r.right, innerWidth)) / 2, (t + Math.min(r.bottom, innerHeight)) / 2)[0]
+    return !top || el.contains(top) || top.contains(el) || getComputedStyle(el).pointerEvents === 'none'
+  }
+  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, stop: () => { running = false; document.removeEventListener('input', types, true) } }
   let running = true, ledBefore = false, drawnBefore: Element[] = []
   const look = () => {
     if (!running) return
+    // Not on the screen yet: a page waits for its styles before it draws anything.
+    if (!performance.getEntriesByName('first-paint').length) return void requestAnimationFrame(look)
     let led = false
     const drawn: Element[] = []
     for (const a of document.getAnimations()) {
-      if (a.playState !== 'running' || !(a.effect instanceof KeyframeEffect) || a.effect.getComputedTiming().iterations === Infinity) continue
+      if (a.playState === 'paused' || a.playState === 'idle' || !(a.effect instanceof KeyframeEffect)) continue
       const frames = a.effect.getKeyframes()
-      if (frames.some((k) => ROOM.some((m) => m in k))) led = true
+      if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity && frames.some((k) => ROOM.some((m) => m in k))) led = true
       if (a.effect.target && frames.some((k) => DRAWN.some((m) => m in k))) drawn.push(a.effect.target)
     }
     const now = new Map<Element, Seen>(), scrolls = new Map<Element, number>(), high = innerHeight, wide = innerWidth
@@ -68,7 +81,7 @@ function recorder(within: string) {
       } else if (m) {
         moving.delete(el)
         // Over in up to three frames: nobody followed it.
-        if (!m.led && m.frames <= 3 && (Math.abs(m.x) > 2 || Math.abs(m.y) > 2)) leapt.push([el, m])
+        if (!m.led && m.frames <= 3 && (Math.abs(m.x) > 2 || Math.abs(m.y) > 2) && performance.now() - typed > 700 && seen(el)) leapt.push([el, m])
       }
     }
     for (const el of moving.keys()) if (!now.has(el)) moving.delete(el)

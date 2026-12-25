@@ -21,6 +21,7 @@ import { topicText } from './text.ts'
 import { shownAuthor, snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
@@ -84,6 +85,8 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
   const toggle = (id: string) => setFilter(filter.includes(id) ? filter.filter((x) => x !== id) : [...filter, id])
   const canPost = usePostAccess(channel)
   const topic = topicText(channel.topic)
+  const list = useRef<HTMLDivElement>(null)
+  useRowsGlide(list, channel.id)
   const posts = state.threads
     .filter((t) => t.parent_id === channel.id && (!filter.length || Boolean(t.applied_tags?.some((id) => filter.includes(id)))))
     .sort((a, b) => Number(Boolean(a.thread_metadata?.archived)) - Number(Boolean(b.thread_metadata?.archived)) || snowflakeTime(lasts[b.id] ?? b.id) - snowflakeTime(lasts[a.id] ?? a.id))
@@ -106,7 +109,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
           <SearchField onSearch={onSearch} guildId={channel.guild_id ?? state.guild.id} />
         </span>
       </header>
-      <div className="forum-posts">
+      <div ref={list} className="forum-posts">
         {(tags.length > 0 || (canPost && !composing)) && (
           <div className="forum-bar">
             {tags.length > 0 && (

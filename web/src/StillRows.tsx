@@ -4,6 +4,7 @@
 import { useEffect, useImperativeHandle, useReducer, useRef, type ComponentProps } from 'react'
 import { followTouch } from './gesture.ts'
 import { listen } from './perf.ts'
+import { useRowsGlide } from './rows-glide.ts'
 
 // The click a lift makes comes a moment after it, and must still find the row that was pressed.
 const CLICK_MS = 120
@@ -62,5 +63,6 @@ export function StillRows({ ref, children, ...box }: ComponentProps<'div'>) {
     return () => void lists.delete(list)
   }, [])
   if (!presses.current) rows.current = children
+  useRowsGlide(body)
   return <div ref={body} {...box}>{rows.current}</div>
 }

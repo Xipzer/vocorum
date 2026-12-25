@@ -14,6 +14,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { MOMENT } from './follow.ts'
 import { listen } from './perf.ts'
+import { restTop } from './rows-glide.ts'
 
 // A scrollTop correction cancels a native smooth scroll, even if it only
 // adjusts for one inserted row. While travelling, remember instead of moving.
@@ -94,12 +95,13 @@ export function anchorScroll(el: HTMLElement): () => void {
         const box = row.getBoundingClientRect()
         // A box that is only its rows (a group of threads) has no place of its own: they stand in the list themselves.
         if (!box.height && getComputedStyle(row).display === 'contents') walk(row)
-        if (!box.height || box.bottom <= view + 1) continue
+        const top = restTop(row)
+        if (!box.height || top + box.height <= view + 1) continue
         const position = getComputedStyle(row).position
         if (position === 'sticky' || position === 'fixed') continue
-        if (box.top >= view - 1) anchors.push({ row, top: box.top - view })
+        if (top >= view - 1) anchors.push({ row, top: top - view })
         else {
-          spanning = { row, top: box.top - view }
+          spanning = { row, top: top - view }
           walk(row)
         }
       }
@@ -127,7 +129,7 @@ export function anchorScroll(el: HTMLElement): () => void {
     // shift includes that, and the room is what lets the view go back.
     if (el.scrollTop > 0) {
       const view = el.getBoundingClientRect().top
-      const shifts = anchors.filter((a) => a.row.isConnected).map((a) => a.row.getBoundingClientRect().top - view - a.top).sort((a, b) => a - b)
+      const shifts = anchors.filter((a) => a.row.isConnected).map((a) => restTop(a.row) - view - a.top).sort((a, b) => a - b)
       const shift = shifts.length ? shifts[Math.floor((shifts.length - 1) / 2)]! : 0
       const top = el.scrollTop + (Math.abs(shift) >= 1 ? shift : 0)
       keep(needed(top))

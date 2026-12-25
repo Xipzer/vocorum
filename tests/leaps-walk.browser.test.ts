@@ -1,0 +1,137 @@
+// Nothing leaps: every surface (tests/scenes-kit.ts) is opened with a hub that answers late, then each of its buttons is
+// pressed once, and what he sees is read frame by frame (tests/leaps-kit.ts).
+// Every surface takes half an hour, so a plain run walks a few that open, fold and take rows away.
+// SCENES=. walks them all; SCENES=, SIZES= are regexes; LEAPS_OUT=<dir> writes all that was found there.
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { ready, type Fold } from './fold-kit.ts'
+import { leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
+import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
+
+const filter = (name: string) => (process.env[name] ? new RegExp(process.env[name]!) : null)
+const [onlyScenes, onlySizes] = [filter('SCENES') ?? /^(forum|inbox|inbox-unreads|create-channel)$/, filter('SIZES')]
+const out = process.env['LEAPS_OUT']
+const LATE = 450
+// These end the window, or ask for what a test has none of.
+const LEFT = /log out|sign out|revoke|forget|reload|restart|refresh the app|upload|choose a file|attach/i
+
+let fold: { f: Fold; s: Seed } | undefined
+beforeAll(async () => {
+  if (ready) fold = (await foldsWithScenes(1))[0]
+}, 600_000)
+afterAll(async () => {
+  await fold?.f.stop()
+  vi.useRealTimers()
+})
+
+type Found = { size: string; scene: string; press: string | null } & Leap
+const found: Found[] = [], missed: string[] = []
+const pressed = new Set<string>(), said = new Set<string>()
+
+async function opened(scene: Scene, size: Size, watch: boolean) {
+  const { f, s } = fold!
+  const p = await f.page({ width: size.width, height: size.height }, scene.storage ?? {}, { touch: size.touch, windows: Boolean(scene.windows), motion: true })
+  p.setDefaultTimeout(15_000)
+  const cdp = await p.context().newCDPSession(p)
+  if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
+  await p.clock.setFixedTime(NOW)
+  if (scene.signedOut) await p.context().clearCookies()
+  await p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, LATE)); await r.fallback().catch(() => {}) })
+  for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
+  await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
+  if (watch) await watchOpening(p)
+  await scene.run({ p, cdp, f, s, size, phone: size.kind === 'phone', touch: size.touch })
+  return p
+}
+// What can be pressed and is not covered, each with a name that is the same wherever it stands.
+const buttons = (p: Page) => p.evaluate(() => {
+  const all = [...document.querySelectorAll<HTMLElement>('button, summary, [role=button], [role=tab], [role=switch], [role=menuitem], [role=radio], [role=checkbox]')]
+  const count = new Map<string, number>()
+  return all.flatMap((el, at) => {
+    const r = el.getBoundingClientRect()
+    if (r.width < 4 || r.height < 4 || (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') return []
+    const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    if (!under || !el.contains(under)) return []
+    const box = el.closest('[role=dialog], .side-panel, .sheet, .sidebar, .rail, .chat-header, .composer, .message, .channel-panel, .user-panel')
+    const kind = `${box ? box.classList[0] ?? box.getAttribute('role') : ''} ${el.localName}.${[...el.classList].filter((c) => !/\d/.test(c)).slice(0, 2).join('.')}`
+    const n = (count.get(kind) ?? 0) + 1
+    count.set(kind, n)
+    // Of a long list of the same (channels, emoji) the first few say it all.
+    if (n > 8) return []
+    el.dataset['leapAt'] = String(at)
+    return [{ at, key: `${kind} ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').replace(/\d+/g, '0').slice(0, 40)}` }]
+  })
+})
+const surface = (p: Page) => p.evaluate(() => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .side-panel, .overlay').length}`)
+
+async function walk(scene: Scene, size: Size) {
+  const say = (press: string | null, list: Leap[]) => { for (const l of list) {
+    const key = `${size.id} ${l.what} ${l.x} ${l.y}`
+    if (!press && said.has(key)) continue
+    said.add(key)
+    found.push({ size: size.id, scene: scene.name, press, ...l })
+  } }
+  let p: Page | null = null
+  try {
+    p = await opened(scene, size, true)
+    await p.waitForTimeout(900)
+    say(null, (await leaps(p)).found)
+    for (let n = 0; n < 60; n++) {
+      p ??= await opened(scene, size, false)
+      const next = (await buttons(p)).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
+      if (!next) break
+      pressed.add(`${size.kind} ${next.key}`)
+      const before = await surface(p), button = p.locator(`[data-leap-at="${next.at}"]`).first()
+      try {
+        await watchLeaps(p)
+        await (size.touch ? button.tap({ timeout: 3000 }) : button.click({ timeout: 3000 }))
+        // The press, the late answer, and what that asks for in its turn.
+        await p.waitForTimeout(LATE * 2 + 600)
+        say(next.key, (await leaps(p)).found)
+        if ((await surface(p)) !== before) { await p.context().close(); p = null }
+      } catch (e) {
+        missed.push(`${size.id} ${scene.name} ${next.key}: ${String(e).split('\n')[0]}`)
+        await p?.context().close().catch(() => {})
+        p = null
+      }
+    }
+  } catch (e) {
+    missed.push(`${size.id} ${scene.name}: ${String(e).split('\n')[0]}`)
+  } finally {
+    await p?.context().close().catch(() => {})
+  }
+}
+
+test.skipIf(!ready)('a jump is seen, the same way as one move is not', async () => {
+  const p = await fold!.f.page('desktop', {}, { motion: true })
+  try {
+    await p.setContent('<main style="padding:80px"><div id="above"></div><p id="words">Words under it</p></main>')
+    for (const glides of [false, true]) {
+      await watchLeaps(p)
+      await p.waitForTimeout(100)
+      await p.evaluate((glides) => {
+        const el = document.getElementById('words')!, above = document.getElementById('above')!
+        above.style.height = `${above.offsetHeight + 40}px`
+        if (glides) el.animate([{ transform: 'translateY(-40px)' }, { transform: 'none' }], { duration: 300, easing: 'ease-out' })
+      }, glides)
+      await p.waitForTimeout(500)
+      expect((await leaps(p)).found.map((l) => l.y)).toEqual(glides ? [] : [40])
+    }
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+for (const size of SIZES.filter((s) => (onlySizes ? onlySizes.test(s.id) : s.id === 'desktop' || s.id === 'phone-390')))
+  test.skipIf(!ready)(`nothing leaps at a press or an answer: ${size.id}`, async () => {
+    for (const scene of SCENES) if (onlyScenes.test(scene.name) && (!scene.on || scene.on(size))) {
+      await walk(scene, size)
+      if (out) {
+        fs.mkdirSync(out, { recursive: true })
+        fs.writeFileSync(path.join(out, `${size.id}.json`), JSON.stringify({ pressed: [...pressed], missed, found: found.filter((x) => x.size === size.id) }, null, 1))
+      }
+    }
+    expect(found.filter((x) => x.size === size.id)).toEqual([])
+  }, 3_600_000)

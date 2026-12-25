@@ -1,6 +1,7 @@
-// What a dialog says may change while it stands: an answer comes with its notes, a line is added, a failure takes something
-// away. The card goes to its new height in the time a new message glides in, as the foot of a chat does (foot-grows.ts), and
-// its buttons with it. In one frame, a card in the middle of the window leaped at both ends.
+// What a box says may change while it stands (a dialog, a popout, a group of Settings): a list or an answer arrives, a form
+// opens in it, a failure takes something away. The box goes to its new height in the time a new message glides in, as the
+// foot of a chat does (foot-grows.ts), and what stands below it goes with it. In one frame it all leaped. A row that comes
+// and goes by itself: Fold.tsx.
 import { useCallback } from 'react'
 import { reducedMotion } from './motion.ts'
 import { TAP_GLIDE } from './text.ts'
@@ -27,7 +28,7 @@ export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => voi
     const to = card.offsetHeight
     stood = to
     if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion()) return placed?.(card)
-    const body = card.querySelector<HTMLElement>(':scope > .modal-body')
+    const body = card.querySelector<HTMLElement>(':scope > :is(.modal-body, .panel-body)')
     // On the way it is lower than it will be: a bar only where there will be one.
     card.dataset['grows'] = body && body.scrollHeight > body.clientHeight ? 'bar' : ''
     // WebKit lays a move's first frame out only as it draws: until then the new height is there by itself.

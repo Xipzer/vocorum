@@ -29,8 +29,8 @@ for (const motion of ['no-preference', 'reduce'] as const) test.skipIf(!ready)(`
     const content = p.locator('.settings-push.page .settings-content')
     await row.tap()
     await p.getByText('Sample device 40').waitFor({ state: 'attached' })
-    const left = await content.evaluate(el => { el.scrollTop = 600; return el.scrollTop })
-    expect(left).toBe(600)
+    // The card opens to its rows in one glide: from then on the page is as long as they are.
+    await expect.poll(() => content.evaluate(el => { el.scrollTop = 600; return el.scrollTop })).toBe(600)
     await p.goBack()
     await content.waitFor({ state: 'detached' })
     await row.tap()
@@ -59,7 +59,7 @@ async function back(rows: number) {
   const content = p.locator('.settings-push.page .settings-content')
   await row.tap()
   await p.getByText('Sample device 40').waitFor({ state: 'attached' })
-  await content.evaluate(el => { el.scrollTop = 600 })
+  await expect.poll(() => content.evaluate(el => { el.scrollTop = 600; return el.scrollTop })).toBe(600)
   await p.goBack()
   await content.waitFor({ state: 'detached' })
   // Fewer rows than he left: his place is never reached. The list he saw last would stand there at once and reach it,
