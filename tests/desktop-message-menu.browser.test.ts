@@ -49,6 +49,26 @@ test.skipIf(!ready || Boolean(stills))('a computer: the message menu has Discord
   }
 }, 60_000)
 
+test.skipIf(!ready || Boolean(stills))('a window as narrow as a phone: Delete stays red under a mouse, on the sheet and in its question', async () => {
+  const p = await f.page({ width: 420, height: 844 }, { theme: 'light' })
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const sheet = await menu(p, 'zz-narrow-menu')
+    const colour = () => sheet.locator('.sheet-item.red').first().evaluate((el) => getComputedStyle(el).color)
+    await p.mouse.move(1, 1)
+    const red = await colour()
+    expect(await p.locator('.sheet-layer.phone').count()).toBe(1)
+    await sheet.locator('.sheet-item.red').hover()
+    await expect.poll(colour).toBe(red)
+    await sheet.locator('.sheet-item.red').click()
+    await sheet.getByText('Delete message?').waitFor()
+    await sheet.locator('.sheet-item.red').hover()
+    await expect.poll(colour).toBe(red)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!stills)('stills: the message menu on a computer, both themes', async () => {
   for (const theme of ['vocorum', 'dark'] as const) {
     const p = await f.page('desktop', { theme })

@@ -475,6 +475,9 @@ button.sheet-way-out:focus-visible {
 .sheet-layer.phone .sheet-item:hover {
   background: none;
 }
+.sheet-layer.phone .sheet-item.red:hover {
+  color: var(--danger-text);
+}
 /* Discord's call settings: a muted heading over a group, 8pt above it; on/off rows end in
    the settings switch. */
 .sheet-layer.phone {

@@ -85,6 +85,18 @@ test.skipIf(!behaviour)('Send anyway sends it as it is; Cancel leaves the words 
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('beside a sidebar on a tablet the bar says what it is in one line, its buttons under it', async () => {
+  const p = await f.page({ width: 820, height: 1180 })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await box(p).fill(`token ${key()}`)
+  await box(p).press('Enter')
+  const title = (await bar(p).locator('.secret-title').boundingBox())!
+  const line = await bar(p).locator('.secret-title').evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
+  expect(title.height).toBeLessThan(line * 1.5)
+  expect((await bar(p).locator('.secret-actions').boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('an edit held back gets the same bar, and Move to vault saves the edit with the name', async () => {
   const p = await chat()
   await box(p).fill('the deploy key goes here')
