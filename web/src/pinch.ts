@@ -216,12 +216,14 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     // A double tap: two short taps close together, one finger each.
     if (options.doubleTap && !pinching && !moved && e.touches.length === 0 && e.changedTouches.length === 1 && el) {
       const t = e.changedTouches[0]!, now = e.timeStamp
-      if (lastTap && now - lastTap.at < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 30) {
+      // A press on a button over the picture is the button's, however soon the next one comes.
+      const control = e.target instanceof Element ? e.target.closest('button, a, input, [role="button"]') : null
+      if (control && !control.contains(el)) lastTap = null
+      else if (lastTap && now - lastTap.at < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 30) {
         lastTap = null
         if (e.cancelable) e.preventDefault()
         return toggle(t.clientX, t.clientY)
-      }
-      lastTap = { at: now, x: t.clientX, y: t.clientY }
+      } else lastTap = { at: now, x: t.clientX, y: t.clientY }
     }
     if (pinch || pan) return
     if (panned && !pinching) return coast(panned, moved && e.type === 'touchend' ? e.timeStamp : Infinity)

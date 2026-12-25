@@ -57,6 +57,29 @@ const apart = (x: number, y: number, from: number, to: number, n = 8): At[][] =>
 const twice = async (p: Page, x: number, y: number) => { await fingers(p, [[[x, y]]]); await fingers(p, [[[x, y]]]) }
 const word = (p: Page) => p.locator('.lightbox-bar .viewer-action').filter({ hasText: /^(Fit|Zoom in)$/ }).innerText()
 
+test.skipIf(!behaviour)('a button over the picture pressed twice quickly is pressed twice, and the picture stays as it is', async () => {
+  const p = await open()
+  try {
+    const before = await seen(p), buttons = p.locator('.lightbox-bar button:visible, .lightbox-nav:visible')
+    // Counted only: what the buttons do is not asked here.
+    await p.evaluate(() => { const w = window as unknown as { pressed: number }; w.pressed = 0; window.addEventListener('click', (e) => { w.pressed++; e.stopImmediatePropagation(); e.preventDefault() }, true) })
+    const count = await buttons.count()
+    expect(count).toBeGreaterThan(1)
+    for (let i = 0; i < count; i++) {
+      const name = await buttons.nth(i).evaluate((e) => e.getAttribute('aria-label') ?? e.textContent), r = (await buttons.nth(i).boundingBox())!, [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+      await p.evaluate(() => { (window as unknown as { pressed: number }).pressed = 0 })
+      await p.touchscreen.tap(x, y); await p.touchscreen.tap(x, y)
+      await expect.poll(() => p.evaluate(() => (window as unknown as { pressed: number }).pressed), { message: `presses of ${name}` }).toBe(2)
+      expect((await seen(p)).w, `the picture's width after two presses of ${name}`).toBeCloseTo(before.w, 1)
+    }
+    // Nor is a press of a button the first half of a double tap on the picture.
+    const away = await p.locator('.lightbox').evaluate((box) => { const at = { identifier: 1, target: box, clientX: 200, clientY: 400 }
+      const send = (on: Element) => { const e = new Event('touchend', { bubbles: true, cancelable: true }); Object.defineProperties(e, { touches: { value: [] }, changedTouches: { value: [at] } }); on.dispatchEvent(e); return e.defaultPrevented }
+      return [send(box.querySelector('.lightbox-bar button')!), send(box.querySelector('.lightbox-stage img')!)] })
+    expect(away).toEqual([false, false])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a double tap zooms on the way about its place, two fingers go on from there, and another brings the fit back', async () => {
   const p = await open()
   try {

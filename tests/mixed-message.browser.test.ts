@@ -256,8 +256,6 @@ for (const theme of ['vocorum', 'dark']) {
         await shot(`archive-${code}`)
         expect(await exportState.evaluate(s => s.shares)).toHaveLength(0)
         expect(await p.locator('.copy-notice[role=status]').count()).toBe(0)
-        // Sooner, the next press is the second half of a double tap, which the browser makes no click of.
-        await p.waitForTimeout(400)
       }
       await exportState.evaluate(s => { s.code = 200 })
       await download.tap(); await p.waitForFunction(s => s.requested === 3, exportState)
