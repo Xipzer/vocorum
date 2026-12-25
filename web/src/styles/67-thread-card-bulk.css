@@ -146,7 +146,8 @@
   background: rgb(var(--accent-rgb) / 0.12);
   color: var(--text-strong);
 }
-.bulk-model .error-note ul {
+.bulk-failed { font: 400 14px/20px var(--font); color: var(--text-muted); }
+.bulk-failed ul {
   margin: 4px 0 0;
   padding-left: 18px;
 }

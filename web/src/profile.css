@@ -123,9 +123,6 @@
 .profile-message {
   margin-top: 16px;
 }
-.profile-message .error-note {
-  margin-top: 6px;
-}
 .profile-message input {
   box-sizing: border-box;
   width: 100%;

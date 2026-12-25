@@ -69,9 +69,9 @@ for (const size of ['desktop', 'phone'] as const)
       fail.now = true
       await content.getByRole('button', { name: 'Check now' }).click()
       const error = content.getByRole('alert')
-      await expect.poll(() => error.textContent()).toBe("Couldn't check the hub.Retry")
+      await expect.poll(() => error.textContent()).toBe("Couldn't check the hub.")
       fail.now = false
-      await error.getByRole('button', { name: 'Retry' }).click()
+      await p.locator('.error-pill').getByRole('button', { name: 'Retry' }).click()
       await expect.poll(() => error.count()).toBe(0)
       // A fix that is a page of the app's own opens it.
       await content.getByRole('button', { name: 'Add a device' }).click()
@@ -80,6 +80,23 @@ for (const size of ['desktop', 'phone'] as const)
       await p.context().close()
     }
   }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: checks that never came are a quiet line with Retry, not the red pill`, async () => {
+  const p = await f.page(size)
+  try {
+    const fail = { now: true }
+    await answer(p, fail)
+    const content = await open(p, size), line = content.locator('.not-loaded.line')
+    await line.getByText("Couldn't check the hub.", { exact: true }).waitFor()
+    expect(await p.locator('.error-pill').count()).toBe(0)
+    fail.now = false
+    await line.getByRole('button', { name: 'Retry' }).click()
+    await content.locator('.settings-health-row').first().waitFor()
+    expect(await line.count()).toBe(0)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
 
 test.skipIf(!behaviour)('Check my servers goes to Discord and comes back to Setup and health; a failed read says so with Retry', async () => {
   const p = await f.page('desktop')
@@ -104,7 +121,7 @@ test.skipIf(!behaviour)('Check my servers goes to Discord and comes back to Setu
     result = 'failed'
     await Promise.all([p.waitForRequest((r) => r.url().includes('/settings/setup?discord_servers=failed')), back.getByRole('button', { name: 'Check my servers' }).click()])
     const error = p.locator('.settings-content').getByRole('alert')
-    await expect.poll(() => error.textContent(), { timeout: 15_000 }).toBe("Couldn't read your Discord servers.Retry")
+    await expect.poll(() => error.textContent(), { timeout: 15_000 }).toBe("Couldn't read your Discord servers.")
     expect(asked).toEqual(['POST', 'POST'])
   } finally {
     await p.context().close()
@@ -128,9 +145,9 @@ test.skipIf(!behaviour)('Bring over starts the import of that server and reads t
     refuse = true
     await content.getByRole('button', { name: 'Bring over' }).click()
     const error = content.getByRole('alert')
-    await expect.poll(() => error.textContent()).toBe("Couldn't start bringing Family over.Retry")
+    await expect.poll(() => error.textContent()).toBe("Couldn't start bringing Family over.")
     refuse = false
-    await error.getByRole('button', { name: 'Retry' }).click()
+    await p.locator('.error-pill').getByRole('button', { name: 'Retry' }).click()
     await expect.poll(() => sent.length).toBe(3)
     await expect.poll(() => error.count()).toBe(0)
   } finally {
@@ -256,8 +273,8 @@ test.skipIf(!behaviour)('in the app, a sign-in that comes back with nothing says
     expect(await error.count()).toBe(0)
     await p.clock.runFor(10_100)
     await settle()
-    await expect.poll(() => error.textContent()).toBe("Discord's sign-in didn't come back to the hub. Open it from a browser that trusts your hub.Retry")
-    await error.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => error.textContent()).toBe("Discord's sign-in didn't come back to the hub. Open it from a browser that trusts your hub.")
+    await p.locator('.error-pill').getByRole('button', { name: 'Retry' }).click()
     await expect.poll(opened).toBe(3)
   } finally {
     await p.context().close()

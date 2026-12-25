@@ -16,7 +16,7 @@ test('nothing that could not be loaded is a red note', () => {
 
 test('a file that says what could not be loaded draws it with the shared part', () => {
   // These pass the words on to something else that draws them, or say them of one thing he has pressed.
-  const elsewhere = new Set(['App.tsx', 'SettingsHealth.tsx', 'image-menu.tsx', 'media-export.tsx', 'NotLoaded.tsx'])
+  const elsewhere = new Set(['App.tsx', 'image-menu.tsx', 'media-export.tsx', 'NotLoaded.tsx'])
   const own = files.filter(({ f, text }) => !elsewhere.has(f) && text.split('\n').some((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l) && UNREAD.test(l.replace(/\/\*.*?\*\/|\/\/ .*$/g, '')))
     && !/<(NotLoaded|InboxRead|TextWait|RosterNote)\b/.test(text) && !/failed: true/.test(text)).map(({ f }) => f)
   expect(own).toEqual([])

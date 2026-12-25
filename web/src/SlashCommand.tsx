@@ -20,7 +20,7 @@ import { Outlines } from './LoadingRows.tsx'
 import { byId, RELOAD, store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
-import { ErrorNote, FormError } from './ErrorNote.tsx'
+import { ErrorNote } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { keptCommand } from './command-draft.ts'
 import { CommandUnreadable, commandDrafts, sameCommand, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
@@ -962,7 +962,7 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
           )}
         </div>
         {line && <div className={`slash-head-line${miss ? ' missing' : ''}`} role={miss ? 'alert' : 'status'}>{line}</div>}
-        <FormError className="slash-error">{error}</FormError>
+        {error && <ErrorNote className="in-full slash-error">{error}</ErrorNote>}
       </div>
       {files}
     </div>

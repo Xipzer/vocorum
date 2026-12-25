@@ -608,15 +608,8 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-feedback {
   margin: 8px 0 0;
   white-space: pre-line;
-}
-.settings-feedback:not(.error-note) {
   font: 400 14px/18px var(--font);
   color: var(--text-muted);
-}
-/* A refusal is the hub's own sentence: read whole, not cut to a line. */
-.settings-feedback .error-note-text {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
 }
 .settings-tag {
   padding: 0 6px;
@@ -2594,9 +2587,6 @@ select.settings-input {
   color: var(--danger-text);
 }
 /* The error style: red tint and border on the thing that failed, its Retry inside. */
-.settings-health-error {
-  margin-bottom: 16px;
-}
 /* "2 ignored · Show": quiet, at the end of the page. */
 .settings-health-hidden {
   padding: 8px 0;

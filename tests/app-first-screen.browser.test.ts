@@ -45,7 +45,8 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code') {
   await p.getByRole('button', { name: 'Add this device' }).click()
   const alert = p.getByRole('alert')
   await alert.waitFor()
-  const out = { text: await alert.innerText(), advanced: await alert.getByRole('button', { name: 'Open Advanced setup' }).count() }
+  await p.locator('.error-pill').waitFor()
+  const out = { text: await alert.innerText(), advanced: await p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' }).count() }
   await ctx.close()
   return out
 }

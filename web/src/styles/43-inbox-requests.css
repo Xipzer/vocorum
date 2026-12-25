@@ -28,9 +28,6 @@
 .request-failure {
   color: var(--danger-text);
 }
-.request-card .error-note {
-  margin-top: 8px;
-}
 .request-actions {
   display: flex;
   justify-content: flex-end;

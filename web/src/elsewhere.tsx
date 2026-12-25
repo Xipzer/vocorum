@@ -6,7 +6,7 @@ import { api, type AskedOn, type ConfirmHere, type OpenHere } from './api.ts'
 import { deviceIcon } from './device-icon.ts'
 import { Icon } from './icons.tsx'
 import { goTo } from './layers.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { focusHome } from './live-rows.ts'
 import { unavailable, waiting } from './ModelMenus.tsx'
@@ -80,7 +80,7 @@ export function ConfirmElsewhere({ url, verb, className = 'button success' }: { 
     <>
       <button type="button" className={className} disabled={busy} onClick={ask}><Waits icon={icon} soon on={busy} failed={!!error}>{`${verb} on ${either(others)}`}</Waits></button>
       {said && !error && <p className="confirm-elsewhere-note" role="status">{said}</p>}
-      {error && <ErrorNote className="in-full">{error}</ErrorNote>}
+      <FormError>{error}</FormError>
     </>
   )
 }

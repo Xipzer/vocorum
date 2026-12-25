@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { copyText } from '../clipboard.tsx'
 import { Empty } from '../Empty.tsx'
-import { FormError } from '../ErrorNote.tsx'
+import { ErrorNote, FormError } from '../ErrorNote.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { LoadingMark } from '../LoadingRows.tsx'
@@ -344,7 +344,7 @@ function Box({ dock }: { dock: Dock }) {
   }
   return (
     <div className="footer dock-box">
-      <FormError>{error}</FormError>
+      {error && <ErrorNote className="in-full">{error}</ErrorNote>}
       <div className="composer-box"><div className="composer">
         <textarea ref={field} rows={1} value={text} placeholder={`Message ${person}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isDesktop()) { e.preventDefault(); void go() } }} />
@@ -382,8 +382,8 @@ function OwnDevices() {
   if (compare) return <Step icon="monitor" title={compare.step === 'waits' ? 'Now press “They match” there, too' : 'Open docked chats on the other device'} foot={<PressButton className="button" busy={busy} onPress={() => run('ownStop')}>Cancel</PressButton>} />
   return (
     <div className="dock-own">
-      {list.sameId && <FormError>Another of your devices says it is this one. Sign one of them out.</FormError>}
-      {list.copied && <FormError>These chats are a copy from an earlier day. Lock them and start again on this device.</FormError>}
+      {list.sameId && <p className="settings-note" role="status">Another of your devices says it is this one. Sign one of them out.</p>}
+      {list.copied && <p className="settings-note" role="status">These chats are a copy from an earlier day. Lock them and start again on this device.</p>}
       <FormError>{error}</FormError>
       {job && (
         <div className="dock-card" role="status">

@@ -18,7 +18,6 @@
 .run-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, min(38%, 248px)) 60px; column-gap: 8px; align-items: center; padding-block: 7px; }
 .run-row[data-selected=true] { background: var(--fill-selected); }
 /* What was not done, under the run it is about, from its title's edge. */
-.run-failed { margin: 2px 8px 8px 28px; }
 .run-row .ov-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .run-row .ov-line { margin: 0; overflow-wrap: anywhere; }
 .run-row > :not(.run-pick,.ov-main,.run-model,.ov-age,.run-tools) { grid-column: 2 / -1; }

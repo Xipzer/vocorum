@@ -37,7 +37,7 @@ export function CallStage({ channel, state }: { channel: Channel; state: HubStat
   return (
     <section className="dm-call" aria-label="Call">
       <div className="voice-stage"><RoomTiles channel={channel} state={state} here={here} />{here && <RingAgain channel={channel} state={state} />}</div>
-      {here && <FormError className="voice-error">{voice.error}</FormError>}
+      {here && <FormError>{voice.error}</FormError>}
       <Controls state={state} channel={channel} here={here} />
     </section>
   )

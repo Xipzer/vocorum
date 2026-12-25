@@ -48,8 +48,7 @@
 }
 /* A kept command that may have run (SlashCommand.tsx), in the box's head where its row stood. */
 .send-waiting.error-note { margin: 4px 0 2px; font-size: 14px; color: var(--text); }
-/* Why a form was not saved, or a list not read: there is room for it, so it is read in full. */
-/* In a form it slides out from under the field it is about. */
+/* Under a chat's box, or on a poll, there is room for it, so it is read in full. */
 .error-note.in-full { max-width: none; }
 :where(html:not([data-motion='reduce'])) .error-note.in-full { animation: error-out var(--spring-in) var(--spring); }
 @keyframes error-out { from { transform: translateY(-8px); opacity: 0; } }

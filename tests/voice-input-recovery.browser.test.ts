@@ -147,7 +147,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['listener', 'recove
           const held = await inspect(p)
           expect(held).toMatchObject({ inputs: 1, acquired: 1, incoming: 2, outgoing: 0, joins: 1, closed: 0 })
           expect(held.states).not.toContain(false)
-          expect(await p.locator('.voice-error').count()).toBe(0)
+          expect(await p.locator('.error-pill').count()).toBe(0)
           if (mode === 'recover' || mode === 'unplugged') {
             await button('Unmute').click()
             await act(p, 'speak')

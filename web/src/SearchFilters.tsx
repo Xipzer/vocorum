@@ -90,6 +90,6 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
       {!selected.includes('during') && selected.length < 2 && <button type="button" className="button medium" data-row-action="" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
     </div>
     {advanced && field('author', 'Author Type', 'Who sent the message', [{ value: 'user', label: 'People' }, { value: 'bot', label: 'Bots' }], 'Anyone')}
-    {combined.length > 500 && <FormError>Shorten the search to 500 characters.</FormError>}
+    {combined.length > 500 && <span className="field-description" role="alert">Shorten the search to 500 characters.</span>}
   </Dialog>
 }

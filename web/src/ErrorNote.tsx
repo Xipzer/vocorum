@@ -1,4 +1,4 @@
-// Every error in the app but one kind (what could not be loaded is NotLoaded.tsx), drawn one way: as Kimaki's own errors in the chat, a
+// An error in the text chat (a message not sent, a file, a command, a vote), drawn as Kimaki's own errors there: a
 // container with a red bar inside its outline (card-edges.css, data-edge="failed") on a faint red tint,
 // one short line saying what failed, and what can be done about it as buttons, Retry first. It stands on
 // the thing that failed (a row, a strip, a page), never as loose red text under it.
@@ -8,6 +8,7 @@
 // stays out of the line (it is the note's title, for a pointer resting on it).
 
 import type { MouseEvent, ReactNode } from 'react'
+import { ErrorPill } from './ErrorPill.tsx'
 import { Icon } from './icons.tsx'
 import { Waits } from './WaitRing.tsx'
 
@@ -49,5 +50,5 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
   )
 }
 
-/** Under the fields of a dialog or a form: why it was not done, in full. The form's own button tries it again. */
-export const FormError = ({ children, className = '', ...note }: Omit<Parameters<typeof ErrorNote>[0], 'role'>) => children ? <ErrorNote className={`in-full ${className}`.trim()} {...note}>{children}</ErrorNote> : null
+/** Why what he asked for on a page, in a dialog or a form was not done: the pill (ErrorPill.tsx). */
+export const FormError = ({ children, ...pill }: Parameters<typeof ErrorPill>[0]) => children ? <ErrorPill {...pill}>{children}</ErrorPill> : null

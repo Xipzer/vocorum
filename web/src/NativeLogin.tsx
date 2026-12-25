@@ -220,7 +220,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
         </div>
         {moved && <p className="settings-note" role="status">{moved}</p>}
         {error && (
-          <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>
+          <FormError act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => go('advanced') } : undefined}>{error.text}</FormError>
         )}
         {paired !== null && step === 'start' && (
           <>

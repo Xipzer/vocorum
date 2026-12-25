@@ -38,7 +38,7 @@ import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onBack, onReconnect, useFailed } from './hub-away.ts'
 import { errorSeen } from './load-record.ts'
-import { FormError } from './ErrorNote.tsx'
+import { ErrorNote } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
@@ -2008,7 +2008,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
     <div className={`poll${closed ? ' closed' : ''}`}>
       <div className="poll-question">{poll.question.text}</div>
       <div className="poll-hint">{closed ? 'Final results' : readOnly ? 'Read-only poll' : !mayVote ? 'You can’t vote here' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
-      <FormError>{error}</FormError>
+      {error && <ErrorNote className="in-full">{error}</ErrorNote>}
       <div className="poll-answers">
         {poll.answers.map((a) => {
           const c = counts.get(a.answer_id)

@@ -271,7 +271,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
           <b>{view.label}</b>
           {view.teaches ? <Tip id="talk" on className="in-line">{view.sub}</Tip> : view.sub && <span>{view.sub}</span>}
         </div>
-        <FormError className="talk-error" busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
+        <FormError busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
         <Words view={view} agent={call.agentName} />
         <Spoken view={view} agent={call.agentName} />
       </div>

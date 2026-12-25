@@ -213,9 +213,6 @@
 .talk-screen-stop:active {
   filter: brightness(0.9);
 }
-.talk-error {
-  max-width: min(560px, 100%);
-}
 /* Why a talk ended (Talk.tsx TalkEnded): over every screen, on the head bar (.said-head), until dismissed. */
 .talk-ended .snackbar {
   position: static;

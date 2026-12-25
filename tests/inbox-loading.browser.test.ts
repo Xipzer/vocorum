@@ -251,7 +251,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       expect(await deny.isDisabled()).toBe(true)
       gate.resolve()
       await panel.locator('.request-card.approved').waitFor()
-      expect(await panel.locator('.request-actions, .request-card .error-note').count()).toBe(0)
+      expect(await panel.locator('.request-actions, .request-card [role=alert]').count()).toBe(0)
       expect(posts).toBe(1)
     } finally { gate.resolve(); await p.context().close() }
   })

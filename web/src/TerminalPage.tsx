@@ -105,7 +105,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={doing === 'on'} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={doing === 'on'} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
-      {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()}>{problem.words}</NotLoaded> : <FormError className="tm-problem">{problem?.words}</FormError>}
+      {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()}>{problem.words}</NotLoaded> : <FormError>{problem?.words}</FormError>}
     </li>
   )
 }

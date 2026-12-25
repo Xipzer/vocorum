@@ -293,20 +293,19 @@ test.skipIf(!behaviour)('Privacy: the felt-wrong marks that could not be read sa
   await f.hub.telemetry.set(false)
 }, 90_000)
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`Privacy: a change the hub refused is the one error of the app, read whole, ${size}`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`Privacy: a change the hub refused is the red pill, read whole, ${size}`, async () => {
   await f.hub.telemetry.set(true)
   const { p, layer } = await privacy({ size })
   const why = 'The recording could not be erased because the disk of the hub is full. Make room on it and try again.'
   await p.route('**/client/telemetry', (r) => r.request().method() === 'DELETE' ? r.fulfill({ status: 507, json: { message: why } }) : r.fallback())
   await layer.getByRole('button', { name: 'Erase', exact: true }).click()
   await layer.getByRole('alertdialog', { name: 'Erase' }).getByRole('button', { name: 'Erase' }).click()
-  const note = layer.getByRole('alert')
+  await layer.getByRole('alert').filter({ hasText: why }).waitFor()
+  const note = layer.locator('.error-pill')
   await note.waitFor()
-  await note.scrollIntoViewIfNeeded()
   if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${shots}/after-refused-${size}.png`, animations: 'disabled' })
-  expect(await note.innerText()).toContain(why)
-  expect(await note.getAttribute('data-edge')).toBe('failed')
-  expect(await note.locator('.error-note-text').evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight > 20)).toBe(true)
+  expect(await note.locator('[data-words]').getAttribute('data-words')).toContain(why)
+  expect(await note.locator('span').first().evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight > 20)).toBe(true)
   await p.context().close()
   await f.hub.telemetry.set(false)
 }, 60_000)

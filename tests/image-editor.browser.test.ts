@@ -260,13 +260,14 @@ for (const theme of ['vocorum','dark']) for (const width of [390,1280]) test.ski
     })
     await editor(page).getByText('Done',{exact:true}).click()
     const alert = editor(page).getByRole('alert')
-    expect(await alert.locator('.error-note-text').innerText()).toBe('Couldn’t save the picture.')
-    const [note, dialog] = [(await alert.boundingBox())!, (await editor(page).boundingBox())!]
+    expect(await alert.innerText()).toBe('Couldn’t save the picture.')
+    const pill = editor(page).locator('.error-pill')
+    const [note, dialog] = [(await pill.boundingBox())!, (await editor(page).boundingBox())!]
     expect(note.x - dialog.x).toBeGreaterThanOrEqual(16)
     expect(dialog.x + dialog.width - note.x - note.width).toBeGreaterThanOrEqual(16)
     if (shots) await page.screenshot({path:path.join(shots, `retry-${theme}-${width}.png`)})
     expect(Buffer.from(await bytes()).equals(Buffer.from(before))).toBe(true)
-    await alert.getByRole('button',{name:'Retry',exact:true}).click()
+    await pill.getByRole('button',{name:'Retry',exact:true}).click()
     await editor(page).waitFor({state:'detached'})
     await expect.poll(() => tile.evaluate(el => el.classList.contains('busy'))).toBe(false)
     await expect.poll(async () => Buffer.from(await bytes()).equals(Buffer.from(before))).toBe(false)

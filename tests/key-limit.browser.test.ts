@@ -72,7 +72,7 @@ test.skipIf(!behaviour)('the hub refuses it: the amount stays in the field, with
     await usage(p, false); await ask(p, false, 'Video key')
     await p.route('**/client/usage/plans/**', (r) => r.fulfill({ status: 500, json: { error: 'no' } }))
     await p.locator('.key-limit input').fill('40'); await save(p, false)
-    await p.locator('.key-limit .error-note').waitFor()
+    await p.locator('.key-limit [role=alert]').waitFor()
     expect(await p.locator('.key-limit input').inputValue()).toBe('40')
     await p.unroute('**/client/usage/plans/**')
     await save(p, false); await p.locator('.key-limit').waitFor({ state: 'detached' })

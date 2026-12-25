@@ -73,10 +73,10 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
       <button type="button" className={`button${ended && !left.length ? ' primary' : ''}`} onClick={close}>{ended && !left.length ? 'Done' : 'Close'}</button>
       {(!ended || left.length > 0) && <button type="button" className="button primary" disabled={busy} onClick={onAgain}><Waits on={busy} failed={null}>Try again</Waits></button>}
     </>}>
-      {!ended ? <FormError>The hub did not say that it ended.</FormError> : <>
+      {!ended ? <p role="status">The hub did not say that it ended.</p> : <>
         {ended.already ? <p>{who.name} was out already.</p>
           : out && <p>{guest ? `Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}. ${count(step('servers')!.count ?? 0, 'share')} closed.` : `Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}, taken out of ${count(step('servers')!.count ?? 0, 'server')}.`}</p>}
-        {left.length > 0 && <FormError>{`Not done: ${left.join(', ')}.`}</FormError>}
+        {left.length > 0 && <p role="status">{`Not done: ${left.join(', ')}.`}</p>}
         {notBack && <FormError>{undo ? 'That was not undone. Try again.' : guest ? 'That could not be undone. Share with… makes a new guest.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
         {out && guest && ended.tailscale && <ul className="access-list">
           <li><span>Stop sharing in Tailscale too</span><button type="button" className="button small" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>

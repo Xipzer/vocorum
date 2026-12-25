@@ -142,7 +142,7 @@ const tones = (p: Page) => p.locator('.update-state').evaluateAll((els) => {
     return svg && getComputedStyle(svg).color !== getComputedStyle(el).color ? `${at}, its mark not` : at
   })
 })
-const pill = (p: Page) => p.locator('.error-pill:not([data-gone])')
+const pill = (p: Page, words?: string) => p.locator(`.error-pill:not([data-gone]):has([data-words${words ? `*="${words}"` : ''}])`)
 const status = (p: Page) => p.locator('.updates-page .settings-item-text').first().innerText()
 const button = (p: Page) => p.locator('.updates-page .settings-group').first().locator('button.button')
 const actions = (p: Page) => button(p).allInnerTexts()
@@ -230,7 +230,7 @@ check('Check now checks both; only the signed local offer can restart, with retr
   expect(await calls(p, 'check_app_update')).toBe(1)
   expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again.')
   await button(p).click()
-  await pill(p).getByText('App install failed').waitFor()
+  await pill(p, 'App install failed').waitFor()
   // The page stays as it was, and the pill tries it again.
   await actionsAre(p, ['Restart to update'])
   await p.evaluate(() => { (window as any).failInstall = false })
@@ -381,7 +381,7 @@ check('a wall clock step does not say an update did not start before a minute ha
   const p = await open({ checked: checked(), run: run('done', 'restart') }, { ticking: true })
   await actionsAre(p, ['Update now'])
   await button(p).click()
-  const said = () => pill(p).allInnerTexts()
+  const said = () => pill(p).locator('[data-words]').evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset['words']!))
   // The hub answers with the run from before the request: the updater has not started yet.
   const hear = () => p.evaluate(async () => {
     const summary = await (await fetch('/client/hub/update')).json()
@@ -418,7 +418,7 @@ check('failed hub and app checks both surface; a failed hub install can be retri
   let p = await open({ checked: checked([]) }, { app: { ...APP, ready: null }, check: { status: 502, json: { error: 'Cannot check the hub.' } } })
   await p.evaluate(() => { (window as any).failCheck = true })
   await button(p).click()
-  await pill(p).getByText("Couldn't check for updates.").waitFor()
+  await pill(p, "Couldn't check for updates.").waitFor()
   // One pill for both, and what the page last knew stands.
   expect(await pill(p).count()).toBe(1)
   expect(await status(p)).toMatch(/^Vocorum is up to date\n/)
@@ -431,7 +431,7 @@ check('failed hub and app checks both surface; a failed hub install can be retri
   await p.context().close()
   p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'Backup in progress' } } })
   await button(p).click()
-  await pill(p).getByText('Backup in progress').waitFor()
+  await pill(p, 'Backup in progress').waitFor()
   expect(await actions(p)).toEqual(['Update now'])
   await p.context().close()
 })
@@ -652,7 +652,7 @@ for (const phone of [false, true]) check(`a check moves nothing on the page by a
   expect(await status(page)).toBe('Vocorum is up to date\nChecked just now.')
   await press({ error: 'The release server did not answer.' }, 502)
   // It could not check: the pill floats over the page, which stays as it was.
-  await pill(page).getByText("Couldn't check for updates.").waitFor()
+  await pill(page, "Couldn't check for updates.").waitFor()
   await actionsAre(page, ['Check now'])
   await press({ error: 'The release server did not answer.' }, 502)
   await press(hub({ checked: checked([], { checked_at: NOW }) }))

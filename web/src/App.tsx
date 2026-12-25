@@ -208,7 +208,7 @@ function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void
             >
               <Waits on={busy && doing === 'signin'} failed={!!error}>Sign in with passkey</Waits>
             </button>
-            {error?.on === 'signin' && <FormError className="login-error">{error.text}</FormError>}
+            {error?.on === 'signin' && <FormError>{error.text}</FormError>}
             <div className="login-divider">
               <span>New device</span>
             </div>

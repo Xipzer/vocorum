@@ -12,7 +12,7 @@ import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { channelIcon } from './perms.ts'
 import { store } from './store.ts'
-import { ErrorNote, reasonFor } from './ErrorNote.tsx'
+import { FormError, reasonFor } from './ErrorNote.tsx'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 import { Waits } from './WaitRing.tsx'
 
@@ -209,7 +209,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           }
         }} />
       </div>
-      {error && <ErrorNote className="share-error" detail={error.detail} retry={error.retry ? () => void send() : undefined}>{error.text}</ErrorNote>}
+      {error && <FormError detail={error.detail} retry={error.retry ? () => void send() : undefined}>{error.text}</FormError>}
     </Dialog>
   )
 }

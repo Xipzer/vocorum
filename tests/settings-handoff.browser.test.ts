@@ -282,7 +282,7 @@ test.skipIf(!ready)('an old avatar response cannot replace a newer picture or di
     const done = p.waitForResponse('**/client/me/avatar')
     held.resolve()
     await (await done).finished()
-    await p.locator('.settings-feedback').first().waitFor()
+    await p.locator('.settings-layer [role=alert]').first().waitFor()
     expect(await p.locator('.settings-profile-name').textContent()).toContain('Updated')
     expect(await image.getAttribute('src')).toContain('v=newer')
     expect(await p.locator('.user-panel-me img.avatar').getAttribute('src')).toContain('v=newer')

@@ -11,7 +11,7 @@
   --set-switch: 40px;
   --set-knob: 18px;
 }
-:is(.us-views, .us-range) + :is(.error-note, .not-loaded, .loading-rows) { margin-top: 12px; }
+:is(.us-views, .us-range) + :is(.not-loaded, .loading-rows) { margin-top: 12px; }
 .us-range {
   margin: 8px 0 0;
 }

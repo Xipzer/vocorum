@@ -18,7 +18,7 @@ for (const phone of [false, true]) test.skipIf(!behaviour)(`${phone ? 'phone' : 
 
     await p.route('**/client/tips', (r) => r.fulfill({ status: 503, json: { error: 'busy' } }), { times: 1 })
     await press()
-    await p.locator('.welcome-steps .settings-feedback.bad').waitFor()
+    await p.locator('.welcome-steps [role=alert]').waitFor()
     expect(await skip.isVisible()).toBe(true)
     expect(await f.hub.store.tips(owner)).toEqual({})
 

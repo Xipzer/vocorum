@@ -44,7 +44,8 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
   const [chosen, setChosen] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
   const [text, setText] = useState(ask.text)
-  const [error, setError] = useState<string | null>(null)
+  // Each time it was not sent is said anew, also with the same words.
+  const [error, setError] = useState({ words: '', time: 0 })
   const id = chosen ?? own
   const name = useStore((d) => d.state?.threads.find((t) => t.id === id)?.name ?? null)
   // A running agent is not interrupted by a question from here: it waits its turn, where its bot can hold it.
@@ -54,7 +55,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     if (!id || !text.trim()) return
     const content = ask.read ? `${text.trim()}\n${ask.read}` : text.trim()
     const sent = send({ channelId: id, content, ...(queue && { delivery: 'queue' as const }) })
-    if (!sent.saved) return setError(sent.error)
+    if (!sent.saved) return setError(({ time }) => ({ words: sent.error, time: time + 1 }))
     sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: { label: 'Open', run: show(id) } }) })
     finish(() => store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, { label: 'Open', run: show(id) }))
   }
@@ -82,7 +83,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); go() } }} />
       {ask.read && <p className="ask-read"><Icon name="feed" size={16} />{ask.read}</p>}
       {queue && <p className="ask-read"><Icon name="clock" size={16} />It is running now, so this waits until it is done.</p>}
-      <FormError>{error}</FormError>
+      <FormError key={error.time}>{error.words}</FormError>
       <div className="ask-acts">
         <button type="button" className="button medium" onClick={() => finish(() => {})}>Cancel</button>
         <button type="submit" className="button primary medium" disabled={!text.trim()}>Send</button>

@@ -144,7 +144,7 @@ for (const theme of ['vocorum', 'dark']) {
           expect(await x.topic.inputValue()).toBe('Local notes')
         } else {
           expect(await x.topic.inputValue()).toBe('Local notes')
-          expect(await x.p.locator('.settings-field .settings-feedback.bad').count()).toBe(1)
+          expect(await x.p.locator('.settings-field [role=alert]').count()).toBe(1)
         }
       } finally { await x.close() }
     })

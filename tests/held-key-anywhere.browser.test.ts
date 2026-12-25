@@ -114,7 +114,7 @@ test.skipIf(!ready)('a hub request: held on a Deny that fails, Enter asks once',
     await deny.waitFor()
     await hold(p, deny)
     expect(sent).toHaveLength(1)
-    await panel.locator('.request-card .error-note').waitFor()
+    await panel.locator('.request-card [role=alert]').waitFor()
   } finally { await p.context().close() }
 }, 90_000)
 

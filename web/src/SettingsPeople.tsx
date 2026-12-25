@@ -8,7 +8,7 @@ import { channelAudience } from '../../src/channel-audience.ts'
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ErrorNote } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
@@ -1539,7 +1539,9 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
           </a>
         )}
       </div>
-      {wrong && <ErrorNote className="settings-feedback bad">{wrong}</ErrorNote>}
+      {/* How the last try ended is so until the next one; a press that was refused is said once. */}
+      {!opening && !refused && at.failed && <p className="settings-feedback">{at.failed}</p>}
+      <FormError>{refused}</FormError>
     </>
   )
 }

@@ -126,13 +126,13 @@ test.skipIf(!ready)("a bot's modal stays open with what was typed when the bot d
     // The bot is down: nothing acknowledges the submit.
     demo.bot.removeAllListeners('interactionCreate')
     await submit.click()
-    await modal.locator('.error-note', { hasText: "The bot didn't answer" }).waitFor()
+    await modal.getByRole('alert').filter({ hasText: "The bot didn't answer" }).waitFor()
     expect(await modal.locator('textarea').inputValue()).toBe('rebase, then squash the fixups')
 
     // The submit never reaches the hub.
     await p.route('**/client/interactions', (route) => route.abort())
     await submit.click()
-    await expect.poll(() => modal.locator('.error-note').innerText()).not.toContain("didn't answer")
+    await expect.poll(() => modal.getByRole('alert').innerText()).not.toContain("didn't answer")
     expect(await modal.locator('textarea').inputValue()).toBe('rebase, then squash the fixups')
     await p.unroute('**/client/interactions')
 

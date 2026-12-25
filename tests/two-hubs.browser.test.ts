@@ -258,7 +258,7 @@ check('his yes to one link is not a yes to the next, also where the first came t
   await p.getByRole('button', { name: 'Cancel' }).waitFor()
   await open(link('studio.tail9.ts.net'))
   await expect.poll(async () => (await asked(p, 'pair')).length).toBe(1)
-  await p.locator('.login-error').waitFor()
+  await p.locator('.login [role=alert]').waitFor()
   await open(link('other.tail9.ts.net'))
   await p.getByRole('dialog', { name: 'Add other beside Attic?' }).waitFor()
   expect(await asked(p, 'pair')).toHaveLength(1)

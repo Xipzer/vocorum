@@ -45,6 +45,7 @@
    channel list, and at the window's foot. */
 @property --spot-head { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --spot-list { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --pill-high { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --spot-foot { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .offline-notice {
   --spot-under: 0px;
@@ -143,18 +144,22 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 /* The list's last row still scrolls up clear of it. */
 .app:has(> .offline-notice[data-spot='list']) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
 
-/* What went wrong on a page or in a dialog (ErrorPill.tsx): in the card it belongs to, at its foot, above the buttons there. */
+/* What went wrong on a page or in a dialog (ErrorPill.tsx): at the foot of the page or card it belongs to; above a dialog's
+   card, on the dim, so that it covers no field. */
 .error-pill {
   --said-from: calc(100% + 8px);
+  --pill-high: calc(var(--screen-top) + 8px);
   position: absolute;
   top: auto;
   bottom: max(var(--pill-foot, 0px), calc(env(safe-area-inset-bottom) + 24px));
   z-index: 3;
-  max-width: min(100% - 24px, 480px);
+  max-width: min(var(--pill-most, 100% - 24px), 480px);
   cursor: default;
 }
-:is(.modal, .sheet) > .error-pill { bottom: max(var(--pill-foot, 0px), 16px); }
-body > .error-pill { position: fixed; z-index: var(--z-editor); }
+.error-pill > [data-words]::before { content: attr(data-words); }
+.error-pill[data-over] { --said-from: calc(-100% - 8px); top: var(--pill-top); bottom: auto; }
+/* Over its page, and under what is opened over that. */
+body > .error-pill { position: fixed; z-index: var(--z-covered); }
 .error-pill[data-gone] { opacity: 0; translate: 0 var(--said-from); pointer-events: none; }
 :where(html:not([data-motion='reduce'])) .error-pill[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }
 

@@ -335,10 +335,10 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       </div>
       </div>
       {failures.length > 0 && (
-        <FormError>
+        <div className="bulk-failed" role="alert">
           {failures.length} not changed:
           <ul>{failures.map((f) => <li key={f.id}>{name(f.id)}{f.error ? `: ${f.error}` : ''}</li>)}</ul>
-        </FormError>
+        </div>
       )}
     </Dialog>
   )

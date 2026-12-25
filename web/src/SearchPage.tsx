@@ -729,7 +729,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         </button>}
       </div>}
       <div className="panel-body search-body" aria-busy={found.held || undefined} ref={body}>
-        {retry && destination(retry) && <div className="panel-pad search-error"><FormError retry={() => open(retry)}>Could not open that message.</FormError></div>}
+        {retry && destination(retry) && <FormError retry={() => open(retry)}>Could not open that message.</FormError>}
         {typing && suggestions.length > 0 && (
           <div className="search-suggest" role="listbox" aria-label="Search options">
             <div className="search-head">{`${typing[1]!.toLowerCase()}:`}</div>

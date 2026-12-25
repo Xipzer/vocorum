@@ -132,9 +132,10 @@ function AcceptDialog({ onOpen }: { onOpen: (route: string) => void }) {
       </>}>
       <div className="field"><label className="field-label" htmlFor={id}>The link you were sent</label>
         <PasteField id={id} value={link} autoFocus autoComplete="off" spellCheck={false} placeholder="vocorum-dock://" onChange={(e) => setLink(e.target.value)} />
+        {wrong && <span className="field-description" role="alert">{said({ code: 'hub-400' })}</span>}
       </div>
       {hub && <Facts />}
-      <FormError>{wrong ? said({ code: 'hub-400' }) : error}</FormError>
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

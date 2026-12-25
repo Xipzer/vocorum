@@ -20,6 +20,7 @@ import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
 import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
 import { Waits } from './WaitRing.tsx'
@@ -188,9 +189,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           </button>
         }
       />
-      {failed && (
-        <FormError className="settings-health-error" retry={failed.retry}>{failed.text}</FormError>
-      )}
+      {failed && (failed.unread && !health
+        ? <NotLoaded line retry={failed.retry}>{failed.text}</NotLoaded>
+        : <FormError retry={failed.retry}>{failed.text}</FormError>)}
       {!health && checking && <Outlines of="setting" rows={5} label="Checking setup and health" />}
       {health &&
         GROUPS.map((g) => {

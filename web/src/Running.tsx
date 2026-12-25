@@ -168,7 +168,7 @@ export function Running({ items, known, ...row }: Props) {
         </button>
         {runs.map(s => <Fragment key={runKey(s)}>
           <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} doing={doing?.runs.has(runKey(s)) ? doing.kind : null} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />
-          {failed.filter(f => f.key === runKey(s)).map(f => <FormError key={f.key} className="run-failed" retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
+          {failed.filter(f => f.key === runKey(s)).map(f => <FormError key={f.key} retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
         </Fragment>)}
       </Fragment>
     })}

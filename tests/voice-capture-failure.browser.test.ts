@@ -159,7 +159,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
     async function listenOnly() {
       try { await a.getByRole('alert').filter({ hasText: 'Microphone capture is unavailable' }).waitFor() }
       catch (cause) {
-        const diagnostic = { status: await a.locator('.voice-strip-status').allTextContents(), alerts: await a.locator('.voice-error').allTextContents(),
+        const diagnostic = { status: await a.locator('.voice-strip-status').allTextContents(), alerts: await a.locator('.error-pill').allTextContents(),
           tracks: (await inspect(a)).tracks, peerSawMute: (await states()).find(r => r.user_id === config.ownerUserId)?.self_mute, errors }
         throw new Error(`No listen-only transition: ${JSON.stringify(diagnostic)}`, { cause })
       }
@@ -168,7 +168,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
       expect(await a.locator('.user-audio').getByRole('button', { name: 'Unmute', exact: true }).isDisabled()).toBe(true)
       expect((await inspect(a)).tracks.every(state => state === 'ended')).toBe(true)
       await peerSees(true); await b.locator('.voice-tile-name .voice-flag').waitFor()
-      expect(await b.locator('.voice-error').count()).toBe(0)
+      expect(await b.locator('.error-pill').count()).toBe(0)
       // The healthy user hears no return from the failed microphone. Its own
       // tone is nevertheless audible at the failed user's actual output.
       const heard = await hearing(a, 760)
@@ -194,7 +194,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
     await join(a); await hearing(b, 440); await release(a)
     const recovered = await Promise.all([hearing(a, 760), hearing(b, 440)]); await peerSees(false)
     expect((await inspect(a)).tracks).toEqual(['ended', 'ended', 'ended', 'live'])
-    expect(await a.locator('.voice-error').count()).toBe(0)
+    expect(await a.locator('.error-pill').count()).toBe(0)
     expect(await controls(a).getByRole('button', { name: 'Mute', exact: true }).isEnabled()).toBe(true)
 
     // A permission result can also return after rejoining the same channel.

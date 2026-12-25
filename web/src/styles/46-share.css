@@ -101,16 +101,12 @@ html:not([data-desktop]) {
   & .share-attachment .hold-row-content > :is(svg,img) { flex: none; }
   & .share-file span { white-space: normal; overflow-wrap: anywhere; }
 }
-.share-error {
-  margin: 8px 24px 0;
-}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .modal.share {
     height: 85dvh;
   }
   .share-search,
-  .share-message,
-  .share-error {
+  .share-message {
     margin-left: 16px;
     margin-right: 16px;
   }

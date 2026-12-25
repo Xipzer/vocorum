@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ApiError, type HubState } from './api.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { cardGrows } from './card-grows.ts'
@@ -246,7 +246,7 @@ export function Feedback({ text }: { text: Said | null }) {
   return (
     <>
       <div className="settings-said" role="status">{text?.ok && <p className={text.heard ? 'visually-hidden' : 'settings-feedback'}>{text.text}</p>}</div>
-      {text && !text.ok && <ErrorNote className="settings-feedback bad">{text.text}</ErrorNote>}
+      {text && !text.ok && <FormError>{text.text}</FormError>}
     </>
   )
 }

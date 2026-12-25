@@ -131,7 +131,7 @@ check('group actions preserve each model or level; Stop addresses only selected 
 // and Select, which starts a selection with that run. A hold by itself selects nothing. The other way
 // in stays in view at the section's head: Select, then a tap on each run.
 // An error stands on the thing that failed, in the app's one style, with Retry.
-for (const phone of [false, true]) check(`a Stop the bot refuses is said under that run, and goes again from there${phone ? ', on a phone' : ''}`, async () => {
+for (const phone of [false, true]) check(`a Stop the bot refuses is said in the red pill, and goes again from there${phone ? ', on a phone' : ''}`, async () => {
   const { p, list, sessions } = await dashboard(phone)
   try {
     const asked: string[] = []
@@ -143,21 +143,20 @@ for (const phone of [false, true]) check(`a Stop the bot refuses is said under t
     })
     await list.getByRole('button', { name: 'Select', exact: true }).click()
     for (const i of [0, 1]) await list.locator('.run-row', { hasText: sessions[i]!.title }).getByRole('checkbox').click()
+    const places = () => list.locator('.run-row').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)))
+    const before = await places()
     await list.locator('.run-bar').getByRole('button', { name: 'Stop' }).click()
-    const note = list.locator('.error-note')
+    const note = p.locator('.error-pill')
     await note.waitFor()
-    expect(await list.locator('.error-note-text').allInnerTexts()).toEqual(['The run did not stop. You cannot stop this run.'])
-    // Under its own run, inside the list, and nothing else says it.
-    const at = (await note.boundingBox())!, row = (await list.locator('.run-row', { hasText: sessions[1]!.title }).boundingBox())!
-    expect(at.y).toBeGreaterThanOrEqual(row.y + row.height - 1)
-    expect(at.y - row.y - row.height).toBeLessThan(8)
-    expect(at.x + at.width).toBeLessThanOrEqual(row.x + row.width)
+    expect(await list.getByRole('alert').allInnerTexts()).toEqual(['The run did not stop. You cannot stop this run.'])
+    // The list stays as it was, and nothing else says it.
+    expect(await places()).toEqual(before)
     expect(await p.locator('.snackbar').count()).toBe(0)
     if (stage) await p.screenshot({ path: `${shots}/run-refused-${phone ? 'phone' : 'desktop'}.png` })
     refuse = false
     await note.getByRole('button', { name: 'Retry' }).click()
     await note.waitFor({ state: 'detached' })
-    expect(asked).toEqual([ids[0], ids[1], ids[1]])
+    await expect.poll(() => asked).toEqual([ids[0], ids[1], ids[1]])
   } finally { await p.context().close() }
 }, 60_000)
 

@@ -90,9 +90,6 @@
 .voice-tile-name .voice-flag {
   color: #f87e7a;
 }
-.voice-error {
-  margin: 0 16px 8px;
-}
 .voice-dock-bar {
   padding: 0 16px calc(16px + env(safe-area-inset-bottom));
 }

@@ -77,8 +77,8 @@ for (const form of FORMS) {
     await p.context().close()
   }, 60_000)
 
-  // An error is drawn one way, on the thing that failed, never as loose red text under it.
-  for (const size of /^(New post|Your answer)$/.test(form.name) ? (['desktop', 'phone'] as const) : (['desktop'] as const)) test.skipIf(!behaviour)(`${form.name}, ${size}: refused, the form says why in the app's one error, all of it, and goes again`, async () => {
+  // The pill stands above the form's card, never as loose red text in it.
+  for (const size of /^(New post|Your answer)$/.test(form.name) ? (['desktop', 'phone'] as const) : (['desktop'] as const)) test.skipIf(!behaviour)(`${form.name}, ${size}: refused, the form says why in the red pill, all of it and over no field, and goes again`, async () => {
     const p = await f.page(size)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     const words = await typed(p, form)
@@ -86,14 +86,17 @@ for (const form of FORMS) {
     await p.route(form.route, (r) => r.request().method() !== 'POST' || (form.name === 'Your answer' && r.request().postDataJSON().type !== 'modal') ? r.fallback()
       : refuse ? r.fulfill({ status: 403, json: { error: LONG } }) : r.fulfill({ status: 502, json: { error: 'Bad gateway' } }))
     await form.submit(p)
-    const place = p.locator('.forum-new, [role=dialog]'), note = place.locator('.error-note[role=alert]')
+    const place = p.locator('.forum-new, [role=dialog]'), note = place.getByRole('alert'), pill = p.locator('.error-pill')
     await note.waitFor()
-    expect(await note.locator('.error-note-text').innerText()).toBe(LONG)
-    const drawn = await note.evaluate((el) => {
-      const text = el.querySelector('.error-note-text')!, form = el.closest('.forum-new, [role=dialog]')!.getBoundingClientRect(), own = el.getBoundingClientRect()
-      return { all: text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight, inside: own.left >= form.left && own.right <= form.right }
+    expect(await note.innerText()).toBe(LONG)
+    await pill.waitFor()
+    await pill.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const drawn = await pill.evaluate((el) => {
+      const text = el.querySelector('span')!, own = el.getBoundingClientRect(), hits = (b: DOMRect) => own.left < b.right && own.right > b.left && own.top < b.bottom && own.bottom > b.top
+      return { all: text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight, inside: own.left >= 0 && own.right <= innerWidth && own.top >= 0 && own.bottom <= innerHeight,
+        covers: [...document.querySelectorAll('[role=dialog] :is(input, textarea, button, .field-label)')].filter((f) => hits(f.getBoundingClientRect())).length }
     })
-    expect(drawn).toEqual({ all: true, inside: true })
+    expect(drawn).toEqual({ all: true, inside: true, covers: 0 })
     expect(await place.locator('.error').count()).toBe(0)
     // What he types has room at the field's edge.
     for (const pad of await form.fields(p).evaluateAll((all) => all.map((el) => parseFloat(getComputedStyle(el).paddingLeft)))) expect(pad).toBeGreaterThanOrEqual(8)
@@ -102,7 +105,7 @@ for (const form of FORMS) {
     // A hub that broke has nothing to tell him: the app says what was not done.
     refuse = false
     await form.submit(p)
-    await expect.poll(() => note.locator('.error-note-text').innerText()).toBe(form.notDone)
+    await expect.poll(() => note.innerText()).toBe(form.notDone)
     await p.context().close()
   }, 60_000)
 

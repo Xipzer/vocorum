@@ -519,7 +519,13 @@ for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: 
   const retry = screen.getByRole('button', { name: 'Retry', exact: true })
   await refuse('NotFoundError')
   await retry.click()
+  const pill = screen.locator('.error-pill')
   await screen.getByText('Microphone unavailable: none was found on this device. You can still listen.', { exact: true }).waitFor()
+  // It stands over none of the talk's own buttons.
+  await expect.poll(async () => {
+    const at = (await pill.boundingBox())!, controls = (await screen.locator('.talk-screen-controls').boundingBox())!
+    return at.y + at.height <= controls.y || at.y >= controls.y + controls.height
+  }).toBe(true)
   if (shots) await page.screenshot({ path: path.join(shots, `${view}-no-mic.png`) })
   await refuse('')
   await retry.click()

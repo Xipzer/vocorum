@@ -1,11 +1,11 @@
 // What went wrong outside the text chat (a page, Settings, a dialog): one small red pill, the connection's own look
-// (styles/53-offline-skeleton-gaps.css), a round Retry in it where it can be tried again. It floats at the foot of the card or
-// page it belongs to, above that card's buttons, so nothing moves as it comes or goes. An error in the text chat is
-// ErrorNote.tsx; what could not be loaded is NotLoaded.tsx. What lasts (an update that is held back) is no pill: the
-// heading says it and the grey line under it says why.
+// (styles/53-offline-skeleton-gaps.css), a round Retry in it where it can be tried again. Nothing moves as it comes or goes.
+// Over a dialog's or a sheet's card it stands just above that card, on the dim, where it covers no field of it; on a page and
+// in Settings it floats at the foot. An error in the text chat is ErrorNote.tsx; what could not be loaded is NotLoaded.tsx.
+// What lasts (an update that is held back, a folder that is gone) is no pill: grey words say it where it stands.
 //
-// One at a time, the newest. While the app says that the hub is away there is none: that pill says it. With Retry it stays
-// until it is pressed or put away by a tap; without, it goes by itself, not while the pointer rests on it.
+// One at a time, the newest. While the app says that the hub is away there is none: that pill says it. With something to
+// press it stays until that is pressed or it is put away by a tap; without, it goes by itself, not while the pointer rests on it.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -17,42 +17,57 @@ import { Waits } from './WaitRing.tsx'
 
 const SAID_MS = 8000
 
-type Said = { words: ReactNode; retry?: () => void; busy?: boolean; detail?: string; at: HTMLElement }
+type Said = { of: ReactNode; words: string; retry?: () => void; act?: string; press: () => void; away: () => void; busy?: boolean; detail?: string; at: HTMLElement }
 let said: Said[] = []
 const told = new Set<() => void>()
 const tell = () => { for (const heard of told) heard() }
 const watch = (heard: () => void) => { told.add(heard); return () => void told.delete(heard) }
 const newest = () => said.at(-1) ?? null
 
-export function ErrorPill({ children, retry, busy, detail }: {
+export function ErrorPill({ children, retry, act, busy, detail, onDismiss }: {
   /** What went wrong, in one short sentence. */
   children: ReactNode
   /** Tries it again. */
-  retry?: () => void
+  retry?: (() => void) | undefined
+  /** What else can be done about it, in a word or two. */
+  act?: { label: string; run: () => void } | undefined
   /** Retry is under way: its button waits. */
   busy?: boolean
   /** A raw reason, for a pointer resting on it only. */
   detail?: string
+  /** Put away, by him or by itself: for one of a list of failures. */
+  onDismiss?: () => void
 }) {
-  const mark = useRef<HTMLSpanElement>(null), mine = useRef<Said | null>(null), again = useRef(retry)
-  again.current = retry
-  const tries = Boolean(retry)
+  const mark = useRef<HTMLSpanElement>(null), mine = useRef<Said | null>(null), live = useRef({ retry, act, onDismiss })
+  live.current = { retry, act, onDismiss }
+  const tries = Boolean(retry), label = act?.label
   useLayoutEffect(() => {
-    const now: Said = { words: children, busy, detail, at: mark.current!, ...(tries && { retry: () => again.current?.() }) }
+    const now: Said = { of: children, words: mark.current!.textContent, busy, detail, at: mark.current!, act: label, press: () => live.current.act?.run(), away: () => live.current.onDismiss?.(), ...(tries && { retry: () => live.current.retry?.() }) }
     const was = mine.current
     // The same one with a turning ring is no newer than it was; one he put away comes back when it has failed again.
-    said = was && said.includes(was) ? said.map((s) => (s === was ? now : s)) : busy || (was?.words === children && !was?.busy) ? said : [...said, now]
+    said = was && said.includes(was) ? said.map((s) => (s === was ? now : s)) : busy || (was?.of === children && !was?.busy) ? said : [...said, now]
     mine.current = now
     tell()
-  }, [children, busy, detail, tries])
+  }, [children, busy, detail, tries, label])
   useLayoutEffect(() => () => { said = said.filter((s) => s !== mine.current); mine.current = null; tell() }, [])
-  return <span ref={mark} hidden />
+  // The words themselves, where they belong and once in the page: a screen reader hears them there, inside its dialog. The
+  // pill, which may be drawn outside of that, only shows them.
+  return <span ref={mark} role="alert" className="visually-hidden">{children}</span>
 }
 
-const putAway = (one: Said) => { said = said.filter((s) => s !== one); tell() }
+const putAway = (one: Said) => { said = said.filter((s) => s !== one); tell(); one.away() }
 
-/** The card it belongs to: a dialog, a sheet, Settings; else the window. */
-const cardOf = (at: HTMLElement) => at.closest<HTMLElement>('[role=dialog]') ?? document.body
+/** The parts of the window with a middle and a foot of their own. */
+const PAGES = '.settings-main, .side-panel, .chat'
+/** What stands at the foot of one, or of a card, and is pressed or written in there. */
+const BARS = '.modal-footer, .sheet-scroll + *, .chat .footer, .chat .archived-bar, .talk-screen-controls, .voice-controls'
+
+/** The card it belongs to (a dialog, a sheet, Settings; else the window), and what it is drawn in: the card, or the layer
+ *  that dims the app behind a card. */
+function placeOf(at: HTMLElement) {
+  const card = at.closest<HTMLElement>('.overlay > *, .sheet-layer > .sheet, [role=dialog]') ?? document.body
+  return { card, over: card.parentElement?.matches('.overlay, .sheet-layer') ? card.parentElement : null }
+}
 
 /** One in the app: draws the newest. */
 export function ErrorPills() {
@@ -60,39 +75,50 @@ export function ErrorPills() {
   const newestSaid = useSyncExternalStore(watch, newest)
   const now = away ? null : newestSaid
   const pill = useRef<HTMLDivElement>(null)
-  const last = useRef<{ one: Said; card: HTMLElement } | null>(null)
-  if (now && last.current?.one !== now) last.current = { one: now, card: cardOf(now.at) }
+  const last = useRef<{ one: Said; card: HTMLElement; over: HTMLElement | null } | null>(null)
+  if (now && last.current?.one !== now) last.current = { one: now, ...placeOf(now.at) }
   const shown = useFades(Boolean(now), pill)
   const [held, setHeld] = useState(false)
   useEffect(() => {
-    if (!now || now.retry || held) return
+    if (!now || now.retry || now.act || held) return
     const timer = window.setTimeout(() => putAway(now), SAID_MS)
     return () => window.clearTimeout(timer)
   }, [now, held])
-  const card = last.current?.card
+  const card = last.current?.card, layer = last.current?.over
   useLayoutEffect(() => {
     const el = pill.current
     if (!el || !card || !now) return
-    const page = now.at.closest<HTMLElement>('.settings-main') ?? card
+    const page = now.at.closest<HTMLElement>(PAGES) ?? card
+    const sizes = new ResizeObserver(() => place())
     const place = () => {
-      const whole = restsAt(card), over = restsAt(page)
-      const foot = [...card.querySelectorAll<HTMLElement>('.modal-footer, .sheet-scroll + *')].find((bar) => card !== document.body && bar.offsetHeight)
-      el.style.left = `${(over.left + over.right) / 2 - whole.left}px`
-      el.style.setProperty('--pill-foot', foot ? `${whole.bottom - restsAt(foot).top + 8}px` : '0px')
+      const whole = restsAt(layer ?? card), over = restsAt(page), middle = (over.left + over.right) / 2
+      el.style.left = `${middle - whole.left}px`
+      el.style.setProperty('--pill-most', `${over.right - over.left - 24}px`)
+      // At the foot it stands clear of the bar that the page or the card keeps there.
+      const found = [...page.querySelectorAll<HTMLElement>(BARS)]
+      for (const bar of found) sizes.observe(bar)
+      const bars = found.filter((bar) => bar.offsetHeight).map(restsAt).filter((bar) => Math.abs((bar.left + bar.right) / 2 - middle) < (bar.right - bar.left + el.offsetWidth) / 2)
+      el.style.setProperty('--pill-foot', `${whole.bottom - Math.min(over.bottom - 16, ...bars.map((bar) => bar.top - 8))}px`)
+      if (!layer) return
+      // A card as tall as the window leaves no room above it: there the pill stands at its foot.
+      const top = over.top - whole.top - 12 - el.offsetHeight
+      el.toggleAttribute('data-over', top >= (parseFloat(getComputedStyle(el).getPropertyValue('--pill-high')) || 0))
+      el.style.setProperty('--pill-top', `${top}px`)
     }
     place()
-    const sizes = new ResizeObserver(place)
     sizes.observe(card)
     if (page !== card) sizes.observe(page)
+    if (layer) sizes.observe(layer)
     return () => sizes.disconnect()
-  }, [card, now])
+  }, [card, layer, now])
   if (!shown || !last.current) return null
   const { one } = last.current, gone = !now
   return createPortal(
-    <div ref={pill} className="error-pill" role={gone ? undefined : 'alert'} title={one.detail} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => putAway(one)}
+    <div ref={pill} className="error-pill" title={one.detail} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => putAway(one)}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setHeld(true)} onPointerLeave={() => setHeld(false)}>
       <Icon name="error" size={16} />
-      <span>{one.words}</span>
+      <span aria-hidden data-words={one.words} />
+      {one.act && <button type="button" className="offline-act" onClick={(e) => { e.stopPropagation(); putAway(one); one.press() }}>{one.act}</button>}
       {one.retry && <button type="button" className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={one.busy || undefined} onClick={(e) => { e.stopPropagation(); if (!one.busy) one.retry!() }}><Waits on={!!one.busy} failed={null} soon icon="retry" size={14} /></button>}
-    </div>, last.current.card)
+    </div>, last.current.over ?? last.current.card)
 }
