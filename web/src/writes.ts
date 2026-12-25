@@ -41,6 +41,7 @@ export const notDoneFor = (error: unknown, notDone: string): unknown =>
   isCalledOff(error) ? error : hubAway(error) && !answered(error) ? new ApiError(0, `${notDone} Can't reach the hub.`) : new Error(because(notDone, error), { cause: error })
 export const orNotDone = <T>(action: Promise<T>, notDone: string): Promise<T> => action.catch((error) => { throw notDoneFor(error, notDone) })
 export const UNSURE = 'The hub did not answer. The change may have been made: check it before you try again.'
+export const neverSent = (error: unknown) => error instanceof ApiError && error.reason === 'called-off' && error.message !== UNSURE
 
 type Init = RequestInit & { json?: unknown }
 // A word: under an attempt id, which a hub that says it (features) knows again. From another one it is sent once.
