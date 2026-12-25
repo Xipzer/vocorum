@@ -178,3 +178,17 @@ test.skipIf(!behaviour)('a person whose name takes two lines keeps clear of the 
     expect(card.bottom - words.bottom).toBeGreaterThanOrEqual(8)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('how many results there are starts where the results do', async () => {
+  const p = await phone()
+  try {
+    await f.demo.website.send('The calendar is right again.')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header').getByRole('button', { name: /Search/ }).tap()
+    await p.locator('input[aria-label="Search messages"]').fill('calendar')
+    const first = p.locator('.search-body .result').first()
+    await first.waitFor()
+    const inner = await first.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft))
+    expect(Math.abs((await box(p.locator('.search-body .panel-meta > .num'))).left - inner)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)

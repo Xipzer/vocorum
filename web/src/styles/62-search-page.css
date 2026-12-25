@@ -114,6 +114,8 @@
 .search-tab-room { display: grid; flex: none; justify-items: start; }
 .search-tab-room > * { grid-area: 1 / 1; }
 .search-tab-room > span { visibility: hidden; font: 500 var(--thread-font) / var(--row-line) var(--font); font-variant-numeric: tabular-nums; }
+/* How many there are, and in what order: from where the results' own words start to where they end. */
+.search-panel .panel-meta:has(> .panel-tabs) { padding-inline: 8px; }
 .search-tab.on {
   color: var(--accent-mark);
   border-bottom-color: var(--accent-mark);
@@ -270,7 +272,6 @@
   .search-panel.whole-page .search-tab-room > span { font: var(--fw-semibold) var(--fs-small) / 20px var(--font); }
   .search-panel.whole-page .search-tab.on { color: var(--tab-accent, var(--accent)); }
   .search-panel.whole-page .search-body { padding: 0 8px calc(16px + env(safe-area-inset-bottom)); }
-  .search-panel.whole-page .panel-meta:has(> .panel-tabs) { padding-inline: 8px; }
   .search-panel.whole-page .search-head {
     padding: 23px 8px 7px;
     font: var(--fw-medium) var(--fs-body) / 20px var(--font);
