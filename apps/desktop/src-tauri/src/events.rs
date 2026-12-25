@@ -238,10 +238,7 @@ impl Events {
         #[cfg(windows)]
         toast::clear(&toast_group(home.id(), channel));
         #[cfg(target_os = "linux")]
-        {
-          use tauri_plugin_notification::NotificationExt;
-          let _ = home.app.notification().remove_active(vec![chat_alerts(home.id(), channel)]);
-        }
+        crate::desk_alerts::clear(toast_group(home.id(), channel));
       }
     }
     let mut inner = self.0.lock().await;
@@ -638,7 +635,6 @@ fn send_focus(inner: &Inner) {
 
 fn notify(home: &Home, d: Value) {
   let app = &home.app;
-  use tauri_plugin_notification::NotificationExt;
   // A preview runs beside the real app, which already shows this alert.
   if crate::PREVIEW {
     return;
@@ -653,9 +649,16 @@ fn notify(home: &Home, d: Value) {
     let (group, tag) = toast_place(home.id(), &d);
     toast::show(&app.config().identifier, &title, &text("body"), &group, &tag, &press_link(home, &d).unwrap_or_default()).is_some()
   };
-  #[cfg(not(windows))]
+  #[cfg(target_os = "linux")]
+  let shown = {
+    let id = |key: &str| d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
+    crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.clone(), body: text("body"), place: toast_place(home.id(), &d), opens: id("channel_id").map(|chat| (home.id().to_string(), chat, id("message_id"))) });
+    true
+  };
+  #[cfg(not(any(windows, target_os = "linux")))]
   let shown = false;
   if !shown {
+    use tauri_plugin_notification::NotificationExt;
     // The conversation rides in the alert itself (on iOS its userInfo, read by AlertTaps.swift when it is
     // tapped): the app may have been ended since, and the place kept in memory below with it.
     let mut alert = app.notification().builder().title(title).body(text("body"));
@@ -672,10 +675,6 @@ fn notify(home: &Home, d: Value) {
     #[cfg(target_os = "ios")]
     if let Some(id) = place_of(home.id(), &d) {
       alert = alert.id(id);
-    }
-    #[cfg(target_os = "linux")]
-    if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
-      alert = alert.id(chat_alerts(home.id(), chat));
     }
     if !home.is_own() {
       alert = alert.extra("hub", home.id());
@@ -704,31 +703,31 @@ fn link_of(hub: Option<&str>, d: &Value) -> Option<String> {
   Some(format!("vocorum://open/{hub}c/{}{message}", id("channel_id")?))
 }
 
+/// An alert of the app itself, about no chat.
+#[cfg(desktop)]
+pub fn say(app: &tauri::AppHandle, title: &str, body: String) {
+  #[cfg(target_os = "linux")]
+  crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.into(), body, place: ("app".into(), title.into()), opens: None });
+  #[cfg(not(target_os = "linux"))]
+  {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app.notification().builder().title(title).body(body).show();
+  }
+  #[cfg(target_os = "linux")]
+  let _ = app;
+}
+
 /// The same on Linux, where the desktop tells the app that is running.
 #[cfg(target_os = "linux")]
 pub fn on_press(app: &tauri::AppHandle) {
-  use tauri_plugin_notification::NotificationExt;
   let handle = app.clone();
-  let _ = app.notification().on_action(move |pressed| {
-    let Some(alert) = pressed.notification() else { return };
-    let text = |key: &str| alert.extra().get(key).and_then(Value::as_str).map(str::to_string);
-    let hub = text("hub").unwrap_or_else(|| "own".into());
-    let home = crate::homes::shell(&handle).all().into_iter().find(|h| h.id() == hub);
-    let (app, chat, message) = (handle.clone(), text("channel_id"), text("message_id"));
-    let _ = handle.run_on_main_thread(move || match (home, chat) {
-      (Some(home), Some(chat)) => crate::go_to(&home, chat, message),
-      _ => crate::show_main(&app),
-    });
+  crate::desk_alerts::start(&app.package_info().name, move |alert| {
+    let home = |hub: &str| crate::homes::shell(&handle).all().into_iter().find(|h| h.id() == hub);
+    match alert.opens.and_then(|(hub, chat, message)| Some((home(&hub)?, chat, message))) {
+      Some((home, chat, message)) => crate::go_to(&home, chat, message),
+      None => crate::show_main(&handle),
+    }
   });
-}
-
-/// The number a chat's alerts share on Linux: opening the chat takes them away.
-#[cfg(target_os = "linux")]
-fn chat_alerts(hub: &str, chat: &str) -> i32 {
-  use std::hash::{Hash, Hasher};
-  let mut hash = std::collections::hash_map::DefaultHasher::new();
-  (hub, chat).hash(&mut hash);
-  (hash.finish() as i32) & i32::MAX
 }
 
 // A call and what follows it ("Missed call from Sam") are about the same line of the chat: on iOS the second takes the
@@ -745,11 +744,11 @@ fn place_of(hub: &str, d: &Value) -> Option<i32> {
   Some((hash.finish() as i32) & i32::MAX)
 }
 
-// Where an alert stands in Windows' Action Center: its chat is the group, which opening the chat clears, as
+// Where an alert stands in Windows' Action Center and on a Linux desktop: its chat is the group, which opening the chat clears, as
 // Discord does. In it a question or mention has a place of its own, so a second never hides the first; an
 // ordinary message takes the place of the one before it, but not of "And 3 more", which has a tag of its own. A call
 // and a mention stand by the message they are about: "Missed call", which the hub sends as a mention, takes the call's place.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn toast_place(hub: &str, d: &Value) -> (String, String) {
   let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect::<String>());
   let own = match text("kind").as_deref() {
@@ -761,7 +760,7 @@ fn toast_place(hub: &str, d: &Value) -> (String, String) {
 }
 
 // Two hubs may carry the same chat: a further hub's alerts lie by themselves. Windows takes 64 characters.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn toast_group(hub: &str, chat: &str) -> String {
   if hub == "own" { chat.into() } else { format!("{}-{chat}", &hub[..8]).chars().take(64).collect() }
 }
@@ -946,7 +945,7 @@ mod tests {
   }
 
   #[test]
-  fn on_windows_a_second_question_never_hides_the_first_and_news_replaces_news() {
+  fn on_a_computer_a_second_question_never_hides_the_first_and_news_replaces_news() {
     let place = |kind: &str, id: &str, chat: &str| toast_place("own", &json!({ "kind": kind, "alert_id": id, "channel_id": chat }));
     assert_ne!(place("needs_you", "a", "1"), place("needs_you", "b", "1"));
     assert_ne!(place("mention", "a", "1"), place("message", "b", "1"));

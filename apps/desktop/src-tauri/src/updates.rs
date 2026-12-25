@@ -386,10 +386,9 @@ fn take_back(app: &AppHandle) {
 
 // The hourly check found a new version while nobody asked: say so once.
 fn announce(app: &AppHandle) {
-  use tauri_plugin_notification::NotificationExt;
   let Some(version) = waiting(app) else { return };
   let place = if cfg!(target_os = "macos") { "menu bar" } else { "tray" };
-  let _ = app.notification().builder().title("Update ready").body(format!("Vocorum {version} is ready. Choose Restart to update in the app or its {place} menu.")).show();
+  crate::events::say(app, "Update ready", format!("Vocorum {version} is ready. Choose Restart to update in the app or its {place} menu."));
 }
 
 // The version that waits for "Restart to update".
@@ -402,11 +401,10 @@ pub fn waiting(app: &AppHandle) -> Option<String> {
 static FAILED: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
 
 fn after_failure(app: &AppHandle) {
-  use tauri_plugin_notification::NotificationExt;
   let running = app.package_info().version.to_string();
   let Some(to) = shell(app).resume.lock().ok().and_then(|r| r.as_ref()?.failed(&running).map(String::from)) else { return };
   crate::hub::note(&shell(app).dir, &format!("the update to {to} did not install: {running} started again"));
-  let _ = app.notification().builder().title("Update didn't install").body(format!("Vocorum is still on version {running}. Choose Restart to update to try again.")).show();
+  crate::events::say(app, "Update didn't install", format!("Vocorum is still on version {running}. Choose Restart to update to try again."));
   *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some((to, std::time::Instant::now()));
 }
 
@@ -512,8 +510,7 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
   // A .deb installs as root, so the system asks for a password: say why first.
   #[cfg(target_os = "linux")]
   if matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb)) {
-    use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().body(format!("Vocorum needs your password to install version {}.", update.version)).show();
+    crate::events::say(app, "Vocorum", format!("Vocorum needs your password to install version {}.", update.version));
   }
   Resume::save(app, focus, &update.version);
   #[cfg(target_os = "macos")]
@@ -570,8 +567,7 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
         eprintln!("[vocorum] update waits: the key store does not give the device key now");
         return;
       }
-      use tauri_plugin_notification::NotificationExt;
-      let _ = app.notification().builder().title("Update didn't install").body(message).show();
+      crate::events::say(&app, "Update didn't install", message);
     }
   });
 }

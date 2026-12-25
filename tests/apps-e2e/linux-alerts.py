@@ -17,7 +17,7 @@ class Alerts(dbus.service.Object):
         Alerts.last = int(replaces) or Alerts.last + 1
         if "default" in actions:
             self.pressable.add(Alerts.last)
-        say("shown", Alerts.last, f"{title} {body}".replace("\n", " "))
+        say("shown", Alerts.last, f"{title} {body}".replace("\n", " "), app, hints.get("desktop-entry", ""), hints.get("image-data", [0])[0])
         return Alerts.last
 
     @dbus.service.method(NAME, in_signature="u")

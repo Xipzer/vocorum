@@ -13,6 +13,8 @@ mod dock;
 mod enclave;
 #[cfg(any(all(target_os = "ios", target_abi = "sim"), debug_assertions))]
 mod e2e;
+#[cfg(target_os = "linux")]
+mod desk_alerts;
 mod elsewhere;
 mod events;
 mod exports;
