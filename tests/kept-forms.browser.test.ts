@@ -126,6 +126,7 @@ test.skipIf(!behaviour)('New post: a look at another chat, or Escape, keeps what
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   const words = await typed(p, form)
   await go(p, f.demo.website.id)
+  await form.fields(p).first().waitFor({ state: 'detached' })
   await form.open(p)
   expect(await values(p, form)).toEqual(words)
   await escape(p)
