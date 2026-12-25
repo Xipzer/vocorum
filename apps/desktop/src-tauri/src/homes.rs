@@ -284,6 +284,7 @@ impl Home {
     if let Some(hub) = self.hub().filter(|hub| hub.line.in_use()) {
       tokio::time::sleep(limit.saturating_sub(look.elapsed())).await;
       if hub.line.heard.since(look) {
+        self.events.hurry().await;
         return Ok(false);
       }
     }

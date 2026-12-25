@@ -46,6 +46,8 @@ struct Inner {
   outage: Outage,
   /// Told when a connection ends, or the hub takes nothing.
   lost: Arc<Notify>,
+  /// Ends the wait before the next try for a connection.
+  hurry: Arc<Notify>,
 }
 
 /// The alerts this app has shown since it started, by the hub's id, newest last. The hub hears of them
@@ -205,6 +207,11 @@ impl Events {
     self.0.lock().await.lost.notify_one();
   }
 
+  /// Without a connection the next try comes now. One on its way goes on: begun again, it gets nowhere on a full line.
+  pub async fn hurry(&self) {
+    self.0.lock().await.hurry.notify_waiters();
+  }
+
   /// Whether the hub's stream answers now: asked with a ping, and only an answer to that ping counts.
   pub async fn answers(&self, limit: Duration) -> bool {
     let (tell, told) = oneshot::channel();
@@ -348,6 +355,7 @@ impl Events {
 
   async fn run(&self, home: Home, hub: Arc<Hub>) {
     let mut delay = FIRST_RETRY;
+    let hurry = self.0.lock().await.hurry.clone();
     loop {
       // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
       // ask again every ten minutes, not every few seconds.
@@ -389,7 +397,7 @@ impl Events {
         home.clone().renew_soon(hub.clone(), quiet);
       }
       let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, connected || ended.is_ok()) };
-      tokio::time::sleep(if refused { Duration::from_secs(600) } else { wait }).await;
+      pause(if refused { Duration::from_secs(600) } else { wait }, Duration::ZERO, Some(&hurry)).await;
       delay = next;
     }
   }
@@ -904,6 +912,18 @@ mod tests {
     let began = std::time::Instant::now();
     pause(Duration::from_millis(100), short, None).await;
     assert!(began.elapsed() >= Duration::from_millis(100));
+  }
+
+  #[tokio::test]
+  async fn a_press_of_retry_ends_the_wait_it_finds_and_no_later_one() {
+    let events = Events::default();
+    let hurry = events.0.lock().await.hurry.clone();
+    let wait = || pause(Duration::from_secs(20), Duration::ZERO, Some(&hurry));
+    let ended = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(wait(), events.hurry()) }).await;
+    assert!(ended.is_ok());
+    // A try was under way: it is not followed by another at once.
+    events.hurry().await;
+    assert!(tokio::time::timeout(Duration::from_millis(100), wait()).await.is_err());
   }
 
   #[test]
