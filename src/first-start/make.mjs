@@ -32,7 +32,7 @@ try {
     machine: project.defaultMachineName(),
   })).channelId
   // Kimaki takes a channel with a message in it as set up. One where somebody wrote already needs no greeting.
-  if (!(await api.channels.getMessages(own, { limit: 1 })).length) await api.channels.createMessage(own, { content: greeting, flags: 4096 })
+  if (!(await api.channels.getMessages(own, { limit: 1 })).length) await api.channels.createMessage(own, { content: greeting })
   if (channel) await db.insert(schema.channel_directories).values({ channel_id: channel, directory, channel_type: 'text', guild_id: guild })
 } finally {
   close()

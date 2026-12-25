@@ -4643,6 +4643,8 @@ export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
 export function machineOf(state: HubState | null | undefined, channel: Channel | null | undefined): string | null {
   if (!state || !channel) return null
   if (channel.agent_name) return channel.agent_name
+  // Home #general is under no machine's category: the hub says whose agent answers there.
+  if (channel.id === state.general_agent?.channel_id) return state.general_agent.machine
   const thread = THREAD_TYPES.has(channel.type)
   const project = thread ? ((channel.parent_id ? byId(state.channels, channel.parent_id) : undefined) ?? channel) : channel
   const category = project.parent_id ? byId(state.channels, project.parent_id) : undefined

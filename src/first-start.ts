@@ -12,8 +12,9 @@ import path from 'node:path'
 import type { HubPaths } from './config.ts'
 import { readEnv } from './platform.ts'
 
+// Named as the app names it.
 export const greeting = (machine: string) => [
-  `Hello, I am your AI agent on **${machine}**. Write here what you want done, or ask me anything.`,
+  `Hello, I am your AI agent on **${machine.charAt(0).toUpperCase()}${machine.slice(1)}**. Write here what you want done, or ask me anything.`,
   'To work on a project, tell me its folder, or ask me to find your projects. Each one gets a channel of its own.',
   '`/login` connects your own AI plan. Without one I use OpenCode\'s free model, which soon reaches its limit.',
 ].join('\n')
