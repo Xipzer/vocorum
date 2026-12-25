@@ -548,6 +548,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onopen = () => {
       clearTimeout(late)
       if (session !== s || s.ws !== ws) return
+      // Whether he holds is this page's own word, and an answer on it can be older than his hand. A new line knows of no hold.
+      if (ui.speed?.hold) set({ speed: { ...ui.speed, hold: false } })
       if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
       sendState()
     }
@@ -574,7 +576,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
         const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string }
-        if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: msg.hold === true, usual: msg.usual ?? 1 } })
+        if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false, usual: msg.usual ?? 1 } })
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {
           const { playout, out } = peerFor(s, msg.user_id)

@@ -57,6 +57,13 @@ test.skipIf(!ready)('one button: press for the choices, a pick is kept, hold for
   const cdp = await context.newCDPSession(page)
   await cdp.send('WebAuthn.enable')
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  // The hub's words come `slow` ms late, as over a phone's line.
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')!
+    Object.defineProperty(WebSocket.prototype, 'onmessage', { ...own, set(fn: (e: MessageEvent) => void) {
+      own.set!.call(this, (e: MessageEvent) => { const late = (window as unknown as { slow?: number }).slow; if (late) setTimeout(() => fn.call(this, e), late); else fn.call(this, e) })
+    } })
+  })
   await page.goto(origin)
   await page.getByLabel('Pairing code').fill(await hub.store.createPairing('chromium-speed'))
   await page.getByText('Pair this device').click()
@@ -91,6 +98,10 @@ test.skipIf(!ready)('one button: press for the choices, a pick is kept, hold for
   await page.evaluate(() => {
     const w = window as unknown as { holds: number }
     w.holds = 0
+    // How long each press was for the page itself: a busy machine brings the end of a tap late.
+    let from = 0
+    window.addEventListener('pointerdown', () => { from = performance.now() }, true)
+    window.addEventListener('pointerup', () => { Object.assign(window, { pressed: performance.now() - from }) }, true)
     const send = WebSocket.prototype.send
     WebSocket.prototype.send = function (data) { if (typeof data === 'string' && data.includes('"on":true')) w.holds++; return send.call(this, data) }
   })
@@ -108,7 +119,8 @@ test.skipIf(!ready)('one button: press for the choices, a pick is kept, hold for
     await press(kind, ms, busy)
     await menu.getByText('Usual pace').waitFor()
     expect(await speed.innerText()).toBe('1.25×')
-    if (!busy) expect(await page.evaluate(() => (window as unknown as { holds: number }).holds), `${kind} ${ms} ms`).toBe(0)
+    const { holds, pressed } = await page.evaluate(() => { const w = window as unknown as { holds: number; pressed: number }; return { holds: w.holds, pressed: w.pressed } })
+    if (pressed < 200) expect(holds, `${kind} ${ms} ms`).toBe(0)
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'detached' })
     await page.evaluate(() => { (window as unknown as { holds: number }).holds = 0 })
@@ -137,5 +149,17 @@ test.skipIf(!ready)('one button: press for the choices, a pick is kept, hold for
   await expect.poll(() => speed.innerText()).toBe('1.25×')
   // A hold is not a press: no menu opened.
   expect(await page.locator('.sheet').count()).toBe(0)
+
+  // Let go before the hub's word that he holds has come: that word is old then, and the button does not go back to faster.
+  await page.evaluate(() => {
+    Object.assign(window, { slow: 400, said: [] })
+    const b = document.querySelector('[role=dialog] .voice-speed')!
+    new MutationObserver(() => (window as unknown as { said: string[] }).said.push(b.textContent!)).observe(b, { subtree: true, childList: true, characterData: true })
+  })
+  await page.mouse.down()
+  await expect.poll(() => speed.innerText()).toBe('1.88×')
+  await page.mouse.up()
+  await page.waitForTimeout(1000)
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['1.88×', '1.25×'])
   await context.close()
 }, 60_000)
