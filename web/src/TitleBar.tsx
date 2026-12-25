@@ -36,7 +36,7 @@ const subscribe = (f: () => void) => {
   return () => void listeners.delete(f)
 }
 
-type Action = 'minimize' | 'toggle_maximize' | 'close' | 'drag'
+type Action = 'minimize' | 'toggle_maximize' | 'close' | 'drag' | 'menu'
 const act = (action: Action) => invoke('window_control', { action }).catch(() => {})
 
 // The app window's own title follows the page's, for the taskbar and Alt+Tab.
@@ -113,6 +113,12 @@ export function WindowFrame({ className, children }: { className: string; childr
         // A double click maximises (Windows) or zooms (macOS), as on the system's own bar.
         if (e.detail === 2) void act('toggle_maximize')
         else void act('drag')
+      }}
+      onContextMenu={(e) => {
+        // The window's own menu, as on the system's bar, its three buttons included.
+        if (chrome !== 'windows' || (e.target as HTMLElement).closest('.window-tools, .history-buttons')) return
+        e.preventDefault()
+        void act('menu')
       }}
     >
       {children}

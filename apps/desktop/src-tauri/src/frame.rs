@@ -21,6 +21,41 @@ pub struct Frame {
   pub scale: f64,
 }
 
+/// The system's menu of the window, where the pointer is: Restore, Move, Size, Minimise, Maximise, Close. A window without
+/// the system's bar has it too, but only opens it for the keyboard (Alt+Space).
+#[cfg(windows)]
+pub fn system_menu(window: WebviewWindow) {
+  use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+  use windows::Win32::UI::WindowsAndMessaging::{
+    EnableMenuItem, GetCursorPos, GetSystemMenu, GetSystemMetrics, IsZoomed, PostMessageW, SetForegroundWindow, SetMenuDefaultItem, TrackPopupMenu, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED,
+    SC_CLOSE, SC_MAXIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SM_MENUDROPALIGNMENT, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, WM_SYSCOMMAND,
+  };
+  // The menu holds its thread until it closes: not inside the page's own call, which came on it.
+  std::thread::spawn(move || {
+    let on = window.clone();
+    let _ = window.run_on_main_thread(move || unsafe {
+      let Ok(hwnd) = on.hwnd() else { return };
+      let menu = GetSystemMenu(hwnd, false);
+      let zoomed = IsZoomed(hwnd).as_bool();
+      for (item, usable) in [(SC_RESTORE, zoomed), (SC_MOVE, !zoomed), (SC_SIZE, !zoomed), (SC_MAXIMIZE, !zoomed)] {
+        let _ = EnableMenuItem(menu, item, MF_BYCOMMAND | if usable { MF_ENABLED } else { MF_GRAYED });
+      }
+      let _ = SetMenuDefaultItem(menu, SC_CLOSE, 0);
+      let mut at = POINT::default();
+      if GetCursorPos(&mut at).is_err() {
+        return;
+      }
+      // A menu of a window that is not in front does not close at a click beside it.
+      let _ = SetForegroundWindow(hwnd);
+      let side = if GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 { TPM_RIGHTALIGN } else { TPM_LEFTALIGN };
+      let chosen = TrackPopupMenu(menu, side | TPM_RIGHTBUTTON | TPM_RETURNCMD, at.x, at.y, None, hwnd, None);
+      if chosen.0 != 0 {
+        let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen.0 as usize), LPARAM(0));
+      }
+    });
+  });
+}
+
 fn file(dir: &Path) -> PathBuf {
   dir.join("window.json")
 }

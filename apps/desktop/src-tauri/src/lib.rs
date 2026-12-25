@@ -962,7 +962,7 @@ async fn events_unsubscribe(home: Home) -> Result<(), String> {
   Ok(())
 }
 
-// The page's title bar buttons (Windows) and dragging (both).
+// The page's title bar buttons and the window's own menu (Windows), and dragging (both).
 #[cfg(desktop)]
 #[tauri::command]
 fn window_control(home: Home, action: String) -> Result<(), String> {
@@ -979,6 +979,11 @@ fn window_control(home: Home, action: String) -> Result<(), String> {
     }
     "close" => window.close(),
     "drag" => window.start_dragging(),
+    #[cfg(windows)]
+    "menu" => {
+      frame::system_menu(window);
+      Ok(())
+    }
     #[cfg(target_os = "linux")]
     "quit" => {
       home.app.exit(0);
