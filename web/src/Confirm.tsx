@@ -10,6 +10,6 @@ import { PressButton } from './PressButton.tsx'
 export function Confirm({ title, action, danger, children, onCancel, onConfirm }: { title: string; /** The button that goes on. */ action: string; danger?: boolean; children: ReactNode; onCancel: () => void; onConfirm: () => unknown }) {
   return <Dialog title={title} bare className="confirm-card" layer="confirm-layer" exit={120} onClose={onCancel}>{(cancel) => <>
     <h2>{title}</h2>{children}
-    <div className="modal-footer"><button className="button" onClick={cancel}>Cancel</button><PressButton className={`button ${danger ? 'danger' : 'primary'}`} onPress={onConfirm}>{action}</PressButton></div>
+    <div className="modal-footer"><button className="button" onClick={cancel}>Cancel</button><PressButton className={`button ${danger ? 'danger' : 'success'}`} onPress={onConfirm}>{action}</PressButton></div>
   </>}</Dialog>
 }

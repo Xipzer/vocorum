@@ -109,8 +109,8 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   const open = line !== null && !came && !over && left > 0
   const foot = came ? came.connected && ((leave: () => void) => <button type="button" className="button primary" onClick={leave}>Done</button>)
     : open ? (leave: () => void) => <button type="button" className="button" disabled={ending} onClick={() => cancel(leave)}><Waits on={ending} failed={!!feedback.text}>Cancel</Waits></button>
-      : page && !page.reach ? <button type="button" className="button primary" onClick={() => { onClose(); sessionActions.settings?.('add-device') }}>Let my devices connect</button>
-        : page && can && <button type="button" className="button primary" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
+      : page && !page.reach ? <button type="button" className="button success" onClick={() => { onClose(); sessionActions.settings?.('add-device') }}>Let my devices connect</button>
+        : page && can && <button type="button" className="button success" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
   return (
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
       {!page ? (loading.text ? <NotLoaded reads={read}>The hub did not answer.</NotLoaded> : <LoadingMark />)
@@ -201,7 +201,7 @@ function News({ computer, onClose }: { computer: AddedComputer; onClose: () => v
   return (
     <Dialog title="New computer" className="access-sheet" onClose={onClose} footer={<>
       <button type="button" className="button danger" disabled={busy} onClick={() => remove(computer.name, onClose)}><Waits on={busy} failed={!!failed}>Remove</Waits></button>
-      <button type="button" className="button primary" disabled={busy} onClick={keep}>Yes, that was me</button>
+      <button type="button" className="button success" disabled={busy} onClick={keep}>Yes, that was me</button>
     </>}>
       <p><b>{computer.name}</b>{computer.system && ` (${computer.system})`} was added, {dateTime(computer.at)}. Its agents can run commands on your other computers.</p>
       <p>If this was not you, remove it now, and look through your devices in Settings.</p>

@@ -99,7 +99,7 @@ function InviteDialog({ onOpen }: { onOpen: (route: string) => void }) {
   if (!made) return (
     <Dialog title="Invite someone" className="dock-dialog" onClose={close} footer={(leave) => <>
       <button className="button" onClick={leave}>Cancel</button>
-      <PressButton className="button primary" busy={busy} onPress={() => run<Invite>('invite', {}, setMade)}>Make a link</PressButton>
+      <PressButton className="button success" busy={busy} onPress={() => run<Invite>('invite', {}, setMade)}>Make a link</PressButton>
     </>}>
       <Facts />
       <FormError>{error}</FormError>
@@ -128,7 +128,7 @@ function AcceptDialog({ onOpen }: { onOpen: (route: string) => void }) {
       onSubmit={() => { if (hub && !busy) void run<{ dock: string }>('accept', { link: link.trim() }, (r) => { close(); show(r.dock, onOpen) }) }}
       footer={(leave) => <>
         <button type="button" className="button" onClick={leave}>Cancel</button>
-        <button className="button primary" disabled={!hub} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Dock</Waits></button>
+        <button className="button success" disabled={!hub} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Dock</Waits></button>
       </>}>
       <div className="field"><label className="field-label" htmlFor={id}>The link you were sent</label>
         <PasteField id={id} value={link} autoFocus autoComplete="off" spellCheck={false} placeholder="vocorum-dock://" onChange={(e) => setLink(e.target.value)} />
@@ -145,7 +145,7 @@ function PeopleDialog({ dock }: { dock: Dock }) {
   const other = theirs(dock), mine = dock.devices.filter((d) => d.mine)
   const save = () => { if (name.trim() !== (dock.label ?? '')) rename(dock.id, name.trim()) }
   return (
-    <Dialog title={personOf(dock)} className="dock-dialog" onClose={close} onSubmit={(leave) => { save(); leave() }} footer={<button className="button primary">Done</button>}>
+    <Dialog title={personOf(dock)} className="dock-dialog" onClose={close} onSubmit={(leave) => { save(); leave() }} footer={<button className="button success">Done</button>}>
       <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
       <h3>Their devices</h3>
       <ul>{other.map((d) => <DeviceRow key={d.id} device={d} dock={dock} />)}</ul>

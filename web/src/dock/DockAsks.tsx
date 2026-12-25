@@ -106,7 +106,7 @@ function AskDialog({ ask, kept, onDone }: { ask: Asked; kept: React.RefObject<st
     <Dialog title={`${from.name} asks you to confirm`} className="dock-dialog dock-ask" onClose={over ? onDone : no} onSubmit={() => { if (!over && digits.length === 2 && !busy) void yes() }}
       footer={over ? <button type="button" className="button" onClick={onDone}>Close</button> : <>
         <button type="button" className="button danger" disabled={busy} onClick={no}>That wasn’t me</button>
-        <button className="button primary" disabled={digits.length !== 2} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Confirm</Waits></button>
+        <button className="button success" disabled={digits.length !== 2} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Confirm</Waits></button>
       </>}>
       <p className="dock-act">{(ACTS[page.act] ?? (() => 'Change your docked chats'))(from.name, page)}</p>
       {askLines(page).map((l) => <p key={l}>{l}</p>)}

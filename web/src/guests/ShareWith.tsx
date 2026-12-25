@@ -128,7 +128,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
     <>
       <Dialog title={title} className="share-with" onClose={onClose} onSubmit={(close) => void share(close)} footer={(close) => <>
         <button type="button" className="button" onClick={close}>Cancel</button>
-        <button type="submit" className="button primary" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
+        <button type="submit" className="button success" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
       </>}>
         <People people={people} who={who} onPick={setWho} />
         {look.refused.length > 0 && <p>{count(look.refused.length, 'private thread')} left out: {look.refused.length > 1 ? 'they cannot' : 'it cannot'} be shared.</p>}

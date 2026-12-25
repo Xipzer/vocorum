@@ -72,8 +72,8 @@
   flex: 0 1 auto;
 }
 
-/* The app's own buttons: green goes (save, send, create, run, approve), grey is neutral, red destroys.
-   Accent (primary) is left to bots' own buttons. */
+/* The app's own buttons: green goes (save, create, add, confirm, run, approve), grey is neutral, red destroys.
+   Accent (primary) sends a message, and is what a bot's own button may ask for. */
 .button.success {
   background: var(--success-button);
   color: #fff;

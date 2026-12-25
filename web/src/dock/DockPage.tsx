@@ -392,7 +392,7 @@ function OwnDevices() {
           <span>{job.waits ? job.action === 'add' ? 'It gets everything written there so far.' : job.why ? 'It stopped half-way.' : 'It needs your confirmation.' : `${job.left.length} ${job.left.length === 1 ? 'chat' : 'chats'} left`}</span>
           {job.waits && <div>
             <PressButton className="button" busy={busy} onPress={() => run('giveUp')}>Cancel</PressButton>
-            <PressButton className="button primary" busy={busy} onPress={() => run('goOn')}>Confirm</PressButton>
+            <PressButton className="button success" busy={busy} onPress={() => run('goOn')}>Confirm</PressButton>
           </div>}
         </div>
       )}
@@ -410,13 +410,13 @@ function OwnDevices() {
         <div className="dock-card" key={`a${a.device}`}>
           <b>{`${nameOf(group, a.device) ?? 'A device'} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
           <span>{a.docks.map((id) => { const d = list.docks.find((x) => x.id === id); return d ? personOf(d) : 'A chat' }).join(', ')}</span>
-          <div><PressButton className="button primary" busy={busy} onPress={() => run('bring', { device: a.device })}>Add</PressButton></div>
+          <div><PressButton className="button success" busy={busy} onPress={() => run('bring', { device: a.device })}>Add</PressButton></div>
         </div>
       ))}
       {large.map((l) => (
         <div className="dock-card" key={l.dock + l.device}>
           <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${nameOf(group, l.device) ?? 'a device'}?`}</b>
-          <div><PressButton className="button primary" busy={busy} onPress={() => run('copyLarge', { dock: l.dock, device: l.device })}>Copy</PressButton></div>
+          <div><PressButton className="button success" busy={busy} onPress={() => run('copyLarge', { dock: l.dock, device: l.device })}>Copy</PressButton></div>
         </div>
       ))}
       {inside.length > 0 && <>
