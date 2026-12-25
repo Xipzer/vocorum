@@ -349,8 +349,13 @@ export class Mirror {
   private async user(guildId: string, author: DiscordUser, machine: string | null = null) {
     const id = this.userId(author.id)
     const known = machine !== null && machineTrust(this.hub.options.config, machine) === 'semi' && await this.prisma.user.findUnique({ where: { id }, select: { id: true } })
-    if (id === author.id && !known) await this.hub.twin.mirrorUser({ id, username: author.username ?? 'unknown', globalName: author.global_name ?? null, avatar: author.avatar ?? null, bot: author.bot ?? false })
-    if (!(await this.hub.community.hasLeft(guildId, id))) await this.hub.twin.mirrorMember({ guildId, userId: id })
+    if (id === author.id && !known) {
+      const names = { username: author.username ?? 'unknown', globalName: author.global_name ?? null }
+      const before = await this.prisma.user.findUnique({ where: { id }, select: { username: true, globalName: true } })
+      await this.hub.twin.mirrorUser({ id, ...names, avatar: author.avatar ?? null, bot: author.bot ?? false })
+      if (before?.username !== names.username || before.globalName !== names.globalName) this.hub.events.importedPeople(guildId)
+    }
+    if (!(await this.hub.community.hasLeft(guildId, id)) && (await this.hub.twin.mirrorMember({ guildId, userId: id }))) this.hub.events.importedPeople(guildId)
     return id
   }
 

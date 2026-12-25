@@ -327,7 +327,8 @@ test('import: attachments are copied to the hub, and imported history is read fo
   await t.hub.reload()
   const told = vi.spyOn(t.hub.events, 'send')
   expect((await admin('finish', JSON.stringify({ guild_id: GUILD, threads: [] }))).status).toBe(200)
-  const ends = () => told.mock.calls.splice(0).flatMap(([event, d]) => (/^(ACCESS_CHANGED|HISTORY_IMPORTED)$/.test(event) ? [[event, (d as { guild_id: string }).guild_id]] : []))
+  // To the whole server: what one person gained is told to him alone, a moment later (access-news.ts).
+  const ends = () => told.mock.calls.splice(0).flatMap(([event, d, to]) => (/^(ACCESS_CHANGED|HISTORY_IMPORTED)$/.test(event) && to && 'guildId' in to ? [[event, (d as { guild_id: string }).guild_id]] : []))
   expect(ends()).toEqual([['HISTORY_IMPORTED', GUILD]])
   // One that brings nothing new tells nobody, whichever server it names. A role does concern rights.
   expect((await admin('messages', JSON.stringify([old]))).status).toBe(200)
@@ -336,6 +337,18 @@ test('import: attachments are copied to the hub, and imported history is read fo
   expect((await admin(`guilds/${GUILD}/structure`, JSON.stringify({ roles: [{ id: '970000000000000077', name: 'Crew' }] }))).status).toBe(200)
   expect((await admin('finish', JSON.stringify({ threads: [] }))).status).toBe(200)
   expect(ends()).toEqual([['ACCESS_CHANGED', GUILD]])
+  // Another name of who wrote is news, though no message changed.
+  expect((await admin('messages', JSON.stringify([{ ...old, author: { ...old.author, global_name: 'Desktop' } }]))).status).toBe(200)
+  expect((await admin('finish', JSON.stringify({ threads: [] }))).status).toBe(200)
+  expect(ends()).toEqual([['HISTORY_IMPORTED', GUILD]])
+  // What comes in while an end looks is told at the next one.
+  t.hub.events.importedHistory('980000000000000999')
+  const looks = t.hub.events.importEnded(null)
+  t.hub.events.importedHistory(CH)
+  await looks
+  expect(ends()).toEqual([])
+  await t.hub.events.importEnded(null)
+  expect(ends()).toEqual([['HISTORY_IMPORTED', GUILD]])
   told.mockRestore()
   expect((await phone.json('/client/state')).mentions[CH]).toBeUndefined()
   const inbox = await phone.json('/client/inbox')

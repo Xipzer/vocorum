@@ -177,27 +177,34 @@ export class ClientEvents {
   }
   // What came in without an event: the chats, and the servers whose roles, people or emoji did. The end of the import
   // tells the windows (importEnded).
-  private readonly imported = { chats: new Set<string>(), guilds: new Set<string>() }
+  private readonly imported = { chats: new Set<string>(), guilds: new Set<string>(), people: new Set<string>() }
   importedChats(ids: string[]) {
     for (const id of ids) this.imported.chats.add(id)
   }
   importedServer(guildId: string) {
     this.imported.guilds.add(guildId)
   }
+  // Someone who writes there is new, or has another name now.
+  importedPeople(guildId: string) {
+    this.imported.people.add(guildId)
+  }
   // An import ended, of one server or of any. Only the windows of a server in which something came are told: one that
   // follows a server ends every few minutes, mostly with nothing. Messages alone change nobody's rights, so for them no
   // window gives up what it knows (HISTORY_IMPORTED).
   async importEnded(only: string | null) {
-    const { chats, guilds } = this.imported
-    const rows = chats.size ? await this.hub.twin.prisma.channel.findMany({ where: { id: { in: [...chats] } }, select: { id: true, guildId: true } }) : []
+    const { chats, guilds, people } = this.imported
+    // What comes in while this looks is told at the next end.
+    const asked = [...chats]
+    const rows = asked.length ? await this.hub.twin.prisma.channel.findMany({ where: { id: { in: asked } }, select: { id: true, guildId: true } }) : []
     const here = new Set(rows.map((r) => r.id))
-    for (const id of [...chats]) if (!here.has(id)) chats.delete(id)
+    for (const id of asked) if (!here.has(id)) chats.delete(id)
     for (const { id } of this.hub.guilds) {
       if (only && id !== only) continue
       const came = rows.filter((r) => r.guildId === id)
       for (const row of came) chats.delete(row.id)
+      const named = people.delete(id)
       if (guilds.delete(id)) this.send('ACCESS_CHANGED', { guild_id: id }, { guildId: id })
-      else if (came.length) this.send('HISTORY_IMPORTED', { guild_id: id }, { guildId: id })
+      else if (came.length || named) this.send('HISTORY_IMPORTED', { guild_id: id }, { guildId: id })
     }
   }
   // A committed change to which of a thread's messages count, seen outside the Twin's dispatches.

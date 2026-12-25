@@ -647,9 +647,11 @@ export class DigitalDiscord {
     await this.prisma.user.upsert({ where: { id }, create: { id, username, globalName, avatar, bot }, update: { username, globalName, avatar } })
   }
 
-  async mirrorMember({ guildId, userId }: { guildId: string; userId: string }): Promise<void> {
-    if (await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } } })) return
+  /** Whether they were not in it yet. */
+  async mirrorMember({ guildId, userId }: { guildId: string; userId: string }): Promise<boolean> {
+    if (await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } } })) return false
     await this.prisma.guildMember.create({ data: { guildId, userId } })
+    return true
   }
 
   async mirrorChannel(channel: { id: string; guildId: string; type: number; name?: string | null; topic?: string | null; parentId?: string | null; position?: number; ownerId?: string | null; archived?: boolean; locked?: boolean; autoArchiveDuration?: number; archiveTimestamp?: Date; lastMessageId?: string | null; availableTags?: unknown; appliedTags?: unknown }): Promise<APIChannel> {
