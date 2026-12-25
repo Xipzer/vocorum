@@ -767,6 +767,16 @@ export class ClientApi {
       if (strength !== 'best' && strength !== 'light' && strength !== 'none') throw new HttpError(400, 'strength: best, light or none')
       return send(200, await chooseTalk(this.hub.options.paths, this.hub.store, strength))
     }
+    // Voice notes written out on the hub's computer (voice-notes.ts): the owner's alone, from any of his devices.
+    if (pathname === '/client/voice-notes/setup' && (method === 'GET' || method === 'PUT')) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets this up')
+      const noteOf = (channel: unknown, message: unknown) => (typeof channel === 'string' && typeof message === 'string' ? { channel, message } : undefined)
+      const asked = new URL(req.url ?? '/', 'http://x').searchParams
+      if (method === 'GET') return send(200, await this.hub.voiceNotes.state(noteOf(asked.get('channel'), asked.get('message'))))
+      const body = await readJson<{ on?: unknown; channel?: unknown; message?: unknown }>(req)
+      if (typeof body.on !== 'boolean') throw new HttpError(400, 'on: true or false')
+      return send(200, await this.hub.voiceNotes.choose(body.on, noteOf(body.channel, body.message)))
+    }
     // Before the app says under his message in Home #general that an agent will answer it.
     if (method === 'PUT' && pathname === '/client/setup/machine/promised') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner connects its computer')

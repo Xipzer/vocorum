@@ -34,6 +34,7 @@ import { promised, promisesKept } from './connect-machine.ts'
 import { generalOf } from './kimaki-general.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { handleShared } from './shared-services.ts'
+import { VoiceNotes } from './voice-notes.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
@@ -254,6 +255,7 @@ export class Hub {
   readonly community: Community
   readonly updates: Updates
   readonly agentUpdate: AgentUpdate
+  readonly voiceNotes: VoiceNotes
   private portWatch: NodeJS.Timeout | null = null
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
@@ -424,6 +426,7 @@ export class Hub {
         // A bot gets the gateway on the listener it reached us through: loopback stays plain, the private listener is TLS.
         gatewayUrl: (host) => this.gatewayUrlFor(host),
         handle: (req, res) => void this.handle(req, res),
+        alsoOwns: new Set(['/api/transcribe']),
         upgrade: (req, socket, head) => this.upgrade(req, socket, head),
       },
     })
@@ -485,6 +488,7 @@ export class Hub {
     this.updates = new Updates(this)
     this.friendApps = new FriendReleases(this.apps, paths.apps, this.updates.publisher)
     this.agentUpdate = new AgentUpdate(this)
+    this.voiceNotes = new VoiceNotes(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)
     this.carried = new Carried(this, options.holdMs)
@@ -678,6 +682,7 @@ export class Hub {
     })
     this.updates.start()
     this.agentUpdate.start()
+    this.voiceNotes.start()
     this.portWatch = watchPort(this.options.paths)
     this.uiBundles.start()
     this.liveRuns.start()
@@ -768,6 +773,7 @@ export class Hub {
     this.linkPreviews.stop()
     this.updates.close()
     this.agentUpdate.close()
+    this.voiceNotes.close()
     if (this.portWatch) clearInterval(this.portWatch)
     this.presence.stop()
     this.fullAccess.stop()
@@ -1187,6 +1193,7 @@ export class Hub {
       onlyReads(req)
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
       if (pathname.startsWith('/hub/shared/')) return await handleShared(this, req, res, pathname)
+      if (pathname === '/api/transcribe' && req.method === 'POST') return await this.voiceNotes.handle(req, res)
       // Asked by an app that lost its hub, before it signs in there. Only a device of this hub hears where else it may run.
       if (pathname === '/hub/in-charge' && req.method === 'GET') {
         if (!this.charge) throw new HttpError(404, 'No other computer can take over from this hub')

@@ -117,7 +117,7 @@ Settings, under Appearance.
   been confirmed yet. Reading and sending text and pictures work.
 - Notifications on an iPhone while the app is closed have not been confirmed yet.
 - To write out a voice note, your agent needs a ChatGPT sign-in, or an OpenAI or Gemini key.
-  Without one it says so, and how to add it.
+  Without one it says so, and how to add it. If the hub runs on Linux or Windows, its computer can do it instead.
 
 ## Get started
 

@@ -218,6 +218,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
     await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await (stopOnly ? talkStop(paths) : talkRemove(config, paths))))
   }
+  const notes = path.join(paths.root, 'voice-notes')
+  if (fs.existsSync(notes) && !stopOnly) await step('voice-notes', `delete ${notes}`, async () => void (await import('./voice-note-setup.ts')).removeRecogniser(paths))
   for (const unit of [...units].reverse()) {
     if (process.platform === 'linux') {
       const file = path.join(os.homedir(), `.config/systemd/user/${unit}.service`)

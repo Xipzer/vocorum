@@ -28,12 +28,13 @@ import { movePaths, type MadeIn } from './moved-paths.ts'
 // does not travel with copies of the hub. Nor his key for Apple's push service (apple-push.ts): a
 // hub that is put back is given it again. Nor the Kimaki and OpenCode the hub installed for itself
 // (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. Nor what
-// talking runs on, and its bot's key (talk-setup.ts): `vocorum talk setup` makes them again. Nor the
+// talking runs on, and its bot's key (talk-setup.ts): `vocorum talk setup` makes them again. Nor what
+// writes voice notes out here (voice-note-setup.ts). Nor the
 // dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). Nor passes and their
 // keys (passes.ts): put back, an ended one would be alive again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored|voice-notes)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']

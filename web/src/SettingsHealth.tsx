@@ -21,6 +21,7 @@ import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
+import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
 import { Waits } from './WaitRing.tsx'
 import { openOutside } from './outside.ts'
 
@@ -239,6 +240,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           )
         })}
       <TalkSetup />
+      <VoiceNotesGroup />
       {connect?.question}
       {hidden > 0 && (
         <button className="settings-health-hidden" onClick={() => setShowHidden(!showHidden)}>

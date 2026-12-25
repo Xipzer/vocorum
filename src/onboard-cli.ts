@@ -789,6 +789,30 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     throw new Error('usage: config get [key] | config set <key> <value>')
   }
+  if (command === 'voice-notes') {
+    const { fetchRecogniser, removeRecogniser, setupJob, voiceNotePaths } = await import('./voice-note-setup.ts')
+    if (sub === 'write') {
+      const { runWriter, startRecogniser } = await import('./voice-note-writer.ts')
+      const { root, program, model } = voiceNotePaths(paths)
+      await runWriter(() => startRecogniser({ program, model, dir: root }))
+      return true
+    }
+    if (sub === 'setup' && typeof flags['for-app'] === 'string') return (await setupJob(paths, flags['for-app']), true)
+    if (sub === 'setup') {
+      requireConfig()
+      let told = 0
+      await fetchRecogniser(paths, (share) => { if (!json && Math.floor(share * 10) > told) console.log(`  ${(told = Math.floor(share * 10)) * 10}%`) })
+      await emit({ on: true }, () => console.log('Voice notes that no AI plan here can listen to are turned into text on this computer now. To take it away again: vocorum voice-notes remove'))
+      return true
+    }
+    if (sub === 'remove') {
+      const { root } = voiceNotePaths(paths)
+      const there = removeRecogniser(paths)
+      await emit({ removed: there }, () => console.log(there ? `${root} is deleted, with the program and the model in it.` : 'Voice notes are not turned into text here, so there is nothing to remove.'))
+      return true
+    }
+    throw new Error('usage: voice-notes setup | voice-notes remove')
+  }
   if (command === 'talk') {
     const { talkRemove, talkSetup, talkStatus } = await import('./talk-setup.ts')
     if (sub === 'run') {

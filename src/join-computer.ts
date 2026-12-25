@@ -15,7 +15,7 @@ import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import { typed } from './ask.ts'
-import { botEnv, type HubPaths } from './config.ts'
+import { botEnv, websiteLine, type HubPaths } from './config.ts'
 import { agentEnv, findKimaki, hasPrograms, installPrograms, kimakiArgs, kimakiCommand, kimakiService, ownPrograms, PROGRAMS, PROGRAMS_SIZE, startKimaki, tooLittleRoom } from './kimaki-setup.ts'
 import { NAME } from './machine-names.ts'
 import { portTaken, takeOtherPort } from './opencode-free-port.ts'
@@ -168,7 +168,7 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
     }
   } else {
     const text = fs.readFileSync(envFile(), 'utf8')
-    writeWhole(envFile(), text.replace(/^KIMAKI_GATEWAY_PROXY_URL=.*$/m, () => `KIMAKI_GATEWAY_PROXY_URL=${at(state).replace(/^http/, 'ws')}`))
+    writeWhole(envFile(), text.replace(/^KIMAKI_GATEWAY_PROXY_URL=.*$/m, () => `KIMAKI_GATEWAY_PROXY_URL=${at(state).replace(/^http/, 'ws')}`).replace(/^KIMAKI_WEBSITE_URL=.*$/m, () => websiteLine(at(state))))
   }
   fs.mkdirSync(paths.ca, { recursive: true, mode: 0o700 })
   writeWhole(caFile(paths), pem)

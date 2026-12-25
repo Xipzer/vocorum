@@ -78,6 +78,11 @@ in the search box to clear the search.
 
   When the agent is not working, there are **Send** and **Fork**. Voice notes go the
   same way.
+- A voice note is turned into text by an AI plan that can listen (ChatGPT, or an OpenAI or Gemini key). Without one,
+  **Do it on this computer** under the note does it on the hub's computer from then on (Linux and Windows, 0.8 GB): with NVIDIA's
+  [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) and its
+  [Nemotron](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) model, which knows 32 languages. Settings,
+  Setup and health takes it away again, and so does `vocorum voice-notes remove`.
 - A message sent within 15 seconds of your last one adds to it, so a photo sent just
   after its text does not stop the run. Settings > Advanced turns this off.
 - Messages that wait are listed on the line above the message box. Move one first, remove it, or retry one

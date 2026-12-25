@@ -234,7 +234,12 @@ export function botEnv(config: Pick<HubConfig, 'publicUrl' | 'botUserId'> & { po
     `KIMAKI_BOT_TOKEN=${clientId}:${secret}`,
     `KIMAKI_GATEWAY_APP_ID=${config.botUserId}`,
     `KIMAKI_GATEWAY_PROXY_URL=${base}`,
-    // Nothing may reach kimaki.dev.
-    'KIMAKI_WEBSITE_URL=http://127.0.0.1:9',
+    websiteLine(base),
   ].join('\n')
 }
+
+// Nothing may reach kimaki.dev. The hub stands in for it: after his own plans and keys Kimaki asks it to turn a voice
+// note into text (POST /api/transcribe, voice-notes.ts).
+export const websiteLine = (hub: string) => `KIMAKI_WEBSITE_URL=${hub.replace(/^ws/, 'http')}`
+/** An agent set up before the hub did: its line named a port where nothing answers. Read when it next starts. */
+export const askingTheHub = (env: string, port: number) => env.replace(/^KIMAKI_WEBSITE_URL=http:\/\/127\.0\.0\.1:9$/m, () => websiteLine(`http://127.0.0.1:${port}`))

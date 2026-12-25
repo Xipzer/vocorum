@@ -161,3 +161,6 @@
   font-size: 11px;
   line-height: 16px;
 }
+.voice-note-row .connect-progress {
+  margin-top: 8px;
+}

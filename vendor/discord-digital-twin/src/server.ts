@@ -219,6 +219,8 @@ export interface HttpExtension {
   // A bot deleted it through the API (not a copy of a deletion on Discord).
   botDeletedChannel?: (channelId: string, guildId: string) => Promise<void>
   handle(req: http.IncomingMessage, res: http.ServerResponse): void
+  /** Addresses under /api/ that are none of Discord's, and the extension's too. */
+  alsoOwns?: ReadonlySet<string>
   upgrade?: UpgradeFallback
   // Checked before anything else, for every request and upgrade (/api and
   // /gateway included): false answers 421 or drops the socket. For example a
@@ -2438,7 +2440,7 @@ export function createServer({
         res.writeHead(421, { 'content-type': 'text/plain' }).end('Misdirected request')
         return
       }
-      if (extension && !pathname.startsWith('/api/')) {
+      if (extension && (!pathname.startsWith('/api/') || extension.alsoOwns?.has(pathname))) {
         extension.handle(req, res)
         return
       }

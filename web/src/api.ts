@@ -962,6 +962,9 @@ export const api = {
   channelConversation: (id: string, on?: boolean) => call<ChannelConversation>(`/client/channels/${id}/coordinator`, on === undefined ? {} : { method: 'PUT', body: JSON.stringify({ on }) }),
   /** Talking aloud on this hub (src/talk-setup.ts): what runs, what could, and the choice. The owner's alone. */
   talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
+  /** Voice notes written out on the hub's own computer (src/voice-notes.ts). `note`: the agent's message that one could not be turned into text. The owner's alone. */
+  voiceNotes: (note?: { channel: string; message: string }) => call<VoiceNotesHere>(`/client/voice-notes/setup${note ? `?${new URLSearchParams(note)}` : ''}`),
+  setVoiceNotes: (on: boolean, note?: { channel: string; message: string }) => call<VoiceNotesHere>('/client/voice-notes/setup', { method: 'PUT', body: JSON.stringify({ on, ...note }) }),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
   deleteChannel: (id: string) => call<{ deleted: string }>(`/client/channels/${id}`, { method: 'DELETE' }),
@@ -1200,6 +1203,16 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
   }
 }
 
+export type VoiceNotesHere = {
+  state: 'none' | 'loading' | 'on' | 'failed'
+  percent?: number
+  why?: string
+  /** Why it cannot run there. */
+  off: string | null
+  download_gb: number
+  /** Of the note asked about: it is done once this is on. */
+  asked?: boolean
+}
 export type TalkStrength = 'best' | 'light'
 export type TalkSetup = {
   state: 'none' | 'loading' | 'on' | 'failed'

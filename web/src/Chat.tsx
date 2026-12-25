@@ -107,7 +107,8 @@ import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
-import { errorText, isFailure, isRetryOnly, planCause, resumeParts, rowMore, waitLine, waitOver } from './resume.ts'
+import { errorText, isFailure, isRetryOnly, planCause, resumeParts, rowMore, unheard, waitLine, waitOver } from './resume.ts'
+import { VoiceNoteRow } from './VoiceNotesHere.tsx'
 import { LoginContext, PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
 import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
@@ -1384,10 +1385,11 @@ const MessageItem = memo(function MessageItem({
   const resume = over ? null : parts
   const open = hasOpenComponents(over ? parts.rest : message.components)
   const plan = resume ? null : planCause(message)
-  const Answers = resume ? AnswerScope : Fragment
   // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
   const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && open ? message.author.id : null)
-  const components = message.components?.length && !ask ? (parts ? (parts.rest.length ? parts.rest : null) : message.components) : null
+  const note = away || v2 ? null : unheard(message)
+  const Answers = resume || note ? AnswerScope : Fragment
+  const components = message.components?.length && !ask && !note ? (parts ? (parts.rest.length ? parts.rest : null) : message.components) : null
   // A buttons message answered: as on Discord, the bot's own edit shows, one grey line
   // `clicked "<label>"` (edited) in place of the buttons.
   const clicked = clickedLabel(message)
@@ -1784,7 +1786,7 @@ const MessageItem = memo(function MessageItem({
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
           </>} />
         ) : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -1827,9 +1829,9 @@ const MessageItem = memo(function MessageItem({
         {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
         {message.local && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
         {mine && (message.local ? message.local_failed === undefined && !waits && !goingUp(message) && !justUp(message) : message.inbox) && <InboxState message={message} />}
-        {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
+        {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
-        {pressFailed && !away && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
+        {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void orNotDone(api.dismissReply(channelId, message.id), 'Not dismissed.').then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>
