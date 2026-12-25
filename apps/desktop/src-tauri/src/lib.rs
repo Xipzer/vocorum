@@ -49,6 +49,7 @@ mod tray_call;
 mod updates;
 mod uploads;
 mod sockets;
+mod spelling;
 mod stage;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
@@ -1350,7 +1351,7 @@ pub fn run() {
   }
   let _ = rustls::crypto::ring::default_provider().install_default();
   #[cfg_attr(mobile, allow(unused_mut))]
-  let mut builder = tauri::Builder::default();
+  let mut builder = spelling::start(tauri::Builder::default());
   #[cfg(target_os = "macos")]
   {
     builder = builder.menu(|app| {

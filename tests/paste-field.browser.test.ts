@@ -67,6 +67,8 @@ for (const [mode, app] of MODES) check(`${mode}: a press fills a bot's field as 
   const { p, modal, code, pin, submit } = await form(TABLET, app)
   // One in each field of one line; the note has several.
   expect(await paste(modal).count()).toBe(2)
+  // Of these only the note is words.
+  expect(await modal.getByRole('textbox').evaluateAll((all) => all.map((el) => (el as HTMLInputElement).spellcheck))).toEqual([false, false, true])
   await expect.poll(() => caret(code)).toEqual([0, 0])
   await code.evaluate((el) => el.addEventListener('blur', () => { el.dataset['left'] = '' }))
   await copied(p, { 'text/plain': `\n  ${LINK.slice(0, 30)}\r\n${LINK.slice(30)} \n` })

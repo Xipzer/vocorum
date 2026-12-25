@@ -233,7 +233,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
     >
       <label className="field">
         <span className="field-label">Project name</span>
-        <input value={name} maxLength={64} autoFocus placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
+        <input value={name} maxLength={64} autoFocus spellCheck={false} placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
       </label>
       <p className="new-project-where">
         {pending ? (

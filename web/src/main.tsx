@@ -22,6 +22,7 @@ import { installAppLock } from './AppLock.tsx'
 import { installHubFresh, linuxApp, native } from './native.ts'
 import { markDesktop, markLane } from './viewport.ts'
 import { installRegionFocus } from './region-focus.ts'
+import { installSpelling } from './spelling.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import { fault, installTelemetry } from './telemetry.ts'
@@ -45,6 +46,7 @@ installAppLock()
 markDesktop()
 markLane()
 installRegionFocus()
+installSpelling()
 installEmojiCopy()
 if (linuxApp) playFromBlobs()
 installTelemetry({

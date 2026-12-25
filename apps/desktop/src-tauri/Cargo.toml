@@ -75,7 +75,7 @@ security-framework-sys = { version = "2", features = ["OSX_10_15"] }
 objc2 = "0.6"
 block2 = "0.6"
 libc = "0.2"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSNotification", "NSOperation", "NSGeometry", "NSProcessInfo", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSDictionary", "NSUserDefaults", "NSValue", "NSError", "NSNotification", "NSOperation", "NSGeometry", "NSProcessInfo", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LABiometryType", "block2"] }
 core-foundation = "0.10"
 dispatch2 = "0.3"
