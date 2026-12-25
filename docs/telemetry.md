@@ -86,6 +86,15 @@ and is never sent anywhere else.
   One wait is told in parts: anew as a page lands, and as the V at the edge gives way to outlines.
   As older messages go in, one event `history-landing`: `c`, how many, `s`, whether the list was at `rest` or its glide was
   ended for them at its top (`edge`), and `ms`, how long until it moved again, left out after five seconds. Never which chat.
+- **How long a chat takes to open:** each press that leads to a chat (a row of a list, an alert, a mention, a link, a swipe or a
+  step back, a key) is one event `chat-open` (`web/src/chat-open.ts`): `ms`, from the lift of the finger or the key to the second
+  frame after its messages were put in their place, when the first with them has been painted; `c`, the messages drawn; and `s`, where they
+  came from: `here` (in memory), `kept` (on the device), `hub` (asked for), or `left`, when he went away before they stood or the chat could not be opened,
+  with the ms until then. A slide or a fade over them is not waited for. No press, no event. Never which chat.
+- **How long the app takes to start:** once for each load of a page that was in view all the time, one event `app-start`: `ms`, from
+  the page's own beginning to the frame with the lists and the messages of the place he left, and `s`, `kept` where both were the
+  device's own or `hub` where the hub was waited for. What the app does before its page begins is not in it. None where he
+  signed in first, or went elsewhere meanwhile.
 - **How a film ran:** each stretch he plays of a film with controls is one event `film` (`web/src/film-watch.ts`), at the
   press on Play; one that runs longer than 30 s is told in parts. `s` is where (`chat`, `viewer`, or `panel` for the
   Workspace), and `took` holds numbers: `first`, the ms from Play until it ran (left out where it never did, and in later
@@ -140,7 +149,7 @@ that hears the new number throws away what it had waiting. Recording that is on 
 erase and starts from nothing.
 
 An event: `{k, t, m, v?, n?, s?, x?, y?, dx?, dy?, ms?, c?}`. `k` is the kind (`view`, `tap`,
-`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, `fault`, a
+`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, `fault`, `chat-open`, `app-start`, a
 gesture's kind above, or an app's move), `t`
 the device's clock in ms, `m` ms since the page loaded, `v` the kind of view, `n` the control or
 list, `s` a state word (a direction, `front`, `up` ...), `x`, `y` a share of the window, `dx`, `dy`

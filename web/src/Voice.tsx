@@ -5,7 +5,8 @@
 // full-height panel on phones, where a pill under the header keeps the call in reach elsewhere
 // (or, for a room an extension floats, a face that can be moved anywhere).
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { noChat } from './chat-open.ts'
 import { Avatar } from './Avatar.tsx'
 import { CallBubble } from './CallBubble.tsx'
 import type { Channel, HubState, VoiceState } from './api.ts'
@@ -254,6 +255,7 @@ export function RoomTiles({ channel, state, here }: { channel: Channel; state: H
 const CHAT_KEY = 'voice:chat'
 export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; state: HubState; onMenu: () => void; chat?: (onClose: () => void) => ReactNode }) {
   const voice = useVoice()
+  useLayoutEffect(() => noChat(channel.id))
   // Where side panels lie over the page (phones, narrow windows) the call keeps the screen:
   // the chat opens over it when asked, and closes again.
   const over = useMediaQuery('(max-width: 1100px)')

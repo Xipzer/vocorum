@@ -117,7 +117,8 @@ initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, useLayer, writeEntry } from './layers.ts'
+import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, useLayer, wentItself, writeEntry } from './layers.ts'
+import { chatAsked, chatGone, forgetStart, notPressed, pressedOutside } from './chat-open.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
@@ -270,7 +271,11 @@ const takeRoute: { current: (() => void) | null } = { current: null }
 // and the finger down on the row has asked for it some 100 ms before the tap; a wait past
 // this reads as the tap not taken.
 const OPEN_WAIT_MS = 250
+// He asked for this chat: how long it takes is counted from his press (chat-open.ts).
+const askChat = (id: string | null) => (id && /^\d+$/.test(id) ? chatAsked(id, store.data.messages[id]) : chatAsked(null))
+const routeNow = () => (/^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
 function navigate(next: string) {
+  if (next !== routeNow()) askChat(next)
   goTo(next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`, () => takeRoute.current?.())
 }
 
@@ -302,7 +307,7 @@ function leaveOldDashboard() {
 }
 
 function useRoute(): [string | null, (id: string) => void] {
-  const read = () => (/^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
+  const read = routeNow
   const [id, setId] = useState(() => (leaveOldDashboard(), read()))
   useEffect(() => {
     let taken = read()
@@ -319,8 +324,11 @@ function useRoute(): [string | null, (id: string) => void] {
       // Followed from the chat it would lead to: no entry of its own, or the next Back would do nothing.
       if (old && typeof at !== 'number' && taken && taken === lastChat.current()) return void history.back()
       const next = old ? lastChat.current() : read()
-      if (typeof at !== 'number') stampEntry()
-      else {
+      if (typeof at !== 'number') {
+        stampEntry()
+        // An alert he tapped or a link in another app: the app around the page writes the address.
+        if (!wentItself(location.hash)) pressedOutside(true)
+      } else {
         const back = at < entries.at
         entries.at = at
         entryRoutes.set(at, next)
@@ -342,6 +350,7 @@ function useRoute(): [string | null, (id: string) => void] {
     const take = (next: string | null) => {
       if (next === taken) return
       taken = next
+      askChat(next)
       beforeRoute.current?.(next)
       setId(next)
     }
@@ -3391,8 +3400,10 @@ function Main() {
       // The selected row can disappear before its page is ready. An
       // unrelated deletion elsewhere should not cancel this tap.
       const viewer = store.data.viewerVersion, known = store.channel(id)
+      askChat(id)
       void store.messagesReady(id, OPEN_WAIT_MS).then(() => {
         if (turn === opening.current && viewer === store.data.viewerVersion && (!known || store.channel(id))) go()
+        else chatGone(id)
       })
       return
     }
@@ -3401,7 +3412,10 @@ function Main() {
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
     if (isPhone() || current === id) whenReady(id, () => setCurrent(id))
-    else setPanel({ kind: 'split', channelId: id })
+    else {
+      if (panel?.kind !== 'split' || panel.channelId !== id) askChat(id)
+      setPanel({ kind: 'split', channelId: id })
+    }
   }
   sessionActions.services = () => setPanel({ kind: 'machines', tab: 'services' })
   sessionActions.inbox = () => setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
@@ -3490,6 +3504,7 @@ function Main() {
   useLayoutEffect(() => {
     const to = current && takenAway?.[current]
     if (!to || !store.channel(to) || location.hash !== `#/c/${current}`) return
+    notPressed()
     if (entries.at > entries.first && entryRoutes.get(entries.at - 1) === to) return history.back()
     history.replaceState(history.state, '', `#/c/${to}`)
     window.dispatchEvent(new Event('hashchange'))
@@ -3647,6 +3662,7 @@ function Main() {
     // sheet. (Said here, not left to the sheet's Back entry noticing the page change under it.) A
     // computer's column beside the chat, and an iPad's popover, stay where they are.
     if (isPhone() || panelCoversChat()) closeFor(channelId)
+    if (drawer && channelId === current) askChat(channelId)
     setCurrent(channelId)
     setDrawer(false)
   }
@@ -3838,7 +3854,10 @@ function Main() {
   }
   const openNow = (id: string) => {
     // The chat already open, from the list: no route change follows to say the list was left.
-    if (id === current) listed.current = false
+    if (id === current) {
+      listed.current = false
+      if (drawer) askChat(id)
+    }
     // Tapped on the list while it was still sliding in: a chat opened from the list, as any row is.
     if (navTurn(0)) listed.current = true
     setModal(null)
@@ -4077,6 +4096,8 @@ export function App() {
   // open, and nothing wrong to retry.
   const noServer = useStore((d) => d.state !== null && !d.state.guild)
   const guest = useStore((d) => isGuest(d.state))
+  // The time he takes to sign in is none of the app's start.
+  useEffect(() => { if (phase === 'login' || noServer) forgetStart() }, [phase, noServer])
   // Main publishes the inbox total. These two confirmed screens have no Main.
   // A slow or unreachable hub tells us nothing about the last count.
   useAppBadge(phase === 'login' || (phase === 'ready' && noServer) ? 0 : null)

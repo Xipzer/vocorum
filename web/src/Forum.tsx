@@ -1,7 +1,8 @@
 // A forum channel (Discord's type 15): no messages of its own, only posts, each a thread.
 // Shown as Discord does, a list of post cards newest activity first; a card opens its post.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { noChat } from './chat-open.ts'
 import { AuthorAvatar } from './Avatar.tsx'
 import { api, type Channel, type ForumTag, type HubState } from './api.ts'
 import { Empty } from './Empty.tsx'
@@ -72,6 +73,7 @@ function usePostAccess(forum: Channel) {
 const PostCount = ({ id }: { id: string }) => useMessageCount(id) ?? 0
 
 export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: Channel; state: HubState; onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
+  useLayoutEffect(() => noChat(channel.id))
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const [filters, setFilters] = useState<Record<string, string[]>>({})

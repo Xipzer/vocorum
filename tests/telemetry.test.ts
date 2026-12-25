@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
+import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, OPEN_STATES, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -126,6 +126,19 @@ test('older messages keep how long he waited and how they went in, and never whe
   expect(cleanEvent({ k: 'load-error', t, m: 5, v: 'thread', s: 'line', ms: 9000, c: 3, n: 'div.panel-pad > div.error-note', words: 'hello', url: '/attachments/1400000000000000123' }, new Set(['panel-pad', 'error-note']))).toEqual({ k: 'load-error', t, m: 5, v: 'thread', s: 'line', ms: 9000, c: 3, n: 'div.panel-pad > div.error-note' })
   expect(cleanEvent({ k: 'load-wait', t, m: 5, s: 'hello', ms: 4000, c: 2 })).toEqual({ k: 'load-wait', t, m: 5, ms: 4000, c: 2 })
   expect(cleanEvent({ k: 'history-landing', t, m: 5, s: 'cold', c: 50 })).toEqual({ k: 'history-landing', t, m: 5, c: 50 })
+})
+
+test('a chat opened and a start keep how long and where the messages came from, and never which chat', () => {
+  const t = Date.now(), more = { n: 'button.channel', x: 0.5, dy: 4, hz: 120, text: 'hello', id: '1400000000000000123' }
+  for (const s of OPEN_STATES) expect(cleanEvent({ k: 'chat-open', t, m: 5, v: 'thread', s, ms: 180, c: 42, ...more }), s).toEqual({ k: 'chat-open', t, m: 5, v: 'thread', s, ms: 180, c: 42 })
+  // An empty chat counts, and one he left has no messages to count.
+  expect(cleanEvent({ k: 'chat-open', t, m: 5, s: 'hub', ms: 90, c: 0 })).toEqual({ k: 'chat-open', t, m: 5, s: 'hub', ms: 90, c: 0 })
+  for (const s of START_STATES) expect(cleanEvent({ k: 'app-start', t, m: 0, v: 'channel', s, ms: 900, c: 42, ...more }), s).toEqual({ k: 'app-start', t, m: 0, v: 'channel', s, ms: 900 })
+  // Each word is its kind's own, and a number out of bounds is left out.
+  for (const s of ['cold', 'top', 'shown', 'Save draft', 7]) expect(cleanEvent({ k: 'chat-open', t, m: 5, s, ms: -1, c: 'many' }), String(s)).toEqual({ k: 'chat-open', t, m: 5 })
+  for (const s of ['here', 'left', 'Save draft']) expect(cleanEvent({ k: 'app-start', t, m: 0, s, ms: 4e6 }), s).toEqual({ k: 'app-start', t, m: 0 })
+  // A kind of a page newer than this hub is dropped.
+  expect(cleanEvent({ k: 'chat-closed', t, m: 5, s: 'hub', ms: 90 })).toBeNull()
 })
 
 test('a voice cut off keeps when, what was let go and what the output adds, and nothing else', () => {

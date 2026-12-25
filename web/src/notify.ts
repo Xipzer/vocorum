@@ -1,6 +1,7 @@
 // Presence reporting, notification settings and Web Push on this device.
 
 import { goTo } from './layers.ts'
+import { pressedOutside } from './chat-open.ts'
 import { useEffect } from 'react'
 import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
@@ -80,6 +81,7 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
     if (!('serviceWorker' in navigator)) return
     const onMessage = (e: MessageEvent) => {
       const d = e.data as { type?: string; channel_id?: string; message_id?: string | null; url?: string } | null
+      if (d?.type === 'notification-click') pressedOutside()
       if (d?.type === 'notification-click' && d.channel_id) onOpen(d.channel_id, d.message_id ?? null)
       // An alert that is not about a chat: a request or a page to confirm.
       else if (d?.type === 'notification-click' && d.url?.startsWith('/#/')) goTo(d.url.slice(1))

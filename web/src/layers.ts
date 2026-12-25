@@ -638,6 +638,13 @@ export function afterLanding(enter: () => void) {
  *  for during one wait the last is gone to, and only that one. With no step on its way the page
  *  is gone to at once, in the same turn; `then` runs right after the hash is set. */
 let asked: (() => void) | null = null
+let gone: string | undefined
+/** Whether this new address was written by the page itself (goTo), and not by a link or by the app around it. Asked once. */
+export function wentItself(hash: string) {
+  const own = gone === hash
+  gone = undefined
+  return own
+}
 function whenSteady(run: () => void) {
   const waiting = asked !== null
   asked = run
@@ -650,6 +657,7 @@ function whenSteady(run: () => void) {
 }
 export function goTo(hash: string, then?: () => void) {
   whenSteady(() => {
+    gone = hash
     location.hash = hash
     then?.()
   })

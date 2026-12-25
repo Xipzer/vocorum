@@ -2,7 +2,8 @@
 // source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
 // hub keeps of it: tests/telemetry.test.ts.
 import { expect, test, vi } from 'vitest'
-import { cleanEvent, cleanName, FILM_PLACES as HUB_PLACES, FILM_STEPS as HUB_STEPS, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
+import { cleanEvent, cleanName, FILM_PLACES as HUB_PLACES, FILM_STEPS as HUB_STEPS, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, NATIVE, OPEN_STATES as HUB_OPEN, RELEASE, RELEASE_STATES, START_STATES as HUB_START } from '../src/telemetry.ts'
+import { OPEN_STATES, START_STATES } from '../web/src/chat-open.ts'
 import { FILM_PLACES, FILM_STEPS } from '../web/src/film-watch.ts'
 import { join, leave, sinceCall } from '../web/src/voice.ts'
 import { GESTURE_KINDS, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
@@ -67,6 +68,8 @@ test("the gestures the page times are the hub's kinds, one list", () => {
   expect([...RELEASE_KINDS]).toEqual([...RELEASE])
   expect([...RELEASE_OUTCOMES]).toEqual([...RELEASE_STATES])
   expect([...LANDING]).toEqual([...HUB_LANDING])
+  expect([...OPEN_STATES]).toEqual([...HUB_OPEN])
+  expect([...START_STATES]).toEqual([...HUB_START])
   expect([...FILM_PLACES]).toEqual([...HUB_PLACES])
   expect([...FILM_STEPS]).toEqual([...HUB_STEPS])
   expect([...LANDING_OUTCOMES]).toEqual([...LANDING_STATES])

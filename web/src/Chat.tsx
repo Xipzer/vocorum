@@ -102,6 +102,7 @@ import { can, canSend, isHubOwner, P } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
+import { chatDrawn, chatGone } from './chat-open.ts'
 import { keptPage } from './message-cache.ts'
 import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
@@ -2713,7 +2714,7 @@ export function Chat({
   }
   // What went wrong here, said over this chat's box; about finding a message in it, only while it is open.
   const fail = useCallback((why: unknown) => void store.fail(why, { chat: channel.id }), [channel.id])
-  const failHere = useCallback((text: string) => void store.fail(text, { chat: channel.id, here: true }), [channel.id])
+  const failHere = useCallback((text: string) => { opens.current(); void store.fail(text, { chat: channel.id, here: true }) }, [channel.id])
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
   const scheduledNext = useStore((d) => d.scheduled.find((s) => s.channel_id === channel.id && s.status === 'pending')?.next_at ?? null)
   const schedulesOn = useStore((d) => d.reminders !== null)
@@ -2774,6 +2775,9 @@ export function Chat({
   const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
   const place = useRef(hasDestination ? undefined : places.get(channel.id))
   const restoring = useRef({ pages: 0, oldest: '' })
+  // He opens the chat at a place that is not its end, and is not there yet: `hub` while its messages are asked for.
+  const opensAt = useRef<'place' | 'hub' | null>(hasDestination || place.current ? 'place' : null)
+  const opens = useRef(() => {})
   useEffect(() => ownScroll(scroller.current, 'list-scroll'), [])
   // Swipe to reply (swipe-reply.ts): one listener for every message row of the list.
   const replyable = useRef(entry?.list)
@@ -3035,6 +3039,7 @@ export function Chat({
       // Back to Channels keeps this chat mounted. Retire its destination
       // on departure, even if the same chat reopens before the reply lands.
       if (chat?.hasAttribute('data-covered')) {
+        chatGone(channel.id, scroller)
         jumping.current++
         waitingJump.current = null
         history.supersede()
@@ -3232,12 +3237,23 @@ export function Chat({
       if (attempt.oldest !== oldest && attempt.pages < 4) {
         attempt.oldest = oldest
         attempt.pages++
+        opensAt.current = 'hub'
         void store.loadMessages(channel.id, { older: true }).catch(() => {})
         return
       }
     }
+    if (restored || settled) opensAt.current = null
     if (settled) place.current = undefined
   }, [entry, history.filling])
+  // How long he waited for it (chat-open.ts): after what places the list, so that it stands where he opens it.
+  const stands = () => {
+    const shows = entry && !placeholder && !entry.initialPending && !entry.initialFailed
+    chatDrawn(scroller, channel.id, !shows || opensAt.current === 'hub' ? undefined : hasDestination || opensAt.current ? null : entry.kept ? 'kept' : 'hub',
+      store.data.keptAt === undefined ? 'hub' : 'kept', () => scroller.current?.getElementsByClassName('message').length ?? 0)
+  }
+  opens.current = () => { opensAt.current = null; stands() }
+  useLayoutEffect(stands)
+  useLayoutEffect(() => () => chatGone(channel.id, scroller), [channel.id])
   useLayoutEffect(() => () => {
     const el = scroller.current
     places.delete(channel.id)
@@ -3396,7 +3412,7 @@ export function Chat({
   // it to stop the fling. Only take a single stationary tap on the jump button.
   const presentTouch = useRef<React.Touch | undefined>(undefined)
   // Input supersedes a pending message lookup as well as a glide.
-  const stopGlide = (target?: EventTarget) => {
+  const stopGlide = (target?: EventTarget, jumps = false) => {
     // The retry is part of the same request, not a new scroll or destination.
     if (retryFirst.current?.contains(target as Node | null ?? null)) return
     // Over the outlines there is nothing yet to move.
@@ -3404,6 +3420,8 @@ export function Chat({
     waitingJump.current = null
     jumping.current++
     place.current = undefined
+    // Where his hand has it is where he opens it.
+    if (!jumps) opens.current()
     const el = scroller.current, toEnd = follow.toEnd
     follow.stop(el)
     if (toEnd && el) measure(el)
@@ -3824,7 +3842,8 @@ export function Chat({
   const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false, opened = false) => {
     if (scroller.current) unfolded(scroller.current)
     left()
-    stopGlide()
+    stopGlide(undefined, true)
+    if (opened) opensAt.current ??= 'place'
     const mine = jumping.current
     const access = store.data.accessVersion
     const wanted = () => {
@@ -3875,6 +3894,7 @@ export function Chat({
         continue
       }
       if (!loaded || loaded.loading) {
+        if (opened) opensAt.current = 'hub'
         await store.read(channel.id, 2000)
         waits++
         continue
@@ -3885,6 +3905,7 @@ export function Chat({
       if (retired()) return
       follow.release()
       located = true
+      if (opened) opensAt.current = 'hub'
       try {
         landed = Boolean(await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing))
       } catch (error) {
@@ -3917,7 +3938,7 @@ export function Chat({
       if (!current()) return void retired()
       flushSync(() => setFound(was => new Map(was).set(id, (was.get(id) ?? 0) + 1)))
     }
-    follow.show(pane, ...landing(el), () => arrived(opened), !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
+    follow.show(pane, ...landing(el), () => { arrived(opened); opens.current() }, !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {

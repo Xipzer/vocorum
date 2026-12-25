@@ -1,0 +1,179 @@
+// How long a chat takes from his press to its messages on the screen, and the app from its page's beginning to the place
+// he left (web/src/chat-open.ts), as they reach the hub. FOLD_ENGINE=webkit runs it in the engine of the iPhone, iPad and Mac apps.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { TelemetryBatch, TelemetryEvent } from '../src/telemetry.ts'
+import { behaviour, engine, ready, startFold, type Fold, type Size } from './fold-kit.ts'
+
+let f: Fold
+let empty: string
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold({ motion: true })
+  for (let i = 1; i <= 20; i++) await f.demo.website.send(`Website line ${i}`)
+  empty = (await f.demo.kimaki.guild.channels.create({ name: 'quiet', type: 0, parent: f.demo.kimaki.parentId })).id
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const SLOW = 1500
+const dir = () => path.join(f.hub.options.paths.root, 'telemetry')
+const raw = () => (fs.existsSync(dir()) ? (fs.readdirSync(dir(), { recursive: true }) as string[]).filter((n) => n.endsWith('.jsonl') && !n.endsWith('.hub.jsonl')).map((n) => fs.readFileSync(path.join(dir(), n), 'utf8')).join('') : '')
+const told = (k: TelemetryEvent['k']) => raw().split('\n').filter(Boolean).flatMap((line) => (JSON.parse(line) as TelemetryBatch).events).filter((e) => e.k === k)
+/** The page sends when it goes to the back; the test says so instead of waiting ten seconds. */
+const sendNow = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+const next = async (p: Page, k: TelemetryEvent['k'], n: number) => {
+  await expect.poll(async () => { await sendNow(p); return told(k).length }).toBeGreaterThanOrEqual(n)
+  return told(k)[n - 1]!
+}
+const row = (p: Page, id: string) => p.locator(`.sidebar .channel-list [data-nav="${id}"], .sidebar [data-nav="${id}"]`).first()
+const line = (p: Page, text = 'Website line 20') => p.locator('.chat-history').getByText(text, { exact: true })
+const press = (p: Page, id: string, size: Size) => (size === 'phone' ? row(p, id).tap() : row(p, id).click())
+/** The hub's answer about this chat's messages comes this much later. */
+const slow = (p: Page, id: string, ms: number) => p.route(`**/client/channels/${id}/messages?*`, async (r) => { await new Promise((done) => setTimeout(done, ms)); await r.fallback().catch(() => {}) })
+const list = (p: Page) => p.locator('.app > .chat .chat-header .menu').tap()
+
+async function open(size: Size, chat: string) {
+  await f.hub.telemetry.erase()
+  const p = await f.page(size)
+  const from = Date.now()
+  await f.go(p, `#/c/${chat}`)
+  await expect.poll(() => p.evaluate(() => document.documentElement.dataset['recording'])).toBe('on')
+  return { p, from }
+}
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a chat he presses says how long it took and where its messages came from (${size})`, async () => {
+  const { p, from } = await open(size, f.demo.thread.id)
+  const { kimaki, website } = f.demo
+  const start = await next(p, 'app-start', 1)
+  expect(start).toMatchObject({ s: 'hub', v: 'thread', m: 0 })
+  expect(start.ms).toBeGreaterThan(0)
+  expect(start.ms).toBeLessThanOrEqual(Date.now() - from)
+  // The place he was at as the app began is no chat he pressed.
+  expect(told('chat-open')).toEqual([])
+
+  // From a slow hub.
+  await slow(p, website.id, SLOW)
+  if (size === 'phone') await list(p)
+  let at = Date.now()
+  await press(p, website.id, size)
+  await line(p).waitFor()
+  const hub = await next(p, 'chat-open', 1)
+  expect(hub).toMatchObject({ s: 'hub', v: 'channel' })
+  expect(hub.c).toBeGreaterThan(0)
+  expect(hub.ms).toBeGreaterThan(SLOW * 0.6)
+  expect(hub.ms).toBeLessThanOrEqual(Date.now() - at)
+
+  // Two chats whose messages are in memory, or none at all.
+  if (size === 'phone') await list(p)
+  await press(p, empty, size)
+  expect(await next(p, 'chat-open', 2)).toMatchObject({ s: 'hub', c: 0 })
+  if (size === 'phone') await list(p)
+  at = Date.now()
+  await press(p, website.id, size)
+  await line(p).waitFor()
+  const here = await next(p, 'chat-open', 3)
+  expect(here).toMatchObject({ s: 'here' })
+  expect(here.ms).toBeLessThanOrEqual(Date.now() - at)
+
+  // Left before its messages came.
+  await slow(p, kimaki.id, 60_000)
+  if (size === 'phone') await list(p)
+  at = Date.now()
+  await press(p, kimaki.id, size)
+  await p.waitForTimeout(700)
+  if (size === 'phone') await list(p)
+  else await press(p, website.id, size)
+  const left = await next(p, 'chat-open', 4)
+  expect(left).toMatchObject({ s: 'left' })
+  expect(left.c).toBeUndefined()
+  expect(left.ms).toBeGreaterThan(400)
+  expect(left.ms).toBeLessThanOrEqual(Date.now() - at)
+
+  if (process.env['CHAT_OPEN_SAYS']) fs.appendFileSync(process.env['CHAT_OPEN_SAYS'], `${engine} ${size} ${JSON.stringify([start, hub, here, left])}\n`)
+  // Nothing that says which chat.
+  expect(raw()).not.toMatch(/Website line|website|kimaki/)
+  for (const id of [website.id, kimaki.id, empty, f.demo.thread.id]) expect(raw()).not.toContain(id)
+  await p.context().close()
+}, 120_000)
+
+test.skipIf(!behaviour)('messages this device kept stand before a slow hub has answered, and are told once', async () => {
+  const { p } = await open('desktop', f.demo.website.id)
+  await line(p).waitFor()
+  await next(p, 'app-start', 1)
+  await p.waitForTimeout(2500) // the chat's own page (message-cache.ts)
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.reload()
+  await next(p, 'app-start', 2)
+  await slow(p, f.demo.website.id, 6000)
+  const before = told('chat-open').length
+  await press(p, f.demo.website.id, 'desktop')
+  await line(p).waitFor()
+  const kept = await next(p, 'chat-open', before + 1)
+  expect(kept).toMatchObject({ s: 'kept', v: 'channel' })
+  expect(kept.c).toBeGreaterThan(0)
+  await p.waitForTimeout(6500)
+  await sendNow(p)
+  expect(told('chat-open')).toHaveLength(before + 1)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('a place that changes with no press of his is none, an alert he tapped is one', async () => {
+  const { p } = await open('desktop', f.demo.thread.id)
+  await press(p, f.demo.website.id, 'desktop')
+  await next(p, 'chat-open', 1)
+  await p.waitForTimeout(1700)
+  await p.evaluate(() => history.back())
+  await p.getByText('The reducer skipped turns with').waitFor()
+  await p.waitForTimeout(500)
+  await sendNow(p)
+  await p.waitForTimeout(500)
+  expect(told('chat-open')).toHaveLength(1)
+  // As the app around the page brings him to it.
+  const message = (await f.demo.website.messages.fetch({ limit: 21 })).last()!.id
+  await p.evaluate((to) => { location.hash = to }, `#/c/${f.demo.website.id}/${message}`)
+  expect(await next(p, 'chat-open', 2)).toMatchObject({ s: 'here', v: 'channel' })
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a thread he opens beside its channel is a chat he pressed', async () => {
+  const { p } = await open('desktop', f.demo.kimaki.id)
+  await p.locator(`.chat-history a.thread-card[href="#/c/${f.demo.thread.id}"]`).click()
+  await p.locator('.split-panel').getByText('The reducer skipped turns with').waitFor()
+  const beside = await next(p, 'chat-open', 1)
+  expect(beside).toMatchObject({ s: 'hub' })
+  expect(beside.c).toBeGreaterThan(0)
+  // Opened whole from there, its messages are in memory.
+  await press(p, f.demo.thread.id, 'desktop')
+  expect(await next(p, 'chat-open', 2)).toMatchObject({ s: 'here', v: 'thread' })
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('an app opened with no hub in reach stands on what the device kept; one that was put away meanwhile is not told', async () => {
+  const { p } = await open('desktop', f.demo.website.id)
+  await line(p).waitFor()
+  await p.waitForTimeout(2500)
+  await p.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 120_000; window.dispatchEvent(new Event('pagehide')) })
+  await p.waitForTimeout(1500)
+  await p.route('**/client/**', (r) => r.abort())
+  await p.reload()
+  await line(p).waitFor()
+  await p.waitForTimeout(500)
+  await p.unroute('**/client/**')
+  const kept = (await next(p, 'app-start', 2))
+  expect(kept).toMatchObject({ s: 'kept', m: 0 })
+  await p.addInitScript(() => {
+    let state = 'visible'
+    Object.defineProperty(Document.prototype, 'visibilityState', { get: () => state })
+    addEventListener('DOMContentLoaded', () => { state = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); state = 'visible'; document.dispatchEvent(new Event('visibilitychange')) })
+  })
+  await p.reload()
+  await line(p).waitFor()
+  await p.waitForTimeout(500)
+  await sendNow(p)
+  await p.waitForTimeout(500)
+  expect(told('app-start')).toHaveLength(2)
+  await p.context().close()
+}, 90_000)
