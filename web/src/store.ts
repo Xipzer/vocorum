@@ -2102,6 +2102,7 @@ class Store {
   private initialPages = new Map<string, AbortController>()
   /** The chats the hub refused, and for whom (accountEpoch): whoever else asked for one draws no kept page of it either. */
   private refusedIn = new Map<string, number>()
+  refused = (channelId: string) => this.refusedIn.get(channelId) === this.accountEpoch
   private catchUpReads = new Map<string, { connection: number; abort: AbortController }>()
   private refreshAfter = new Set<string>()
   private currentReads = new Map<string, { connection: number; snapshot: number; gap: number; done: Promise<void> }>()

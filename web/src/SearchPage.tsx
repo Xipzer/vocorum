@@ -516,11 +516,14 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     })
     return () => void off()
   }, [query, access, results])
+  const ahead = useRef<SearchResult | null>(null)
   useLayoutEffect(() => {
     const cancel = () => {
       request.current++
       setOpening(null)
       setRetry(null)
+      if (ahead.current) store.dropAhead(ahead.current.channel.id, ahead.current.message.id)
+      ahead.current = null
     }
     cancel()
     window.addEventListener('hashchange', cancel)
@@ -534,7 +537,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const existing = store.data.messages[id]
     const ready = !!existing && !existing.initialFailed && !existing.staleFrom
     setOpening({ hit: r, from, ready })
-    if (ready) return
+    if (ready) {
+      // His press has asked for the chat already (App.tsx): the message's stretch goes along.
+      if (existing.initialPending) store.windowAhead(id, (ahead.current = r).message.id)
+      return
+    }
     const read = store.loadMessages(id, { refresh: !!existing?.initialFailed, inPlace: true })
     store.windowAhead(id, r.message.id)
     void read.then(() => {
@@ -557,7 +564,12 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     request.current++
     setOpening(null)
     if (!valid || store.data.accessVersion !== access) return store.dropAhead(hit.channel.id, hit.message.id)
-    if (page?.initialFailed || page?.staleFrom) return setRetry(hit)
+    ahead.current = null
+    if (page?.initialFailed || page?.staleFrom) {
+      store.dropAhead(hit.channel.id, hit.message.id)
+      if (store.refused(hit.channel.id)) return setDenied((old) => new Set(old).add(hit.channel.id))
+      return setRetry(hit)
+    }
     if (!page?.hasMore && !page?.list.some(m => m.id === hit.message.id && m.channel_id === hit.channel.id)) {
       setGone(old => new Set(old).add(hit.message.id))
       return

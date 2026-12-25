@@ -91,13 +91,17 @@ test.skipIf(!ready)('a failed search jump retries from the original pane without
     const field = p.locator('.search-page-field input')
     await field.fill('Thyme')
     const url = `**/channels/${thread.id}/messages?*`
-    await p.route(url, route => route.fulfill({ status: 503, json: { error: 'Try again' } }), { times: 1 })
+    // The press asks for it, and the tap again if that has failed by then.
+    await p.route(url, route => route.fulfill({ status: 503, json: { error: 'Try again' } }))
     const failed = p.waitForResponse(url)
     await p.locator(`[data-result="${message.id}"]`).tap()
     await failed
     expect(new URL(p.url()).hash).toBe(origin)
     expect(await field.inputValue()).toBe('Thyme')
-    await p.getByRole('button', { name: 'Retry' }).tap()
+    const retry = p.getByRole('button', { name: 'Retry' })
+    await retry.waitFor()
+    await p.unroute(url)
+    await retry.tap()
     await p.locator(`.app > .chat #m-${message.id}.highlight`).waitFor()
     expect(new URL(p.url()).hash).toBe(`#/c/${thread.id}`)
     await p.goBack()
