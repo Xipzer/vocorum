@@ -271,11 +271,41 @@ function lean(child: ChildProcess) {
   child.once('error', () => clearInterval(look))
 }
 
+// Which process a number stands for: the same number can be somebody else's later. Null: nobody's now.
+async function born(pid: number): Promise<string | null> {
+  try {
+    if (SYSTEM.platform === 'linux') return `${fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()} ${fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!.split(' ')[19]}`
+    return (await run('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: 5_000 })).stdout.trim() || null
+  } catch { return null }
+}
+const RUNS = /^runs-(\d+)$/
+// Written down while it runs. A hub that is killed hard ends an honest program with it, and one that was taken over need not end.
+// Not on Windows: there the starter ends with the hub that started it (libuv's job), and the program with the starter.
+async function noted(child: ChildProcess, keep: string) {
+  if (SYSTEM.platform === 'win32' || !child.pid) return
+  const file = path.join(keep, `runs-${child.pid}`), gone = () => fs.rmSync(file, { force: true })
+  child.once('close', gone)
+  const at = await born(child.pid)
+  if (!at || child.exitCode !== null || child.signalCode !== null) return
+  fs.writeFileSync(file, at)
+}
+/** Ends what a hub that was killed hard left running. For the hub's own folder only, before it starts one. */
+export async function endLeft(keep: string) {
+  if (SYSTEM.platform === 'win32' || !fs.existsSync(keep)) return
+  for (const name of fs.readdirSync(keep)) {
+    const pid = Number(RUNS.exec(name)?.[1]), file = path.join(keep, name)
+    if (!pid) continue
+    if ((await born(pid)) === fs.readFileSync(file, 'utf8')) { try { process.kill(pid, 'SIGKILL') } catch { /* Gone in this moment. */ } }
+    fs.rmSync(file, { force: true })
+  }
+}
+
 async function start(inside: Inside, keep: string): Promise<ChildProcess> {
   const s = await startOf(inside, keep)
   const mac = SYSTEM.platform === 'darwin'
   const child = spawn(s.command, s.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: mac, cwd: s.cwd ?? keep, ...(s.env && { env: s.env }) })
   if (mac) lean(child)
+  void noted(child, keep).catch((error) => console.error('[pass]', error))
   return child
 }
 

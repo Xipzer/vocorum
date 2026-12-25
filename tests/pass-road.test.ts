@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
-import { judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
+import { endLeft, judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
 import { PassRoad, type Answer, type RoadOptions, type RoadState } from '../src/pass-road.ts'
 import { waitFor } from './helpers.ts'
 import { fakeRelay, passFolders } from './pass-kit.ts'
@@ -123,6 +123,20 @@ test.skipIf(!linux)('stop leaves no process', { timeout: 60_000 }, async () => {
   expect(all.length).toBeGreaterThan(1)
   await sam.stop()
   await waitFor(() => all.every((p) => !runs(p)))
+})
+
+test('one that a hub killed hard left behind is ended at the next start, and nobody else is', { timeout: 60_000 }, async () => {
+  const f = withFile('stays.mjs', 'process.stdin.on("end", () => {}).resume(); setInterval(() => {}, 1000); console.log("up")'), child = await startLocked({ dir: f.dir, file: 'stays.mjs' }, f.keep)
+  await new Promise((up) => child.stdout!.once('data', up))
+  await waitFor(() => fs.existsSync(path.join(f.keep, `runs-${child.pid}`)))
+  child.stdin!.end()
+  // A number that is somebody else's by now: this very process, and one that is nobody.
+  for (const pid of [process.pid, 4_000_000]) fs.writeFileSync(path.join(f.keep, `runs-${pid}`), 'another time')
+  const over = new Promise((r) => child.once('close', (_, why) => r(why)))
+  await endLeft(f.keep)
+  expect(await over).toBe('SIGKILL')
+  expect(fs.readdirSync(f.keep).filter((n) => n.startsWith('runs-'))).toEqual([])
+  f.clean()
 })
 
 test('the Mac’s rules name nothing but node and its own folder', () => {

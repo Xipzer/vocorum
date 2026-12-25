@@ -23,7 +23,7 @@ import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
 import { GIVEN, answerFrom, type Said } from './pass-answers.ts'
-import { proven } from './pass-lock.ts'
+import { endLeft, proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
 import { rehearsal } from './rehearsal.ts'
 import { SqliteDb } from './sqlite.ts'
@@ -115,7 +115,9 @@ export class Passes {
   private get owner() { return this.hub.access.owner }
 
   async start() {
-    if (this.db || !this.relays.length || rehearsal()) return
+    if (this.db || rehearsal()) return
+    await endLeft(this.keep)
+    if (!this.relays.length) return
     const file = path.join(this.hub.options.paths.root, 'passes.db')
     this.db = new SqliteDb(file)
     fs.chmodSync(file, 0o600)

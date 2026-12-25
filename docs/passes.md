@@ -92,6 +92,7 @@ For the hub's owner, `404` for everybody else:
   and the session's keyring stay in reach of native code. It also sees the path of the
   hub's node, and on a Mac the computer's name. On Windows the registry of the system can be read, not the owner's. The environment for all users stands in it, so
   there are no passes while a name in there sounds like a key. A password inside a value (the address of a database) is not seen.
-- When the hub is killed hard, a program that was taken over can stay, still locked in, and use the computer.
+- When the hub is killed hard, a program that was taken over can stay, still locked in, and use the computer until the hub
+  starts again, which ends it.
 - On Linux without systemd each program inside has a limit on memory, but not all of them together, and before Linux 5.14
   nothing limits how many there are.
