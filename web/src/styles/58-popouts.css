@@ -7,6 +7,8 @@
     z-index: var(--z-panel);
     width: min(var(--pop-w), calc(100vw - 16px));
     max-height: min(730px, var(--pop-room, 100dvh));
+    /* What it was as he pressed in it (Panels.tsx). */
+    min-height: min(var(--held, 0px), var(--pop-room, 100dvh));
     border: 1px solid var(--popout-line, var(--line-raised));
     border-radius: var(--popout-r);
     box-shadow: var(--shadow-float);
@@ -30,7 +32,7 @@
   .pins-panel.popout {
     --pop-w: 422px;
   }
-  /* The three global dropdowns grow with the selected tab. At the limit only the
+  /* The three global dropdowns grow with the selected tab, and get no lower from a press. At the limit only the
      body shrinks and scrolls, whether the trigger is in the title bar or the user bar. */
   .side-panel.popout:is(.inbox-panel, .dashboard-panel) {
     --pop-w: 562px;

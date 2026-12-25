@@ -100,7 +100,7 @@
         background-color: var(--text-muted);
       }
       :root[data-lane] { --lane: 8px; --lane-y: scroll; }
-      :where(.channel-list, .panel-body, .modal-body, .wait-sections, .settings-side, .settings-main, .settings-body, .self-flyout, .commands-list, .switcher-list, .forward-list, .forum-posts, .reactions-tabs, .reactions-users, .settings-phone-list, .settings-layer.phone .settings-content) {
+      :where(.channel-list, .panel-body, .modal-body, .wait-sections, .settings-side, .settings-main, .settings-body, .self-flyout, .commands-list, .switcher-list, .forward-list, .forum-posts, .usage > .messages, .reactions-tabs, .reactions-users, .settings-phone-list, .settings-layer.phone .settings-content) {
         &::-webkit-scrollbar { width: var(--lane); }
         &::-webkit-scrollbar-track { margin-block: 4px; }
         &::-webkit-scrollbar-thumb { border-width: 2px 3px 2px 1px; border-radius: 3px 5px 5px 3px / 4px; }

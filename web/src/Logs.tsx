@@ -4,6 +4,7 @@
 
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
+import { useGrows } from './card-grows.ts'
 import { copyText } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { useFleet } from './fleet.ts'
@@ -190,14 +191,22 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
   const quiet = [...new Set(logs.flatMap((l) => l.quiet ?? []))]
   const waiting = logs.every((l) => l.lines === null && !l.quiet)
   // No machine sent a line: the reason says it all, and there is nothing to search.
-  const none = !all.length && logs.every((l) => l.quiet)
+  // While one of them is still asked it stays as it was: its field would come for that moment only.
+  const mute = useRef(false)
+  if (!logs.some((l) => l.lines === null && !l.quiet) || all.length) mute.current = !all.length && logs.every((l) => l.quiet)
+  const none = mute.current
   // Nor did any answer: as for any list that did not come, with a Retry for them all.
   const failed = none && logs.every((l) => l.retry)
+  // Why one has no line comes under the machines and goes again: the lines below go along in one move.
+  const said = useGrows<HTMLDivElement>()
   const where = [...new Set(chosen.map((r) => machineName(r.source)))]
 
   return (
     <div className="log" onKeyDown={letGo}>
-      {!of && machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
+      <div ref={said} className="log-said">
+        {!of && machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
+        {!failed && quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
+      </div>
       {!none && <div className="log-tools">
         <label className="service-search">
           <Icon name="search" size={18} />
@@ -211,13 +220,14 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
         </label>
         {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
       </div>}
-      {failed ? <NotLoaded reads={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</NotLoaded> : quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
+      {failed && <NotLoaded reads={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</NotLoaded>}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
           {waiting && <Outline label="Loading the log" className="log-unread">{UNREAD.map((of, i) => <span key={i}><Unread of={of} /></span>)}</Outline>}
           {!waiting && !rows.length && <div className="db-quiet">{problems ? 'No problems in these lines.' : 'No lines.'}</div>}
           {rows.map((r) => (
-            <Row key={r.key} row={r} name={several ? machineName(r.source) : null} colour={several ? colourOf(r.source) : null} words={words} hit={r.key === hit} picked={picked.has(r.key)} cursor={r.key === cursor}
+            // With another machine in it, it is another list: its lines have a name in front of them, or none.
+            <Row key={`${several} ${r.key}`} row={r} name={several ? machineName(r.source) : null} colour={several ? colourOf(r.source) : null} words={words} hit={r.key === hit} picked={picked.has(r.key)} cursor={r.key === cursor}
               open={opened.has(r.key) || Boolean(words && r.key === hit && !has(r.text, words))} onOpen={open} />
           ))}
         </div>

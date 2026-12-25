@@ -14,6 +14,7 @@ import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useSchedul
 import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { cardGrows } from './card-grows.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { goes } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
@@ -541,6 +542,16 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   useEffect(() => () => anchored.current.forEach((stop) => stop()), [])
   // As tall as what it holds: a list that arrives, or another tab, takes it there in one glide.
   useLayoutEffect(() => (popout && placed && box.current ? cardGrows(box.current) : undefined), [!popout, placed])
+  // It hangs from its foot, so whatever made it lower took its tabs and rows from under the press: from a press on it keeps
+  // at least the height it had, for as long as it is open.
+  useEffect(() => {
+    const el = box.current
+    if (!popout || !el) return
+    const heard = new AbortController(), keep = () => el.style.setProperty('--held', `${el.offsetHeight}px`)
+    el.addEventListener('pointerdown', keep, { capture: true, signal: heard.signal })
+    el.addEventListener('keydown', keep, { capture: true, signal: heard.signal })
+    return () => { heard.abort(); el.style.removeProperty('--held') }
+  }, [!popout])
   useLayoutEffect(() => {
     const el = box.current
     if (!el || leaving.current) return
@@ -2112,6 +2123,8 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
     // tab during a DELETE keeps its original row and pending receipt.
     if (channelId || !cancellingSchedule()) refresh()
   }, [opening])
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body)
   const all = useStore((d) => d.scheduled)
   useStore(d => d.state?.channels)
   useStore(d => d.state?.threads)
@@ -2136,7 +2149,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   }
   return (
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
-      <div className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
+      <div ref={body} className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {status === 'failed' ? <InboxRead line={cached || routineCount > 0}
           error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}

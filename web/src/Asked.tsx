@@ -67,7 +67,8 @@ function useAsks(thread?: string) {
 const days = (ms: number) => { const n = Math.floor(ms / 86_400_000); return n === 1 ? 'a day' : `${n} days` }
 
 type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a: Ask, state: 'done' | 'open') => void }
-const AskRow = memo(function AskRow({ a, dot, here, busy, go }: { a: Ask; dot: string; /** In its own thread, whose name says nothing. */ here: boolean; busy: boolean; go: Go }) {
+/** `said`: he said so here just now. What stood in its lines stays, so that nothing in the row moves under his finger. */
+const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a: Ask; note: string | undefined; said: boolean; dot: string; /** In its own thread, whose name says nothing. */ here: boolean; busy: boolean; go: Go }) {
   drawn('ask-row')
   const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => age(Date.now() - t))
   // Being worked on says little once nothing has changed for days.
@@ -80,8 +81,8 @@ const AskRow = memo(function AskRow({ a, dot, here, busy, go }: { a: Ask; dot: s
         <i className={`st ${dot}`} aria-hidden="true" />
         <span className="asked-words">{words}</span>
         <span className="today-time num">{time}</span>
-        {a.note && <span className="asked-note">{go.names(a.note)}</span>}
-        {from && <span className="asked-from">{from}</span>}
+        {note && <span className="asked-note">{go.names(note)}</span>}
+        {(said || from) && <span className="asked-from">{said && 'Your own word. '}{from}</span>}
       </button>
       <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} size={18} /></button>
     </div>
@@ -125,7 +126,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
           const open = all[title] || !!want
           return rows.length > 0 && <section key={title} aria-label={title}>
             <h3 className="db-list-head">{title} <span className="num">{rows.length}</span></h3>
-            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} here={!!thread} dot={over(now) ? (now.state === 'done' ? 'done' : 'idle') : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
+            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} note={a.note} said={now !== a} here={!!thread} dot={over(now) ? (now.state === 'done' ? 'done' : 'idle') : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
             {!want && rows.length > SHOWN && <button className="link-button today-all" onClick={() => setAll({ ...all, [title]: !open })}>{open ? 'Show fewer' : `Show ${rows.length - SHOWN} more`}</button>}
           </section>
         })}

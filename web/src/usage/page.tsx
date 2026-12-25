@@ -1,7 +1,7 @@
 // The Usage page (#/x/usage), the hub owner's alone: what the hub has counted over the last
 // 7, 14 or 30 days, the switch that starts and stops the counting, and the button that clears it.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useStore } from '../store.ts'
 import { call } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
@@ -12,6 +12,7 @@ import { Outlines } from '../LoadingRows.tsx'
 import { couldNotRead, failureText } from '../failure.ts'
 import { Icon } from '../icons.tsx'
 import { ChannelsButton } from '../ChannelsButton.tsx'
+import { useRowsGlide } from '../rows-glide.ts'
 import { Switch } from '../Switch.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { RANGES, type UsageReport } from '../../../src/usage/allow.ts'
@@ -176,6 +177,8 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
     return () => void (live = false)
   }, [days, again])
   useWhenBack(unread && error !== null, () => setAgain((n) => n + 1))
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body)
   const on = state?.on ?? report?.on ?? false
   const toggle = (next: boolean) => {
     setBusy(true)
@@ -202,7 +205,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
           <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : view === 'timeline' || view === 'speed' ? 'What your devices recorded, for you alone' : 'Counted on this hub, for you alone'}</span>
         </div>
       </header>
-      <div className="messages">
+      <div ref={body} className="messages">
         <div className={`ov us${view === 'activity' ? '' : ` ${view}`}`}>
           <div className="us-views segmented" role="tablist" aria-label="Usage">
             {VIEWS.filter(([id]) => offered(id)).map(([id, label]) => (

@@ -11,6 +11,7 @@ import { openSiteInWorkspace } from './board-route.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { Logs } from './Logs.tsx'
 import { askAboutOther, OtherServices, useMachinesOff, useOtherServices } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
@@ -18,7 +19,7 @@ import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
 import { lasted, room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
-import { Outline, Unread } from './LoadingRows.tsx'
+import { Outline, Outlines, Unread } from './LoadingRows.tsx'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
@@ -291,6 +292,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   // Back from one service, the list stands where he left it.
   const listBox = useRef<HTMLDivElement>(null), left = useRef(0)
   useLayoutEffect(() => { if (!unit && listBox.current) listBox.current.scrollTop = left.current }, [unit])
+  useRowsGlide(listBox, unit)
   const open = (next: string) => { left.current = listBox.current?.scrollTop ?? 0; setUnit(next) }
   const [target, setTarget] = useState(() => new AbortController())
   useLayoutEffect(() => {
@@ -520,6 +522,8 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
   const [error, setError] = useState<string | null>(null)
   const logged = useStore((d) => d.state?.features?.includes(SERVICE_LOG_FEATURE) === true)
   const [reading, setReading] = useState(false)
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body, reading)
   const threads = useStore((d) => d.state?.threads)
   const asking = useAskAgent()
   const job = service && jobOf(service, all)
@@ -589,9 +593,10 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
   const memory = (job ?? service)?.memory
   const facts: Array<[string, ReactNode] | false | null | undefined> = !service ? [] : [
     service.kind === 'timer' && ['Next run', service.status === 'stopped' ? 'paused' : service.next ? dateTime(service.next) : 'none'],
-    memory ? ['Memory', room(memory)] : null,
-    runs && cpu !== null && ['CPU', `${cpu > 0 && cpu < 0.01 ? '<1' : Math.round(cpu * 100)}%`],
-    crashes !== null && [service.kind === 'timer' ? 'Failed runs, 7 days' : 'Crashes, 7 days', crashes],
+    // Each has its place whether the service runs or not, and while it is still read: a start, a stop or an answer moves none.
+    (!!memory || service.kind === 'service') && ['Memory', memory ? room(memory) : '–'],
+    service.kind === 'service' && ['CPU', !runs || (cpu === null && (events !== null || error)) ? '–' : cpu === null ? <Unread of="3%" /> : `${cpu > 0 && cpu < 0.01 ? '<1' : Math.round(cpu * 100)}%`],
+    [service.kind === 'timer' ? 'Failed runs, 7 days' : 'Crashes, 7 days', crashes ?? (error ? '–' : <Unread of="0" />)],
     !!version && [newest ? `Version, ${since(new Date(newest.at).toISOString())} old` : 'Version', version],
   ]
   const boot = service && (service.transient ? (/one-off/.test(up) ? '' : 'One-off.') : service.enabled ? 'Starts with the machine.' : service.kind === 'service' && !service.timer ? 'Started by hand.' : '')
@@ -601,7 +606,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
       back={reading && logged && service ? { label: short(unit), run: () => setReading(false) } : { label: 'All services', run: onBack }}
       onClose={onClose}
     >
-      {reading && logged && service ? <ServiceLog key={job?.unit ?? unit} unit={job?.unit ?? unit} threads={service.threads.length ? service.threads : (job?.threads ?? [])} /> : <div className="panel-body service-detail">
+      {reading && logged && service ? <ServiceLog key={job?.unit ?? unit} unit={job?.unit ?? unit} threads={service.threads.length ? service.threads : (job?.threads ?? [])} /> : <div ref={body} className="panel-body service-detail">
         {!service ? (
           <Empty icon="service" title="Service removed">Its history is below.</Empty>
         ) : (
@@ -648,8 +653,9 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
         )}
         <h3 className="db-list-head service-head">History</h3>
         {events?.length === 0 && <p className="panel-note">Nothing recorded yet.</p>}
-        {(events === null || events.length > 0) && <ol className="history">
-          {events && historyRows(events).map((e, i) => (
+        {!events && !error && <Outlines of="line" label="Loading what it did" rows={3} />}
+        {events && events.length > 0 && <ol className="history">
+          {historyRows(events).map((e, i) => (
             <li key={i} className={e.kind === 'failed' || e.kind === 'crashed' ? 'bad' : ''}>
               <span className="num">{dateTime(e.at)}</span>
               <span>

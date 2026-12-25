@@ -5,7 +5,7 @@ import { Outlines } from './LoadingRows.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY, safe } from './place.ts'
@@ -472,7 +472,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
 
   // Desktop: open at the pointer, kept inside the window, and still inside it when the menu grows (a list
   // that loads after it opened).
-  const trigger = picker?.trigger
+  const trigger = picker?.trigger, again = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     const el = panel.current
     if (isPhone || !el) return
@@ -498,7 +498,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
         setPos((p) => p && 'top' in p && p.left === left && p.top === top ? p : { left, top })
       }
       place()
-      const observer = new ResizeObserver(place)
+      const observer = new ResizeObserver(() => flushSync(place))
       observer.observe(trigger); observer.observe(el)
       window.addEventListener('resize', place)
       const onScroll = (e: Event) => { if (!(e.target instanceof Node) || !el.contains(e.target)) place() }
@@ -527,11 +527,15 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
       else setPos({ left: fitX(at.x, width), top: fitY(at.y, offsetHeight) })
     }
     place()
-    const grown = new ResizeObserver(place)
+    again.current = place
+    // In the frame it is drawn with its new size: placed a frame later, one that hangs from its right edge went out to the right first.
+    const grown = new ResizeObserver(() => flushSync(place))
     grown.observe(el)
     window.addEventListener('resize', place)
-    return () => { grown.disconnect(); window.removeEventListener('resize', place) }
+    return () => { again.current = null; grown.disconnect(); window.removeEventListener('resize', place) }
   }, [isPhone, spec.at, spec.later, trigger])
+  // Its rows are here: placed as they are drawn.
+  useLayoutEffect(() => again.current?.(), [spec.groups])
 
   // Beside this menu, its first item level with the item; to the left where the right has
   // no room, and up where the bottom has none.

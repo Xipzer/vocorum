@@ -10,7 +10,10 @@
 .log-tools > .service-search { padding-right: 4px; }
 .log-found { flex: none; font: 400 13px/18px var(--font); color: var(--text-muted); padding-right: 6px; }
 .log-tools .icon-button { width: 26px; height: 26px; flex: none; }
-.log-quiet { margin: 0; flex: none; }
+.log-quiet { margin: 0; }
+.log-said { flex: none; display: grid; gap: 8px; align-content: start; }
+.log-said:empty { display: none; }
+.log-said[data-grows] { overflow: clip; }
 .log-frame { position: relative; display: flex; flex-direction: column; min-height: 0; }
 .log-frame > .db-log-body { overflow-anchor: none; outline-offset: -2px; }
 .db-log-body > .db-quiet { padding: 4px 16px; }

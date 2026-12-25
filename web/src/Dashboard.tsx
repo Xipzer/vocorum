@@ -16,6 +16,7 @@ import { AskedBody, hasAsked } from './Asked.tsx'
 import { hasToday, TodayBody } from './Today.tsx'
 import { liveRows } from './live-rows.ts'
 import { useScrollAnchor } from './scroll-anchor.ts'
+import { useRowsGlide } from './rows-glide.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
 import { HubCopies, useCopyTrouble } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
@@ -245,6 +246,12 @@ function Usage({ onOpen }: { onOpen: Open }) {
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}>{failed && <InboxRead line error="Couldn't load the accounts." retry={readPlansAgain} />}<Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 
+function MachineList({ children }: { children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body)
+  return <div ref={body} className="panel-body">{children}</div>
+}
+
 function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
   // Services, logs and accounts are the hub owner's: anyone else is not offered what never comes.
   const owner = useStore((d) => d.state?.hub_owner !== false), tab = owner ? asked : 'stats'
@@ -258,11 +265,8 @@ function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?:
     ]} /></div>}
     {/* The hub's own computer has services with no agent on it too. */}
     {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="server" title="No machines yet">{tab === 'usage' && <UsageLink onOpen={onOpen} />}</NoAgents></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
-      <div key={tab} className={`panel-body${tab === 'logs' ? ' logs-tab' : ''}`}>
-        {tab === 'stats' && <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} />}
-        {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}
-        {tab === 'usage' && <Usage onOpen={onOpen} />}
-      </div>
+      tab === 'logs' ? <div className="panel-body logs-tab">{logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />}</div>
+        : <MachineList key={tab}>{tab === 'stats' ? <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} /> : <Usage onOpen={onOpen} />}</MachineList>
     )}
   </>
 }
@@ -272,6 +276,7 @@ type DashboardActions = { onClose: () => void; onOpen: Open; onForm: (form: Open
 function AgentList({ list, onOpen, onForm, onJump }: { list: Exclude<AgentTab, 'scheduled'> } & Pick<DashboardActions, 'onOpen' | 'onForm' | 'onJump'>) {
   const body = useRef<HTMLDivElement>(null)
   useScrollAnchor(body)
+  useRowsGlide(body)
   return <div ref={body} className="panel-body" {...liveRows}>{list === 'today' ? <TodayBody onOpen={onOpen} onForm={onForm} onJump={onJump} /> : list === 'asked' ? <AskedBody onOpen={onOpen} onJump={onJump} /> : <OverviewBody only={list} onOpen={onOpen} onForm={onForm} />}</div>
 }
 

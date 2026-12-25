@@ -1,7 +1,9 @@
 /* The Usage page: a page's shell and type, the app's tokens, and its
    settings rows for the switch and the clear button. Nothing here names a colour of its own. */
+.usage > .messages { overflow-y: var(--lane-y); }
 .usage .us {
-  padding: 8px max(var(--page-inset, 16px), 2%) 48px;
+  --us-side: max(var(--page-inset, 16px), 2%);
+  padding: 8px calc(var(--us-side) - var(--lane)) 48px var(--us-side);
   container-type: inline-size;
   max-width: var(--measure-wide);
   /* The settings rows' own measures, as in the settings dialog. */

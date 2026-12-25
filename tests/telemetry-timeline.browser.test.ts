@@ -74,8 +74,8 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await p.locator('.settings-layer').waitFor({ state: 'detached' })
     await p.locator('.tl-strip').waitFor()
     expect(await tab(p).getAttribute('aria-selected')).toBe('true')
-    // Nothing of a list or a sheet is left over it.
-    expect(await p.locator('.tl-head h3').evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, r.top + 8)) })).toBe(true)
+    // Nothing of a list or a sheet is left over it, once they have slid away.
+    await expect.poll(() => p.locator('.tl-head h3').evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, r.top + 8)) })).toBe(true)
     expect(await p.locator('.tl-head h3').innerText()).toMatch(/^Today/)
 
     await yesterday(p, touch)

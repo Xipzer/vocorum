@@ -163,6 +163,17 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
   )
 }
 
+// Its account is drawn as it opens, so what stands under it glides (rows-glide.ts).
+function Away({ account, all, ...rest }: Parameters<typeof Account>[0]) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary onClick={(e) => { e.preventDefault(); setOpen(!open) }}><span>{named(account, all)}</span>{deviceOf(account, all) && <Machines of={account} />}<small>{account.provider}</small></summary>
+      {open && <ul className="pl-list"><Account account={account} all={all} {...rest} /></ul>}
+    </details>
+  )
+}
+
 export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const [accounts, setAccounts] = useState<PlanAccount[] | null>(() => { const was = kept.get(''); return was ? asOf(was, Date.now()) : null })
   const [error, setError] = useState<string | null>(null)
@@ -219,12 +230,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
       </ul>
       {signedOut.length > 0 && <section className="pl-away">
         <h3>Signed out · {signedOut.length}</h3>
-        {signedOut.map((a) => (
-          <details key={a.id}>
-            <summary><span>{named(a, accounts)}</span>{deviceOf(a, accounts) && <Machines of={a} />}<small>{a.provider}</small></summary>
-            <ul className="pl-list"><Account account={a} all={accounts} now={now} onOpen={onOpen} /></ul>
-          </details>
-        ))}
+        {signedOut.map((a) => <Away key={a.id} account={a} all={accounts} now={now} onOpen={onOpen} />)}
       </section>}
       <p className="us-note pl-foot">As each provider last reported it to your agents. A key is shown by its last characters only.</p>
     </div>
