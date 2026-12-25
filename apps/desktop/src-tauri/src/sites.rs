@@ -96,6 +96,10 @@ async fn proxy(proxies: &'static Proxies, key: Key, tls: Arc<rustls::ClientConfi
   let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
   let port = listener.local_addr().map_err(|e| e.to_string())?.port();
   let mut open = proxies.lock().map_err(|e| e.to_string())?;
+  // Asked for twice at once: one way in for both.
+  if let Some(known) = open.get(&key) {
+    return Ok(known.port);
+  }
   // An app that runs for weeks sees more sites than it can hold open: the one unused for longest makes room, never one with
   // a connection through it.
   while open.len() >= MAX_SITES {
@@ -106,9 +110,7 @@ async fn proxy(proxies: &'static Proxies, key: Key, tls: Arc<rustls::ClientConfi
     }
   }
   let listens = tokio::spawn(serve(proxies, listener, port, key.clone())).abort_handle();
-  if let Some(twin) = open.insert(key, Proxy { port, tls, used: Instant::now(), runs: Arc::default(), listens }) {
-    twin.listens.abort();
-  }
+  open.insert(key, Proxy { port, tls, used: Instant::now(), runs: Arc::default(), listens });
   Ok(port)
 }
 

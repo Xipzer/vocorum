@@ -15,6 +15,15 @@ const AWAKE_ANSWER: Duration = Duration::from_secs(4);
 /// How a connection ended on which nothing came any more, not even an answer to our pings.
 pub const QUIET: &str = "no traffic for 45 seconds";
 
+/// How long a write may stand still.
+const STUCK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 45 });
+
+/// What is written on a line that died stands still once the system holds no more of it, a call's voice within seconds, and
+/// with it whoever waits for both: the line is given up here too.
+pub async fn sent<E: std::fmt::Display>(write: impl std::future::Future<Output = Result<(), E>>) -> Result<(), String> {
+  tokio::time::timeout(STUCK, write).await.map_err(|_| QUIET)?.map_err(|e| e.to_string())
+}
+
 pub struct Pulse<C: Fn() -> SystemTime> {
   looks: Interval,
   quiet: u64,

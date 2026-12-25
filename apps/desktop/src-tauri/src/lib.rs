@@ -1308,9 +1308,10 @@ struct Again {
 
 #[cfg(desktop)]
 impl Again {
-  /// `told`: the links reach `take_link` by the deep-link plugin, which has them before this. Followed here as well, a
-  /// pairing link's code, good for one time, was spent twice.
+  /// `told`: the deep-link plugin is up, and has the words before this. It follows a link that stands alone, not on a Mac.
+  /// Followed here as well, a pairing link's code, good for one time, was spent twice.
   fn of(args: &[String], told: bool) -> Again {
+    let told = told && cfg!(not(target_os = "macos")) && args.len() == 2;
     let links = if told { Vec::new() } else { args.iter().filter_map(|a| Url::parse(a).ok()).collect() };
     // The start with the computer asks for no window, also when the app is there already.
     Again { links, window: !args.iter().any(|a| a == HIDDEN) }
@@ -1782,7 +1783,11 @@ mod tests {
   fn a_further_start_is_followed_once_also_when_it_comes_too_early() {
     let args = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
     let link = args(&["vocorum-app", "vocorum://open/c/1234567890"]);
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(Again::of(&link, true), Again { links: vec![], window: true });
+    // The plugin leaves a link among other words alone.
+    let typed = args(&["vocorum-app", "--pair", &link[1]]);
+    assert_eq!(Again::of(&typed, true), Again { links: vec![Url::parse(&link[1]).unwrap()], window: true });
     assert_eq!(Again::of(&link, false), Again { links: vec![Url::parse(&link[1]).unwrap()], window: true });
     assert_eq!(Again::of(&args(&["vocorum-app", HIDDEN]), true), Again { links: vec![], window: false });
     let (early, plain) = (Early(std::sync::Mutex::new(Some(Vec::new()))), Again::of(&args(&["vocorum-app"]), true));

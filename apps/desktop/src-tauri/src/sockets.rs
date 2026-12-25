@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use crate::hub::Hub;
-use crate::pulse::Pulse;
+use crate::pulse::{sent, Pulse};
 
 pub const PATHS: &[&str] = &["/client/terminal"];
 
@@ -111,12 +111,12 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(socket: WebSocketStream<S>, pa
     tokio::select! {
       ping = pulse.due() => {
         ping?;
-        write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
+        sent(write.send(Message::Ping(Vec::new().into()))).await?;
       }
       frame = read.next() => match pulse.heard(frame) {
         Some(Ok(Message::Text(text))) => { let _ = page.send(InvokeResponseBody::Json(text.to_string())); }
         Some(Ok(Message::Binary(data))) => { let _ = page.send(InvokeResponseBody::Raw(data.to_vec())); }
-        Some(Ok(Message::Ping(data))) => { let _ = write.send(Message::Pong(data)).await; }
+        Some(Ok(Message::Ping(data))) => { let _ = sent(write.send(Message::Pong(data))).await; }
         Some(Ok(Message::Close(frame))) => {
           return Ok(frame.map(|f| (u16::from(f.code), f.reason.to_string())).unwrap_or((1005, String::new())));
         }
@@ -126,10 +126,10 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin>(socket: WebSocketStream<S>, pa
       },
       out = rx.recv() => match out {
         Some(Message::Close(frame)) => {
-          let _ = write.send(Message::Close(frame)).await;
+          let _ = sent(write.send(Message::Close(frame))).await;
           return Ok((1000, String::new()));
         }
-        Some(message) => write.send(message).await.map_err(|e| e.to_string())?,
+        Some(message) => sent(write.send(message)).await?,
         None => return Ok((1000, String::new())),
       },
     }
@@ -165,6 +165,17 @@ mod tests {
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!alive.is_finished());
     (alive.abort(), reads.abort());
+  }
+
+  #[tokio::test]
+  async fn a_dead_line_that_takes_no_more_ends_also_while_much_is_still_to_go_out() {
+    let ((ours, _dead_hub), (tx, rx)) = (line().await, mpsc::unbounded_channel());
+    for _ in 0..20 {
+      tx.send(Message::Binary(vec![0; 1000].into())).unwrap();
+    }
+    let page = Channel::new(|_| Ok(()));
+    let ends = carry(ours, &page, rx, std::time::SystemTime::now);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(30), ends).await.expect("it still waits"), Err(crate::pulse::QUIET.to_string()));
   }
 
   #[tokio::test]
