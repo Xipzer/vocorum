@@ -72,6 +72,21 @@ test.skipIf(webkit)('played, moved along by a press and by keys, faster, quiet, 
   await p.context().close()
 }, 90_000)
 
+test.skipIf(webkit)('a finger finds each part of the player, and none lies over its neighbour', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  const one = player(p, first)
+  await one.waitFor()
+  await one.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+  const reach = await one.evaluate((el) => ['.voice-play', '.audio-rail', '.voice-speed', '.voice-volume'].map((name) => {
+    const e = el.querySelector(name)!, r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+    const far = (dx: number, dy: number) => { let n = 0; while (n < 400) { const at = document.elementFromPoint(x + dx * n, y + dy * n); if (at !== e && !e.contains(at)) break; n++ } return n }
+    return { name, wide: far(1, 0) + far(-1, 0) - 1, high: far(0, 1) + far(0, -1) - 1 }
+  }))
+  for (const part of reach) expect(Math.min(part.wide, part.high), JSON.stringify(part)).toBeGreaterThanOrEqual(40)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(webkit)('one still on its way after Play turns a ring in its button, until it sounds', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   let come!: () => void

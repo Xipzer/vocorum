@@ -139,6 +139,7 @@
   scrollbar-width: none;
 }
 .image-editor-chip {
+  position: relative;
   flex: none;
   min-height: 36px;
   padding: 0 14px;
@@ -146,6 +147,11 @@
   background: var(--fill-control-hover);
   font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text);
+}
+.image-editor-chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 .image-editor-chip.on {
   background: var(--accent);

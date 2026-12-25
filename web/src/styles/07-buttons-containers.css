@@ -257,6 +257,15 @@
   color: var(--text-muted);
 }
 .voice-speed:hover, .voice-volume:hover { color: var(--text-strong); }
+/* Each part of a player is 44px to a finger and looks the same: the parts stand 12px apart, so
+   the reach sideways is what they have between them. */
+@media (hover: none) {
+  :is(.voice-play, .voice-speed, .voice-volume) { position: relative; }
+  :is(.voice-play, .voice-speed, .voice-volume)::after { content: ''; position: absolute; inset: -6px; }
+  .voice-speed::after { inset: -14px -6px; }
+  .voice-volume::after { inset: -10px -12px -10px -6px; }
+  .voice-wave { height: 44px; }
+}
 .voice-mini {
   position: absolute;
   top: 10px;

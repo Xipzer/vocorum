@@ -413,6 +413,24 @@
   .video-expand {
     opacity: 1;
   }
+  .video-expand::after,
+  .file-bytes > .link-button::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+  .file-bytes > .link-button,
+  .audio-rail {
+    position: relative;
+  }
+  .audio-rail::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  .file-bytes > .link-button::after {
+    inset: -14px -12px;
+  }
 }
 .spoiler-cover {
   position: absolute;
