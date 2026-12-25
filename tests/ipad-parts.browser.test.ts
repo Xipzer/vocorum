@@ -26,10 +26,10 @@ const open = async (at: string) => {
 const box = (at: Locator) => at.first().evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), x: Math.round(r.left + r.width / 2) } })
 const sheet = (p: Page) => p.locator('.sheet-layer.phone .sheet')
 
-for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPad: a ${kind}'s sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
+test.skipIf(!ready)(`an iPad: a channel's sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
   const p = await open(f.demo.website.id)
   try {
-    await holdRow(p.locator(`.sidebar [data-nav="${kind === 'channel' ? f.demo.kimaki.id : f.demo.thread.id}"]`))
+    await holdRow(p.locator(`.sidebar [data-nav="${f.demo.kimaki.id}"]`))
     await sheet(p).waitFor()
     await p.waitForTimeout(500)
     expect((await box(sheet(p))).top, 'Discord: 413 of 1032').toBe(413)
@@ -43,21 +43,32 @@ for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPad:
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)("an iPad: a thread's short sheet is as high as its rows, all of them in sight", async () => {
+  const p = await open(f.demo.website.id)
+  try {
+    await holdRow(p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`))
+    await sheet(p).waitFor()
+    await p.waitForTimeout(500)
+    expect((await box(sheet(p))).top, 'no higher than any other').toBeGreaterThanOrEqual(413)
+    expect((await box(p.locator('.sheet-item').last())).bottom).toBeLessThanOrEqual(1032)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // The same on an iPhone: Discord's stands at 382 of 956 there (read from a film).
-for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPhone: a ${kind}'s sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
+test.skipIf(!ready)(`an iPhone: a channel's sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
   const p = await f.page({ width: 440, height: 956 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     await screenBars(p, { top: 62, bottom: 34 })
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.chat-header .menu').first().tap()
     await p.waitForTimeout(500)
-    const row = p.locator(`.sidebar [data-nav="${kind === 'channel' ? f.demo.kimaki.id : f.demo.thread.id}"]`)
+    const row = p.locator(`.sidebar [data-nav="${f.demo.kimaki.id}"]`)
     await row.scrollIntoViewIfNeeded()
     await p.waitForTimeout(400)
     await holdRow(row)
     await sheet(p).waitFor()
     await p.waitForTimeout(500)
-    if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${kind}-${process.env['ENGINE'] ?? ''}.png` })
+    if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/channel-${process.env['ENGINE'] ?? ''}.png` })
     expect((await box(sheet(p))).top, 'Discord: 382 of 956').toBe(382)
     const last = p.locator('.sheet-item').last()
     await last.focus()

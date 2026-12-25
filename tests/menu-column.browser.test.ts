@@ -5,6 +5,7 @@ import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold, type Size } from './fold-kit.ts'
+import { allOfIt } from './thread-menu.ts'
 
 let f: Fold
 const pins: string[] = []
@@ -51,7 +52,7 @@ for (const [device, size, how] of SIZES) {
     try {
       await f.go(p, `#/c/${f.demo.website.id}`)
       for (const id of [...pins].reverse()) expect(await p.evaluate((at) => fetch(`/client/favourites/${at}`, { method: 'PUT' }).then((r) => r.ok), id)).toBe(true)
-      const menu = async (selector: string) => {
+      const menu = async (selector: string, whole = false) => {
         const at = p.locator(selector).last()
         await at.waitFor({ state: 'attached' })
         await at.evaluate((el) => {
@@ -59,6 +60,7 @@ for (const [device, size, how] of SIZES) {
           el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: b.left + 20, clientY: b.top + b.height / 2 }))
         })
         await p.locator('.sheet-layer .sheet-item').first().waitFor()
+        if (whole) await allOfIt(p)
         await expect.poll(async () => { const a = await cards(p); await p.waitForTimeout(60); return JSON.stringify(a) === JSON.stringify(await cards(p)) }).toBe(true)
         const all = await cards(p)
         for (const card of all) if (card.some((r) => r.icon)) expect(new Set(card.map((r) => r.at)).size, JSON.stringify(card)).toBe(1)
@@ -70,7 +72,7 @@ for (const [device, size, how] of SIZES) {
       await menu('.message .markdown')
       if (size === 'phone') await p.locator('.chat-header .menu').click()
       const row = (id: string) => `.sidebar .channel[data-nav="${id}"]`
-      await expect.poll(async () => (await menu(row(pins[1]!))).filter((r) => r.icon).map((r) => r.label)).toEqual(expect.arrayContaining(['Remove from Favorites', 'Move pin up', 'Move pin down']))
+      await expect.poll(async () => (await menu(row(pins[1]!), true)).filter((r) => r.icon).map((r) => r.label)).toEqual(expect.arrayContaining(['Remove from Favorites', 'Move pin up', 'Move pin down']))
       await menu(row(f.demo.website.id))
       // Rows without an icon too, whatever stands at their end.
       if (size === 'phone') {

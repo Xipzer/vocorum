@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { allOfIt } from './thread-menu.ts'
 
 // The guest makes a passkey, which only Chromium does here.
 const check = test.skipIf(!ready || engine === 'webkit')
@@ -34,7 +35,7 @@ for (const [size, his, name] of [['desktop', 'phone', 'Toni'], ['phone', 'deskto
   const secret = await f.demo.website.send(`Not for a guest, ${name}`)
   await f.go(p, `#/c/${f.demo.thread.id}`)
   // Shared with somebody new.
-  if (size === 'phone') { await f.go(p, '#/channels'); await p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).dispatchEvent('contextmenu'); await p.waitForTimeout(500) }
+  if (size === 'phone') { await f.go(p, '#/channels'); await p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).dispatchEvent('contextmenu'); await allOfIt(p); await p.waitForTimeout(500) }
   else await p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).click({ button: 'right' })
   await press(p.getByText('Share with…', { exact: true }))
   const share = p.getByRole('dialog', { name: /^Share/ })
