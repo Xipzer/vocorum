@@ -124,7 +124,8 @@ export function parseQuery(input: string, zone?: string | null): SearchQuery {
       else if (key === 'in') query.in.push(value.replace(/^#/, '').toLowerCase())
       else if (key === 'has') query.has.push(value.toLowerCase())
       else if (key === 'mentions') query.mentionsMe ||= ['me', '@me'].includes(value.toLowerCase())
-      else if (!Number.isNaN(day)) {
+
+      else if (Math.abs(day) < 8.6e15) {
         if (key === 'before') query.before = starts(day)
         if (key === 'after') query.after = starts(day + DAY)
         if (key === 'during') {

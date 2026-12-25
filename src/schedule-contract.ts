@@ -54,6 +54,8 @@ const CLOCKS = new Map<string, Intl.DateTimeFormat>()
 // A zone's wall clock at an instant, as the UTC timestamp that reads the same. Throws on an unknown zone.
 function wallClock(at: number, zone: string) {
   let clock = CLOCKS.get(zone)
+  // A name counts in any mix of capitals, and one asked for comes from outside.
+  if (!clock && CLOCKS.size >= 500) CLOCKS.clear()
   if (!clock) CLOCKS.set(zone, (clock = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })))
   const part = Object.fromEntries(clock.formatToParts(at).map((p) => [p.type, Number(p.value)]))
   return Date.UTC(part['year']!, part['month']! - 1, part['day'], part['hour'], part['minute'], part['second'])

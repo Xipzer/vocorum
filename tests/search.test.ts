@@ -38,6 +38,7 @@ test('query parsing', () => {
   expect(query.before).toBe(Date.parse('2026-12-01T00:00:00Z'))
   expect(ftsExpression(query)).toBe('"footer"* AND "short turns"')
 
+  for (const query of ['during:+275760-09-13', 'before:-271821-04-20', 'after:+275760-09-13']) expect(parseQuery(query, 'Europe/London')).toMatchObject({ before: null, after: null })
   const day = parseQuery('during:2026-03-29', 'Europe/London')
   expect([day.after, day.before]).toEqual([Date.parse('2026-03-29T00:00:00Z'), Date.parse('2026-03-29T23:00:00Z')])
   expect(parseQuery('after:2026-07-01', 'Europe/London').after).toBe(Date.parse('2026-07-01T23:00:00Z'))
