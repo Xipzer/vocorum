@@ -1838,7 +1838,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         </> : undefined
       }
     >
-      {filters && <Sheet spec={headMore ? { title: 'Notifications', at: filters, groups: [...(notifications ? [[
+      {filters && <Sheet opening={filters} spec={headMore ? { title: 'Notifications', at: filters, groups: [...(notifications ? [[
         { ...filter('roles', 'Show Role Mentions'), icon: 'at' as const },
         { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell' as const, sub: '@here and @everyone' },
       ]] : []), [

@@ -592,7 +592,7 @@ export function RolesPage({ state }: { state: HubState }) {
           </RoleRow>
         )}
       </section>
-      {menu && target && !ctx.checking && <Sheet spec={actions(target, menu.at)} onClose={() => setMenu(null)} />}
+      {menu && target && !ctx.checking && <Sheet spec={actions(target, menu.at)} opening={menu.at} onClose={() => setMenu(null)} />}
     </Page>
   )
 }
@@ -999,6 +999,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       </div>
       {menu && (
         <Sheet
+          opening={menu}
           spec={{ at: menu, title: nameOf(user), groups: [
             ...(canCode && !canWelcome ? [[{ label: 'New sign-in code', icon: 'handset' as const, run: () => sendCode() }]] : []),
             ...(canRemove ? [[{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' as const : 'close' as const, red: true, run: () => setRemoving({ current: stillAllowed }) }]] : []),

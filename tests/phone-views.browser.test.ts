@@ -252,3 +252,23 @@ for (const from of ['no chat', 'the same chat', 'another chat'] as const) test.s
     await expect.poll(() => field.evaluate((el) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el }), { timeout: 5000 }).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a sheet redrawn while it slides away does not come back: his status', async () => {
+  const p = await phone()
+  try {
+    await f.go(p, '#/channels')
+    const him = p.locator('.user-panel-me > :not(.member-avatar)').first(), sheets = p.locator('.sheet-layer, .overlay')
+    await him.waitFor()
+    await hold(him)
+    await p.locator('.sheet-item', { hasText: 'Idle' }).tap()
+    await expect.poll(() => sheets.count(), { timeout: 4000 }).toBe(0)
+    await hold(him)
+    await p.locator('.sheet-item', { hasText: /custom status/ }).tap()
+    const dialog = p.getByRole('dialog', { name: /custom status/i }), field = dialog.locator('input').first()
+    await field.waitFor()
+    await expect.poll(() => field.evaluate((el) => { const r = el.getBoundingClientRect(); return el.parentElement!.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), { timeout: 4000 }).toBe(true)
+    await field.fill('At the allotment')
+    await dialog.getByRole('button', { name: 'Save' }).tap()
+    await expect.poll(() => sheets.count(), { timeout: 4000 }).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

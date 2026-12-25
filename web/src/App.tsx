@@ -530,9 +530,9 @@ function UserPanel({ state }: { state: HubState }) {
   const statusPress = usePress((at) => {
     const face = trigger.current?.querySelector('.member-avatar')?.getBoundingClientRect()
     if (face && at.x >= face.left && at.x <= face.right && at.y >= face.top && at.y <= face.bottom) return void sessionActions.settings?.()
-    setStatusOpen(true)
+    setStatusOpen({})
   })
-  const [statusOpen, setStatusOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState<object | null>(null)
   const statusSheet: SheetSpec | null = statusOpen ? {
     title: 'Change Online Status',
     // From the bottom on an iPad too, as Discord's: not a menu loose over the chat (R167).
@@ -558,7 +558,7 @@ function UserPanel({ state }: { state: HubState }) {
         // A phone's own profile, and an iPad's in a form sheet as Discord's iPad app shows it (its stills
         // show a card 936pt wide, not a popover on the user bar).
         if ((isPhone() || isTablet()) && me) return setSelf({ ...selfSheet(me, {
-          onStatus: () => setStatusOpen(true),
+          onStatus: () => setStatusOpen({}),
           onCustom: () => setCustomOpen(true),
           settings: () => sessionActions.settings?.(),
           panels: isTablet() && document.documentElement.dataset['sideCollapsed'] === 'true' ? bar : undefined,
@@ -582,7 +582,7 @@ function UserPanel({ state }: { state: HubState }) {
           <small>{custom?.text ?? (pending || status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
         </span>
       </button>
-      {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusOpen(false)} />, document.body)}
+      {statusSheet && createPortal(<Sheet spec={statusSheet} opening={statusOpen!} onClose={() => setStatusOpen(null)} />, document.body)}
       {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
       {!alerts && <HubUpdateBadge />}
       {desktop && !alerts && !guest && <PanelMore />}
