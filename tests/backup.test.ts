@@ -449,8 +449,9 @@ test.skipIf(process.platform === 'win32')('uninstall with the data takes all the
 })
 
 test('uninstall takes what our Kimaki put among the plugins of his own OpenCode, and nothing else there', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'his-opencode-')), before = process.env['OPENCODE_CONFIG_DIR'], data = process.env['XDG_DATA_HOME']
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'his-opencode-')), before = process.env['OPENCODE_CONFIG_DIR'], data = process.env['XDG_DATA_HOME'], config = process.env['XDG_CONFIG_HOME'], away = path.join(home, 'config')
   process.env['OPENCODE_CONFIG_DIR'] = home
+  process.env['XDG_CONFIG_HOME'] = away
   try {
     const paths = hubPaths(path.join(home, 'my hub')), programs = path.join(paths.root, 'kimaki/node_modules/kimaki/dist/plugin')
     fs.mkdirSync(programs, { recursive: true })
@@ -463,6 +464,13 @@ test('uninstall takes what our Kimaki put among the plugins of his own OpenCode,
     plugin('kimaki', made(programs))
     plugin('kimaki-anthropic', made(path.join(programs, 'anthropic')))
     plugin('kimaki-of-his-own', made('/opt/kimaki/dist/plugin'))
+    // Kimaki, a service, may not have been told of the folder that this shell names. A link goes, what it leads to stays.
+    const usual = path.join(away, 'opencode/plugins'), led = path.join(home, 'led')
+    for (const dir of [usual, led]) fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(led, 'index.js'), made(programs))
+    fs.symlinkSync(led, path.join(usual, 'kimaki'), 'junction')
+    fs.mkdirSync(path.join(usual, 'kimaki-anthropic'))
+    fs.writeFileSync(path.join(usual, 'kimaki-anthropic/index.js'), `${made('/opt/kimaki/dist/plugin/anthropic')}// not ${pathToFileURL(programs).href}\n`)
     plugin('mine', 'export default {}\n')
     fs.writeFileSync(path.join(home, 'plugins', 'one.js'), 'export default {}\n')
     const there = () => fs.readdirSync(path.join(home, 'plugins')).sort()
@@ -470,6 +478,7 @@ test('uninstall takes what our Kimaki put among the plugins of his own OpenCode,
     expect(there()).toHaveLength(5)
     const left = await uninstall(null, paths, { execute: true, deleteData: true, repo: '/nowhere' })
     expect(there()).toEqual(['kimaki-of-his-own', 'mine', 'one.js'])
+    expect([fs.readdirSync(usual), fs.readdirSync(led)]).toEqual([['kimaki-anthropic'], ['index.js']])
     // Its chats may be his own: they stay, and he is told where.
     expect(left.by_hand.filter((line) => line.includes(chats))).toHaveLength(1)
     expect(fs.existsSync(chats)).toBe(true)
@@ -477,6 +486,8 @@ test('uninstall takes what our Kimaki put among the plugins of his own OpenCode,
   } finally {
     if (before === undefined) delete process.env['OPENCODE_CONFIG_DIR']
     else process.env['OPENCODE_CONFIG_DIR'] = before
+    if (config === undefined) delete process.env['XDG_CONFIG_HOME']
+    else process.env['XDG_CONFIG_HOME'] = config
     if (data === undefined) delete process.env['XDG_DATA_HOME']
     else process.env['XDG_DATA_HOME'] = data
     fs.rmSync(home, { recursive: true, force: true })
