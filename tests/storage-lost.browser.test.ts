@@ -26,6 +26,7 @@ beforeAll(async () => {
       import { waitsTurn } from './turns.ts'
       import { nonceNow } from './outbox.ts'
       import { unsentActions } from './unsent.ts'
+      import { openDb } from './device-db.ts'
       import { voiceKey, sentKey, listVoice, loadVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, recoverVoice, heldKey } from './voiceDraft.ts'
       import { Recorder } from './recorder.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
@@ -157,6 +158,15 @@ beforeAll(async () => {
           return { ends: window.ends, took }
         },
         posts: async () => posts,
+        async hearing() {
+          window.heard = false
+          ;(await openDb('vocorum-voice-drafts', 4, () => {})).onclose = () => { window.heard = true }
+        },
+        // How many pieces the device has of what he records.
+        stored: async () => {
+          const db = await openDb('vocorum-voice-drafts', 4, () => {})
+          return new Promise((done, fail) => { const all = db.transaction('audio').objectStore('audio').count(); all.onerror = () => { db.close(); fail(all.error) }; all.onsuccess = () => { db.close(); done(all.result) } })
+        },
         uploads: async () => took.length,
         // He takes the waiting note out at once: what is kept then, and what he is told.
         // It goes again by itself a second after it could not be written: his press comes at once, before that, also
@@ -181,7 +191,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { heard?: boolean; phone: { hearing: () => Promise<void>; blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; stored: () => Promise<number>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -203,10 +213,12 @@ async function start() {
   const end = async (page = p) => {
     const pids = storage()
     expect(pids.length).toBeGreaterThan(0)
+    // The page hears of it half a second to a second later, by its connections being closed.
+    await page.evaluate(() => (window as unknown as Phone).phone.hearing())
     for (const pid of pids) process.kill(pid, 'SIGKILL')
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => (window as unknown as Phone).heard)
   }
-  const run = <K extends Exclude<keyof Phone['phone'], 'full'>>(what: K, how?: unknown) => p.evaluate(([what, how]) => ((window as unknown as Phone).phone[what as K] as (how?: unknown) => Promise<unknown>)(how), [what, how]) as ReturnType<Phone['phone'][K]>
+  const run = <K extends Exclude<keyof Phone['phone'], 'full' | 'hearing'>>(what: K, how?: unknown) => p.evaluate(([what, how]) => ((window as unknown as Phone).phone[what as K] as (how?: unknown) => Promise<unknown>)(how), [what, how]) as ReturnType<Phone['phone'][K]>
   return { context, p, open, end, run }
 }
 
@@ -376,6 +388,7 @@ for (const [more, what] of [[0, 'nothing'], [2, 'only its end']] as const) test.
     await run('blind', 1_500)
     expect(await run('record')).toBe('locked')
     await p.waitForTimeout(1_500)
+    await expect.poll(() => run('stored')).toBe(3)
     await end()
     if (more) await run('speak', more)
     expect(await run('send')).toEqual({ ends: ['sent'], took: [`voice-message.m4a ${15_000 + more * 5_000}`] })
@@ -409,6 +422,7 @@ test.skipIf(!ready)('just after it was ended storage gives the rows of the piece
     await run('blind', 1_500)
     expect(await run('record')).toBe('locked')
     await p.waitForTimeout(1_500)
+    await expect.poll(() => run('stored')).toBe(3)
     await end()
     await run('speak', 2)
     await p.evaluate(() => {
@@ -459,7 +473,8 @@ test.skipIf(!ready)('a piece is lost and the app is ended as he speaks: what com
     await run('lose', 2)
     await end()
     await run('speak', 4)
-    await p.waitForTimeout(1_500)
+    // Written one after another; the one that storage's end refused is tried again first.
+    await expect.poll(() => run('stored')).toBe(5)
     await p.close()
     const next = await open()
     expect(await next.evaluate(() => (window as unknown as { phone: { recover: () => Promise<unknown> } }).phone.recover())).toEqual([{ size: 25_000, reason: 'This voice note was damaged on this device.' }])
@@ -479,7 +494,7 @@ test.skipIf(!ready).each(['sent', 'ended'] as const)('the beginning of a recordi
       expect(await run('send')).toEqual({ ends: ['warned', 'unsent'], took: [] })
       return expect(await run('box')).toEqual(left)
     }
-    await p.waitForTimeout(1_500)
+    await expect.poll(() => run('stored')).toBe(2)
     await p.close()
     const next = await open()
     expect(await next.evaluate(() => (window as unknown as { phone: { recover: () => Promise<unknown> } }).phone.recover())).toEqual(left)
