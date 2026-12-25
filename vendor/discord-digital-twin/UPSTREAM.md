@@ -47,6 +47,7 @@ order by position then id.
 - `extension` (`HttpExtension`): extra HTTP routes and WebSocket upgrades on the same
   port, an `accept` check for every request (a Host allowlist), a per-Host gateway URL,
   and `apiRoute` for the host's own `/api` routes after auth.
+- `threadStarted` (told which registered client started a thread, before the thread is announced).
 - `channelMessage` and `channelMessageDelete` (run around a bot's channel post or edit, and its
   delete) and `interactionAudience` (which clients get a click).
 - `storeAttachment` stores bot uploads somewhere other than `data:` URIs and can report

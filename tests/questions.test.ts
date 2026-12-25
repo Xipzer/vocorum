@@ -273,6 +273,13 @@ test('two threads of one computer: its bot asks first, by the same rules, and an
   expect((await call(laptop, '/hub/questions/shown', { from: shop, to: quiet })).status).toBe(404)
 })
 
+test('the agent of a thread that its bot has only just started reads what it is pointed at, also under a heading that names no computer', async () => {
+  const heading = await api(desk, `/guilds/${desk.guild}/channels`, { name: 'Side projects', type: 4 }), side = { ...desk, project: (await api(desk, `/guilds/${desk.guild}/channels`, { name: 'boat', type: 0, parent_id: heading.id })).id }
+  const to = await thread(laptop, 'Login first'), message = await write(owner, side.project, `ask <#${to}> how far it is`)
+  const begun = [(await api(side, `/channels/${side.project}/messages/${message}/threads`, { name: 'Boat first' })).id, (await api(side, `/channels/${side.project}/threads`, { name: 'Boat second', type: 11 })).id]
+  for (const id of begun) expect([(await call(desk, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status, (await call(laptop, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status], id).toEqual([200, 404])
+})
+
 test('keys are covered on the way', async () => {
   const [from, to] = await pair('keys')
   const key = `ghp_${'a1B2'.repeat(9)}`

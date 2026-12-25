@@ -202,6 +202,8 @@ export interface HttpExtension {
   // A local application may consume uploads on authenticated channel posts. The client
   // key is the registered lookup key; no credential or client-supplied author is passed.
   channelMessage?: (input: ChannelMessageWrite, write: () => Promise<APIMessage>) => Promise<APIMessage>
+  // A registered client started this thread: told before anybody hears of it, when it has no message of that client yet.
+  threadStarted?: (input: { clientKey: string; threadId: string }) => Promise<void>
   // Who speaks in a new message of a bot, when the author alone does not say it (several programs share one bot): kept with
   // the message and given as `author.writer`. Never taken from the request's body.
   messageWriter?: (input: { clientKey: string; authorId: string; channelId: string; content: string; embeds: string }) => Promise<object | null>
@@ -590,7 +592,7 @@ export async function changeReaction({ prisma, gateway, channelId, guildId, mess
 export const THREAD_STARTERS: number[] = [MessageType.Default, MessageType.Reply, MessageType.ChatInputCommand]
 
 // A thread started from a message (POST /channels/:id/messages/:id/threads), for bots and simulated users.
-export async function startThreadFromMessage({ prisma, gateway, news, channel, messageId, userId, name, type = ChannelType.PublicThread, autoArchiveDuration, rateLimitPerUser }: { prisma: PrismaClient; gateway: DiscordGateway; news: MessageNews; channel: { id: string; guildId: string | null }; messageId: string; userId: string; name: string; type?: ChannelType; autoArchiveDuration?: number; rateLimitPerUser?: number }): Promise<APIChannel> {
+export async function startThreadFromMessage({ prisma, gateway, news, channel, messageId, userId, name, type = ChannelType.PublicThread, autoArchiveDuration, rateLimitPerUser, started }: { prisma: PrismaClient; gateway: DiscordGateway; news: MessageNews; channel: { id: string; guildId: string | null }; messageId: string; userId: string; name: string; type?: ChannelType; autoArchiveDuration?: number; rateLimitPerUser?: number; started?: (threadId: string) => Promise<void> }): Promise<APIChannel> {
   const message = await prisma.message.findUnique({ where: { id: messageId } })
   if (!message || message.channelId !== channel.id) throw new Response(JSON.stringify({ code: 10008, message: 'Unknown Message', errors: {} }), { status: 404, headers: { 'Content-Type': 'application/json' } })
   // Like Discord: not from a system message, nor from one still "thinking".
@@ -621,6 +623,7 @@ export async function startThreadFromMessage({ prisma, gateway, news, channel, m
     },
   })
   await prisma.threadMember.create({ data: { channelId: threadId, userId } })
+  await started?.(threadId)
   const thread = await prisma.channel.findUniqueOrThrow({ where: { id: threadId } })
   // Include newly_created so discord.js ThreadCreate action emits the event
   // even when the REST response is processed before the gateway WS event
@@ -719,6 +722,7 @@ export function createServer({
     const by = writer(request)
     return by && extension?.channelMessage ? extension.channelMessage({ ...input, ...by }, write) : write()
   }
+  const started = async (request: Request, threadId: string) => { const by = writer(request); if (by) await extension?.threadStarted?.({ clientKey: by.clientKey, threadId }) }
   const uploadTo = (request: Request, channelId: string) => { const by = writer(request); return by && { ...by, channelId } }
   const state = { port: 0 }
   const typingEvents: TypingEventRecord[] = []
@@ -1601,6 +1605,7 @@ export function createServer({
         await prisma.threadMember.create({
           data: { channelId: threadId, userId: actor() },
         })
+        await started(request, threadId)
         if (post) await prisma.$transaction(async (tx) => {
           await tx.message.create({
             data: {
@@ -1650,7 +1655,7 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        return startThreadFromMessage({ prisma, gateway, news, channel, messageId: params.message_id, userId: actor(), name: body.name, autoArchiveDuration: body.auto_archive_duration, rateLimitPerUser: body.rate_limit_per_user })
+        return startThreadFromMessage({ prisma, gateway, news, channel, messageId: params.message_id, userId: actor(), name: body.name, autoArchiveDuration: body.auto_archive_duration, rateLimitPerUser: body.rate_limit_per_user, started: (threadId) => started(request, threadId) })
       },
     })
     .route({

@@ -85,6 +85,8 @@ export class ThreadReading {
   private used = new Map<string, Map<string, number>>()
   // Who stands behind a question that was laid down in a chat, or behind an answer: he wrote in the other one.
   private stood = new Map<string, Map<string, number>>()
+  // The computer whose bot started a thread, for the last of them.
+  private begun = new Map<string, string>()
   private via = new Map<string, string>()
   // Who reads the other chat without this one, as its agent was told, and when. Not kept over a restart: then it is said again.
   private toldReaders = new Map<string, { readers: string[]; at: number }>()
@@ -114,6 +116,15 @@ export class ThreadReading {
       keep(this.used, data.channel_id, user, at)
       void db.execute({ sql: 'INSERT INTO thread_uses (channel, user, at) VALUES (?, ?, ?) ON CONFLICT (channel, user) DO UPDATE SET at = max(at, excluded.at)', args: [data.channel_id, user, at] }).catch((error) => console.error('[thread-reading]', error))
     })
+  }
+
+  /** Its bot started this thread. Its agent asks what it may read there before it wrote a word, and until then nothing else
+   * says whose thread it is when it stands under a heading that names no computer. */
+  started(thread: string, machine: string | undefined) {
+    if (!machine) return
+    this.begun.set(thread, machine)
+    // A few minutes of a busy hub: the first word of its agent says it from then on.
+    if (this.begun.size > 200) this.begun.delete(this.begun.keys().next().value!)
   }
 
   static takes(pathname: string) {
@@ -163,7 +174,7 @@ export class ThreadReading {
     if (!from || machineTrust(this.hub.options.config, machine) === 'semi') return refused()
     const chat = await this.channel(from)
     if (!chat?.guildId || !(await this.hub.machineInGuild(machine, chat.guildId)) || (await this.apart()).has(chat.guildId)) return refused()
-    if ((await this.hub.inbox.machineIn(chat.id)).machine?.toLowerCase() !== machine.toLowerCase()) return refused()
+    if (((await this.hub.inbox.machineIn(chat.id)).machine ?? this.begun.get(chat.id))?.toLowerCase() !== machine.toLowerCase()) return refused()
     return this.look(chat, since)
   }
 

@@ -385,6 +385,7 @@ export class Hub {
           if (!envelopeSource(input.embeds ?? '')) await this.sessions.posted(input.channelId, machine)
           return write()
         },
+        threadStarted: async ({ clientKey, threadId }) => this.threadReading.started(threadId, this.activeBotTokens.get(clientKey)),
         messageWriter: async ({ clientKey, channelId, content, embeds }) => {
           const machine = this.activeBotTokens.get(clientKey)
           // A message never fails for the sake of a name.
