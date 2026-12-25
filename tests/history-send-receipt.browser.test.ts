@@ -13,7 +13,7 @@ vi.mock('../web/src/voiceDraft.ts', () => ({
   saveFiles: async (key: string, files: unknown[]) => files.length ? staged.set(key, files) : staged.delete(key),
   loadFiles: async (key: string) => staged.get(key),
 }))
-vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8, messagesRead: async () => true, keptPage: cached, keepPage: () => {}, removeKeptMessages: () => {} }))
+vi.mock('../web/src/message-cache.ts', () => ({ KEEP_CHATS: 8, messagesRead: async () => true, keptPage: cached, keptWhole: () => false, keepPage: () => {}, removeKeptMessages: () => {} }))
 vi.mock('../web/src/haptics.ts', () => ({ sendFeedback: () => {} }))
 vi.mock('../web/src/SecretGuard.tsx', () => ({ heldSpans: () => false }))
 vi.mock('../web/src/Sheet.tsx', () => ({ sessionActions: {} }))

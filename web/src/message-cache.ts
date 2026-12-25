@@ -26,14 +26,16 @@ export const LAST_READ = 'lastRead:'
 const MAX_BYTES = 4_000_000
 const SAVE_AFTER_MS = 1500
 
-type Entry = { key: string; owner: string; channelId: string; savedAt: number; bytes: number; messages: Message[] }
+type Entry = { key: string; owner: string; channelId: string; savedAt: number; bytes: number; messages: Message[]; start?: string }
 
 let owner: string | null = null
 let generation = 0
 // This owner's pages, read once when the app signs in, so a chat can be drawn from them at once.
 const pages = new Map<string, Message[]>()
+// The message a chat begins with, where its page reached back that far: true for as long as that message is the page's first.
+const starts = new Map<string, string>()
 let ready: Promise<void> = Promise.resolve()
-const due = new Map<string, { before?: Message[]; messages: Message[] }>()
+const due = new Map<string, { before?: Message[]; messages: Message[]; start?: string }>()
 let timer = 0
 
 const available = () => typeof indexedDB !== 'undefined'
@@ -58,12 +60,15 @@ export function openMessages(who: string) {
   owner = who
   try { setLastOwner(who) } catch {}
   pages.clear()
+  starts.clear()
   ready = (async () => {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
     const all = await new Promise<Entry[]>((resolve, reject) => { const r = store.index('owner').getAll(who); r.onsuccess = () => resolve(r.result as Entry[]); r.onerror = () => reject(r.error) })
     if (target === generation && owner === who) for (const e of prune(all, store)) {
-      if (!pages.has(e.channelId)) pages.set(e.channelId, e.messages)
+      if (pages.has(e.channelId)) continue
+      pages.set(e.channelId, e.messages)
+      if (e.start) starts.set(e.channelId, e.start)
     }
     await done(tx)
     // Of a page too old to keep, or let go just before the app was closed, the pictures are still there.
@@ -106,6 +111,12 @@ export function keptPage(channelId: string): Message[] | undefined {
   return owner ? pages.get(channelId) : undefined
 }
 
+/** Whether the page kept for a chat is the chat from its beginning, with nothing earlier to load. */
+export function keptWhole(channelId: string) {
+  const first = keptPage(channelId)?.[0]?.id
+  return Boolean(first) && starts.get(channelId) === first
+}
+
 /** Waits (at most `ms`) for the kept pages to be read: a chat opened as the app starts. False: they are still being read. */
 export function messagesRead(ms = 150): Promise<boolean> {
   return Promise.race([ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, ms, false))])
@@ -116,12 +127,12 @@ export const keptRead = () => ready
 
 const keepable = (m: Message) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice
 
-/** What a chat shows now, to be kept (a moment later, so a burst of messages is one write). */
-export function keepPage(channelId: string, list: Message[]) {
+/** What a chat shows now, to be kept (a moment later, so a burst of messages is one write). `whole`: it has nothing earlier. */
+export function keepPage(channelId: string, list: Message[], whole = false) {
   if (!owner || !available()) return
   const shown = list.filter(keepable)
   if (!shown.length) return
-  savePage(channelId, shown.slice(-KEEP_MESSAGES))
+  savePage(channelId, shown.slice(-KEEP_MESSAGES), whole ? shown[0]!.id : undefined)
 }
 
 // A complete history read can finish after the chat closed, or with no
@@ -234,11 +245,13 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
   void ready.then(remove)
 }
 
-function savePage(channelId: string, page: Message[]) {
+function savePage(channelId: string, page: Message[], start?: string) {
   picturesChanged()
   const before = due.has(channelId) ? due.get(channelId)!.before : pages.get(channelId)
   pages.set(channelId, page)
-  due.set(channelId, { before, messages: page })
+  if (start) starts.set(channelId, start)
+  else starts.delete(channelId)
+  due.set(channelId, { before, messages: page, start })
   if (!timer) timer = window.setTimeout(() => void write(), SAVE_AFTER_MS)
 }
 
@@ -260,7 +273,7 @@ async function write(only?: string) {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
     let left = entries.length
-    for (const [channelId, { before, messages }] of entries) {
+    for (const [channelId, { before, messages, start }] of entries) {
       const key = `${who}:${channelId}`
       const read = store.get(key)
       read.onsuccess = () => {
@@ -268,7 +281,7 @@ async function write(only?: string) {
         const saved = (read.result as Entry | undefined)?.messages
         if ((!saved && !before?.length) || (saved && saved.length === before?.length && saved.every((m, i) => sameRevision(m, before[i]!)))) {
           const bytes = JSON.stringify(messages).length
-          store.put({ key, owner: who, channelId, savedAt: now, bytes, messages })
+          store.put({ key, owner: who, channelId, savedAt: now, bytes, messages, start })
         } else if (owner === who && pages.get(channelId) === messages) {
           if (saved) pages.set(channelId, saved)
           else pages.delete(channelId)
@@ -281,10 +294,10 @@ async function write(only?: string) {
     // The device would not keep it (full, private browsing): the chat loads from the hub as before.
     // What lies there is still what was there before: the chat's next change is written against that.
     if (owner !== who) return
-    for (const [id, { before, messages }] of entries) {
+    for (const [id, { before, messages, start }] of entries) {
       const newer = due.get(id)
       if (newer) newer.before = before
-      else if (pages.get(id) === messages) due.set(id, { before, messages })
+      else if (pages.get(id) === messages) due.set(id, { before, messages, start })
     }
   }
 }
@@ -325,6 +338,7 @@ export async function forgetMessages() {
     for (const key of Object.keys(localStorage)) if (key.startsWith(LAST_READ)) localStorage.removeItem(key)
   } catch {}
   pages.clear()
+  starts.clear()
   due.clear()
   window.clearTimeout(timer)
   timer = 0

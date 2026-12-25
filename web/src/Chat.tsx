@@ -103,7 +103,7 @@ import { noMessageBox } from './takes-message.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { chatDrawn, chatGone } from './chat-open.ts'
-import { keptPage } from './message-cache.ts'
+import { keptPage, keptWhole } from './message-cache.ts'
 import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
@@ -2687,7 +2687,7 @@ export function Chat({
   // frame, and the store takes the same page over as the chat loads.
   // Never once the hub said he may not read it.
   const mayRead = historyGiven(channel)
-  const keptEntry = useMemo(() => { const list = mayRead ? keptPage(channel.id) : undefined; return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id, mayRead])
+  const keptEntry = useMemo(() => { const list = mayRead ? keptPage(channel.id) : undefined; return list?.length ? { list, hasMore: !keptWhole(channel.id), loading: true, kept: true as const } : undefined }, [channel.id, mayRead])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list)
   const { replyTo, replyPing } = useReply(channel.id, entry?.list, Boolean(entry && !entry.loading && !entry.initialPending))

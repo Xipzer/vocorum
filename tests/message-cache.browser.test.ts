@@ -182,3 +182,31 @@ test.skipIf(!behaviour)('a chat the hub refuses does not come up from the device
     expect(await rows(p).filter({ hasText: 'Kept line' }).count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Every kept page counted as one with earlier messages, so a short chat opened again showed loading
+// lines above its first message, which jumped as the hub's answer put the chat's beginning there.
+test.skipIf(!behaviour)('a kept chat that is whole shows its beginning at once, and its first message stays where it is', async () => {
+  const short = await f.demo.kimaki.threads.create({ name: 'Short and whole' })
+  await short.send('The only line here')
+  const p = await f.page('phone', {}, { touch: true })
+  await f.go(p, `#/c/${short.id}`)
+  const line = rows(p).filter({ hasText: 'The only line here' })
+  await line.waitFor()
+  await p.waitForTimeout(1800)
+  await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await p.route(`**/client/channels/${short.id}/messages*`, async (r) => { await held; await r.continue() })
+  await p.reload()
+  await line.waitFor()
+  await p.waitForTimeout(500)
+  const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  const before = await top()
+  expect(await p.locator('.chat .history-skeleton, .chat .fetching-room').count()).toBe(0)
+  const answered = p.waitForResponse((r) => r.url().includes(`/client/channels/${short.id}/messages`))
+  release()
+  await answered
+  await p.waitForTimeout(500)
+  expect(await top()).toBe(before)
+}, 60_000)

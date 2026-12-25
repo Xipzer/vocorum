@@ -11,7 +11,7 @@ import { eventApplied, eventsTold } from './perf.ts'
 import { afterThoseInLine } from './in-line.ts'
 import { recentUntil } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
-import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, keptWhole, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
@@ -1787,7 +1787,7 @@ class Store {
     // The catch-up that follows asks for the same page.
     this.initialPages.get(channelId)?.abort()
     this.initialPages.delete(channelId)
-    this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
+    this.setMessages(channelId, { list: kept, hasMore: !keptWhole(channelId), loading: false, staleFrom: kept.at(-1)!.id, kept: true })
     // What he wrote and has not gone yet is on this device too: it stands under the kept page from
     // the start, not from the hub's answer (drawn only then, a slow hub showed the chat without
     // it, and a hub out of reach never showed it). The catch-up keeps local rows where they are.
@@ -2306,7 +2306,7 @@ class Store {
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
-    if (save && !this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId) && givenBack(this.channel(channelId))) keepPage(channelId, value.list)
+    if (save && !this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId) && givenBack(this.channel(channelId))) keepPage(channelId, value.list, !value.hasMore && !value.gaps?.length)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
