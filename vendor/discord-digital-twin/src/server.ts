@@ -89,26 +89,41 @@ function commandFromRow(row: ApplicationCommandRow): APIApplicationCommand {
 
 const writes = (request: { method?: string }) => request.method !== 'GET' && request.method !== 'HEAD'
 
+const commandRow = (applicationId: string, guildId: string | null, body: RESTPostAPIApplicationCommandsJSONBody, id = generateSnowflake()) => ({
+  id,
+  applicationId,
+  guildId,
+  name: body.name,
+  description: 'description' in body ? (body.description ?? '') : '',
+  type: body.type ?? ApplicationCommandType.ChatInput,
+  options: JSON.stringify('options' in body ? (body.options ?? []) : []),
+  defaultMemberPermissions: body.default_member_permissions ?? null,
+  dmPermission: body.dm_permission ?? true,
+  nsfw: body.nsfw ?? false,
+  version: generateSnowflake(),
+})
+
 async function createGuildCommand(
   prisma: PrismaClient,
   { applicationId, guildId, body }: { applicationId: string; guildId: string; body: RESTPostAPIApplicationCommandsJSONBody },
 ): Promise<APIApplicationCommand> {
-  const row = await prisma.applicationCommand.create({
-    data: {
-      id: generateSnowflake(),
-      applicationId,
-      guildId,
-      name: body.name,
-      description: 'description' in body ? (body.description ?? '') : '',
-      type: body.type ?? ApplicationCommandType.ChatInput,
-      options: JSON.stringify('options' in body ? (body.options ?? []) : []),
-      defaultMemberPermissions: body.default_member_permissions ?? null,
-      dmPermission: body.dm_permission ?? true,
-      nsfw: body.nsfw ?? false,
-      version: generateSnowflake(),
-    },
+  return commandFromRow(await prisma.applicationCommand.create({ data: commandRow(applicationId, guildId, body) }))
+}
+
+// A bot sends its whole list at each start. A command it had before keeps its id, as at Discord: whoever holds that
+// id still means it. The old list goes and the new one comes at once, so nobody reads half of one.
+async function overwriteCommands(prisma: PrismaClient, applicationId: string, guildId: string | null, list: RESTPutAPIApplicationCommandsJSONBody): Promise<APIApplicationCommand[]> {
+  const where = { applicationId, guildId }
+  const had = await prisma.applicationCommand.findMany({ where, select: { id: true, name: true, type: true } })
+  const rows = list.map((body) => {
+    const at = had.findIndex((c) => c.name === body.name && c.type === (body.type ?? ApplicationCommandType.ChatInput))
+    return commandRow(applicationId, guildId, body, at < 0 ? undefined : had.splice(at, 1)[0]!.id)
   })
-  return commandFromRow(row)
+  await prisma.$transaction([
+    prisma.applicationCommand.deleteMany({ where }),
+    ...rows.map((data) => prisma.applicationCommand.create({ data })),
+  ])
+  return rows.map(commandFromRow)
 }
 
 async function findGuildCommand(
@@ -944,52 +959,7 @@ export function createServer({
         const commands =
           (await request.json()) as RESTPutAPIApplicationCommandsJSONBody
 
-        await prisma.applicationCommand.deleteMany({
-          where: {
-            applicationId: params.application_id,
-            guildId: null,
-          },
-        })
-
-        const results: APIApplicationCommand[] = []
-        for (const cmd of commands) {
-          const id = generateSnowflake()
-          const version = generateSnowflake()
-          const description =
-            'description' in cmd ? (cmd.description ?? '') : ''
-          const options = 'options' in cmd ? (cmd.options ?? []) : []
-          const type = cmd.type ?? ApplicationCommandType.ChatInput
-          await prisma.applicationCommand.create({
-            data: {
-              id,
-              applicationId: params.application_id,
-              guildId: null,
-              name: cmd.name,
-              description,
-              type,
-              options: JSON.stringify(options),
-              defaultMemberPermissions: cmd.default_member_permissions ?? null,
-              dmPermission: cmd.dm_permission ?? true,
-              nsfw: cmd.nsfw ?? false,
-              version,
-            },
-          })
-          const command: APIApplicationCommand = {
-            id,
-            application_id: params.application_id,
-            name: cmd.name,
-            description,
-            type,
-            options,
-            default_member_permissions: cmd.default_member_permissions ?? null,
-            dm_permission: cmd.dm_permission ?? true,
-            nsfw: cmd.nsfw ?? false,
-            version,
-          }
-          results.push(command)
-        }
-
-        return results
+        return overwriteCommands(prisma, params.application_id, null, commands)
       },
     })
     .route({
@@ -1002,16 +972,7 @@ export function createServer({
         const commands =
           (await request.json()) as RESTPutAPIApplicationCommandsJSONBody
 
-        await prisma.applicationCommand.deleteMany({
-          where: {
-            applicationId: params.application_id,
-            guildId: params.guild_id,
-          },
-        })
-        const results: APIApplicationCommand[] = []
-        for (const cmd of commands) {
-          results.push(await createGuildCommand(prisma, { applicationId: params.application_id, guildId: params.guild_id, body: cmd }))
-        }
+        const results = await overwriteCommands(prisma, params.application_id, params.guild_id, commands)
         commandsChanged(params)
         return results
       },

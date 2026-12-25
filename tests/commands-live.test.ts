@@ -47,3 +47,14 @@ test('a command a bot creates, edits or deletes later reaches an open browser as
   await rest.call('DELETE', `${base}/${listed.find((c) => c.name === 'abort')!.id}`)
   await waitFor(() => last()?.d.commands?.length === 1)
 })
+
+test('a bot that sends its list again keeps the ids of the commands it had', async () => {
+  const base = `/applications/${t.config.botUserId}/guilds/${t.config.guildId}/commands`
+  const put = async (...names: string[]) =>
+    (await rest.call<Array<{ id: string; name: string }>>('PUT', base, names.map((name) => ({ name, description: 'Stop', type: 1 })))).data!.map((c) => c.id)
+  const [abort, model] = await put('abort', 'model')
+  const again = await put('model', 'fork', 'abort')
+  expect([again[0], again[2]]).toEqual([model, abort])
+  expect(new Set(again).size).toBe(3)
+  expect((await rest.call<Array<{ id: string }>>('GET', base)).data!.map((c) => c.id).sort()).toEqual([...again].sort())
+})
