@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { engine, ready, signedContext, soundless, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { memberDevice, waitFor } from './helpers.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
 let sam: Awaited<ReturnType<typeof memberDevice>>
@@ -86,6 +87,31 @@ test.skipIf(!ready)('he calls: it rings at the other’s window wherever that is
   await me.getByText('started a call that lasted a few seconds.').last().waitFor()
   await start(me).waitFor()
 }, 90_000)
+
+test.skipIf(!ready)('a call opens over the messages and closes again in one move, and the last message stays in sight', async () => {
+  const me = await f.page('desktop', light, { motion: true })
+  open.push(me)
+  await worklet(me); await ears(me)
+  await f.go(me, `#/c/${dm}`)
+  await me.waitForTimeout(800)
+  // Frame by frame: how tall the call is, and where the box under the messages stands.
+  const tall = (run: () => Promise<unknown>, over: () => Promise<unknown>) => me.evaluate(() => {
+    const w = window as unknown as { tall: number[]; on: boolean }
+    w.tall = []; w.on = true
+    const look = () => { if (!w.on) return; w.tall.push(Math.round(document.querySelector('.dm-call')?.getBoundingClientRect().height ?? 0)); requestAnimationFrame(look) }
+    look()
+  }).then(run).then(over).then(() => me.waitForTimeout(500)).then(() => me.evaluate(() => { const w = window as unknown as { tall: number[]; on: boolean }; w.on = false; return w.tall }))
+  await watchLeaps(me, '.chat')
+  const opens = await tall(() => start(me).click(), () => stage(me).waitFor())
+  expect((await leaps(me)).found, 'opened').toEqual([])
+  const full = opens.at(-1)!
+  expect(full).toBeGreaterThan(200)
+  expect(opens.some((h) => h > 0 && h < full), 'on its way').toBe(true)
+  await watchLeaps(me, '.chat')
+  const closes = await tall(() => stage(me).getByRole('button', { name: 'Leave call' }).click(), () => stage(me).waitFor({ state: 'detached' }))
+  expect((await leaps(me)).found, 'closed').toEqual([])
+  expect(closes.some((h) => h > 0 && h < full), 'on its way back').toBe(true)
+}, 60_000)
 
 test.skipIf(!ready || engine === 'webkit')('muted and unmuted in a call: a voice channel opens after it as he had chosen before', async () => {
   const me = await mine()

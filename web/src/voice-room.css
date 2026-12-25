@@ -18,6 +18,22 @@
     width: max(400px, var(--dock-w));
   }
 }
+/* Beside the call it comes in from the edge, and goes back there: the call gives it its room, or takes it, on the way. */
+@media (min-width: 1101px) {
+  .voice-room {
+    overflow: clip;
+  }
+  .voice-room > .voice-chat {
+    --beside: calc(-1 * max(400px, var(--dock-w)));
+    transition: margin-right var(--panel-in) var(--ease-out);
+    @starting-style {
+      margin-right: var(--beside);
+    }
+  }
+  .voice-room > .voice-chat[data-gone] {
+    margin-right: var(--beside);
+  }
+}
 .voice-chat > .chat {
   border: 0;
   border-radius: 0;
@@ -41,8 +57,11 @@
     display: none;
   }
   /* A stage the pane has narrowed keeps its tiles tall enough for the avatar, as on phones. */
+  .voice-room .voice-tile {
+    transition: aspect-ratio var(--panel-in) var(--ease-out);
+  }
   @container chat (max-width: 1000px) {
-    .voice-room:has(> .voice-chat) .voice-tile {
+    .voice-room:has(> .voice-chat:not([data-gone])) .voice-tile {
       aspect-ratio: 1;
     }
   }

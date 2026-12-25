@@ -1,7 +1,7 @@
 // A call in a direct message, as Discord's: a phone in its header, the call above the messages (on a phone the whole
 // screen, Voice.tsx), and a card with Decline and Answer wherever he is when somebody calls.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Channel, type DmCall, type HubState } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
@@ -9,7 +9,8 @@ import { E } from '../emoji.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Icon } from '../icons.tsx'
 import { dmName, dmUser } from '../store.ts'
-import { Controls, RoomTiles } from '../Voice.tsx'
+import { useFades } from '../LineParts.tsx'
+import { Controls, RoomTiles, useCallGlide } from '../Voice.tsx'
 import { useVoice } from '../voice.ts'
 import { call, callIn, canCall } from './dm-calls.ts'
 import { ring } from './ring.ts'
@@ -33,14 +34,22 @@ export function CallButton({ channel, state }: { channel: Channel; state: HubSta
 export function CallStage({ channel, state }: { channel: Channel; state: HubState }) {
   const here = useHere(channel.id), voice = useVoice()
   const now = callIn(state, channel.id)
-  if (!here && (!now || now.ringing.includes(state.me.id))) return null
-  return (
-    <section className="dm-call" aria-label="Call">
+  const on = here || Boolean(now && !now.ringing.includes(state.me.id))
+  const box = useRef<HTMLElement>(null), shown = useRef<ReactNode>(null)
+  // Over, it goes with who was in it.
+  const drawn = useFades(on, box)
+  if (!drawn) return null
+  if (on) shown.current = <>
       <div className="voice-stage"><RoomTiles channel={channel} state={state} here={here} />{here && <RingAgain channel={channel} state={state} />}</div>
       {here && <FormError>{voice.error}</FormError>}
       <Controls state={state} channel={channel} here={here} />
-    </section>
-  )
+  </>
+  return <Stage box={box} gone={!on}>{shown.current}</Stage>
+}
+
+function Stage({ box, gone, children }: { box: RefObject<HTMLElement | null>; gone: boolean; children: ReactNode }) {
+  useCallGlide(box)
+  return <section ref={box} className="dm-call" aria-label="Call" data-gone={gone || undefined} inert={gone}>{children}</section>
 }
 
 // One ring: rung again it is a new one.

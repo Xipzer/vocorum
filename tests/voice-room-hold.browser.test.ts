@@ -90,6 +90,8 @@ async function open(view: 'phone' | 'computer', storage: Record<string, string>)
     await dock.getByRole('button', { name: 'Join voice' }).click()
     await dock.getByRole('button', { name: 'Leave voice' }).waitFor()
     await expect.poll(() => hub.voice.peopleIn(room.id).length).toBe(1)
+    // Its buttons have glided to where they stand.
+    await expect.poll(() => dock.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === 1).length)).toBe(0)
   }
   await dock.getByRole('button', { name: 'Join voice' }).waitFor()
   return {

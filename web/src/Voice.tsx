@@ -5,7 +5,7 @@
 // full-height panel on phones, where a pill under the header keeps the call in reach elsewhere
 // (or, for a room an extension floats, a face that can be moved anywhere).
 
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { noChat } from './chat-open.ts'
 import { Avatar } from './Avatar.tsx'
 import { CallBubble } from './CallBubble.tsx'
@@ -20,6 +20,8 @@ import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from '
 import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { eachSecond } from './seconds.ts'
+import { useFades } from './LineParts.tsx'
+import { usePlacesGlide } from './places-glide.ts'
 import { isDm, usePresence, useStore } from './store.ts'
 import { call, callIn, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
 import { RingAgain } from './friends/RingAgain.tsx'
@@ -181,7 +183,7 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
         <Icon name={micOff ? 'mic-off' : 'mic'} size={24} />
       </button>}
       {here ? (
-        <>
+        <Fragment key="in">
           <button className={`voice-button${voice.deaf ? ' off' : ''}`} onClick={() => setDeaf(!voice.deaf)} aria-pressed={voice.deaf} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'} title={voice.deaf ? 'Undeafen' : 'Deafen'}>
             <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={24} />
           </button>
@@ -192,14 +194,14 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
           <button className="voice-button leave" onClick={leave} aria-label={leaves(channel)} title={leaves(channel)}>
             <Icon name="hangup" size={26} />
           </button>
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="out">
           <button className="voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={!mayJoin || voice.status === 'connecting'}>
           {!mayJoin ? 'You can’t join here' : voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join call' : 'Join voice'}
           </button>
           {chatButton}
-        </>
+        </Fragment>
       )}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </div>
@@ -218,6 +220,10 @@ function useOwnRoom(channel: Channel, state: HubState, here: boolean) {
       .find((room) => room !== null) ?? null
   )
 }
+
+/** Who comes, goes or is muted in the call in `box`, and what its bar has for him, moves the rest where he can follow it. */
+export const useCallGlide = (box: RefObject<HTMLElement | null>) =>
+  usePlacesGlide(box, '.voice-tiles, .voice-empty, .voice-tile, .voice-tile > .avatar, .voice-activity, .voice-tile-name > *, .voice-tile-name, .voice-button, .voice-join', '.voice-tile')
 
 // The people in the room, one tile each.
 export function RoomTiles({ channel, state, here }: { channel: Channel; state: HubState; here: boolean }) {
@@ -271,6 +277,10 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const [, chose] = useState(0)
   const docked = localStorage.getItem(chatKey) === '1'
   const chatOpen = Boolean(pane) && (over ? sheet : docked)
+  const room = useRef<HTMLDivElement>(null), beside = useRef<HTMLElement>(null)
+  useCallGlide(room)
+  // Beside the call it goes as it came: the call takes its room back in step.
+  const chatDrawn = useFades(chatOpen, beside)
   const showChat = (open: boolean) => {
     if (over) return setSheet(open)
     localStorage.setItem(chatKey, open ? '1' : '0')
@@ -333,7 +343,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
           </span>
         )}
       </header>
-      <div className="voice-room">
+      <div className="voice-room" ref={room}>
       <div className="voice-main">
       {own?.stage ?? (
         <div className="voice-stage">
@@ -348,8 +358,8 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
         <Controls state={state} channel={channel} here={here} chat={pane && { open: chatOpen, toggle: () => showChat(!chatOpen) }} />
       </div>
       </div>
-      {pane && chatOpen && (
-        <aside className="side-panel voice-chat" role="complementary" aria-label="Chat">
+      {pane && chatDrawn && (
+        <aside ref={beside} data-gone={!chatOpen || undefined} inert={!chatOpen} className="side-panel voice-chat" role="complementary" aria-label="Chat">
           <header className="panel-head">
             <SheetDismiss mode="pushed" className="panel-back" onClick={() => showChat(false)} label="Close panel" />
             <Icon name="speaker" size={20} className="panel-icon" />
