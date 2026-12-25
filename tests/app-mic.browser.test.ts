@@ -472,13 +472,12 @@ for (const sentShort of [false, true]) test.skipIf(!runs)(`a note for an agent t
     await s.p.waitForTimeout(1700)
     if (sentShort) {
       await card.getByRole('button', { name: 'Send' }).click()
-      // It goes to that chat unsent, and the card stays.
-      await card.locator('.give-voice').waitFor({ state: 'detached' })
-      await s.p.keyboard.press('Escape')
+      // Without its end it is not sent by itself: the card keeps what came of it and says why, and he sends that.
+      await card.getByText('The microphone stopped.').waitFor()
+      await card.getByRole('button', { name: 'Send' }).click()
       await card.waitFor({ state: 'detached' })
       await f.go(s.p, `#/c/${other.id}`)
-      await unsent(s.p).click({ timeout: 10_000 })
-      await expect.poll(words, { timeout: 10_000 }).toEqual([about])
+      await expect.poll(words, { timeout: 20_000 }).toEqual([about])
       await expect.poll(() => unsent(s.p).count()).toBe(0)
       await s.p.waitForTimeout(500)
     }

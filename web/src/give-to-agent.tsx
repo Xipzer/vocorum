@@ -24,7 +24,7 @@ import { GuildMark } from './ServerRail.tsx'
 import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { machineOf, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
 import { recentVisits } from './Switcher.tsx'
-import { deliverVoice, keepVoice } from './voice-outbox.ts'
+import { deliverVoice, discardVoice, keepVoice } from './voice-outbox.ts'
 import { heldKey, recordVoice, saveVoice, voiceFile, voiceKey, type VoiceDraft } from './voiceDraft.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { refusesMessage } from './takes-message.ts'
@@ -84,7 +84,8 @@ const notes = new Map<string, Note>()
 const dropNote = (about: string) => {
   const note = notes.get(about)
   notes.delete(about)
-  if (note) void saveVoice(note.draft.key, undefined, undefined, note.draft.nonce).catch(() => {})
+  // One the microphone cut short stands in its chat too, as an unsent note.
+  if (note) void (note.draft.reason ? discardVoice(note.draft.key) : saveVoice(note.draft.key, undefined, undefined, note.draft.nonce)).catch(() => {})
 }
 const boxOf = (to: string) => { const { state } = store.data; return state && voiceKey(inputHub(state), state.me.id, to) }
 
@@ -201,7 +202,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   const [at, setAt] = useState<{ guild: string | null; channel: string | null }>({ guild: null, channel: null })
   const [typed, setTyped] = useState<string | null>(() => read<string | null>(`words:${about}`, null))
   const [error, setError] = useState<string | null>(null)
-  const list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null), card = useRef<HTMLFormElement>(null)
   const found = useDestinations(query)
   const queue = useSendChoice(to ?? '')
   const target = to ? placeOf(to) : undefined
@@ -224,6 +225,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   }
   // His voice in place of the words, where that agent's computer takes both in one message.
   const speaks = Boolean(target && takes(target, about) && canMore(target) && can(P.ATTACH_FILES, target.id))
+  const lasted = useRef(0)
   const [recorder, rec] = useRecorder({
     journal: () => recordVoice(boxOf(to!)!, nonceNow(), () => setError('Could not save this recording on this device. Keep this window open.'), `Look at <#${about}>.`),
     // The recorder keeps its own copy until this has gone out or been taken back.
@@ -231,10 +233,21 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       const spoken = { to: to!, draft: { key: heldKey(boxOf(to!)!, nonce), nonce, blob, name: voiceFile(blob) }, seconds: rec.seconds }
       finish(() => give({ to: to!, about, words: '', queue, note: spoken, done }))
     }),
-    onLost: (blob, reason, nonce) => keepVoice({ key: heldKey(boxOf(to!)!, nonce), nonce, blob, name: voiceFile(blob), reason, words: `Look at <#${about}>.` }),
+    // Cut short, it is not sent: it stands in the card as one taken back does, to send or to drop.
+    onLost: (blob, reason, nonce) => {
+      const spoken = { to: to!, draft: { key: heldKey(boxOf(to!)!, nonce), nonce, blob, name: voiceFile(blob), reason, words: `Look at <#${about}>.` }, seconds: lasted.current }
+      if (card.current?.isConnected) {
+        notes.set(about, spoken)
+        setNote(spoken)
+        setError(reason)
+      }
+      return keepVoice(spoken.draft)
+    },
     onDiscard: () => {}, onTap: () => {}, onEmpty: () => {}, onError: setError, bin: () => undefined,
   })
   const recording = rec.phase !== 'idle'
+  // One cut short is told only after the recorder is idle again.
+  if (rec.phase === 'locked') lasted.current = rec.seconds
   // The bar is as tall as the words it stands for: the card does not move under his thumb.
   const wordsHigh = useRef<number>(undefined)
   const go = () => {
@@ -275,7 +288,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   })
   if (!thread) return <p className="switcher-empty">This thread is no longer there.</p>
   return (
-    <form className="give-card" onSubmit={(e) => { e.preventDefault(); go() }}>
+    <form ref={card} className="give-card" onSubmit={(e) => { e.preventDefault(); go() }}>
       <div className="give-head"><h2>{TITLE}</h2><p><Icon name="thread" size={16} /><span>{thread.name}</span></p></div>
       <input className="forward-search" value={query} placeholder="Search" aria-label="Search agents" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const hit = shown.find((c) => reads(about, c)); if (query && hit && !e.repeat) pick(hit.id) } else move(e) }} />
@@ -294,7 +307,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       <div className="give-foot">
         {recording || note ? (
           <div className="give-voice" style={{ minHeight: wordsHigh.current }} aria-busy={rec.phase === 'starting'}>
-            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { dropNote(about); setNote(undefined) } }}><Icon name="trash" size={20} /></button>
+            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { dropNote(about); setNote(undefined); setError(null) } }}><Icon name="trash" size={20} /></button>
             <div className="recording-label">
               {recording ? <><span className="rec-dot" /><span className="num">{clockSecs(rec.seconds)}</span>{rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}</>
                 : <><Icon name="mic" size={18} /><span>Voice note {clockSecs(note!.seconds)}</span></>}
