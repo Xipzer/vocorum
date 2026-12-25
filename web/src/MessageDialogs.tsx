@@ -3,8 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api, type Channel, type Message } from './api.ts'
-import { DmAvatar } from './Avatar.tsx'
-import { useDestinations } from './destinations.ts'
+import { DestinationPicker } from './DestinationPicker.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { keepText } from './keep-text.ts'
@@ -100,12 +99,10 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
   const [plan, setPlan] = useState<ForwardPlan | null>(() => {
     try { return JSON.parse(localStorage.getItem(key) ?? 'null') as ForwardPlan | null } catch { return null }
   })
-  const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<string[]>(() => plan?.pending.map((p) => p.id) ?? [])
   const [note, setNote] = useState(plan?.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const targets = useDestinations(query)
   const toggle = (id: string) => {
     if (busy) return
     if (picked.includes(id) && plan?.pending.some((step) => step.id === id)) {
@@ -189,22 +186,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         </>
       }
     >
-      <input className="forward-search" value={query} placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), targets[0] && toggle(targets[0].channel.id))} />
-      <div className="forward-list" role="listbox" aria-multiselectable="true" aria-label="Destinations">
-        {targets.map(({ channel, label, parent, server, dm, thread }) => {
-          const on = picked.includes(channel.id)
-          const sub = dm ? 'Direct Message' : [thread && parent, server].filter(Boolean).join(' · ')
-          return (
-            <button type="button" key={channel.id} role="option" aria-selected={on} className={`forward-item${on ? ' on' : ''}`} onClick={() => toggle(channel.id)}>
-              {dm ? <DmAvatar channel={channel} size="inline" /> : <Icon name={thread ? 'thread' : channelIcon(channel)} size={18} />}
-              <span className="forward-label">{label}</span>
-              {sub && <span className="forward-sub">{sub}</span>}
-              <span className="forward-check">{on && <Tick />}</span>
-            </button>
-          )
-        })}
-        {targets.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
-      </div>
+      <DestinationPicker picked={picked} disabled={busy} onPick={toggle} />
       <Quote message={message} name={name} ctx={ctx} />
       <FormError>{error}</FormError>
     </Dialog>

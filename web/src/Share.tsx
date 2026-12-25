@@ -1,16 +1,15 @@
 // "Share to…": what another app shared through the share sheet. The service worker keeps
 // the shared text and files on this device (Cache Storage) until Send uploads them to the
-// picked channel, thread or DM; Cancel deletes them. Rows match the quick switcher's.
+// picked channel, thread or DM; Cancel deletes them. The places are Forward's (DestinationPicker.tsx).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.ts'
-import { useDestinations } from './destinations.ts'
+import { DestinationPicker } from './DestinationPicker.tsx'
 import { Dialog } from './Dialog.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { focusHome, liveRows } from './live-rows.ts'
 import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
-import { channelIcon } from './perms.ts'
 import { SendButton } from './SendButton.tsx'
 import { store } from './store.ts'
 import { FormError, reasonFor } from './ErrorNote.tsx'
@@ -70,9 +69,6 @@ class Taken extends Error {}
 
 export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; onClose: () => void }) {
   const desktop = useDesktop()
-  const [query, setQuery] = useState('')
-  const rows = useDestinations(query)
-  const servers = store.guilds().length > 1
   const [target, setTarget] = useState<string | null>(shared.attempt?.target ?? null)
   const [text, setText] = useState(shared.text)
   const [files, setFiles] = useState(shared.files)
@@ -156,7 +152,6 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
       title="Share to"
       heading="Share to…"
       className="share"
-      flat
       onClose={onClose}
       footer={(close) => (
         <>
@@ -167,22 +162,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         </>
       )}
     >
-      <label className="share-search">
-        <Icon name="search" size={16} />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search channels and DMs" spellCheck={false} />
-      </label>
-      <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
-        {rows.map((r) => (
-          <button key={r.channel.id} role="option" disabled={frozen} aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
-            <Icon name={r.dm ? 'at' : r.thread ? 'thread' : channelIcon(r.channel)} size={16} />
-            <span className="switcher-label">{r.label}</span>
-            {/* As in Forward: the name whole, and where it is in the room that is left. */}
-            <span className="switcher-sub">{r.dm ? 'Direct message' : [r.parent, servers && r.server].filter(Boolean).join(' · ')}</span>
-            {target === r.channel.id && <Icon name="check" size={16} />}
-          </button>
-        ))}
-        {rows.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
-      </div>
+      <DestinationPicker one picked={target ? [target] : []} disabled={frozen} onPick={setTarget} />
       <div ref={editor} className="share-message" {...focusHome}>
         {files.length > 0 && (
             <ul className="share-files" aria-label="Attachments" {...liveRows}>

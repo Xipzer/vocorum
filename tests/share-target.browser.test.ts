@@ -92,12 +92,12 @@ test.skipIf(!ready)('a share opens "Share to…" with the text and files, and Se
   await expect.poll(() => dialog.getByLabel('Message').inputValue()).toBe('Look at this\nhttps://example.com/x')
   await dialog.getByRole('listitem', { name: 'shot.png' }).waitFor()
   await dialog.getByRole('listitem', { name: 'notes.pdf' }).waitFor()
-  await dialog.getByRole('option', { name: /Fix footer on short turns/ }).waitFor()
+  await dialog.getByRole('radio', { name: /Fix footer on short turns/ }).waitFor()
   expect(await dialog.getByRole('button', { name: 'Send' }).isDisabled()).toBe(true)
   await page.screenshot({ path: path.join(shots, 'share-desktop.png') })
 
-  await dialog.getByLabel('Search channels and DMs').fill('fix foot')
-  await dialog.getByRole('option', { name: /Fix footer on short turns/ }).click()
+  await dialog.getByLabel('Search').fill('fix foot')
+  await dialog.getByRole('radio', { name: /Fix footer on short turns/ }).click()
   await dialog.getByRole('listitem', { name: 'notes.pdf' }).getByRole('button').click()
   // Nothing has left the device yet.
   expect(uploads).toEqual([])
@@ -142,10 +142,10 @@ test.skipIf(!ready)('a chat keeps its whole name; its project and server give wa
     threads: state.threads.map((c) => (c.id === demo.thread.id ? { ...c, name: 'Harbour Timetables Specialist' } : c)),
   }))
   await share(page, { text: 'Look at this' })
-  const row = page.getByRole('dialog', { name: 'Share to' }).getByRole('option', { name: /Harbour Timetables Specialist/ })
+  const row = page.getByRole('dialog', { name: 'Share to' }).getByRole('radio', { name: /Harbour Timetables Specialist/ })
   await row.waitFor()
   expect(await row.innerText()).toMatch(/kimaki-studio-desk[\s\S]*Studio Desk Playground/)
-  expect(await row.locator('.switcher-label').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  expect(await row.locator('.forward-label').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   await page.screenshot({ path: path.join(shots, 'share-names.png') })
   await page.getByRole('button', { name: 'Cancel' }).click()
   await page.close()
@@ -176,7 +176,7 @@ test.skipIf(!ready)('on a touch phone focus starts in the dialog, Enter in the m
   await page.keyboard.type('Line two')
   expect(await message.inputValue()).toBe('Line one\nLine two')
   // With a destination picked Enter is still a new line: only the button sends.
-  await dialog.getByRole('option', { name: /Fix footer on short turns/ }).tap()
+  await dialog.getByRole('radio', { name: /Fix footer on short turns/ }).tap()
   await message.tap()
   await page.keyboard.press('Control+End')
   await page.keyboard.press('Enter')
@@ -234,11 +234,11 @@ test.skipIf(!ready)('a refused share can be edited and sent to another destinati
   try {
     await share(page, { text: 'Try a different place' })
     const dialog = page.getByRole('dialog', { name: 'Share to' })
-    await dialog.getByRole('option', { name: /Fix footer on short turns/ }).click()
+    await dialog.getByRole('radio', { name: /Fix footer on short turns/ }).click()
     await page.route(`**/client/channels/${demo.thread.id}/messages`, (r) => r.request().method() === 'POST' ? r.fulfill({ status: 403, json: { error: 'Refused here' } }) : r.continue())
     await dialog.getByRole('button', { name: 'Send' }).click()
     await page.getByTitle('Refused here').waitFor()
-    const other = dialog.getByRole('option', { name: /website/ }).first()
+    const other = dialog.getByRole('radio', { name: /website/ }).first()
     expect(await other.isEnabled()).toBe(true)
     await other.click()
     await dialog.getByLabel('Message').fill('Edited after refusal')
@@ -255,7 +255,7 @@ test.skipIf(!ready)('a share whose answer was lost keeps the edited message, fil
     const dialog = page.getByRole('dialog', { name: 'Share to' })
     await dialog.getByLabel('Message').fill('Keep these edits')
     await dialog.getByRole('listitem', { name: 'notes.pdf' }).getByRole('button').click()
-    await dialog.getByRole('option', { name: /Fix footer on short turns/ }).click()
+    await dialog.getByRole('radio', { name: /Fix footer on short turns/ }).click()
     const ids: string[] = []
     await page.route(`**/client/channels/${demo.thread.id}/messages`, async (route) => {
       if (route.request().method() !== 'POST') return route.continue()

@@ -376,13 +376,13 @@ test.skipIf(!behaviour || engine === 'webkit')('Share to: the whole search box t
     await f.go(p, '#/channels')
     await p.evaluate(async () => (await caches.open('vocorum-share')).put('/share/meta', Response.json({ id: 'one', text: 'Look at this', files: 0 })))
     await p.reload()
-    const field = p.getByRole('dialog', { name: 'Share to' }).locator('.share-search'), input = field.locator('input')
-    await input.waitFor()
+    const field = p.getByRole('dialog', { name: 'Share to' }).locator('.forward-search')
+    await field.waitFor()
     await p.waitForTimeout(400)
-    await input.evaluate((el) => (el as HTMLElement).blur())
+    await field.evaluate((el) => (el as HTMLElement).blur())
     const at = await box(field)
     // A press at the very point: Chromium moves a finger's to the nearest field by itself.
     await p.mouse.click(at.left + 100, at.top + 5)
-    expect(await input.evaluate((el) => el === document.activeElement)).toBe(true)
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)

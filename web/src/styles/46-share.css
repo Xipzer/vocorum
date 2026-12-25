@@ -1,45 +1,21 @@
-/* Share to… (Web Share Target): Discord's forward dialog. Search, the switcher's rows, then the
+/* Share to… (Web Share Target): Forward's search and rows (09-dialogs.css), then the
    message with the shared files as chips. */
 .modal.share {
   max-height: min(90dvh, 720px);
 }
-.share-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 16px 24px 8px;
-  padding: 0 10px;
-  height: 36px;
-  border-radius: var(--r-field);
-  background: var(--field-bg, var(--bg-0));
-  box-shadow: inset 0 0 0 1px var(--field-line, var(--line-raised));
-  color: var(--text-faint);
-}
-.share-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-strong);
-  font: 400 14px/18px var(--font);
-}
-.share-list {
+.share > .modal-body {
   flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+}
+.share .forward-list {
+  flex: 1 1 264px;
   min-height: 120px;
-  padding: 0 16px 8px;
-}
-.share-list .switcher-sub {
-  flex: 1;
-  min-width: 0;
-  max-width: none;
-}
-.share-list .switcher-item > svg:last-child {
-  color: var(--accent-mark);
+  height: auto;
 }
 .share-message {
   position: relative;
-  margin: 8px 24px 0;
+  flex: none;
   border-radius: var(--r-field);
   background: var(--bg-3);
 }
@@ -105,15 +81,4 @@ html:not([data-desktop]) {
   .modal.share {
     height: 85dvh;
   }
-  .share-search,
-  .share-message {
-    margin-left: 16px;
-    margin-right: 16px;
-  }
-  .share-list {
-    padding: 0 8px 8px;
-  }
-}
-@media (pointer: coarse) {
-  .share-search { height: 44px; }
 }

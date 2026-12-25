@@ -9,15 +9,15 @@ beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 for (const theme of ['vocorum', 'light', 'ash', 'dark', 'onyx'])
-  test.skipIf(!ready)(`${theme}: the pairing code and the search of Share to look as a form's field`, async () => {
+  test.skipIf(!ready)(`${theme}: the pairing code and the search of a picker look as a form's field`, async () => {
     const p = await f.page('desktop', { theme })
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       const [form, ...others] = await p.evaluate(() => {
         const host = document.createElement('div')
-        host.innerHTML = '<div class="field"><input></div><div class="login"><input class="code-input"></div><div class="share-search"><input></div>'
+        host.innerHTML = '<div class="field"><input></div><div class="login"><input class="code-input"></div><input class="forward-search">'
         document.body.append(host)
-        const looks = ['.field input', '.code-input', '.share-search'].map((s) => { const c = getComputedStyle(host.querySelector(s)!); return [c.backgroundColor, c.boxShadow] })
+        const looks = ['.field input', '.code-input', '.forward-search'].map((s) => { const c = getComputedStyle(host.querySelector(s)!); return [c.backgroundColor, c.boxShadow] })
         host.remove()
         return looks
       })

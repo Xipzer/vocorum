@@ -261,8 +261,13 @@
   outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
+@media (pointer: coarse) {
+  .forward-item {
+    height: 44px;
+  }
+}
 @media (hover: hover) {
-  .forward-item:hover {
+  .forward-item:hover:not(:disabled) {
     background: var(--fill-hover);
   }
 }

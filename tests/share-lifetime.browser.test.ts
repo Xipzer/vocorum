@@ -49,7 +49,7 @@ async function fixture(theme: string, hold?: 'upload' | 'post', statuses: number
   })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   const dialog = p.locator('.modal.share'), rows = dialog.locator('.share-file')
-  const choose = (name: string) => dialog.getByRole('option', { name: new RegExp(`^${name}\\b`) }).first().tap()
+  const choose = (name: string) => dialog.getByRole('radio', { name: new RegExp(`^${name}\\b`) }).first().tap()
   const send = () => dialog.getByRole('button', { name: 'Send', exact: true }).tap()
   const cancel = async () => {
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap()
@@ -169,7 +169,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect.soft(await x.dialog.getByRole('alert').innerText()).toBe('Message not sent.')
       expect.soft(await error.getAttribute('title')).toBe('Synthetic response')
       expect.soft(await error.getByRole('button', { name: 'Retry' }).count()).toBe(1)
-      expect.soft(Math.min(...await x.dialog.locator('.share-list [role=option]').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44)
+      expect.soft(Math.min(...await x.dialog.locator('.forward-list [role=radio]').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44)
       if (process.env['FOLD_OUT']) await p.screenshot({ path: `${process.env['FOLD_OUT']}/share-error-${theme}.png` })
       const saved = (await meta(p)).attempt
       expect(saved.indices).toEqual([0, 2])

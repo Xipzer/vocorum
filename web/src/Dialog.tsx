@@ -28,7 +28,7 @@ const contained = { onKeyDown: containKey, onWheel: contain, onTouchStart: conta
 type Part = ReactNode | ((close: () => void) => ReactNode)
 const part = (p: Part, close: () => void) => (typeof p === 'function' ? p(close) : p)
 
-export function Dialog({ title, heading, sub, className, layer, bare, flat, grab = true, exit = 100, onClose, onSubmit, footer, children }: {
+export function Dialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, onClose, onSubmit, footer, children }: {
   /** The dialog's name, and its heading unless `heading` gives another. */
   title: string
   heading?: ReactNode
@@ -39,8 +39,6 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
   layer?: string
   /** The card is the caller's own markup: no header, body or footer. */
   bare?: boolean
-  /** The children lay themselves out, in place of the scrolling body. */
-  flat?: boolean
   /** The phone sheet's grab bar. */
   grab?: boolean
   /** How long the exit runs, in ms; 0 closes on the same frame. */
@@ -112,7 +110,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
               <SheetDismiss mode="modal" onClick={close} label="Close" />
             </div>
             {sub && <p className="modal-sub">{sub}</p>}
-            {flat ? part(children, close) : <div className="modal-body">{part(children, close)}</div>}
+            <div className="modal-body">{part(children, close)}</div>
             {footer && <div className="modal-footer">{part(footer, close)}</div>}
           </>
         )}
