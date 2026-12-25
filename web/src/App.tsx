@@ -2837,7 +2837,8 @@ function Welcome({ name }: { name: string }) {
 // Lost the hub for more than a few seconds (not a quick reconnect): one pill at the top,
 // gone when the socket is back. The system light in the user panel says the same, quietly.
 // A hub that said it is restarting is not out of reach: the pill says so plainly, without the alarm.
-const connectionText = (restart: { update: boolean } | null) => restart ? (restart.update ? 'Updating the hub' : 'Restarting the hub') : 'Connecting to the hub'
+// Opened on what this device kept, with the hub reached or not yet known to be away: the line is slow.
+const connectionText = (restart: { update: boolean } | null, kept = false) => restart ? (restart.update ? 'Updating the hub' : 'Restarting the hub') : kept ? 'The connection is slow' : 'Connecting to the hub'
 // A try that fails at once still shows its ring for this long: he sees that his press did something.
 const TRY_SEEN_MS = 600
 /** Retry's own try: under way until it has ended. A press meanwhile starts nothing. */
@@ -2876,7 +2877,7 @@ function OfflineNotice({ home }: { home: Spot }) {
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
   const pill = away ? (
     <div key={spot} ref={box} className={`offline-notice${calm ? ' restarting' : ''}`} role="status" data-spot={spot} data-swipe="off">
-      <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
+      <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
       {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
       {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
     </div>
@@ -4179,14 +4180,12 @@ export function App() {
   useEffect(() => void check(), [])
   useEffect(() => {
     if (phase !== 'loading') return setSlow(false)
-    // A hub that is only slow is given a little longer than one that kept nothing here: opened on what the
-    // device kept and changed a moment later, the lists would move under his finger.
-    let timer = window.setTimeout(() => void store.hasKept().then((has) => {
-      // The state is there and only the sign-in check hangs: nothing kept would be opened.
-      if (!has || store.data.state) return setSlow(true)
-      timer = window.setTimeout(() => void openKept().then((open) => { if (!open) setSlow(true) }), 2000)
-    }), 3000)
-    return () => window.clearTimeout(timer)
+    let over = false
+    // What this device kept is there before the card would be; the card comes after 3 s where it kept nothing.
+    let timer = window.setTimeout(() => void openKept().then((open) => {
+      if (!open && !over) timer = window.setTimeout(() => setSlow(true), 1000)
+    }), 2000)
+    return () => { over = true; window.clearTimeout(timer) }
   }, [phase])
   // The hub ends the line of a device it lets in no more, and to the page that looks like a hub out of reach. So while
   // the line is down it is asked whether he is still signed in: if not, his chats do not stay on the screen.

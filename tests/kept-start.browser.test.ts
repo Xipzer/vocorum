@@ -103,19 +103,30 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`with 
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('a hub that does not answer is not waited for, and one that is only slow does not open on old lists that then change', async () => {
+test.skipIf(!behaviour)('a line that says nothing is not waited for: after 2 s what is kept is there, and says that the connection is slow', async () => {
   const { p } = await kept()
-  // Four seconds slow: the app opens once, on the hub's own answer.
-  await p.route(HUB, async (r) => { await new Promise((done) => setTimeout(done, 4000)); await r.fallback() })
-  await p.addInitScript(() => new MutationObserver(() => { if (document.querySelector('.offline-age')) document.documentElement.dataset['kept'] = 'shown' }).observe(document, { childList: true, subtree: true }))
+  const seen = () => p.evaluate(() => (window as any).seen as { ran: number; kept?: number })
+  await p.addInitScript(() => {
+    const seen: { ran: number; kept?: number } = (window as any).seen = { ran: performance.now() }
+    new MutationObserver(() => { if (document.querySelector('.offline-age')) seen.kept ??= performance.now() }).observe(document, { childList: true, subtree: true })
+  })
+  const slow = (ms: number) => p.route(HUB, async (r) => { await new Promise((done) => setTimeout(done, ms)); await r.fallback() })
+  // An answer that is only late opens the app once, on the hub's own word.
+  await slow(1000)
   await p.reload()
   await p.locator('.footer textarea').waitFor({ timeout: 15_000 })
-  expect(await p.evaluate(() => document.documentElement.dataset['kept'])).toBe(undefined)
+  expect((await seen()).kept).toBe(undefined)
   await p.unroute(HUB)
   await p.route(HUB, () => {})
   await p.reload()
   await chat(p).waitFor({ timeout: 9000 })
-  await note(p).filter({ hasText: 'Last updated' }).waitFor()
+  await note(p).filter({ hasText: /^The connection is slow\.? Last updated \d/ }).waitFor()
+  expect(await card(p).count()).toBe(0)
+  // By the page's own clock; its reading and drawing of what is kept takes a busy machine a while.
+  const { ran, kept: at } = await seen()
+  expect(at! - ran).toBeGreaterThan(1900)
+  expect(at! - ran).toBeLessThan(4000)
+  if (shots) await p.screenshot({ path: `${shots}/kept-start-silent.png` })
   await p.context().close()
 }, 60_000)
 
