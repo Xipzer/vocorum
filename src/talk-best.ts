@@ -90,7 +90,8 @@ export function readCards(text: string): Card | null {
 }
 
 /** Why Best cannot run here, or null. `running`: it holds its own part of the card already. */
-export function bestObstacle(found: Card | null, running = false): string | null {
+export function bestObstacle(found: Card | null, running = false, platform: string = process.platform): string | null {
+  if (platform === 'darwin') return "Needs an NVIDIA graphics card. There is no Best for Apple's chip yet."
   if (!found) return 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
   if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 4 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
   if (!running && found.freeMb < FREE_MB) return `Needs 2.4 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`

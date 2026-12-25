@@ -120,8 +120,10 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   // Where the new version wants other models than are here, this one goes on until setup is run again.
   const version = () => fs.statSync(process.argv[1]!).mtimeMs
   const started = version()
+  // systemd and launchd each name what they run.
+  const managed = process.env['INVOCATION_ID'] || process.env['XPC_SERVICE_NAME']?.endsWith('-talk-preview')
   bot.client.on('shardReady', () => {
-    if (process.env['INVOCATION_ID'] && version() !== started && !talkReadiness(paths)) void end(1, 'Vocorum was updated')
+    if (managed && version() !== started && !talkReadiness(paths)) void end(1, 'Vocorum was updated')
   })
   fs.writeFileSync(at.ready, `${process.pid}\n`)
   log('talk: ready')

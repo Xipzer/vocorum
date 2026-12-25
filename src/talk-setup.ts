@@ -1,4 +1,4 @@
-// `vocorum talk setup|remove|status` (preview: Linux, English): talk to any thread aloud, heard and spoken
+// `vocorum talk setup|remove|status` (preview: Linux and Apple's chip, English): talk to any thread aloud, heard and spoken
 // on this computer. Setup says what it costs and under which licences, then fetches the programs and
 // models from their makers, each checked against the hash written here, makes the Talk bot and starts it as
 // a service. Everything is in <hub folder>/talk; remove takes the service, the bot and that folder away.
@@ -15,7 +15,7 @@ import { promisify } from 'node:util'
 import { readSecret, snowflake, type HubConfig, type HubPaths } from './config.ts'
 import { npmCommand } from './kimaki-setup.ts'
 import { machineTrust } from './machine-trust.ts'
-import { agentServiceState, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile } from './platform.ts'
+import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile } from './platform.ts'
 import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest } from './talk-best.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
@@ -110,7 +110,7 @@ export function talkReadiness(paths: HubPaths): string | null {
 export function talkKilled(at: Pick<TalkPaths, 'runs'>, booted = Date.now() - os.uptime() * 1000): string | null {
   const left = fs.statSync(at.runs, { throwIfNoEntry: false })
   if (!left || left.mtimeMs < booted || runningPid(at.runs) !== null) return null
-  return `Talk was stopped from outside while it ran. Most often that is Linux when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off: vocorum talk remove`
+  return `Talk was stopped from outside while it ran. Most often that is the system when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off: vocorum talk remove`
 }
 
 /** Making one sentence while it also listens: how long it took, and how long that sentence sounds, in seconds; and how
@@ -140,12 +140,15 @@ function measured(at: TalkPaths): string | null {
 }
 
 /** What is in the way on this computer, in words a person can act on. */
-export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), free }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; free?: number } = {}): string[] {
-  if (platform !== 'linux' || arch !== 'x64') return ['Talk is a preview for Linux on a 64-bit Intel or AMD computer. A Mac or Windows computer cannot run it yet; your phone, tablet and other devices can use it with a hub on Linux.']
+export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), release = os.release(), free }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; release?: string; free?: number } = {}): string[] {
+  const mac = platform === 'darwin' && arch === 'arm64'
+  if (!mac && (platform !== 'linux' || arch !== 'x64')) return ["Talk is a preview for Linux on a 64-bit Intel or AMD computer, and for a Mac with Apple's own chip (M1 or later). This one cannot run it yet; your phone, tablet and other devices can use it with a hub on one of those."]
   const out: string[] = []
+  // Darwin 23 is macOS 14: ONNX Runtime is built for that.
+  if (mac && parseInt(release) < 23) out.push('Talk needs macOS 14 or later.')
   if (!trustsCerts) out.push(`Talk needs a newer Node.js: 22.19 or later, or 24.5 or later. This one is ${node}. The rest of Vocorum runs on it as it is. Install a newer one from https://nodejs.org, then run this again.`)
   const [major = 0, minor = 0] = (glibc ?? '0').split('.').map(Number)
-  if (major < 2 || (major === 2 && minor < 28)) out.push(glibc ? `Talk needs a Linux from about 2019 or later (glibc 2.28, as in Debian 10 or Ubuntu 20.04). This one has glibc ${glibc}.` : 'Talk needs a Linux with glibc, such as Ubuntu, Debian or Fedora. This one (Alpine, perhaps) has another C library.')
+  if (!mac && (major < 2 || (major === 2 && minor < 28))) out.push(glibc ? `Talk needs a Linux from about 2019 or later (glibc 2.28, as in Debian 10 or Ubuntu 20.04). This one has glibc ${glibc}.` : 'Talk needs a Linux with glibc, such as Ubuntu, Debian or Fedora. This one (Alpine, perhaps) has another C library.')
   if (cpu !== null && !cpu.includes('avx2')) out.push('Talk needs a processor from about 2013 or later (with AVX2) to listen in time. This one is older, or a virtual machine hides it.')
   if (memory < 3.5 * 1024 ** 3) out.push(`Talk needs about ${COST.memoryGb} GB of memory for itself. This computer has ${(memory / 1024 ** 3).toFixed(1)} GB in all.`)
   if (free !== undefined && free < (COST.diskGb + 1) * 1e9) out.push(`Talk needs ${COST.diskGb} GB of disk, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`)
@@ -165,7 +168,7 @@ function cpuFlags(): string | null {
   }
 }
 
-export const talkTerms = (strength: TalkStrength = 'light') => `Talk to a thread aloud (preview: Linux, English)
+export const talkTerms = (strength: TalkStrength = 'light') => `Talk to a thread aloud (preview: Linux and Mac, English)
 
 You speak, your words are posted to the thread as your own message, and the agent's answer is read to
 you. Hearing and voice run on this computer: no speech service is used. The agent's AI provider gets your
@@ -395,6 +398,11 @@ export async function talkStop(paths: HubPaths): Promise<string[]> {
     fs.rmSync(unit)
     await run('systemctl', ['--user', 'daemon-reload']).catch(() => {})
     done.push(`The service ${talk.name} is stopped and removed`)
+  }
+  const agent = launchdFile(talk.name)
+  if (process.platform === 'darwin' && fs.existsSync(agent)) {
+    fs.rmSync(agent)
+    done.push(`The service ${launchdLabel(talk.name)} is stopped and removed`)
   }
   return done
 }

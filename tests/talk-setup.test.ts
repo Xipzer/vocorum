@@ -10,9 +10,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkSlow, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
+import { bestObstacle } from '../src/talk-best.ts'
 import { chooseTalk, talkChoice } from '../src/talk-choice.ts'
 import { thisProcess, writePid } from '../src/folder-owner.ts'
-import { initHub } from '../src/config.ts'
+import { hubPaths, initHub } from '../src/config.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39', cpu: 'sse2 avx avx2', memory: 16 * 1024 ** 3, free: 50e9 }
@@ -20,7 +21,13 @@ const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39',
 test('each thing in the way is said in plain words, and nothing on a computer that will do', () => {
   expect(talkObstacles(GOOD)).toEqual([])
   expect(talkObstacles({ ...GOOD, node: '22.18.0', trustsCerts: false })[0]).toMatch(/newer Node\.js: 22\.19 or later.*This one is 22\.18\.0.*rest of Vocorum runs/)
-  expect(talkObstacles({ ...GOOD, platform: 'darwin' })[0]).toMatch(/preview for Linux.*your phone/)
+  for (const [platform, arch] of [['darwin', 'x64'], ['win32', 'x64'], ['linux', 'arm64']]) expect(talkObstacles({ ...GOOD, platform, arch })[0]).toMatch(/preview for Linux.*Apple's own chip.*your phone/)
+  const mac = { ...GOOD, platform: 'darwin', arch: 'arm64', glibc: null, cpu: null, release: '23.0.0' }
+  expect(talkObstacles(mac)).toEqual([])
+  expect(talkObstacles({ ...mac, release: '22.6.0' })).toEqual(['Talk needs macOS 14 or later.'])
+  expect(talkObstacles({ ...mac, free: 1e9 })[0]).toMatch(/1\.0 GB are free/)
+  expect(bestObstacle(null, false, 'darwin')).toMatch(/no Best for Apple's chip yet/)
+  expect(bestObstacle(null, false, 'linux')).toMatch(/NVIDIA graphics card with 4 GB/)
   expect(talkObstacles({ ...GOOD, glibc: null })[0]).toMatch(/Alpine/)
   expect(talkObstacles({ ...GOOD, glibc: '2.17' })[0]).toMatch(/glibc 2\.17/)
   expect(talkObstacles({ ...GOOD, cpu: 'sse2 avx' })[0]).toMatch(/AVX2/)
@@ -213,6 +220,28 @@ test('a choice taken back ends its job, also one that was only starting, and wha
     await t.cleanup()
   }
 }, 60_000)
+
+test('on a Mac its service is taken away too, or launchd would start what is gone', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-mac-'))
+  const { HOME } = process.env
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  try {
+    process.env['HOME'] = root
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const paths = hubPaths(path.join(root, 'trial'))
+    const agents = path.join(root, 'Library/LaunchAgents')
+    fs.mkdirSync(agents, { recursive: true })
+    fs.mkdirSync(talkPaths(paths).root, { recursive: true })
+    for (const name of ['dev.vocorum-trial', 'dev.vocorum-trial-talk-preview']) fs.writeFileSync(path.join(agents, `${name}.plist`), '')
+    expect(await talkRemove(null, paths)).toEqual([expect.stringMatching(/dev\.vocorum-trial-talk-preview is stopped and removed/), expect.stringMatching(/is deleted/)])
+    // The hub's own stays.
+    expect(fs.readdirSync(agents)).toEqual(['dev.vocorum-trial.plist'])
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    process.env['HOME'] = HOME
+    fs.rmSync(root, { recursive: true })
+  }
+})
 
 test('remove takes its bot\'s key back and leaves nothing behind', async () => {
   const t = await startTestHub()
