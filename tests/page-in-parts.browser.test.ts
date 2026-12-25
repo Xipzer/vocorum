@@ -116,15 +116,12 @@ test.skipIf(!behaviour)('the next part of a page lets a small question go first,
   const parts: string[] = []
   try {
     await p.locator('.wsp-coming').getByText(/Loading the page, \d+%/).waitFor()
-    await p.route(/\/messages\?/, () => {})
-    let older = 0
-    p.on('request', (r) => { if (/\/messages\?.*before=/.test(r.url())) older++ })
-    // A list that has just been drawn puts itself at its newest message once more, so one scroll can be undone.
-    await p.locator('.app > .chat .message').first().waitFor()
-    await expect.poll(async () => {
-      await p.locator('.app > .chat .messages').evaluate((el) => { if (el.scrollTop === 0) el.scrollTop = 200; el.scrollTop = 0 })
-      return older
-    }, { interval: 100, timeout: 15_000 }).toBeGreaterThan(0)
+    // A message he sends. Older ones may all be here before the line gets weak: then nothing asks for them.
+    let sent = 0
+    await p.route(/\/messages$/, (r) => { if (r.request().method() === 'POST') sent++; else void r.continue() })
+    await p.locator('.app > .chat .composer textarea').fill('Goes first')
+    await p.keyboard.press('Enter')
+    await expect.poll(() => sent, { timeout: 15_000 }).toBe(1)
     p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(r.url()) })
     // What was on its way comes in; no more is asked for as long as the question may still be answered.
     await p.waitForTimeout(2200)
