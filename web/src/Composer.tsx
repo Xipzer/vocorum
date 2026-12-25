@@ -11,7 +11,7 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
 import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
-import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
+import { authorName, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
@@ -23,7 +23,9 @@ import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoic
 import { keepCommand, keptCommand } from './command-draft.ts'
 import { clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
-import { motion } from './text.ts'
+import { motion, plain } from './text.ts'
+import { score } from './Switcher.tsx'
+import { earlierTitles } from './thread-names.ts'
 import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { pictureFile } from './image-menu.tsx'
@@ -450,6 +452,19 @@ let emojiIndex: Standard[] | null = null
 const loadEmoji = async () => {
   const { groups, short } = await emojiData()
   return (emojiIndex ??= groups.flatMap((g) => g.emoji.map(([emoji, name]) => [emoji, name, short[emoji]] as const)))
+}
+
+/** Channels and threads for "#": this server's before those of his others, and of equal ones the last used. */
+function placesNamed(hub: NonNullable<typeof store.data.state>, guildId: string | undefined, q: string): Suggestion[] {
+  const projects = new Map(hub.channels.map((c) => [c.id, c.name])), servers = new Map(store.guilds().map((g) => [g.id, g.name])), threads = new Set(hub.threads)
+  return [...hub.channels.filter((c) => c.type === 0 || c.type === 5), ...hub.threads].flatMap((c) => {
+    const guild = c.guild_id ?? hub.guild.id, here = guild === guildId
+    if (!here && !q) return []
+    const fits = Math.max(score(c.name ?? '', q), ...(q && threads.has(c) ? earlierTitles(c).map((title) => score(title, q) - 8) : []))
+    return fits > 0 ? [{ c, here, guild, fits }] : []
+  }).sort((a, b) => b.fits - a.fits || Number(b.here) - Number(a.here) || (q ? (snowflakeGt(store.lasts[b.c.id] ?? b.c.id, store.lasts[a.c.id] ?? a.c.id) ? 1 : -1) : 0))
+    .slice(0, 10)
+    .map(({ c, here, guild }) => ({ key: c.id, label: plain(c.name ?? ''), hint: [threads.has(c) && projects.get(c.parent_id ?? ''), !here && servers.get(guild)].filter(Boolean).join(' · ') || undefined, insert: `<#${c.id}> `, glyph: threads.has(c) ? <Icon name="thread" size={16} /> : '#' }))
 }
 
 // The @, # or : word the caret is in, if any.
@@ -1490,6 +1505,8 @@ export function Composer({
   useEffect(() => {
     if (token?.trigger === ':') void serverEmoji(guildId).then(setServerList)
   }, [token?.trigger, guildId])
+  const placeQuery = token?.trigger === '#' ? token.query : null
+  const places = useMemo(() => (hub && placeQuery !== null ? placesNamed(hub, guildId, placeQuery) : []), [placeQuery, guildId, hub?.channels, hub?.threads])
   const suggestions: Suggestion[] = (() => {
     if (inviting || typedInvite || command || !token || caret.start !== caret.end || dismissed === token.start || !hub) return []
     // A target is no channel: nobody and nothing to mention, emoji only.
@@ -1512,11 +1529,7 @@ export function Composer({
       return [...people, ...roles, ...everyone]
     }
     if (token.trigger === '#') {
-      return [...hub.channels.filter((c) => c.type === 0 || c.type === 5), ...hub.threads]
-        .filter((c) => (c.guild_id ?? hub.guild.id) === guildId && (c.name ?? '').toLowerCase().includes(q))
-        .sort((a, b) => Number(!(a.name ?? '').toLowerCase().startsWith(q)) - Number(!(b.name ?? '').toLowerCase().startsWith(q)))
-        .slice(0, 10)
-        .map((c) => ({ key: c.id, label: c.name ?? '', hint: hub.channels.find((p) => p.id === c.parent_id)?.name ?? undefined, insert: `<#${c.id}> `, glyph: hub.threads.includes(c) ? <Icon name="thread" size={16} /> : '#' }))
+      return places
     }
     if (!emojiIndex) return []
     return suggestEmoji(q, serverList.map((e) => ({ emoji: customTag(e), name: e.name })), emojiIndex, recentEmoji(), toned())
