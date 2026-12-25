@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 5,
- "app_number": 5,
- "at": "2026-12-25T18:47:11.475Z",
+ "hub_number": 6,
+ "app_number": 6,
+ "at": "2026-12-25T18:57:21.238Z",
  "version": "0.2.108",
  "notes": "- Photos and films you send go on where they stopped when the network changes, instead of starting over.\n- iPhone and iPad: you can save files of any size.\n- Pages in the Workspace open faster, and films in them start at once (not yet on Linux).\n- After an update, a window that filled the whole screen fills it again.\n- On a weak line, the chats your device kept are there after two seconds.\n- Linux: after an update the window comes back where it was.\n- Windows: if a part of Windows that Vocorum needs is missing, the app says so and helps you get it.",
  "pub_date": "2026-12-25T18:30:08Z",
@@ -25,6 +25,18 @@ vocorum-app-list-v1
    "size": 12893818,
    "sha256": "4ecac82a5ad5688e570893ae36395b1846a985875226bfd3cd78782a05d9bcc7",
    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelhnbmFSRjVhQ0t6dTVCWHBvZ3lkYUVQV1BOSzh2SEFWVDZkd09UZG1uSUpwMkdqOElZTjZsd0pJOVRyeU1sbFo1dGZidmdxSEtISjU3RWR5SmpmV3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTc1CWZpbGU6Vm9jb3J1bV8wLjIuMTA4X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDgKc2F2dlJNaXBnK1hFTGZabFBmcTU2R3lzS2UvWnNObTBUZUJxMnRaMTIrM3R1T1NUcnc4OWdYWG9NNWNwY2RReTZPaWlTOS9Kem5vZnNHd25DeERvQmc9PQo="
+  },
+  "darwin-aarch64": {
+   "name": "Vocorum_0.2.108_universal.app.tar.gz",
+   "size": 23955873,
+   "sha256": "153270a7744a530361d6232b6bb31e6edd94711902220b43331f6a3684b538df",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemFuOGx6d0YzZnJDdG9oazJUY1Zmd0NCdEpOZTJtdnY4OTR4QXRZWWVDWXpmQ21zaTZ0MDU4S3V6b1NOR0ZqcmJPejBacTVYaVF0MHpPNU9FcTh6Qmd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI0Njc3CWZpbGU6Vm9jb3J1bV8wLjIuMTA4X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwOAppTVBrU1BZWU0wY1ZqQXhvRXJhR1llR2ZUMWFpd3hna2tETWI1K2daNGxNbC8yblJFdHV4SVduYmtyM2hTbktVRGw2VzVRUHVLOWZ6QS9TYnZpMlpDdz09Cg=="
+  },
+  "darwin-x86_64": {
+   "name": "Vocorum_0.2.108_universal.app.tar.gz",
+   "size": 23955873,
+   "sha256": "153270a7744a530361d6232b6bb31e6edd94711902220b43331f6a3684b538df",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemFuOGx6d0YzZnJDdG9oazJUY1Zmd0NCdEpOZTJtdnY4OTR4QXRZWWVDWXpmQ21zaTZ0MDU4S3V6b1NOR0ZqcmJPejBacTVYaVF0MHpPNU9FcTh6Qmd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI0Njc3CWZpbGU6Vm9jb3J1bV8wLjIuMTA4X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwOAppTVBrU1BZWU0wY1ZqQXhvRXJhR1llR2ZUMWFpd3hna2tETWI1K2daNGxNbC8yblJFdHV4SVduYmtyM2hTbktVRGw2VzVRUHVLOWZ6QS9TYnZpMlpDdz09Cg=="
   }
  },
  "withdrawn": []
