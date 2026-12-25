@@ -86,8 +86,8 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
         <>
           {view === 'all' && <button type="button" className="button" onClick={close}>Cancel</button>}
           {write}
-          {view === 'stopped' && <button type="submit" className="button success" disabled={!reached.length}>Continue {threadsOf(reached.length)}</button>}
-          {view !== 'stopped' && view !== 'all' && <button type="submit" className="button success" disabled={!ids.length}>Close {threadsOf(ids.length)}</button>}
+          {view === 'stopped' && reached.length > 0 && <button type="submit" className="button success">Continue {threadsOf(reached.length)}</button>}
+          {view !== 'stopped' && view !== 'all' && ids.length > 0 && <button type="submit" className="button success">Close {threadsOf(ids.length)}</button>}
         </>
       )}
     >

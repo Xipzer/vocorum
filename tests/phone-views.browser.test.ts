@@ -5,6 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { forumWith } from './gone-focus-kit.ts'
+import { snowflakeAt } from './journeys-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 180_000)
@@ -286,5 +287,31 @@ test.skipIf(!behaviour)('a routine\'s hours are those of the device, not of the 
     await words.waitFor()
     const here = await p.evaluate((at) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }, next)
     expect(await words.innerText()).toBe(`Every day at ${here}`)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('Manage Threads has no "Close 0 threads" while none is chosen', async () => {
+  // At rest and read: only such a thread is offered for closing.
+  const thread = await f.demo.kimaki.threads.create({ name: 'Old plan' })
+  await f.hub.store.setRead(f.owner, [[thread.id, (await thread.send('Done.')).id]])
+  const p = await phone()
+  try {
+    await p.route('**/client/threads/touched', async (r) => {
+      const long = snowflakeAt(Date.now() - 100 * 86_400_000)
+      await r.fulfill({ json: Object.fromEntries(Object.keys(await (await r.fetch()).json()).map((id) => [id, long])) })
+    })
+    await f.go(p, '#/channels')
+    await p.locator('.side-title').tap()
+    await p.getByRole('menuitem', { name: 'Manage Threads' }).tap()
+    const d = p.getByRole('dialog', { name: 'Manage Threads' }), all = d.locator('.many-threads > *').first()
+    await d.getByRole('button', { name: 'Show' }).tap()
+    await p.getByRole('option', { name: 'Quiet for a month' }).or(p.getByRole('menuitemradio', { name: 'Quiet for a month' })).tap()
+    const close = d.getByRole('button', { name: /^Close \d/ })
+    await close.waitFor()
+    await all.tap()
+    await d.getByText(/^0 of \d+ selected$/).waitFor()
+    expect(await close.count()).toBe(0)
+    await all.tap()
+    await close.waitFor()
   } finally { await p.context().close() }
 }, 60_000)
