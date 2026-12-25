@@ -2212,12 +2212,12 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                   <button className="reminder-main" data-opens={target} onClick={() => target && onOpen(target)} disabled={!target}>
                     <span className="reminder-when num">
                       <Icon name={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} size={14} />
-                      {Number.isFinite(next) ? remindTime(next) : r.schedule}
+                      {Number.isFinite(next) ? remindTime(next) : cadence(r.schedule)}
                       {!channelId && target && <span className="reminder-where">{where(target)}</span>}
                     </span>
                     <span className="reminder-text">{r.prompt}</span>
                     <span className="routine-meta" title={r.schedule}>
-                      {cadence(r.schedule)}
+                      {Number.isFinite(next) && cadence(r.schedule)}
                       {state && (
                         <span className="routine-state">
                           {state === 'paused' && <Icon name="pause" size={10} />}

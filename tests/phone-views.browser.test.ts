@@ -144,3 +144,20 @@ test.skipIf(!behaviour)('only a text channel is named with #: a voice channel\'s
     expect((await where.allInnerTexts()).map((t) => t.trim()).sort()).toEqual([`#${f.demo.website.name}`, thread.name].sort())
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a routine with no next time says how often in words, once, and never its cron line', async () => {
+  const p = await phone()
+  try {
+    const routine = (id: string, more: object) => ({ id, prompt: id, schedule: '*/30 * * * *', channel_id: f.demo.kimaki.id, thread_id: null, agent: null, model: null, next_run: null, status: 'paused', ...more })
+    await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: [routine('Tidy', {}), routine('Read', { next_run: new Date(Date.now() + 3_600_000).toISOString(), status: null })] }] } }))
+    await f.go(p, '#/channels')
+    await p.locator('.user-panel .agents-button').tap()
+    await p.getByRole('tab', { name: 'Scheduled' }).tap()
+    const rows = p.locator('.reminder-row.routine')
+    await rows.nth(1).waitFor()
+    for (const words of await rows.allInnerTexts()) {
+      expect(words).not.toContain('*')
+      expect(words.match(/every 30 minutes/g)).toHaveLength(1)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
