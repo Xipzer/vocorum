@@ -415,6 +415,14 @@
   .video-expand {
     opacity: 1;
   }
+  /* Apple's own controls have their mute in this corner from the first play on (6 in, 26 wide): the button makes room
+     beside it, where the lowest film has room too. */
+  @supports (-webkit-touch-callout: none) {
+    .video-attachment.begun .video-expand {
+      right: 44px;
+      transition: right var(--move) ease-out;
+    }
+  }
   .video-expand::after,
   .file-bytes > .link-button::after {
     content: '';

@@ -1523,6 +1523,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
 
 function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
+  const [begun, setBegun] = useState(false)
   const tile = useRef<HTMLDivElement>(null)
   const { src, still: ownStill, lack, hear, making } = useFilm(a.url, a.width, () => tile.current?.querySelector('video') ?? null)
   const expand = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -1534,7 +1535,7 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
   }
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
-    <div ref={tile} className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
+    <div ref={tile} className={`video-attachment${shown ? '' : ' spoiler'}${begun ? ' begun' : ''}`} style={style} onPlayCapture={() => setBegun(true)}>
       {shown ? <InlineVideo src={src} poster={ownStill ?? (src === a.url || src.startsWith('blob:') ? undefined : posterOf(a.url))} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
       {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} making={making} />}
       {shown ? (
