@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
-import { fakeModel, fakeRelay, passFolders } from './pass-kit.ts'
+import { fakeEngine, fakeModel, fakeRelay, passFolders } from './pass-kit.ts'
 import { allOfIt } from './thread-menu.ts'
 
 const check = test.skipIf(!ready)
@@ -181,6 +181,60 @@ check('the list that could not be read says so, and comes by itself once the hub
   await p.getByRole('switch', { name: 'Passes' }).waitFor()
   await p.context().close()
 }, 60_000)
+
+check('a model is lent from Settings: copied once, and its row says who uses it and how long', async () => {
+  const engine = await fakeEngine(), config = f.hub.options.config.passes!
+  config.model = { url: engine.url, model: 'made-up', name: 'big model', quiet: 0.2 }
+  await f.hub.passes.stop(); await f.hub.passes.start()
+  try {
+    for (const size of ['desktop', 'phone'] as const) {
+      const p = await open(size, size === 'desktop' ? `#/c/${f.demo.thread.id}` : '#/channels')
+      if (size === 'desktop') { await p.getByRole('button', { name: 'Open settings' }).first().click(); await p.locator('.settings-nav-item').filter({ hasText: /^Passes$/ }).click() }
+      else { await p.locator('.user-panel-me').tap(); await p.locator('.profile-dock button').tap(); await p.locator('.settings-phone-row').filter({ hasText: /^Passes$/ }).tap() }
+      if (size === 'desktop') {
+        await p.getByRole('button', { name: 'Copy pass' }).click()
+        await p.getByText('Pass copied. Send it to one friend.').waitFor()
+        const passes = f.hub.passes as any, [pass] = [...passes.passes.values()].filter((x: any) => x.kind)
+        await p.getByText(/^Not used yet\. It lasts until/).waitFor()
+        await still(p, 'model-lent-new-desktop')
+        // What the clipboard holds, pasted by her.
+        const text = await p.evaluate(() => (window as unknown as { copied: string }).copied)
+        expect(text).toContain('A pass to my own model.')
+        expect((await hers.fetch(`/client/channels/${chat}/messages`, { method: 'POST', json: { content: text, nonce: 'model-1', enforce_nonce: true } })).status).toBe(200)
+        await p.getByText('Lent to Mia. Today 0 of 30 minutes').waitFor()
+        await passes.turn(pass.id, () => passes.spend(pass.id, { ms: 11.4 * 60_000, asked: 3, in: 9, out: 9 }))
+      }
+      await p.getByText('Lent to Mia. Today 12 of 30 minutes').waitFor()
+      await still(p, `model-lent-${size}`)
+      await p.context().close()
+    }
+  } finally { config.model = null; await engine.stop() }
+}, 90_000)
+
+check('a friend’s model: pasted it is a line that says how it is chosen, and Settings has it with Stop', async () => {
+  const engine = await fakeEngine(), config = mia.hub.options.config.passes!
+  config.model = { url: engine.url, model: 'made-up', name: 'big model', quiet: 0.2 }
+  await mia.hub.passes.stop(); await mia.hub.passes.start()
+  try {
+    const { text } = (await (await hers.fetch('/client/passes/model', { method: 'POST', json: {} })).json()) as { text: string }
+    const p = await open('phone', `#/c/${f.demo.thread.id}`)
+    await p.locator('.composer textarea').fill(text)
+    await still(p, 'model-friend-paste-phone')
+    await p.getByRole('button', { name: /^Send/ }).first().tap()
+    const line = p.locator('.message', { hasText: 'Mia’s big model (lent by a friend, choose it with /model). Nothing to do here.' })
+    await line.first().waitFor()
+    expect(await p.locator('.chat-history').innerText()).not.toContain('vocorum-pass:')
+    await still(p, 'model-friend-chat-phone')
+    await p.context().close()
+    const s = await open('phone', '#/channels')
+    await s.locator('.user-panel-me').tap(); await s.locator('.profile-dock button').tap(); await s.locator('.settings-phone-row').filter({ hasText: /^Passes$/ }).tap()
+    await s.getByText('Mia’s big model', { exact: true }).waitFor()
+    await still(s, 'model-friend-settings-phone')
+    await s.getByRole('button', { name: 'Stop' }).tap()
+    await waitFor(() => [...(mia.hub.passes as any).passes.values()].filter((x: any) => x.kind).every((x: any) => x.why === 'left'))
+    await s.context().close()
+  } finally { config.model = null; await engine.stop() }
+}, 90_000)
 
 check('Settings lists it, and switching passes off ends it', async () => {
   const p = await open('desktop', `#/c/${f.demo.thread.id}`)

@@ -46,6 +46,22 @@ function changeSheet(was: Pass, at: SheetAt): SheetSpec {
 }
 
 // Safari lets a page copy only within the press itself, and the pass is made by the hub first: so the promise of it is copied.
+async function copySoon(link: Promise<string>) {
+  if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) return navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((text) => new Blob([text], { type: 'text/plain' })) })])
+  if (!(await copyText(await link, ''))) throw new Error('not copied')
+}
+
+/** A pass to the model that is lent, copied for one friend. Made and not copied, it would only wait: so it ends. */
+async function copyModelPass() {
+  let made: Made | null = null
+  try {
+    await copySoon(call<Made>('/client/passes/model', { method: 'POST' }).then((r) => { made = r; return r.text }))
+  } catch (e) {
+    if (made) await end((made as Made).pass.id)
+    throw e
+  } finally { void loadPasses() }
+}
+
 async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void, how: { sure?: true; from?: 'now' } = {}) {
   let made: Made | null = null
   const link = call<Made | { found: Found }>(`/client/channels/${thread.id}/passes`, { method: 'POST', body: JSON.stringify(how) }).then((r) => {
@@ -62,8 +78,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     store.notice(`Pass copied. Only this thread. Unused, it lasts until ${untilTime(pass.unused_until)}; used, a day from then.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
   }
   try {
-    if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((text) => new Blob([text], { type: 'text/plain' })) })])
-    else if (!(await copyText(await link, ''))) throw new Error('not copied')
+    await copySoon(link)
     void say(made!)
   } catch {
     try {
@@ -175,7 +190,7 @@ function FriendLine({ friend: f, first }: { friend: FriendPass; first: boolean }
 /** At the chat's end, as what an agent asked elsewhere is. */
 export function PassRows({ chat, open, follow }: { chat: string; open: (spec: SheetSpec) => void; follow: { grew: () => void } }) {
   const all = usePasses()
-  const mine = all?.passes.filter((p) => p.thread === chat && !p.ended_at) ?? [], friends = all?.friends.filter((f) => f.chats.includes(chat) && f.state !== 'ended') ?? []
+  const mine = all?.passes.filter((p) => p.thread === chat && !p.ended_at) ?? [], friends = all?.friends.filter((f) => f.chats.includes(chat) && f.state !== 'ended' && !f.kind) ?? []
   const talks = mine.map((pass) => ({ pass, asked: pass.questions.filter((q) => q.state === 'thinking' || q.by_itself) })).filter((t) => t.asked.length)
   const asked = mine.flatMap((pass) => pass.questions.filter((q) => !q.ended_at && q.state !== 'thinking').map((question) => ({ pass, question })))
   const lines = [...mine.map((p) => p.used_at), ...talks.map((t) => t.asked.length), ...asked.map(({ question }) => question.state), ...friends.map((f) => f.state)].join()
@@ -202,18 +217,22 @@ export function PassesPage() {
   const all = usePasses(), failed = usePassesFailed(), feedback = useFeedback()
   if (!all) return <Page title="Passes"><Group>{failed ? <NotLoaded line reads={() => void loadPasses()}>Couldn't load your passes.</NotLoaded> : <Outlines of="setting" label="Loading your passes" />}</Group></Page>
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
-  const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? `${p.calls}’s agent, until ${untilTime(p.ends_at)}` : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
+  const used = (p: Pass) => p.kind ? `Lent to ${p.calls}. Today ${Math.ceil((p.used_ms ?? 0) / 60_000)} of ${p.minutes} minutes` : `${p.calls}’s agent, until ${untilTime(p.ends_at)}`
+  const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
   </Item>
-  const friend = (f: FriendPass) => <Item key={f.id} label={`${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : `Until ${untilTime(f.ends_at)}`}>
+  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? 'A model your agents can use, whenever it is free' : `Until ${untilTime(f.ends_at)}`}>
     {f.state !== 'ended' && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
   </Item>
   return (
     <Page title="Passes">
-      <Group note="A pass lets one friend’s agent read one thread of yours, and ask about it. You copy it in the thread’s menu.">
-        <Item label="Passes" note={all.on || all.switched ? 'While one is alive, whoever has its link can knock at one small, locked program on this hub. Off ends all of them.' : 'Off. Nobody can use a pass.'}>
+      <Group>
+        <Item label="Passes" note={all.on || all.switched ? 'Friends with a link reach the one thread you chose. Off ends them all.' : 'Off. Nobody can use a pass.'}>
           <Switch label="Passes" checked={all.on} onChange={(on) => feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
         </Item>
+        {all.on && all.lends && <Item label={`Lend ${all.lends.name}`} note={`One friend per pass, ${all.lends.minutes} minutes a day, only while you don’t need it. You see how much, not what.`}>
+          <PressButton className="button small secondary" onPress={() => feedback.run(copyModelPass, 'Pass copied. Send it to one friend.')}>Copy pass</PressButton>
+        </Item>}
         <Feedback text={feedback.text} />
       </Group>
       {all.passes.length > 0 && <Group title="Yours">{all.passes.slice(0, 30).map(row)}</Group>}

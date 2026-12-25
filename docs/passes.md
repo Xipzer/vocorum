@@ -70,6 +70,29 @@ owner as above; so does a question when the model cannot be reached. One at a ti
 The model can still say something wrong. A model of one's own is meant: whether an account with a provider may answer
 somebody else is that provider's to say. After six questions of one chat without a person there, its agent is asked to wait.
 
+## A model lent
+
+`config.passes.model` names a model of the owner's own that he may lend: `{url, model, name, keyFile, counts?, minutes?, quiet?, tokens?, is?}`,
+an OpenAI-compatible server that counts its requests under `/metrics`. Without it nothing here exists. Settings, Passes then has
+"Lend …": it copies a pass to the model, one for each friend. Pasted in any chat of the friend's, it becomes words, and his own hub
+offers the model to his agents at an address of its own. It lasts until one of the two ends it; unused, a day.
+
+- **The owner's work goes first.** The server's counters are read every 5 seconds: a friend is served only after 60 seconds in which
+  nobody else used the model, and while one is served they are read four times a second. When anything else runs or waits, the friend's
+  request is ended at once. A server that can't be read counts as busy, and so
+  does one that has another model loaded, if `is` names words of its `/models`. One request at a time over all friends.
+- **30 minutes a day for each pass**, by this computer's clock; what runs is ended at the last one.
+- **What is asked and answered is kept nowhere** and stands in no log: of each day the milliseconds, the requests and the tokens.
+- **A new request is built** from the messages' words, the tools' names and fields, `tool_choice`, `temperature`, `top_p`, `max_tokens`
+  (at most 8,000), of 100,000 tokens together. No other field, no picture, no address and no pattern goes on. Before everything stands a line of that pass's own:
+  a server is quicker with a beginning it has read before, and one friend could learn from it what another one wrote.
+- **Nothing runs here for a friend.** A tool the model asks for is text; his own agent runs it on his own computer.
+- The friend's texts and the answers cross the owner's computer in the open, and the model's server sees them.
+- `GET /hub/lent`, for the friend's own bots: `{models: [{id, name, path, key, tokens}]}`; none for a computer with less than full trust.
+  `path` (`/hub/lent/{id}/v1`) has `models` and `chat/completions`; `key` opens these two and nothing else. Busy is `503` with
+  `retry-after`, too long `413`, the day used up `400`. Several requests at once
+  go one after the other.
+
 ## Routes
 
 For the hub's owner, `404` for everybody else:
@@ -77,6 +100,7 @@ For the hub's owner, `404` for everybody else:
 - `POST /client/channels/{thread}/passes` `{sure?, from?: "now"}`: `{pass, link}`, or `{found}` when addresses, phone numbers or
   names stand in the thread and `sure` is missing. The link is in this answer only.
 - `GET /client/passes`: `{on, able, why, answers, passes, friends}`; `answers`: a model is set. `PUT /client/passes` `{on}`.
+- `POST /client/passes/model`: `{pass, link, text}`, a pass to the model that is lent. `lends` in `GET /client/passes`: its name and minutes.
 - `PATCH /client/passes/{id}` `{unused_until?, ends_at?, by_itself?}`, `DELETE /client/passes/{id}`: ends his own, stops a friend's.
 - `POST /client/pass-questions/{id}` `{act: "agent" | "send" | "decline", text?}`.
 - `PASSES_CHANGED` says that something of it changed. `passes-v1` in `features`: they can be used now; `passes-off`: switched

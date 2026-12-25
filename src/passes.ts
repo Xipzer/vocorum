@@ -20,9 +20,10 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { covered } from './guests.ts'
 import type { Hub } from './hub.ts'
-import { match, readJson } from './http.ts'
+import { match, readJson, sendJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
 import { GIVEN, answerFrom, type Said } from './pass-answers.ts'
+import { LentLine, LentModel, today, type Used } from './pass-model.ts'
 import { endLeft, proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
 import { rehearsal } from './rehearsal.ts'
@@ -32,21 +33,25 @@ import { SqliteDb } from './sqlite.ts'
 export const PASSES_FEATURE = 'passes-v1'
 const HOUR = 60 * 60_000, DAY = 24 * HOUR
 export const PASS_LIMITS = { alive: 10, unused: DAY, mostUnused: DAY, lasts: DAY, mostLasts: 30 * DAY, question: 2_000, answer: 20_000, aDay: 50, page: 50, bytes: 600_000 } as const
+// A model is lent until one of the two ends it.
+const FAR = Date.UTC(9999, 0)
 const ENDED = 'This pass has ended. The user can ask for a new one'
 const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, SOON = 3 * 60_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
 const LINK = /vocorum-pass:([A-Za-z0-9_-]{40,600})/g
 // What is copied: the link, with words for a person who gets it in a messenger. The friend's hub takes both out (`take`).
 const passText = (link: string) => `A pass to one of my agents. Paste this whole message into a chat with your own agent in Vocorum. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
+const modelText = (link: string) => `A pass to my own model. Paste this whole message into any chat in your Vocorum, and your agents can use it. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
 // A messenger may have changed the quote and the line ends, or drawn the address as a link.
-const WORDS = /A pass to one of my agents\.\s+Paste this whole message (?:(?!vocorum-pass:)[^]){0,300}#get-started\S{0,80}\s*(?=vocorum-pass:)/g
+const WORDS = /A pass to (?:one of my agents|my own model)\.\s+Paste this whole message (?:(?!vocorum-pass:)[^]){0,300}#get-started\S{0,80}\s*(?=vocorum-pass:)/g
 
 type Why = 'time' | 'you' | 'two' | 'left' | 'gone' | 'off'
 type Line = { at: number; what: 'took' | 'read' | 'asked' | 'answered' | 'declined' | 'stopped'; text?: string }
+// `kind` model: it opens no thread but the model that is lent; `tag` stands before all its friend sends, `days` counts what he used.
 // `key`, `secret` (its hash) are gone when it ended. `peer`: what the link names it by. `hub`: the key of the one hub that took it.
-type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; byItself?: boolean; log: Line[] }
+type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; byItself?: boolean; log: Line[]; kind?: 'model'; tag?: string; days?: Record<string, Used> }
 type Ask = { id: string; pass: string; theirs: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; byItself?: boolean; answer: string | null; reason: string | null; machine: string | null; message: string | null; askedAt: number; endedAt: number | null }
 // A friend's pass used here. `id` stands for his thread, as a number of this hub's own. `chats`: where it was pasted.
-type Carried = { id: string; peer: string; relay: string; key: string | null; secret: string | null; by: string; chats: string[]; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; working: boolean; why: string | null; madeAt: number; endsAt: number; endedAt: number | null; open: string | null }
+type Carried = { id: string; peer: string; relay: string; key: string | null; secret: string | null; by: string; chats: string[]; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; working: boolean; why: string | null; madeAt: number; endsAt: number; endedAt: number | null; open: string | null; kind?: 'model'; token?: string; tokens?: number }
 type Row = Pass | Ask | Carried
 
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest()
@@ -62,17 +67,15 @@ const quoted = (text: string) => text.split('\n').map((l) => `> ${l}`).join('\n'
 // The words of a card, whatever holds them.
 const inside = (value: unknown): string[] => list(value, 50).flatMap((c) => [c['content'], c['label'], ...inside(c['components']), ...inside(c['items'])]).filter((t) => typeof t === 'string')
 
-const copied = (link: string) => ({ link, text: passText(link) })
-
-// Version, key, secret, the minute it was made in, relay.
-export function passLink({ peer, relay, madeAt }: { peer: string; relay: string; madeAt: number }, secret: Buffer) {
+// Version (2: a model), key, secret, the minute it was made in, relay.
+export function passLink({ peer, relay, madeAt, kind }: { peer: string; relay: string; madeAt: number; kind?: 'model' }, secret: Buffer) {
   const made = Buffer.alloc(4)
   made.writeUInt32BE(Math.floor(madeAt / 60_000))
-  return `vocorum-pass:${Buffer.concat([Buffer.from([1]), Buffer.from(peer, 'hex'), secret, made, Buffer.from(relay)]).toString('base64url')}`
+  return `vocorum-pass:${Buffer.concat([Buffer.from([kind ? 2 : 1]), Buffer.from(peer, 'hex'), secret, made, Buffer.from(relay)]).toString('base64url')}`
 }
 function opened(code: string) {
   const b = Buffer.from(code, 'base64url')
-  return b.length > 69 && b[0] === 1 ? { peer: b.subarray(1, 33).toString('hex'), secret: b.subarray(33, 65), madeAt: b.readUInt32BE(65) * 60_000, relay: b.subarray(69).toString('utf8') } : null
+  return b.length > 69 && (b[0] === 1 || b[0] === 2) ? { kind: b[0] === 2 ? 'model' as const : undefined, peer: b.subarray(1, 33).toString('hex'), secret: b.subarray(33, 65), madeAt: b.readUInt32BE(65) * 60_000, relay: b.subarray(69).toString('utf8') } : null
 }
 
 /** The last look at a person's words before they are kept: `take` has put a sign in the place of a link, and nothing else may keep one. */
@@ -101,6 +104,8 @@ export class Passes {
   private lately = new Map<string, number>()
   private timer: NodeJS.Timeout | null = null
   private namesAt = 0
+  private lent: LentModel | null = null
+  private readonly line = new LentLine()
 
   constructor(private readonly hub: Hub) {}
 
@@ -131,6 +136,8 @@ export class Passes {
     await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS pass_names (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, user_id TEXT NOT NULL, chats TEXT NOT NULL)')
     for (const r of (await this.hub.store.db.execute('SELECT * FROM pass_names')).rows) this.former.set(String(r['id']), { name: String(r['name']), owner: String(r['owner']), by: String(r['user_id']), chats: JSON.parse(String(r['chats'])) as string[] })
     this.on_ = !(await this.db.execute("SELECT 1 FROM settings WHERE id = 'off'")).rows.length
+    const { model } = this.hub.options.config.passes!
+    if (model) this.lent = new LentModel(model, (id, used) => this.turn(id, () => this.spend(id, used)))
     this.timer = setInterval(() => void this.sweep().catch((error) => console.error('[passes]', error)), SWEEP)
     this.timer.unref()
     await this.prove()
@@ -151,6 +158,8 @@ export class Passes {
     this.timer = null
     this.proven = false
     for (const t of this.thinking.values()) t.abort()
+    this.lent?.stop()
+    this.lent = null
     await Promise.all([...this.roads.values()].map(({ road }) => road.stop()))
     this.roads.clear()
     this.db?.close()
@@ -176,7 +185,7 @@ export class Passes {
   private async put(table: 'passes' | 'asks' | 'carried', row: Row) {
     ;(this[table] as Map<string, Row>).set(row.id, row)
     await this.db!.execute({ sql: `INSERT INTO ${table} (id, json) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json`, args: [row.id, JSON.stringify(row)] })
-    if (table === 'carried') await this.keepName(row as Carried)
+    if (table === 'carried' && !(row as Carried).kind) await this.keepName(row as Carried)
     if (table === 'carried') this.hub.events.send('PASSES_CHANGED', {}, { userId: (row as Carried).by })
     else this.hub.events.send('PASSES_CHANGED', { thread: table === 'passes' ? (row as Pass).thread : this.passes.get((row as Ask).pass)?.thread }, { hubOwner: true })
   }
@@ -199,7 +208,7 @@ export class Passes {
   private roadOf(p: Pass) {
     let r = this.roads.get(p.id)
     if (!r && p.key) {
-      const road = new PassRoad({ dir: this.door, keep: this.keep, relay: p.relay, key: Buffer.from(p.key, 'hex'), ask: (by, q) => this.turn(p.id, () => this.hear(p.id, by, q)), state: (s) => { const mine = this.roads.get(p.id); if (mine?.road === road && s !== 'let-in') mine.online = s === 'online' } })
+      const road = new PassRoad({ dir: this.door, keep: this.keep, relay: p.relay, key: Buffer.from(p.key, 'hex'), ask: (by, q) => this.reply(p.id, by, q), state: (s) => { const mine = this.roads.get(p.id); if (mine?.road === road && s !== 'let-in') mine.online = s === 'online' } })
       this.roads.set(p.id, (r = { road, used: Date.now(), online: false }))
       road.start()
     }
@@ -216,21 +225,47 @@ export class Passes {
     if (v.device.local) throw new HttpError(403, 'Make a pass on a device that is signed in with a passkey')
     const thread = await this.threadOf(threadId)
     if (!thread) throw new HttpError(404, 'Unknown thread')
-    if ([...this.passes.values()].filter((p) => !p.endedAt).length >= PASS_LIMITS.alive) throw new HttpError(409, `${PASS_LIMITS.alive} passes are alive. End one first.`)
+    this.room()
     const now = body['from'] === 'now'
     if (!now && body['sure'] !== true) {
       const [found] = (await this.hub.shares.found({ kind: 'thread', ids: [threadId] }, () => false)).items
       if (found && (found.places || found.friends)) return { found: { places: found.places, friends: found.friends, names: found.names } }
     }
+    return this.given({ thread: threadId, from: now ? Date.now() : null })
+  }
+
+  private async given(more: Partial<Pass>) {
     const key = crypto.randomBytes(32), secret = crypto.randomBytes(32), madeAt = Date.now(), relay = this.relays[0]!
-    const p: Pass = { id: `p_${crypto.randomBytes(9).toString('base64url')}`, thread: threadId, peer: '', key: key.toString('hex'), secret: hash(secret).toString('hex'), relay, from: now ? madeAt : null, madeAt, unusedUntil: madeAt + PASS_LIMITS.unused, endsAt: madeAt + PASS_LIMITS.lasts, hub: null, calls: null, usedAt: null, endedAt: null, why: null, log: [] }
+    const p: Pass = { id: `p_${crypto.randomBytes(9).toString('base64url')}`, thread: '', peer: '', key: key.toString('hex'), secret: hash(secret).toString('hex'), relay, from: null, madeAt, unusedUntil: madeAt + PASS_LIMITS.unused, endsAt: madeAt + PASS_LIMITS.lasts, hub: null, calls: null, usedAt: null, endedAt: null, why: null, log: [], ...more }
     // The link is given only when somebody could come by it.
     const r = this.roadOf(p)!
     for (let i = 0; i < 160 && !(r.online && r.road.id); i++) await new Promise((ok) => setTimeout(ok, 50))
     if (!r.online || !r.road.id) { await this.shut(p.id); throw new HttpError(503, 'The way for passes cannot be reached right now. Try again in a minute.') }
     await this.put('passes', { ...p, peer: r.road.id })
-    return { pass: await this.shown(this.passes.get(p.id)!), ...copied(passLink({ peer: r.road.id, relay, madeAt }, secret)) }
+    const link = passLink({ peer: r.road.id, relay, madeAt, kind: p.kind }, secret)
+    return { pass: await this.shown(this.passes.get(p.id)!), link, text: p.kind ? modelText(link) : passText(link) }
   }
+
+  /** One friend's use of the model that is lent. */
+  private async lend(v: Viewer) {
+    if (v.device.local) throw new HttpError(403, 'Make a pass on a device that is signed in with a passkey')
+    if (!this.lent) throw new HttpError(409, 'No model is set that could be lent')
+    this.room()
+    return this.given({ kind: 'model', tag: crypto.randomBytes(9).toString('base64url'), endsAt: FAR, days: {} })
+  }
+
+  private room() { if ([...this.passes.values()].filter((p) => !p.endedAt).length >= PASS_LIMITS.alive) throw new HttpError(409, `${PASS_LIMITS.alive} passes are alive. End one first.`) }
+
+  // Counts alone, of the last thirty days.
+  private async spend(id: string, used: Used) {
+    const p = this.passes.get(id)
+    if (!p?.days || !this.db) return
+    const day = today(), was = p.days[day] ?? { ms: 0, asked: 0, in: 0, out: 0 }
+    const days = Object.fromEntries(Object.entries({ ...p.days, [day]: { ms: was.ms + used.ms, asked: was.asked + used.asked, in: was.in + used.in, out: was.out + used.out } }).sort().slice(-30))
+    await this.put('passes', { ...p, days })
+  }
+
+  private leftOf(p: Pass) { return this.lent!.minutes * 60_000 - (p.days?.[today()]?.ms ?? 0) }
 
   private async note(id: string, line: Omit<Line, 'at'>, more: Partial<Pass> = {}) {
     const p = this.passes.get(id)!, last = p.log.at(-1), at = Date.now()
@@ -243,10 +278,17 @@ export class Passes {
     const p = this.passes.get(id)
     if (!p || p.endedAt) return
     await this.put('passes', { ...p, endedAt: Date.now(), why, key: null, secret: null })
+    this.lent?.end(id)
     for (const a of this.asks.values()) if (a.pass === id && !a.endedAt) await this.takeBack(a)
     // Whoever used it hears that it is over, if he asks within a moment. Nothing else is said any more.
     if (p.hub && this.roads.has(id)) this.lingers.set(id, { hub: p.hub, until: Date.now() + LINGER })
     else await this.shut(id)
+  }
+
+  // What the model writes is waited for outside the turn, so that ending the pass need not wait too.
+  private async reply(id: string, by: string, q: Record<string, unknown>): Promise<Answer> {
+    const a = await this.turn(id, () => this.hear(id, by, q))
+    return a['waits'] ? this.lent!.more(id, q) : a
   }
 
   /** Another hub's question, `by` the key it proved. Everything is looked at anew. */
@@ -256,6 +298,14 @@ export class Passes {
     const p = this.passes.get(id), now = Date.now()
     if (!p || p.endedAt || !this.on) return { ok: false }
     if (now >= p.endsAt || (!p.hub && now >= p.unusedUntil)) { await this.end(id, 'time'); return { ok: false, ...(p.hub === by && { over: true, why: 'ended' }) } }
+    if (p.kind) {
+      if (!this.lent) return { ok: false }
+      if (q['op'] === 'open') return this.open(p, by, q, this.lent.name)
+      if (p.hub !== by) return { ok: false, over: true }
+      if (q['op'] === 'leave') { await this.end(id, 'left'); return { ok: true, over: true } }
+      if (q['op'] === 'look') return this.welcome(p, this.lent.name)
+      return q['op'] === 'more' ? { ok: true, waits: true } : this.lent.hear(id, p.tag!, q, this.leftOf(p))
+    }
     const thread = await this.threadOf(p.thread)
     if (!thread) { await this.end(id, 'gone'); return { ok: false } }
     if (q['op'] === 'open') return this.open(p, by, q, thread.name ?? '')
@@ -284,6 +334,7 @@ export class Passes {
   }
 
   private welcome(p: Pass, name: string): Answer {
+    if (p.kind) return { ...this.lent!.stands(this.leftOf(p)), owner: this.ownerName, ends_at: p.endsAt }
     const s = this.hub.sessions.summaryOf(p.thread)
     return { ok: true, name: masked(name), owner: this.ownerName, ends_at: p.endsAt, working: s?.state === 'busy' }
   }
@@ -312,6 +363,10 @@ export class Passes {
   }
 
   private async alert(p: Pass, words: string) {
+    if (p.kind) {
+      for (const d of (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === this.owner)) await this.hub.notifications.pushAll({ kind: 'security', title: words, body: 'You can end it in Settings, Passes.', tag: `pass:${p.id}`, url: '/#/settings/passes', channel_id: '', guild_id: null, message_id: null }, { deviceId: d.id })
+      return
+    }
     const where = await this.hub.notifications.chain(p.thread)
     if (where) void this.hub.notifications.deliver(this.owner, where, { kind: 'needs_you', title: words, body: '', message_id: null, source: { current: () => this.passes.has(p.id) } }).catch((error) => console.error('[passes] alert:', error))
   }
@@ -460,23 +515,25 @@ export class Passes {
     if (links.length > 3) throw new HttpError(400, 'Three passes in one message at most')
     await this.hub.api.writable(v, channelId)
     const { machine } = await this.hub.inbox.machineIn(channelId)
-    if (machine && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a pass yet: it lacks the part that asks another thread. A later update brings it. Nothing was sent.`)
+    if (machine && links.some(([, l]) => !l?.kind) && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a pass yet: it lacks the part that asks another thread. A later update brings it. Nothing was sent.`)
     let text = content.replace(WORDS, '')
     for (const [link, parts] of links) {
       if (!parts || !this.relays.includes(parts.relay)) throw new HttpError(409, parts ? 'This pass uses a way this Vocorum does not know. Nothing was sent.' : 'This pass is not whole. Copy it again. Nothing was sent.')
       const own = [...this.passes.values()].find((p) => p.peer === parts.peer)
-      text = text.replaceAll(link, `<#${own ? own.thread : await this.turn(parts.peer, () => this.use(v, channelId, parts))}>`)
+      const id = own?.kind ? null : own ? own.thread : await this.turn(parts.peer, () => this.use(v, channelId, parts))
+      text = text.replaceAll(link, parts.kind ? `**${id ? this.nameOf(id) : this.lent?.name ?? 'My own model'}** (lent by a friend, choose it with /model)` : `<#${id}>`)
     }
-    body['content'] = text
+    // Alone it would be a riddle to the agent that reads it.
+    body['content'] = links.every(([link, l]) => l?.kind && content.replace(WORDS, '').trim() === link) ? `${text.trim()}. Nothing to do here.` : text
   }
 
-  private async use(v: Viewer, chat: string, { peer, secret, relay, madeAt: made }: { peer: string; secret: Buffer; relay: string; madeAt: number }) {
+  private async use(v: Viewer, chat: string, { peer, secret, relay, madeAt: made, kind }: { peer: string; secret: Buffer; relay: string; madeAt: number; kind?: 'model' }) {
     let c = [...this.carried.values()].find((x) => x.peer === peer)
     if (c?.state === 'ended') throw new HttpError(409, 'This pass has ended. Ask for a new one. Nothing was sent.')
     if (!c) {
       if ([...this.carried.values()].filter((x) => x.state !== 'ended').length >= PASS_LIMITS.alive) throw new HttpError(409, `${PASS_LIMITS.alive} passes of friends are in use. Stop one first. Nothing was sent.`)
       const madeAt = Date.now()
-      c = { id: generateSnowflake(), peer, relay, key: crypto.randomBytes(32).toString('hex'), secret: secret.toString('base64url'), by: v.userId, chats: [], name: 'A friend’s thread', owner: '', state: 'reaching', working: false, why: null, madeAt, endsAt: madeAt + PASS_LIMITS.mostUnused, endedAt: null, open: null }
+      c = { id: generateSnowflake(), peer, relay, key: crypto.randomBytes(32).toString('hex'), secret: secret.toString('base64url'), by: v.userId, chats: [], name: kind ? 'A friend’s model' : 'A friend’s thread', owner: '', state: 'reaching', working: false, why: null, madeAt, endsAt: madeAt + PASS_LIMITS.mostUnused, endedAt: null, open: null, ...(kind && { kind, token: crypto.randomBytes(24).toString('base64url') }) }
     }
     if (!c.chats.includes(chat)) await this.put('carried', { ...c, chats: [...c.chats, chat] })
     const { id } = c
@@ -522,7 +579,7 @@ export class Passes {
   private async heard(id: string, a: Answer) {
     const c = this.carried.get(id)
     if (!c || c.state === 'ended') return
-    const ends = Number(a['ends_at']), next: Carried = { ...c, state: 'open', name: title(a['name'], 100) || c.name, owner: title(a['owner'], 60) || 'Somebody', working: a['working'] === true, endsAt: Number.isFinite(ends) ? Math.min(ends, c.madeAt + PASS_LIMITS.mostLasts + DAY) : c.endsAt }
+    const ends = Number(a['ends_at']), next: Carried = { ...c, state: 'open', name: title(a['name'], 100) || c.name, owner: title(a['owner'], 60) || 'Somebody', working: a['working'] === true, endsAt: Number.isFinite(ends) ? c.kind ? ends : Math.min(ends, c.madeAt + PASS_LIMITS.mostLasts + DAY) : c.endsAt, ...(c.kind && { tokens: Math.max(1_000, Math.min(1e6, Number(a['tokens']) || 0)) }) }
     if (JSON.stringify(next) !== JSON.stringify(c)) await this.put('carried', next)
   }
 
@@ -534,7 +591,7 @@ export class Passes {
   private async close(id: string, why: string) {
     const c = this.carried.get(id)
     if (!c || c.state === 'ended') return false
-    await this.put('carried', { ...c, state: 'ended', why, key: null, secret: null, endedAt: Date.now() })
+    await this.put('carried', { ...c, state: 'ended', why, key: null, secret: null, token: undefined, endedAt: Date.now() })
     if (c.open) await this.settled(id, { state: 'failed' }).catch((error) => console.error('[passes]', error))
     return true
   }
@@ -565,6 +622,7 @@ export class Passes {
   /** How a friend's thread is called here. */
   nameOf(id: string) {
     const c = this.carried.get(id) ?? this.former.get(id)
+    if (c && 'kind' in c && c.kind) return c.owner ? `${c.owner}’s ${c.name}` : c.name
     return c ? `${c.name}${c.owner ? `, at ${c.owner}’s` : ''}` : ''
   }
 
@@ -573,7 +631,7 @@ export class Passes {
   /** Whether the agent of this chat may use it: the owner pasted it there, or into the channel where this thread began with it. */
   private async usable(chat: { id: string; parentId: string | null; starterMessageId: string | null }, id: string) {
     const c = this.carried.get(id)
-    if (!c || c.state === 'ended' || !this.on) return null
+    if (!c || c.kind || c.state === 'ended' || !this.on) return null
     if (c.chats.includes(chat.id)) return c
     const starter = chat.parentId && c.chats.includes(chat.parentId) ? await this.hub.api.starterOf(chat) : null
     return starter?.authorId === c.by && starter.content.includes(`<#${id}>`) ? c : null
@@ -635,9 +693,25 @@ export class Passes {
     await this.settled(c.id, text ? { state: 'answered', text } : { state: 'failed' })
   }
 
+  /** GET /hub/lent, for this hub's own bots: friends' models their agents can use, each at an address and with a key of its own. */
+  lentHere() {
+    return { models: [...this.carried.values()].filter((c) => c.kind && c.state === 'open' && this.on).map((c) => ({ id: c.id, name: this.nameOf(c.id), path: `/hub/lent/${c.id}/v1`, key: c.token, tokens: c.tokens })) }
+  }
+
+  /** /hub/lent/<number>/v1: a friend's model, as an OpenAI server. Its key opens this and nothing else. */
+  async handleLent(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
+    const [, id, what] = /^\/hub\/lent\/(\d{1,20})\/v1\/(models|chat\/completions)$/.exec(pathname) ?? [], c = id ? this.carried.get(id) : undefined
+    const said = (req.headers.authorization ?? '').replace(/^Bearer /, ''), right = c?.kind && c.token && c.state !== 'ended' && this.on ? c.token : null
+    if (!right || !crypto.timingSafeEqual(hash(Buffer.from(said)), hash(Buffer.from(right)))) throw new HttpError(401, 'No model for this key')
+    if (what === 'models' && req.method === 'GET') return sendJson(res, 200, { object: 'list', data: [{ id: 'model', object: 'model', owned_by: c!.owner, name: this.nameOf(id!), max_model_len: c!.tokens }] })
+    if (what !== 'chat/completions' || req.method !== 'POST') throw new HttpError(404, 'Not found')
+    return this.line.ask(id!, req, res, this.nameOf(id!), (q) => this.to(id!, q))
+  }
+
   // --- time
 
   async sweep() {
+    this.lent?.watch(this.on && [...this.passes.values()].some((p) => p.kind && p.hub && !p.endedAt))
     if (!this.db) return
     const now = Date.now()
     for (const [id, l] of this.lingers) if (now > l.until) { this.lingers.delete(id); await this.shut(id) }
@@ -678,24 +752,28 @@ export class Passes {
     return { id, text, state, ...(byItself && { by_itself: true }), answer, asked_at: askedAt, ended_at: endedAt, ...(reason && { reason }) }
   }
   private async shown(p: Pass) {
-    const name = (await this.hub.twin.prisma.channel.findUnique({ where: { id: p.thread }, select: { name: true } }))?.name ?? ''
-    return { id: p.id, thread: p.thread, name, calls: p.calls, from: p.from, made_at: p.madeAt, unused_until: p.unusedUntil, ends_at: p.endsAt, used_at: p.usedAt, ended_at: p.endedAt, why: p.why, by_itself: p.byItself === true, log: p.log, questions: [...this.asks.values()].filter((a) => a.pass === p.id).map((a) => this.shownAsk(a)) }
+    const name = p.kind ? this.lent?.name ?? 'Your model' : (await this.hub.twin.prisma.channel.findUnique({ where: { id: p.thread }, select: { name: true } }))?.name ?? ''
+    return { id: p.id, thread: p.thread, name, calls: p.calls, from: p.from, made_at: p.madeAt, unused_until: p.unusedUntil, ends_at: p.endsAt, used_at: p.usedAt, ended_at: p.endedAt, why: p.why, by_itself: p.byItself === true, ...(p.kind && { kind: p.kind, minutes: this.lent?.minutes, used_ms: p.days?.[today()]?.ms ?? 0, days: p.days }), log: p.log, questions: [...this.asks.values()].filter((a) => a.pass === p.id).map((a) => this.shownAsk(a)) }
   }
   private shownCarried(c: Carried) {
-    return { id: c.id, name: c.name, owner: c.owner, state: c.state, why: c.why, chats: c.chats, made_at: c.madeAt, ends_at: c.endsAt, ended_at: c.endedAt, open: c.open }
+    return { id: c.id, name: c.name, owner: c.owner, state: c.state, why: c.why, chats: c.chats, made_at: c.madeAt, ends_at: c.endsAt, ended_at: c.endedAt, open: c.open, ...(c.kind && { kind: c.kind }) }
   }
 
   /** For /client/state: the friends' threads his messages name. */
   names(userId: string) {
-    return Object.fromEntries([...[...this.former].map(([id, f]) => ({ ...f, id, state: 'ended', endsAt: 0 })), ...this.carried.values()].filter((c) => c.by === userId).map((c) => [c.id, { name: c.name, owner: c.owner, state: c.state, ends_at: c.endsAt }]))
+    return Object.fromEntries([...[...this.former].map(([id, f]) => ({ ...f, id, state: 'ended', endsAt: 0 })), ...this.carried.values()].filter((c) => c.by === userId && !('kind' in c && c.kind)).map((c) => [c.id, { name: c.name, owner: c.owner, state: c.state, ends_at: c.endsAt }]))
   }
 
   async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
     if (!this.db || !this.hub.access.isHubOwner(v.userId) || v.device.viewedBy) return undefined
     const { method } = req
     let params: Record<string, string> | null
-    if (pathname === '/client/passes' && method === 'GET') return { on: this.on, switched: this.on_, able: this.proven, why: this.refused, answers: this.answers !== null, passes: await Promise.all([...this.passes.values()].sort((a, b) => b.madeAt - a.madeAt).map((p) => this.shown(p))), friends: [...this.carried.values()].sort((a, b) => b.madeAt - a.madeAt).map((c) => this.shownCarried(c)) }
+    if (pathname === '/client/passes' && method === 'GET') return { on: this.on, switched: this.on_, able: this.proven, why: this.refused, answers: this.answers !== null, lends: this.lent ? { name: this.lent.name, minutes: this.lent.minutes } : null, passes: await Promise.all([...this.passes.values()].sort((a, b) => b.madeAt - a.madeAt).map((p) => this.shown(p))), friends: [...this.carried.values()].sort((a, b) => b.madeAt - a.madeAt).map((c) => this.shownCarried(c)) }
     if (pathname === '/client/passes' && method === 'PUT') return this.switch((await readJson(req))['on'])
+    if (pathname === '/client/passes/model' && method === 'POST') {
+      if (!this.on) throw new HttpError(409, 'Passes are off')
+      return this.lend(v)
+    }
     if (method === 'POST' && (params = match('/client/channels/:id/passes', pathname))) {
       if (!this.on) throw new HttpError(409, 'Passes are off')
       return this.make(v, params['id']!, await readJson(req))
@@ -732,6 +810,7 @@ export class Passes {
     return this.turn(id, async () => {
       const p = this.passes.get(id)!
       if (p.endedAt) throw new HttpError(409, 'This pass has ended')
+      if (p.kind) return bad('Nothing about it can be changed')
       const time = (name: string, most: number, was: number) => (body[name] === undefined ? was : typeof body[name] === 'number' && body[name] > Date.now() && body[name] <= (p.usedAt ?? p.madeAt) + most ? body[name] : bad(`${name} is a time from now to ${most / DAY} days after the pass was made`))
       if (p.hub && body['unused_until'] !== undefined) return bad('This pass is used already')
       if (body['by_itself'] !== undefined && typeof body['by_itself'] !== 'boolean') return bad('by_itself must be true or false')

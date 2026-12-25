@@ -85,3 +85,34 @@ export async function fakeModel() {
   m.url = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/v1`
   return m
 }
+
+/** A made-up model server that streams and counts as the real one. `others`: requests of its owner at this moment. */
+export async function fakeEngine(key = '') {
+  const asked: Array<Record<string, any>> = [], e = {
+    url: '', asked, others: 0, waiting: 0, total: 0, cut: 0, running: 0, size: 5, paths: [] as string[],
+    /** Writes the answer: each piece a delta of OpenAI's stream. */
+    say: async function* (_q: Record<string, any>): AsyncGenerator<Record<string, unknown>> { yield { content: 'Hel' }; yield { content: 'lo' } },
+    stop: () => new Promise((r) => { server.closeAllConnections(); server.close(r) }),
+  }
+  const server = http.createServer((q, r) => {
+    e.paths.push(q.url!)
+    if (key && q.headers.authorization !== `Bearer ${key}`) { r.statusCode = 401; r.end(); return }
+    if (q.url === '/v1/models') { r.end(JSON.stringify({ data: [{ id: 'made-up', meta: { size: e.size } }] })); return }
+    if (q.url === '/metrics') { r.end(`# HELP made up\nmade_requests_running ${e.running + e.others}\nmade_requests_waiting ${e.waiting}\nmade_requests_total{outcome="completed"} ${e.total}\nmade_prompt_tokens_total ${e.total * 7}\nmade_server_start_time_seconds 1798212091.2\n`); return }
+    let body = ''
+    q.on('data', (c) => (body += c)).on('end', async () => {
+      const json = JSON.parse(body)
+      asked.push(json); e.running++
+      let over = false
+      const done = (cut: boolean) => { if (over) return; over = true; e.running--; e.total++; if (cut) e.cut++ }
+      r.on('close', () => done(!r.writableFinished))
+      r.writeHead(200, { 'content-type': 'text/event-stream' })
+      let last = 'stop'
+      for await (const delta of e.say(json)) { if (over) return; if (delta['tool_calls']) last = 'tool_calls'; r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`) }
+      r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: last }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 11, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`)
+      r.end()
+    })
+  })
+  e.url = `http://127.0.0.1:${await listen(server)}/v1`
+  return e
+}
