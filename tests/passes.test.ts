@@ -323,6 +323,25 @@ test('ten of friends are in use at most, and one that ended meanwhile takes no r
   expect([...passes.carried.values()].filter((c: any) => c.state !== 'ended')).toHaveLength(10)
 })
 
+test('no question to a friend is left open: cut off before its words, never answered, and its chat deleted', { timeout: 60_000 }, async () => {
+  const p = await used('Ends'), { questions, store } = mia.t.hub, told = async (word: string) => (await rows(mia, p.chat)).filter((r) => r.content.includes(word)).length
+  const cut = (await ask(mia, p.chat, p.id, 'one?')).body.id
+  // The hub stopped between the end and its words: they are written later, once.
+  await store.db.execute({ sql: "UPDATE questions SET state = 'answered', answer = 'kept words', told = '1300000000000000777', ended_at = ? WHERE id = ?", args: [Date.now() - 60_000, cut] })
+  for (let i = 0; i < 2; i++) await questions.sweep()
+  expect(await told('kept words')).toBe(1)
+  await call(mia, `/hub/questions/${cut}/stop`, {})
+  const old = await used('Never'), late = (await ask(mia, old.chat, old.id, 'two?')).body.id
+  await store.db.execute({ sql: 'UPDATE questions SET asked_at = asked_at - ? WHERE id = ?', args: [8 * 24 * 60 * 60_000, late] })
+  await questions.sweep()
+  expect((await rows(mia, old.chat)).at(-1)!.content).toBe('**Never, at Sam’s** did not answer "two?": nobody answered in time.')
+  const gone = await used('Gone')
+  await ask(mia, gone.chat, gone.id, 'three?')
+  await waitFor(async () => (await passOf(sam, gone.pass.id)).questions[0]?.state === 'waits')
+  expect((await mia.owner.fetch(`/client/channels/${gone.chat}`, { method: 'DELETE' })).ok).toBe(true)
+  await waitFor(async () => (await passOf(sam, gone.pass.id)).questions[0].state === 'stopped')
+})
+
 test('a second Vocorum with the same link ends it for both', { timeout: 60_000 }, async () => {
   const p = await used('Two hands'), chat = await thread(lee, 'Lee looks')
   const sent = await write(lee, chat, p.link)

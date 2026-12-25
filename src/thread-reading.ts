@@ -306,7 +306,7 @@ export class ThreadReading {
     return said.sort((a, b) => b.at - a.at)
   }
 
-  // --- a question from one agent to another (questions.ts)
+  // --- what one agent sends to another (questions.ts)
 
   /** S asks L. The answer comes into S: who reads there may read L. The question is an order to L's agent: who writes in S may
    * give it orders. And L shows it: when somebody reads L who may not read S, the agent of S hears first who, and sends again. */
@@ -391,16 +391,6 @@ export class ThreadReading {
     return !elsewhere && (await Promise.all(readers.map((userId) => this.canRead(userId, chat.id)))).every(Boolean)
   }
 
-  /** Asked again when the answer is there. Only the day a pointing holds counts from the question. */
-  async mayHear(machine: string, from: string, to: string, askedAt: number): Promise<boolean> {
-    try {
-      return Boolean(await this.may(await this.asking(machine, from, askedAt - DAY_MS), await this.channel(to)))
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 404) return false
-      throw error
-    }
-  }
-
   /** What is laid down in `to` comes from `from`: whoever wrote there counts here as having written. */
   async standBehind(from: string, to: string) {
     const chat = await this.channel(from)
@@ -424,22 +414,18 @@ export class ThreadReading {
     }
   }
 
-  /** When a person who may read both last wrote in one of them; 0: not in the last week. */
-  async lastPerson(...ids: [string, string]): Promise<number> {
-    const chats = (await Promise.all(ids.map((id) => this.channel(id)))).filter((c) => c !== null)
-    let last = 0
-    for (const chat of chats) {
-      const { readers, said } = await this.look(chat, Date.now() - LONGEST_MS)
-      const names = await this.names(readers)
-      for (const one of await said()) {
-        if (one.at <= last) break
-        if ('behind' in one) continue
-        const people = 'echo' in one ? (names.get(plain(one.echo)) ?? []) : [one.userId]
-        const reads = await Promise.all(people.flatMap((userId) => chats.map((c) => this.canRead(userId, c.id))))
-        if (reads.length && reads.every(Boolean)) last = one.at
-      }
+  /** When a person who may read this chat last wrote in it; 0: not in the last week. */
+  async lastPerson(id: string): Promise<number> {
+    const chat = await this.channel(id)
+    if (!chat) return 0
+    const { readers, said } = await this.look(chat, Date.now() - LONGEST_MS), names = await this.names(readers)
+    // The newest first.
+    for (const one of await said()) {
+      if ('behind' in one) continue
+      const reads = await Promise.all(('echo' in one ? (names.get(plain(one.echo)) ?? []) : [one.userId]).map((userId) => this.canRead(userId, chat.id)))
+      if (reads.length && reads.every(Boolean)) return one.at
     }
-    return last
+    return 0
   }
 
   // --- the answers
