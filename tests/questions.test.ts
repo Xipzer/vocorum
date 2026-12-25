@@ -175,18 +175,27 @@ test('reading is not enough to give its agent orders', async () => {
   expect((await ask(desk, from, to, 'do it', { answer: false })).status).toBe(404)
 })
 
-test('whoever reads the asked thread sees the question, so the owner points at it himself', async () => {
+test('others who read the asked thread see the question: its agent hears who before a word is there, and sends again', async () => {
   const [from, to] = await pair('seen')
   await withFriend(laptop.guild)
   await t.hub.twin.prisma.guildMember.deleteMany({ where: { userId: friendId, guildId: desk.guild } })
   t.hub.access.invalidate()
   // The agent reads there and hears why it cannot ask, also before it tries.
   const found = async () => (await call(desk, `/hub/threads/find?q=login%20seen&from=${from}`)).body.threads[0]
-  expect(await ask(desk, from, to)).toMatchObject({ status: 404, body: { error: expect.stringContaining('You may read this thread, but not write to its agent') } })
-  expect(await found()).toMatchObject({ id: to, unasked: true })
-  await write(owner, from, `ask <#${to}>`)
+  const friendly = (await t.hub.twin.prisma.user.findUniqueOrThrow({ where: { id: friendId } })), name = friendly.globalName ?? friendly.username
+  expect(await found()).toMatchObject({ id: to, read_by: [name] })
   expect((await found()).unasked).toBeUndefined()
+  const before = await t.hub.twin.prisma.message.count({ where: { channelId: to } })
+  const first = await ask(desk, from, to)
+  expect(first).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^Not sent yet: .*Leave out what is private/) } })
+  expect(first.body.error).toContain(name)
+  expect(await t.hub.twin.prisma.message.count({ where: { channelId: to } })).toBe(before)
   expect((await ask(desk, from, to)).status).toBe(200)
+  // Said once a day for two threads, and not when the user names it himself: he knows who reads there.
+  expect((await ask(desk, from, to, 'and now?', { answer: false })).status).toBe(200)
+  const [third, fourth] = await pair('seen too')
+  await write(owner, third, `ask <#${fourth}>`)
+  expect((await ask(desk, third, fourth)).status).toBe(200)
 })
 
 test('who wrote in the asking thread stands behind the question, and behind the answer', async () => {
@@ -342,12 +351,12 @@ test('who was written to may answer, as long as the other may read there', async
   expect([(await back('and dry')).status, (await back('by noon')).status, (await back('one too many')).status]).toEqual([200, 200, 404])
   await ask(desk, from, to, 'thanks, and the table?', { answer: false })
   expect((await back('oak')).status).toBe(200)
-  // Only that thread, and not once somebody who may not read the asked one wrote where the answer goes.
+  // Only that thread. Once somebody who may not read the asked one is where the answer goes, its agent hears who first.
   expect((await ask(laptop, to, await thread(desk, 'Next Door'), 'moss green', { answer: false })).status).toBe(404)
   await t.hub.twin.prisma.guildMember.updateMany({ where: { userId: friendId }, data: { guildId: desk.guild } })
   t.hub.access.invalidate()
   await write(friend, from, 'what does it say?')
-  expect((await back('the plans')).status).toBe(404)
+  expect((await back('the plans')).status).toBe(409)
   expect(JSON.stringify(await rows(from))).not.toContain('the plans')
 })
 
@@ -381,12 +390,12 @@ test('two threads of one computer: its bot asks first, by the same rules, and an
   // Somebody reads and writes in the first and not in the quiet one.
   await withFriend(desk.guild)
   await write(friend, shop, 'have the drawer opened')
-  expect([await may(shop, quiet), await may(quiet, shop)]).toEqual([404, 404])
+  // From the quiet one nothing goes there before its agent heard who reads it.
+  expect([await may(shop, quiet), await may(quiet, shop), await may(quiet, shop)]).toEqual([404, 409, 200])
   // He gives no orders here, so between two he reads nothing is kept from him, and the agents go on.
   expect(await may(shop, till)).toBe(200)
   await write(owner, shop, `ask <#${quiet}>`)
   expect([await may(shop, quiet), await may(quiet, shop)]).toEqual([200, 200])
-  expect([await may(quiet, shop), await may(quiet, shop), await may(quiet, shop)]).toEqual([200, 200, 404])
   // The same when its bot writes each of them out in the chat, as it does.
   const send = async (from: string, to: string) => {
     const status = await may(from, to)
@@ -394,7 +403,7 @@ test('two threads of one computer: its bot asks first, by the same rules, and an
     return status
   }
   expect(await send(shop, quiet)).toBe(200)
-  expect([await send(quiet, shop), await send(quiet, shop), await send(quiet, shop), await send(quiet, shop)]).toEqual([200, 200, 200, 404])
+  expect(await send(quiet, shop)).toBe(200)
   // A thread this hub does not have is on Discord alone, and another computer has nothing to ask here.
   expect(await may(shop, '1300000000000000099')).toBe(200)
   expect((await call(laptop, '/hub/questions/may', { from: shop, to: quiet })).status).toBe(404)

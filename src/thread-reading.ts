@@ -26,8 +26,8 @@ export const READS_THREADS_FEATURE = 'reads-threads'
 // Said for every no, by who reads the asking chat alone: what the thread is, or whether it is, is not told by the words.
 const NO = 'Not found, or not readable from this chat.'
 const NO_SHARED = 'Not found, or not everybody here may see it. The user can point at it here with # or its link (again, if others wrote since), or ask in a thread of his own.'
-// Only to an agent that may read the thread: so it says nothing new.
-const NOT_SHOWN = 'You may read this thread, but not write to its agent: others read it who cannot see this chat. Read it (kimaki session read), or let the user name it here himself with #, its link or its full name, then ask again.'
+// Only to an agent that may read the thread: so it says nothing new. Before the first word is there, as it cannot be taken back.
+const READ_THERE = (names: string) => `Not sent yet: that thread is also read by ${names}, who cannot see this chat. Leave out what is private to the user or to others, then send it again.`
 const SAID = [MessageType.Default, MessageType.Reply, MessageType.ChatInputCommand, MessageType.ContextMenuCommand]
 // A prompt a bot writes out in the chat, for whoever gave it (Kimaki's queue.ts echoLine): `-# » **name:** words`.
 const WRITTEN_OUT = /^-# » \*\*(.{1,100}?):\*\*\s?([\s\S]*)$/
@@ -85,6 +85,8 @@ export class ThreadReading {
   // Who stands behind a question that was laid down in a chat, or behind an answer: he wrote in the other one.
   private stood = new Map<string, Map<string, number>>()
   private via = new Map<string, string>()
+  // Who reads the other chat without this one, as its agent was told, and when. Not kept over a restart: then it is said again.
+  private toldReaders = new Map<string, { readers: string[]; at: number }>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -306,7 +308,7 @@ export class ThreadReading {
   // --- a question from one agent to another (questions.ts)
 
   /** S asks L. The answer comes into S: who reads there may read L. The question is an order to L's agent: who writes in S may
-   * give it orders. And L shows it: who reads L may read S, or somebody who may give orders there named L in S himself. */
+   * give it orders. And L shows it: when somebody reads L who may not read S, the agent of S hears first who, and sends again. */
   async mayAsk(machine: string, from: string, to: string): Promise<{ from: Channel; to: Channel }> {
     const target = await this.channel(to), asking = await this.asking(machine, from)
     if (!target) return refused(others(asking))
@@ -317,7 +319,11 @@ export class ThreadReading {
   private async ordered(asking: Asking, target: Channel) {
     const how = (await this.may(asking, target)) && (await this.may(asking, target, 'drive'))
     if (!how) return refused(others(asking))
-    if (how !== 'pointed' && !(await this.showsWhatIsAsked(asking, target))) throw new HttpError(404, NOT_SHOWN)
+    if (how === 'pointed') return
+    const names = await this.readThere(asking, target), key = `${asking.chat.id} ${target.id}`, told = this.toldReaders.get(key)
+    if (!names.length || (told && told.at > Date.now() - DAY_MS && names.every((one) => told.readers.includes(one)))) return
+    this.toldReaders.set(key, { readers: names, at: Date.now() })
+    throw new HttpError(409, READ_THERE(names.join(', ')))
   }
 
   /** L answers S, which asked there in the last week: it may as long as S may read L. Three times for one message, as
@@ -362,13 +368,15 @@ export class ThreadReading {
     await this.wrote(chat.id, target.id, !answers)
   }
 
-  private async showsWhatIsAsked(asking: Asking, target: Channel) {
-    return target.id === asking.chat.id || (await this.shownTo(target, asking.chat)) || Boolean(await this.pointed(asking, target, 'drive'))
-  }
-
-  private async shownTo(target: Channel, chat: Channel) {
+  /** The names of who reads the target and may not read the asking chat; none when somebody who gives orders there named it. */
+  private async readThere(asking: Asking, target: Channel): Promise<string[]> {
+    if (target.id === asking.chat.id) return []
     const { readers, elsewhere } = await this.look(target)
-    return !elsewhere && (await Promise.all(readers.map((userId) => this.canRead(userId, chat.id)))).every(Boolean)
+    const reads = await Promise.all(readers.map((userId) => this.canRead(userId, asking.chat.id)))
+    const ids = readers.filter((_, i) => !reads[i])
+    if ((!ids.length && !elsewhere) || (await this.pointed(asking, target, 'drive'))) return []
+    const users = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { username: true, globalName: true }, orderBy: { id: 'asc' } })
+    return [...users.map((u) => (u.globalName ?? u.username).replace(/\s+/g, ' ')), ...(elsewhere ? ['whoever is in its Discord channel'] : [])]
   }
 
   /** Asked again when the answer is there. Only the day a pointing holds counts from the question. */
@@ -518,8 +526,8 @@ export class ThreadReading {
       const page = (await this.page(thread, { before: null, limit: 20 })).rows
       alive.set(thread.id, page.at(-1)?.timestamp.getTime() ?? 0)
       const last = page.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
-      const unasked = !(await this.may(asking, thread, 'drive')) || !(await this.showsWhatIsAsked(asking, thread))
-      rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
+      const unasked = !(await this.may(asking, thread, 'drive')), read_by = unasked ? [] : await this.readThere(asking, thread)
+      rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(read_by.length > 0 && { read_by }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
     }
     // Of namesakes he means the one that is alive.
     const newest = Math.max(...rows.filter((row) => row.sure).map((row) => alive.get(row.id)!))
