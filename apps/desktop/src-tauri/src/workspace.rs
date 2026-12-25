@@ -478,13 +478,12 @@ mod tests {
     (0..size as u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8).collect()
   }
 
-  /// A page with three pictures, drawn with the kit as it is in this tree.
+  /// A page with three pictures, drawn with a kit of the usual size.
   fn publish(hub: &Fake) -> Vec<String> {
     hub.has(FRAME, "<script></script>");
     let mut files = vec![];
-    for name in ["kit.css", "kit.js", "briefing.js", "viewer.js", "pinch.js", "fonts/inter-latin-wght.woff2"] {
-      let file = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/workspace-kit/v3").join(name)).unwrap();
-      files.push((format!("/kit/v3/{name}"), file));
+    for (name, size) in [("kit.css", 36_000), ("kit.js", 43_000), ("briefing.js", 21_000), ("viewer.js", 10_000), ("pinch.js", 17_000), ("fonts/inter-latin-wght.woff2", 48_000)] {
+      files.push((format!("/kit/v3/{name}"), noise(size)));
     }
     files.extend([180_000, 90_000, 400_000].iter().enumerate().map(|(n, size)| (part(n as u32), noise(*size))));
     files.into_iter().map(|(address, file)| { hub.has(&address, file); address }).collect()
