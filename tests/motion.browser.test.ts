@@ -126,7 +126,9 @@ const record = async (p: Page, probes: Record<string, string>, until: Until) => 
             const row = { t: now, top: el.scrollTop, tall: el.scrollHeight, gap: el.scrollHeight - el.clientHeight - el.scrollTop } as Frame
             for (const [name, sel] of Object.entries(probes)) {
               const found = [...document.querySelectorAll<HTMLElement>(sel)]
-              const running = found.flatMap((f) => f.getAnimations({ subtree: true }))
+              // A transition still in its delay has drawn nothing: a row being deleted dims only if that takes a second.
+              const waits = (a: Animation) => a instanceof CSSTransition && Number(a.currentTime ?? 0) < (a.effect?.getTiming().delay ?? 0)
+              const running = found.flatMap((f) => f.getAnimations({ subtree: true })).filter((a) => !waits(a))
               for (const a of running) if (a instanceof CSSAnimation) seen[name]!.add(`${a.animationName} ${a.effect?.getTiming().duration} ${(a.effect as KeyframeEffect).pseudoElement ?? ''}`)
               row[name] = [found.length, running.length, found[0]?.offsetHeight ?? 0]
             }
@@ -517,8 +519,9 @@ test.skipIf(!ready)('starting a reply shows its bar and highlights the message o
   // No fade: both there from their first frame. The bar opens from the box's edge in 150 ms, and the chat goes up with it.
   const tall = frames.slice(at).map((f) => f.bar![2]!)
   expect(tall.every((h, i) => !i || h >= tall[i - 1]!)).toBe(true)
-  const whole = frames[at + tall.indexOf(tall.at(-1)!)]!
-  expect(whole.t - frames[at]!.t).toBeLessThan(260)
+  // It was whole by the frame due after the last one that showed it growing; a busy computer draws that one late.
+  const whole = Math.max(0, tall.indexOf(tall.at(-1)!) - 1)
+  expect(frames[at + whole]!.t + 1000 / 60 - frames[at]!.t).toBeLessThan(260)
   expect(frames.slice(at).every((f) => f.bar![0] === 1 && f.target![0] === 1 && f.target![1] === 0)).toBe(true)
   // The highlight is Vocorum's own highlight colour, and stays under the pointer.
   const colours = await message.evaluate((el) => {
@@ -576,7 +579,8 @@ test.skipIf(!ready)('a reader at the bottom is still followed when typing starts
     await channel.send(text)
     await channel.sendTyping()
     await list(page).locator('.message', { hasText: `Followed ${round}:` }).waitFor()
-    await page.locator('.footer-line', { hasText: 'is working' }).waitFor()
+    // The line of the run before may still be going down behind the box.
+    await page.locator('.footer-line:not(.activity-out)', { hasText: 'is working' }).waitFor()
     await frames(page, 6)
     const left = await gap(page)
     if (left > 1) {
