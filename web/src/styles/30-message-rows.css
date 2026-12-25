@@ -37,7 +37,9 @@
 /* What stands under the words (a button, a file, a card, reactions) ends as far above the band's end as the picture
    stands below its start: Discord's 2px, where the picture has them. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .message-body > :is(.action-row, .container, .attachments, .embeds, .reactions, .thread-card):last-child {
+  .message-body > :is(.action-row, .container, .attachments, .embeds, .reactions, .thread-card):last-child,
+  /* And as the upload's line closes under them: the row does not move once more when it is gone. */
+  .message-body > .attachments:has(+ .upload-state) {
     margin-bottom: 2px;
   }
 }

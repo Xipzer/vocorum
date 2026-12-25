@@ -853,15 +853,16 @@ function UploadedState({ message, followed }: { message: Message; followed: bool
   // One time for a message, however often its row is drawn anew.
   const id = `line:${message.attachments[0]!.id}`
   if (!message.local) cameUp([id])
-  const since = upSince(id), [, over] = useState(0)
+  const since = upSince(id), [over, setOver] = useState(false)
   const [delay] = useState(() => (since === undefined ? 0 : since - performance.now()))
   useEffect(() => {
     if (since === undefined) return
-    const timer = window.setTimeout(() => over((n) => n + 1), Math.max(0, since + LINE_OUT_MS - performance.now()))
+    // By its own word, not the clock's once more: a timer may come a moment early, and the line would stay for good.
+    const timer = window.setTimeout(() => setOver(true), Math.max(0, since + LINE_OUT_MS - performance.now()))
     return () => window.clearTimeout(timer)
   }, [since])
   // Its files are up, and it waits for the message above it: BehindState says so in this line's place.
-  if (useBehind(message) || (since !== undefined && performance.now() >= since + LINE_OUT_MS)) return null
+  if (useBehind(message) || over || (since !== undefined && performance.now() >= since + LINE_OUT_MS)) return null
   return (
     <div ref={line} className={`send-waiting upload-state fitted${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
       <span className="upload-lines">

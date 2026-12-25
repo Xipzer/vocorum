@@ -116,6 +116,9 @@ for (const count of [12, 13, 14]) test.skipIf(!behaviour)(`visible pictures at u
     await frames()
     const result = await p.evaluate(() => (window as unknown as { endFrames(): { seen: string[]; gaps: string[] } }).endFrames())
     await expect.poll(edge).toBe(10)
+    // The line itself is gone, not only closed.
+    await expect.poll(() => row.locator('.upload-state').count()).toBe(0)
+    expect(await edge()).toBe(10)
     expect(result.seen).toEqual(['upload', 'sending', 'sent'])
     expect(result.gaps).toEqual([])
     expect(requests.sort()).toEqual(files.map(file => file.name).sort())
