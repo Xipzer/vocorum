@@ -170,6 +170,10 @@ export class TalkLoop {
     if (this.words.length) this.endIn(BACK_IN_MS)
   }
 
+  forget() {
+    this.words = []
+  }
+
   /** The connection broke in his sentence, and this is the new one. */
   goOnWith(words: string[], held: boolean) {
     this.words = words

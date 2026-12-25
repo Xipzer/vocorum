@@ -960,3 +960,32 @@ test('he leaves while the connection is broken: nothing of his sentence is kept'
   await waitFor(() => !inside.holds.has(thread) && !inside.broken.has(thread))
   await answers(FOOTER)
 }, 60_000)
+
+test('held on one device, he presses Talk on another, or the bot did not hear that he left: the new talk is heard and starts with nothing of the old', async () => {
+  const mine = async () => (await messages()).filter((m) => /(Paint|Lift|to all|to you)/.test(m.content)).map((m) => m.content)
+  const hold = async (...words: string[]) => {
+    const room = await talk()
+    for (const word of words) ears!.word(word)
+    room.send({ op: 'keep', on: true })
+    await waitFor(() => (bot as unknown as { holds: Map<string, string> }).holds.has(thread))
+    return room
+  }
+  await hold('Paint', 'the')
+  const other = await talk()
+  await wait(300)
+  says('Hello to all.')
+  await posted('Hello to all.')
+  await other.leave()
+  const unheard = await hold('Lift', 'the')
+  const { client } = bot as unknown as { client: Client }
+  const hears = client.listeners('voiceStateUpdate') as Array<() => void>
+  client.removeAllListeners('voiceStateUpdate')
+  try { await unheard.leave() } finally { for (const listener of hears) client.on('voiceStateUpdate', listener) }
+  ;(client as unknown as NodeJS.EventEmitter).emit('shardReady', 0)
+  const again = await talk()
+  says('Good morning to you.')
+  await posted('Good morning to you.')
+  await again.leave()
+  await answers(FOOTER)
+  expect((await mine()).sort()).toEqual(['Good morning to you.', 'Hello to all.'])
+}, 60_000)

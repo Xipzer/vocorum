@@ -116,7 +116,12 @@ export class TalkBot {
     this.client.on('raw', (p: { t?: string; d?: unknown }) => {
       if (p.t === 'VOICE_LISTENER_SPEED' && p.d) this.onSpeed(p.d as Record<string, unknown>)
       if (p.t === 'TALK_HOLD' && p.d) {
-        const { channel_id, user_id, on } = p.d as { channel_id: string; user_id: string; on: boolean }
+        const { channel_id, user_id, on, fresh } = p.d as { channel_id: string; user_id: string; on: boolean; fresh?: boolean }
+        // A talk begins: what one before it left open here is in his message box, or gone.
+        if (fresh) {
+          this.broken.delete(channel_id)
+          if (this.holds.get(channel_id) === user_id) this.rooms.get(channel_id)?.loop.forget()
+        }
         if (on) this.holds.set(channel_id, user_id)
         else this.holds.delete(channel_id)
         const room = this.rooms.get(channel_id)
@@ -126,6 +131,9 @@ export class TalkBot {
     })
     // Each time, as a hub that restarted does not know it: his app shows the speed button only then.
     this.client.on('shardReady', () => {
+      // Who left while this bot was away is not told.
+      this.holds.clear()
+      this.broken.clear()
       void this.offerSpeed()
       // He may have opened a room while this bot was away.
       void this.joinOpenRooms()

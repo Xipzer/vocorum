@@ -278,7 +278,10 @@ export class VoiceRooms {
       this.setSpeaking(c.userId, previous.channelId, false)
       if ((previous.guildId ?? previous.channelId) !== (c.guildId ?? c.channelId)) this.publish(previous, null)
     }
-    if (c.talk) this.openTalk(c)
+    if (c.talk) {
+      this.openTalk(c)
+      this.tellHold(c, false, true)
+    }
     debug(c, `joined channel ${c.channelId}`)
     void this.publish(c)
     void this.speed.joined(c).catch((error) => console.error('[voice]', error))
@@ -351,6 +354,10 @@ export class VoiceRooms {
     void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId, ...(channelId && { selfMute: c.selfMute, selfDeaf: c.selfDeaf }) }).catch((error) => console.error('[voice]', error))
   }
 
+  private tellHold(c: Connection, on: boolean, fresh = false) {
+    for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, user_id: c.userId, on, ...(fresh && { fresh }) })
+  }
+
   private control(c: Connection, text: string) {
     let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown; rate?: unknown; on?: unknown; ids?: unknown }
     try {
@@ -366,7 +373,7 @@ export class VoiceRooms {
     }
     // Hold: the Talk bot keeps his sentence open (src/talk/loop.ts). Not `hold`, which is the speed's.
     if (message.op === 'keep') {
-      if (c.talk && this.byUser.get(c.userId) === c) for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, user_id: c.userId, on: message.on === true })
+      if (c.talk && this.byUser.get(c.userId) === c) this.tellHold(c, message.on === true)
       return
     }
     if (message.op !== 'state') return
