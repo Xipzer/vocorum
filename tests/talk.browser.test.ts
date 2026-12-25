@@ -603,6 +603,8 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Res
   expect(await page.locator('.figure-words').textContent()).toContain('Move the hours')
   const box = async (l: import('playwright-core').Locator) => (await l.boundingBox())!
   // A row of its own over the others, in the middle, for a thumb: Hold and Resume lie on the same place, and nothing else moves.
+  // Once the screen has come out of the circle.
+  await page.locator('.talk-screen').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect!.getComputedTiming().endTime !== Infinity).map((a) => a.finished)))
   const row = await box(page.locator('.talk-screen-controls')), place = await box(hold)
   expect(place.height).toBeGreaterThanOrEqual(52)
   expect(place.x + place.width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0)
