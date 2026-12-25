@@ -34,10 +34,24 @@ test("it is asked for what its address says; what it cannot say, Talk's voice sa
   works = true
 })
 
+test("the voice chosen in the app takes the place of Kokoro's in its address from the next sentence on, and never of another kind's", async () => {
+  let chosen: string | null = null
+  const said = async (voice: string) => {
+    asked.length = 0
+    await ownVoice(address.replace('voice=3', `voice=${voice}`), async () => new Float32Array(0), () => false, () => chosen)!.voice('Hello.', new AbortController().signal)
+    return asked[0]!['voice']
+  }
+  expect(await said('af_nova')).toBe('af_nova')
+  chosen = 'am_puck'
+  expect(await said('af_nova')).toBe('am_puck')
+  expect(await said('alloy')).toBe('alloy')
+  expect(asked[0]).toMatchObject({ speed: 1.4, model: '1' })
+})
+
 test('it is kept awake while a talk is open, and only then', async () => {
   let open = false
   asked.length = 0
-  ownVoice(address, async () => new Float32Array(0), () => open, 100)
+  ownVoice(address, async () => new Float32Array(0), () => open, undefined, 100)
   await new Promise((resolve) => setTimeout(resolve, 300))
   expect(asked).toEqual([])
   open = true

@@ -1,9 +1,11 @@
 // A voice server of his own in place of Talk's: any that speaks as OpenAI's does (POST /v1/audio/speech).
 // VOCORUM_TALK_VOICE is its address, and the query of it goes into each request:
 // http://127.0.0.1:8000/v1/audio/speech?model=kokoro&voice=af_heart
+// Where that voice is one of Kokoro's, a voice chosen in the app takes its place.
 
 import { log } from './libs.ts'
 import type { Voice } from './mouth.ts'
+import { isKokoro } from './voices.ts'
 
 const AT_MOST_MS = 10_000
 /** Such servers unload a voice that rests for some minutes, and the next sentence then takes many seconds. */
@@ -13,8 +15,8 @@ const RESTS_MS = 200_000
 const kind = (error: Error) => (error instanceof Refusal ? error.message : ((error.cause as { code?: string } | undefined)?.code ?? error.name))
 class Refusal extends Error {}
 
-/** `otherwise` says what it cannot. `inUse`: a talk is open, so it is kept loaded. */
-export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean, restsMs = RESTS_MS): { voice: Voice; wake(): void } | null {
+/** `otherwise` says what it cannot. `inUse`: a talk is open, so it is kept loaded. `chosen`: the voice picked in the app. */
+export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean, chosen: () => string | null = () => null, restsMs = RESTS_MS): { voice: Voice; wake(): void } | null {
   const url = URL.parse(address)
   // fetch takes no name and password in an address.
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
@@ -27,7 +29,8 @@ export function ownVoice(address: string, otherwise: Voice, inUse: () => boolean
 
   const make: Voice = async (input, signal) => {
     last = performance.now()
-    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...asks, input, response_format: 'pcm' }), signal })
+    const picked = isKokoro(asks['voice']) ? chosen() : null
+    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...asks, ...(picked && { voice: picked }), input, response_format: 'pcm' }), signal })
     if (!response.ok) throw new Refusal(`it answered ${response.status}`)
     // 16 bit at 24 kHz, as VOICE_RATE.
     const bytes = await response.arrayBuffer()

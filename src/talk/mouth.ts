@@ -2,13 +2,14 @@
 
 import { VOICE_RATE } from './audio.ts'
 import { log } from './libs.ts'
+import { FIRST_VOICE } from './voices.ts'
 
 /** A sentence as sound, VOICE_RATE. */
 export type Voice = (text: string, signal: AbortSignal) => Promise<Float32Array>
 
-/** Light's: the voice program (talk-programs/voice.mjs). */
-export const lightVoice = ({ url, key }: { url: string; key: string }): Voice => async (text, signal) => {
-  const response = await fetch(`${url}/speak`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal })
+/** Talk's own: the voice program (talk-programs/voice.mjs). `chosen`: asked for each sentence. */
+export const lightVoice = ({ url, key }: { url: string; key: string }, chosen: () => string = () => FIRST_VOICE): Voice => async (text, signal) => {
+  const response = await fetch(`${url}/speak`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ text, voice: chosen() }), signal })
   if (!response.ok) throw new Error(`it answered ${response.status}`)
   return new Float32Array(await response.arrayBuffer())
 }

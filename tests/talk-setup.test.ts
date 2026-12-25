@@ -8,9 +8,9 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
-import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkSlow, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { bestObstacle } from '../src/talk-best.ts'
+import { chosenVoice, fetchFile, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
 import { chooseTalk, talkChoice } from '../src/talk-choice.ts'
 import { thisProcess, writePid } from '../src/folder-owner.ts'
 import { hubPaths, initHub } from '../src/config.ts'
@@ -56,7 +56,8 @@ test('a slow computer is told what that means for him, and is no obstacle', () =
 
 test('what it costs and under which licences is said before the question', () => {
   const terms = talkTerms()
-  for (const word of ['AI provider gets your', 'Download', 'Memory', 'NVIDIA Open Model License', 'GPL 3', 'Apache 2.0', 'https://', 'vocorum talk remove']) expect(terms).toContain(word)
+  for (const word of ['AI provider gets your', 'Download', 'Memory', 'NVIDIA Open Model License', 'GPL 3', 'Apache 2.0', 'https://', 'vocorum talk remove', 'af_heart (called Wendy here)']) expect(terms).toContain(word)
+  expect(talkTerms('best')).not.toMatch(/magpie/i)
 })
 
 const DATA = crypto.randomBytes(300_000)
@@ -187,6 +188,66 @@ test('the app: the owner alone sees and chooses; what cannot run is refused with
     await expect(chooseTalk(paths, t.hub.store, 'none')).rejects.toThrow(/set up by hand/)
     expect(other.by_hand).toBe(true)
     expect((await t.hub.store.listBots()).some((b) => b.machine === 'talk' && !b.revokedAt)).toBe(true)
+  } finally {
+    await t.cleanup()
+  }
+}, 60_000)
+
+test('the voice: chosen in the app by the owner alone, fetched when it is not here, and kept through a change of strength', async () => {
+  const t = await startTestHub()
+  const { paths } = t.hub.options
+  const at = talkPaths(paths)
+  try {
+    const owner = await pairedDevice(t.hub), { device: member } = await memberDevice(t.hub, 'member')
+    const put = (device: typeof owner, voice: unknown) => device.fetch('/client/talk/setup', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ voice }) })
+    const now = async () => (await owner.json('/client/talk/setup')).voice
+    // Off: there is none to choose.
+    expect(await now()).toBeUndefined()
+    expect((await put(owner, 'am_puck')).status).toBe(409)
+    // An installation from before there was a choice: only the first voice is here, and it is whole.
+    fs.mkdirSync(path.join(at.programs, 'node_modules/onnxruntime-node'), { recursive: true })
+    fs.copyFileSync(path.resolve('src/talk-programs/package-lock.json'), path.join(at.programs, 'package-lock.json'))
+    fs.mkdirSync(at.models)
+    for (const [name, bytes] of [['encoder', 652_916_849], ['decoder', 7_257_753], ['joiner', 1_735_862], ['tokens', 8_952], ['voice', 325_532_232], ['sounds', 3_497], ['style', 522_240], ['turn', 8_679_182], ['vad', 2_243_022]] as const) {
+      fs.writeFileSync(files(at)[name], '')
+      fs.truncateSync(files(at)[name], bytes)
+    }
+    await makeBot({ ...t.config, port: t.hub.port }, paths, false)
+    expect(talkReadiness(paths)).toBeNull()
+    expect(await now()).toBe('af_heart')
+    expect(chosenVoice(at)).toBeNull()
+
+    expect((await put(member, 'am_puck')).status).toBe(403)
+    expect((await put(owner, 'am_nobody')).status).toBe(400)
+    // It cannot be fetched: said by its name, and nothing changes.
+    const real = globalThis.fetch
+    const asked: string[] = []
+    const made = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (String(input).includes('huggingface.co') ? (asked.push(String(input)), Promise.resolve(new Response('', { status: 503 }))) : real(input, init)))
+    onTestFinished(() => made.mockRestore())
+    const refused = await put(owner, 'am_puck')
+    expect([refused.status, JSON.stringify(await refused.json())]).toEqual([502, expect.stringContaining('Puck could not be downloaded. Try again.')])
+    expect(asked[0]).toMatch(/onnx-community\/Kokoro-82M-v1\.0-ONNX\/resolve\/[0-9a-f]{40}\/voices\/am_puck\.bin$/)
+    expect(await now()).toBe('af_heart')
+    // Once it is here nothing is asked for.
+    const style = path.join(at.models, 'kokoro-am-puck.bin')
+    fs.writeFileSync(style, '')
+    fs.truncateSync(style, 522_240)
+    asked.length = 0
+    expect((await (await put(owner, 'am_puck')).json())).toMatchObject({ voice: 'am_puck' })
+    expect([await now(), chosenVoice(at), asked]).toEqual(['am_puck', 'am_puck', []])
+    fs.writeFileSync(at.strength, 'best\n')
+    expect(await now()).toBe('am_puck')
+    // Its file is gone: the first speaks.
+    fs.rmSync(style)
+    expect([await now(), chosenVoice(at)]).toEqual(['af_heart', null])
+
+    // His own voice server: its voice, until one is chosen; one of another kind has no voices of these.
+    const token = fs.readFileSync(at.env, 'utf8')
+    fs.writeFileSync(at.env, `${token}VOCORUM_TALK_VOICE=http://127.0.0.1:1/speech?voice=af_nova\n`)
+    expect(voiceNow(at)).toBe('af_nova')
+    fs.writeFileSync(at.env, `${token}VOCORUM_TALK_VOICE=http://127.0.0.1:1/speech?voice=alloy\n`)
+    expect(await now()).toBeUndefined()
+    expect((await put(owner, 'af_heart')).status).toBe(409)
   } finally {
     await t.cleanup()
   }

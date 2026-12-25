@@ -25,16 +25,15 @@ agent gets your message as it gets a typed one, so its AI provider sees the text
 
 ## Two strengths
 
-**Light**, above, runs on the processor. **Best** hears you sooner and begins to answer in about half a second, on a
-graphics card:
+**Light**, above, runs on the processor. **Best** hears you sooner, on a graphics card:
 
 | | |
 |---|---|
-| Graphics card | NVIDIA with 4 GB of memory, of which it takes 2, all the time it is on. Its driver must be installed |
-| Download | 2.1 GB more than Light (3.2 GB in all). Disk: 2.4 GB more, and a little room to unpack |
-| Memory | About 1 GB |
+| Graphics card | NVIDIA with 3 GB of memory or more, of which it takes 1.3, all the time it is on. Its driver must be installed |
+| Download | 1.4 GB more than Light (2.5 GB in all). Disk: 1.7 GB more, and a little room to unpack |
+| Memory | About 1.5 GB |
 
-Everything else is the same in both, but for the sound of the voice. Light is always set up beside Best. If the card or
+Everything else is the same in both, the voice too. Light is always set up beside Best. If the card or
 its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. AMD and Intel
 cards are not used yet, and there is no Best on a Mac yet.
 
@@ -56,6 +55,15 @@ After you add a server, run `vocorum talk setup` again: Talk can then be used th
 
 After an update of Vocorum, Talk moves to the new version by itself. If `vocorum talk status` then says that something
 is missing, run `vocorum talk setup` again.
+
+## Its voice
+
+**Wendy** speaks until you choose another. In the app, under the two strengths, there are also Bella and Sarah
+(female), Michael and Puck (male), each with a sample to hear. Your choice counts from the next sentence on. Each speaks
+at its own natural pace, 1×, until you change the speed in a talk.
+
+They are voices of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), the American ones its makers grade best. Wendy is
+the name here of its voice af_heart.
 
 ## In a talk
 
@@ -82,7 +90,7 @@ says whether it is ready, and where its log is. The log holds no word that was s
 
 - **No headphones button:** Talk is off, or it is not in that server. Run `vocorum talk setup`.
 - **It stops again and again:** most often the memory of the computer runs out. `vocorum talk status` and the log then say so.
-- **Answers come late:** the first sound takes a second or two on an ordinary processor, longer when the computer is busy.
+- **Answers come late:** the voice runs on the processor in both strengths. The first sound takes a second or two on an ordinary one, longer when the computer is busy.
 
 ## A voice of your own
 
@@ -90,8 +98,10 @@ If you run a voice server that is asked as OpenAI's is, Talk can speak with it. 
 what it wants to be asked for, on a line of its own in `~/.vocorum/talk/talk.env`, and run `vocorum talk setup` again:
 
 ```
-VOCORUM_TALK_VOICE=http://127.0.0.1:8000/v1/audio/speech?model=kokoro&voice=af_heart&speed=1.2
+VOCORUM_TALK_VOICE=http://127.0.0.1:8000/v1/audio/speech?model=kokoro&voice=af_heart
 ```
+
+Where its voice is one of Kokoro's, as here, one you choose in the app takes its place.
 
 It must send 24 kHz sound for `response_format: pcm`. A sentence it cannot say within 10 seconds is said by Talk's own
 voice. The text of the answers goes to that address, so use one you trust.
@@ -115,13 +125,13 @@ backup: after a restore Talk is off, and you turn it on again.
 | Part | From | Licence |
 |---|---|---|
 | Hearing | [NVIDIA Nemotron Speech Streaming](https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b), packed by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) |
-| Voice of Best | [NVIDIA MagpieTTS](https://huggingface.co/nvidia/magpie_tts_multilingual_357m) | NVIDIA Open Model License |
 | Runs Best | [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp), with parts of NVIDIA CUDA in it | Apache 2.0, and the NVIDIA CUDA licence |
-| Voice | [Kokoro 82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) | Apache 2.0 |
+| Voice | [Kokoro 82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) by hexgrad, with its voices af_heart (called Wendy here), af_bella, af_sarah, am_michael and am_puck | Apache 2.0 |
 | Letters to sounds | [phonemizer](https://www.npmjs.com/package/phonemizer), with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) in it | Apache 2.0, and GPL 3 for eSpeak NG |
 | End of your turn | [Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3) | BSD 2-Clause |
 | Pauses | [Silero VAD](https://github.com/snakers4/silero-vad) | MIT |
 | Runs the models | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT |
 | Joins the call | [discord.js](https://github.com/discordjs/discord.js) | Apache 2.0 |
 
-None of it is part of Vocorum: `vocorum talk setup` fetches it to your computer. The voice, with eSpeak NG, is a program of its own.
+None of it is part of Vocorum: `vocorum talk setup` fetches it to your computer. Only the samples of the voices, made with
+Kokoro, come with the app. The voice, with eSpeak NG, is a program of its own.

@@ -962,6 +962,7 @@ export const api = {
   channelConversation: (id: string, on?: boolean) => call<ChannelConversation>(`/client/channels/${id}/coordinator`, on === undefined ? {} : { method: 'PUT', body: JSON.stringify({ on }) }),
   /** Talking aloud on this hub (src/talk-setup.ts): what runs, what could, and the choice. The owner's alone. */
   talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
+  talkVoice: (voice: string) => call<TalkSetup>('/client/talk/setup', { method: 'PUT', body: JSON.stringify({ voice }) }),
   /** Voice notes written out on the hub's own computer (src/voice-notes.ts). `note`: the agent's message that one could not be turned into text. The owner's alone. */
   voiceNotes: (note?: { channel: string; message: string }) => call<VoiceNotesHere>(`/client/voice-notes/setup${note ? `?${new URLSearchParams(note)}` : ''}`),
   setVoiceNotes: (on: boolean, note?: { channel: string; message: string }) => call<VoiceNotesHere>('/client/voice-notes/setup', { method: 'PUT', body: JSON.stringify({ on, ...note }) }),
@@ -1224,6 +1225,8 @@ export type TalkSetup = {
   why?: string
   /** It was set up by hand there: nothing can be chosen here. */
   by_hand?: true
+  /** The voice he hears (src/talk/voices.ts), where one can be chosen. */
+  voice?: string
   /** `off`: why it cannot run on that computer. `download_gb`: what is still missing there. */
   options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number }>
 }

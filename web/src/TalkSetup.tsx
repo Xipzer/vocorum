@@ -1,15 +1,19 @@
 // Setup and health, Talk: hearing the agent and speaking to it (src/talk-setup.ts), in one of two strengths or not at
-// all. The hub looked at its computer and says what each costs there, which it recommends and why one cannot run.
+// all, and in whose voice. The hub looked at its computer and says what each strength costs there, which it recommends
+// and why one cannot run.
 
 import { useEffect, useRef, useState } from 'react'
+import { VOICES } from '../../src/talk/voices.ts'
 import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
+import { Icon } from './icons.tsx'
 import { Confirm, Feedback, Group, Radios, useFeedback } from './SettingsKit.tsx'
+import { playingFile } from './VoiceMini.tsx'
 import { hubAway } from './writes.ts'
 
 type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
-const GOOD = { best: 'Hears you sooner, and its voice begins at once.', light: 'Runs without a graphics card. Its voice begins a little later.' }
+const GOOD = { best: 'Hears you sooner.', light: 'Runs without a graphics card.' }
 
 /** What the hub says of Talk, read again while it loads; null before its first answer and on a hub without it. */
 export function useTalkSetup() {
@@ -29,6 +33,11 @@ export function useTalkSetup() {
   useWhenBack(lost && again !== null, () => setAgain((n) => (n ?? 0) + 1))
   if (!now) return null
   const { strength, state, percent = 0, why } = now
+  // Not known whether it was made: the hub says which it is.
+  const change = async (made: Promise<Setup>) => {
+    const said = await made.catch((e) => { if (hubAway(e) && open.current) setAgain((n) => (n ?? 0) + 1); throw e })
+    if (open.current) setNow(said)
+  }
   return {
     now,
     /** It can run there, in one strength at least. */
@@ -36,17 +45,70 @@ export function useTalkSetup() {
     /** While it loads. */
     percent: loading ? percent : null,
     line: lost ? "The hub doesn't answer." : loading ? `Getting ${strength ? NAME[strength] : 'it'} ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? `Not working: ${why}` : state === 'on' ? why ?? 'On. Press the headphones in a thread.' : 'Off. Speak to a thread, and hear its answers.',
-    async choose(to: Choice) {
-      // Not known whether it was made: the hub says which it is.
-      const said = await api.talkSetup(to).catch((e) => { if (hubAway(e) && open.current) setAgain((n) => (n ?? 0) + 1); throw e })
-      if (open.current) setNow(said)
-    },
+    choose: (to: Choice) => change(api.talkSetup(to)),
+    chooseVoice: (id: string) => change(api.talkVoice(id)),
   }
 }
 
 export function TalkSetup() {
   const setup = useTalkSetup()
-  return setup && <Group title="Talk" note={setup.line}><TalkChoice setup={setup} /></Group>
+  return setup && (
+    <>
+      <Group title="Talk" note={setup.line}><TalkChoice setup={setup} /></Group>
+      {setup.now.voice && <Group title="Talk voice"><VoiceChoice now={setup.now.voice} choose={setup.chooseVoice} /></Group>}
+    </>
+  )
+}
+
+/** Whose voice answers him. Each says a sentence when asked to, one at a time. */
+function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Promise<void> }) {
+  const feedback = useFeedback({ latestOnly: true, target: 'talk-voice' })
+  const [saving, setSaving] = useState(false)
+  const [says, setSays] = useState<string | null>(null)
+  const player = useRef<HTMLAudioElement>(null)
+  // Here before he presses: Safari plays only what is there at the press, and nothing from a server that sends no ranges.
+  const samples = useRef(new Map<string, string>())
+  useEffect(() => {
+    const kept = samples.current, el = player.current, stop = new AbortController()
+    for (const { id } of VOICES) void fetch(new URL(`./talk-voices/${id}.mp3`, import.meta.url), { signal: stop.signal }).then(async (r) => { if (r.ok) kept.set(id, URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' }))) }).catch(() => {})
+    return () => {
+      stop.abort()
+      el?.pause()
+      for (const url of kept.values()) URL.revokeObjectURL(url)
+      kept.clear()
+    }
+  }, [])
+  const hear = (id: string) => {
+    const el = player.current!
+    if (says === id) return el.pause()
+    el.src = samples.current.get(id) ?? new URL(`./talk-voices/${id}.mp3`, import.meta.url).href
+    playingFile(el)
+    setSays(id)
+    void el.play().catch(() => setSays((was) => (was === id && el.paused ? null : was)))
+  }
+  const pick = async (id: string) => {
+    setSaving(true)
+    await feedback.run(() => choose(id))
+    setSaving(false)
+  }
+  return (
+    <>
+      <Radios
+        name="talk-voice"
+        label="Talk voice"
+        value={now}
+        saving={saving}
+        onChange={pick}
+        options={VOICES.map(({ id, name, sex }) => ({
+          id,
+          label: `${name} (${sex})`,
+          action: <button type="button" className="icon-button settings-radio-action" aria-label={says === id ? `Stop ${name}` : `Hear ${name}`} onClick={() => hear(id)}><Icon name={says === id ? 'stop' : 'play'} size={20} /></button>,
+        }))}
+      />
+      <audio ref={player} onPause={() => setSays(null)} onEnded={() => setSays(null)} />
+      <Feedback text={feedback.text} />
+    </>
+  )
 }
 
 /** The two strengths and Off, with the question before a download. */

@@ -11,7 +11,8 @@ import { HttpError } from './auth.ts'
 import type { HubConfig, HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { BEST_COST, bestObstacle, card } from './talk-best.ts'
-import { COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength } from './talk-setup.ts'
+import { chooseVoice, COST, hasOwnBot, lacking, roomForBest, runsBest, standsIn, talkObstacles, talkPaths, talkReadiness, talkSetup, talkStatus, type TalkStrength, voiceNow } from './talk-setup.ts'
+import { VOICES } from './talk/voices.ts'
 import { writeWhole } from './whole-file.ts'
 
 export const TALK_SETUP_FEATURE = 'talk-setup'
@@ -23,6 +24,8 @@ export type TalkSetupState = {
   why?: string
   /** Its Talk was set up by hand: nothing of it is chosen here. */
   by_hand?: true
+  /** The voice he hears (talk/voices.ts), where one can be chosen. */
+  voice?: string
   options: Array<{ id: TalkStrength; recommended: boolean; off: string | null; download_gb: number; memory_gb: number }>
 }
 
@@ -98,16 +101,17 @@ export async function talkChoice(paths: HubPaths, bots: Bots): Promise<TalkSetup
   const general = byHand ? BY_HAND : (talkObstacles(lacking(at, 'light') ? { free } : {}).join(' ') || null)
   const off = { light: general, best: general ?? bestObstacle(await theCard(), runsBest(at) || (loading && progress?.strength === 'best')) ?? (loading ? null : roomForBest(at, free)) }
   const option = (id: TalkStrength, memory_gb: number) => ({ id, recommended: off[id] === null && (id === 'best' || off.best !== null), off: off[id], download_gb: Math.round(lacking(at, id) / 1e8) / 10, memory_gb })
-  const options = [option('best', BEST_COST.cardGb), option('light', COST.memoryGb)]
-  if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, options }
-  if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, options }
+  const voice = status.set_up ? voiceNow(at) : null
+  const known = { options: [option('best', BEST_COST.cardGb), option('light', COST.memoryGb)], ...(voice && { voice }) }
+  if (loading) return { state: 'loading', strength: progress!.strength, percent: progress!.percent ?? 0, ...known }
+  if (byHand) return { state: 'on', strength: null, by_hand: true, why: `On. ${BY_HAND}`, ...known }
   const strength = status.set_up ? (standsIn(at) ? 'light' : status.strength) : null
-  if (progress) return { state: 'failed', strength, why: progress.failed ?? 'It was broken off. Choose it again: it goes on where it stopped.', options }
+  if (progress) return { state: 'failed', strength, why: progress.failed ?? 'It was broken off. Choose it again: it goes on where it stopped.', ...known }
   // Its key is here: an update wants other parts than were fetched.
-  if (!status.set_up && status.has_key) return { state: 'failed', strength: status.strength, why: 'An update needs new parts for Talk. Choose it again to get them.', options }
-  if (!status.set_up) return { state: 'none', strength: null, options }
-  if (!status.running) return { state: 'failed', strength, why: status.problem ?? 'It stopped. Choose it again to start it.', options }
-  return { state: 'on', strength, ...(status.ready ? status.slow && { why: status.slow } : { why: 'On, and starting.' }), options }
+  if (!status.set_up && status.has_key) return { state: 'failed', strength: status.strength, why: 'An update needs new parts for Talk. Choose it again to get them.', ...known }
+  if (!status.set_up) return { state: 'none', strength: null, ...known }
+  if (!status.running) return { state: 'failed', strength, why: status.problem ?? 'It stopped. Choose it again to start it.', ...known }
+  return { state: 'on', strength, ...(status.ready ? status.slow && { why: status.slow } : { why: 'On, and starting.' }), ...known }
 }
 
 async function stop(paths: HubPaths) {
@@ -127,6 +131,23 @@ async function stop(paths: HubPaths) {
 let line: Promise<unknown> = Promise.resolve()
 export function chooseTalk(paths: HubPaths, bots: Bots, to: TalkStrength | 'none'): Promise<TalkSetupState> {
   const chosen = line.then(() => choose(paths, bots, to))
+  line = chosen.catch(() => {})
+  return chosen
+}
+
+/** From his next sentence on; what is not here of it comes first. */
+export function chooseTalkVoice(paths: HubPaths, bots: Bots, id: unknown): Promise<TalkSetupState> {
+  const voice = VOICES.find((v) => v.id === id)
+  const chosen = line.then(async () => {
+    if (!voice) throw new HttpError(400, `voice: ${VOICES.map((v) => v.id).join(', ')}`)
+    const now = await talkChoice(paths, bots)
+    if (!now.voice) throw new HttpError(409, now.by_hand ? BY_HAND : 'Talk has no voice to choose here.')
+    await chooseVoice(talkPaths(paths), voice).catch((error: Error) => {
+      console.error('[talk]', error.message)
+      throw new HttpError(502, `${voice.name} could not be downloaded. Try again.`)
+    })
+    return { ...now, voice: voice.id }
+  })
   line = chosen.catch(() => {})
   return chosen
 }

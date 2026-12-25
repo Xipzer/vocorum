@@ -888,6 +888,13 @@ select.settings-input {
   color: var(--text-muted);
 }
 
+/* A radio row's own button, within the row's height. */
+.settings-radio-action {
+  width: 28px;
+  height: 28px;
+  margin: -4px 0 -4px auto;
+}
+
 /* Theme tiles, like Discord's: a rounded preview per theme, the chosen one ringed and
    ticked, its name underneath. */
 .settings-themes {

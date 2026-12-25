@@ -85,7 +85,7 @@ import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { DM_CALL_FEATURE } from './dm-calls.ts'
-import { chooseTalk, TALK_SETUP_FEATURE, talkChoice } from './talk-choice.ts'
+import { chooseTalk, chooseTalkVoice, TALK_SETUP_FEATURE, talkChoice } from './talk-choice.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
 import { SERVICE_VERBS } from './services.ts'
@@ -770,7 +770,8 @@ export class ClientApi {
     if (pathname === '/client/talk/setup' && (method === 'GET' || method === 'PUT')) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets up Talk')
       if (method === 'GET') return send(200, await talkChoice(this.hub.options.paths, this.hub.store))
-      const { strength } = await readJson<{ strength?: unknown }>(req)
+      const { strength, voice } = await readJson<{ strength?: unknown; voice?: unknown }>(req)
+      if (voice !== undefined) return send(200, await chooseTalkVoice(this.hub.options.paths, this.hub.store, voice))
       if (strength !== 'best' && strength !== 'light' && strength !== 'none') throw new HttpError(400, 'strength: best, light or none')
       return send(200, await chooseTalk(this.hub.options.paths, this.hub.store, strength))
     }

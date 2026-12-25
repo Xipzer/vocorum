@@ -1,25 +1,36 @@
-// The voice of `vocorum talk`: a program of its own, on a local port. POST /speak {text} answers with the
-// sound, 24 kHz mono 32 bit floats. It runs on what `vocorum talk setup` fetched beside it: Kokoro's model
+// The voice of `vocorum talk`: a program of its own, on a local port. POST /speak {text, voice} answers with the
+// sound at that voice's own pace, 24 kHz mono 32 bit floats. `voice` is one of Kokoro's names (af_heart). It runs on what `vocorum talk setup` fetched beside it: Kokoro's model
 // (Apache 2.0) and phonemizer, which holds eSpeak NG (GPL 3).
 //
-//   node voice.mjs <model> <its sounds> <the voice>     TALK_KEY: the key every request carries
+//   node voice.mjs <model> <its sounds> <the folder of the voices>     TALK_KEY: the key every request carries
 // It prints {"port": n} when it is ready, and ends when its input is closed.
 
 import fs from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
 import * as ort from 'onnxruntime-node'
 import { phonemize } from 'phonemizer'
 
-const [model, soundsFile, voiceFile] = process.argv.slice(2)
+const [model, soundsFile, voices] = process.argv.slice(2)
 const key = process.env.TALK_KEY
-if (!voiceFile || !key) throw new Error('usage: TALK_KEY=... node voice.mjs <model> <its sounds> <the voice>')
+if (!voices || !key) throw new Error('usage: TALK_KEY=... node voice.mjs <model> <its sounds> <the folder of the voices>')
 process.stdin.resume().on('end', () => process.exit(0))
 
 const MOST = 480 // sounds the model takes at once are 510, with some room
 const vocab = JSON.parse(fs.readFileSync(soundsFile, 'utf8')).model.vocab
-const file = fs.readFileSync(voiceFile)
-const styles = new Float32Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength))
-const session = await ort.InferenceSession.create(model, { intraOpNumThreads: 4, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: '0' } } } })
+const known = new Map()
+function stylesOf(voice) {
+  if (!/^[a-z]{2}_[a-z]+$/.test(voice)) throw new Error('no such voice')
+  if (!known.has(voice)) {
+    const file = fs.readFileSync(path.join(voices, `kokoro-${voice.replace('_', '-')}.bin`))
+    known.set(voice, new Float32Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)))
+  }
+  return known.get(voice)
+}
+// A quarter of a large processor: a sentence of 5 s took 0.62 s with 8 threads and 0.72 s with 4.
+const threads = Math.min(8, Math.max(4, os.availableParallelism() >> 2))
+const session = await ort.InferenceSession.create(model, { intraOpNumThreads: threads, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: '0' } } } })
 
 // eSpeak drops the punctuation, which the model speaks by: it goes back between the pieces.
 async function sounds(text) {
@@ -43,7 +54,8 @@ function parts(tokens) {
   return tokens.length ? [...out, tokens] : out
 }
 
-async function speak(text, wanted) {
+async function speak(text, voice, wanted) {
+  const styles = stylesOf(voice)
   const sound = []
   for (const tokens of parts([...(await sounds(text))].map((c) => vocab[c]).filter((t) => t !== undefined))) {
     if (!wanted()) return null
@@ -73,7 +85,8 @@ const server = http.createServer((req, res) => {
     const wanted = () => !res.destroyed
     turn = turn.then(async () => {
       if (!wanted()) return
-      const sound = await speak(String(JSON.parse(body).text), wanted)
+      const { text, voice } = JSON.parse(body)
+      const sound = await speak(String(text), String(voice), wanted)
       if (sound) answer(200, sound)
     }).catch((error) => {
       console.error('the voice failed:', error.message)
@@ -81,5 +94,5 @@ const server = http.createServer((req, res) => {
     })
   })
 })
-await speak('Ready.', () => true) // the first run is the slow one
+await speak('Ready.', 'af_heart', () => true) // the first run is the slow one
 server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ port: server.address().port })))

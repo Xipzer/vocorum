@@ -1,5 +1,5 @@
-// Talk's stronger strength, Best: hearing and voice by NVIDIA's own program (NeMo-Speech.cpp) on an NVIDIA card.
-// The hearing is the same model as Light's. What it needs, whether this computer has it, and the program itself,
+// Talk's stronger strength, Best: the hearing by NVIDIA's own program (NeMo-Speech.cpp) on an NVIDIA card. It is the
+// same model as Light's, and the voice is Light's. What it needs, whether this computer has it, and the program itself,
 // which `vocorum talk run` holds. Light is always set up beside it: it takes over where this one does not start or
 // breaks off.
 
@@ -11,24 +11,22 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { runningPid, writePid } from './folder-owner.ts'
-import { resample, VOICE_RATE } from './talk/audio.ts'
-import type { Voice } from './talk/mouth.ts'
 
 const run = promisify(execFile)
 const VERSION = '0.3.1'
 const NAME = `nemo-speech-${VERSION}-linux-x86_64-cuda`
-// It fetches its own models, each checked against the hash written in it.
+// It fetches its own model, checked against the hash written in it.
 const HEARS = 'nemotron-en'
-const SPEAKS = 'magpie'
-const SPEAKER = 'Aria'
+/** The voice it had until December 2026, 0.6 GB. */
+const VOICE_BEFORE = ['magpie_tts_multilingual_357m', 'nemo-nano-codec-22khz-1.89kbps-21.5fps']
 const PROGRAM = { name: `${NAME}.tar.gz`, url: `https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v${VERSION}/${NAME}.tar.gz`, bytes: 704_005_317, sha256: 'b9e5e436bb0e1b1958f1a1ddaacf99f68631f0dde7cfb11ecba33464b4f6396a' }
-const MODEL_BYTES = 1_368_000_000
+const MODEL_BYTES = 700_000_000
 export const BEST_BYTES = PROGRAM.bytes + MODEL_BYTES
-export const BEST_DISK_GB = 2.4
+export const BEST_DISK_GB = 1.7
 /** On top of Light: on the disk, with its archive while it is unpacked, and on the card (measured). */
-export const BEST_COST = { diskGb: 3.1, cardGb: 2 }
-const CARD_MB = 3_500
-const FREE_MB = 2_400
+export const BEST_COST = { diskGb: 1.8, cardGb: 1.3 }
+const CARD_MB = 2_800
+const FREE_MB = 1_600
 
 const programIn = (dir: string) => path.join(dir, NAME, 'bin/nemo-speech')
 const surroundings = (dir: string) => ({ PATH: process.env['PATH'] ?? '', HOME: dir, NEMO_SPEECH_MODEL_DIR: path.join(dir, 'models'), ...(process.env['LD_LIBRARY_PATH'] && { LD_LIBRARY_PATH: process.env['LD_LIBRARY_PATH'] }) })
@@ -62,8 +60,8 @@ export async function fetchBest(dir: string, fetchFile: Fetch, got: (bytes: numb
   fs.mkdirSync(models, { recursive: true })
   const look = setInterval(() => got(PROGRAM.bytes + Math.min(MODEL_BYTES, sizeOf(models))), 1000)
   try {
-    for (const model of [HEARS, SPEAKS]) await run(programIn(dir), ['pull', model], { env: surroundings(dir), timeout: 6 * 3_600_000, maxBuffer: 64 << 20 }).catch((error: { stderr?: string }) => {
-      throw new Error(`${model} could not be downloaded: ${String(error.stderr ?? '').trim().split('\n').at(-1)}. Run this again: it goes on where it stopped.`)
+    await run(programIn(dir), ['pull', HEARS], { env: surroundings(dir), timeout: 6 * 3_600_000, maxBuffer: 64 << 20 }).catch((error: { stderr?: string }) => {
+      throw new Error(`${HEARS} could not be downloaded: ${String(error.stderr ?? '').trim().split('\n').at(-1)}. Run this again: it goes on where it stopped.`)
     })
   } finally {
     clearInterval(look)
@@ -92,9 +90,9 @@ export function readCards(text: string): Card | null {
 /** Why Best cannot run here, or null. `running`: it holds its own part of the card already. */
 export function bestObstacle(found: Card | null, running = false, platform: string = process.platform): string | null {
   if (platform === 'darwin') return "Needs an NVIDIA graphics card. There is no Best for Apple's chip yet."
-  if (!found) return 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
-  if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 4 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
-  if (!running && found.freeMb < FREE_MB) return `Needs 2.4 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`
+  if (!found) return 'Needs an NVIDIA graphics card with 3 GB of memory. This computer has none, or its driver is missing.'
+  if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 3 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
+  if (!running && found.freeMb < FREE_MB) return `Needs 1.6 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`
   return null
 }
 
@@ -105,15 +103,16 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   })
 })
 
-/** Starts it and waits until it can hear and speak; `ended` once it is gone after that. It ends with this process. */
-export async function startBest(dir: string, ended: (why: string) => void): Promise<{ hears: string; voice: Voice; stop(): void }> {
+/** Starts it and waits until it can hear; `ended` once it is gone after that. It ends with this process. */
+export async function startBest(dir: string, ended: (why: string) => void): Promise<{ hears: string; stop(): void }> {
   // One whose Talk was killed: it would hold its part of the card.
   const pid = path.join(dir, 'program.pid')
   const before = runningPid(pid)
   if (before) process.kill(before)
+  for (const name of VOICE_BEFORE) fs.rmSync(path.join(dir, 'models/nvidia', name), { recursive: true, force: true })
   const port = await freePort()
   const key = crypto.randomBytes(24).toString('hex')
-  const child = spawn(programIn(dir), ['serve', '--host', '127.0.0.1', '--port', String(port), '--no-ui', '--device', 'cuda', '--asr-model', HEARS, '--asr.endpointing.enable=false', '--asr.streaming.rnnt_right_context', '1', '--tts-model', SPEAKS], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], env: { ...surroundings(dir), NEMO_SPEECH_HTTP_API_KEY: key } })
+  const child = spawn(programIn(dir), ['serve', '--host', '127.0.0.1', '--port', String(port), '--no-ui', '--device', 'cuda', '--asr-model', HEARS, '--asr.endpointing.enable=false', '--asr.streaming.rnnt_right_context', '1'], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], env: { ...surroundings(dir), NEMO_SPEECH_HTTP_API_KEY: key } })
   if (child.pid) writePid(pid, child.pid)
   const stop = () => void child.kill()
   process.once('exit', stop)
@@ -133,7 +132,7 @@ export async function startBest(dir: string, ended: (why: string) => void): Prom
     const answer = await fetch(`http://127.0.0.1:${port}/ready`, { signal: AbortSignal.timeout(2000) }).then((r) => (r.ok ? r.json() : null), () => null) as { ready?: boolean } | null
     if (gone === null && answer?.ready) {
       ready = true
-      return { hears: `ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime?api_key=${key}`, voice: speaks(port, key), stop }
+      return { hears: `ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime?api_key=${key}`, stop }
     }
     if (Date.now() > until) {
       stop()
@@ -141,11 +140,4 @@ export async function startBest(dir: string, ended: (why: string) => void): Prom
     }
   }
   throw new Error(gone)
-}
-
-const speaks = (port: number, key: string): Voice => async (input, signal) => {
-  const response = await fetch(`http://127.0.0.1:${port}/v1/audio/speech`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ input, voice: SPEAKER, language: 'en-US', response_format: 'pcm' }), signal })
-  if (!response.ok) throw new Error(`it answered ${response.status}`)
-  const pcm = new Int16Array(await response.arrayBuffer())
-  return resample(Float32Array.from(pcm, (v) => v / 32768), 22_050, VOICE_RATE)
 }

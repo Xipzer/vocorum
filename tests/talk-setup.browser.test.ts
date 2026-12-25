@@ -1,4 +1,5 @@
-// Setup and health, Talk: the two strengths and Off, what cannot run and why, and the question before a download.
+// Setup and health, Talk: the two strengths and Off, what cannot run and why, the question before a download, and the
+// voice that answers.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
@@ -9,9 +10,9 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(() => f?.stop())
 
-const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 3.2, memory_gb: 2 }
+const best = { id: 'best', recommended: true, off: null as string | null, download_gb: 2.5, memory_gb: 1.3 }
 const light = { id: 'light', recommended: false, off: null as string | null, download_gb: 1.1, memory_gb: 2.5 }
-const NO_CARD = 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
+const NO_CARD = 'Needs an NVIDIA graphics card with 3 GB of memory. This computer has none, or its driver is missing.'
 
 async function health(p: Page, size: 'desktop' | 'phone') {
   if (size === 'phone') {
@@ -31,15 +32,17 @@ async function page(size: 'desktop' | 'phone', first: object) {
   const chosen: string[] = []
   await p.route('**/client/talk/setup', (r) => {
     if (r.request().method() === 'PUT') {
-      const { strength } = r.request().postDataJSON() as { strength: string }
-      chosen.push(strength)
+      const { strength, voice } = r.request().postDataJSON() as { strength: string; voice?: string }
+      chosen.push(voice ?? strength)
+      if (voice === 'af_sarah') return r.fulfill({ status: 502, json: { error: 'Sarah could not be downloaded. Try again.' } })
+      if (voice) return r.fulfill({ json: (now = { ...now, voice }) })
       now = { ...now, ...(strength === 'none' ? { state: 'none', strength: null } : { state: 'loading', strength, percent: 34 }) }
     }
     return r.fulfill({ json: now })
   })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await health(p, size)
-  const group = p.getByRole('radiogroup', { name: 'Talk' })
+  const group = p.getByRole('radiogroup', { name: 'Talk', exact: true })
   await p.locator('.settings-health-row').last().waitFor()
   await p.waitForTimeout(700)
   await group.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -51,7 +54,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, a
   await still(p, `talk-setup-${size}`)
   if (behaviour) {
     await pick('Best (recommended)')
-    await layer.getByText("Best downloads 3.2 GB to the hub's computer.").waitFor()
+    await layer.getByText("Best downloads 2.5 GB to the hub's computer.").waitFor()
     expect(chosen).toEqual([])
     await layer.getByRole('button', { name: 'Cancel' }).click()
     expect(await group.getByRole('radio', { name: /^Off/ }).isChecked()).toBe(true)
@@ -64,6 +67,63 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, a
   }
   await p.context().close()
 }, 60_000)
+
+const on = { state: 'on', strength: 'light', options: [{ ...best, download_gb: 0 }, { ...light, download_gb: 0 }], voice: 'af_heart' }
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`the voice: Wendy at first, each says which it is and is heard alone, and the choice is kept: ${size}`, async () => {
+  const { p, chosen, layer } = await page(size, on)
+  const group = p.getByRole('radiogroup', { name: 'Talk voice' })
+  if (!behaviour && !(await group.count())) return void (await still(p, `talk-voice-${size}`))
+  await group.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await still(p, `talk-voice-${size}`)
+  if (behaviour) {
+    const radios = group.getByRole('radio')
+    expect(await radios.evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')))).toEqual(['Wendy (female)', 'Bella (female)', 'Sarah (female)', 'Michael (male)', 'Puck (male)'])
+    expect(await group.getByRole('radio', { name: 'Wendy (female)' }).isChecked()).toBe(true)
+    // No button is taller than its row, and a finger has its 44 pt.
+    const rows = await group.locator('.settings-radio').evaluateAll((all) => all.map((row) => [row.getBoundingClientRect().height, row.querySelector('button')!.getBoundingClientRect().height]))
+    expect(rows.every(([row, button]) => button! < row!)).toBe(true)
+
+    const playing = () => p.evaluate(() => [...document.querySelectorAll('audio')].filter((a) => !a.paused).map((a) => [a.src.slice(0, 5), a.playbackRate]))
+    await group.getByRole('button', { name: 'Hear Bella' }).click()
+    await expect.poll(playing).toEqual([['blob:', 1]])
+    await group.getByRole('button', { name: 'Hear Michael' }).click()
+    await group.getByRole('button', { name: 'Stop Michael' }).waitFor()
+    expect([(await playing()).length, await group.getByRole('button', { name: /^Stop/ }).count()]).toEqual([1, 1])
+    await still(p, `talk-voice-hears-${size}`)
+    // Heard is not chosen.
+    expect(chosen).toEqual([])
+    await group.getByRole('button', { name: 'Stop Michael' }).click()
+    await group.getByRole('button', { name: 'Hear Michael' }).waitFor()
+    expect(await playing()).toEqual([])
+    // To its end it stops by itself.
+    await group.getByRole('button', { name: 'Hear Puck' }).click()
+    await group.getByRole('button', { name: 'Stop Puck' }).waitFor()
+    await group.getByRole('button', { name: 'Hear Puck' }).waitFor({ timeout: 15_000 })
+
+    await group.getByText('Michael (male)').click()
+    await expect.poll(() => chosen).toEqual(['am_michael'])
+    await expect.poll(() => group.getByRole('radio', { name: 'Michael (male)' }).isChecked()).toBe(true)
+    // One that cannot be fetched: said, and the voice before it stays.
+    await group.getByText('Sarah (female)').click()
+    await layer.getByText('Sarah could not be downloaded. Try again.').waitFor()
+    await expect.poll(() => group.getByRole('radio', { name: 'Michael (male)' }).isChecked()).toBe(true)
+    // Away from the page nothing goes on speaking.
+    await group.getByRole('button', { name: 'Hear Wendy' }).click()
+    await expect.poll(async () => (await playing()).length).toBe(1)
+    const sound = await p.locator('audio').elementHandle()
+    if (size === 'phone') await p.getByRole('button', { name: 'Back', exact: true }).first().click()
+    else await p.locator('.settings-nav-item', { hasText: /^My Account$|^Profiles?$|^Appearance$/ }).first().click()
+    await group.waitFor({ state: 'detached' })
+    expect(await sound!.evaluate((el) => (el as HTMLAudioElement).paused)).toBe(true)
+  }
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!ready || !behaviour)('no voice to choose while Talk is off, or where the hub has none to offer', async () => {
+  const { p } = await page('desktop', {})
+  expect(await p.getByRole('radiogroup', { name: 'Talk voice' }).count()).toBe(0)
+  await p.context().close()
+})
 
 test.skipIf(!ready)('what this computer cannot run says why, takes the focus and is not picked', async () => {
   const { p, group, chosen, layer } = await page('phone', { options: [{ ...best, recommended: false, off: NO_CARD }, { ...light, recommended: true }] })
@@ -93,7 +153,7 @@ test.skipIf(!ready)('what is here already is changed without a question, and a h
     await q.locator('.settings-health-row').first().waitFor()
     await expect.poll(() => asked).toBeGreaterThan(0)
     await q.waitForTimeout(300)
-    expect(await q.getByRole('radiogroup', { name: 'Talk' }).count()).toBe(0)
+    expect(await q.getByRole('radiogroup', { name: 'Talk', exact: true }).count()).toBe(0)
     await q.context().close()
   } else await p.context().close()
 }, 60_000)
@@ -153,7 +213,7 @@ test.skipIf(!behaviour)('no answer as the page opens: Talk comes by itself once 
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await health(p, 'desktop')
   await p.locator('.settings-health-row').last().waitFor()
-  const group = p.getByRole('radiogroup', { name: 'Talk' })
+  const group = p.getByRole('radiogroup', { name: 'Talk', exact: true })
   await p.waitForTimeout(300)
   expect(await group.count()).toBe(0)
   away = false

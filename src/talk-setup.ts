@@ -18,6 +18,7 @@ import { machineTrust } from './machine-trust.ts'
 import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile } from './platform.ts'
 import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest } from './talk-best.ts'
 import { TALK_MACHINE } from './talk-post.ts'
+import { FIRST_VOICE, isKokoro, VOICES, type TalkVoice } from './talk/voices.ts'
 import { writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
@@ -30,6 +31,7 @@ const huggingface = (repository: string, revision: string, file: string) => `htt
 // To move on: a new url, its size and its sha256.
 const ASR = ['csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25', '52056fdc070914a48dcd68b31b44d6a6f5b85902'] as const
 const KOKORO = ['onnx-community/Kokoro-82M-v1.0-ONNX', '1939ad2a8e416c0acfeecc08a694d14ef25f2231'] as const
+const styleOf = ({ id, sha256 }: TalkVoice): Fetched => ({ name: `kokoro-${id.replace('_', '-')}.bin`, url: huggingface(...KOKORO, `voices/${id}.bin`), bytes: 522_240, sha256 })
 const MODELS = {
   encoder: { name: 'nemotron-encoder.onnx', url: huggingface(...ASR, 'encoder.int8.onnx'), bytes: 652_916_849, sha256: '7d932213491ad355c6e5576705dc3494731a52af87d7a1b954559340147909d8' },
   decoder: { name: 'nemotron-decoder.onnx', url: huggingface(...ASR, 'decoder.int8.onnx'), bytes: 7_257_753, sha256: '0be9702c2f427a2b6bb241d298e0d3836a558de1f5b9fd3018f1cce6e2b3fa98' },
@@ -37,7 +39,7 @@ const MODELS = {
   tokens: { name: 'nemotron-tokens.txt', url: huggingface(...ASR, 'tokens.txt'), bytes: 8_952, sha256: 'dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff' },
   voice: { name: 'kokoro-82m.onnx', url: huggingface(...KOKORO, 'onnx/model.onnx'), bytes: 325_532_232, sha256: '8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb' },
   sounds: { name: 'kokoro-sounds.json', url: huggingface(...KOKORO, 'tokenizer.json'), bytes: 3_497, sha256: '77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34' },
-  style: { name: 'kokoro-af-heart.bin', url: huggingface(...KOKORO, 'voices/af_heart.bin'), bytes: 522_240, sha256: 'd583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b' },
+  style: styleOf(VOICES[0]),
   turn: { name: 'smart-turn-3.2.onnx', url: huggingface('pipecat-ai/smart-turn-v3', 'f766f81d3cfdf7737ac64aad813d91bbfd56bf93', 'smart-turn-v3.2-cpu.onnx'), bytes: 8_679_182, sha256: '2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f' },
   vad: { name: 'silero-vad.onnx', url: huggingface('onnx-community/silero-vad', 'e71cae966052b992a7eca6b17738916ce0eca4ec', 'onnx/model.onnx'), bytes: 2_243_022, sha256: 'a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808' },
 } satisfies Record<string, Fetched>
@@ -48,7 +50,7 @@ const PACKAGES = path.join(repo, 'src/talk-programs')
 
 const LICENCES = [
   ['Hearing', 'NVIDIA Nemotron Speech Streaming en 0.6b, as the sherpa-onnx project packs it', 'NVIDIA Open Model License', 'https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b'],
-  ['Voice', 'Kokoro 82M', 'Apache 2.0', 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX'],
+  ['Voice', `Kokoro 82M by hexgrad, with its voices ${VOICES.map((v) => (v.id === FIRST_VOICE ? `${v.id} (called ${v.name} here)` : v.id)).join(', ')}`, 'Apache 2.0', 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX'],
   ['Voice, letters to sounds', 'phonemizer, with eSpeak NG in it', 'Apache 2.0, and GPL 3 for eSpeak NG', 'https://github.com/espeak-ng/espeak-ng/blob/master/COPYING'],
   ['End of a turn', 'Smart Turn 3.2', 'BSD 2-Clause', 'https://huggingface.co/pipecat-ai/smart-turn-v3'],
   ['Pauses', 'Silero VAD', 'MIT', 'https://github.com/snakers4/silero-vad/blob/master/LICENSE'],
@@ -58,7 +60,6 @@ const LICENCES = [
 
 const BEST_LICENCES = [
   ['Runs Best', 'NVIDIA NeMo-Speech.cpp, with parts of NVIDIA CUDA in it', 'Apache 2.0, and the NVIDIA CUDA licence', 'https://github.com/NVIDIA/NeMo-Speech.cpp'],
-  ['Voice of Best', 'NVIDIA MagpieTTS Multilingual 357M and NanoCodec', 'NVIDIA Open Model License', 'https://huggingface.co/nvidia/magpie_tts_multilingual_357m'],
 ] as const
 
 export function talkPaths(paths: HubPaths) {
@@ -75,6 +76,8 @@ export function talkPaths(paths: HubPaths) {
     speed: path.join(root, 'speed.json'),
     /** Best was chosen (its name is in it). */
     strength: path.join(root, 'strength'),
+    /** The voice that was chosen, by its id. */
+    voice: path.join(root, 'voice'),
     /** Light stands in for Best since it started, and why. */
     standIn: path.join(root, 'stand-in'),
     best: path.join(root, 'best'),
@@ -88,9 +91,31 @@ export const files = (at: TalkPaths) => Object.fromEntries(Object.entries(MODELS
 
 const same = (a: string, b: string) => fs.existsSync(a) && fs.readFileSync(a).equals(fs.readFileSync(b))
 const hasPackages = (at: TalkPaths) => same(path.join(at.programs, 'package-lock.json'), path.join(PACKAGES, 'package-lock.json')) && fs.existsSync(path.join(at.programs, 'node_modules/onnxruntime-node'))
-const hasModel = (at: TalkPaths, m: Fetched) => fs.statSync(path.join(at.models, m.name), { throwIfNoEntry: false })?.size === m.bytes
+const hasModel = (at: Pick<TalkPaths, 'models'>, m: Fetched) => fs.statSync(path.join(at.models, m.name), { throwIfNoEntry: false })?.size === m.bytes
 
 export const strengthOf = (at: Pick<TalkPaths, 'strength'>): TalkStrength => (fs.existsSync(at.strength) ? 'best' : 'light')
+
+// --- the voice. What is not here of the others is 0.5 MB each: it comes with a setup or with the choice, and Talk runs
+// without it.
+
+/** The one that was chosen, or null. */
+export function chosenVoice(at: Pick<TalkPaths, 'voice' | 'models'>): string | null {
+  const id = fs.existsSync(at.voice) ? fs.readFileSync(at.voice, 'utf8').trim() : ''
+  const voice = VOICES.find((v) => v.id === id)
+  return voice && hasModel(at, styleOf(voice)) ? id : null
+}
+export async function chooseVoice(at: TalkPaths, voice: TalkVoice) {
+  const style = styleOf(voice)
+  if (!hasModel(at, style)) await fetchFile(style, path.join(at.models, style.name), undefined, 2)
+  writeWhole(at.voice, `${voice.id}\n`)
+}
+/** The voice he hears, which a choice changes; null where his own voice server has voices of another kind. */
+export function voiceNow(at: TalkPaths): string | null {
+  const own = readEnv(at.env)['VOCORUM_TALK_VOICE']
+  const its = own ? URL.parse(own)?.searchParams.get('voice') : FIRST_VOICE
+  return isKokoro(its) ? (chosenVoice(at) ?? its!) : null
+}
+
 const PACKAGES_BYTES = 120e6
 /** Bytes that are still to come. */
 export function lacking(at: TalkPaths, strength: TalkStrength): number {
@@ -177,7 +202,7 @@ words, as it gets typed ones.
 What it costs
 ${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e9).toFixed(1)} GB
   Disk       about ${(COST.diskGb + BEST_DISK_GB).toFixed(1)} GB
-  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card, all the time it is on
+  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and 1.5 GB of the computer's, all the time it is on
   When the card cannot do it, Light takes over: about ${COST.memoryGb} GB of memory and one core.` : `  Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
   Memory     about ${COST.memoryGb} GB, all the time it is on
@@ -358,7 +383,7 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
     here += m.bytes
   }
   if (strength === 'best' && !hasBest(at.best)) {
-    say(`Getting NVIDIA's program and its models (${(BEST_BYTES / 1e9).toFixed(1)} GB)`)
+    say(`Getting NVIDIA's program and its model (${(BEST_BYTES / 1e9).toFixed(1)} GB)`)
     let told = 0
     await fetchBest(at.best, fetchFile, (bytes) => {
       got((here + bytes) / all)
@@ -366,8 +391,14 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
       if (tenth > told && tenth < 10) say(`  ${(told = tenth) * 10}%`)
     })
   }
+  const styles = VOICES.map(styleOf)
+  try {
+    for (const style of styles) if (!hasModel(at, style)) await fetchFile(style, path.join(at.models, style.name))
+  } catch (error) {
+    say(`${(error as Error).message} Talk runs without it.`)
+  }
   // Models of an earlier version.
-  const wanted = new Set<string>(Object.values(MODELS).map((m) => m.name))
+  const wanted = new Set<string>([...Object.values(MODELS), ...styles].map((m) => m.name))
   for (const name of fs.readdirSync(at.models)) if (!wanted.has(name)) fs.rmSync(path.join(at.models, name))
 
   await makeBot(config, paths, replace)

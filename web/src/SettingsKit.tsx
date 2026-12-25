@@ -337,19 +337,20 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
 
 // With `onClear` the group may be left empty: picking the picked option again clears it.
 // `off` on an option: why this one cannot be picked here. It stands in place of its note, and the option still takes the focus.
-export function Radios<T extends string>({ name, label, value: kept, options, onChange, onClear, disabled, saving, sure }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; /** The sign it carries elsewhere, before its label. */ icon?: IconName; note?: string; swatch?: string; off?: string | null }>; onChange?: (id: T) => unknown; onClear?: () => void; disabled?: boolean; saving?: boolean; /** As the switch's. */ sure?: boolean }) {
+export function Radios<T extends string>({ name, label, value: kept, options, onChange, onClear, disabled, saving, sure }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; /** The sign it carries elsewhere, before its label. */ icon?: IconName; note?: string; swatch?: string; off?: string | null; /** A button of its own at the row's end. */ action?: ReactNode }>; onChange?: (id: T) => unknown; onClear?: () => void; disabled?: boolean; saving?: boolean; /** As the switch's. */ sure?: boolean }) {
   const { value: wish, held, pressed, choose } = useWish<T | null>(kept, onChange && ((id) => onChange(id!)), saving), value = sure ? kept : wish
   return (
     <div className="settings-radios" role="radiogroup" aria-label={label} aria-describedby={useItemNote()}>
       {options.map((o) => (
         <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : o.off ? ' disabled off' : ''}`} data-saving={held ? (sure && pressed ? 'sure' : true) : undefined}>
-          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} aria-disabled={held || Boolean(o.off) || undefined} onChange={() => { if (held || o.off) return; haptic('selection'); choose(o.id) }} onClick={() => !held && value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
+          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} aria-label={o.action ? o.label : undefined} aria-disabled={held || Boolean(o.off) || undefined} onChange={() => { if (held || o.off) return; haptic('selection'); choose(o.id) }} onClick={() => !held && value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
           <i className="settings-dot" aria-hidden="true" />
           {o.swatch && <i className="settings-swatch" style={{ background: o.swatch }} aria-hidden="true" />}
           <span className="settings-radio-text">
             <span>{o.icon && <Icon name={o.icon} size={20} />}{o.label}</span>
             {(o.off || o.note) && <small>{o.off || o.note}</small>}
           </span>
+          {o.action}
         </label>
       ))}
     </div>

@@ -29,6 +29,11 @@ This product includes third-party software:
   Font License 1.1, artwork CC-BY 4.0 (Twitter). Used unmodified. See
   web/public/fonts/LICENSE-Twemoji-Mozilla.txt.
 
+- Samples of five voices (web/src/talk-voices), spoken by Kokoro 82M,
+  https://huggingface.co/hexgrad/Kokoro-82M, by hexgrad, Apache-2.0, with its
+  voices af_heart (called Wendy in the app), af_bella, af_sarah, am_michael and
+  am_puck. The model itself is not included.
+
 The Linux app's AppImage carries, as libraries of their own and unchanged,
 WebKitGTK, GStreamer and its plugins, and FFmpeg built without its GPL parts
 (all GNU LGPL), and the VisualOn AAC encoder (Apache-2.0). Where their sources

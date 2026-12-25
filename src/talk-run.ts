@@ -1,7 +1,7 @@
-// `vocorum talk run`: what the Talk service runs: a hearing, a voice, and the bot. In Light it loads the hearing
-// itself and starts the voice (talk-programs/voice.mjs: a program of its own, on a local port, with a key made for
-// this run), which ends with it, also when it is killed: it watches the input this holds open. In Best both are the
-// program on the graphics card (talk-best.ts), and Light starts when that one does not, or ends.
+// `vocorum talk run`: what the Talk service runs: a hearing, a voice, and the bot. The voice (talk-programs/voice.mjs) is
+// a program of its own, on a local port, with a key made for this run. It ends with this one, also when it is killed: it
+// watches the input this holds open. In Light the hearing is loaded here; in Best it is the program on the graphics card
+// (talk-best.ts), and Light's starts when that one does not, or ends.
 
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -12,14 +12,15 @@ import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
 import { startBest } from './talk-best.ts'
-import { files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
+import { chosenVoice, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
-import { openHearing } from './talk/hearing.ts'
+import { openHearing, type Hearing } from './talk/hearing.ts'
 import { loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
-import { lightVoice } from './talk/mouth.ts'
+import { lightVoice, type Voice } from './talk/mouth.ts'
 import { ownVoice } from './talk/own-voice.ts'
 import { twoStrengths, type Strength } from './talk/strengths.ts'
+import { FIRST_VOICE } from './talk/voices.ts'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -60,31 +61,31 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   }
 
   loadFrom(at.programs)
-  const light = async (): Promise<Strength> => {
+  const startVoice = async (): Promise<Voice> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
     const program = path.join(at.programs, 'voice.mjs')
     fs.copyFileSync(at.voiceSource, program)
-    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, files(at).style], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY } })
+    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY } })
     voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
     voice.once('exit', (code) => void end(1, `the voice ended by itself (${code})`))
-    const voicePort = new Promise<number>((resolve) => {
+    const port = await new Promise<number>((resolve) => {
       let said = ''
       voice.stdout.on('data', (chunk) => {
         const line = /^\{"port":(\d+)\}$/m.exec((said += String(chunk)))
         if (line) resolve(Number(line[1]))
       })
     })
-    const [hearing, port] = await Promise.all([openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), voicePort])
-    return { hearing, voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }), end() {} }
+    return lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE)
   }
+  const light = async (): Promise<Strength> => ({ hearing: await openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), end() {} })
   const best = async (): Promise<Strength> => {
     const program = await startBest(at.best, (why) => void parts.standIn(why))
     const ears = await openHearing(at.programs, files(at), (error) => void parts.standIn(error.message), { best: program.hears }).catch((error) => {
       program.stop()
       throw error
     })
-    return { hearing: ears, voice: program.voice, end: () => (ears.end(), program.stop()) }
+    return { hearing: ears, end: () => (ears.end(), program.stop()) }
   }
   fs.rmSync(at.standIn, { force: true })
   const parts = twoStrengths(best, light, (why) => {
@@ -92,23 +93,27 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     fs.writeFileSync(at.standIn, why)
     fs.rmSync(at.speed, { force: true })
   })
-  await parts.start(strengthOf(at), async (trial) => {
+  const starts = startVoice()
+  await parts.start(strengthOf(at), async (hearing) => {
     // Once after a setup; with this computer's work of the moment it would be another number each time.
     if (ending || fs.existsSync(at.speed)) return null
-    const speed = await tryOut(trial)
+    const speed = await tryOut(hearing, await starts)
+    if (!speed) return null
     fs.writeFileSync(at.speed, JSON.stringify(speed))
-    return talkSlow(speed)
+    // Only its hearing is Best's: a slow voice is as slow in Light.
+    return talkSlow({ ...speed, made: 0 })
   })
+  const voice = await starts
   if (ending) return
 
   const address = process.env['VOCORUM_TALK_VOICE']
-  const own = address ? ownVoice(address, parts.voice, () => !!bot?.openRooms.length) : null
+  const own = address ? ownVoice(address, voice, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({
     hub,
     token,
     hearing: parts.hearing,
-    voice: own?.voice ?? parts.voice,
+    voice: own?.voice ?? voice,
     beforeJoin: () => {
       own?.wake()
       const file = path.join(paths.root, 'voice-cert.pem')
@@ -131,14 +136,16 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
 
 const SENTENCE = 'I changed the shipping page, so it shows the full price before the last step.'
 
-// It says a sentence while it listens, as in a talk, and then hears that sentence at the pace of speech.
-async function tryOut({ hearing, voice }: Strength): Promise<Speed> {
+// It says a sentence while it listens, as in a talk, and then hears that sentence at the pace of speech. Null when there
+// was no sentence to hear.
+async function tryOut(hearing: Hearing, voice: Voice): Promise<Speed | null> {
   let heard: Array<{ word: string; at: number }> = []
   const ears = hearing({ word: (word) => void heard.push({ word, at: performance.now() }), finished() {}, speaking() {}, over() {} })
   try {
     await wait(1000)
     const began = performance.now()
-    const sound = await voice(SENTENCE, AbortSignal.timeout(60_000))
+    const sound = await voice(SENTENCE, AbortSignal.timeout(60_000)).catch((error: Error) => void log('talk: the voice failed:', error.message))
+    if (!sound) return null
     const made = (performance.now() - began) / 1000
     const sounds = sound.length / VOICE_RATE
     const piece = resample(sound, VOICE_RATE, 16_000)
