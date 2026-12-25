@@ -5,6 +5,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
+import { cardFiles } from './card-files.ts'
 import { playOnOpen } from './display.ts'
 import { api, ApiError, fetchFile } from './api.ts'
 import { store, useAccessScope, useStore } from './store.ts'
@@ -1807,6 +1808,7 @@ function EmbedSet({ embeds, ctx, onRemove }: EmbedProps) {
 
 /** `components`: the forwarded message's components, drawn by the caller; `attachments`: the files they leave unplaced. */
 export function Forwarded({ snapshot, source, onSource, ctx, components, attachments = snapshot.attachments ?? [] }: { snapshot: Snapshot; source: string | null; onSource?: () => void; ctx: MarkdownContext; components?: ReactNode; attachments?: Attachment[] }) {
+  const { embeds, files } = cardFiles((snapshot.flags ?? 0) & SUPPRESS_EMBEDS ? [] : snapshot.embeds ?? [], attachments)
   return (
     <div className="forwarded">
       <div className="forwarded-label">
@@ -1815,8 +1817,8 @@ export function Forwarded({ snapshot, source, onSource, ctx, components, attachm
       </div>
       <div className="forwarded-body">
         <Markdown text={snapshot.content} ctx={ctx} />
-        <Embeds embeds={(snapshot.flags ?? 0) & SUPPRESS_EMBEDS ? [] : snapshot.embeds ?? []} ctx={ctx} />
-        <Attachments attachments={attachments} flags={snapshot.flags} ctx={ctx} />
+        <Embeds embeds={embeds} ctx={ctx} />
+        <Attachments attachments={files} flags={snapshot.flags} ctx={ctx} />
         {snapshot.sticker_items?.length ? <Stickers items={snapshot.sticker_items} /> : null}
         {components}
         <div className="forwarded-source">

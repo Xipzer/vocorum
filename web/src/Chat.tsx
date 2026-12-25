@@ -30,6 +30,7 @@ import { eachSecond } from './seconds.ts'
 import { duration } from '../../src/duration.ts'
 import { shownState, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
+import { cardFiles } from './card-files.ts'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
@@ -1349,7 +1350,7 @@ const MessageItem = memo(function MessageItem({
   const forwardSource = forwardChannel ? `#${forwardChannel}` : null
   const replyId = replyTarget(message)
   // Link previews turned off (SUPPRESS_EMBEDS): none show, as on Discord.
-  const embeds = (message.flags ?? 0) & SUPPRESS_EMBEDS ? [] : message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich')
+  const { embeds, files } = cardFiles((message.flags ?? 0) & SUPPRESS_EMBEDS ? [] : message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich'), message.attachments)
   const used = message.interaction_metadata ?? message.interaction
   const usedName = message.interaction_metadata?.name ?? message.interaction?.name
   const actor = used?.user ?? message.interaction?.user
@@ -1392,7 +1393,7 @@ const MessageItem = memo(function MessageItem({
   const clicked = clickedLabel(message)
   const asked = useRef(false)
   if (clicked === null && message.components?.length) asked.current = true
-  const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
+  const attachments = components ? (v2 ? [] : unshown(files, components)) : files
   const spoken = isVoiceNote(message)
   // In a thread: a channel's own posts stand whole, whoever wrote them.
   const said = inThread && !feed && folds(message) ? relayed(message) : null
