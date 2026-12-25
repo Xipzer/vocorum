@@ -154,7 +154,8 @@ test.runIf(process.platform === 'linux')('one that took back to end with the loc
   process.kill(left, 'SIGKILL')
   const b = outer(), held = await inner(b), closed = new Promise((r) => b.once('close', r))
   endLocked(b); await closed
-  expect(runs(held)).toBe(false)
+  // Its pipes close a moment before the system has cleared it away.
+  await waitFor(() => !runs(held), { timeout: 5_000 })
 })
 
 test('the Mac’s rules name nothing but node and its own folder', () => {
