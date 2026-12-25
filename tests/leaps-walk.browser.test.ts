@@ -1,7 +1,7 @@
 // Nothing leaps: every surface (tests/scenes-kit.ts) is opened with a hub that answers late, then each of its buttons is
 // pressed once, and what he sees is read frame by frame (tests/leaps-kit.ts).
-// Every surface takes half an hour, so a plain run walks a few that open, fold and take rows away.
-// SCENES=. walks them all; SCENES=, SIZES= are regexes; LEAPS_OUT=<dir> writes all that was found there.
+// Every surface takes half an hour, so a plain run walks a few that open, fold and take rows away, each in its own box.
+// SCENES=. walks them all, and all that is in the window; SCENES=, SIZES= are regexes; LEAPS_OUT=<dir> writes all that was found there.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
@@ -11,7 +11,9 @@ import { leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
 
 const filter = (name: string) => (process.env[name] ? new RegExp(process.env[name]!) : null)
-const [onlyScenes, onlySizes] = [filter('SCENES') ?? /^(forum|inbox|inbox-unreads|create-channel)$/, filter('SIZES')]
+const PLAIN: Record<string, string> = { forum: '.app > .chat', inbox: '.side-panel', 'inbox-unreads': '.side-panel', 'create-channel': '[role=dialog]' }
+const [onlyScenes, onlySizes] = [filter('SCENES') ?? new RegExp(`^(${Object.keys(PLAIN).join('|')})$`), filter('SIZES')]
+const boxOf = (scene: Scene) => (process.env['SCENES'] ? 'body' : PLAIN[scene.name]!)
 const out = process.env['LEAPS_OUT']
 const LATE = 450
 // These end the window, or ask for what a test has none of.
@@ -27,7 +29,7 @@ afterAll(async () => {
 })
 
 type Found = { size: string; scene: string; press: string | null } & Leap
-const found: Found[] = [], missed: string[] = []
+const found: Found[] = [], missed: string[] = [], blind: string[] = []
 const pressed = new Set<string>(), said = new Set<string>()
 
 async function opened(scene: Scene, size: Size, watch: boolean) {
@@ -41,19 +43,19 @@ async function opened(scene: Scene, size: Size, watch: boolean) {
   await p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, LATE)); await r.fallback().catch(() => {}) })
   for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
   await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
-  if (watch) await watchOpening(p)
+  if (watch) await watchOpening(p, boxOf(scene))
   await scene.run({ p, cdp, f, s, size, phone: size.kind === 'phone', touch: size.touch })
   return p
 }
 // What can be pressed and is not covered, each with a name that is the same wherever it stands.
-const buttons = (p: Page) => p.evaluate(() => {
+const buttons = (p: Page, box: string) => p.evaluate((within) => {
   const all = [...document.querySelectorAll<HTMLElement>('button, summary, [role=button], [role=tab], [role=switch], [role=menuitem], [role=radio], [role=checkbox]')]
   const count = new Map<string, number>()
   return all.flatMap((el, at) => {
     const r = el.getBoundingClientRect()
     if (r.width < 4 || r.height < 4 || (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') return []
     const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-    if (!under || !el.contains(under)) return []
+    if (!under || !el.contains(under) || !el.closest(within)) return []
     const box = el.closest('[role=dialog], .side-panel, .sheet, .sidebar, .rail, .chat-header, .composer, .message, .channel-panel, .user-panel')
     const kind = `${box ? box.classList[0] ?? box.getAttribute('role') : ''} ${el.localName}.${[...el.classList].filter((c) => !/\d/.test(c)).slice(0, 2).join('.')}`
     const n = (count.get(kind) ?? 0) + 1
@@ -63,7 +65,13 @@ const buttons = (p: Page) => p.evaluate(() => {
     el.dataset['leapAt'] = String(at)
     return [{ at, key: `${kind} ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').replace(/\d+/g, '0').slice(0, 40)}` }]
   })
-})
+}, box)
+/** What leapt; that it was looked at at all is asked too, or an eye that never opened finds nothing. */
+const looked = async (p: Page) => {
+  const { found, frames } = await leaps(p)
+  if (frames < 10) blind.push(`${frames} frames`)
+  return found
+}
 const surface = (p: Page) => p.evaluate(() => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .side-panel, .overlay').length}`)
 
 async function walk(scene: Scene, size: Size) {
@@ -77,19 +85,19 @@ async function walk(scene: Scene, size: Size) {
   try {
     p = await opened(scene, size, true)
     await p.waitForTimeout(900)
-    say(null, (await leaps(p)).found)
+    say(null, await looked(p))
     for (let n = 0; n < 60; n++) {
       p ??= await opened(scene, size, false)
-      const next = (await buttons(p)).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
+      const next = (await buttons(p, boxOf(scene))).find((b) => !pressed.has(`${size.kind} ${b.key}`) && !LEFT.test(b.key))
       if (!next) break
       pressed.add(`${size.kind} ${next.key}`)
       const before = await surface(p), button = p.locator(`[data-leap-at="${next.at}"]`).first()
       try {
-        await watchLeaps(p)
+        await watchLeaps(p, boxOf(scene))
         await (size.touch ? button.tap({ timeout: 3000 }) : button.click({ timeout: 3000 }))
         // The press, the late answer, and what that asks for in its turn.
         await p.waitForTimeout(LATE * 2 + 600)
-        say(next.key, (await leaps(p)).found)
+        say(next.key, await looked(p))
         if ((await surface(p)) !== before) { await p.context().close(); p = null }
       } catch (e) {
         missed.push(`${size.id} ${scene.name} ${next.key}: ${String(e).split('\n')[0]}`)
@@ -133,5 +141,6 @@ for (const size of SIZES.filter((s) => (onlySizes ? onlySizes.test(s.id) : s.id 
         fs.writeFileSync(path.join(out, `${size.id}.json`), JSON.stringify({ pressed: [...pressed], missed, found: found.filter((x) => x.size === size.id) }, null, 1))
       }
     }
+    expect(blind).toEqual([])
     expect(found.filter((x) => x.size === size.id)).toEqual([])
   }, 3_600_000)

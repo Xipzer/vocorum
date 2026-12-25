@@ -6,10 +6,11 @@ import type { Page } from 'playwright-core'
 export type Leap = { at: number; x: number; y: number; what: string; count: number }
 type State = { found: Leap[]; frames: number; stop: () => void }
 
-/** From now on, until `leaps` asks: whatever of `within` he sees, each thing by itself, frame by frame. */
-export const watchLeaps = (page: Page, within = 'body') => page.evaluate(recorder, within)
+/** From now on, until `leaps` asks: whatever of `within` he sees, each thing by itself, frame by frame. `kept`: he scrolls
+ *  nothing meanwhile, so a list that scrolls by itself (a chat kept at its end) moves its rows like anything else. */
+export const watchLeaps = (page: Page, within = 'body', kept = false) => page.evaluate(recorder, { within, kept })
 /** The same from the page's first drawing on: before it is opened. */
-export const watchOpening = (page: Page) => page.addInitScript(recorder, 'body')
+export const watchOpening = (page: Page, within = 'body') => page.addInitScript(recorder, { within, kept: false })
 
 export const leaps = (page: Page) => page.evaluate(() => {
   const s = (window as unknown as { leaps: State }).leaps
@@ -17,10 +18,10 @@ export const leaps = (page: Page) => page.evaluate(() => {
   return { found: s.found, frames: s.frames }
 })
 
-function recorder(within: string) {
+function recorder({ within, kept }: { within: string; kept: boolean }) {
   const w = window as unknown as { leaps?: State }
   w.leaps?.stop()
-  // What moves others along with it, and what moves only what it is on.
+  // What moves others along with it (in its own column, or its layer), and what moves only what it is on.
   const ROOM = ['height', 'maxHeight', 'minHeight', 'width', 'maxWidth', 'gridTemplateRows', 'gridTemplateColumns', 'margin', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'padding', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'flexBasis', 'flexGrow', 'top', 'bottom', 'left', 'right', 'inset', 'gap']
   const DRAWN = ['transform', 'translate', 'scale', 'rotate']
   const label = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 32)}"`
@@ -39,21 +40,30 @@ function recorder(within: string) {
   const seen = (el: Element) => {
     if (el.closest('[role=tooltip]')) return false
     const r = el.getBoundingClientRect(), [l, t] = [Math.max(r.left, 0), Math.max(r.top, 0)]
-    const top = document.elementsFromPoint((l + Math.min(r.right, innerWidth)) / 2, (t + Math.min(r.bottom, innerHeight)) / 2)[0]
+    const x = (l + Math.min(r.right, innerWidth)) / 2, y = (t + Math.min(r.bottom, innerHeight)) / 2, top = document.elementsFromPoint(x, y)[0]
+    // Past the edge of a list that scrolls it is cut off, whatever lies there.
+    for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') { const box = up.getBoundingClientRect(); if (y < box.top || y > box.bottom) return false }
     return !top || el.contains(top) || top.contains(el) || getComputedStyle(el).pointerEvents === 'none'
   }
   const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, stop: () => { running = false; document.removeEventListener('input', types, true) } }
-  let running = true, ledBefore = false, drawnBefore: Element[] = []
+  let columns = document.querySelectorAll('.app > .side-panel').length
+  let running = true, ledBefore: Element[] = [], drawnBefore: Element[] = []
+  // Read once the frame is done: what the page puts right as it hears of new sizes comes after a frame's own callbacks, and
+  // before it is drawn.
+  const after = new MessageChannel(), next = () => { requestAnimationFrame(() => after.port2.postMessage(0)) }
+  after.port1.onmessage = () => look()
   const look = () => {
     if (!running) return
     // Not on the screen yet: a page waits for its styles before it draws anything.
-    if (!performance.getEntriesByName('first-paint').length) return void requestAnimationFrame(look)
-    let led = false
+    // (Asked of the styles themselves: with a test's clock, and in WebKit, no entry says that it was painted.)
+    const sheets = [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')]
+    if (!document.body?.childElementCount || sheets.some((l) => !l.sheet)) return void next()
+    const led: Element[] = []
     const drawn: Element[] = []
     for (const a of document.getAnimations()) {
       if (a.playState === 'paused' || a.playState === 'idle' || !(a.effect instanceof KeyframeEffect)) continue
       const frames = a.effect.getKeyframes()
-      if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity && frames.some((k) => ROOM.some((m) => m in k))) led = true
+      if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity && frames.some((k) => ROOM.some((m) => m in k))) led.push(a.effect.target?.closest('.app > *, body > *') ?? document.body)
       if (a.effect.target && frames.some((k) => DRAWN.some((m) => m in k))) drawn.push(a.effect.target)
     }
     const now = new Map<Element, Seen>(), scrolls = new Map<Element, number>(), high = innerHeight, wide = innerWidth
@@ -64,19 +74,23 @@ function recorder(within: string) {
       const r = el.getBoundingClientRect()
       if (r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < high && r.right > 0 && r.left < wide) now.set(el, { x: r.left, y: r.top, w: r.width, h: r.height, scroll })
     }
+    // A column that slides in or out beside the chat gives it its new width at once, one time.
+    const beside = document.querySelectorAll('.app > .side-panel').length
+    if (beside !== columns) for (const el of before.keys()) if (el.closest('.app > .chat')) before.delete(el)
+    columns = beside
     const leapt: Array<[Element, Move]> = []
     for (const [el, r] of now) {
       const was = before.get(el), m = moving.get(el)
       if (!was) { moving.delete(el); continue }
       const x = shift(r.x - was.x, r.w - was.w), y = shift(r.y - was.y, r.h - was.h)
       // Scrolled by its scroller, it stands where it stood in its list.
-      const still = Math.abs(x) < 0.5 && (Math.abs(y) < 0.5 || Math.abs(y + r.scroll - was.scroll) < 0.5)
+      const still = Math.abs(x) < 0.5 && (Math.abs(y) < 0.5 || (!kept && Math.abs(y + r.scroll - was.scroll) < 0.5))
       if (!still) {
         const go = m ?? { x: 0, y: 0, frames: 0, at: performance.now() - started, led: false }
         go.x += x
         go.y += y
         go.frames++
-        go.led ||= led || ledBefore || [...drawn, ...drawnBefore].some((d) => d.contains(el))
+        go.led ||= [...led, ...ledBefore, ...drawn, ...drawnBefore].some((d) => d.contains(el))
         moving.set(el, go)
       } else if (m) {
         moving.delete(el)
@@ -95,7 +109,7 @@ function recorder(within: string) {
     ledBefore = led
     drawnBefore = drawn
     state.frames++
-    requestAnimationFrame(look)
+    next()
   }
   look()
 }
