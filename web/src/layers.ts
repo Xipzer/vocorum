@@ -10,7 +10,7 @@ import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
 
-type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
+type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** Opened by a pointer that rests, not by him (a hover card). */ hover?: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
 // A layer that is drawn as one thing on a phone and another beside a wider window (the channel's
 // page: a card, then a column) goes and comes back as he turns the phone. It comes back where it
@@ -55,7 +55,8 @@ function keepStep(el: HTMLElement | null | undefined, away: number | null, clock
 
 // A side panel or popout is `late`: it sits under every other layer whenever it opened, and
 // hears Escape on the way back up, after a focused field (a message edit, a reply) had it.
-const top = () => stack.findLast((l) => !l.late) ?? stack.at(-1)
+// A hover card is under all of them: it came up by itself, so it never stands before what he opened or picked.
+const top = () => stack.findLast((l) => !l.late) ?? stack.findLast((l) => !l.hover) ?? stack.at(-1)
 
 /** A menu, dialog, viewer or picker is open over the app (side panels and popouts do not count). */
 export const layerOpen = () => stack.some((l) => !l.late)
@@ -85,8 +86,8 @@ export const watchLayers = watch
 
 export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: (clock?: Clock) => void; draw: (away: number | null, clock?: Clock) => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void; /** The card under this one. */ below: () => HTMLElement | null }
 
-export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; /** Not drawn over anything: words typed in the focused field, which keeps the focus. */ typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
-  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, box: options.box, card: options.card, opener: options.opener, place: options.place }
+export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; hover?: boolean; /** Not drawn over anything: words typed in the focused field, which keeps the focus. */ typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
+  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), hover: options.hover, surface: options.surface, box: options.box, card: options.card, opener: options.opener, place: options.place }
   const over = options.place ? vacated.get(options.place)?.filter((l) => stack.includes(l)) : undefined
   if (options.place) vacated.delete(options.place)
   if (over?.length) stack.splice(Math.min(...over.map((l) => stack.indexOf(l))), 0, entry)
@@ -220,6 +221,8 @@ if (typeof window !== 'undefined') {
     if (e.key !== 'Escape') return void (e.defaultPrevented || layer.key?.(e))
     if (e.defaultPrevented) return
     e.preventDefault()
+    // A hover card goes with it, and takes no Escape of its own from what is open under the pointer.
+    for (const card of stack.filter((l) => l.hover && l !== layer)) card.escape()
     layer.escape()
   })
 }
@@ -463,7 +466,7 @@ export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string,
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; hover?: boolean; typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
   const live = useRef({ escape, key: options.key, surface: options.surface, box: options.box, card: options.card })
   // A card that stops being one still names its element, for its step back to be undone.
   live.current = { escape, key: options.key, surface: options.surface, box: options.box, card: options.card ?? (live.current.card && { ...live.current.card, dismiss: () => {} }) }
@@ -477,6 +480,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
     const mine = (layer.current = openLayer(() => live.current.escape(), {
       key: (e) => live.current.key?.(e),
       late,
+      hover: options.hover,
       typed: options.typed,
       surface: modal ? () => live.current.surface?.() ?? null : undefined,
       box: () => live.current.box?.() ?? null,

@@ -116,7 +116,7 @@ import { PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
 import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
-import { goTo, layerOpen, useLayerOpen } from './layers.ts'
+import { goTo, layerOpen, useLayer, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, SPEEDS, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { letGo } from './let-go.ts'
@@ -2887,6 +2887,8 @@ export function Chat({
   const output = useStore(() => store.isOutput(channel))
   const [panel, removePins] = usePanel(channel.id, output)
   const selection = useMessageSelection(channel.id, (ids) => { store.removeMessages(channel.id, ids); removePins(ids) })
+  // Escape ends it, after any menu over it, wherever the focus is: as the list's selection (BulkBar.tsx).
+  useLayer(Boolean(selection.picked), selection.cancel, { late: true })
   // A thread opened beside its channel is the pane last used, as Discord focuses the thread it opens.
   usePane(selection.pane, Boolean(split && !split.headless))
   const manageMessages = can(P.MANAGE_MESSAGES, channel)
@@ -4089,10 +4091,6 @@ export function Chat({
     <LoginContext.Provider value={login}>
     <ReplyPickerContext.Provider value={replyPicker}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
-      // An open menu or dialog is the top layer and had Escape before this (layers.ts).
-      if (e.key === 'Escape' && selection.picked) {
-        e.preventDefault(); e.stopPropagation(); selection.cancel()
-      }
       // As Discord: Page Up and Page Down in the message box page the messages, the browser's own step and glide.
       const el = scroller.current
       if ((e.key === 'PageUp' || e.key === 'PageDown') && el && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.target as Element).closest('.composer textarea')) {

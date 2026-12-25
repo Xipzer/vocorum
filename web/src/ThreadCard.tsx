@@ -119,7 +119,7 @@ export function useThreadCard() {
   useEffect(() => {
     if (!at || out) return
     const gone = () => hide()
-    const layer = openLayer(gone, { late: true })
+    const layer = openLayer(gone, { late: true, hover: true })
     window.addEventListener('pointerdown', gone, true)
     window.addEventListener('blur', gone)
     return () => {

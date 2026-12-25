@@ -1048,7 +1048,7 @@ function usePeek(enabled: boolean, anchor: () => Element | null | undefined) {
     const offScrolled = listen(window, 'scroll', scrolled, true)
     return () => offScrolled()
   }, [at, close])
-  useLayer(Boolean(at), close, { late: true })
+  useLayer(Boolean(at), close, { late: true, hover: true })
   return { at, close, hover: { onPointerEnter: enter, onPointerLeave: leave } }
 }
 
@@ -1563,7 +1563,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
     clearTimeout(timer.current)
     setAt(null)
   }, [])
-  useLayer(Boolean(at), close, { late: true })
+  useLayer(Boolean(at), close, { late: true, hover: true })
   useEffect(() => {
     if (!at) return
     const scrolled = (e: Event) => e.target instanceof Node && wrap.current && e.target.contains(wrap.current) && close()

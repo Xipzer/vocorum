@@ -431,6 +431,46 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
   }, 60_000)
 }
 
+check('one Escape ends a selection though a hover card is up; alone, the card takes it and the chat stays unread', async () => {
+  const p = await f.page('desktop')
+  const card = p.locator('.thread-peek:not(.out)')
+  // The card comes for the pointer's own move, once it rests.
+  const peek = async () => {
+    await p.mouse.move(900, 400)
+    await p.waitForTimeout(400)
+    await row(p, ids[2]!).hover()
+    await card.waitFor()
+  }
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await unfold(p)
+    await row(p, ids[1]!).click({ modifiers: ['Control'] })
+    await p.locator('.bulk-bar').waitFor()
+    await peek()
+    await p.keyboard.press('Escape')
+    await expect.poll(() => p.locator('.channel-list .channel.picked').count()).toBe(0)
+    await expect.poll(() => card.count()).toBe(0)
+    // Messages of the chat, picked, and the focus nowhere in it.
+    const main = p.locator('.app > .chat')
+    await main.locator('.message .markdown').first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Select Messages', exact: true }).click()
+    await main.locator('.selection-dock').waitFor()
+    await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await peek()
+    await p.keyboard.press('Escape')
+    await expect.poll(() => main.locator('.selection-dock').count()).toBe(0)
+    await expect.poll(() => card.count()).toBe(0)
+    // With nothing under it the card alone goes: the chat is not marked read by the same key.
+    let marked = 0
+    p.on('request', (r) => { if (r.method() !== 'GET' && /ack|read|seen/.test(r.url())) marked++ })
+    await peek()
+    await p.keyboard.press('Escape')
+    await expect.poll(() => card.count()).toBe(0)
+    await p.waitForTimeout(300)
+    expect(marked).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
+
 check("the list's bar keeps its own size and corners, apart from the bar that stands where a chat's message box stood", async () => {
   for (const [size, touch] of [[{ width: 1440, height: 900 }, false], [{ width: 1376, height: 1032 }, true]] as const) {
     const p = await f.page(size, {}, { touch })
