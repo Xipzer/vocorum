@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { previewText, PREVIEW_MAX } from '../src/preview-text.ts'
 import { plainText } from '../src/sessions.ts'
-import { cutText, hideSpoilers } from '../src/spoiler-text.ts'
+import { cutText, cutWords, hideSpoilers } from '../src/spoiler-text.ts'
 import { Markdown } from '../web/src/markdown.tsx'
 import { plain } from '../web/src/text.ts'
 
@@ -146,4 +146,15 @@ test('long runs of marks stay cheap to draw', () => {
     if (unit.startsWith('|')) html(`| a | b |\n|---|---|\n| ${unit.includes('\n') ? '' : long} |`)
     expect(performance.now() - started, unit).toBeLessThan(3000)
   }
+})
+
+test('words that are drawn end with a whole word, and close what they opened', () => {
+  expect(cutWords('Short.', 20)).toBe('Short.')
+  expect(cutWords('The ferry leaves at noon', 13)).toBe('The ferry…')
+  expect(cutWords('The ferry leaves at noon', 16)).toBe('The ferry leaves…')
+  expect(cutWords('Now:\n- **Lamps:** lit\n- **Several** more', 25)).toBe('Now:\n- **Lamps:** lit…')
+  expect(cutWords('Now:\n- **Several pictures in a card** are large', 22)).toBe('Now:\n- **Several…**')
+  expect(cutWords('Run:\n```sh\npnpm install\npnpm build\n```', 26)).toBe('Run:\n```sh\npnpm install…\n```')
+  expect(cutWords('a'.repeat(40), 20)).toBe(`${'a'.repeat(20)}…`)
+  expect(cutWords('The end is ||a secret thing|| here', 20)).toBe(cutText('The end is ||a secret thing|| here', 20, '…'))
 })

@@ -11,7 +11,7 @@ import { FriendThread } from './passes.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
 import { displayText } from '../../src/secret-patterns.ts'
-import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
+import { cutWords, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { agentWords, hourCycle, plain } from './text.ts'
 import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
@@ -1038,7 +1038,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
 function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false }: MarkdownProps) {
   if (runFooter === undefined && !document) text = modelWords(text)
   text = displayText(document && !depth ? documentText(text) : text)
-  if (limit !== undefined && text.length > limit) text = cutText(text, limit, '…')
+  if (limit !== undefined && text.length > limit) text = cutWords(text, limit)
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
   return (
     <div className={`markdown${ctx.jumbo ? ' jumbo' : ''}`}>

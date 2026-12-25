@@ -170,6 +170,18 @@ export function cutText(text: string, at: number, more = ''): string {
   return `${text.slice(0, Math.min(Math.max(at, cut[0] + 3), cut[1] - 2))}${more}||`
 }
 
+/** `cutText` for words that are drawn: it ends with a whole word, not with the beginning of a list's next line, and what
+ *  was opened before the end, bold or a code block, is closed there. */
+export function cutWords(text: string, at: number): string {
+  if (text.length <= at || spoilerSpans(text).some(([start, end]) => start < at && at < end)) return cutText(text, at, '…')
+  // A long run without a space, an address or a key, is cut where it is.
+  const words = /\s/.test(text[at]!) ? text.slice(0, at) : text.slice(0, at).replace(/(\s)\S{1,15}$/, '$1')
+  const said = words.replace(/\s+$/, '').replace(/\n[ \t]*(?:[-*]|\d+\.|#{1,3}|>)$/, '').replace(/\s+$/, '')
+  if ((said.match(/^```/gm)?.length ?? 0) % 2) return `${said}…\n\`\`\``
+  const line = said.slice(said.lastIndexOf('\n') + 1).replace(/`[^`]*`/g, '')
+  return (line.match(/\*\*/g)?.length ?? 0) % 2 ? `${said}…**` : `${said}…`
+}
+
 /** `text.split(mark)`, except inside a spoiler. `mark` is a global pattern. */
 export function splitOutsideSpoilers(text: string, mark: RegExp): string[] {
   const spans = spoilerSpans(text)
