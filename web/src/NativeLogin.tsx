@@ -66,7 +66,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code' } | null>(null)
-  // He came to Advanced setup because the hub's certificate was not the one it should be.
+  // The last try ended because the hub's certificate was not the one it should be.
   const [doubted, setDoubted] = useState(false)
   // What the app did with a paste, until he goes on.
   const [moved, setMoved] = useState<string | null>(null)
@@ -84,6 +84,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
     // The app also says hub-not-found in words: the same as NO_HUB.
     const kind = /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : undefined)
     const known = kind ? FAILURES[kind] : undefined, ofHubs = kind && hubFailure(text, '')
+    setDoubted(kind === 'CERT_MISMATCH')
     if (ofHubs) setError({ text: ofHubs })
     else if (kind === 'WHICH_HUB') setHubs(text.split('\n').slice(1).map((line) => line.split('\t') as [string, string]))
     else if (kind === 'BAD_CODE') {
@@ -247,11 +248,11 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? doubted ? 'Someone may be in between. Compare the fingerprint with the one on the hub’s setup page, or scan the QR code, which checks it.' : 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? doubted ? 'Someone may be in between. Compare the fingerprint with the one under Add a device on your other device, or scan the QR code there, which checks it.' : 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {moved && <p className="settings-note" role="status">{moved}</p>}
         {error && (
-          <FormError act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => (go('advanced'), setDoubted(true)) } : undefined}>{error.text}</FormError>
+          <FormError act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => go('advanced') } : undefined}>{error.text}</FormError>
         )}
         {paired !== null && step === 'start' && (
           <>

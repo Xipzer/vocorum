@@ -52,7 +52,10 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = {
     return { pill: box(el), words: box(words), lines: Math.round(words.getBoundingClientRect().height / parseFloat(getComputedStyle(words).lineHeight)), act: act && box(act), go: box(document.querySelector('.button.success')!) }
   })
   if (process.env['PILL_SHOTS']) await p.screenshot({ path: `${process.env['PILL_SHOTS']}/${said.split(':')[0]}-${size.width}.png` })
-  const out = { text: await alert.innerText(), advanced: await p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' }).count(), drawn }
+  const act = p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' })
+  const out = { text: await alert.innerText(), advanced: await act.count(), drawn, head: '' }
+  if (out.advanced) await act.click()
+  out.head = await p.locator('.login-head').innerText()
   await ctx.close()
   return out
 }
@@ -82,6 +85,11 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }])
       if (act) expect(act.top >= words.bottom || act.left >= words.right, word).toBe(true)
     }
   }, 90_000)
+
+check('a certificate that is not the right one says on Advanced setup what that can mean, and nothing else does', async () => {
+  for (const by of ['code', 'advanced'] as const) expect((await typeCode('CERT_MISMATCH: x', by)).head, by).toContain('Someone may be in between.')
+  for (const said of ['HUB_UNREACHABLE: x', 'x']) expect((await typeCode(said)).head, said).not.toContain('in between')
+}, 60_000)
 
 check('a hub that does not answer offers Advanced setup', async () => {
   const { text, advanced } = await typeCode('HUB_UNREACHABLE: the hub did not answer. Check the hub computer is on.')
