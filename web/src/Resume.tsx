@@ -1,11 +1,12 @@
 // A run that died on an error, with Kimaki's Resume controls on its line: one failure row with
 // the error, what the controls will do for that cause, and the controls themselves.
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
+import { LoginContext } from './login.tsx'
 import { ModelChangeContext } from './ModelBadge.tsx'
 import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason, rowMore, waitFor, waitLine, type PlanCause, type WaitLine } from './resume.ts'
 import { dayTime } from './text.ts'
@@ -43,9 +44,6 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
     </div>
   )
 }
-
-/** The bot's /login, run from here as if typed; absent where he may not run it. */
-export const LoginContext = createContext<(() => void) | undefined>(undefined)
 
 const PLAN: Record<PlanCause, { what: string; way: string }> = {
   free: { what: 'The free model has reached its limit for now.', way: 'Sign in to your own AI plan, switch this chat to its model, then ask again.' },

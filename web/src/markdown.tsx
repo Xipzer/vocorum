@@ -17,6 +17,7 @@ import { relativeTime, timestampDate } from '../../src/relative-time.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel } from './ModelBadge.tsx'
 import { RunFooter } from './RunFooter.tsx'
+import { LoginCode } from './login.tsx'
 import { modelName } from './providers.tsx'
 import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
@@ -366,7 +367,8 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     const internalName = internal ? ctx.channelName(internal) : null
     const sessionChannel = sessionId ? ctx.sessionThread?.(sessionId) : null
     const email = m.groups?.email
-    if (ticks) out.push(<code key={k}>{inlineCode(code!.replace(/^ (.*) $/s, '$1'))}</code>)
+    if (ticks && code === '/login' && !ctx.inLink) out.push(<LoginCode key={k} />)
+    else if (ticks) out.push(<code key={k}>{inlineCode(code!.replace(/^ (.*) $/s, '$1'))}</code>)
     else if (email) out.push(!ctx.inLink && emailAddress(email) ? <Link key={k} url={`mailto:${email}`} ctx={ctx}>{email}</Link> : m[0])
     // Rich labels can contain emphasis, emoji, names and apparent addresses,
     // but only the outer link owns navigation, long press and the link menu.

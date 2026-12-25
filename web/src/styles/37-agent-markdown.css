@@ -245,6 +245,18 @@
   border: 1px solid var(--code-line, var(--line-raised));
   padding: 0 3px;
 }
+.code-login {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .code-login:hover code { border-color: currentColor; }
+}
 .markdown pre code {
   border: 0;
   padding: 0;

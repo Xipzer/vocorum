@@ -363,6 +363,15 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     // Its sign-in is gone, as after a move to another computer.
     if (thread?.isThread()) await thread.send('✗ Model unavailable: anthropic/claude-opus-5-6')
     await expect.poll(() => row.last().innerText()).toContain('This model is not available.\nSign in or switch to another model, then ask again.')
+    await mine.getByRole('dialog', { name: 'Provider' }).waitFor()
+    await mine.keyboard.press('Escape')
+    await mine.getByRole('dialog', { name: 'Provider' }).waitFor({ state: 'detached' })
+    // Where the agent writes the command, as in its greeting, it is one press too; nothing to press for who may not.
+    if (thread?.isThread()) await thread.send('`/login` connects your own AI plan. `/loginctl` is a program.')
+    const named = (page: typeof mine) => page.locator('.message', { hasText: 'connects your own AI plan' }).last()
+    await named(mine).getByRole('button', { name: '/login', exact: true }).click()
+    await expect.poll(() => a!.logins()).toBe(3)
+    await expect.poll(() => named(mine).locator('code').allInnerTexts()).toEqual(['/login', '/loginctl'])
     // Only there: the hub cannot tell who is signed in already, so the start of #general does not ask.
     await f.go(mine, `#/c/${home}`)
     await mine.locator('.start-project').waitFor()
@@ -370,6 +379,8 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     // Someone who may not sign in is told who can.
     await p.goto(`${f.origin}/#/c/${a.threads[0]}`)
     await expect.poll(() => p.locator('.resume-row').first().innerText()).toContain('The owner can sign in to an AI plan')
+    await named(p).waitFor()
+    expect(await named(p).getByRole('button', { name: '/login', exact: true }).count()).toBe(0)
     expect(await p.locator('.resume-row button').count()).toBe(0)
   } finally { await a?.bot.destroy(); await p.context().close(); await mine.context().close() }
 }, 90_000)
