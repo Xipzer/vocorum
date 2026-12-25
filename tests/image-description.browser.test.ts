@@ -1,6 +1,7 @@
 // Reading ALT is its own action. It must not open a picture, reveal a spoiler,
 // trigger a message hold, or close the viewer underneath its description.
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { AttachmentBuilder } from 'discord.js'
 import sharp from 'sharp'
 import { engine, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-kit.ts'
@@ -112,4 +113,19 @@ for (const [mode, size, flags] of [
       expect(await viewer.count()).toBe(0)
     } finally { await p.context().close() }
   }
+}, 60_000)
+
+test.skipIf(!ready)('what an agent says of a picture it posts is read there too', async () => {
+  const picture = await sharp({ create: { width: 320, height: 240, channels: 3, background: '#476987' } }).png().toBuffer()
+  const sent = await f.demo.website.send({ content: 'From an agent', files: [new AttachmentBuilder(picture, { name: 'plain.png' }), new AttachmentBuilder(picture, { name: 'gate.png', description: 'The outer gate at dusk' })] })
+  expect(sent.attachments.map((a) => a.description ?? null)).toEqual([null, 'The outer gate at dusk'])
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const badge = p.locator(`#m-${sent.id} .alt-badge`)
+    await badge.waitFor()
+    expect(await badge.count()).toBe(1)
+    await badge.tap()
+    await p.getByRole('dialog', { name: 'Image description' }).getByText('The outer gate at dusk').waitFor()
+  } finally { await p.context().close() }
 }, 60_000)

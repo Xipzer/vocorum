@@ -253,8 +253,11 @@ async function storeMessageFiles({ body, form }: MessageDraft, storeAttachment?:
     const data = Buffer.from(await file.arrayBuffer())
     const contentType = file.type || 'application/octet-stream'
     const stored = storeAttachment ? await storeAttachment({ id, filename: file.name, contentType, data, ...(to && { to }) }) : `data:${contentType};base64,${data.toString('base64')}`
+    // What the sender says of files[n] stands in the message, under the same n. Discord keeps 1024 characters of a description.
+    const said = body.attachments?.find((a) => String(a.id) === key.slice(6, -1))?.description
+    const description = typeof said === 'string' ? said.slice(0, 1024) : ''
     const { url: uri, width, height, size } = typeof stored === 'string' ? { url: stored, width: null, height: null, size: file.size } : stored
-    uploadedAttachments.push({ id, filename: file.name, size: size ?? file.size, content_type: file.type, url: uri, proxy_url: uri, ...(width != null && height != null && { width, height }) })
+    uploadedAttachments.push({ id, filename: file.name, size: size ?? file.size, content_type: file.type, url: uri, proxy_url: uri, ...(width != null && height != null && { width, height }), ...(description && { description }) })
   }
   // Like Discord, components get the uploaded URL in place of each attachment://<filename>.
   // Discord also returns `attachments: []` for Components V2 messages; the twin keeps them for text().

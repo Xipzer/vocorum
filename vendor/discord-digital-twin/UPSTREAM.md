@@ -98,6 +98,7 @@ order by position then id.
   same guild, and get the HAS_SNAPSHOT flag. Polls, stickers and other fields are kept in
   a new `extra` column. `mentions` are stored and returned.
 - PATCH a message can keep, drop or add attachments.
+- A file sent with a message keeps the `description` its `attachments` entry gives it, up to 1024 characters.
 - Pins: both the new `/messages/pins` routes and the older `/pins` ones, with
   CHANNEL_PINS_UPDATE and the "pinned a message" system line.
 - `GET /channels/:id/threads/archived/public|private`.
