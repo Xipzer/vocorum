@@ -24,6 +24,10 @@ test('a schedule asked for again after a lost answer is the one already made, al
     expect(again.id).toBe(first.id)
     await t.hub.schedules.runDue(at + 11)
     expect(await create({ attempt: 'a' })).toMatchObject({ id: one.id, status: 'done' })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at + 90_000)
+    expect(await create({ attempt: 'a' })).toMatchObject({ id: one.id, status: 'done' })
+    expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: demo.thread.id, content: 'Late', at, attempt: 'd' } })).status).toBe(400)
+    clock.mockRestore()
     expect(send).toHaveBeenCalledTimes(2)
   } finally {
     await demo.stop()

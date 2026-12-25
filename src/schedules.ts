@@ -492,7 +492,7 @@ export class Schedules {
       next = nextCron(cron, Date.now(), zone)
       if (next === null) throw new HttpError(400, 'cron never matches a date')
     } else {
-      if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
+      if (!Number.isFinite(at)) throw new HttpError(400, 'at must be a time in the future')
       next = at
     }
     const ping = messageId && body['ping'] === false ? 0 : null
@@ -500,6 +500,8 @@ export class Schedules {
     return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['schedule', kind, channelId, messageId, ping, content, flags, delivery, cron, zone, cron ? null : at], crypto.randomUUID(), async (id) => {
       const { rows: [made], revision: asOf } = await this.listed(v.userId, 'id = ?', [id])
       if (made) return { ...made, ...asOf }
+      // Judged only now: asked again, its time may have come meanwhile.
+      if (!cron && at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       const revision = await this.writePending(v.userId, { insert: {
         sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, ping, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
         args: [id, v.userId, kind, channelId, messageId, ping, content, flags, delivery, cron, zone, next, Date.now()],
