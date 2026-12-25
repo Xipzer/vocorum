@@ -149,6 +149,9 @@ pub struct Resume {
   pub focus: bool,
   minimized: bool,
   maximized: bool,
+  /// It had a screen to itself.
+  #[serde(default)]
+  full: bool,
   pub place: Option<crate::frame::Place>,
   /// The app's own lock was shut (lock.rs): it is after the restart too.
   #[serde(default)]
@@ -171,22 +174,29 @@ impl Resume {
       let (at, size) = (w.outer_position().ok()?, w.inner_size().ok()?);
       Some((at.x, at.y, size.width, size.height))
     });
-    Resume { open: window.is_some(), focus, minimized, maximized, place, shut: false, to: None }
+    Resume { open: window.is_some(), focus, minimized, maximized, full: false, place, shut: false, to: None }
   }
 
   /// `frame`: how the last window was left. After an update it knows what a window that fills the screen does not say.
   pub fn with(resume: Option<Resume>, frame: Option<crate::frame::Frame>) -> Option<Resume> {
     let Some(frame) = frame else { return resume };
-    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, place: None, shut: false, to: None };
+    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, full: false, place: None, shut: false, to: None };
     let resume = resume.unwrap_or(opened);
-    Some(Resume { place: resume.place.or(frame.place), ..resume })
+    Some(Resume { maximized: resume.maximized || resume.full && frame.maximized, place: resume.place.or(frame.place), ..resume })
   }
 
   fn save(app: &AppHandle, focus: bool, to: &str) {
-    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), ..Self::of(app.get_webview_window(crate::MAIN).as_ref(), focus) };
+    let main = app.get_webview_window(crate::MAIN);
+    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), ..Self::of(main.as_ref(), focus) };
+    let resume = if main.is_some_and(|w| w.is_fullscreen().unwrap_or(false)) { resume.filled() } else { resume };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
       let _ = std::fs::write(Self::file(&shell(app).dir), bytes);
     }
+  }
+
+  /// With a screen to itself. How it is under that, its last frame knows: what it says now is the screen's.
+  fn filled(self) -> Resume {
+    Resume { full: true, maximized: false, place: None, ..self }
   }
 
   /// The version that was to be installed when this app, still the old one, started again.
@@ -236,6 +246,24 @@ impl Resume {
     if self.minimized {
       let _ = window.minimize();
     }
+  }
+
+  /// A screen to itself again. A Mac shows such a window at once, so after an update nobody asked for it waits until
+  /// the person comes to it.
+  pub fn fill(&self, window: &tauri::WebviewWindow) {
+    if !self.full {
+      return;
+    }
+    if self.focus && !self.minimized {
+      let _ = window.set_fullscreen(true);
+      return;
+    }
+    let (waits, filled) = (std::sync::atomic::AtomicBool::new(true), window.clone());
+    window.on_window_event(move |event| {
+      if matches!(event, tauri::WindowEvent::Focused(true)) && waits.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let _ = filled.set_fullscreen(true);
+      }
+    });
   }
 }
 
@@ -538,6 +566,18 @@ mod tests {
     assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.2"), None);
     // Written by a version that did not say it.
     assert_eq!(read("").failed("0.3.0"), None);
+  }
+
+  #[test]
+  fn a_window_with_a_screen_to_itself_has_it_again_and_its_own_place_under_it() {
+    let saved: Resume = serde_json::from_str(r#"{"open":true,"focus":true,"minimized":false,"maximized":true,"place":[0,0,2560,1440]}"#).unwrap();
+    assert!(!saved.full);
+    let kept = |maximized| Some(crate::frame::Frame { maximized, place: Some((100, 80, 1400, 900)), scale: 1.0 });
+    let back = serde_json::from_slice(&serde_json::to_vec(&saved.filled()).unwrap()).unwrap();
+    let back = Resume::with(Some(back), kept(false)).unwrap();
+    assert!(back.full && !back.maximized);
+    assert_eq!(back.place, Some((100, 80, 1400, 900)));
+    assert!(Resume::with(Some(back), kept(true)).unwrap().maximized);
   }
 
   #[test]

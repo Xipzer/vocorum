@@ -552,6 +552,7 @@ fn build_main(home: &Home) -> tauri::Result<()> {
     if resume.kept_back() {
       let _ = window.show();
     }
+    resume.fill(&window);
   }
   page_made(&window);
   #[cfg(desktop)]
