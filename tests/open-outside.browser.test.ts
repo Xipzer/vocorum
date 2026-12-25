@@ -84,6 +84,14 @@ test.skipIf(!behaviour)('the desktop app: View whole file goes to the browser, b
     expect(await p.locator(`#m-${files}`).getByRole('link', { name: 'View whole file' }).getAttribute('href')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/notes\.txt/)
     await p.locator(`#m-${files} .media-open`).first().click()
     expect(await p.getByRole('link', { name: 'Open in browser' }).getAttribute('href')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/dawn\.png/)
+    // Pressed, each asks for a window there, which the app hands to the browser. What the app saves is asked for at its own address.
+    await p.context().route('https://hub.invalid/**', (r) => r.fulfill({ body: '' }))
+    const opens = async (name: string) => { const [there] = await Promise.all([p.waitForEvent('popup'), p.getByRole('link', { name }).first().click()]); await there.waitForLoadState(); const url = there.url(); await there.close(); return url }
+    expect(await opens('Open in browser')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/dawn\.png/)
+    await p.keyboard.press('Escape')
+    await p.locator('.lightbox').waitFor({ state: 'detached' })
+    expect(await opens('View whole file')).toMatch(/^https:\/\/hub\.invalid\/attachments\/\d+\/notes\.txt/)
+    expect(await p.locator('.copy-notice').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 
