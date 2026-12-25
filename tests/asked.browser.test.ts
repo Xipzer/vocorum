@@ -54,10 +54,14 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await p.locator('.asked-row', { hasText: 'A second gate' }).locator('.st').getAttribute('class')).toBe('st idle')
     // The rows' words are not cut at the panel's edge.
     expect(await p.locator('.agents-panel .panel-body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
-    const row = p.locator('.asked-row', { hasText: 'an hour earlier' }), top = await row.evaluate((e) => e.getBoundingClientRect().top)
+    const row = p.locator('.asked-row', { hasText: 'an hour earlier' }), at = () => row.evaluate((e) => e.getBoundingClientRect().top)
+    // The menu is still on its way to the height of the list that came.
+    await row.scrollIntoViewIfNeeded()
+    await expect.poll(async () => { const was = await at(); await p.waitForTimeout(120); return (await at()) - was }).toBe(0)
+    const top = await at()
     await press(row.getByRole('button', { name: /^Done: / }))
     await expect.poll(() => row.innerText()).toContain('Your own word')
-    expect(await row.evaluate((e) => e.getBoundingClientRect().top)).toBe(top)
+    expect(await at()).toBe(top)
     await press(row.getByRole('button', { name: /^Still open: / }))
     await row.getByRole('button', { name: /^Done: / }).waitFor()
     expect(said).toEqual([['s1:2', 'done'], ['s1:2', 'open']])
