@@ -813,7 +813,7 @@ export function Composer({
   const [slashClosed, setSlashClosed] = useState<string | null>(null)
   // A "/name" sent that ran nothing: before the bot's commands came (it runs when they come), or a
   // name no command has (said so; the same send again posts it as a message).
-  const [heldName, setHeldName] = useState<{ name: string; why: 'loading' | 'unknown' } | null>(null)
+  const [heldName, setHeldName] = useState<{ name: string; text: string; why: 'loading' | 'unknown' } | null>(null)
   // Where the thread takes it, how a message reaches its agent (SendWay.tsx): a plain send
   // interrupts, as it always has; the send button offers queue and fork (SendChoices.tsx).
   // Offered in this thread (whether or not its agent works), and working now.
@@ -1466,14 +1466,15 @@ export function Composer({
       : [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))], slashQuery, appOf)
     : [], slashQuery)
   const exactCommand = (name: string) => [...own, ...withSubcommands(commands.filter(c => !reservedInvite(c.name)))].find((c) => c.name === name && (!typedInvite || c === inviteCommand))
-  const named = heldName && text.trim() === `/${heldName.name}` ? heldName : null
+  const named = heldName && !command && text === heldName.text ? heldName : null
   useEffect(() => {
     if (heldName && !named) setHeldName(null)
   }, [heldName, named])
   useEffect(() => {
     if (named?.why !== 'loading' || !commands.length) return
-    const known = exactCommand(named.name)
-    setHeldName(known ? null : { name: named.name, why: 'unknown' })
+    // The words of one he was filling in: it is there again by itself, for him to run (SlashCommand.tsx).
+    const known = keptCommand(channelId, text) ? undefined : exactCommand(named.name)
+    setHeldName(known ? null : { ...named, why: 'unknown' })
     if (known) chooseCommand(known)
   }, [named, commands])
   const token = tokenAt(text, caret.start)
@@ -2090,12 +2091,14 @@ export function Composer({
     // An exact command name runs, the list put away or not; never a message. Before the bot's
     // commands have come (a fresh install: "/login" went as text), it waits for them. A name no
     // command has is said so; sent again, it goes as a message.
-    const name = !uploads.length && /^\/([\w-]+)$/.exec(text.trim())?.[1]
+    // So with the words of a command he was filling in, where that command is not here.
+    const kept = keptCommand(channelId, text)
+    const name = kept?.name ?? (!uploads.length && /^\/([\w-]+)$/.exec(text.trim())?.[1])
     if (name) {
-      const known = exactCommand(name)
+      const known = !kept && exactCommand(name)
       if (known) return chooseCommand(known)
-      if (botHere && !commands.length) return setHeldName({ name, why: 'loading' })
-      if (named?.why !== 'unknown') return setHeldName({ name, why: 'unknown' })
+      if (botHere && !commands.length) return setHeldName({ name, text, why: 'loading' })
+      if (named?.why !== 'unknown') return setHeldName({ name, text, why: 'unknown' })
       setHeldName(null)
     }
     if (localInput) return
@@ -2352,7 +2355,7 @@ export function Composer({
         {press?.late && <div className="footer-line" data-row-action="" role="status"><span>Sends after the message above</span></div>}
         {named && (
           <div className="footer-line" data-row-action="" role="status">
-            <span>{named.why === 'loading' ? `Commands are loading. /${named.name} runs when they come.` : `No command is called /${named.name} here. Send again to post it as a message.`}</span>
+            <span>{named.why === 'loading' ? `Commands are loading.${keptCommand(channelId, text) ? '' : ` /${named.name} runs when they come.`}` : `No command is called /${named.name} here. Send again to post it as a message.`}</span>
           </div>
         )}
         {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}

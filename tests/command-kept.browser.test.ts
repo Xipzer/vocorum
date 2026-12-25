@@ -141,3 +141,43 @@ test.skipIf(!behaviour)('one that was changed after a run without an answer stil
     await expect.poll(() => p.getByText(/may have run/).count()).toBe(1)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('it is there again as the command after the bot has registered its commands anew, as it does at each start', async () => {
+  const room = await f.demo.kimaki.threads.create({ name: 'Room of a bot that starts again' }), p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${room.id}`)
+    await box(p).waitFor()
+    const words = await fill(p, 'half of')
+    await go(p, other)
+    const all = f.demo.kimaki.client.application!.commands, { guildId } = f.demo.kimaki
+    const ids = async () => (await all.fetch({ guildId, force: true })).map((c) => `${c.name} ${c.id}`).sort()
+    const were = await ids()
+    await all.set([...(await all.fetch({ guildId })).values()].map((c) => c.toJSON() as import('discord.js').ApplicationCommandDataResolvable), guildId)
+    expect(await ids()).toEqual(were)
+    await p.reload()
+    await go(p, room.id)
+    await p.locator('.slash-command').waitFor()
+    expect(await box(p).inputValue()).toBe(words)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the words of a command that the bot has no more are not posted as a message without a word', async () => {
+  const room = await f.demo.kimaki.threads.create({ name: 'Room of a command that went' }), p = await f.page('desktop')
+  const all = f.demo.kimaki.client.application!.commands, { guildId } = f.demo.kimaki
+  const mine = async () => (await room.messages.fetch({ limit: 20 })).filter((m) => m.content.startsWith('/pass')).size
+  try {
+    await f.go(p, `#/c/${room.id}`)
+    await box(p).waitFor()
+    const words = await fill(p, 'half of')
+    await go(p, other)
+    await all.delete((await all.fetch({ guildId, force: true })).find((c) => c.name === 'pass')!.id, guildId)
+    await p.reload()
+    await go(p, room.id)
+    await expect.poll(() => box(p).inputValue()).toBe(words)
+    await box(p).press('Enter')
+    await p.getByText('No command is called /pass here. Send again to post it as a message.').waitFor()
+    expect([await box(p).inputValue(), await mine()]).toEqual([words, 0])
+    await box(p).press('Enter')
+    await expect.poll(mine).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
