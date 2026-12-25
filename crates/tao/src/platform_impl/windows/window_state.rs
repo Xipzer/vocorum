@@ -357,8 +357,13 @@ impl WindowFlags {
       }
     }
 
+    // Shown while it is minimized: it goes to the taskbar without having been open (below).
+    let to_taskbar = !old.contains(WindowFlags::VISIBLE)
+      && new.contains(WindowFlags::VISIBLE | WindowFlags::MINIMIZED);
+
     // Skip this if the window is hidden or the window will flash
     if new.contains(WindowFlags::VISIBLE)
+      && !to_taskbar
       && (diff.contains(WindowFlags::MAXIMIZED) || new.contains(WindowFlags::MAXIMIZED))
     {
       unsafe {
@@ -374,14 +379,18 @@ impl WindowFlags {
 
     // Minimize operations should execute after maximize for proper window animations
     if diff.contains(WindowFlags::MINIMIZED) {
-      unsafe {
-        let _ = ShowWindow(
-          window,
-          match new.contains(WindowFlags::MINIMIZED) {
-            true => SW_MINIMIZE,
-            false => SW_RESTORE,
-          },
-        );
+      // A hidden window is minimized once it is shown: `SW_MINIMIZE` would show it now.
+      let waits = new.contains(WindowFlags::MINIMIZED) && !new.contains(WindowFlags::VISIBLE);
+      if !waits && !to_taskbar {
+        unsafe {
+          let _ = ShowWindow(
+            window,
+            match new.contains(WindowFlags::MINIMIZED) {
+              true => SW_MINIMIZE,
+              false => SW_RESTORE,
+            },
+          );
+        }
       }
 
       diff.remove(WindowFlags::MINIMIZED);
@@ -455,7 +464,9 @@ impl WindowFlags {
 
     // This needs to be after the `SetWindowPos` above or there will be
     // a title bar flicker on undecorated windows's creation
-    if new.contains(WindowFlags::VISIBLE) {
+    if to_taskbar {
+      unsafe { show_minimized(window, new.contains(WindowFlags::MAXIMIZED)) };
+    } else if new.contains(WindowFlags::VISIBLE) {
       unsafe {
         let _ = ShowWindow(
           window,
@@ -478,6 +489,26 @@ impl WindowFlags {
     self.contains(WindowFlags::MARKER_UNDECORATED_SHADOW)
       || self.contains(WindowFlags::MARKER_DECORATIONS)
   }
+}
+
+/// To the taskbar, in front of nothing. Opened from there it is maximized or has the size and place it has now.
+unsafe fn show_minimized(window: HWND, maximized: bool) {
+  let mut placement = WINDOWPLACEMENT {
+    length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+    ..Default::default()
+  };
+  if GetWindowPlacement(window, &mut placement).is_ok() {
+    placement.showCmd = SW_SHOWMINNOACTIVE.0 as u32;
+    placement.flags = if maximized {
+      WPF_RESTORETOMAXIMIZED
+    } else {
+      Default::default()
+    };
+    if SetWindowPlacement(window, &placement).is_ok() {
+      return;
+    }
+  }
+  let _ = ShowWindow(window, SW_SHOWMINNOACTIVE);
 }
 
 impl CursorFlags {

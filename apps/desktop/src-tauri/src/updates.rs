@@ -187,7 +187,7 @@ impl Resume {
     let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, full: false, place: None, stood: false, shut: false, to: None };
     let resume = resume.unwrap_or(opened);
     let (place, stood) = if resume.place.is_some() { (resume.place, resume.stood) } else { (frame.place, frame.stood) };
-    Some(Resume { maximized: resume.maximized || resume.full && frame.maximized, place, stood, ..resume })
+    Some(Resume { maximized: resume.maximized || (resume.full || resume.minimized) && frame.maximized, place, stood, ..resume })
   }
 
   fn save(app: &AppHandle, focus: bool, to: &str) {
@@ -227,14 +227,21 @@ impl Resume {
     self.place.filter(|_| self.returns() && !self.maximized).map(|(x, y, ..)| (x, y))
   }
 
-  /// Windows cannot make a window that has a least size and fills the screen: setting the one ends the other. So that one is
-  /// shown once `apply` has made it fill the screen.
+  /// Shown once `apply` has made it as it was. One that was minimized would stand open until its page is made. And Windows
+  /// cannot make a window that has a least size and fills the screen: setting the one ends the other.
   pub fn kept_back(&self) -> bool {
-    cfg!(windows) && self.maximized && !self.minimized
+    self.minimized && !cfg!(target_os = "macos") || self.maximized && cfg!(windows)
+  }
+
+  /// Whether it is made as a window that takes the keyboard. On Linux one in the taskbar takes none until it is opened, and
+  /// then has to: made without, it says that it wants none until it has first drawn.
+  pub fn takes_keys(&self) -> bool {
+    self.focus || self.minimized && cfg!(target_os = "linux")
   }
 
   /// The window to be made as this one was. Its size and place are kept in pixels, the builder takes them in the
-  /// screen's own measure; `apply` puts right what two screens of different measure leave.
+  /// screen's own measure; `apply` puts right what two screens of different measure leave. One that fills the screen is
+  /// given its own place first: X11 has no other way to say it, and a window manager that forgets it (WSLg's) cannot be told.
   pub fn place<'a, M: tauri::Manager<tauri::Wry>>(&self, app: &AppHandle, builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, M>) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, M> {
     let builder = if self.kept_back() { builder.visible(false) } else { builder.maximized(self.maximized) };
     let Some((x, y, width, height)) = self.place else { return builder };
@@ -599,6 +606,18 @@ mod tests {
     let back = Resume::with(Some(saved), kept(false)).unwrap();
     assert_eq!((back.place, back.stood), (Some((5, 6, 700, 800)), true));
     assert!(Resume::with(None, kept(true)).unwrap().stood);
+  }
+
+  #[test]
+  fn a_minimized_window_is_never_seen_open_and_opens_from_the_taskbar_as_it_was() {
+    let saved = || serde_json::from_str::<Resume>(r#"{"open":true,"focus":false,"minimized":true,"maximized":false,"place":null}"#).unwrap();
+    let kept = |maximized| Some(crate::frame::Frame { maximized, place: Some((100, 80, 1400, 900)), scale: 1.0, stood: true });
+    // In the taskbar a window does not say that it fills the screen, nor its place: its last frame does.
+    let (large, own) = (Resume::with(Some(saved()), kept(true)).unwrap(), Resume::with(Some(saved()), kept(false)).unwrap());
+    assert!(large.minimized && large.maximized && own.minimized && !own.maximized);
+    assert_eq!((large.place, own.place), (Some((100, 80, 1400, 900)), Some((100, 80, 1400, 900))));
+    assert_eq!((large.kept_back(), own.kept_back()), (!cfg!(target_os = "macos"), !cfg!(target_os = "macos")));
+    assert_eq!(own.takes_keys(), cfg!(target_os = "linux"));
   }
 
   #[test]

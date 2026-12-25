@@ -1,7 +1,7 @@
 # Changes to tao since 0.37.3
 
 This copy of tao (Tauri Programme and the winit contributors, Apache-2.0) is the crates.io release 0.37.3 without its
-examples, with one change taken from tao 0.38.0 and eight of our own.
+examples, with one change taken from tao 0.38.0 and nine of our own.
 
 - `src/platform_impl/ios/app_state.rs` and `scene.rs`: a link that starts an app which declares a scene reaches it
   (upstream `03cdd986`, pull request 1376). In 0.37.3 that link was lost.
@@ -19,6 +19,9 @@ examples, with one change taken from tao 0.38.0 and eight of our own.
   offer it upstream or carry it over before this folder goes.
 - `src/platform_impl/windows/window_state.rs`: a window shown maximized is not hidden and shown again a few milliseconds
   later. Ours; offer it upstream or carry it over before this folder goes.
+- The same file and `event_loop.rs`: a hidden window that is minimized and then shown goes to the taskbar at once, in front
+  of nothing, and is maximized or has its own size and place when it is opened from there. It was shown open first, and one
+  that is not to take the keyboard stayed open. Ours too, likewise.
 - `src/platform_impl/linux/window.rs`: on X11 a window made maximized is so from the start, not small first and large once
   it has been shown. Under Wayland it stays as it was, which guards against an error there. Ours; offer it upstream or
   carry it over before this folder goes.

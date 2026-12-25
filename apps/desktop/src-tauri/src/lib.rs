@@ -524,7 +524,7 @@ fn build_main(home: &Home) -> tauri::Result<()> {
   // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
   let builder = builder
-    .focused(data_dir().is_none() && resume.as_ref().is_none_or(|r| r.focus))
+    .focused(data_dir().is_none() && resume.as_ref().is_none_or(|r| r.takes_keys()))
     .inner_size(1180.0, 780.0)
     .min_inner_size(380.0, 520.0);
   // The page draws Discord's 32px title bar (TitleBar.tsx): macOS keeps its traffic

@@ -1181,7 +1181,14 @@ unsafe fn public_window_callback_inner<T: 'static>(
           .contains(WindowFlags::MARKER_RETAIN_STATE_ON_SIZE)
         {
           let maximized = wparam.0 == win32wm::SIZE_MAXIMIZED as _;
-          w.set_window_flags_in_place(|f| f.set(WindowFlags::MAXIMIZED, maximized));
+          let open = wparam.0 != win32wm::SIZE_MINIMIZED as _;
+          w.set_window_flags_in_place(|f| {
+            f.set(WindowFlags::MAXIMIZED, maximized);
+            // Opened again by another way than `SC_RESTORE`: shown later, it must not go to the taskbar.
+            if open {
+              f.remove(WindowFlags::MINIMIZED);
+            }
+          });
         }
       }
 
