@@ -258,6 +258,54 @@ html[data-still],
     inset: min(0px, calc((100% - 44px) / 2));
     z-index: -1;
   }
+  /* So too: a sign-in page's links, a thread page's "Thread in #name" and a page's two views. */
+  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment) {
+    position: relative;
+    isolation: isolate;
+  }
+  :where(button.login-help, .channel-page-kind > .link-button, .us-views > .segment)::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    z-index: -1;
+  }
+  /* The apps under the command list: 32 round and 8 apart, they tile sideways. */
+  .commands-tab::before {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+  }
+  /* A reply's line lies on the message box: its buttons reach up over the chat, not down over the words. */
+  .reply-bar > button {
+    position: relative;
+  }
+  .reply-bar > button::before {
+    content: '';
+    position: absolute;
+    inset: -16px -10px -6px;
+  }
+  .reply-bar > .reply-ping::before {
+    inset-inline: 0;
+  }
+  /* A forum's tags wrap in a post's own form: 32 drawn, and lines 12 apart tile at 44. */
+  button.forum-tag {
+    position: relative;
+    height: 32px;
+    padding-inline: 12px;
+    border-radius: 16px;
+  }
+  button.forum-tag::before {
+    content: '';
+    position: absolute;
+    inset: -7px -3px;
+  }
+  .forum-tags {
+    row-gap: 12px;
+  }
+  .forum-filter > .forum-tags {
+    padding-block: 6px;
+    margin-block: -6px;
+  }
   /* The channel page's topic line clips its own words (three lines at most), so it cannot reach out,
      and the tabs start right under it: it takes its room above itself, over the channel's name and
      kind (which open nothing), and gives the same back, so nothing moves. */

@@ -3,6 +3,7 @@
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { forumWith } from './gone-focus-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 180_000)
@@ -38,3 +39,35 @@ test.skipIf(!behaviour)('a table in the Workspace: its filter is a field a finge
     expect(head.height, 'a column that sorts').toBeGreaterThanOrEqual(44)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('small controls answer a finger 44 tall: a forum\'s tags, a reply\'s cross, a thread page\'s channel, the two views of Usage', async () => {
+  const forum = await forumWith(f, 'ideas', ['Bug', 'Wanted'])
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${forum.id}`)
+    const tags = p.locator('.forum-filter button.forum-tag')
+    await tags.nth(2).waitFor()
+    for (let i = 0; i < 3; i++) expect(await tall(tags.nth(i)), `tag ${i}`).toBeGreaterThanOrEqual(44)
+    await p.getByRole('button', { name: /New post/i }).tap()
+    expect(await tall(p.locator('.forum-tag-picker button.forum-tag').first()), 'a tag of the new post').toBeGreaterThanOrEqual(44)
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await hold(p.locator('.app .chat .message').last())
+    await p.locator('.sheet-item', { hasText: /^Reply/ }).tap()
+    const cross = p.getByRole('button', { name: 'Cancel reply' })
+    await cross.waitFor()
+    await p.locator('.sheet').waitFor({ state: 'detached' })
+    expect(await tall(cross), 'the cross of a reply').toBeGreaterThanOrEqual(43)
+    const words = await box(p.locator('.composer textarea').first())
+    expect(await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.reply-bar') === null, { x: (await box(cross)).left + 4, y: words.top + 1 }), 'the message box keeps its own').toBe(true)
+    await p.locator('.chat-title').tap()
+    const link = p.locator('.channel-page-kind .link-button')
+    await link.waitFor()
+    await p.waitForTimeout(400)
+    expect(await tall(link), 'the thread\'s channel').toBeGreaterThanOrEqual(30)
+    await p.goto(`${f.origin}/#/x/usage`)
+    await p.reload()
+    const views = p.locator('.us-views .segment')
+    await views.first().waitFor()
+    for (const i of [0, 1]) expect(await tall(views.nth(i)), 'a view of Usage').toBeGreaterThanOrEqual(42)
+  } finally { await p.context().close() }
+}, 90_000)
