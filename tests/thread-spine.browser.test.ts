@@ -164,14 +164,14 @@ test.skipIf(!behaviour)('a computer: a private channel\'s header draws its glyph
 
 test.skipIf(!behaviour)('a computer: the header\'s buttons are Discord\'s in Discord\'s order, then ours, then search', async () => {
   const p = await f.page('desktop')
-  // A session thread under #kimaki has every one of them (its Workspace and Linked sessions too).
+  // A session thread under #kimaki has every one of them (its Workspace too); Linked sessions is under More.
   await f.go(p, `#/c/${started}`)
   await p.locator('.chat-header .chat-actions .search-field').first().waitFor()
   const order = await p.locator('.chat-header .chat-actions').first().evaluate((bar) =>
     [...bar.querySelectorAll<HTMLElement>('button, a')]
       .filter((el) => el.getBoundingClientRect().width > 0 && !el.parentElement?.closest('.search-field'))
       .map((el) => (el.matches('.search-field') ? 'Search' : (el.getAttribute('aria-label') ?? '').replace(/:.*/, ''))))
-  expect(order).toEqual(['Threads', 'Notification Settings', 'Pinned Messages', 'Members', 'Workspace', 'Linked sessions', 'More', 'Search'])
+  expect(order).toEqual(['Threads', 'Notification Settings', 'Pinned Messages', 'Members', 'Workspace', 'More', 'Search'])
   await p.context().close()
 }, 60_000)
 

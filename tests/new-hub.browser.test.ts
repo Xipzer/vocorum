@@ -26,7 +26,10 @@ test.skipIf(!behaviour)('computer, its owner: no agent to list, link or feed; Ag
     await general(p)
     const header = p.locator('.chat-header')
     await header.getByRole('button', { name: 'Members' }).waitFor()
-    expect(await header.getByRole('button', { name: /^Linked sessions/ }).count()).toBe(0)
+    await header.getByRole('button', { name: 'More', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
+    expect(await p.getByRole('menuitem', { name: /^Linked sessions/ }).count()).toBe(0)
+    await p.keyboard.press('Escape')
     for (const [name, tab, title] of [['Agents', 'Failed', 'No agents yet'], ['Machines', 'Logs', 'No machines yet']] as const) {
       await p.getByRole('button', { name, exact: true }).click()
       await p.getByRole('tab', { name: tab }).click()

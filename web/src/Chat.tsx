@@ -2811,8 +2811,9 @@ export function Chat({
           : []) as SheetAction[],
         schedulesOn && !guest ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, leads: true, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
-          // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && !guest && folded() ? [...(onWorkspace && isDesktop() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }])] : []),
+          // In a narrow header this leaves the toolbar for this menu, so the title keeps room.
+          ...(!dm && !guest && onWorkspace && isDesktop() && folded() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []),
+          ...(!dm && !guest && !noAgents ? [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
@@ -4151,12 +4152,6 @@ export function Chat({
               </button>
             )}
             {workspaceButton('desk-only fold')}
-            {!dm && !noAgents && !guest && (
-              <button className={`icon-button desk-only fold${linkCount ? ' with-count' : ''}`} onClick={onLinks} aria-pressed={open === 'links'} aria-label={`Linked sessions: ${linkCount}`} title="Linked sessions: agents this one works with">
-                <Icon name="linked" />
-                {linkCount > 0 && <span className="num">{linkCount}</span>}
-              </button>
-            )}
             <button className={`icon-button desk-only${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
               <Icon name="more" />
             </button>

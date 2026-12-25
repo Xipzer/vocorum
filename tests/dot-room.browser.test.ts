@@ -78,7 +78,10 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await whole('agents', 2)
     // The sessions it works with, in their drawer.
     await p.evaluate((to) => { location.hash = to }, `#/c/${id}`)
-    if (mode === 'desktop') await press(p.getByRole('button', { name: /^Linked sessions: [1-9]/ }))
+    if (mode === 'desktop') {
+      await press(p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }))
+      await press(p.getByRole('menuitem', { name: /^Linked sessions \([1-9]/ }))
+    }
     else {
       await press(p.locator('.chat-header .chat-title'))
       await press(p.getByRole('button', { name: 'More options' }))

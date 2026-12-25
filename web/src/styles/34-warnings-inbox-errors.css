@@ -46,16 +46,9 @@
 @media (pointer: coarse) {
   .user-panel > .icon-button > .count-badge { left: calc(50% + 8px); top: calc(50% + 2px); }
 }
-/* Icons never squash when a narrow header shrinks a counted button. */
+/* Icons never squash when a narrow header shrinks a button. */
 .icon-button > svg {
   flex: none;
-}
-.icon-button.with-count {
-  flex: none;
-  width: auto;
-  min-width: 32px;
-  padding: 0 6px;
-  gap: 4px;
 }
 
 /* Errors: a bot message that starts with a cross reads red; when it still needs you

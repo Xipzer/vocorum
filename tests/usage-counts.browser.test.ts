@@ -174,7 +174,7 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
         await item(/^Scheduled/).click()
         await page.locator('.agents-panel .scheduled-list').waitFor()
       }),
-      panel('Linked sessions', 'links', () => head(/^Linked sessions/).click()),
+      panel('Linked sessions', 'links', async () => { await head('More').click(); await item(/^Linked sessions/).click() }),
       panel('Services in Machines', 'services', async () => {
         await openMachines(page)
         const machines = page.locator('.machines-panel')

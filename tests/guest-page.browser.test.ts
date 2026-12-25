@@ -165,7 +165,7 @@ check('nothing is offered that the hub refuses him: the window, a message, a thr
   const { p, refused } = await guest('desktop', { at: `c/${f.demo.thread.id}` })
   await p.locator('.chat-history').getByText('Found it').waitFor()
   const window = await offered(p)
-  for (const gone of ['Threads', 'Pinned Messages', 'Members', 'Workspace', 'Linked sessions: 0', 'Search messages', 'Agents', 'Machines', 'Inbox', 'Add reaction', 'Filter threads by status']) expect(window).not.toContain(gone)
+  for (const gone of ['Threads', 'Pinned Messages', 'Members', 'Workspace', 'Search messages', 'Agents', 'Machines', 'Inbox', 'Add reaction', 'Filter threads by status']) expect(window).not.toContain(gone)
   expect(window.filter((w) => w.startsWith('Change '))).toEqual([])
   // The agent's question is content: what could be answered stands there as words.
   const question = p.locator('.message', { hasText: 'Which strategy' })

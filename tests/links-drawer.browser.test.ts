@@ -53,6 +53,7 @@ const QUIET = 'Release notes page'
 const NO_REPLY = 'Bump the bot SDK'
 const UNANSWERED = 'Session export format'
 
+let typing: ReturnType<typeof setInterval> | undefined
 beforeAll(async () => {
   if (!ready) return
   fs.mkdirSync(shots, { recursive: true })
@@ -112,7 +113,9 @@ beforeAll(async () => {
   await say(UNANSWERED, 10, `Export format settled. Can ${link(HUB)} drop the CSV option from the checklist?\n${FOOTER}`)
   vi.useRealTimers()
   // A step from 19 minutes ago is history. Signal that the agent is still active.
+  // Said again while the tests run: it lasts ten seconds, and a busy machine takes longer to get to the drawer.
   await made[WORKS]!.sendTyping()
+  typing = setInterval(() => void made[WORKS]!.sendTyping().catch(() => {}), 4000)
   for (const id of Object.values(ids)) await hub.sessions.recompute(id).catch(() => {})
   const read = await hub.twin.prisma.channel.findMany({ where: { guildId }, select: { id: true, lastMessageId: true } })
   await hub.store.markRead(owner, read.flatMap((c): Array<[string, string]> => (c.lastMessageId ? [[c.id, c.lastMessageId]] : [])))
@@ -132,6 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ready) return
+  clearInterval(typing)
   await browser?.close()
   await bot?.destroy()
   await hub?.stop()
@@ -148,10 +152,12 @@ async function openDrawer(p: Page, phone = false) {
     await p.getByRole('button', { name: 'More options' }).tap()
     await p.locator('.sheet-item', { hasText: 'Linked sessions' }).tap()
   } else {
-    const button = p.getByRole('button', { name: /^Linked sessions: [1-9]/ })
-    await button.waitFor({ timeout: 15_000 })
-    // A jump from the drawer can leave it open: the button would close it.
-    if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click()
+    await p.locator('.composer textarea').first().waitFor({ timeout: 15_000 })
+    // A jump from the drawer can leave it open: the row would close it.
+    if (!(await drawer(p).count())) {
+      await p.locator('.chat-header').getByRole('button', { name: 'More', exact: true }).click()
+      await p.getByRole('menuitem', { name: /^Linked sessions \([1-9]/ }).click()
+    }
   }
   await drawer(p).locator('.link-item').nth(5).waitFor({ timeout: 15_000 })
   await p.waitForTimeout(300)

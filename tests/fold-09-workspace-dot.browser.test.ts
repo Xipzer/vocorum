@@ -57,13 +57,11 @@ test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone a
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('on a wide header the Workspace and the linked sessions can be seen', async () => {
+test.skipIf(!behaviour)('on a wide header the Workspace can be seen', async () => {
   const p = await f.page({ width: 1440, height: 900 })
   await f.go(p, thread())
   await p.locator('.composer textarea').waitFor()
-  for (const name of [/^Workspace/, /^Linked sessions/]) {
-    await expect.poll(() => p.locator('.chat-header').getByRole('button', { name }).evaluateAll((all) => all.some((el) => el.checkVisibility({ opacityProperty: true })))).toBe(true)
-  }
+  await expect.poll(() => p.locator('.chat-header').getByRole('button', { name: /^Workspace/ }).evaluateAll((all) => all.some((el) => el.checkVisibility({ opacityProperty: true })))).toBe(true)
   await p.context().close()
 }, 30_000)
 
