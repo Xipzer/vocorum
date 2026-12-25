@@ -53,7 +53,11 @@ async fn places(hint: Option<&str>, known: Option<&HubConfig>) -> Vec<(String, u
     // "myhub", "myhub:47080", or an address; a typed setup address works too.
     let hint = hint.trim_start_matches("http://").trim_start_matches("https://").split('/').next().unwrap_or("").to_string();
     match hint.rsplit_once(':').and_then(|(h, p)| p.parse::<u16>().ok().map(|p| (h.to_string(), p))) {
-      Some((host, port)) if !host.contains(':') => add(host, port),
+      // The port he knows may be the one the hub itself is on, as his browser shows it.
+      Some((host, port)) if !host.contains(':') => {
+        add(host.clone(), port);
+        add(host, HTTP_PORT);
+      }
       _ => add(hint, HTTP_PORT),
     }
   }
@@ -316,6 +320,8 @@ mod tests {
     assert_eq!(p.first().unwrap(), &("myhub".to_string(), 47999));
     let p = places(Some("http://10.0.0.2:47080/?code=X"), None).await;
     assert_eq!(p.first().unwrap(), &("10.0.0.2".to_string(), 47080));
+    let p = places(Some("https://myhub:47443/"), None).await;
+    assert_eq!(p[..2], [("myhub".to_string(), 47443), ("myhub".to_string(), 47080)]);
   }
 
   #[tokio::test]
