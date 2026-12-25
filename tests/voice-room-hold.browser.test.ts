@@ -143,6 +143,20 @@ for (const view of ['phone', 'computer'] as const) {
     await says('')
     await hold.waitFor({ state: 'detached' })
     expect(await box(controls)).toEqual(before)
+    // His turn ended as he pressed Hold: nothing is held, and his microphone is as it was before the press.
+    for (const was of ['Mute', 'Unmute']) {
+      if (await mic.getAttribute('aria-label') !== was) await mic.click()
+      await says('Move the hours')
+      await hold.click()
+      await resume.waitFor()
+      expect(await mic.getAttribute('aria-label')).toBe('Unmute')
+      await sent()
+      await says('')
+      await resume.waitFor({ state: 'detached' })
+      expect(await mic.getAttribute('aria-label')).toBe(was)
+      expect(await sent()).toMatchObject([{ op: 'keep', on: false }, { op: 'state', self_mute: was === 'Unmute' }])
+    }
+    await mic.click()
     await says('Ask about the')
     await hold.click()
     await resume.waitFor()

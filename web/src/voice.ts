@@ -146,10 +146,14 @@ function callClosed(e: Closed, opened: boolean): string | null {
 // the hold ends else (he stops, the line drops, the app is closed), his words go into the message box of the thread or
 // the room, or into `box` (Talk.tsx).
 let heldBox: string | null = null
-export function setHold(on: boolean, box?: string) {
+let mutedBefore = false
+export function setHold(on: boolean, box?: string, to = { mute: on, deaf: on && ui.deaf }) {
   if (!ui.open || ui.open.held === on || session?.ws.readyState !== WebSocket.OPEN) return
-  if (on) heldBox = box ?? ui.channelId
-  set({ open: { ...ui.open, held: on }, mute: on, ...(!on && { deaf: false }) })
+  if (on) {
+    heldBox = box ?? ui.channelId
+    mutedBefore = ui.mute
+  }
+  set({ open: { ...ui.open, held: on }, ...to })
   session.mix.gain.value = ui.deaf ? 0 : 1
   keepHeld()
   session.ws.send(JSON.stringify({ op: 'keep', on }))
@@ -660,8 +664,9 @@ export async function join(channelId: string, meId: string, live?: { title: stri
         // box, and as others may hear him he stays muted.
         if (msg.op === 'open' && msg.text === null) set({ open: null, opens: false })
         else if (msg.op === 'open') {
-          // His turn ended as he pressed Hold: it is sent, nothing is held, and he is not left muted.
-          if (!msg.text) setHold(false)
+          // His turn ended as he pressed Hold: it is sent, nothing is held, and his microphone and sound are as before,
+          // off if he had them off: he pressed nothing.
+          if (!msg.text) setHold(false, undefined, { mute: mutedBefore || ui.deaf, deaf: ui.deaf })
           set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null, opens: true })
           if (ui.open?.held) keepHeld()
         }
