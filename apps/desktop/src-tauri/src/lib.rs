@@ -28,7 +28,6 @@ mod lock;
 mod homes;
 mod hubs;
 mod hub;
-mod kept;
 mod page;
 #[cfg(any(target_os = "ios", test))]
 mod parts;
@@ -40,6 +39,7 @@ mod place;
 mod protocol;
 mod reports;
 mod secrets;
+mod kept;
 mod sites;
 #[cfg(desktop)]
 mod tray_call;
