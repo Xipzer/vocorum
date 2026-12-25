@@ -75,5 +75,8 @@ test('a thread that only asked another one is not that other one', () => {
   const list = threads(['ask the bench thread which colour the bench has', { home: true, last: Date.now() }], ['um go ask whoever does the bench how long it is', { home: true, last: Date.now() }], ['You look after the garden bench', { last: Date.now() }])
   const said = [{ match: 'bench', weight: 1, in: new Map([['1', 5], ['2', 5], ['3', 6]]) }]
   expect(bestMatches('bench guy', list, { said }).filter((m) => m.sure).map((m) => m.id)[0]).toBe('3')
+  // Nor when its agent has given it a name since.
+  const named = list.map((c) => (c.id === '1' ? { ...c, name: 'Bench Colour', before: [c.name] } : c))
+  expect(bestMatches('bench guy', named, { said }).filter((m) => m.sure).map((m) => m.id)[0]).toBe('3')
   expect(found('ask the bench thread which colour the bench has', list)).toEqual(['ask the bench thread which colour the bench has'])
 })
