@@ -117,8 +117,14 @@ test.skipIf(!behaviour)('the next part of a page lets a small question go first,
   try {
     await p.locator('.wsp-coming').getByText(/Loading the page, \d+%/).waitFor()
     await p.route(/\/messages\?/, () => {})
-    const [older] = await Promise.all([p.waitForRequest(/\/messages\?/), p.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop = 0 })])
-    expect(older.url()).toContain('before=')
+    let older = 0
+    p.on('request', (r) => { if (/\/messages\?.*before=/.test(r.url())) older++ })
+    // A list that has just been drawn puts itself at its newest message once more, so one scroll can be undone.
+    await p.locator('.app > .chat .message').first().waitFor()
+    await expect.poll(async () => {
+      await p.locator('.app > .chat .messages').evaluate((el) => { if (el.scrollTop === 0) el.scrollTop = 200; el.scrollTop = 0 })
+      return older
+    }, { interval: 100, timeout: 15_000 }).toBeGreaterThan(0)
     p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(r.url()) })
     // What was on its way comes in; no more is asked for as long as the question may still be answered.
     await p.waitForTimeout(2200)
