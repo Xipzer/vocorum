@@ -52,3 +52,22 @@
     box-shadow: 0 calc(var(--panel-floats) * 12) calc(var(--panel-floats) * 24) rgb(0 0 0 / 0.24);
   }
 }
+/* Under a finger there is no half chat: where the two do not fit side by side, the thread has all of the
+   chat's room, and its X brings the channel back, its draft kept. The chat's own line at its left is 1px of it. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .side-panel.split-panel {
+    --panel-all: calc(100vw - var(--rail-w, 72px) - var(--side-w, var(--sidebar)));
+  }
+  @media (max-width: 1100px) {
+    .side-panel.split-panel {
+      width: var(--panel-all);
+      padding-left: 1px;
+    }
+  }
+  @media (min-width: 1101px) {
+    .side-panel.split-panel {
+      --panel-w: max(clamp(var(--panel-min), var(--panel-room), var(--panel-pref)), min(var(--panel-floats) * 9999, var(--panel-all)));
+      padding-left: var(--panel-floats);
+    }
+  }
+}
