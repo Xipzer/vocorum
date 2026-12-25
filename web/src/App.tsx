@@ -1899,6 +1899,28 @@ function useListSearch(scope: string) {
   return { listRef, query, setQuery, q, composing, composition, rememberPlace }
 }
 
+// A chat opened from somewhere else (a search, a link, a notice, another chat) has its row in the part of the list that is
+// really in sight: its scroll padding is what the user panel covers (03-user-panel.css). The list moves the least it
+// can, so a row he pressed here does not move it, and a server he comes back to stands where he left it.
+function useOpenRowInSight(listRef: RefObject<HTMLDivElement | null>, scope: string, current: string | null, searching: boolean) {
+  const told = useRef(new Map<string, string>())
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!current || told.current.get(scope) === current || !list?.clientHeight) return
+    // A search's results are its own: the list comes back to its place after it.
+    if (searching) return void told.current.set(scope, current)
+    const rows = [...list.querySelectorAll<HTMLElement>(`[data-nav="${CSS.escape(current)}"]`)]
+    if (!rows.length) return
+    told.current.set(scope, current)
+    const view = list.getBoundingClientRect(), style = getComputedStyle(list)
+    const top = view.top + (parseFloat(style.scrollPaddingTop) || 0), bottom = view.bottom - (parseFloat(style.scrollPaddingBottom) || 0)
+    // A favourite has a second row.
+    if (rows.some((row) => { const at = restTop(row); return at >= top - 1 && at + row.offsetHeight <= bottom + 1 })) return
+    const row = rows.at(-1)!
+    scrollList(list, () => row.scrollIntoView({ block: 'nearest', behavior: 'instant' }), row)
+  })
+}
+
 function Sidebar(props: Omit<SidebarProps, 'marks'>) {
   return <SidebarMemo {...props} marks={useMarks()} />
 }
@@ -1935,6 +1957,7 @@ function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onG
   // Threads rise and arrive by themselves: what he is looking at stays where it is.
   useScrollAnchor(listRef, `${scope}:${q}`)
   useRowsGlide(listRef, `${scope}:${q}`)
+  useOpenRowInSight(listRef, scope, current, Boolean(q))
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
