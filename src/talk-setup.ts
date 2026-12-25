@@ -15,8 +15,9 @@ import { promisify } from 'node:util'
 import { readSecret, snowflake, type HubConfig, type HubPaths } from './config.ts'
 import { npmCommand } from './kimaki-setup.ts'
 import { machineTrust } from './machine-trust.ts'
-import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile } from './platform.ts'
-import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, lacksOfBest } from './talk-best.ts'
+import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile, xml } from './platform.ts'
+import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest, lacksOfBest } from './talk-best.ts'
+import { CARD_VOICE_DISK_BYTES } from './talk-card.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { FIRST_VOICE, isKokoro, VOICES, type TalkVoice } from './talk/voices.ts'
 import { writeWhole } from './whole-file.ts'
@@ -96,6 +97,7 @@ const same = (a: string, b: string) => fs.existsSync(a) && fs.readFileSync(a).eq
 const hasPackages = (at: TalkPaths) => same(path.join(at.programs, 'package-lock.json'), path.join(PACKAGES, 'package-lock.json')) && fs.existsSync(path.join(at.programs, 'node_modules/onnxruntime-node'))
 const hasModel = (at: Pick<TalkPaths, 'models'>, m: Fetched) => fs.statSync(path.join(at.models, m.name), { throwIfNoEntry: false })?.size === m.bytes
 
+const hasOwnVoice = (at: Pick<TalkPaths, 'env'>) => !!readEnv(at.env)['VOCORUM_TALK_VOICE']
 export const strengthOf = (at: Pick<TalkPaths, 'strength'>): TalkStrength => (fs.existsSync(at.strength) ? 'best' : 'light')
 
 // --- the voice. What is not here of the others is 0.5 MB each: it comes with a setup or with the choice, and Talk runs
@@ -123,7 +125,7 @@ const PACKAGES_BYTES = 120e6
 /** Bytes that are still to come. */
 export function lacking(at: TalkPaths, strength: TalkStrength): number {
   const light = Object.values(MODELS).reduce((sum, m) => sum + (hasModel(at, m) ? 0 : m.bytes), hasPackages(at) ? 0 : PACKAGES_BYTES)
-  return strength === 'best' ? light + lacksOfBest(at.best) : light
+  return strength === 'best' ? light + lacksOfBest(at.best, hasOwnVoice(at)) : light
 }
 
 /** Why the service cannot run, or null. */
@@ -157,7 +159,11 @@ export function talkSlow({ made, sounds, behind }: Speed): string | null {
 
 export const standsIn = (at: TalkPaths) => (strengthOf(at) === 'best' && fs.existsSync(at.standIn) ? 'Best stopped working on this computer, so Light runs in its place. To try Best again: choose it again.' : null)
 export const runsBest = (at: TalkPaths) => strengthOf(at) === 'best' && fs.existsSync(at.ready) && !fs.existsSync(at.standIn)
-export const roomForBest = (at: TalkPaths, free: number) => (lacksOfBest(at.best) === 0 || free > (lacking(at, 'light') ? COST.diskGb : 0) * 1e9 + (BEST_COST.diskGb + 1) * 1e9 ? null : `Best needs ${BEST_COST.diskGb} GB of disk more than Light, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`)
+export function roomForBest(at: TalkPaths, free: number): string | null {
+  // A Best that is here runs without what its voice needs on the card, whose download asks for its own room.
+  if (hasBest(at.best) && (lacksOfBest(at.best, hasOwnVoice(at)) === 0 || runsBest(at) || free > CARD_VOICE_DISK_BYTES)) return null
+  return free > (lacking(at, 'light') ? COST.diskGb : 0) * 1e9 + (BEST_COST.diskGb + 1) * 1e9 ? null : `Best needs ${BEST_COST.diskGb} GB of disk more than Light, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`
+}
 
 function measured(at: TalkPaths): string | null {
   try {
@@ -168,8 +174,9 @@ function measured(at: TalkPaths): string | null {
 }
 
 /** What is in the way on this computer, in words a person can act on. */
-export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), release = os.release(), free }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; release?: string; free?: number } = {}): string[] {
+export function talkObstacles({ platform = process.platform, arch = process.arch, node = process.versions.node, trustsCerts = typeof tls.setDefaultCACertificates === 'function', glibc = glibcVersion(), cpu = cpuFlags(), memory = os.totalmem(), release = os.release(), chip = os.cpus()[0]?.model ?? '', free }: { platform?: string; arch?: string; node?: string; trustsCerts?: boolean; glibc?: string | null; cpu?: string | null; memory?: number; release?: string; chip?: string; free?: number } = {}): string[] {
   const mac = platform === 'darwin' && arch === 'arm64'
+  if (platform === 'darwin' && !mac && chip.startsWith('Apple')) return ["Talk needs the Node.js made for Apple's chip. This one is made for Intel, and the Mac only translates it. Install the arm64 one from https://nodejs.org, then run this again."]
   if (!mac && (platform !== 'linux' || arch !== 'x64')) return ["Talk is a preview for Linux on a 64-bit Intel or AMD computer, and for a Mac with Apple's own chip (M1 or later). This one cannot run it yet; your phone, tablet and other devices can use it with a hub on one of those."]
   const out: string[] = []
   // Darwin 23 is macOS 14: ONNX Runtime is built for that.
@@ -385,7 +392,7 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
     })
     here += m.bytes
   }
-  const best = strength === 'best' ? lacksOfBest(at.best) : 0
+  const best = strength === 'best' ? lacksOfBest(at.best, hasOwnVoice(at)) : 0
   if (best) {
     say(`Getting what runs on the graphics card (${(best / 1e9).toFixed(1)} GB)`)
     let told = 0
@@ -393,7 +400,7 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
       got((here + bytes) / all)
       const tenth = Math.floor((bytes / best) * 10)
       if (tenth > told && tenth < 10) say(`  ${(told = tenth) * 10}%`)
-    })
+    }, hasOwnVoice(at))
   }
   const styles = VOICES.map(styleOf)
   try {
@@ -435,7 +442,7 @@ export async function talkStop(paths: HubPaths): Promise<string[]> {
     done.push(`The service ${talk.name} is stopped and removed`)
   }
   const agent = launchdFile(talk.name)
-  if (process.platform === 'darwin' && fs.existsSync(agent)) {
+  if (process.platform === 'darwin' && fs.existsSync(agent) && fs.readFileSync(agent, 'utf8').includes(`<string>${xml(at.log)}</string>`)) {
     fs.rmSync(agent)
     done.push(`The service ${launchdLabel(talk.name)} is stopped and removed`)
   }

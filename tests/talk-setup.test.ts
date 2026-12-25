@@ -24,6 +24,7 @@ test('each thing in the way is said in plain words, and nothing on a computer th
   for (const [platform, arch] of [['darwin', 'x64'], ['win32', 'x64'], ['linux', 'arm64']]) expect(talkObstacles({ ...GOOD, platform, arch })[0]).toMatch(/preview for Linux.*Apple's own chip.*your phone/)
   const mac = { ...GOOD, platform: 'darwin', arch: 'arm64', glibc: null, cpu: null, release: '23.0.0' }
   expect(talkObstacles(mac)).toEqual([])
+  expect(talkObstacles({ ...mac, arch: 'x64', chip: 'Apple M2' })).toEqual([expect.stringMatching(/Node\.js made for Apple's chip.*made for Intel/)])
   expect(talkObstacles({ ...mac, release: '22.6.0' })).toEqual(['Talk needs macOS 14 or later.'])
   expect(talkObstacles({ ...mac, free: 1e9 })[0]).toMatch(/1\.0 GB are free/)
   expect(bestObstacle(null, false, 'darwin')).toMatch(/no Best for Apple's chip yet/)
@@ -293,7 +294,13 @@ test('on a Mac its service is taken away too, or launchd would start what is gon
     const agents = path.join(root, 'Library/LaunchAgents')
     fs.mkdirSync(agents, { recursive: true })
     fs.mkdirSync(talkPaths(paths).root, { recursive: true })
-    for (const name of ['dev.vocorum-trial', 'dev.vocorum-trial-talk-preview']) fs.writeFileSync(path.join(agents, `${name}.plist`), '')
+    const runs = (log: string) => { for (const name of ['dev.vocorum-trial', 'dev.vocorum-trial-talk-preview']) fs.writeFileSync(path.join(agents, `${name}.plist`), `<string>${log}</string>`) }
+    // One of another hub, whose folder has the same last name, stays.
+    runs('/elsewhere/trial/talk/talk.log')
+    expect(await talkRemove(null, paths)).toEqual([expect.stringMatching(/is deleted/)])
+    expect(fs.readdirSync(agents)).toHaveLength(2)
+    fs.mkdirSync(talkPaths(paths).root, { recursive: true })
+    runs(talkPaths(paths).log)
     expect(await talkRemove(null, paths)).toEqual([expect.stringMatching(/dev\.vocorum-trial-talk-preview is stopped and removed/), expect.stringMatching(/is deleted/)])
     // The hub's own stays.
     expect(fs.readdirSync(agents)).toEqual(['dev.vocorum-trial.plist'])

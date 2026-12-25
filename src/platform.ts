@@ -232,6 +232,8 @@ export async function removeTask(service: string) {
 
 // --- macOS
 
+/** As a launchd file holds it. */
+export const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 export const launchdLabel = (service: string) => `dev.${service}`
 export const launchdFile = (service: string) => path.join(os.homedir(), `Library/LaunchAgents/${launchdLabel(service)}.plist`)
 
@@ -419,7 +421,6 @@ export async function stopAgent(service: { name: string; pid: string; port: numb
 async function installAgentService(service: AgentService, root: string, keep: boolean): Promise<string> {
   if (process.platform === 'darwin') {
     const file = launchdFile(service.name)
-    const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const args = ['/bin/sh', '-c', `set -a; . "${service.envFile}"; set +a; exec "$0" "$@"`, ...service.command]
     const body = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -21,7 +21,7 @@ const ARCHIVES = [
 ]
 export const CARD_VOICE_BYTES = ARCHIVES.reduce((sum, a) => sum + a.bytes, 0)
 /** Its archives need no room beyond this: each goes once it is unpacked. */
-const DISK_BYTES = 2.4e9
+export const CARD_VOICE_DISK_BYTES = 2.4e9
 /** Free on the card before the voice goes there: what it takes there itself (measured), so that it does not press others out. */
 export const CARD_VOICE_MB = 1_300
 
@@ -45,7 +45,7 @@ export async function fetchCardVoice(best: string, fetchFile: Fetch, got: (bytes
   const part = `${cardVoiceIn(best)}.part`
   fs.mkdirSync(part, { recursive: true })
   const { bavail, bsize } = fs.statfsSync(part)
-  if (bavail * bsize < DISK_BYTES) throw new Error(`the voice needs ${DISK_BYTES / 1e9} GB of disk to run on the graphics card, and ${((bavail * bsize) / 1e9).toFixed(1)} GB are free`)
+  if (bavail * bsize < CARD_VOICE_DISK_BYTES) throw new Error(`the voice needs ${CARD_VOICE_DISK_BYTES / 1e9} GB of disk to run on the graphics card, and ${((bavail * bsize) / 1e9).toFixed(1)} GB are free`)
   let here = 0
   for (const archive of ARCHIVES) {
     const done = path.join(part, `${archive.name}.done`), file = path.join(part, archive.name)

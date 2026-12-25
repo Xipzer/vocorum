@@ -42,13 +42,14 @@ function sizeOf(dir: string): number {
 }
 
 type Fetch = typeof import('./talk-setup.ts').fetchFile
-/** Bytes of BEST_BYTES that are still to come. An installation from before its voice ran on the card has the hearing. */
-export const lacksOfBest = (dir: string) => (hasBest(dir) ? 0 : HEARS_BYTES) + (hasCardVoice(dir) ? 0 : CARD_VOICE_BYTES)
+/** Bytes of BEST_BYTES that are still to come. An installation from before its voice ran on the card has the
+ *  hearing. `own`: a voice server of his own speaks, so the card needs nothing for one. */
+export const lacksOfBest = (dir: string, own = false) => (hasBest(dir) ? 0 : HEARS_BYTES) + (own || hasCardVoice(dir) ? 0 : CARD_VOICE_BYTES)
 /** `got`: bytes that came. Broken off, it goes on where it stopped. */
-export async function fetchBest(dir: string, fetchFile: Fetch, got: (bytes: number) => void): Promise<void> {
+export async function fetchBest(dir: string, fetchFile: Fetch, got: (bytes: number) => void, own = false): Promise<void> {
   const heard = hasBest(dir) ? 0 : HEARS_BYTES
   await fetchHearing(dir, fetchFile, got)
-  await fetchCardVoice(dir, fetchFile, (bytes) => got(heard + bytes))
+  if (!own) await fetchCardVoice(dir, fetchFile, (bytes) => got(heard + bytes))
 }
 async function fetchHearing(dir: string, fetchFile: Fetch, got: (bytes: number) => void): Promise<void> {
   if (hasBest(dir)) return

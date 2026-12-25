@@ -9,7 +9,7 @@ import { deflateRawSync } from 'node:zlib'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { fetchBest, lacksOfBest } from '../src/talk-best.ts'
 import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice, readyCardVoice, startCardVoice } from '../src/talk-card.ts'
-import { talkTerms } from '../src/talk-setup.ts'
+import { lacking, roomForBest, talkTerms } from '../src/talk-setup.ts'
 import { cardFirst } from '../src/talk/card-first.ts'
 import { NO_TELEMETRY } from '../src/talk/libs.ts'
 import { voicePort, type Voice } from '../src/talk/mouth.ts'
@@ -137,6 +137,24 @@ test('started on an installation from before, it asks no address and starts noth
   onTestFinished(() => void vi.unstubAllGlobals())
   await expect(startCardVoice(best, best, asked, asked)).rejects.toThrow('Setup and health offers it')
   expect([asked.mock.calls.length, lacksOfBest(best)]).toEqual([0, CARD_VOICE_BYTES])
+})
+
+test('a voice server of his own needs nothing for the card, and a Best that is here is not refused for want of room', async () => {
+  const root = folder(), best = path.join(root, 'best'), env = path.join(root, 'talk.env')
+  const at = { root, best, env, models: root, programs: root, ready: path.join(root, 'ready'), strength: path.join(root, 'strength'), standIn: path.join(root, 'stand-in') } as Parameters<typeof lacking>[0]
+  const cards = () => lacking(at, 'best') - lacking(at, 'light')
+  expect(roomForBest(at, 4e9)).toMatch(/4\.0 GB are free/)
+  fs.mkdirSync(best)
+  fs.writeFileSync(path.join(best, 'whole-0.3.1'), '')
+  expect([cards(), roomForBest(at, 3e9), roomForBest(at, 2e9)]).toEqual([CARD_VOICE_BYTES, null, expect.stringMatching(/2\.0 GB are free/)])
+  // It runs: what it lacks is an offer.
+  fs.writeFileSync(at.strength, 'best')
+  fs.writeFileSync(at.ready, '')
+  expect(roomForBest(at, 2e9)).toBeNull()
+  fs.rmSync(at.ready)
+  fs.writeFileSync(env, 'VOCORUM_TALK_VOICE=http://127.0.0.1:1/speech?voice=af_heart\n')
+  expect([cards(), roomForBest(at, 1e9)]).toEqual([0, null])
+  await fetchBest(best, () => { throw new Error('not asked for') }, () => {}, true)
 })
 
 test('a voice program that never says it is ready is ended at the limit, and gives back what it holds', async () => {
