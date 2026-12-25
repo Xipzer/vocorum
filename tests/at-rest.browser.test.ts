@@ -34,7 +34,39 @@ describe.skipIf(!behaviour).each(['a channel with cards', 'a chat'])('at rest on
     expect(await drawn(big, ten((i) => say.count(say.thread(i))))).toBe(0)
     expect(await drawn(big, ten((i) => say.thread_update(say.thread(i), { lifecycle: i % 2 ? 'done' : 'live' })))).toBe(0)
   }, 60_000)
+
+  test('a new reading of the services\' memory draws nothing, and one that failed the mark on Machines', async () => {
+    const big = windows[name]!, { p, say } = big, mark = p.locator('.machines-button')
+    await tell(p, [say.services()])
+    expect(await drawn(big, ten(say.services))).toBe(0)
+    expect(await mark.textContent()).toBe('1')
+    const one = say.services()
+    await tell(p, [{ ...one, d: { ...one.d, changed: (one.d['changed'] as Record<string, unknown>[]).slice(0, 1).map((s) => ({ ...s, status: 'failed' })) } }])
+    await expect.poll(() => mark.textContent()).toBe('2')
+    // As it was, for the next.
+    await tell(p, [one])
+  }, 60_000)
+
+  test('a message in a chat that is unread already draws nothing', async () => {
+    const big = windows[name]!, { p, say } = big
+    // The first makes each unread, and is seen.
+    await tell(p, ten((i) => say.message(say.thread(i))))
+    await expect.poll(() => p.locator(`.sidebar [data-nav="${say.thread(1)['id']}"]`).getAttribute('class')).toContain('unread')
+    expect(await drawn(big, ten((i) => say.message(say.thread(i))))).toBe(0)
+  }, 60_000)
 })
+
+test.skipIf(!behaviour)('a chat read on another device is read here at once, and unread again with its next message', async () => {
+  const { p, say } = windows['a chat']!, t = say.thread(2), row = p.locator(`.sidebar [data-nav="${t['id']}"]`)
+  const ack = (m: Told) => ({ t: 'MESSAGE_ACK', d: { channel_id: t['id'], message_id: m.d['id'], manual: false } })
+  for (let i = 0; i < 3; i++) {
+    const m = say.message(t)
+    await tell(p, [m])
+    expect(await row.getAttribute('class')).toMatch(/\bunread\b/)
+    await tell(p, [ack(m)])
+    expect(await row.getAttribute('class')).not.toMatch(/\bunread\b/)
+  }
+}, 60_000)
 
 test.skipIf(!behaviour)('a count draws the card that shows it, and a routine\'s mark its row', async () => {
   const big = windows['a channel with cards']!, { p, say } = big
@@ -48,4 +80,11 @@ test.skipIf(!behaviour)('a count draws the card that shows it, and a routine\'s 
   expect(await row.locator('.channel-routine').count()).toBe(0)
   await tell(p, [say.thread_update(say.thread(1), { lifecycle: 'routine' })])
   await row.locator('.channel-routine').waitFor()
+}, 60_000)
+
+test.skipIf(!behaviour)('a bot that goes on typing in the open chat draws nothing more', async () => {
+  const big = windows['a chat']!, { p, say } = big
+  await tell(p, [say.typing(f.demo.thread as never)])
+  await expect.poll(() => p.locator('.status-line').textContent()).toContain('working')
+  expect(await drawn(big, ten(() => say.typing(f.demo.thread as never)))).toBeLessThan(10)
 }, 60_000)

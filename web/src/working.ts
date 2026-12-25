@@ -16,7 +16,7 @@ import { activityState, isWorking } from './activity.ts'
 import type { SessionState, SessionSummary } from './api.ts'
 import { useFormWaits } from './open-forms.ts'
 import { lastRun } from './run-clock.ts'
-import { authorName, machineOf, store, useAgentName, useStore, useTyping } from './store.ts'
+import { authorName, machineOf, store, useAgentName, userById, useStore } from './store.ts'
 
 // After a bot's typing lapses, how long it still counts, for a signal that comes late.
 export const TYPING_GRACE_MS = 8000
@@ -31,36 +31,34 @@ const seenSince = new Map<string, number>()
 const named = new Set<string>()
 store.onViewerChange(() => { seenSince.clear(); named.clear() })
 
-/** Who types here now: a bot within its window and the grace after it, a person within its window. */
+// A timer set for the end alone would be late after the device slept.
+const LOOK_MS = 1000
+/** The ids of those who type here now, but for himself at another device of his: a bot within its window and the grace after it, a person within its window. */
+function typersNow(channelId: string) {
+  const { state, typing } = store.data, now = performance.now()
+  return Object.entries(typing[channelId] ?? {}).filter(([id, until]) => id !== state?.me.id && until + (state && userById(state.users, id)?.bot ? TYPING_GRACE_MS : 0) > now).map(([id]) => id).join(' ')
+}
+// Drawn again only when who types has changed: a notice comes every few seconds for as long as an agent works.
 function useTypers(channelId: string) {
-  // Typing has its own listeners in the store, by channel (useTyping), not the store's own.
-  const typing = useTyping(channelId)
+  // Typing has its own listeners in the store, by channel, not the store's own.
+  const subscribe = useCallback((listener: () => void) => {
+    if (!channelId) return () => {}
+    let timer = 0
+    const look = () => {
+      window.clearTimeout(timer)
+      if (typersNow(channelId)) timer = window.setTimeout(look, LOOK_MS)
+      listener()
+    }
+    const off = store.onTyping(channelId, look)
+    look()
+    return () => { window.clearTimeout(timer); off() }
+  }, [channelId])
+  const ids = useSyncExternalStore(subscribe, () => (channelId ? typersNow(channelId) : ''))
   const users = useStore((d) => d.state?.users)
-  const [, expired] = useState(0)
-  const now = performance.now()
-  // Not himself, at another device of his.
-  const me = useStore((d) => d.state?.me.id)
-  const all = Object.entries(typing ?? {}).filter(([id]) => id !== me).map(([id, until]) => {
-    const user = users?.find((u) => u.id === id)
-    const bot = Boolean(user?.bot)
-    return { name: authorName(store.data.state?.machine_bots, user, machineOf(store.data.state, store.channel(channelId))), bot, until: until + (bot ? TYPING_GRACE_MS : 0) }
+  return ids.split(' ').filter(Boolean).map((id) => {
+    const user = users && userById(users, id)
+    return { name: authorName(store.data.state?.machine_bots, user, machineOf(store.data.state, store.channel(channelId))), bot: Boolean(user?.bot) }
   })
-  const live = all.filter((t) => t.until > now)
-  // Read again each second while anyone types: a timer set for the window's end would be late
-  // after the device slept or its clock moved, and leave the line up.
-  // Drawn again only when who types has changed, so a part that reads it is not redrawn each second.
-  const any = live.length > 0
-  useEffect(() => {
-    if (!any) return
-    const id = window.setInterval(() => {
-      const now = performance.now()
-      const users = store.data.state?.users
-      const still = Object.entries(store.data.typing[channelId] ?? {}).filter(([who, until]) => who !== me && until + (users?.find((u) => u.id === who)?.bot ? TYPING_GRACE_MS : 0) > now)
-      if (still.length !== live.length) expired((n) => n + 1)
-    }, 1000)
-    return () => window.clearInterval(id)
-  }, [any, channelId, live.length, me])
-  return live
 }
 
 export type Work = {
@@ -141,8 +139,6 @@ function rowWork(id: string) {
   const busy = isWorking(s, isClocked(s) || step > 0 || typed > 0 || (!s?.activity && Boolean(liveRun(id))))
   return { busy, left: Math.max(step, typed, 0) }
 }
-// A timer set for the end alone would be late after the device slept.
-const LOOK_MS = 1000
 function useRowBusy(id: string, watched: boolean) {
   const subscribe = useCallback((listener: () => void) => {
     if (!id) return () => {}

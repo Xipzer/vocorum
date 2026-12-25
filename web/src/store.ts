@@ -3232,8 +3232,8 @@ class Store {
       }
     }
     apply(message.channel_id)
-    // A thread starter is shown inside its thread too.
-    for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === message.channel_id) apply(thread.id)
+    // A thread starter is shown inside its thread too. A thread has none of its own, and there most messages are.
+    if (!THREAD_TYPES.has(this.channel(message.channel_id)?.type ?? -1)) for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === message.channel_id) apply(thread.id)
   }
 
   private editSavedRow(channelId: string, before: Message, after: Message) {

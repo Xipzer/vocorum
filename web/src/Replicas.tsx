@@ -44,17 +44,18 @@ function day(at: number) {
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
 }
 
+const NONE: string[] = []
 /** The machines whose copy needs him now. While the app itself is offline nothing new can be known, so nothing is called old. */
 export function useCopyTrouble() {
-  const replicas = useStore((d) => d.replicas)
-  const machines = useStore((d) => d.machines)
-  const away = useStore((d) => Boolean(d.eventsClosed) && !d.online)
   const [, tick] = useReducer((n: number) => n + 1, 0)
-  const some = !!replicas && Object.keys(replicas).length > 0
+  const some = useStore((d) => !!d.replicas && Object.keys(d.replicas).length > 0)
   useEffect(() => some ? whileSeen(tick, 60_000) : undefined, [some])
-  if (!some || away) return []
-  const now = performance.now()
-  return Object.entries(replicas).filter(([name, copy]) => copyTrouble(copy, replicaAge(copy, now), machineOf(machines, name)?.online !== false)).map(([name]) => name)
+  // Every report brings new ages, and mostly the same names.
+  return useStore(({ replicas, machines, eventsClosed, online }) => {
+    if (!replicas || (eventsClosed && !online)) return NONE
+    const now = performance.now()
+    return Object.entries(replicas).filter(([name, copy]) => copyTrouble(copy, replicaAge(copy, now), machineOf(machines, name)?.online !== false)).map(([name]) => name)
+  }, (a, b) => a.join('\n') === b.join('\n'))
 }
 
 const limit = (s: Stopped) => (s.why === 'limit' ? `over its ${Math.round(s.bytes / 1e8) / 10} GB limit` : '')

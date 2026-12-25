@@ -5,7 +5,7 @@
 import { AddComputer, useAddsComputers } from './AddComputer.tsx'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
-import type { SessionSummary } from './api.ts'
+import type { Service, SessionSummary } from './api.ts'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { EmbeddedPanels, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
@@ -187,13 +187,22 @@ export type DashboardKind = DashboardView['kind']
 
 // The alert on Machines and the two counts in Services always describe the same fleet,
 // even when the list below is narrowed to the open thread or agent.
-export function useServiceCounts() {
-  const services = useStore(d => d.services)
-  const broken = services?.filter(s => s.status === 'failed' || s.status === 'restarting').map(s => s.unit) ?? [], failed = broken.length
-  const healthy = services?.filter(s => s.status === 'running' || s.status === 'waiting').length ?? 0
-  const label = [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')
-  return { failed, broken, healthy, label }
+type ServiceCounts = { failed: number; broken: string[]; healthy: number; label: string }
+// Worked out once for each list, and the same while it says the same: the list is another one with each reading of how
+// much memory a service takes, which no count says.
+const counted = new WeakMap<Service[], ServiceCounts>()
+const NOTHING: ServiceCounts = { failed: 0, broken: [], healthy: 0, label: '' }
+function countServices(services: Service[] | null): ServiceCounts {
+  if (!services) return NOTHING
+  let counts = counted.get(services)
+  if (!counts) {
+    const broken = services.filter(s => s.status === 'failed' || s.status === 'restarting').map(s => s.unit), failed = broken.length
+    const healthy = services.filter(s => s.status === 'running' || s.status === 'waiting').length
+    counted.set(services, counts = { failed, broken, healthy, label: [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') })
+  }
+  return counts
 }
+export const useServiceCounts = () => useStore(d => countServices(d.services), (a, b) => a.healthy === b.healthy && a.broken.join() === b.broken.join())
 
 type MachineTab = 'stats' | 'services' | 'logs' | 'usage'
 export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs', 'usage']

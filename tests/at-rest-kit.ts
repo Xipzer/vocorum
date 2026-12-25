@@ -155,6 +155,7 @@ function agents(hub: Hub, now: number) {
     },
     /** A thread told whole, as its bot's library has it: its counts have moved, and nothing he sees. */
     thread_update: (t: Row, patch: Row = {}): Told => ({ t: 'THREAD_UPDATE', d: { ...Object.fromEntries(Object.entries(t).filter(([k]) => !['last_message', 'last_message_id', 'last_author_id'].includes(k))), message_count: counts.get(t['id']) ?? t['message_count'], total_message_sent: ++n, count_epoch: 'made-up', count_revision: n + 1, ...patch } }),
+    typing: (t: Row): Told => ({ t: 'TYPING_START', d: { channel_id: t['id'], user_id: hub.bot['id'], timestamp: Math.floor(Date.now() / 1000) } }),
     services: (): Told => ({ t: 'SERVICES_CHANGED', d: { changed: hub.services.slice(1, 28).map((s) => ({ ...s, memory: 1e7 + ++n })), removed: [], replicas: {} } }),
     routines: (): Told => ({ t: 'ROUTINES_UPDATE', d: { machine: 'workstation', updated_at: ++n, routines: Array.from({ length: 24 }, (_, i) => ({ id: `r${i}`, prompt: 'Looks at what came in and says what matters. '.repeat(5), schedule: '0 * * * *', channel_id: null, thread_id: hub.threads[i]!['id'], agent: null, model: null, next_run: new Date(now + DAY).toISOString(), status: 'planned' })) } }),
     presence: (): Told => ({ t: 'PRESENCE_UPDATE', d: { user_id: hub.bot['id'], status: 'online', activity: `Working in ${++n} threads`, machines: [{ machine: 'workstation', online: true }] } }),
