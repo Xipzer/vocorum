@@ -385,6 +385,11 @@ export class Questions {
       await this.hub.threadReading.mayWrite(machine, from!, to!, body['itself'] === true)
       return {}
     }
+    if (pathname === '/hub/questions/shown' && req.method === 'POST') {
+      const body = await readJson(req)
+      const [from, to] = [body['from'], body['to']].map((id) => (typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id) ? id : bad('from and to must be threads')))
+      return { shown: await this.hub.threadReading.shown(machine, from!, to!) }
+    }
     if (pathname === '/hub/questions' && req.method === 'GET') {
       await this.sweep()
       const open = await this.rows("(from_machine = ?1 COLLATE NOCASE OR to_machine = ?1 COLLATE NOCASE) AND state IN ('waits', 'answering')", [machine])

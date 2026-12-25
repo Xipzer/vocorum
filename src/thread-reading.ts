@@ -380,6 +380,16 @@ export class ThreadReading {
     return [...users.map((u) => ({ id: u.id, name: `"${(u.globalName ?? u.username).replace(/[\s"]+/g, ' ').slice(0, 40)}"` })), ...(elsewhere ? [{ id: 'elsewhere', name: 'whoever is in its Discord channel' }] : [])]
   }
 
+  /** Whether everybody who reads `to` may read `from`, a chat of this computer: its bot brings words from there that no agent
+   * chose for them. Like `mayWrite`, nothing is said against a chat this hub does not have. */
+  async shown(machine: string, from: string, to: string): Promise<boolean> {
+    const [chat, target] = await Promise.all([this.channel(from), this.channel(to)])
+    if (!chat?.guildId || !target?.guildId || chat.id === target.id) return true
+    if (!(await this.hub.machineInGuild(machine, chat.guildId))) return refused()
+    const { readers, elsewhere } = await this.look(target)
+    return !elsewhere && (await Promise.all(readers.map((userId) => this.canRead(userId, chat.id)))).every(Boolean)
+  }
+
   /** Asked again when the answer is there. Only the day a pointing holds counts from the question. */
   async mayHear(machine: string, from: string, to: string, askedAt: number): Promise<boolean> {
     try {

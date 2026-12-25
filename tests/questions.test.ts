@@ -418,6 +418,10 @@ test('two threads of one computer: its bot asks first, by the same rules, and an
   // A thread this hub does not have is on Discord alone, and another computer has nothing to ask here.
   expect(await may(shop, '1300000000000000099')).toBe(200)
   expect((await call(laptop, '/hub/questions/may', { from: shop, to: quiet })).status).toBe(404)
+  // What the bot brings by itself, no agent chose for who reads there: also when the owner named the quiet one.
+  const shown = async (from: string, to: string) => (await call(desk, '/hub/questions/shown', { from, to })).body.shown
+  expect([await shown(quiet, shop), await shown(shop, quiet), await shown(till, shop)]).toEqual([false, true, true])
+  expect((await call(laptop, '/hub/questions/shown', { from: shop, to: quiet })).status).toBe(404)
 })
 
 test('in the app: no name of a thread somebody may not see, and only who reads one of them hears of it', async () => {
