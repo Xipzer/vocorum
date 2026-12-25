@@ -1834,7 +1834,7 @@ export class ClientApi {
       mentionRoles: await this.mentionedRoles(v, channel, content),
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
-      ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
+      ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: replied.channelId, guild_id: channel.guildId ?? undefined } }),
       ...((delivery || spoken) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }) } }),
       ...(nonce !== null && { nonce, once }),
       ...(grown && { inPlaceOf: grown.inPlaceOf }),

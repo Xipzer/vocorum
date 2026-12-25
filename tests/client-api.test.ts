@@ -404,6 +404,10 @@ test('reactions, thread rename and archive, own message edit and delete', async 
   const starter = await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'start a thread' } })
   const thread = await channel.threads.create({ name: 'session', startMessage: starter.id })
   await phone.json(`/client/channels/${general}/messages/${starter.id}/reactions/${encodeURIComponent('🔥')}`, { method: 'PUT' })
+  // A reply in the thread names the channel its message lies in, so a bot can read it there.
+  const heard = new Promise<Message>((resolve) => bot.on('messageCreate', (m) => { if (m.content === 'this one') resolve(m) }))
+  await phone.json(`/client/channels/${thread.id}/messages`, { method: 'POST', json: { content: 'this one', message_reference: { message_id: starter.id } } })
+  expect((await (await heard).fetchReference()).id).toBe(starter.id)
   const renamed = await phone.json(`/client/channels/${thread.id}`, { method: 'PATCH', json: { name: 'renamed' } })
   expect(renamed.name).toBe('renamed')
   const archived = await phone.json(`/client/channels/${thread.id}`, { method: 'PATCH', json: { archived: true } })
