@@ -477,6 +477,8 @@ for (const theme of ['vocorum', 'dark']) {
         else expect(await download.count()).toBe(0)
         if (engine === 'chromium') {
           const send = touch(p)
+          // Out of its tile and at rest, so the fingers and the hold are on it.
+          await img.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
           const { x, y } = await point(img)
           const pair = (d: number) => [{ x: x - d, y }, { x: x + d, y }]
           await send('touchStart', ...pair(28))

@@ -1641,13 +1641,16 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   min-width: 0;
   min-height: 0;
 }
-/* On a phone the already decoded mosaic tile becomes the picture. The movement
-   belongs to the image, never a window-sized surface kept after the move. */
-.lightbox[data-mosaic] .lightbox-stage:not(.zoomed) { container-type: size; }
-.lightbox[data-mosaic] .lightbox-stage:not(.zoomed) img {
+/* The file's own box from the start, whatever stands for it until it is there (pictureBox, Media.tsx). Unset, it has the
+   size of what it shows. */
+.lightbox-stage:not(.zoomed) { container-type: size; }
+.lightbox-stage:not(.zoomed) :is(img, video) {
   width: min(100%, var(--picture-width), calc(100cqh * var(--picture-ratio)));
   aspect-ratio: var(--picture-ratio);
 }
+.lightbox-stage.zoomed img { aspect-ratio: var(--picture-ratio); }
+/* On a phone the already decoded mosaic tile becomes the picture. The movement
+   belongs to the image, never a window-sized surface kept after the move. */
 .lightbox[data-mosaic]:not([data-leaving]) .lightbox-stage,
 .lightbox[data-mosaic]:not([data-leaving]) .lightbox-stage.lone-picture img,
 .lightbox[data-returning][data-leaving] .lightbox-stage { animation: none; }
@@ -1665,13 +1668,15 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   from { transform: var(--tile-transform); }
   to { transform: none; }
 }
-.lightbox[data-mosaic] .lightbox-stage:not(.zoomed) img.viewer-neighbour {
+/* Out of the flow both stand where the picture itself does, in the middle: the next in the strip but for its way there. */
+.lightbox-stage :is(.viewer-neighbour, .viewer-still) {
   position: absolute;
-  top: 0;
-  width: 100%;
-  height: 100%;
   pointer-events: none;
 }
+.lightbox-stage .viewer-neighbour { translate: var(--way); }
+/* A player is painted in whole pixels, up to one less than its box: its still does not look out from behind it. */
+.viewer-still { clip-path: inset(0 1px 1px 0); }
+.viewer-still + video { position: relative; }
 
 /* Discord's geometry for the two jump bars: the new-messages strip hangs from the header,
    34px with 8px lower corners and semibold 14px, "Mark As Read" at its right (desktop
