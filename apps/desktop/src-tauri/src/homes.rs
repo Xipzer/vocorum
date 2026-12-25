@@ -328,7 +328,7 @@ impl Home {
     if old.config.signed_out {
       return Ok(false);
     }
-    let hub = Arc::new(old.fresh().await?);
+    let hub = Arc::new(old.fresh()?);
     // It went to another computer, or was signed out, meanwhile: that stands.
     if self.replace(&old, hub.clone(), || Ok(()))? {
       self.events.start(self.clone(), hub).await;

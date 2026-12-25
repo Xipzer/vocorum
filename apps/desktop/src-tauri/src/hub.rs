@@ -334,12 +334,15 @@ impl Hub {
   }
 
   /// The same hub with a new connection pool (and the token it holds): the kept connections of the
-  /// old one may be dead after a network change and would take ~25 s to say so.
-  pub async fn fresh(&self) -> Result<Hub, String> {
+  /// old one may be dead after a network change and would take ~25 s to say so. For the same reason it does not wait for a
+  /// sign-in on those: who asks there may himself wait for this one. It signs in for itself then.
+  pub fn fresh(&self) -> Result<Hub, String> {
     let mut hub = Hub::new(self.config.clone(), &self.dir)?;
     // What still comes over the old connections comes over the same line.
     hub.line.heard = self.line.heard.clone();
-    *hub.token.lock().await = self.token.lock().await.clone();
+    if let Ok(held) = self.token.try_lock() {
+      *hub.token.get_mut() = held.clone();
+    }
     *hub.key_refusal.lock().unwrap_or_else(|e| e.into_inner()) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(hub)
   }
@@ -1207,15 +1210,8 @@ mod tests {
   // A certificate made for this test alone (its key was never kept).
   const TEST_CA: &str = "MIIBijCCATGgAwIBAgIUD4z16awXJtmInOKBxSrnZgERcOowCgYIKoZIzj0EAwIwGjEYMBYGA1UEAwwPVm9jb3J1bSB0ZXN0IENBMCAXDTI2MTIxMjA0MzYxNloYDzIxMjYxMTE4MDQzNjE2WjAaMRgwFgYDVQQDDA9Wb2NvcnVtIHRlc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARtwHNuYGsOmaZCqnVC+vqP67n4VUs0gOitWgPkGVpikagdd4IXkkTqZnikNRcOL6tjtThYyfcLn7ke/ERjJd15o1MwUTAdBgNVHQ4EFgQUcA4UT5KiztHbjW2uXmQg5w2WnTwwHwYDVR0jBBgwFoAUcA4UT5KiztHbjW2uXmQg5w2WnTwwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNHADBEAiAwax/OLkqoEveLapY9IxCJTW7ywP1VQHlYJncnqq2sSgIgWTbckJjDWKRre+XY70GK3hrjvL+Ep+75Uxvo9R7C05g=";
 
-  #[test]
-  fn requests_offer_http2_first_and_the_sockets_and_transfers_only_http1() {
-    let ca = STD64.decode(TEST_CA).unwrap();
-    // The hub picks the first it speaks: HTTP/2, or HTTP/1.1 from a hub that does not yet.
-    assert_eq!(tls_config_for_requests(&ca).unwrap().alpn_protocols, [b"h2".to_vec(), b"http/1.1".to_vec()]);
-    // A WebSocket's upgrade is HTTP/1.1: the sockets must never be offered HTTP/2.
-    assert_eq!(tls_config(&ca).unwrap().alpn_protocols, [b"http/1.1".to_vec()]);
-    // A paired hub has the three: its sockets' configuration, and a client of each kind.
-    let config = HubConfig {
+  fn a_hub() -> HubConfig {
+    HubConfig {
       name: "hub.home.arpa".into(),
       address: "127.0.0.1".into(),
       port: 47443,
@@ -1227,8 +1223,18 @@ mod tests {
       approval_tag: None,
       key_entry: None,
       signed_out: false,
-    };
-    let hub = Hub::new(config, std::path::Path::new("/nonexistent")).unwrap();
+    }
+  }
+
+  #[test]
+  fn requests_offer_http2_first_and_the_sockets_and_transfers_only_http1() {
+    let ca = STD64.decode(TEST_CA).unwrap();
+    // The hub picks the first it speaks: HTTP/2, or HTTP/1.1 from a hub that does not yet.
+    assert_eq!(tls_config_for_requests(&ca).unwrap().alpn_protocols, [b"h2".to_vec(), b"http/1.1".to_vec()]);
+    // A WebSocket's upgrade is HTTP/1.1: the sockets must never be offered HTTP/2.
+    assert_eq!(tls_config(&ca).unwrap().alpn_protocols, [b"http/1.1".to_vec()]);
+    // A paired hub has the three: its sockets' configuration, and a client of each kind.
+    let hub = Hub::new(a_hub(), std::path::Path::new("/nonexistent")).unwrap();
     assert_eq!(hub.tls.alpn_protocols, [b"http/1.1".to_vec()]);
     let _ = (hub.line.take().unwrap(), &hub.transfers);
   }
@@ -1238,5 +1244,16 @@ mod tests {
     let colons = FP.as_bytes().chunks(2).map(|c| std::str::from_utf8(c).unwrap().to_uppercase()).collect::<Vec<_>>().join(":");
     let link = parse_link(&format!("vocorum://pair?h=h.arpa&a=::1&p=1&hp=2&fp={colons}&c=X")).unwrap();
     assert_eq!(link.fingerprint, FP);
+  }
+
+  // At a start on a line that says nothing his page's ask stood behind the sign-in and waited for the new connections, and
+  // those waited for the sign-in: the app reached the hub no more until it was started again.
+  #[tokio::test]
+  async fn new_connections_do_not_wait_for_a_sign_in_on_the_old_ones() {
+    let hub = Hub::new(a_hub(), std::path::Path::new("/nonexistent")).unwrap();
+    *hub.token.lock().await = Some(Session::signed_in("held".into(), None, 0));
+    assert_eq!(hub.fresh().unwrap().forget_token().await.as_deref(), Some("held"));
+    let _signing_in = hub.token.lock().await;
+    assert!(hub.fresh().unwrap().forget_token().await.is_none(), "it signs in for itself");
   }
 }
