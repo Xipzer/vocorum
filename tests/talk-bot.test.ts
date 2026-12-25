@@ -37,12 +37,13 @@ async function talk() {
   // The run before is over.
   await answers(FOOTER)
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
-  const heard = { voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
+  const heard = { open: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
   ws.on('message', (data, binary) => {
     if (!binary) {
       const { op, ...rest } = JSON.parse(String(data))
       if (op === 'speed') heard.speed = rest
       if (op === 'voice') heard.voice.push(rest.voice)
+      if (op === 'open') heard.open.push(rest.text)
       return
     }
     heard.frames++
@@ -859,3 +860,40 @@ test('each turn tells that what stands under a line is not said', async () => {
     hub.close()
   }
 })
+
+test('on hold his sentence stays open, muted and past every wait; he sees it, goes on in the same sentence, and it is sent once', async () => {
+  const room = await talk()
+  const mute = (on: boolean) => room.send({ op: 'state', self_mute: on, self_deaf: false })
+  const mine = async () => (await messages()).filter((m) => m.author.id === t.config.ownerUserId && m.content.startsWith('Paint the')).map((m) => m.content)
+  try {
+    for (const word of ['Paint', 'the']) ears!.word(word)
+    await waitFor(() => room.heard.open.at(-1) === 'Paint the')
+    const done = finishes
+    room.send({ op: 'keep', on: true })
+    mute(true)
+    await waitFor(() => finishes === done + 1)
+    // The last word comes only now, and the hearing says that he has finished.
+    ears!.word('door')
+    for (let i = 0; i < 5; i++) ears!.finished(1)
+    await waitFor(() => room.heard.open.at(-1) === 'Paint the door')
+    await wait(5500)
+    expect(await mine()).toEqual([])
+    room.send({ op: 'keep', on: false })
+    mute(false)
+    await wait(200)
+    says('green.')
+    await posted('Paint the door green.')
+    expect(await mine()).toEqual(['Paint the door green.'])
+    await waitFor(() => room.heard.open.at(-1) === '')
+    // Held again and gone: nothing is sent.
+    ears!.word('Then')
+    room.send({ op: 'keep', on: true })
+    mute(true)
+    await wait(300)
+  } finally {
+    await room.leave()
+    await answers(FOOTER)
+  }
+  await wait(500)
+  expect((await messages()).some((m) => m.content === 'Then')).toBe(false)
+}, 60_000)

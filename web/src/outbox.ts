@@ -813,6 +813,11 @@ const wordsBack = (o: Outgoing, cause: Error | null = null, files: DraftFile[] =
     writeDraft(box, typed ? `${words}\n${typed}` : words)
   }
 }
+/** Words he said and did not send. */
+export function wordsInto(channelId: string, words: string) {
+  const me = store.data.state?.me.id
+  if (me) wordsBack({ channelId, content: words, nonce: '', author: me, owner: sender()! })
+}
 const returned = (o: Outgoing, files: (o: Outgoing, box: string) => Promise<unknown>) => void files(o, draftOf(o.channelId)).then(() => {
   // Words a full device could not keep in their box have the record's room now.
   if (update(o.nonce, (row) => (row.back ? null : undefined))) writeDraft(draftOf(o.channelId), readDraft(draftOf(o.channelId)))

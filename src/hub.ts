@@ -1240,6 +1240,13 @@ export class Hub {
           this.voice.talkVoice(channel_id, voice)
           return sendJson(res, 200, {})
         }
+        if (pathname === '/hub/talk/open' && req.method === 'POST') {
+          if (machine !== TALK_MACHINE) throw new HttpError(403, 'Only the Talk bot hears a talk')
+          const { channel_id, text } = await readJson<{ channel_id?: unknown; text?: unknown }>(req)
+          if (typeof channel_id !== 'string' || typeof text !== 'string') throw new HttpError(400, 'channel_id and text')
+          this.voice.talkOpen(channel_id, text)
+          return sendJson(res, 200, {})
+        }
         if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))
         if (pathname.startsWith('/hub/services/') && machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine starts no services for the hub')
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))

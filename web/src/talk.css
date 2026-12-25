@@ -169,7 +169,7 @@
   white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
 }
-.talk-hold[aria-pressed='true'] {
+.talk-hold.on {
   background: var(--accent);
   color: var(--accent-ink, #fff);
 }

@@ -575,6 +575,71 @@ test.skipIf(!ready)('muted while he speaks: the sound of his last word goes out 
   await context.close()
 }, 60_000)
 
+test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Go on or the lock screen\'s mic opens it again; ended on hold or closed, the words stand in the thread\'s message box', async () => {
+  const { context, page } = await open('phone')
+  await page.addInitScript(() => {
+    const sent: string[] = []
+    Object.assign(window, { sent })
+    const send = WebSocket.prototype.send
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && /"op":"(state|keep)"/.test(data)) sent.push(data)
+      return send.call(this, data)
+    }
+  })
+  await page.reload()
+  const start = async () => {
+    const { face, bubble } = await talkTo(page)
+    await face.click()
+    await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+    await face.click()
+    await page.locator('.talk-screen').waitFor()
+  }
+  const says = (text: string) => hub.voice.talkOpen(demo.thread.id, text)
+  const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent.splice(0).map((x) => JSON.parse(x)))
+  await start()
+  const hold = page.getByRole('button', { name: 'Hold', exact: true }), goOn = page.getByRole('button', { name: 'Go on', exact: true })
+  expect(await hold.count()).toBe(0)
+  await expect.poll(() => (says('Move the hours'), hold.count())).toBe(1)
+  expect(await page.locator('.figure-words').textContent()).toContain('Move the hours')
+  const box = async (l: import('playwright-core').Locator) => (await l.boundingBox())!
+  expect((await box(hold)).height).toBeGreaterThanOrEqual(44)
+  await sent()
+  await hold.click()
+  await page.getByText('On hold', { exact: true }).first().waitFor()
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { sent: string[] }).sent)).length).toBe(2)
+  expect(await sent()).toMatchObject([{ op: 'keep', on: true }, { op: 'state', self_mute: true }])
+  says('Move the hours up')
+  await expect.poll(() => page.locator('.figure-words').textContent()).toContain('Move the hours up')
+  await goOn.click()
+  await hold.waitFor()
+  expect(await sent()).toMatchObject([{ op: 'keep', on: false }, { op: 'state', self_mute: false }])
+  await hold.click()
+  await goOn.waitFor()
+  await page.locator('.talk-screen-control').first().click()
+  await hold.waitFor()
+  // Ended on hold: into the open box, asking nothing.
+  await hold.click()
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.locator('.talk-screen').waitFor({ state: 'detached' })
+  const words = () => page.locator('.composer textarea').inputValue()
+  await expect.poll(words).toBe('Move the hours up')
+  await page.locator('.composer textarea').fill('')
+  // Not held, and the app closed: nothing.
+  await start()
+  await expect.poll(() => (says('Never mind'), hold.count())).toBe(1)
+  await page.reload()
+  await page.locator('.composer textarea').waitFor()
+  expect(await words()).toBe('')
+  await start()
+  await expect.poll(() => (says('Ask about the'), hold.count())).toBe(1)
+  await hold.click()
+  await goOn.waitFor()
+  await page.reload()
+  await expect.poll(words).toBe('Ask about the')
+  await page.locator('.composer textarea').fill('')
+  await context.close()
+}, 90_000)
+
 test.skipIf(!ready)('the word for what the call is doing reads on every theme', async () => {
   const { context, page } = await open('phone')
   const { bubble, face } = await talkTo(page)

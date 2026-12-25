@@ -20,7 +20,8 @@ import { usePicture } from './picture.ts'
 import { leave as leaveLayer } from './text.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
-import { endedTalk, holdTalk, join, leave, retryMicrophone, setDeaf, setHold, setMute, useVoice, type VoiceUi } from './voice.ts'
+import { wordsInto } from './outbox.ts'
+import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setHold, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -130,6 +131,11 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
   useEffect(() => { if (id) setFull(false) }, [id])
   const last = useRef(call)
   if (call) last.current = call
+  const held = useVoice().open?.held ?? false
+  useEffect(() => {
+    const left = held ? null : heldWords()
+    if (left) wordsInto(left.channelId, left.text)
+  }, [held])
   // Where the circle stood: the screen comes out of it and goes back into it.
   const circle = useRef<DOMRect | null>(null)
   // Minimised, focus goes back to the circle's face, which opened the screen.
@@ -272,7 +278,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
       <div className="talk-screen-controls">
         <span className="talk-mic">
           {voice.open && (
-            <button className="talk-hold" aria-pressed={voice.open.held} onClick={() => setHold(!voice.open!.held)}>
+            <button className={`talk-hold${voice.open.held ? ' on' : ''}`} onClick={() => setHold(!voice.open!.held)}>
               <Icon name={voice.open.held ? 'play' : 'pause'} size={20} />
               {voice.open.held ? 'Go on' : 'Hold'}
             </button>

@@ -5,11 +5,12 @@
 // the twin's voice server (whose frames come back the same way). Nothing is
 // recorded. Speaking indicators come from the audio itself.
 //
-// Client to hub: text {op:'state', self_mute, self_deaf} and, in a talk, {op:'seen', ids} (hasRead); binary: one byte
+// Client to hub: text {op:'state', self_mute, self_deaf} and, in a talk, {op:'seen', ids} (hasRead) and {op:'keep', on}
+// (he holds his sentence open); binary: one byte
 // format (0: an Opus packet, 48 kHz mono 20 ms; 1: 20 ms of PCM s16le 48 kHz
 // mono, which the hub encodes), then the payload.
 // Hub to client: text {op:'speaking', user_id, speaking}, {op:'error',
-// message} and {op:'voice', user_id, voice} (talkVoice); binary: one byte length of the speaker's user id, the id in
+// message} and, in a talk, {op:'voice', user_id, voice} (talkVoice) and {op:'open', text} (talkOpen); binary: one byte length of the speaker's user id, the id in
 // ASCII, then one Opus packet.
 //
 // A direct message (/client/voice?channel=<dm>) is a room for its two people. It has no guild, and
@@ -28,6 +29,7 @@
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { TALK_MACHINE } from './talk-post.ts'
 import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import { P } from './access.ts'
@@ -136,9 +138,18 @@ export class VoiceRooms {
   /** What the Talk bot's voice does as he speaks over it: `low` while it may be only an "mhm", `full` again, or `cut`,
    *  and then his device lets go of the sound that waits there. It comes after that sound, on the same socket. */
   talkVoice(channelId: string, voice: 'low' | 'full' | 'cut') {
+    this.tellTalker(channelId, { op: 'voice', user_id: this.talkBot, voice })
+  }
+
+  /** What he has said that is not sent yet, for his eyes alone: it is kept nowhere. */
+  talkOpen(channelId: string, text: string) {
+    this.tellTalker(channelId, { op: 'open', text })
+  }
+
+  private tellTalker(channelId: string, message: object) {
     const room = this.talkRooms.get(channelId)
     const c = room && this.byUser.get(room.userId)
-    if (this.talkBot && c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify({ op: 'voice', user_id: this.talkBot, voice }))
+    if (this.talkBot && c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify(message))
   }
 
   start() {
@@ -351,6 +362,11 @@ export class VoiceRooms {
     if (message.op === 'seen') {
       const room = c.talk && this.byUser.get(c.userId) === c ? this.talkRooms.get(c.channelId) : undefined
       if (room && Array.isArray(message.ids)) for (const id of message.ids.slice(0, 100)) if (typeof id === 'string' && /^\d{1,20}$/.test(id) && room.seen.size < 1000) room.seen.add(id)
+      return
+    }
+    // Hold: the Talk bot keeps his sentence open (src/talk/loop.ts). Not `hold`, which is the speed's.
+    if (message.op === 'keep') {
+      if (c.talk && this.byUser.get(c.userId) === c) for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, on: message.on === true })
       return
     }
     if (message.op !== 'state') return

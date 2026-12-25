@@ -112,6 +112,10 @@ export class TalkBot {
     this.client.on('messageUpdate', (_, m) => this.onMessage(m))
     this.client.on('raw', (p: { t?: string; d?: unknown }) => {
       if (p.t === 'VOICE_LISTENER_SPEED' && p.d) this.onSpeed(p.d as Record<string, unknown>)
+      if (p.t === 'TALK_HOLD' && p.d) {
+        const { channel_id, on } = p.d as { channel_id: string; on: boolean }
+        this.rooms.get(channel_id)?.loop.hold(on)
+      }
       if (p.t === 'THREAD_ANSWER' && p.d) this.onAnswer(p.d as Answer)
     })
     // Each time, as a hub that restarted does not know it: his app shows the speed button only then.
@@ -134,9 +138,10 @@ export class TalkBot {
     await fetch(`${this.options.hub}/hub/talk/speed`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}` }, signal: AbortSignal.timeout(10_000) }).catch((error: Error) => log('talk: the hub was not told that the speed can change:', error.message))
   }
 
-  // His device is told what the voice does. An older hub has no such call: then it plays on what it still holds.
-  private async tellVoice(channel_id: string, voice: string) {
-    await fetch(`${this.options.hub}/hub/talk/voice`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id, voice }), signal: AbortSignal.timeout(2000) }).catch(() => {})
+  // His device is told what the voice does, and what he has said so far. An older hub has no such calls: then it
+  // plays on what it still holds, and shows his words once they are sent.
+  private async tell(what: 'voice' | 'open', body: { channel_id: string; voice?: string; text?: string }) {
+    await fetch(`${this.options.hub}/hub/talk/${what}`, { method: 'POST', headers: { authorization: `Bot ${this.options.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(2000) }).catch(() => {})
   }
 
   private onSpeed(d: Record<string, unknown>) {
@@ -222,14 +227,25 @@ export class TalkBot {
     const player: AudioPlayer = createAudioPlayer({ behaviors: { maxMissedFrames: 750 } })
     player.on('error', (error) => log('talk: the reply broke off:', error.message))
     connection.subscribe(player)
+    let telling = false
+    const tellOpen = () => {
+      if (telling) return
+      telling = true
+      room.telling = room.telling.then(() => {
+        telling = false
+        return this.tell('open', { channel_id: threadId, text: loop.sentence })
+      })
+    }
     const hooks: LoopHooks = {
-      onTurn: (text) => void this.turn(room, text),
+      // Shown as open until it stands in the thread.
+      onTurn: (text) => void this.turn(room, text).then(() => tellOpen()),
+      onOpen: () => tellOpen(),
       onSound: () => (room.open = null),
       onCutIn: () => {
         room.reply = null
         room.cut = true
       },
-      onVoice: (voice) => (room.telling = room.telling.then(() => this.tellVoice(threadId, voice))),
+      onVoice: (voice) => (room.telling = room.telling.then(() => this.tell('voice', { channel_id: threadId, voice }))),
     }
     // His leaving is not always told: after a new connection to the hub the library only fills its list
     // again. Two looks in a row must miss him, so a short break ends no talk.

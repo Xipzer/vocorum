@@ -26,6 +26,8 @@ const SURE_MS = 500
 // The hearing ends every pause itself, some 3 s at most; this is for when it does not.
 const NO_END_MS = 5000
 const UNFINISHED_MS = 1500
+/** He goes on after a hold: he has had to find his way back into the sentence. */
+const BACK_IN_MS = 15_000
 const LAST_SOUND_MS = 60
 /** A hearing that is not through by then is not waited for: what it has is his turn. */
 const SPELLS_MS = 2500
@@ -49,9 +51,9 @@ const NO_WORDS_MS = 4000
 // then arrives as a burst. It waits for his sound, which shows his side is there, or this long.
 const JOIN_HOLD_MS = 3000
 
-/** `onSound`: the first sound of the reply goes out. Until then what he says belongs to the turn before. `onVoice`: the
+/** `onOpen`: his sentence so far, before it is his turn; empty when it was none. `onSound`: the first sound of the reply goes out. Until then what he says belongs to the turn before. `onVoice`: the
  *  reply is quieter, as he may be speaking over it, full again, or cut off: his device still holds some of it. */
-export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void; onVoice?(voice: 'low' | 'full' | 'cut'): void }
+export type LoopHooks = { onTurn(text: string): void; onSound(): void; onCutIn(): void; onOpen?(text: string): void; onVoice?(voice: 'low' | 'full' | 'cut'): void }
 export type LoopParts = { hearing: Hearing; voice: Voice }
 
 export class TalkLoop {
@@ -67,6 +69,7 @@ export class TalkLoop {
   private endTimer: NodeJS.Timeout | null = null
   private unfinishedSince = 0
   private muting: NodeJS.Timeout | null = null
+  private held = false
   /** He has heard a question since his last turn. */
   private asked = false
   /** The reply is silent and waits for what he says: `left` seconds of it, where it is whole. */
@@ -125,6 +128,12 @@ export class TalkLoop {
     // "Mm hum" comes as two.
     if ((this.sounds || this.silenced) && (this.words.length >= 2 || word.length > 3) && !ALONG.test(this.words.join(' '))) this.cutIn()
     this.endIn(this.ending ? SURE_MS : NO_END_MS)
+    if (!this.sounds && !this.silenced) this.hooks.onOpen?.(this.sentence)
+  }
+
+  /** What he has said that is not his turn yet. */
+  get sentence() {
+    return this.words.join(' ').replace(/\s+([.,!?])/g, '$1').trim()
   }
 
   onFinished(p: number) {
@@ -148,7 +157,17 @@ export class TalkLoop {
 
   private endIn(ms: number) {
     if (this.endTimer) clearTimeout(this.endTimer)
+    if (this.held) return
     this.endTimer = setTimeout(() => this.endTurn(), ms)
+  }
+
+  /** On hold his sentence stays open for as long as he likes, muted as well. */
+  hold(on: boolean) {
+    if (this.stopped || this.held === on) return
+    this.held = on
+    this.ending = false
+    this.finished = 0
+    if (this.words.length) this.endIn(BACK_IN_MS)
   }
 
   /** Muted, or his microphone let go: that is the end of what he said, and nothing has to be guessed from a pause.
@@ -176,13 +195,14 @@ export class TalkLoop {
 
   private endTurn(sure = false) {
     if (this.endTimer) clearTimeout(this.endTimer)
-    if (!this.words.length || this.stopped) return
-    const text = this.words.join(' ').replace(/\s+([.,!?])/g, '$1').trim()
+    if (!this.words.length || this.stopped || this.held) return
+    const text = this.sentence
     // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent.
     const over = this.sounds || this.silenced !== null
     const answer = this.asked || (this.silenced?.left ?? Infinity) < AT_ITS_END_S
     if (over && !answer ? ALONG.test(text) : (over || this.waiting) && NOTHING_SAID.test(text)) {
       this.words = []
+      this.hooks.onOpen?.('')
       return this.goOn()
     }
     // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.

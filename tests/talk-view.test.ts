@@ -65,3 +65,9 @@ test('captions are this talk\'s: his turns from before it began are not heard ag
   const end = msg(AGENT, '-# *main ⋅ 1s ⋅ 1% ⋅ m ⋅ build*')
   expect(talkView({ ...base, messages: [old, answer, now, reply, other, end], after })).toMatchObject({ heard: 'And now?', said: 'Now this.', ended: true, agentId: AGENT })
 })
+
+test('what he is saying shows before it is sent, without the answer to the turn before; on hold it says so', () => {
+  const open = { text: 'Move the', held: false }
+  expect(talkView({ ...base, messages: [msg(ME, 'Earlier.', { talk: true }), msg(AGENT, 'Done.')], open, meSpeaking: true })).toMatchObject({ label: 'Hearing you', heard: 'Move the', said: null, open: true })
+  expect(talkView({ ...base, messages: [], open: { ...open, held: true }, mute: true })).toMatchObject({ phase: 'muted', label: 'On hold', heard: 'Move the' })
+})

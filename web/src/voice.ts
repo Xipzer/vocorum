@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
+import { writer } from './input-owner.ts'
 import { native, nativeVoiceSocket } from './native.ts'
 import { cutPlayout, droppedInApp, FADE, newPlayout, playFrame, turnDown, type Gap, type Playout, type PlayoutStats } from './playout.ts'
 
@@ -138,11 +139,30 @@ function callClosed(e: Closed, opened: boolean): string | null {
   return opened ? 'The connection to the hub was lost, so the call ended.' : 'The call could not start. Try again.'
 }
 
-// On hold the microphone is off and his sentence stays open: nothing is sent until he goes on and ends it.
-export function setHold(held: boolean) {
-  if (!ui.open || session?.ws.readyState !== WebSocket.OPEN) return
-  session.ws.send(JSON.stringify({ op: 'hold', on: held }))
-  set({ open: { ...ui.open, held }, mute: held })
+// On hold the microphone is off and his sentence stays open: nothing is sent until he goes on and ends it. However
+// the hold ends else (he stops, the line drops, the app is closed), his words go into the thread's message box (Talk.tsx).
+export function setHold(on: boolean) {
+  if (!ui.open || ui.open.held === on || session?.ws.readyState !== WebSocket.OPEN) return
+  set({ open: { ...ui.open, held: on }, mute: on, ...(!on && { deaf: false }) })
+  session.mix.gain.value = ui.deaf ? 0 : 1
+  keepHeld()
+  session.ws.send(JSON.stringify({ op: 'keep', on }))
+  tellMute()
+}
+const heldKey = () => `held:${writer()}`
+function keepHeld() {
+  try {
+    if (ui.open?.held) localStorage.setItem(heldKey(), JSON.stringify({ channelId: ui.channelId, text: ui.open.text }))
+    else localStorage.removeItem(heldKey())
+  } catch { /* no room: this page has it */ }
+}
+/** The words of a hold that is over without him going on. Given once. */
+export function heldWords(): { channelId: string; text: string } | null {
+  try {
+    const kept = localStorage.getItem(heldKey())
+    localStorage.removeItem(heldKey())
+    return kept && JSON.parse(kept)
+  } catch { return null }
 }
 
 function sendState() {
@@ -193,6 +213,7 @@ let held = false
 export function holdTalk(down: boolean) {
   if (down) {
     if (!ui.mute || ui.listenOnly || held || ui.status === 'idle') return
+    if (ui.open?.held) setHold(false)
     held = true
     set({ mute: false })
   } else {
@@ -240,6 +261,8 @@ export function holdSpeed(on: boolean) {
 }
 
 export function setMute(mute: boolean) {
+  // Also from the headset or the lock screen: unmuted, he goes on.
+  if (!mute && ui.open?.held) return setHold(false)
   held = false
   // In a call to a person it is of that call alone: pressed twice there, the next voice channel would open live.
   if (!ui.person) localStorage.setItem('voice:mute', mute ? '1' : '0')
@@ -355,7 +378,7 @@ export function leave() {
   // to this device's own choice.
   const mute = ui.talk || ui.person ? savedMute() : held || ui.mute
   held = false
-  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, person: false, mute })
+  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, open: null, talk: false, person: false, mute })
   background(null)
   if (ui.speed) set({ speed: null })
 }
@@ -570,7 +593,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       // An update restarted the hub under a room nobody else was in (one with people in it holds the update): the
       // microphone and the sound stay, and the room is opened again on the new hub. A call to a person would ring him.
       if (opened && !person && performance.now() < hubBackBy) {
-        set({ speaking: {} })
+        set({ speaking: {}, open: null })
         const end = () => { if (session !== s) return; leave(); ended(e, opened) }
         const timer = window.setTimeout(end, hubBackBy - performance.now())
         awaited = () => {
@@ -585,9 +608,12 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string; text?: string; held?: boolean }
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string; text?: string }
         if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false, usual: msg.usual ?? 1 } })
-        if (msg.op === 'open') set({ open: msg.text ? { text: msg.text, held: msg.held === true } : null })
+        if (msg.op === 'open') {
+          set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null })
+          if (ui.open?.held) keepHeld()
+        }
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {
           const { playout, out } = peerFor(s, msg.user_id)
