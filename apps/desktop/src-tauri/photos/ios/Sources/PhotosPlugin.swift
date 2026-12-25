@@ -680,7 +680,7 @@ class PhotosPlugin: Plugin {
       }
       UIApplication.shared.setAlternateIconName(args.name) { error in
         if let error = error {
-          invoke.reject("UNKNOWN_ICON: \(error.localizedDescription)")
+          invoke.reject("NOT_CHANGED: \(error.localizedDescription)")
         } else {
           invoke.resolve(ScanResult(text: UIApplication.shared.alternateIconName ?? ""))
         }
