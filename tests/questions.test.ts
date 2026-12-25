@@ -333,11 +333,11 @@ test('a message without an answer goes over the hub too, and nothing is kept of 
   const sent = await ask(desk, from, to, 'just so you know', { answer: false, session: 'ses_shop' })
   await says(laptop, ...ABLE)
   expect(sent).toMatchObject({ status: 200, body: { computer: 'laptop', online: false } })
-  expect((await last(to)).footer.options).toEqual({ sourceSessionId: 'ses_shop', sourceThreadId: from, sourceMachine: 'desk' })
+  expect((await last(to)).footer.options).toEqual({ sourceSessionId: 'ses_shop', sourceThreadId: from, sourceMachine: 'desk', receipt: false })
   expect((await call(desk, `/hub/relays/${sent.body.message}`)).body).toMatchObject({ state: 'committed', machine: 'laptop' })
   expect((await owner.json(`/client/channels/${from}/questions`)).questions).toEqual([])
   await ask(desk, from, to, 'read this when you go on', { answer: false, fyi: true })
-  expect((await last(to)).footer.options).toEqual({ sourceThreadId: from, sourceMachine: 'desk', fyi: true })
+  expect((await last(to)).footer.options).toEqual({ sourceThreadId: from, sourceMachine: 'desk', receipt: false, fyi: true })
 })
 
 test('a message without an answer is asked for again when the hub’s own answer was lost: it stands there once', async () => {

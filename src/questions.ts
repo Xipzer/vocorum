@@ -165,7 +165,7 @@ export class Questions {
     if (!wantsAnswer) {
       await this.hub.threadReading.wrote(threads.from.id, threads.to.id, !answers)
       // As one computer's Kimaki names itself to another's when it sends by itself.
-      await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine, ...(body['fyi'] === true && { fyi: true }) } })
+      await this.envelope({ thread: threads.to.id, behind: threads.from.id, writer: { machine, thread: threads.from.id }, message, content: words, options: { ...(session && { sourceSessionId: session }), sourceThreadId: threads.from.id, sourceMachine: machine, receipt: false, ...(body['fyi'] === true && { fyi: true }) } })
       for (const [sent, { at }] of this.sent) if (Date.now() - at > 10 * SWEEP_MS) this.sent.delete(sent)
       this.sent.set(`${machine.toLowerCase()} ${key}`, { at: Date.now(), message, computer: other, name })
       return { message, computer: other, name, online: this.hub.inbox.online(other) }
@@ -247,6 +247,7 @@ export class Questions {
     return { thread, name: await this.nameOf(thread), computer }
   }
 
+  // `receipt: false` in the options: this hub hears from that computer how it went, so no "Delivered to" is written there.
   // `behind`: the thread its words come from. `writer`: its agent, as the chat shows it.
   private async envelope({ thread, behind, writer, message, content, options }: { thread: string; behind: string; writer: Writer; message: string; content: string; options: Record<string, unknown> }) {
     await this.hub.threadReading.standBehind(behind, thread)
