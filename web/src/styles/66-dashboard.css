@@ -91,12 +91,12 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) { .key-limit .key-limit-off { margin-right: auto; } }
 .db-switch { margin: 0 12px 10px 30px; }
 @container (max-width: 440px) {
-  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 32px 46px 70px 14px; column-gap: 6px; }
+  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 28px 41px 79px 14px; column-gap: 6px; }
   .db-account-back { display: none; }
 }
 /* On the narrowest phone the name has the bar's room; the number says the same. */
 @container (max-width: 320px) {
-  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 0 auto 70px 14px; }
+  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 0 auto minmax(70px, max-content) 14px; }
   .db-account-track { visibility: hidden; }
 }
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }

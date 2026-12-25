@@ -1,7 +1,8 @@
 // Plans and keys (docs/plan-usage.md): how much of each limit an agent's login or API key has
 // used, as its provider last said. A machine's hub bot reports the accounts it runs on (it holds the
 // logins; the hub never sees a token), the hub keeps the last report of each machine, and the hub's
-// owner reads them as one list: an account used on several machines is one line.
+// owner reads them as one list: an account used on several machines is one line. What it has used, a
+// limit and its credit are the account's; whether a sign-in works is each machine's own.
 // The owner can make an account the one in use, or remove it, on the machines that have it: the hub
 // asks each machine's bot (PLAN_ACCOUNT {request, account, action}, by its own id for the account)
 // and the bot answers PUT /hub/usage/plans/actions/<request> {ok, error?} after reporting again.
@@ -24,6 +25,9 @@ type Action = (typeof ACTIONS)[number]
 const ACTION_MS = 15_000
 export type ActionResult = { machine: string; ok: boolean; error?: string }
 const STATUSES = ['ok', 'limited', 'credit', 'login', 'unreachable'] as const
+// What a machine says of its own sign-in, not of the account. The one that can work again by itself first.
+const OUT = ['unreachable', 'login'] as const
+type Out = (typeof OUT)[number]
 const KINDS = ['plan', 'key'] as const
 
 export type PlanLimit = { id: string; label: string; used: number; limit?: number; unit?: string; window?: number; resets_at?: number | null }
@@ -40,6 +44,8 @@ export type PlanAccount = {
   machines: string[]
   /** The machines whose sessions run on it now (each machine's own report). */
   active_on?: string[]
+  /** The machines whose own sign-in of it does not work now; `status` says so only when none works. */
+  out?: Array<{ machine: string; status: Out; since?: number }>
   status: (typeof STATUSES)[number]
   since?: number
   until?: number | null
@@ -59,7 +65,10 @@ export type PlanAccount = {
   read_at: number
 }
 // What a machine reports: its own accounts, threads by id.
-type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit'> & { threads: Array<{ id: string; working?: boolean }> }
+type Reported = Omit<PlanAccount, 'machines' | 'threads' | 'spend_limit' | 'out'> & { threads: Array<{ id: string; working?: boolean }> }
+// What a machine (by its own spelling) has of an account: the key, or a sign-in, of which an expired one
+// can stand beside the new one. `at`: when it said so. `out`: that sign-in does not work now.
+type Held = { machine: string; at: number; a: Reported; out?: Out }
 
 const bad = (message: string): never => {
   throw new HttpError(400, message)
@@ -146,6 +155,29 @@ function account(v: unknown): Reported {
 // same login), else by id.
 const lineOf = (a: Reported) => (a.account ? `${a.provider}\0${a.kind}\0${a.account.toLowerCase()}` : a.id)
 
+// A sign-in that has expired often comes without its account. The address it is saved under says whose it
+// is, with the store's number behind a second copy ("sam@example.com (2)"); a masked one says nothing.
+const ADDRESS = /^([^\s@…*]+@[^\s@…*.]+(?:\.[^\s@…*.]+)+)(?: \(\d+\))?$/
+function withAccount(a: Reported): Reported {
+  const account = a.kind === 'plan' && !a.account ? ADDRESS.exec(a.hint ?? '')?.[1] : undefined
+  return account ? { ...a, account, hint: account, ...(a.name === a.hint && { name: account }) } : a
+}
+
+// A refusal stands until its machine says otherwise, or its time has passed.
+const stands = (a: Reported, now: number) => a.status !== 'ok' && !(typeof a.until === 'number' && a.until <= now)
+// A key is the same one everywhere: refused on one machine, it is refused.
+const signIn = (a: Reported) => (a.kind === 'plan' ? OUT.find((status) => status === a.status) : undefined)
+
+const onEach = (held: Held[]) => Map.groupBy(held, (h) => h.machine.toLowerCase())
+const spelled = (held: Held[]) => [...new Set(held.map((h) => h.machine))].sort((a, b) => a.localeCompare(b))
+// The sign-in to go by: one that works, else one that can again by itself; the newest of those.
+const rank = (h: Held) => (h.out ? 1 + OUT.indexOf(h.out) : 0)
+const best = (held: Held[]) => held.reduce((a, b) => ((rank(a) - rank(b) || b.a.read_at - a.a.read_at) > 0 ? b : a))
+// The report a line has its numbers and its id from: the newest. A sign-in that is out has read nothing
+// since, whatever time it gives: it comes after every other, and without numbers after those with some.
+const readAt = (a: Reported) => (signIn(a) && !a.limits.length ? 0 : a.read_at)
+const newest = (held: Held[]) => held.map((h) => h.a).reduce((a, b) => ((Number(!!signIn(a)) - Number(!!signIn(b)) || readAt(b) - readAt(a)) > 0 ? b : a))
+
 // Under what a key's monthly limit is kept: its line, so that it holds on every machine and is there again
 // when the key was away for a while.
 const limitKey = (a: Reported) => lineOf(a).replaceAll('\0', '\n')
@@ -227,46 +259,48 @@ export class PlanUsage {
     return { accounts: accounts.length }
   }
 
-  // One list for the owner: an account several machines run on is one line with all of them, its
-  // numbers from the machine that read them last. Only machines that still have a bot are counted.
   // Each machine that still has a bot, by its own spelling ("Studio", "Mac"); reports are kept by the lower-cased name.
   private async machines() {
     return new Map((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => [b.machine.toLowerCase(), b.machine]))
   }
 
+  // Each account with what those machines have of it: what the owner reads, and what a machine is asked about.
+  private lines(active: ReadonlyMap<string, string>, now: number) {
+    const held = [...this.reports].flatMap(([key, { accounts, at }]): Held[] => {
+      const machine = active.get(key)
+      return machine ? accounts.map(withAccount).map((a) => ({ machine, at, a, out: stands(a, now) ? signIn(a) : undefined })) : []
+    })
+    return [...Map.groupBy(held, (h) => lineOf(h.a)).values()]
+  }
+
+  // One list for the owner: an account several machines run on is one line with all of them, its
+  // numbers from the machine that read them last. Only machines that still have a bot are counted.
   async read(): Promise<{ accounts: PlanAccount[] }> {
-    const active = await this.machines()
-    const key = lineOf
-    const merged = new Map<string, { newest: Reported; refusals: Reported[]; readings: Map<string, Reading>; spent: Parameters<typeof spendNow>[0]; active: boolean; machines: Set<string>; activeOn: Set<string>; threads: Map<string, boolean | undefined> }>()
     const now = Date.now()
-    for (const [machine, { accounts, at }] of this.reports) {
-      if (!active.has(machine)) continue
-      for (const reported of accounts) {
-        const entry = merged.get(key(reported)) ?? { newest: reported, refusals: [], readings: new Map<string, Reading>(), spent: [], active: false, machines: new Set<string>(), activeOn: new Set<string>(), threads: new Map<string, boolean | undefined>() }
-        if (reported.read_at > entry.newest.read_at) entry.newest = reported
-        // A refusal is the account's, whichever machine met it (not every machine tracks them):
-        // it stands until that machine says otherwise, its time has passed, or it was lifted.
-        const stands = reported.status !== 'ok' && !(typeof reported.until === 'number' && reported.until <= now)
-        if (stands) entry.refusals.push(reported)
-        for (const l of reported.limits) {
-          if (reported.read_at >= (entry.readings.get(l.id)?.at ?? 0)) entry.readings.set(l.id, { room: (l.used / (l.limit || 100)) * 100 < ROOM_BELOW, at: reported.read_at })
+    const lines = this.lines(await this.machines(), now).map((held) => {
+      const readings = new Map<string, Reading>(), threads = new Map<string, boolean | undefined>()
+      for (const { a } of held) {
+        for (const l of a.limits) {
+          if (a.read_at >= (readings.get(l.id)?.at ?? 0)) readings.set(l.id, { room: (l.used / (l.limit || 100)) * 100 < ROOM_BELOW, at: a.read_at })
         }
-        if (reported.spend) entry.spent.push({ spend: reported.spend, at })
-        entry.active ||= reported.active === true
-        entry.machines.add(machine)
-        if (reported.active === true) entry.activeOn.add(machine)
-        for (const thread of reported.threads) entry.threads.set(thread.id, thread.working ?? entry.threads.get(thread.id))
-        merged.set(key(reported), entry)
+        for (const thread of a.threads) threads.set(thread.id, thread.working ?? threads.get(thread.id))
       }
-    }
-    const ids = [...new Set([...merged.values()].flatMap((entry) => [...entry.threads.keys()]))]
+      return { held, readings, threads }
+    })
+    const ids = [...new Set(lines.flatMap((line) => [...line.threads.keys()]))]
     const names = new Map(ids.length ? (await this.hub.twin.prisma.channel.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']) : [])
-    const accounts = [...merged.values()].map(({ newest, refusals, readings, spent, active: used, machines, activeOn, threads }): PlanAccount => {
-      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ...rest } = newest
-      const refused = refusals.filter((a) => !lifted(a, readings)).reduce<Reported | null>((last, a) => (!last || a.read_at > last.read_at ? a : last), null)
+    const accounts = lines.map(({ held, readings, threads }): PlanAccount => {
+      const last = newest(held), first = best(held), using = held.filter((h) => h.a.active === true)
+      const { threads: _own, status: _status, since: _since, until: _until, limited_by: _by, active: _active, spend: _spend, ...rest } = last
+      // A limit and the credit are the account's, whichever machine met the refusal (not every one tracks them).
+      const refused = held.filter((h) => !h.out && stands(h.a, now) && !lifted(h.a, readings)).reduce<Reported | null>((to, { a }) => (!to || a.read_at > to.read_at ? a : to), null)
+      // A sign-in is its machine's: one that has expired says nothing of the others, and the line itself says so
+      // only when none works.
+      const out = [...onEach(held).values()].map(best).flatMap(({ machine, a, out }) => (out ? [{ machine, status: out, ...(a.since !== undefined && { since: a.since }) }] : [])).sort((a, b) => a.machine.localeCompare(b.machine))
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
-      const month = newest.kind === 'key' ? this.keyLimits.get(limitKey(newest)) : undefined
-      const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = refused ?? (newest.status === 'ok' ? newest : { status: 'ok' })
+      const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = first.out ? { status: first.out, since: first.a.since } : refused ?? (last.status === 'ok' ? last : { status: 'ok' })
+      const month = last.kind === 'key' ? this.keyLimits.get(limitKey(last)) : undefined
+      const spent = held.flatMap(({ a, at }) => (a.spend ? [{ spend: a.spend, at }] : []))
       return {
         ...rest,
         status: state.status,
@@ -275,9 +309,10 @@ export class PlanUsage {
         ...(state.limited_by && { limited_by: state.limited_by }),
         ...(spent.length > 0 && { spend: spendNow(spent, now) }),
         ...(month !== undefined && { spend_limit: { month } }),
-        ...((used || newest.active !== undefined) && { active: used }),
-        machines: [...machines].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)),
-        ...((used || newest.active !== undefined) && { active_on: [...activeOn].map((m) => active.get(m) ?? m).sort((a, b) => a.localeCompare(b)) }),
+        ...((using.length > 0 || last.active !== undefined) && { active: using.length > 0 }),
+        machines: spelled(held),
+        ...((using.length > 0 || last.active !== undefined) && { active_on: spelled(using) }),
+        ...(out.length > 0 && { out }),
         // Threads the hub still has; working as the bot said, else as the hub sees the thread.
         threads: [...threads].flatMap(([id, working]) => (names.has(id) ? [{ id, name: names.get(id)!, working: working ?? this.hub.sessions.summaryOf(id)?.state === 'busy' }] : [])),
       }
@@ -287,7 +322,8 @@ export class PlanUsage {
 
   // POST /client/usage/plans/<id>/activate, DELETE /client/usage/plans/<id> {machines?}: <id> is a line's
   // id from read(). Each machine is asked by its own id for that account; the answer has one result per
-  // machine. The caller checks the viewer is the hub's owner.
+  // machine, also where it has two sign-ins of it: a working one is made active, all of them are removed.
+  // The caller checks the viewer is the hub's owner.
   // A key is billed by use, so making one active also needs `confirmed_paid: true`: the app sends it
   // only from the question it asks first. Held here and not only in the app, because a page from
   // before the app asked still has its one-tap switch; it is refused, and shows the reason.
@@ -300,28 +336,17 @@ export class PlanUsage {
     const id = decodeURIComponent((limit ?? activate ?? remove)!['id']!)
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>)
     const active = await this.machines()
-    // The line as read() makes it, named by its newest report's id; each machine on it with its own id.
-    const lines = new Map<string, { newest: Reported; holders: Map<string, string> }>()
-    for (const [machine, { accounts }] of this.reports) {
-      if (!active.has(machine)) continue
-      for (const reported of accounts) {
-        const entry = lines.get(lineOf(reported)) ?? { newest: reported, holders: new Map<string, string>() }
-        if (reported.read_at > entry.newest.read_at) entry.newest = reported
-        entry.holders.set(machine, reported.id)
-        lines.set(lineOf(reported), entry)
-      }
-    }
-    const line = [...lines.values()].find((entry) => entry.newest.id === id)
-    const holders = line?.holders
-    if (!line || !holders) throw new HttpError(404, 'No account has that id')
-    if (action === 'limit') return { spend_limit: await this.setKeyLimit(line.newest, body['month'], userId) }
-    if (action === 'activate' && line.newest.kind === 'key' && body['confirmed_paid'] !== true) throw new HttpError(409, PAID_UNCONFIRMED)
+    const held = this.lines(active, Date.now()).find((held) => newest(held).id === id)
+    if (!held) throw new HttpError(404, 'No account has that id')
+    const line = newest(held), holders = onEach(held)
+    if (action === 'limit') return { spend_limit: await this.setKeyLimit(line, body['month'], userId) }
+    if (action === 'activate' && line.kind === 'key' && body['confirmed_paid'] !== true) throw new HttpError(409, PAID_UNCONFIRMED)
     const asked = body['machines'] === undefined || body['machines'] === null ? [...holders.keys()]
       : Array.isArray(body['machines']) && body['machines'].length > 0 && body['machines'].every((m) => typeof m === 'string') ? [...new Set((body['machines'] as string[]).map((m) => m.toLowerCase()))]
       : bad('machines must be a list of machine names')
     const strangers = asked.filter((m) => !holders.has(m))
     if (strangers.length) bad(`${strangers.map((m) => active.get(m) ?? m).join(', ')} does not have this account`)
-    const results = await Promise.all(asked.sort().map((machine) => this.ask(machine, holders.get(machine)!, action).then((answer): ActionResult => ({ machine: active.get(machine) ?? machine, ...answer }))))
+    const results = await Promise.all(asked.sort().map((machine) => this.askAbout(machine, holders.get(machine)!, action).then((answer): ActionResult => ({ machine: active.get(machine) ?? machine, ...answer }))))
     console.log(`[usage] ${userId} ${action} ${id} on ${results.map((r) => `${r.machine}: ${r.ok ? 'ok' : r.error}`).join(', ')}`)
     return { results }
   }
@@ -338,6 +363,16 @@ export class PlanUsage {
     console.log(`[usage] ${userId} ${next === null ? 'took the monthly limit off' : 'set a monthly limit on'} ${a.id}`)
     this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
     return next === null ? null : { month: next }
+  }
+
+  // Agents put on an expired sign-in stop, so no machine is asked for that.
+  private async askAbout(machine: string, own: Held[], action: Action): Promise<{ ok: boolean; error?: string }> {
+    if (action === 'remove') {
+      const answers = await Promise.all(own.map((h) => this.ask(machine, h.a.id, action)))
+      return answers.find((answer) => !answer.ok) ?? { ok: true }
+    }
+    const { a, out } = best(own)
+    return out === 'login' ? { ok: false, error: 'signed-out' } : this.ask(machine, a.id, action)
   }
 
   private ask(machine: string, account: string, action: Action): Promise<{ ok: boolean; error?: string }> {

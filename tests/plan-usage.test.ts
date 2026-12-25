@@ -86,8 +86,9 @@ test('one login on two machines is one line by its account; a refusal one machin
   // Its time passed, or the machine says ok again: usable.
   await report([{ ...base, id: 'cred_desk', status: 'limited', until: Date.now() - 1000, read_at: 7000 }])
   expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ status: 'ok' })
+  // Its own token service not answering is that machine's alone.
   await report([{ ...base, id: 'cred_desk', status: 'unreachable', read_at: 8000 }])
-  expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ status: 'unreachable' })
+  expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ status: 'ok', out: [{ machine: 'desk', status: 'unreachable' }] })
   // Threads as ids alone, and the last refusal by its end.
   const guild = bot.guilds.cache.get(t.config.guildId)!
   const thread = await ((await guild.channels.create({ name: 'ids', type: ChannelType.GuildText })) as TextChannel).threads.create({ name: 'By id' })
@@ -194,6 +195,77 @@ test('a refusal ends with a newer reading of that same limit that shows room, wh
   expect(await state(refused(week), refused({ limit: 'overage' }, { read_at: at + 500 }))).toEqual(stands({ limit: 'overage' }))
   // Out of credit and signed out keep their own rules.
   for (const status of ['credit', 'login', 'unreachable']) expect((await state(refused(undefined, { status })))[0]).toBe(status)
+})
+
+// An account signed in for the first time on one computer read "Sign in again", because another still kept an old sign-in of it.
+test('a sign-in belongs to its machine, a limit to the account: an expired one is said for that machine, and for the account only when none works', async () => {
+  const now = Date.now(), later = now + 50 * 3_600_000
+  const week = (used: number) => [{ id: 'seven_day', label: 'Weekly limit', used, window: 604_800_000, resets_at: later }]
+  const sam = { id: 'claude:sam@example.com', provider: 'Claude', kind: 'plan', name: 'Claude Max', hint: 'sam@example.com', account: 'sam@example.com', status: 'ok', active: true, limits: week(90), threads: [], read_at: now - 1000 }
+  // As a machine reports one that has expired: nothing read, and the time of the report.
+  const expired = { ...sam, status: 'login', until: null, limits: [], read_at: now }
+  const state = async (desk: object, laptop: object) => {
+    await report([desk], one)
+    await report([laptop], two)
+    const all = await plans()
+    expect(all).toHaveLength(1)
+    return all[0]!
+  }
+  // Fine on the desk, expired on the laptop, whichever reported last: the account's state and numbers are the desk's.
+  const fine = await state(sam, expired)
+  expect(fine).toMatchObject({ status: 'ok', machines: ['desk', 'laptop'], active_on: ['desk', 'laptop'], limits: week(90), read_at: now - 1000 })
+  expect(fine['out']).toEqual([{ machine: 'laptop', status: 'login' }])
+  expect(fine).not.toHaveProperty('until')
+  expect((await state({ ...expired, since: 500 }, sam))['out']).toEqual([{ machine: 'desk', status: 'login', since: 500 }])
+  // The account's id is the working one's, so an open menu does not lose it as the other machine reports again.
+  expect((await state(sam, { ...expired, id: 'claude:login:0a1b2c' }))['id']).toBe(sam.id)
+  // At its limit on the desk, expired on the laptop: each said where it belongs.
+  const limited = { ...sam, status: 'limited', since: 700, until: later, limited_by: { limit: 'seven_day' }, limits: week(100) }
+  expect(await state(limited, expired)).toMatchObject({ status: 'limited', since: 700, until: later, limited_by: { limit: 'seven_day' }, limits: week(100), out: [{ machine: 'laptop', status: 'login' }] })
+  expect((await state({ ...sam, status: 'credit' }, expired))).toMatchObject({ status: 'credit', out: [{ machine: 'laptop', status: 'login' }] })
+  // Expired on both: now it is the account's state, with the numbers of the one that still has some.
+  const gone = await state({ ...expired, since: 500, limits: week(61), read_at: now - 9000 }, { ...expired, since: 600 })
+  expect(gone).toMatchObject({ status: 'login', since: 600, limits: week(61), read_at: now - 9000, out: [{ machine: 'desk', status: 'login', since: 500 }, { machine: 'laptop', status: 'login', since: 600 }] })
+  // One that may come back by itself speaks for the account before one that needs him.
+  expect(await state(expired, { ...expired, status: 'unreachable' })).toMatchObject({ status: 'unreachable', out: [{ machine: 'desk', status: 'login' }, { machine: 'laptop', status: 'unreachable' }] })
+  // Its time has passed, or it works again: nothing is out, and it still has read nothing.
+  const passed = await state(sam, { ...expired, until: now - 1000 })
+  expect(passed).toMatchObject({ status: 'ok', limits: week(90) })
+  expect(passed).not.toHaveProperty('out')
+  expect(await state(sam, sam)).not.toHaveProperty('out')
+  // A key is the same one everywhere: refused on one machine, it is refused.
+  const key = { id: 'anthropic:key:4f2a', provider: 'Anthropic', kind: 'key', name: 'Agents key', status: 'ok', limits: [], threads: [], read_at: now }
+  const refused = await state(key, { ...key, status: 'login' })
+  expect(refused).toMatchObject({ status: 'login' })
+  expect(refused).not.toHaveProperty('out')
+})
+
+test('a sign-in reported without its account is told by the address it is saved under, also beside the new one on the same machine', async () => {
+  const now = Date.now()
+  const week = [{ id: 'seven_day', label: 'Weekly limit', used: 90 }]
+  const sam = { id: 'claude:sam@example.com', provider: 'Claude', kind: 'plan', name: 'Claude Max', hint: 'sam@example.com', account: 'sam@example.com', status: 'ok', active: true, limits: week, threads: [], read_at: now - 1000 }
+  const expired = (id: string, saved: string, json: object = {}) => ({ id, provider: 'Claude', kind: 'plan', name: saved, hint: saved, status: 'login', until: null, active: false, limits: [], threads: [], read_at: now, ...json })
+  const lines = async (desk: object[], laptop: object[]) => {
+    expect((await report(desk, one)).status).toBe(200)
+    expect((await report(laptop, two)).status).toBe(200)
+    return (await plans()).map((a) => [a['id'], a['status'], a['machines'].join(), (a['out'] ?? []).map((o: { machine: string; status: string }) => `${o.machine} ${o.status}`).join()])
+  }
+  const whole = [[sam.id, 'ok', 'desk,laptop', 'laptop login']]
+  for (const saved of ['sam@example.com', 'Sam@Example.com', 'sam@example.com (2)']) expect(await lines([sam], [expired('claude:login:0a1b', saved)]), saved).toEqual(whole)
+  // Nothing but that one: the address is its account, and the store's number is not part of it.
+  await lines([], [expired('claude:login:0a1b', 'sam@example.com (2)')])
+  expect((await plans())[0]).toMatchObject({ id: 'claude:login:0a1b', name: 'sam@example.com', hint: 'sam@example.com', account: 'sam@example.com', status: 'login' })
+  // A label, a masked address, another provider or a key says nothing about this account.
+  for (const other of [expired('x', 'Work'), expired('x', 's…m@example.com'), expired('x', 's***@example.com'), { ...expired('x', 'sam@example.com'), provider: 'ChatGPT' }, { ...expired('x', 'sam@example.com'), kind: 'key' }]) expect(await lines([sam], [other]), JSON.stringify(other)).toHaveLength(2)
+  // Signed in again on the desk: the old one stays saved beside it. The desk is out only while neither works.
+  const old = expired('claude:login:0a1b', 'sam@example.com', { active: true }), copy = expired('claude:login:2c3d', 'sam@example.com (2)')
+  expect(await lines([old, { ...sam, active: false }], [])).toEqual([[sam.id, 'ok', 'desk', '']])
+  expect((await plans())[0]).toMatchObject({ active: true, active_on: ['desk'], limits: week })
+  expect(await lines([old, copy], [sam])).toEqual([[sam.id, 'ok', 'desk,laptop', 'desk login']])
+  expect(await lines([old, { ...copy, status: 'unreachable' }], [])).toEqual([['claude:login:0a1b', 'unreachable', 'desk', 'desk unreachable']])
+  // Reported again, it is the same line.
+  expect(await lines([old], [copy])).toEqual([['claude:login:0a1b', 'login', 'desk,laptop', 'desk login,laptop login']])
+  expect(await lines([old], [{ ...copy, read_at: now + 5000 }])).toEqual([['claude:login:0a1b', 'login', 'desk,laptop', 'desk login,laptop login']])
 })
 
 test('a machine set up again under another name is counted once, and a removed one not at all', async () => {

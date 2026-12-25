@@ -33,6 +33,8 @@ export type PlanAccount = {
   /** The machines whose agents use it now (each machine's own report), by the names in `machines`. */
   active_on?: string[]
   machines: string[]
+  /** The machines whose own sign-in of it does not work now; `status` says so only when none works. */
+  out?: Array<{ machine: string; status: 'login' | 'unreachable'; since?: number }>
   /** What the provider last said: usable, refused for a limit, out of credit (known only once a
    *  call has failed for it), needing a new sign-in, or its token service not answering. */
   status: 'ok' | 'limited' | 'credit' | 'login' | 'unreachable'
@@ -248,6 +250,14 @@ export const device = (a: PlanAccount, all: PlanAccount[]) => (new Set(all.flatM
 /** The machines whose agents run on it now. Without `active_on` (an older hub) an account in use is
  *  placed only when it is saved on one machine. */
 export const activeOn = (a: PlanAccount) => a.active_on ?? (a.active && a.machines.length === 1 ? a.machines : [])
+/** An account as one machine has it: whether the sign-in works is that machine's own, all else the account's.
+ *  It can be a copy, so two are compared by `id`. */
+export function onMachine(a: PlanAccount, machine: string): PlanAccount {
+  const out = a.out?.find((o) => o.machine === machine)
+  return out ? { ...a, status: out.status, since: out.since, until: undefined, limited_by: undefined } : a
+}
+/** The machines it is signed out on while the account itself is not. */
+export const signedOutOn = (a: PlanAccount) => (a.status === 'login' ? [] : a.machines.filter((m) => onMachine(a, m).status === 'login'))
 /** Usable now: not out of credit, at a limit, signed out or unreachable (one model refused still is). */
 export const usable = (a: PlanAccount) => stateOf(a) !== 'stopped'
 const resetSince = (a: PlanAccount) => a.reset_since === true || a.limits.some((l) => l.last_read !== undefined)
@@ -276,11 +286,12 @@ export type Slot = {
    *  use, and the suggestion is one tap. */
   switchTo: PlanAccount | null
 }
-/** Each machine, per provider, with the one in use, the others to switch to and the one to offer. */
+/** Each machine, per provider, with the one in use, the others to switch to and the one to offer, each as that
+ *  machine has it. */
 export function slots(accounts: PlanAccount[]): Array<{ machine: string; slots: Slot[] }> {
   const machines = [...new Set(accounts.flatMap((a) => [...a.machines, ...activeOn(a)]))].sort((a, b) => a.localeCompare(b))
   return machines.map((machine) => {
-    const here = accounts.filter((a) => a.machines.includes(machine) || activeOn(a).includes(machine))
+    const here = accounts.filter((a) => a.machines.includes(machine) || activeOn(a).includes(machine)).map((a) => onMachine(a, machine))
     const makers = [...new Set(here.map(makerOfAccount))].sort((a, b) => a.localeCompare(b))
     return {
       machine,
@@ -309,7 +320,7 @@ export function named(a: PlanAccount, all: PlanAccount[]) {
   const name = title(a), bare = name.replace(COPY, '')
   if (bare === name) return name
   const on = device(a, all)
-  return on && !all.some((b) => b !== a && title(b).replace(COPY, '') === bare && device(b, all) === on) ? bare : name
+  return on && !all.some((b) => b.id !== a.id && title(b).replace(COPY, '') === bare && device(b, all) === on) ? bare : name
 }
 /** Its name where a line has little room: a login's name before the @, and all of the address only beside another
  *  login of that maker with the same one. */

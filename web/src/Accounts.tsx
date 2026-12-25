@@ -8,7 +8,7 @@ import { accountGroups, accountScope, activate, PAID_KEY, pickerScope, slotScope
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { canLimitKeys, KeyLimit } from './KeyLimit.tsx'
-import { activeOn, byUse, capShare, CLOSE, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, byUse, capShare, CLOSE, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
@@ -64,10 +64,10 @@ function brief(a: PlanAccount, now: number) {
   const l = tightest(a)
   return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
 }
-/** In its menu: all there is to know that its line leaves out. */
+/** In its menu: all there is to know that its line leaves out, on `machine` with its state there. */
 function details(a: PlanAccount, now: number, machine?: string) {
-  const also = a.machines.filter((m) => m !== machine)
-  return [kindLine(a), stateWords(a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.map(machineName).join(', ')}`].filter(Boolean).join(' · ')
+  const away = signedOutOn(a), also = a.machines.filter((m) => m !== machine && !away.includes(m))
+  return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.map(machineName).join(', ')}`].filter(Boolean).join(' · ')
 }
 
 /** A machine by its picture; its name on hover, and on a tap where nothing hovers. */
@@ -178,23 +178,27 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
     const controls = begin(row, slotScope(machine, makerOfAccount(a), a.id))
     if (controls) activate({ ...a, name: title(a) }, [machine], at, controls)
   }
-  const pick = (row: string, machine: string, s: Slot, a: PlanAccount, at: SheetAt) => begin(row, pickerScope(machine, s.maker))?.ask({
-    at,
-    title: `${makerTitle(s.maker)} on ${machineName(machine)}`,
-    groups: [
-      s.choices.map((c) => ({
-        label: title(c),
-        radio: true,
-        checked: s.using.includes(c),
-        art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
-        // All there is to know of the one in use; of the others, what the choice needs.
-        sub: c === a ? details(c, now, machine) : brief(c, now),
-        disabled: c.status === 'login',
-        run: () => { if (!s.using.includes(c)) use(row, c, machine, at) },
-      })),
-      ...act(a, at),
-    ],
-  })
+  const pick = (row: string, machine: string, s: Slot, a: PlanAccount, at: SheetAt) => {
+    // The choices are this machine's; what can be done with the one in use is about every machine it is on.
+    const whole = accounts.find((b) => b.id === a.id)!
+    begin(row, pickerScope(machine, s.maker))?.ask({
+      at,
+      title: `${makerTitle(s.maker)} on ${machineName(machine)}`,
+      groups: [
+        s.choices.map((c) => ({
+          label: title(c),
+          radio: true,
+          checked: s.using.includes(c),
+          art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
+          // All there is to know of the one in use; of the others, what the choice needs.
+          sub: c === a ? details(whole, now, machine) : brief(c, now),
+          disabled: c.status === 'login',
+          run: () => { if (!s.using.includes(c)) use(row, c, machine, at) },
+        })),
+        ...act(whole, at),
+      ],
+    })
+  }
   const more = (a: PlanAccount, at: SheetAt) => {
     const controls = begin(a.id, accountScope(a.id))
     const name = named(a, accounts)

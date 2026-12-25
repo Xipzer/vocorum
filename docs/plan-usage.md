@@ -25,11 +25,14 @@ Everything the machine runs on now: a report replaces the machine's last one. Pe
   run of characters is refused). `kind`: `plan` (a signed-in login) or `key` (an API key).
 - `name`: the plan's name or the key's label. `hint`: a masked key or the login, optional.
 - `account`: the login's email, optional. Machines that name the same account (same provider and
-  kind) are one line for the owner, whatever their ids. `active`: sessions run on it now.
+  kind) are one line for the owner, whatever their ids. A login without it, as an expired one often is,
+  belongs to the mail address in its `hint`, without the `(2)` a second copy is saved with. `active`:
+  sessions run on it now.
 - `status`: `ok`, `limited` (refused for a limit), `credit` (out of credit), `login` (needs a new
   sign-in) or `unreachable` (the provider's token service does not answer), with `since` and `until`
   (ms; `until: null` when the provider did not say) and `limited_by: {limit?, model?}` (the limit's
-  name, and the one model when the refusal is not the whole account's).
+  name, and the one model when the refusal is not the whole account's). A login's `login` and
+  `unreachable` are about this machine's own sign-in, the others about the account.
 - `limits`: each `{label, used}` with `used` a percent (0 to 100), or a count with `limit` and
   `unit` ("requests", "tokens"); `window` (ms) and `resets_at` when known; `id` optional.
 - `spend: {today, month, counter?}` (this machine's own runs on the key, by UTC day and month;
@@ -52,14 +55,31 @@ masked, never whole.
 `GET /client/usage/plans` answers `{accounts}`: one line per account, with `machines` (every machine
 that reported it), the numbers of the machine that read them last, a key's `spend` added up over the
 machines (a figure sent on an earlier UTC day or month is left out of `today` or `month`), and
-`threads` as `{id, name, working}` for threads the hub has. A refusal one machine met stands for the
+`threads` as `{id, name, working}` for threads the hub has. A limit or an empty credit one machine met stands for the
 account until that machine reports again, its `until` has passed (not every machine tracks refusals),
 or the limit was lifted early: a reading of that same limit, by any machine and newer than the refusal's
 `since`, is under 95% (right after a refusal a provider can still read 98 or 99%). A refusal of one `model` is lifted only by that model's own limit, and one that
-names no `limit` by all of the account's; `credit`, `login` and `unreachable` are never lifted so; `active` is
+names no `limit` by all of the account's; `credit` is never lifted so; `active` is
 true when any machine runs sessions on it, and `active_on` names those machines. Other people get 403. `USAGE_PLANS` is sent to the owner's
 devices when a machine reports. Reports are kept over a hub restart; a machine whose bot was removed
 no longer counts.
+
+A sign-in belongs to a machine, a limit and the credit to the account. So a line also says where its sign-in does
+not work now, while it goes on with the state and the numbers of the machines where it does:
+
+```json
+{"accounts": [{
+  "id": "claude:sam@example.com", "provider": "Claude", "kind": "plan", "name": "Max", "account": "sam@example.com",
+  "status": "ok", "machines": ["desk", "studio"], "active": true, "active_on": ["desk"],
+  "out": [{"machine": "studio", "status": "login", "since": 1800000000000}],
+  "limits": [{"id": "5h", "label": "5-hour limit", "used": 42}], "threads": [], "read_at": 1800000000000
+}]}
+```
+
+`out` (`status`: `login` or `unreachable`; `since` when known) is left out when there is nothing to say. The line's
+own `status` is one of those two only when no machine's sign-in works, and then it comes before a limit. A machine
+can hold two sign-ins of one account, the expired one and the new one: it is in `out` only when neither works.
+A key is the same one everywhere and has no `out`: refused on one machine, it is refused.
 
 ## Actions (the hub's owner)
 
@@ -74,7 +94,8 @@ DELETE /client/usage/plans/<id>            {"machines": ["desk", "laptop"]}
 `machines` is optional: without it every machine on the line is asked; a machine named that does
 not have the account is a 400, an unknown id a 404, anyone but the owner a 403. `activate` makes
 the account the one each machine's sessions run on; `remove` signs a login out or removes a key on
-those machines only. Nothing is revoked at the provider: a removed key still works until it is
+those machines only. Where a machine has two sign-ins of the account, `activate` goes to one that works and `remove`
+takes both. Nothing is revoked at the provider: a removed key still works until it is
 revoked on the provider's own keys page.
 
 A key (`kind: key`) is billed by use, so `activate` on a key line also needs `"confirmed_paid": true`
@@ -101,7 +122,8 @@ For `activate` and `remove` the answer is one result per machine, by name:
 
 `error` is `unsupported` (its bot does not do this yet), `offline` (its bot is not connected),
 `timeout` (no answer within 15 s, the one deadline for all of them), `gone` (the machine no longer
-has the account), or the bot's own words. Each action is written to the hub's log (who, line, action,
+has the account), `signed-out` (`activate` where the sign-in is `login`: agents put on it would stop, so the hub does
+not ask that machine), or the bot's own words. Each action is written to the hub's log (who, line, action,
 results).
 
 ### The machine's hub bot

@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
 import { failureText } from './failure.ts'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
-import { activeOn, makerOfAccount, type PlanAccount, type Slot } from './plans.ts'
+import { activeOn, makerOfAccount, onMachine, signedOutOn, type PlanAccount, type Slot } from './plans.ts'
 import { machineName, store, useStore } from './store.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 
@@ -29,7 +29,7 @@ const KEY_PAGES: Record<string, string> = {
 }
 export const keyPage = (a: Pick<PlanAccount, 'provider'>) => KEY_PAGES[a.provider] ?? null
 
-const WHY: Record<string, string> = { timeout: 'did not answer', offline: 'is offline', unsupported: 'cannot do this yet', gone: 'no longer has it' }
+const WHY: Record<string, string> = { timeout: 'did not answer', offline: 'is offline', unsupported: 'cannot do this yet', gone: 'no longer has it', 'signed-out': 'needs a new sign-in' }
 
 // The Hub deduplicates names case-insensitively, then answers in its own
 // order and spelling. A missing answer is different from a machine refusing.
@@ -69,12 +69,12 @@ const identity = (a: PlanAccount) => [a.id, a.kind, a.provider, a.name, a.accoun
 export const accountScope = (id: string): Scope => accounts => {
   const a = accounts.find(row => row.id === id)
   return a && JSON.stringify([identity(a), [...a.machines].sort(), [...activeOn(a)].sort(),
-    a.active, a.status === 'login', a.threads.filter(t => t.working).length])
+    a.active, a.status === 'login', signedOutOn(a).sort(), a.threads.filter(t => t.working).length])
 }
 export const pickerScope = (machine: string, maker: Slot['maker']): Scope => accounts => {
   const choices = accounts.filter(a => makerOfAccount(a) === maker && (a.machines.includes(machine) || activeOn(a).includes(machine)))
   choices.sort((a, b) => a.id.localeCompare(b.id))
-  return JSON.stringify(choices.map(a => [identity(a), a.machines.includes(machine), activeOn(a).includes(machine), a.status === 'login']))
+  return JSON.stringify(choices.map(a => [identity(a), a.machines.includes(machine), activeOn(a).includes(machine), onMachine(a, machine).status === 'login']))
 }
 // A choice made on a machine's line goes with that line: one asked where nothing is in use any more has no place to
 // stand, and must not come back with it.
@@ -211,27 +211,37 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
     a.active ? 'Another one saved for this provider takes over, if there is one' : '',
     a.kind === 'key' && keyPage(a) ? 'The key still works elsewhere until revoked on the provider\u2019s page' : '',
   ].filter(Boolean)
+  const away = signedOutOn(a)
   const where: SheetAction[] = a.machines.length > 1
     ? [
         { label: `${verb} on all ${a.machines.length} machines`, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) },
-        ...a.machines.map((m): SheetAction => ({ label: `Only on ${machineName(m)}`, icon: 'server', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
+        ...a.machines.filter((m) => !away.includes(m)).map((m): SheetAction => ({ label: `Only on ${machineName(m)}`, icon: 'server', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
       ]
     : [{ label: verb, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) }]
   return { at, title: verb === 'Remove' ? `Remove ${a.name}?` : `Sign out of ${a.name}?`, subtitle: notes.join('. ') || undefined, confirm: true, groups: [where] }
 }
 
+// The expired login of one machine by itself: the account stays signed in on the others.
+const loginOn = (a: PlanAccount, m: string): PlanAccount => ({ ...onMachine(a, m), name: `${a.name} on ${machineName(m)}`, hint: undefined, machines: [m], active: activeOn(a).includes(m), threads: [] })
+
 // What can be done with an account besides choosing it for a machine: make it active where it is saved and not in
-// use, sign it out or remove it. `begin` gives the controls when one is picked.
+// use, sign it out or remove it. Where only some machines are signed out of it, what is left to do there is said for
+// those alone. `begin` gives the controls when one is picked.
 export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: () => Controls | null, limit?: SheetAction): SheetAction[][] {
   const page = a.kind === 'key' ? keyPage(a) : null
-  const off = a.status === 'login' ? [] : a.machines.filter((m) => !activeOn(a).includes(m))
+  const away = signedOutOn(a)
+  const off = a.status === 'login' ? [] : a.machines.filter((m) => !activeOn(a).includes(m) && !away.includes(m))
   const act = (what: (controls: Controls) => void) => () => {
     const controls = begin()
     if (controls) what(controls)
   }
   return ([
-    off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
+    off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : onMachine(a, m).status === 'unreachable' ? 'Not reachable' : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
     a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${listed(a.machines, ' or ')}`, disabled: true, run: () => {} }] : [],
+    away.length ? [
+      { label: `Signed out on ${listed(away)}`, icon: 'key', sub: `Run kimaki login on ${listed(away, ' or ')}`, disabled: true, run: () => {} },
+      ...away.map((m) => ({ label: `Remove login on ${machineName(m)}`, icon: 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(loginOn(a, m), at, controls))) })),
+    ] : [],
     limit ? [limit] : [],
     [
       { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },

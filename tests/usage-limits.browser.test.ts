@@ -193,23 +193,27 @@ test.skipIf(!ready)('a phone: the name with its state, what it is, then each lim
   await page.context().close()
 }, 60_000)
 
-// One email saved on two machines, signed out on both. The second machine's credential store had
-// numbered its copy "(2)". Each line shows its machine's picture, so the "(2)" goes; two
-// copies on one machine keep it, since the picture cannot tell those apart. USAGE_SHOTS keeps the stills.
-test.skipIf(!ready)('one email on two machines: the picture of its machine on each login tells them apart, and the "(2)" goes', async () => {
+// Logins that are signed out, as their machines report them: no account, only the name each is saved under, which
+// the second machine's credential store had numbered "(2)". One email is one login, with both pictures. Of any other
+// name each line shows its machine's picture, so the "(2)" goes; two copies on one machine keep it, since the
+// picture cannot tell those apart. USAGE_SHOTS keeps the stills.
+test.skipIf(!ready)('one email on two machines is one login; the picture of its machine tells other names apart, and the "(2)" goes', async () => {
   const mac = await hub.store.addBot('Mac')
   await hub.reload()
   const fromMac = (list: unknown[]) => fetch(`${hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: `Bot ${mac.clientId}:${mac.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ accounts: list }) })
   const away = (id: string, hint: string, since: number) => ({ id, provider: 'Studio', kind: 'plan', name: 'Max', hint, status: 'login', since, limits: [], threads: [], read_at: NOW - HOUR })
   try {
-    await report([...accounts, away('studio:pat', 'pat@example.com', NOW - 2 * DAY)])
-    expect((await fromMac([away('studio:pat-2', 'pat@example.com (2)', NOW - DAY), away('studio:kim', 'kim@example.com', NOW - DAY), away('studio:kim-2', 'kim@example.com (2)', NOW - DAY)])).ok).toBe(true)
+    await report([...accounts, away('studio:pat', 'pat@example.com', NOW - 2 * DAY), away('studio:shop', 'Shop', NOW - 2 * DAY)])
+    expect((await fromMac([away('studio:pat-2', 'pat@example.com (2)', NOW - DAY), away('studio:shop-2', 'Shop (2)', NOW - DAY), away('studio:film', 'Film', NOW - DAY), away('studio:film-2', 'Film (2)', NOW - DAY), away('studio:other', 'other@example.com', NOW - DAY)])).ok).toBe(true)
     for (const phone of [false, true]) for (const theme of ['vocorum', 'dark']) {
       const page = await open(phone, theme)
       const rows = page.locator('.pl-away summary')
-      await expect.poll(() => rows.count()).toBe(4)
+      await expect.poll(() => rows.count()).toBe(5)
       const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('span')!.textContent, [...r.querySelectorAll('.pl-on [role=img]')].map((m) => m.getAttribute('aria-label')).join()]))
-      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Workstation'], ['pat@example.com', 'Mac'], ['kim@example.com', 'Mac'], ['kim@example.com (2)', 'Mac']]))
+      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Mac,Workstation'], ['Shop', 'Workstation'], ['Shop', 'Mac'], ['Film', 'Mac'], ['Film (2)', 'Mac']]))
+      // Signed out on the Mac alone, it is still the account it was, and says where.
+      const other = signedIn(page, 'other@example.com')
+      expect([await other.locator('.pl-state').innerText(), await other.locator('.pl-last').allInnerTexts()]).toEqual(['Opus limited until Sun 14:42', ['Signed out on Mac']])
       // Signed in, the picture sits beside the name on the name's line, and nothing runs off the screen.
       const group = signedIn(page, 'work@example.com')
       const [name, tag] = await Promise.all([group.locator('.pl-name').boundingBox(), group.locator('.pl-on [role=img]').boundingBox()])

@@ -117,6 +117,37 @@ test('a pay-per-use key is made active only when the request says the person con
   expect((await botCall(desk, '/hub/usage/plans', 'PUT', { accounts: [{ ...login, id: 'claude:desk-own', read_at: 5000, active: true }] })).status).toBe(200)
 })
 
+test('an account is not made active where its sign-in has expired, and that machine is not asked', async () => {
+  const saved = { ...login, id: 'claude:login:0a1b', account: undefined, name: login.hint, status: 'login', active: false }
+  const put = async (accounts: unknown[]) => expect((await botCall(desk, '/hub/usage/plans', 'PUT', { accounts })).status).toBe(200)
+  const results = async (action: 'activate' | 'remove', body?: object) => ((await (await act('claude:someone@example.com', action, body)).json()) as { results: unknown[] }).results
+  const said = (from: number) => asked.slice(from).map((d) => `${d['action']} ${d['account']}`)
+  await put([saved])
+  let before = asked.length
+  // Also for a page that does not know it: the hub holds the line.
+  expect(await results('activate', { machines: ['desk'] })).toEqual([{ machine: 'desk', ok: false, error: 'signed-out' }])
+  // The others are asked as before.
+  expect(await results('activate')).toEqual([{ machine: 'desk', ok: false, error: 'signed-out' }, { machine: 'laptop', ok: false, error: 'unsupported' }, { machine: 'mac', ok: false, error: 'offline' }])
+  expect(said(before)).toEqual([])
+  // One whose token service does not answer may work again by the time it is needed.
+  await put([{ ...saved, status: 'unreachable' }])
+  expect(await results('activate', { machines: ['desk'] })).toEqual([{ machine: 'desk', ok: true }])
+  expect(said(before)).toEqual(['activate claude:login:0a1b'])
+  // Signed in again beside the old one: the one that works is made active, and removing the account takes both, as one result.
+  await put([saved, { ...login, id: 'claude:desk-own', read_at: 100, active: false }])
+  before = asked.length
+  expect(await results('activate', { machines: ['desk'] })).toEqual([{ machine: 'desk', ok: true }])
+  expect(said(before)).toEqual(['activate claude:desk-own'])
+  before = asked.length
+  expect(await results('remove', { machines: ['desk'] })).toEqual([{ machine: 'desk', ok: true }])
+  expect(said(before).sort()).toEqual(['remove claude:desk-own', 'remove claude:login:0a1b'])
+  // One of the two stayed: the account is not gone from there.
+  answers.set('claude:login:0a1b', { ok: false, error: 'busy' })
+  expect(await results('remove', { machines: ['desk'] })).toEqual([{ machine: 'desk', ok: false, error: 'busy' }])
+  answers.delete('claude:login:0a1b')
+  await put([{ ...login, id: 'claude:desk-own', read_at: 5000, active: true }])
+})
+
 test('a bot that never answers is "timeout" after the one deadline', async () => {
   answers.set('claude:desk-own', null)
   const started = Date.now()

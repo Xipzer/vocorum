@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, shortName, resets, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
+import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, onMachine, shortName, resets, signedOutOn, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
 
 test('a key past the amount set for its month has no room, though it can still be used', () => {
   const key = (name: string, month: number | undefined, limit?: number) => ({ id: name, provider: 'Claude', kind: 'key', name, machines: ['desk'], status: 'ok', limits: [], threads: [], read_at: 0, ...(month !== undefined && { spend: { month } }), ...(limit && { spend_limit: { month: limit } }) }) as PlanAccount
@@ -83,6 +83,41 @@ test('each machine, per provider: the one in use, and what else is saved there t
   expect(slots([out, pro, spent, { ...blake, machines: ['alpha'] }, spare, free]).find((m) => m.machine === 'beta')!.slots[0]!.switchTo).toBeNull()
   // Gamma has nothing else saved for it: nothing to suggest.
   expect(slots([spent]).find((m) => m.machine === 'gamma')!.slots[0]!.switchTo).toBeNull()
+})
+
+// A sign-in is one machine's, a limit the account's: sam is signed in on alpha, his old sign-in on beta has expired and
+// gamma cannot reach the provider for him now.
+test('a login signed out on one machine is so there alone: its row, the picker, the offer and its name', () => {
+  const sam = at('sam', 'Claude', 'plan', ['alpha', 'beta', 'gamma'], { active: true, active_on: ['alpha'], limits: weekly(90), out: [{ machine: 'beta', status: 'login', since: 5 }, { machine: 'gamma', status: 'unreachable' }] })
+  const robin = at('robin', 'Claude', 'plan', ['beta', 'gamma'], { active: true, active_on: ['beta', 'gamma'], limits: weekly(7) })
+  const there = (all: PlanAccount[], machine: string) => slots(all).find((m) => m.machine === machine)!.slots[0]!
+  const states = (all: PlanAccount[], machine: string) => there(all, machine).choices.map((c) => `${c.id} ${c.status}`)
+  expect(['alpha', 'beta', 'gamma'].map((m) => states([sam, robin], m))).toEqual([['sam ok'], ['robin ok', 'sam login'], ['robin ok', 'sam unreachable']])
+  expect([there([sam], 'alpha').active, signedOutOn(sam)]).toEqual([sam, ['beta']])
+  // The numbers are the account's everywhere; a limit it is at is not what stands in the way on beta.
+  const spent = { ...sam, status: 'limited' as const, since: 3, until: 50 * H, limited_by: { limit: 'seven_day' }, limits: weekly(100) }
+  expect(onMachine(sam, 'beta')).toMatchObject({ id: 'sam', limits: weekly(90), machines: sam.machines })
+  expect([onMachine(spent, 'alpha'), onMachine(spent, 'beta')].map((a) => stateText(a, 0).split(' ')[0])).toEqual(['Limited', 'Signed'])
+  expect(onMachine(spent, 'beta').until).toBeUndefined()
+  // In use where it is signed out: that row alone, and there it is something to switch away from.
+  const stuck = { ...sam, active_on: ['alpha', 'beta'] }
+  const free = { ...robin, active_on: ['gamma'] }
+  expect([there([stuck, free], 'alpha').active!.status, there([stuck, free], 'beta').active!.status, there([stuck, free], 'beta').switchTo?.id]).toEqual(['ok', 'login', 'robin'])
+  // The one in use on beta and gamma runs out. Sam has room, but not there: he is not offered.
+  const out = { ...robin, status: 'limited' as const, until: 60 * H }
+  expect(['beta', 'gamma'].map((m) => there([sam, out], m).switchTo)).toEqual([null, null])
+  expect(there([{ ...sam, out: undefined }, out], 'beta').switchTo?.id).toBe('sam')
+  // An account as one machine has it is still the same one: its name does not look doubled.
+  const work: PlanAccount = { ...sam, id: 'work', account: undefined, hint: 'Work (2)', machines: ['beta'], active_on: ['beta'], out: [{ machine: 'beta', status: 'login' }] }
+  expect(['work', 'beta'].map((m) => named(onMachine(work, m), [work, robin]))).toEqual(['Work', 'Work'])
+})
+
+test('an older hub says one state for every machine, and it stands on each of them', () => {
+  const gone = at('sam', 'Claude', 'plan', ['alpha', 'beta'], { active: true, active_on: ['alpha'], status: 'login', since: 5 })
+  expect(['alpha', 'beta'].map((m) => onMachine(gone, m))).toEqual([gone, gone])
+  expect(slots([gone]).flatMap((m) => m.slots.flatMap((s) => s.choices))).toEqual([gone, gone])
+  // Signed out on all of them is said once, for the account.
+  expect([signedOutOn(gone), signedOutOn({ ...gone, status: 'ok' }), signedOutOn({ ...gone, out: [{ machine: 'alpha', status: 'login' }, { machine: 'beta', status: 'login' }] })]).toEqual([[], [], []])
 })
 
 test('a card says where it is active, not just "in use"', () => {

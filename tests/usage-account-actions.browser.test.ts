@@ -12,20 +12,24 @@ let f: Fold
 const max = { id: 'claude:someone@example.test', provider: 'Claude', kind: 'plan', name: 'Max', account: 'someone@example.test', hint: 'someone@example.test', status: 'ok', active: false, limits: [{ id: '5h', label: '5-hour limit', used: 42 }], threads: [], read_at: 1000 }
 const key = { id: 'claude:key:4f2a00000000', provider: 'Claude', kind: 'key', name: 'Agents key', hint: 'sk-…4f2a', status: 'ok', active: true, limits: [], threads: [], read_at: 1000 }
 
+let report: (machine: 'desk' | 'laptop', accounts: unknown[]) => Promise<void>
+
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  const bots = await Promise.all(['desk', 'laptop'].map((m) => f.hub.store.addBot(m)))
+  const bots = { desk: await f.hub.store.addBot('desk'), laptop: await f.hub.store.addBot('laptop') }
   await f.hub.reload()
-  const report = (bot: (typeof bots)[number], accounts: unknown[]) =>
-    fetch(`${f.hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: `Bot ${bot.clientId}:${bot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ accounts }) })
-  expect((await report(bots[0]!, [max, key])).status).toBe(200)
-  expect((await report(bots[1]!, [max])).status).toBe(200)
+  report = async (machine, accounts) => {
+    const res = await fetch(`${f.hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: `Bot ${bots[machine].clientId}:${bots[machine].secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ accounts }) })
+    expect(res.status).toBe(200)
+  }
+  await report('desk', [max, key])
+  await report('laptop', [max])
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
-// The hub as Hub's contract has it: the feature listed, each action answered per machine.
-async function hub(p: Page) {
+// The hub as Hub's contract has it: the feature listed, each action answered per machine. `error`: why the laptop does not do it.
+async function hub(p: Page, error = 'timeout') {
   const asked: Array<{ method: string; path: string; body: unknown }> = []
   await p.route('**/client/state*', async (r) => {
     const response = await wholeState(r)
@@ -35,7 +39,7 @@ async function hub(p: Page) {
   await p.route('**/client/usage/plans/**', async (r) => {
     const body = r.request().postDataJSON() as { machines: string[] }
     asked.push({ method: r.request().method(), path: decodeURIComponent(new URL(r.request().url()).pathname), body })
-    await r.fulfill({ json: { results: body.machines.map((machine) => ({ machine, ok: machine !== 'laptop', ...(machine === 'laptop' && { error: 'timeout' }) })) } })
+    await r.fulfill({ json: { results: body.machines.map((machine) => ({ machine, ok: machine !== 'laptop', ...(machine === 'laptop' && { error }) })) } })
   })
   return asked
 }
@@ -88,6 +92,75 @@ test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions;
     await login.getByRole('status').filter({ hasText: /^someone@example.test is now active on Desk$/ }).waitFor()
   } finally { await p.context().close() }
 }, 90_000)
+
+// Fine on the desk, while the laptop keeps an old sign-in of it that has expired and says only the address it is saved
+// under. The desk's line read "Sign in again", and the old one stood under "Not in use" as an account of its own.
+test.skipIf(!ready)('phone: a login signed out on another machine is fine on its own line, and its menu says and ends it for that machine alone', async () => {
+  const p = await f.page({ width: 393, height: 852 }, { theme: 'dark' }, { touch: true, ios: true })
+  const line = (machine: string) => p.locator(`.machines-panel .db-runs[aria-label="${machine}"] .db-account-row`)
+  const words = (machine: string) => line(machine).locator('.db-account').evaluateAll((all) => all.map((el) => [el.className, ...['name', 'num', 'when'].map((part) => el.querySelector(`.db-account-${part}`)?.textContent ?? '')].join(' | ')))
+  const cut = () => p.locator('.machines-panel :is(.db-account-name, .db-account-num, .db-account-when)').evaluateAll((all) => all.filter((el) => {
+    const text = document.createRange()
+    text.selectNodeContents(el)
+    return text.getBoundingClientRect().width > el.getBoundingClientRect().width
+  }).map((el) => el.textContent))
+  const open = async (machine: string, name: string) => {
+    await line(machine).getByRole('button', { name }).tap()
+    await p.locator('.sheet-layer .sheet-item').first().waitFor()
+    return p.locator('.sheet-layer .sheet-item').evaluateAll((all) => all.map((el) => `${(el as HTMLButtonElement).disabled ? 'off: ' : ''}${(el as HTMLElement).innerText.trim().replace(/\s*\n\s*/g, ' | ')}`))
+  }
+  const shut = async () => { await p.goBack(); await p.locator('.sheet-layer').waitFor({ state: 'detached' }) }
+  const someone = { ...max, active: true, limits: [{ id: 'seven_day', label: 'Weekly limit', used: 90 }] }
+  const old = { id: 'claude:login:0a1b2c3d4e5f', provider: 'Claude', kind: 'plan', name: 'someone@example.test (2)', hint: 'someone@example.test (2)', status: 'login', until: null, active: false, limits: [], threads: [], read_at: Date.now() }
+  const other = { ...max, id: 'claude:other@example.test', account: 'other@example.test', hint: 'other@example.test', active: true, limits: [{ id: 'seven_day', label: 'Weekly limit', used: 7 }] }
+  try {
+    const asked = await hub(p, 'signed-out')
+    await report('desk', [someone])
+    await report('laptop', [{ ...someone, active: false }, other])
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-header .menu').first().tap()
+    await p.locator('.user-panel > .machines-button').first().tap()
+    await p.getByRole('tab', { name: 'Usage' }).tap()
+    // It expired there since this page last read: the hub holds the line, and says why.
+    await expect.poll(() => words('Desk')).toEqual(['db-account close | someone | 90% | '])
+    await open('Desk', 'someone@example.test')
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Laptop' }).tap()
+    await line('Desk').getByRole('status').filter({ hasText: /^Not done: Laptop needs a new sign-in$/ }).waitFor()
+
+    await report('laptop', [old, other])
+    await p.locator('.machines-panel .db-list-head', { hasText: 'Accounts 2' }).waitFor()
+    expect([await words('Desk'), await words('Laptop'), await p.locator('.machines-panel .db-spare').count()]).toEqual([['db-account close | someone | 90% | '], ['db-account ok | other | 7% | '], 0])
+    expect(await open('Desk', 'someone@example.test')).toEqual(['someone@example.test | Claude Max login · Weekly limit 90%', 'off: Signed out on Laptop | Run kimaki login on Laptop', 'Remove login on Laptop', 'Sign out'])
+    await p.locator('.sheet-layer .sheet-item', { hasText: /^Sign out$/ }).tap()
+    await p.locator('.sheet-layer', { hasText: 'Sign out of someone@example.test?' }).waitFor()
+    expect(await items(p)).toEqual(['Sign out on all 2 machines', 'Only on Desk'])
+    await shut()
+    // Where it has expired it stays signed out, and cannot be chosen.
+    expect((await open('Laptop', 'other@example.test')).slice(0, 2)).toEqual(['other@example.test | Claude Max login · Weekly limit 7%', 'off: someone@example.test | Claude Max login · Signed out · Weekly limit 90%'])
+    await shut()
+    await open('Desk', 'someone@example.test')
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove login on Laptop' }).tap()
+    await p.locator('.sheet-layer', { hasText: 'Remove someone@example.test on Laptop?' }).waitFor()
+    // Not in use there: nothing takes over from it.
+    expect(await shownText(p.locator('.sheet-layer'))).not.toMatch(/takes over|running/)
+    await p.locator('.sheet-layer .sheet-item', { hasText: /^Remove$/ }).tap()
+    await expect.poll(() => asked.at(-1)).toEqual({ method: 'DELETE', path: '/client/usage/plans/claude:someone@example.test', body: { machines: ['laptop'] } })
+
+    // In use there: that line says what to do, with the account's own number, and nothing of it is cut.
+    await report('laptop', [{ ...old, active: true }, { ...other, active: false }])
+    await expect.poll(() => words('Laptop')).toEqual(['db-account stopped | someone | 90% | Sign in again'])
+    expect(await words('Desk')).toEqual(['db-account close | someone | 90% | '])
+    expect(await cut()).toEqual([])
+    expect(await shownText(p.locator('.machines-panel .db-switch'))).toBe('Switch Laptop to other@example.test')
+    await report('laptop', [{ ...old, active: true, status: 'unreachable' }])
+    await expect.poll(() => words('Laptop')).toEqual(['db-account ok | someone | 90% | Not reachable'])
+    expect(await cut()).toEqual([])
+  } finally {
+    await p.context().close()
+    await report('desk', [max, key])
+    await report('laptop', [max])
+  }
+}, 120_000)
 
 test.skipIf(!ready)('touch: a hold on the row opens the same actions', async () => {
   const p = await f.page({ width: 1024, height: 1366 }, { theme: 'dark' }, { touch: true, ios: true })

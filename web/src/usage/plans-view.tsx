@@ -14,7 +14,7 @@ import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName } from '../store.ts'
-import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
+import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
 
 type Answer = { accounts: PlanAccount[] }
 
@@ -95,7 +95,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
   const n = account.threads.length, spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
-  const on = account.machines.map(machineName).join(', ')
+  const on = account.machines.map(machineName).join(', '), away = signedOutOn(account).map(machineName).join(', ')
   return (
     <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
       <div className="pl-head">
@@ -124,6 +124,7 @@ function Account({ account, all, now, onOpen }: { account: PlanAccount; all: Pla
           <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
         )}
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
+        {away && <span className="pl-last">Signed out on {away}</span>}
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
