@@ -38,7 +38,7 @@ import { useWork, type Work } from './working.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
-import { AgentWords, Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
+import { AgentWords, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
@@ -474,7 +474,7 @@ function VoiceWords({ words }: { words: string }) {
   return (
     <details ref={details} className="voice-words">
       <summary className="steps" onClick={foldTheirs}><Icon name="chevron" size={14} />Transcript</summary>
-      <div className="unfolds"><div className="voice-transcript">{words}</div></div>
+      <div className="unfolds"><div className="voice-transcript"><PlainWords text={words} /></div></div>
     </details>
   )
 }
@@ -1762,7 +1762,7 @@ const MessageItem = memo(function MessageItem({
   if (system) return <SystemLine message={message} icon={system.icon} tone={system.tone} lit={lit}>{system.text}</SystemLine>
   if (message.type === 4) return (
     <SystemLine message={message} icon="pencil" lit={lit}>
-      {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
+      {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{displayText(message.content)}</strong>
     </SystemLine>
   )
   const editBox = editing !== null && (
@@ -1822,7 +1822,7 @@ const MessageItem = memo(function MessageItem({
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -1835,7 +1835,7 @@ const MessageItem = memo(function MessageItem({
         {player && !message.voice_note && message.content && <Markdown text={message.content} ctx={ctx} />}
         {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {/* Under the note, so the words that come later do not move it. */}
-        {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
+        {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>}
         {foldTranscript && <VoiceWords words={message.content} />}
         {spoken && !player && (message.voice_note || attachments.length > 0) && (
           <div className="voice-unavailable" role="status">Recording unavailable</div>

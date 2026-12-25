@@ -173,3 +173,16 @@ test('each sentence tells how far it goes into its message, and over the end of 
   s.flush()
   expect(said).toEqual([['All done.', 'm1 10'], ['The rest follows here.', 'm1 18', 'm2 14'], ['Bye', 'm2 17']])
 })
+
+test('a password is never said, however its words come: the word "hidden" stands for it', () => {
+  for (const [text, words] of [['The Wi-Fi password: hunter2x9. It works.', 'The Wi-Fi password, hidden. It works.'], ['## Password\nhunter2x9\n\nIt works.', 'Password. hidden. It works.'], ['Your PIN is 482915.', 'Your PIN is hidden.'], ['password: "a-(b)_9$x" is new.', 'password, hidden is new.'], ['Password: Go!Now9x and go.', 'Password, hidden and go.'], ['Password is `ab.cd! ef`.', 'Password is hidden.']] as const) {
+    const whole: string[] = [], grown: string[] = []
+    const one = new Sentences((s) => whole.push(s)), other = new Sentences((s) => grown.push(s))
+    one.update('1', text)
+    one.flush()
+    for (let i = 1; i <= text.length; i++) other.update('1', text.slice(0, i))
+    other.flush()
+    expect(whole.join(' ')).toBe(words)
+    expect(grown.join(' ')).toBe(words)
+  }
+})

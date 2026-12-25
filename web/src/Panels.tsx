@@ -2029,7 +2029,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
   const message = r.message ?? (loaded ? { content: runWords(loaded.components, loaded.content), author: loaded.author } : null)
-  const text = r.note ?? (message ? plain(message.content) : '')
+  const text = r.note != null ? displayText(r.note) : message ? plain(message.content) : ''
   const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {

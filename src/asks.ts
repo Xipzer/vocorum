@@ -11,7 +11,7 @@ import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { MachineAsk } from './machine-ask.ts'
 import { maskSecrets } from './mask-secrets.ts'
-import { displayText } from './secret-patterns.ts'
+import { displayText } from './hidden-words.ts'
 import { plainText } from './sessions.ts'
 
 export const ASKS_FEATURE = 'asks'

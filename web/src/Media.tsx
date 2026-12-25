@@ -14,6 +14,7 @@ import { Dialog } from './Dialog.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
 import { Icon } from './icons.tsx'
 import { useFocusKept, useModal } from './layers.ts'
+import { displayText } from '../../src/hidden-words.ts'
 import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { isSpoiler, shownFileName } from './spoiler-file.ts'
 import type { DraftFile } from './draft.ts'
@@ -1648,7 +1649,8 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   const thumb = !video && !bigThumb ? thumbUrl : undefined
   const images: Viewable[] = (bigThumb ? [e.thumbnail!] : g.images).map((m) => ({ url: media(m)!, name: e.title ?? 'Image', width: m.width, height: m.height })).filter((v) => v.url)
   const cols = e.fields?.length ? fieldColumns(e.fields, Boolean(thumb)) : []
-  const title = e.title && (web(e.url) ? <a href={web(e.url)} target="_blank" rel="noreferrer noopener">{e.title}</a> : e.title)
+  const heading = e.title && displayText(e.title)
+  const title = heading && (web(e.url) ? <a href={web(e.url)} target="_blank" rel="noreferrer noopener">{heading}</a> : heading)
   const author = e.author?.name && (web(e.author.url) ? <a href={web(e.author.url)} target="_blank" rel="noreferrer noopener">{e.author.name}</a> : e.author.name)
   const authorIcon = pic(e.author?.proxy_icon_url) ?? pic(e.author?.icon_url)
   const footerIcon = pic(e.footer?.proxy_icon_url) ?? pic(e.footer?.icon_url)
@@ -1677,15 +1679,15 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
       {title && <div className="embed-heading">{title}</div>}
       {e.description && (
         <div className="embed-description">
-          <Markdown text={e.description} ctx={ctx} />
+          <Markdown text={e.description} ctx={ctx} under={e.title} />
         </div>
       )}
       {e.fields?.length ? (
         <div className="embed-fields">
           {e.fields.map((f, i) => (
             <div key={i} className="embed-field" style={{ gridColumn: cols[i] }}>
-              <div className="embed-field-label">{f.name}</div>
-              <Markdown text={f.value} ctx={ctx} />
+              <div className="embed-field-label">{displayText(f.name)}</div>
+              <Markdown text={f.value} ctx={ctx} under={f.name} />
             </div>
           ))}
         </div>

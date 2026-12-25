@@ -3,6 +3,7 @@
 // as it starts, and a footer ("-# *main ⋅ 2m 30s ⋅ ...*") as it ends, or
 // "-# ✗ why" when it could not go on. Only the text and such a failure are said, and code is not read out.
 
+import { secretPlaces, secretsIn } from '../hidden-words.ts'
 import { hideSpoilers } from '../spoiler-text.ts'
 import { sayNumbers } from './numbers.ts'
 
@@ -91,6 +92,8 @@ const REST = 'The rest is in the chat.'
 export class Sentences {
   private at = new Map<string, number>()
   private long = new Set<string>()
+  // The passwords and keys in it, known by the words around them: a sentence alone has those no more.
+  private hidden: string[] = []
   private tail = ''
   private tailOf = ''
   private say: (sentence: string, reaches: Reach[]) => void
@@ -113,9 +116,16 @@ export class Sentences {
       before = [{ id: this.tailOf, end: (this.at.get(this.tailOf) ?? 0) + this.tail.length }]
       fresh = `${this.tail} ${fresh}`
     }
+    this.hidden = secretsIn(before.length ? fresh : text)
+    // A full stop inside a password ends no sentence, nor one at its end while more of it can come, nor one in a piece of
+    // code that is still open: what is in it is only known when it is whole.
+    const back = before.length ? 0 : from, open = /`[^`\n]*$/.exec(fresh)
+    const places: Array<readonly [number, number]> = this.hidden.length ? secretPlaces(before.length ? fresh : text).map(([a, b]) => [a - back, b - back]) : []
+    if (open && (fresh.slice(fresh.lastIndexOf('\n') + 1).match(/`/g)!.length % 2)) places.push([open.index, Infinity])
     let last = 0
     for (const m of fresh.matchAll(END)) {
       const end = m.index + m[0].length
+      if (places.some(([a, b]) => a <= m.index && m.index < b && (end < b || !m[2]))) continue
       this.emit(fresh.slice(last, end), [...before, { id, end: text.length - fresh.length + end }])
       last = end
     }
@@ -140,6 +150,15 @@ export class Sentences {
     this.emit(rest, [{ id: this.tailOf, end }])
   }
 
+  private withoutSecrets(text: string) {
+    for (const secret of this.hidden) {
+      const words = secret.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+      // A full stop behind it is the sentence's.
+      text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'gu'), () => `hidden${/[.!?]$/.exec(secret)?.[0] ?? ''}`)
+    }
+    return text
+  }
+
   private emit(text: string, reaches: Reach[]) {
     const { id, end } = reaches.at(-1)!
     if (this.long.has(id)) return
@@ -148,7 +167,7 @@ export class Sentences {
     const cut = end <= LONG ? text.length : start > LONG / 2 ? 0 : text.lastIndexOf('\n', LONG - start)
     const whole = start + cut < LONG / 2 || cut === text.length
     const part = whole ? text : text.slice(0, cut)
-    const words = spoken(part)
+    const words = spoken(this.withoutSecrets(part))
     if (/[\p{L}\p{N}]/u.test(words)) this.say(words, [...reaches.slice(0, -1), { id, end: start + part.length }])
     if (whole || !/[\p{L}\p{N}]/u.test(spoken(text.slice(cut)))) return
     this.long.add(id)

@@ -54,6 +54,9 @@ export function secretPlaces(text: string): Span[] {
   return out.map((span) => withoutMarks(text, span))
 }
 
+/** Each secret of a text once, the longest first. */
+export const secretsIn = (text: string) => [...new Set(secretPlaces(text).map(([start, end]) => text.slice(start, end)))].sort((a, b) => b.length - a.length)
+
 const short = new Map<string, string>()
 /** The text with dots for its secrets. */
 export function displayText(text: string): string {
@@ -86,8 +89,14 @@ export function coveredNumber(signs: string): number {
 }
 
 export type Covered = { text: string; values: string[] }
-/** For the chat. A secret in a spoiler stays as it is: the spoiler is its cover, and one press opens that. */
-export function coverSecrets(text: string): Covered {
+/** For the chat. A secret in a spoiler stays as it is: the spoiler is its cover, and one press opens that.
+ *  `under`: the words above the text that are drawn apart from it, a card's title or a field's name. */
+export function coverSecrets(text: string, under?: string): Covered {
+  // It is its heading, and of one word also what stands before it on the line.
+  for (const head of under ? [`${under}:\n`, ...(/^\s*\S+\s*$/.test(text) ? [`${under}: `] : [])] : []) {
+    const whole = coverSecrets(head + text)
+    if (whole.values.length && whole.text.startsWith(head)) return { ...whole, text: whole.text.slice(head.length) }
+  }
   const places = secretPlaces(text)
   if (!places.length) return { text, values: [] }
   const spoilers = text.includes('||') ? spoilerSpans(text) : [], values: string[] = []

@@ -229,6 +229,12 @@ function withHidden(node: ReactNode, key = 'h'): ReactNode {
   return isValidElement<{ children?: ReactNode }>(node) && node.props.children ? cloneElement(node, undefined, withHidden(node.props.children, key)) : node
 }
 
+/** Words shown as they were typed, or said: no markup is read. */
+export function PlainWords({ text }: { text: string }) {
+  const covered = useMemo(() => coverSecrets(text), [text])
+  return covered.values.length ? <Values.Provider value={covered.values}>{withHidden(covered.text)}</Values.Provider> : text
+}
+
 // `block`: it holds a code block, a list or another block, so it is one itself.
 function Spoiler({ children, inLink, block }: { children: ReactNode; inLink?: boolean; block?: boolean }) {
   const [shown, setShown] = useState(false)
@@ -1065,7 +1071,7 @@ function isJumbo(text: string) {
 
 // Memoised: a chat redraws on every hub event, and parsing text again is the costly part.
 // The context from App only changes when a name it resolves does.
-type MarkdownProps = { text: string; ctx: MarkdownContext; /** In its chat: an agent's message has its models as chips, a person's words stay as typed. Elsewhere (left out) a model is its name. */ runFooter?: boolean; limit?: number; /** Quotes around it. */ depth?: number; /** A file, not a message (document-text.ts): rules and all six headings are drawn. */ document?: boolean }
+type MarkdownProps = { text: string; ctx: MarkdownContext; /** In its chat: an agent's message has its models as chips, a person's words stay as typed. Elsewhere (left out) a model is its name. */ runFooter?: boolean; limit?: number; /** What stands over it and is drawn apart: a card's title, a field's name. */ under?: string; /** Quotes around it. */ depth?: number; /** A file, not a message (document-text.ts): rules and all six headings are drawn. */ document?: boolean }
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   if (!props.text) return null
   // Not readable as Markdown: its words, as they were typed.
@@ -1075,12 +1081,12 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     </Failsafe>
   )
 })
-function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false }: MarkdownProps) {
+function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document = false }: MarkdownProps) {
   if (runFooter === undefined && !document) text = modelWords(text)
   const outer = useContext(Values)
   const whole = document && !depth ? documentText(text) : text
   // What stands in a quote, a box or a spoiler was covered with the message around it.
-  const covered = useMemo(() => (outer ? { text: whole, values: outer } : coverSecrets(whole)), [outer, whole])
+  const covered = useMemo(() => (outer ? { text: whole, values: outer } : coverSecrets(whole, under)), [outer, whole, under])
   text = covered.text
   if (limit !== undefined && text.length > limit) text = cutWords(text, limit)
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }

@@ -36,6 +36,14 @@ test('several values have a number each; a number that is none stays dots', () =
   expect(uncovered(shown, values.slice(0, 3)).split(VALUE).length).toBe(4)
 })
 
+test('the words over it that are drawn apart count: a card\'s title, a field\'s name', () => {
+  expect(coverSecrets(VALUE, 'Password').values).toEqual([VALUE])
+  expect(coverSecrets(VALUE, 'Password').text).not.toMatch(/Password|hunter/)
+  expect(coverSecrets('At least 12 signs', 'Password')).toEqual({ text: 'At least 12 signs', values: [] })
+  expect(coverSecrets('4829', 'PIN').values).toEqual(['4829'])
+  expect(coverSecrets(VALUE, 'Name').values).toEqual([])
+})
+
 test('a spoiler is the cover of what is in it, and a reference to a saved secret is a name', () => {
   for (const text of [`password: ||${VALUE}||`, `||password: ${VALUE}||`, 'password: [secret: DB_PASSWORD]', 'The password is asked at the start.', '`key` is the row, "token" the word', '## Password\nIt is changed every month.']) expect(coverSecrets(text), text).toEqual({ text, values: [] })
 })

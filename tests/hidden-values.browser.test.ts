@@ -83,6 +83,47 @@ test.skipIf(!behaviour)('under a thumb: a press shows it and does nothing else w
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('what quotes the message has dots: a reply, the pins, a search, the Inbox, a thread\'s card, a card with fields', async () => {
+  const p = await chat()
+  try {
+    const room = f.demo.kimaki, first = 'grape7tall', second = 'moss-88-lamp', owner = (await f.hub.twin.prisma.user.findFirstOrThrow({ where: { username: 'owner' } })).id
+    const words = `Lighthouse for <@${owner}>\nWi-Fi password: ${first}`
+    const m = await room.send({ content: words, allowedMentions: { users: [owner] } })
+    await m.pin()
+    const answer = await m.reply('Kept.')
+    const card = await room.send({ embeds: [{ title: 'Password', description: second, fields: [{ name: 'PIN', value: '730461' }] }] })
+    const thread = await answer.startThread({ name: 'Lighthouse' })
+    await thread.send(`Its password: ${second}`)
+    // A thread's row in the list shows what it began with.
+    await m.startThread({ name: 'Harbour' })
+    // Where it still stands, not the whole page.
+    const clean = async (where: string) => expect([...(await p.locator('body').innerHTML()).matchAll(/.{0,160}(?:grape7tall|moss-88|730461).{0,40}/gs)].map((found) => found[0]), where).toEqual([])
+    const dots = async (at: string) => { const place = p.locator(at).filter({ hasText: '••••••' }).first(); await place.waitFor({ timeout: 8_000 }); await clean(at) }
+    await dots(`#m-${answer.id} .reply-text`)
+    await dots(`#m-${card.id} .embed-description`)
+    await dots(`#m-${card.id} .embed-field`)
+    await dots('.thread-card')
+    await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
+    await dots('.pin-text')
+    await p.keyboard.press('Escape')
+    await p.getByRole('button', { name: 'Threads', exact: true }).first().click()
+    await p.locator('.panel-thread', { hasText: 'Harbour' }).first().waitFor()
+    await dots('.panel-thread')
+    await p.keyboard.press('Escape')
+    await p.locator('.inbox-button:visible').first().click()
+    await p.locator('.inbox-panel').waitFor()
+    await dots('.inbox-panel')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+Shift+f')
+    await p.getByRole('textbox', { name: 'Search messages' }).fill('Lighthouse')
+    await dots('.snippet')
+    // Found by the value itself, it is still not said.
+    await p.getByRole('textbox', { name: 'Search messages' }).fill(first)
+    await p.locator('.search-body:not([aria-busy])').waitFor()
+    expect(await p.locator('.search-body').innerHTML()).not.toContain(first)
+  } finally { await p.context().close() }
+}, 90_000)
+
 for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
     test.skipIf(!stills)(`stills: hidden and shown, ${size}, ${theme} theme`, async () => {

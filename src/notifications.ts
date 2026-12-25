@@ -14,11 +14,11 @@ import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleRes
 import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
 import { rehearsal } from './rehearsal.ts'
-import { plainText, type SessionSummary } from './sessions.ts'
+import { PLAIN_MAX, plainText, type SessionSummary } from './sessions.ts'
 import { askWords } from './ask-words.ts'
 import { runWords } from './run-words.ts'
 import { displayText } from './hidden-words.ts'
-import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
+import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 import { relativeTimes } from './relative-time.ts'
 import { withoutLines, writerIn, type Writer } from './writers.ts'
@@ -340,7 +340,7 @@ export class Notifications {
    *  `**Done** <@123> <#456>`, nor a spoiler's words: a lock screen shows them to whoever holds the phone. */
   async worded(content: string, now = Date.now()): Promise<(userId: string) => Promise<string>> {
     // A block of code is left out beside other words, as in every list; alone it is what was said.
-    const text = relativeTimes(plainText(content) || hideSpoilers(displayText(content)).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim(), now).replace(/<a?:(\w+):\d+>/g, ':$1:')
+    const text = relativeTimes(plainText(content) || hideSpoilers(displayText(cutText(content, PLAIN_MAX))).replace(/```(?:\w*\n)?/g, ' ').replace(/\s+/g, ' ').trim(), now).replace(/<a?:(\w+):\d+>/g, ':$1:')
     const named = (tag: RegExp) => ({ id: { in: [...new Set([...text.matchAll(tag)].map((m) => m[1]!))] } })
     const [users, roles, channels] = await Promise.all([
       text.includes('<@') ? this.hub.twin.prisma.user.findMany({ where: named(/<@!?(\d+)>/g), select: { id: true, username: true, globalName: true } }) : [],
