@@ -3,7 +3,7 @@
 // jump, for that list's next opening (Back reopens it, App.tsx). One place for every list, the last left:
 // taken once, by the list it names. Not a copy of the message and not an absolute scroll alone: the
 // row's id and its offset in the list's body.
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { store } from './store.ts'
 import { TAB_MEMORY_MS } from './tab-memory.ts'
 
@@ -53,10 +53,14 @@ export function keepFrom<T = undefined>(list: string, from: Element, id: string,
 export function usePlaceBack(list: string, body: RefObject<HTMLElement | null>, drawn: boolean) {
   const place = useRef<ListPlace | undefined | null>(null)
   if (place.current === null) place.current = takePlace(list)
+  const [placed, setPlaced] = useState(false)
   useLayoutEffect(() => {
     const at = place.current, el = body.current
     if (!at || !el || !drawn) return
+    // A computer's popout is hidden until it has its place, and has not its height yet: nothing in it scrolls. The
+    // pass that places it draws it once more.
+    if (!placed && getComputedStyle(el).visibility === 'hidden') return setPlaced(true)
     place.current = undefined
     restorePlace(scrollerOf(el), at, el.querySelector(`[data-place="${CSS.escape(at.id)}"]`))
-  }, [drawn])
+  }, [drawn, placed])
 }

@@ -183,13 +183,20 @@ export function pageHold(page: HTMLElement) {
 }
 /** Puts a page still on its way in where it goes: something else moves it now. */
 export const pageRest = (page: Element) => { if (navRun?.page === page) navStop() }
+let stands = false
+/** A page that `draw` brings is there at once: what lay over it moves instead. */
+export function pageStands(draw: () => void) {
+  stands = true
+  draw()
+  stands = false
+}
 /** Brings a page in, or takes it off. Null where nothing moves: with reduced motion, and where the page takes the
  *  place of another. `child`: it was opened from the page in whose place it is drawn. */
 export function pageSlide(page: HTMLElement, out: boolean, child = false): Promise<void> | null {
   const was = out ? null : leaving
   if (!out) unshow()
   if (was && child) parents.set(page, was)
-  if (!(navMs('--page') > 0) || (was && !child)) return null
+  if (!(navMs('--page') > 0) || (was && !child) || (stands && !out)) return null
   return new Promise((done) => slidePage(page, beneath(page), out ? 0 : 1, out ? 1 : 0, 0, done))
 }
 function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void) {

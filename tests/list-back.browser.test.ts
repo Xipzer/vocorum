@@ -5,9 +5,10 @@
 // a computer; also when the message was in the chat he was already in.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold, home = '', there = '', found = '', pinned = '', saved = ''
+const many: string[] = []
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
@@ -17,9 +18,11 @@ beforeAll(async () => {
   for (let i = 0; i < 30; i++) await a.send(`Shingle ${i}`)
   await a.send('Cormorant roost, near side')
   pinned = (await a.send('Tide gauge reading, keep this')).id
-  for (let i = 0; i < 30; i++) await b.send(`Bracken ${i}`)
+  for (let i = 0; i < 30; i++) many.push((await b.send(`Bracken ${i}`)).id)
   found = (await b.send('Cormorant roost, far side')).id
   saved = (await b.send('Ferry times for the crossing')).id
+  await b.send(`<@${f.owner}> Heron count, please check`)
+  await f.hub.events.flush()
   home = a.id
   there = b.id
 }, 90_000)
@@ -110,18 +113,24 @@ test.skipIf(!behaviour)('a computer: Back after a bookmark opened from the Inbox
   const p = await f.page('desktop')
   try {
     await f.go(p, `#/c/${home}`)
-    await p.evaluate(async ([c, m]) => { await fetch(`/client/bookmarks/${c}/${m}`, { method: 'PUT' }) }, [there, saved])
+    for (const m of many) await p.evaluate(async ([c, m]) => { await fetch(`/client/bookmarks/${c}/${m}`, { method: 'PUT' }) }, [there, m!])
     await p.keyboard.press('Control+i')
     const inbox = p.locator('.inbox-panel')
     await inbox.getByRole('tab', { name: 'Bookmarks' }).click()
-    await inbox.locator('.reminder-row', { hasText: 'Ferry times' }).locator('.reminder-main').click()
+    const row = inbox.locator('.reminder-row', { hasText: 'Bracken 4' })
+    const y = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.panel-body')!.getBoundingClientRect().top))
+    await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const before = await y()
+    expect(await row.evaluate((el) => el.closest('.panel-body')!.scrollTop)).toBeGreaterThan(100)
+    await row.locator('.reminder-main').click()
     await inbox.waitFor({ state: 'detached' })
     await expect.poll(() => hash(p)).toBe(`#/c/${there}`)
     await p.goBack()
     await expect.poll(() => hash(p)).toBe(`#/c/${home}`)
     await inbox.waitFor()
     expect(await inbox.getByRole('tab', { name: 'Bookmarks' }).getAttribute('aria-selected')).toBe('true')
-    await inbox.locator('.reminder-row', { hasText: 'Ferry times' }).waitFor()
+    // The popout is hidden, without its height, until it is placed: put back before that, the list stood at its top.
+    expect(Math.abs((await y()) - before)).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -144,5 +153,69 @@ test.skipIf(!behaviour)('an iPad: Back after a bookmark opened from the Inbox br
     await p.goBack()
     await inbox.locator('.reminder-row').first().waitFor({ state: 'detached' })
     await inbox.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+// From the list of channels, where a phone's bell is: Back brings the page, and closing it he is on that list again.
+for (const how of ['the back arrow', 'history'] as const) for (const other of [true, false])
+  test.skipIf(!behaviour)(`a phone: Back after a notification opened from the list, ${other ? 'another chat' : 'the chat beneath'} (${how}), brings the page back over the list`, async () => {
+    const p = await f.page('phone', {}, { touch: true, ios: true, motion: true })
+    try {
+      await f.go(p, `#/c/${other ? home : there}`)
+      await p.locator('.chat-history .message').first().waitFor()
+      await p.locator('.chat-header .menu').first().tap()
+      await p.locator('.sidebar.open').waitFor()
+      await settled(p)
+      await p.locator('.user-panel .inbox-button').tap()
+      const inbox = p.locator('.inbox-panel')
+      const row = inbox.locator('.notif', { hasText: 'Heron count' })
+      await row.waitFor()
+      await settled(p)
+      await row.locator('.notif-open').tap()
+      await inbox.waitFor({ state: 'detached' })
+      await expect.poll(() => hash(p)).toBe(`#/c/${there}`)
+      await settled(p)
+      if (how === 'history') await p.goBack()
+      else await p.locator('.chat-header .menu').first().tap()
+      await row.waitFor({ timeout: 4000 })
+      await settled(p)
+      await inbox.getByRole('button', { name: 'Close panel' }).tap()
+      await inbox.waitFor({ state: 'detached' })
+      await settled(p)
+      expect(await p.locator('.sidebar.open').count()).toBe(1)
+    } finally { await p.context().close() }
+  }, 60_000)
+
+test.skipIf(!behaviour || engine !== 'chromium')('a phone: a finger going back from a notification finds the page under the chat, given up too', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true, motion: true })
+  try {
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.chat-header .menu').first().tap()
+    await settled(p)
+    await p.locator('.user-panel .inbox-button').tap()
+    await p.locator('.inbox-panel .notif', { hasText: 'Heron count' }).locator('.notif-open').tap()
+    await p.locator('.inbox-panel').waitFor({ state: 'detached' })
+    await settled(p)
+    const cdp = await p.context().newCDPSession(p)
+    const finger = async (...way: number[]) => {
+      for (const [i, x] of way.entries()) {
+        await cdp.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x, y: 400 }] })
+        await p.waitForTimeout(16)
+      }
+      const under = await p.locator('.chat-ghost').count()
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      return under
+    }
+    const chat = () => p.evaluate(() => { const el = document.querySelector<HTMLElement>('.app > .chat')!; return [el.style.transform, Math.round(el.getBoundingClientRect().left)] })
+    expect(await finger(10, 30, 60, 90, 120, 90, 60, 30, 14)).toBe(1)
+    await settled(p)
+    expect([await p.locator('.inbox-panel').count(), await p.locator('.sidebar.open').count(), ...(await chat())]).toEqual([0, 0, '', 0])
+    // What he may see is read again: the page's copy goes, the way back stays.
+    f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.kimaki.guildId }, { userId: f.owner })
+    await p.waitForTimeout(800)
+    expect(await finger(10, 60, 120, 180, 240, 300)).toBe(1)
+    await p.locator('.inbox-panel .notif', { hasText: 'Heron count' }).waitFor()
+    await settled(p)
+    expect([await p.locator('.sidebar.open').count(), ...(await chat())]).toEqual([1, '', 0])
   } finally { await p.context().close() }
 }, 60_000)
