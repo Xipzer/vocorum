@@ -23,6 +23,17 @@ export function cameUp(ids: string[], at = performance.now()) {
 }
 export const upSince = (id: string | undefined) => (id === undefined ? undefined : there.get(id))
 
+// How big a picture or a film in the box is, by its file's key, as its thumbnail there found it. The row it is sent in has
+// its height from the first frame; without it the words came alone, and the picture pushed the chat up a moment later.
+const seen = new Map<string, { width: number; height: number }>()
+export function sizeSeen(key: string, width: number, height: number) {
+  if (!width || !height) return
+  seen.delete(key)
+  seen.set(key, { width, height })
+  for (const old of seen.keys()) { if (seen.size <= THERE_MAX) break; seen.delete(old) }
+}
+export const seenSize = (key: string) => seen.get(key)
+
 const KEPT_MAX = 60
 const AFTER_SHOWN_MS = 5 * 60_000
 const kept = new Map<string, { url: string; film?: boolean; frame?: string; timer?: ReturnType<typeof setTimeout> }>()

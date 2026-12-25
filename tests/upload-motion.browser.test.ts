@@ -225,6 +225,55 @@ test.skipIf(!ready)('phone: the chat comes down once as a message with a file go
   } finally { await page.context().close() }
 }, 60_000)
 
+// Its files were at the hub before Send: the row said "Uploading 100%" and offered Cancel for the moment they were moved
+// out of the box, and was a line taller for it.
+for (const phone of [true, false]) test.skipIf(!ready)(`${phone ? 'phone' : 'desktop'}: a message whose picture was already up says nothing of an upload, and its row keeps its height`, async () => {
+  const { page } = await open(`Up before ${phone}`, { phone })
+  try {
+    await input(page).setInputFiles(pngs(['a']))
+    await page.waitForFunction(() => document.querySelector('.upload-thumb, .upload-tile') && !document.querySelector('.upload-thumb.busy, .upload-tile.busy') && !document.getAnimations().some((a) => a.playState === 'running'))
+    await page.locator('.composer textarea').first().fill('It was up already')
+    await page.evaluate(() => {
+      const seen: { said: string[]; heights: number[] } = { said: [], heights: [] }
+      Object.assign(window, { rows: seen })
+      const row = () => [...document.querySelectorAll<HTMLElement>('.chat-history .message')].findLast((m) => m.textContent!.includes('It was up already'))
+      new MutationObserver(() => { const said = row()?.querySelector('.upload-state')?.textContent; if (said && !seen.said.includes(said)) seen.said.push(said) }).observe(document.querySelector('.chat-history')!, { subtree: true, childList: true, characterData: true })
+      const frame = () => { const h = row()?.offsetHeight; if (h && seen.heights.at(-1) !== h) seen.heights.push(h); requestAnimationFrame(frame) }
+      frame()
+    })
+    if (phone) await page.getByRole('button', { name: /^Send/ }).first().tap(); else await page.keyboard.press('Enter')
+    await page.waitForFunction(() => [...document.querySelectorAll('.chat-history .message:not(.sending, .uploading)')].some((m) => m.textContent!.includes('It was up already')))
+    await page.waitForTimeout(400)
+    const rows = await page.evaluate(() => (window as unknown as { rows: { said: string[]; heights: number[] } }).rows)
+    expect(rows.said).toEqual([])
+    expect(rows.heights, rows.heights.join(' ')).toHaveLength(1)
+  } finally { await page.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('phone: a picture still on its way up has its height in the row from the first frame', async () => {
+  const { page } = await open('Goes up whole')
+  const fast = await slowUploads(page, 60)
+  try {
+    await input(page).setInputFiles(pngs(['a'], 600))
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.upload-thumb.busy img')?.naturalWidth)
+    await page.locator('.composer textarea').first().fill('It is going up')
+    const heights = page.evaluate(() => new Promise<number[]>((done) => {
+      const seen: number[] = [], t0 = performance.now()
+      const frame = () => {
+        const h = [...document.querySelectorAll<HTMLElement>('.chat-history .message')].findLast((m) => m.textContent!.includes('It is going up'))?.offsetHeight
+        if (h && seen.at(-1) !== h) seen.push(h)
+        if (performance.now() - t0 > 2500) done(seen); else requestAnimationFrame(frame)
+      }
+      frame()
+    }))
+    await page.getByRole('button', { name: /^Send/ }).first().tap()
+    const seen = await heights
+    expect(await page.locator('.message.uploading .upload-state').count()).toBe(1)
+    expect(seen, seen.join(' ')).toHaveLength(1)
+    expect(seen[0]).toBeGreaterThan(200)
+  } finally { await fast(); await page.context().close() }
+}, 60_000)
+
 // The ground under the pictures hung on into the box while the last of them faded: no upper edge for 0.2 s.
 for (const how of ['sent', 'taken away'] as const) test.skipIf(!ready)(`phone: the last picture is ${how}, and the box keeps its upper edge while it fades`, async () => {
   const { page } = await open(`Edge ${how}`)

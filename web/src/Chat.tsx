@@ -33,7 +33,7 @@ import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx
 import { cardFiles } from './card-files.ts'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
-import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
+import { cancelSend, retryFile, useGoingUp, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
@@ -1101,6 +1101,7 @@ const MessageItem = memo(function MessageItem({
   onError: (why: unknown) => void
 }) {
   const waits = useWaits(message)
+  const goesUp = useGoingUp(message)
   drawn('message')
   const { me, users, icons, bots, guildName, bookmarks, myRoles } = facts
   // By the id index: every row asks on every hub event, and a search of the threads made each
@@ -1784,7 +1785,7 @@ const MessageItem = memo(function MessageItem({
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {inBox && createPortal(editBox, inBox)}
-    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goesUp ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -1861,10 +1862,10 @@ const MessageItem = memo(function MessageItem({
           </div>
         ))}
         {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
-        {goingUp(message) && <UploadingState message={message} />}
+        {goesUp && <UploadingState message={message} />}
         {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
-        {message.local && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
-        {mine && (message.local ? message.local_failed === undefined && !waits && !goingUp(message) && !justUp(message) : message.inbox) && <InboxState message={message} />}
+        {message.local && message.local_failed === undefined && !waits && !goesUp && <BehindState message={message} />}
+        {mine && (message.local ? message.local_failed === undefined && !waits && !goesUp && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
         {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}

@@ -13,7 +13,7 @@ import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './dr
 import { haptic } from './haptics.ts'
 import * as outbox from './outbox.ts'
 import { photoLibrary, THUMB } from './photos.ts'
-import { cameUp, forgetSent, keepPicture, letGo, uploadId, uploadKey } from './sent-files.ts'
+import { cameUp, forgetSent, goingUp, keepPicture, letGo, seenSize, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { onTurns } from './turns.ts'
@@ -78,11 +78,15 @@ outbox.onRelease((key) => {
   return draftFiles.release(key)
 })
 
+const sizeOf = (u: DraftFile) => {
+  const at = [u.attachment, u.library, u.there?.at, seenSize(u.key)].find((s) => s?.width && s.height)
+  return at && { width: at.width!, height: at.height! }
+}
 const sent = (u: DraftFile): outbox.SentFile => ({
   key: u.key, filename: uploadName(u), size: u.file?.size ?? u.there?.at.size ?? 0,
   ...((u.file?.type || u.there?.file.type || u.library) && { content_type: u.file?.type || u.there?.file.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
   ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }),
-  ...(u.library && { width: u.library.width, height: u.library.height }),
+  ...sizeOf(u),
 })
 const picture = (u: DraftFile) => {
   const from = u.file ?? u.preview
@@ -330,6 +334,9 @@ function stateOf(m: Message): SendingFiles | null {
 }
 /** How the files of a message still going up stand; null where another window sends them. */
 export const useSendingFiles = (m: Message) => useSyncExternalStore(draftFiles.subscribe, () => stateOf(m))
+/** Whether a message is held up by its files. One whose files were all at the hub before Send is not: it only waits for
+ *  them to be moved out of the box, and has nothing to say of an upload. */
+export const useGoingUp = (m: Message) => useSyncExternalStore(draftFiles.subscribe, () => goingUp(m) && stateOf(m)?.done !== m.attachments.length)
 export const retryFile = (u: DraftFile) => draftFiles.retry('', u.key)
 const still = () => () => {}
 /** One of them, by its id in the row. */

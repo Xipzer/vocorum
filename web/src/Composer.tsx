@@ -47,6 +47,7 @@ import { DESK, HoldTip, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays,
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
 import { draftFiles, sendFiles } from './uploads.ts'
+import { sizeSeen } from './sent-files.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
 import { neverSent } from './writes.ts'
@@ -106,6 +107,11 @@ function RetryIn({ at, short }: { at?: number; short?: boolean }) {
       {s > 0 ? (short ? `${s}s` : `Trying again in ${s}s`) : <WaitLine>{!short && 'Trying again'}</WaitLine>}
     </span>
   )
+}
+
+// The library says itself how big its items are; its thumbnail may be a square of them.
+const pictureSize = (upload: Upload, el: HTMLImageElement | HTMLVideoElement) => {
+  if (!upload.library) sizeSeen(upload.key, el instanceof HTMLVideoElement ? el.videoWidth : el.naturalWidth, el instanceof HTMLVideoElement ? el.videoHeight : el.naturalHeight)
 }
 
 // The image stays in the draft. Open its original object URL, not a copy
@@ -171,9 +177,9 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
             )}
           </div>
         ) : upload.preview && kind === 'image' ? (
-          <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
+          <img src={upload.preview} alt={upload.description || upload.name} draggable={false} onLoad={(e) => pictureSize(upload, e.currentTarget)} />
         ) : upload.preview && kind === 'video' ? (
-          <video src={upload.preview} muted preload="metadata" />
+          <video src={upload.preview} muted preload="metadata" onLoadedMetadata={(e) => pictureSize(upload, e.currentTarget)} />
         ) : (
           <div className="upload-file">
             <Icon name="file" size={40} />
@@ -268,9 +274,9 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
     <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
       <button className="upload-thumb-open" aria-label={upload.error && again ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for ${restarting ? 'the hub, which is restarting' : 'connection'}. Retry now` : `${upload.name}: attachment options`} aria-haspopup={again ? undefined : 'menu'} onClick={again ? onRetry : (e) => onOpen(e.currentTarget.getBoundingClientRect())} onContextMenu={(e) => { e.preventDefault(); onOpen(e.currentTarget.getBoundingClientRect()) }}>
         {still ? (
-          <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
+          <img src={upload.preview} alt={upload.description || upload.name} draggable={false} onLoad={(e) => pictureSize(upload, e.currentTarget)} />
         ) : seen ? (
-          <video src={upload.preview} muted playsInline preload="metadata" />
+          <video src={upload.preview} muted playsInline preload="metadata" onLoadedMetadata={(e) => pictureSize(upload, e.currentTarget)} />
         ) : (
           <>
             <Icon name="file" size={24} />
