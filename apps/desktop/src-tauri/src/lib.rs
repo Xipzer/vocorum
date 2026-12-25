@@ -331,6 +331,10 @@ pub fn show_main(app: &AppHandle) {
   if lock::holds(app) {
     return;
   }
+  #[cfg(desktop)]
+  if closing::comes_anew() {
+    return;
+  }
   // From here a UI bundle on trial has a window to draw in (bundles.rs).
   shell(app).front().bundles.shown();
   // He is opening the app: if a hub's stream is down and waiting out a retry, it is tried now.
@@ -1266,6 +1270,14 @@ fn open_link(url: &Url) -> Option<OpenLink> {
 /// At once when its page has said it is loaded; else the window opens on it, or its page goes there once
 /// loaded (place.rs: an eval before the first document has loaded was lost on a cold start).
 pub(crate) fn go_to(home: &Home, channel: String, message: Option<String>) {
+  // The page there hears nothing any more: the window that comes after it opens on this.
+  #[cfg(desktop)]
+  if closing::comes_anew() {
+    if let Ok(mut last) = shell(&home.app).last_alert.lock() {
+      *last = Some((home.label.clone(), channel, message, std::time::Instant::now()));
+    }
+    return show_main(&home.app);
+  }
   if let Some(hash) = home.place.go(channel, message, home.window().is_some()) {
     go_hash(home, &hash);
   }
@@ -1661,25 +1673,35 @@ pub fn run() {
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
         #[cfg(any(target_os = "macos", windows))]
         lock::ended(app);
-        for home in shell(app).all() {
+        let homes = shell(app).all();
+        for home in &homes {
           home.place.unloaded();
           #[cfg(desktop)]
           home.sends.store(false, std::sync::atomic::Ordering::Relaxed);
-          tauri::async_runtime::spawn(async move {
+        }
+        // Before the update below, which keeps for its restart whether he is away.
+        #[cfg(any(target_os = "macos", windows))]
+        lock::leave(app);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+          for home in homes {
             home.hang_up().await;
             home.events.set_hidden(true).await;
             // His own page is the one that shows when he opens it again.
             if home.is_own() {
               home.events.set_away(false).await;
             }
+          }
+          #[cfg(desktop)]
+          let _ = app.clone().run_on_main_thread(move || {
+            if closing::gone() {
+              show_main(&app);
+            } else {
+              // With "Update automatically" on, a waiting update installs now that nothing is open.
+              updates::install_if_automatic(&app);
+            }
           });
-        }
-        // Before the update below, which keeps for its restart whether he is away.
-        #[cfg(any(target_os = "macos", windows))]
-        lock::leave(app);
-        // With "Update automatically" on, a waiting update installs now that nothing is open.
-        #[cfg(desktop)]
-        updates::install_if_automatic(app);
+        });
       }
       #[cfg(any(target_os = "macos", windows))]
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == lock::COVER => lock::in_front(app),
