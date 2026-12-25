@@ -71,7 +71,7 @@ export function PlanRow({ cause, said, machine }: { cause: PlanCause; said: stri
         <span title={said}>{what}</span>
       </div>
       <span className="resume-why resume-act">{login ? way : 'The owner can sign in to an AI plan, then ask again.'}</span>
-      {login && <div className="resume-actions"><div className="resume-buttons"><button type="button" className="button primary" onClick={login}>Sign in to your AI plan</button>{model && <button type="button" className="button" onClick={(e) => void model(e.currentTarget)}>Switch model</button>}</div></div>}
+      {login && <div className="resume-actions"><div className="resume-buttons"><button type="button" className="button success" onClick={login}>Sign in to your AI plan</button>{model && <button type="button" className="button" onClick={(e) => void model(e.currentTarget)}>Switch model</button>}</div></div>}
     </div>
   )
 }

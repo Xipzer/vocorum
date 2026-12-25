@@ -77,12 +77,12 @@ function Locked() {
     </Step>
   )
   if (!made) return (
-    <Step icon="shield" title="Chat with someone on another hub" foot={<PressButton className="button primary" busy={busy} onPress={() => unlock()}>Set up</PressButton>}>
+    <Step icon="shield" title="Chat with someone on another hub" foot={<PressButton className="button success" busy={busy} onPress={() => unlock()}>Set up</PressButton>}>
       Only your devices and theirs can read it.{atHub && ' Your hub keeps the key: if the hub is lost or moved, this computer starts again.'}
     </Step>
   )
   return (
-    <Step icon="key" title="Docked chats are locked" foot={<PressButton className="button primary" busy={busy} onPress={() => unlock()}>Unlock</PressButton>}>
+    <Step icon="key" title="Docked chats are locked" foot={<PressButton className="button success" busy={busy} onPress={() => unlock()}>Unlock</PressButton>}>
       Nothing arrives until you unlock them.
     </Step>
   )
@@ -133,7 +133,7 @@ function Compare({ dock }: { dock: Dock }) {
   return (
     <Step icon={warning ? 'warn' : 'shield'} title={!warning ? 'Now compare a code' : DIFFERED.has(warning.why) ? 'The codes did not match' : 'It was stopped'} foot={<>
       <button className="button" onClick={() => openAsk({ kind: 'undock', dock: dock.id })}>End link</button>
-      {starts && <PressButton className="button primary" busy={busy} onPress={() => run('compare', { dock: dock.id })}>{warning ? 'Try again' : 'Start'}</PressButton>}
+      {starts && <PressButton className="button success" busy={busy} onPress={() => run('compare', { dock: dock.id })}>{warning ? 'Try again' : 'Start'}</PressButton>}
     </>}>
       {warning && DIFFERED.has(warning.why) ? `Someone may stand between you. ${triesLeft(warning.runs)}`
         : warning ? triesLeft(warning.runs) : starts ? 'Call the other person, or sit together. It shows that nobody stands between you.' : 'Call the other person, or sit together. They press Start.'}
@@ -182,7 +182,7 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
       {lines.length === 2 ? <p>On Windows and Linux, any program running as you or them, agents included, can read this chat while it is open.</p> : lines.map((l) => <p key={l}>{l}</p>)}
       <div>
         <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
-        <button className="button primary">Start writing</button>
+        <button className="button success">Start writing</button>
       </div>
     </form>
   )

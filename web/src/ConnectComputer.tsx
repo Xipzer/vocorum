@@ -117,7 +117,7 @@ export function useConnectComputer(): Connecting | null {
     button: working && local.here && local.stage === 'install' ? (
       <PressButton className="button" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
     ) : working || !local.here || theirs ? null : (
-      <button type="button" className="button primary" onClick={() => setAsking(true)}>
+      <button type="button" className="button success" onClick={() => setAsking(true)}>
         {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
       </button>
     ),

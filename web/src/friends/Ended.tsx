@@ -71,7 +71,7 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
     <Dialog title={out ? `${who.name} is out` : `${who.name} may still have access`} className="access-sheet" onClose={onClose} footer={(close) => <>
       {(undo === 'may' || undo === 'asks') && <button type="button" className="button" disabled={undo === 'asks'} onClick={() => void back()}>Undo</button>}
       <button type="button" className={`button${ended && !left.length ? ' primary' : ''}`} onClick={close}>{ended && !left.length ? 'Done' : 'Close'}</button>
-      {(!ended || left.length > 0) && <button type="button" className="button primary" disabled={busy} onClick={onAgain}><Waits on={busy} failed={null}>Try again</Waits></button>}
+      {(!ended || left.length > 0) && <button type="button" className="button success" disabled={busy} onClick={onAgain}><Waits on={busy} failed={null}>Try again</Waits></button>}
     </>}>
       {!ended ? <p role="status">The hub did not say that it ended.</p> : <>
         {ended.already ? <p>{who.name} was out already.</p>

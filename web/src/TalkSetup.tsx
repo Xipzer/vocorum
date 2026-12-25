@@ -174,7 +174,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
           <button className="button" onClick={() => ask(again)}>{of(again).download_gb ? 'Download' : 'Try again'}</button>
         </Item>
       )}
-      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small></Confirm>}
+      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" harmless onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small></Confirm>}
       <Feedback text={feedback.text} />
     </>
   )

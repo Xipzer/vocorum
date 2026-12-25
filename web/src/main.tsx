@@ -86,7 +86,7 @@ class AppBoundary extends Component<{ children: ReactNode }> {
             <h1>Something went wrong</h1>
             <p>Reload Vocorum to try opening this view again.</p>
           </div>
-          <button type="button" className="button primary wide" onClick={() => location.reload()}>Reload</button>
+          <button type="button" className="button success wide" onClick={() => location.reload()}>Reload</button>
           {this.state.why && (
             <details className="login-why">
               <summary>Details</summary>

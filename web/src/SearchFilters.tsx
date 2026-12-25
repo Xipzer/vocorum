@@ -71,7 +71,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
   }} footer={close => <>
     <button type="button" className="link-button" onClick={() => setDraft({})}>Clear Filters</button>
     <button type="button" className="button" onClick={close}>Cancel</button>
-    <button type="submit" className="button primary" disabled={incomplete}>Apply Filters</button>
+    <button type="submit" className="button success" disabled={incomplete}>Apply Filters</button>
   </>}>
     {field('from', 'From', 'Sent by any of these people', people, 'Select a person', true)}
     {field('in', 'In', 'Sent in any of these channels', channels, 'Select a channel', true)}

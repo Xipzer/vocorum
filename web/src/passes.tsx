@@ -154,7 +154,7 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
       <div className="pass-buttons">
         {draft !== null
           ? <PressButton key="send" className="button primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {who}</PressButton>
-          : q.state === 'waits' && <PressButton key="agent" className="button primary" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
+          : q.state === 'waits' && <PressButton key="agent" className="button success" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
         {draft === null && <button className="button" disabled={busy !== null} onClick={() => setText('')}>Answer myself</button>}
         {text !== null && q.state !== 'draft' && <button className="button" disabled={busy !== null} onClick={() => setText(null)}>Back</button>}
         <PressButton className="button" disabled={beside('decline')} onPress={() => say({ act: 'decline' })}>Don’t answer</PressButton>

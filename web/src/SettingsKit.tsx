@@ -591,9 +591,9 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
   )
 }
 
-// `primary`: it takes nothing away. Where `onConfirm` returns a promise the question stays, with the ring in its button,
+// `harmless`: it takes nothing away. Where `onConfirm` returns a promise the question stays, with the ring in its button,
 // until the hub has answered.
-export function Confirm({ text, children, action, primary, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; primary?: boolean; onConfirm: () => unknown; onCancel: () => void }) {
+export function Confirm({ text, children, action, harmless, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; harmless?: boolean; onConfirm: () => unknown; onCancel: () => void }) {
   const { on, failed, press } = usePressed()
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => ref.current?.focus(), [])
@@ -605,7 +605,7 @@ export function Confirm({ text, children, action, primary, onConfirm, onCancel }
         <button ref={ref} className="button" aria-disabled={on || undefined} onClick={() => !on && onCancel()}>
           Cancel
         </button>
-        <button className={`button ${primary ? 'primary' : 'danger'}`} aria-disabled={on || undefined} onClick={() => void press(onConfirm)}>
+        <button className={`button ${harmless ? 'success' : 'danger'}`} aria-disabled={on || undefined} onClick={() => void press(onConfirm)}>
           <Waits on={on} failed={failed}>{action}</Waits>
         </button>
       </div>

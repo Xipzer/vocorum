@@ -94,8 +94,8 @@ export function VoiceNoteRow({ note, said, retry, offer, why, comes, interact, o
           {line && <span className="resume-why resume-act">{line}</span>}
           <div className="resume-actions"><div className="resume-buttons">
             {asking && <span className="button voice-note-asking" aria-hidden="true">Do it on this computer (0.8 GB)</span>}
-            {here && <PressButton className="button primary" onPress={() => feedback.run(() => choose(true))}>{failed ? 'Try again' : `Do it on this computer${here.download_gb ? ` (${here.download_gb.toFixed(1)} GB)` : ''}`}</PressButton>}
-            {signIn && <button type="button" className={`button${here || asking ? '' : ' primary'}`} onClick={login}>Sign in to your AI plan</button>}
+            {here && <PressButton className="button success" onPress={() => feedback.run(() => choose(true))}>{failed ? 'Try again' : `Do it on this computer${here.download_gb ? ` (${here.download_gb.toFixed(1)} GB)` : ''}`}</PressButton>}
+            {signIn && <button type="button" className={`button${here || asking ? '' : ' success'}`} onClick={login}>Sign in to your AI plan</button>}
             <Button c={{ ...retry, style: here || signIn ? 2 : 3 }} interact={interact} disabled={false} first={!here && !signIn} />
           </div></div>
           <Feedback text={feedback.text} />
