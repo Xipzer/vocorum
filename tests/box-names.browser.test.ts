@@ -44,7 +44,8 @@ test.skipIf(!behaviour)('a person picked with @ is their name in the box and in 
     await p.keyboard.press('Enter')
     const words = `ask <@${ids[0]}> about \`@Sam Stone\`, not a@Sam Stone`
     await expect.poll(() => sent(id)).toEqual([words])
-    await p.locator('.message .mention', { hasText: '@Sam Stone' }).waitFor()
+    // Only what the hub has answered for can be edited: until then its row is still sending.
+    await p.locator('.message:not(.sending) .mention', { hasText: '@Sam Stone' }).waitFor()
     await p.keyboard.press('ArrowUp')
     const field = p.locator('.edit-box textarea')
     expect(await field.inputValue()).toBe('ask @Sam Stone about `@Sam Stone`, not a@Sam Stone')
