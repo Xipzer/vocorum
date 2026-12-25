@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
-import { fakeRelay, passFolders } from './pass-kit.ts'
+import { fakeModel, fakeRelay, passFolders } from './pass-kit.ts'
 
 const check = test.skipIf(!ready)
 const folders = passFolders()
@@ -105,6 +105,40 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   await p.locator('.pass-row').getByRole('button', { name: 'End' }).click()
   await p.locator('.pass-row').waitFor({ state: 'detached' })
   await p.context().close()
+}, 90_000)
+
+for (const size of ['desktop', 'phone'] as const) check(`a talk he is not needed for is one quiet line (${size})`, async () => {
+  const model = await fakeModel(), at = `#/c/${f.demo.thread.id}`
+  const his = await pairedDevice(f.hub)
+  model.say = async (words) => { const q = words.split('The question:').at(-1)!; return q.includes('How long') ? `Sixty minutes (${size}).` : q.includes('Two people') ? `Yes, each with a link of their own (${size}).` : 'PASS_ON' }
+  f.hub.options.config.passes = { relays: [relay.url], answers: { url: model.url, model: 'made-up' } }
+  const made = (await his.json(`/client/channels/${f.demo.thread.id}/passes`, { method: 'POST', json: { sure: true } })) as { pass: { id: string }; link: string }
+  const id = /<#(\d+)>/.exec((await send(`go talk to this one: ${made.link}`)).body.content)![1]!, asks = (text: string) => fetch(`${mia.hub.localUrl}/hub/questions`, { method: 'POST', headers: { authorization: `Bot ${bot}`, 'content-type': 'application/json' }, body: JSON.stringify({ key: `key-${++count}-aaaa`, from: chat, to: id, text }) })
+  const p = await open(size, at)
+  await p.locator('.pass-row').getByRole('button', { name: 'Change' }).click()
+  await p.getByRole('menuitemcheckbox', { name: /Answers by itself/ }).waitFor()
+  await still(p, `pass-by-itself-${size}`)
+  await p.getByRole('menuitemcheckbox', { name: /Answers by itself/ }).click()
+  await waitFor(async () => ((await his.json('/client/passes')) as { passes: Array<{ id: string; by_itself: boolean }> }).passes.find((x) => x.id === made.pass.id)!.by_itself)
+  const heard = (words: string) => waitFor(async () => (await mia.hub.twin.prisma.message.findMany({ where: { channelId: chat } })).some((m) => m.content.includes(words)), { timeout: 30_000 })
+  await asks('How long does the sign-in link live?')
+  await heard(`Sixty minutes (${size})`)
+  await asks('Two people at once, does that work?')
+  await heard(`link of their own (${size})`)
+  const line = p.locator('.pass-talk .steps')
+  await p.locator('.pass-talk', { hasText: '2 questions' }).waitFor()
+  expect([await line.count(), await p.locator('.pass-question').count(), (await line.boundingBox())!.height <= 24]).toEqual([1, 0, true])
+  await still(p, `pass-talk-${size}`)
+  await line.click()
+  await p.locator('.pass-told', { hasText: 'Yes, each with a link of their own' }).waitFor()
+  await still(p, `pass-talk-open-${size}`)
+  // What the thread does not say comes to him.
+  await asks('Shall we ship it on Monday?')
+  await p.getByRole('region', { name: 'A question from Mia' }).getByText('This thread doesn’t say it.').waitFor()
+  await his.fetch(`/client/passes/${made.pass.id}`, { method: 'DELETE' })
+  await p.context().close()
+  f.hub.options.config.passes = { relays: [relay.url] }
+  await model.stop()
 }, 90_000)
 
 check('on a phone: Change moves its end', async () => {

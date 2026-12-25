@@ -36,7 +36,7 @@ function changeSheet(was: Pass, at: SheetAt): SheetSpec {
     ({ label, radio: true, checked: Math.abs(pass[field] - pass.made_at - ms) < 60_000, run: () => void change(pass.id, { [field]: pass.made_at + ms }) })
   const last = row('ends_at'), wait = row('unused_until')
   const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => pass.made_at + ms > Date.now()).map(([label, ms]) => row(label, ms))
-  return { at, title: 'Change pass', subtitle: pass.name, headings: [...(answersHere() ? [undefined] : []), pass.used_at ? undefined : 'If nobody uses it', 'Used, it ends'], groups: [
+  return { at, title: 'Change pass', subtitle: pass.name, headings: [...(answersHere() ? [undefined] : []), ...(pass.used_at ? ['It ends'] : ['If nobody uses it', 'Used, it ends'])], groups: [
     ...(answersHere() ? [[{ label: 'Answers by itself', sub: 'From this thread alone. What it does not say waits for you.', toggle: true, checked: pass.by_itself === true, run: () => void change(pass.id, { by_itself: !pass.by_itself }) }]] : []),
     ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),
     still([['After a day', DAY], ['After 3 days', 3 * DAY], ['After 7 days', 7 * DAY], ['After 30 days', 30 * DAY]], last),
@@ -153,7 +153,7 @@ function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
     <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))}>
       <Icon name="chevron" size={14} />
       <b dir="auto">{pass.calls}’s agent</b>
-      {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{last.text}</span>}
+      {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{last.text}{last.answer && ` → ${last.answer}`}</span>}
       {last.state === 'thinking' && <span className="working-dots" aria-label="Being answered"><i /><i /><i /></span>}
     </button>
     {open && <div className="unfolds"><div className="relayed">
