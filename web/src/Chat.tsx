@@ -2982,8 +2982,11 @@ export function Chat({
   useEffect(() => {
     if (split) return
     sessionActions.rename = (id) => {
-      if (id === channel.id) rename(plain(channel.name ?? ''))
-      else {
+      if (id === channel.id) {
+        // Chosen in the list that lies over this chat on a phone: the field is under it.
+        if (isPhone()) sessionActions.openThread?.(id)
+        rename(plain(channel.name ?? ''))
+      } else {
         sessionActions.pendingRename = id
         goTo(`#/c/${id}`)
       }

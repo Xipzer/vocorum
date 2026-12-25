@@ -231,3 +231,24 @@ test.skipIf(!behaviour)('a server without a picture has its letter on a tile tha
     expect(Math.abs(under! - own!), 'steps of 255 between the tile and the page').toBeGreaterThanOrEqual(10)
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const from of ['no chat', 'the same chat', 'another chat'] as const) test.skipIf(!behaviour)(`Rename in the list's menu brings the field for the name into view, over ${from}`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Lamps ${from}` })
+  const p = await phone()
+  try {
+    await f.go(p, '#/channels')
+    const row = p.locator('.sidebar .channel', { hasText: thread.name }).first()
+    await row.waitFor()
+    if (from !== 'no chat') {
+      await (from === 'the same chat' ? row : p.locator('.sidebar .channel', { hasText: f.demo.thread.name }).first()).tap()
+      await p.locator('.chat-header').getByRole('button', { name: /^(Channels|Back)/ }).first().tap()
+    }
+    await p.waitForTimeout(700)
+    await hold(row)
+    await p.locator('.sheet-item', { hasText: /^Rename/ }).tap()
+    const field = p.locator('input.rename')
+    await field.waitFor({ timeout: 10_000 })
+    expect(await field.inputValue()).toBe(thread.name)
+    await expect.poll(() => field.evaluate((el) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el }), { timeout: 5000 }).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)

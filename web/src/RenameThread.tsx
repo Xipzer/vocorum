@@ -9,6 +9,7 @@ import { Dialog } from './Dialog.tsx'
 import { extensions, type RenameSuggester } from './extensions.tsx'
 import { reasonFor, because, failureText } from './failure.ts'
 import { keptAt } from './kept.ts'
+import { goTo } from './layers.ts'
 import { isHubOwner } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
@@ -76,7 +77,12 @@ export const renamer = (): RenameSuggester | null => (isHubOwner() ? (extensions
 // Rename `id`, now called `title`: in the dialog with a suggester, else in the chat header.
 export function renameThread(id: string, title: string) {
   if (renamer() && host.open) host.open({ id, title })
-  else sessionActions.rename?.(id)
+  else if (sessionActions.rename) sessionActions.rename(id)
+  else {
+    // A phone's list with no chat under it: the thread's own chat takes it as it opens.
+    sessionActions.pendingRename = id
+    goTo(`#/c/${id}`)
+  }
 }
 
 export function RenameHost() {

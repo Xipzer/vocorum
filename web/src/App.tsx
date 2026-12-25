@@ -3413,7 +3413,7 @@ function Main() {
   }
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
-    if (isPhone() || current === id) whenReady(id, () => setCurrent(id))
+    if (isPhone() || current === id) whenReady(id, () => { setCurrent(id); if (isPhone()) setDrawer(false) })
     else {
       if (panel?.kind !== 'split' || panel.channelId !== id) askChat(id)
       setPanel({ kind: 'split', channelId: id })
