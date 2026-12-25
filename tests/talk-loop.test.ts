@@ -226,21 +226,22 @@ test('where the words hang, or a cough has none, his turn is forgotten all the s
 })
 
 // Words come from the sound they stand at, some time after it, as from both hearings.
-function muting(late: number) {
+function muting(late: number, spells: Array<[number, string]> = [[0.4, ' turn'], [0.8, ' it'], [1.1, ' o'], [1.2, 'ff']], sure: number[] = [], slow = 0) {
   const heard: string[] = []
   const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
   let given = 0
   const words = {
     at: 0, close() {}, reset() {},
     async read(this: { at: number }) {
+      if (slow) await wait(slow)
       given += 0.08
       const was = this.at
       this.at = Math.max(0, given - late)
-      return [[0.4, ' turn'], [0.8, ' it'], [1.1, ' o'], [1.2, 'ff']].flatMap(([at, piece]) => ((at as number) > was && (at as number) <= this.at ? [piece as string] : []))
+      return spells.flatMap(([at, piece]) => (at > was && at <= this.at ? [piece] : []))
     },
   }
   let over = 0
-  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 0 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {}, over: () => void over++ })
+  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 0 } }, { word: (w) => void heard.push(w), finished: (p) => void sure.push(p), speaking() {}, over: () => void over++ })
   return { ears, heard, isOver: () => over }
 }
 
@@ -256,6 +257,48 @@ test('muted in the middle of the last word: it is spelled whole, and at once', a
     expect(heard).toEqual(['turn', 'it', 'off'])
     ears.close()
   }
+})
+
+test('muted right after a soft last word, or a word said alone: it is waited for, though it is spelled only after a second of silence, or more', async () => {
+  for (const spells of [[[0.4, ' light'], [0.8, ' on'], [2.1, ' at']], [[3.6, ' Right']]] as Array<Array<[number, string]>>) {
+    for (const late of [0.16, 0.6]) {
+      const { ears, heard, isOver } = muting(late, spells)
+      ears.push(new Float32Array(1.2 * 16_000).fill(0.5))
+      const at = performance.now()
+      ears.finish()
+      await waitFor(() => isOver())
+      expect(performance.now() - at).toBeLessThan(400)
+      expect(heard).toEqual(spells.map(([, piece]) => piece.trim()))
+      ears.close()
+    }
+  }
+})
+
+test('muted on a slow computer: with his words spelled, the turn does not wait for a whole second more to be read', async () => {
+  const { ears, heard, isOver } = muting(0.16, undefined, [], 40)
+  ears.push(new Float32Array(1.2 * 16_000).fill(0.5))
+  ears.finish()
+  await waitFor(() => isOver())
+  expect(heard).toEqual(['turn', 'it', 'off'])
+  expect((ears as unknown as { recognizer: { at: number } }).recognizer.at).toBeLessThan(1.2 + 0.6)
+  ears.close()
+})
+
+test('on again at once, the silence put in for the mute does not count as his pause', async () => {
+  const sure: number[] = []
+  // The hearing hangs behind, as on a slow computer: it is not through when he goes on.
+  const { ears, isOver } = muting(5, undefined, sure)
+  ears.push(new Float32Array(1.2 * 16_000).fill(0.5))
+  ears.finish()
+  await wait(100)
+  Object.assign((ears as unknown as { recognizer: object }).recognizer, { at: 60 })
+  ears.goOn()
+  sure.length = 0
+  await wait(700)
+  expect(isOver()).toBe(0)
+  expect(sure.length).toBeGreaterThan(3)
+  expect(Math.max(...sure)).toBe(0)
+  ears.close()
 })
 
 test('muted after a cough or in silence it is through as well, without a word, and once; on again before that it goes on', async () => {

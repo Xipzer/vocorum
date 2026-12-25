@@ -205,6 +205,14 @@ export class Turn {
     this.sound = []
   }
 
+  /** 80 ms known to be silent, after he spoke: no model is asked. */
+  pass() {
+    this.at += FRAME_S
+    if (!this.speaking) return
+    this.lastSpeech = this.at
+    this.speech = new Speech(this.models.vad)
+  }
+
   /** 80 ms of sound; how sure it is that his turn is over, 0 to 1. */
   async step(frame: Float32Array): Promise<number> {
     this.at += FRAME_S

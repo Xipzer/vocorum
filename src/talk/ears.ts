@@ -38,8 +38,14 @@ const QUIET_TICKS = 2
 // he said long ago.
 const MOST_WAITING = 10_000 / FRAME_MS
 
-// Silence enough for every hearing to spell what came before it: the one on the processor goes on in steps of 560 ms.
-const SPELLED_AFTER_S = 0.96
+// After a mute. A soft last word ("the light on at") is often spelled only when the hearing has read a second of silence
+// after it, a word said alone ("right") up to three. The hearing on the processor leaves the last 0.72 s unread.
+const LAST_WORD_MUTED_S = 1
+const PUT_IN_S = 3.2
+const UNREAD_S = 0.72
+/** Where a word is spelled already, a slow hearing does not read that whole second. */
+const LAST_WORD_MUTED_MS = 450
+const SILENCE = new Float32Array(FRAME)
 
 export class Ears {
   private hearing: HearingModels
@@ -54,8 +60,9 @@ export class Ears {
   private word = ''
   private spelled = false
   private speakingMs = 0
-  /** Frames until `finish` is through where he said nothing. */
+  /** Seconds into the stream at which the silence that `finish` put in ends. */
   private finishing: number | null = null
+  private finishingAt = 0
 
   constructor(hearing: HearingModels, on: EarsEvents) {
     this.hearing = hearing
@@ -78,18 +85,30 @@ export class Ears {
     rest.set(this.waiting)
     this.waiting = new Float32Array(0)
     for (let i = 0; i < rest.length; i += FRAME) this.frames.push(rest.slice(i, i + FRAME))
-    for (let s = 0; s < SPELLED_AFTER_S; s += FRAME / RATE) this.frames.push(new Float32Array(FRAME))
-    this.finishing = this.frames.length
+    for (let s = 0; s < PUT_IN_S; s += FRAME / RATE) this.frames.push(SILENCE)
+    this.finishing = this.turn.at + (this.frames.length * FRAME) / RATE
+    this.finishingAt = performance.now()
     if (!this.busy) void this.listen()
+    // The words are looked for more often than he speaks: he waits for them.
+    const hurry = setInterval(() => {
+      if (this.finishing === null) return clearInterval(hurry)
+      if (this.busy) return
+      this.frames.push(SILENCE)
+      void this.listen()
+    }, FRAME_MS / 4)
   }
 
-  /** He goes on before that was through. */
+  /** He goes on before that was through: the silence put in was none of his. */
   goOn() {
+    if (this.finishing === null) return
     this.finishing = null
+    this.frames = this.frames.filter((frame) => frame !== SILENCE)
+    this.turn.lastSpeech = this.turn.at
   }
 
   close() {
     clearInterval(this.ticker)
+    this.finishing = null
     this.recognizer.close()
     this.frames.length = 0
   }
@@ -134,7 +153,9 @@ export class Ears {
 
   private async step(frame: Float32Array) {
     const { recognizer, turn } = this
-    const p = await turn.step(frame)
+    const known = frame === SILENCE && turn.spoke
+    if (known) turn.pass()
+    const p = known ? 0 : await turn.step(frame)
     this.speakingMs = turn.speaking ? this.speakingMs + FRAME_MS : 0
     this.on.speaking(this.speakingMs)
     const pieces = await recognizer.read(frame, turn.silence > 0 && !this.spelled)
@@ -151,18 +172,30 @@ export class Ears {
     const whole = read || turn.silence > NO_SIGN_S
     if (turn.silence >= LAST_WORD_S && whole) this.endWord()
     // Once the turn is forgotten its 0 says nothing: 0 is for "he speaks".
-    if (turn.spoke) this.on.finished(whole ? p : 0)
-    const over = this.finishing !== null && (turn.spoke ? turn.silence >= LAST_WORD_S && whole : --this.finishing <= 0)
+    if (turn.spoke && this.finishing === null) this.on.finished(whole ? p : 0)
+    const over = this.finishing !== null && this.isOver(this.finishing)
     if (over) {
       this.finishing = null
+      this.frames = this.frames.filter((frame) => frame !== SILENCE)
       this.on.over()
     }
-    if (over || (turn.silence >= NEW_TURN_AFTER_S && whole)) {
+    if (over || (this.finishing === null && turn.silence >= NEW_TURN_AFTER_S && whole)) {
       if (!read && !this.spelled) log(`talk: no word came of what was said ${NO_SIGN_S} s ago: the hearing is given up and begins anew, or it was no word`)
       turn.reset()
       recognizer.reset()
       this.spelled = false
     }
+  }
+
+  private isOver(end: number) {
+    const { recognizer, turn } = this
+    // He had said nothing, or it was his turn already.
+    if (!turn.spoke) return turn.at > end - PUT_IN_S + LAST_WORD_S
+    if (turn.silence > NO_SIGN_S) return true
+    if (turn.silence < LAST_WORD_S) return false
+    if (!this.spelled) return recognizer.at >= end - UNREAD_S
+    const slow = performance.now() - this.finishingAt > LAST_WORD_MUTED_MS
+    return recognizer.at >= turn.lastSpeech + (slow ? LAST_WORD_S : LAST_WORD_MUTED_S)
   }
 
   private endWord() {
