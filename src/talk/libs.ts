@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import type * as Voice from '@discordjs/voice'
 import type * as Discord from 'discord.js'
+import { newOpus, type Opus, type OpusScript } from '../opus.ts'
 
 let load = createRequire(import.meta.url)
 
@@ -15,10 +16,10 @@ export function loadFrom(dir: string) {
 export const voiceLib = () => load('@discordjs/voice') as typeof Voice
 export const discordLib = () => load('discord.js') as typeof Discord
 
-export type OpusDecoder = { decode(packet: Buffer): Buffer; delete(): void }
-export const opusDecoder = (rate: 16000 | 48000): OpusDecoder => new (load('opusscript') as new (rate: number, channels: number) => OpusDecoder)(rate, 1)
-export type OpusEncoder = { encode(pcm: Buffer, samples: number): Buffer; delete(): void }
-export const opusEncoder = (rate: 24000): OpusEncoder => new (load('opusscript') as new (rate: number, channels: number, use: number) => OpusEncoder)(rate, 1, 2049 /* AUDIO */)
+export type OpusDecoder = Omit<Opus, 'encode'>
+export const opusDecoder = (rate: 16000 | 48000): OpusDecoder => newOpus(load('opusscript') as OpusScript, rate)
+export type OpusEncoder = Omit<Opus, 'decode'>
+export const opusEncoder = (rate: 24000): OpusEncoder => newOpus(load('opusscript') as OpusScript, rate, 2049 /* AUDIO */)
 
 type Tensor = { data: Float32Array | BigInt64Array | Int32Array; dims: number[] }
 export type Model = { run(feeds: Record<string, unknown>): Promise<Record<string, Tensor>> }

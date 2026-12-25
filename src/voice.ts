@@ -32,6 +32,7 @@ import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import { P } from './access.ts'
 import type { Hub } from './hub.ts'
+import { newOpus, type Opus } from './opus.ts'
 import { VoiceSpeed } from './voice-speed.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -69,7 +70,7 @@ type Connection = {
   talk: boolean
   // When he last heard another here, or somebody came or went, himself too (the monotonic clock).
   company: number
-  encoder: { encode(pcm: Buffer, frameSize: number): Buffer; delete(): void } | null
+  encoder: Opus | null
   toldNoSpeak: boolean
   // Audio frames sent to this listener since its socket was last empty, and their bytes.
   sentFrames: number
@@ -509,5 +510,5 @@ function loadOpus() {
 
 function newEncoder() {
   const OpusScript = opusModule!.default
-  return new OpusScript(48000, 1, OpusScript.Application.VOIP) as { encode(pcm: Buffer, frameSize: number): Buffer; delete(): void }
+  return newOpus(OpusScript, 48000, OpusScript.Application.VOIP)
 }
