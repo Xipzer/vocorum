@@ -145,7 +145,16 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
   const callId = useCallChannel()
   const call = callId && state.channels.find(c => c.id === callId)
   const callGuild = call && (call.guild_id ?? state.guild.id)
-  const all = [...state.channels, ...state.threads]
+  // Asked once of each chat, not once for each server: a hub has thousands, and every message draws the rail.
+  const waiting = new Map<string, { unread: boolean; count: number }>()
+  for (const list of [state.channels, state.threads]) for (const c of list) {
+    const count = mentions[c.id] ?? 0, unread = snowflakeGt(lasts[c.id], seen[c.id])
+    if (!count && !unread) continue
+    const id = c.guild_id ?? state.guild.id, told = waiting.get(id) ?? { unread: false, count: 0 }
+    told.count += count
+    if (unread && !told.unread && id !== current) told.unread = !effective(state, c).mutedUntil
+    waiting.set(id, told)
+  }
   const guilds = new Map(store.guilds().map((g) => [g.id, g])), admin = state.admin_guild_id === undefined ? undefined : guilds.get(state.admin_guild_id)
   // A hub that keeps no order sends its servers as they are.
   const items = kept ? store.serverItems() : [...guilds.keys()].filter((id) => id !== admin?.id)
@@ -168,14 +177,7 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => drag.onKeyDown(id, e),
     onBlur: () => drag.onBlur(id),
   })
-  const news = (g: Guild) => {
-    const own = all.filter((c) => (c.guild_id ?? state.guild.id) === g.id)
-    return {
-      unread: g.id !== current && own.some((c) => snowflakeGt(lasts[c.id], seen[c.id]) && !effective(state, c).mutedUntil),
-      count: own.reduce((sum, c) => sum + (mentions[c.id] ?? 0), 0),
-      inVoice: g.id === callGuild,
-    }
-  }
+  const news = (g: Guild) => ({ unread: false, count: 0, ...waiting.get(g.id), inVoice: g.id === callGuild })
   const marks = (count: number, inVoice: boolean) => (
     <>
       {inVoice && <span className="rail-speaker" aria-hidden><Icon name="speaker" size={14} /></span>}
