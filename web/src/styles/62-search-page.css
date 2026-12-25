@@ -208,6 +208,7 @@
 /* With no picture in it yet it takes no room: the outlines and the error stand where the pictures will. */
 .search-media:empty { padding: 0; }
 .search-media-tile {
+  position: relative;
   aspect-ratio: 1;
   padding: 0;
   border: 0;

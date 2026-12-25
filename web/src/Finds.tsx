@@ -221,7 +221,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
       {live.map(tile => {
         const { a, r } = tile, hidden = isSpoiler(a)
         return <button key={tileKey(tile)} data-place={r.message.id} data-media-key={tileKey(tile)} className="search-media-tile" onClick={() => read(tile)} aria-label={hidden ? 'Spoiler: jump to message' : `${a.filename}, from ${author(r)}`}>
-          {hidden ? SPOILER_WORD : kindOf(a) === 'video' ? <InlineVideo src={a.url} muted preload="metadata" /> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
+          {hidden ? SPOILER_WORD : kindOf(a) === 'video' ? <><InlineVideo src={a.url} muted preload="metadata" /><span className="media-play"><Icon name="play" size={20} /></span></> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
         </button>
       })}
     </div>
