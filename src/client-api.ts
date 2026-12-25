@@ -60,7 +60,7 @@ import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { PROGRAMS_FEATURE } from './started-programs.ts'
 import { SERVICE_LOG_FEATURE } from './service-log.ts'
-import { MayHaveSent, SCHEDULE_ATTEMPTS_FEATURE, SCHEDULE_EDIT_FEATURE, ScheduleChanged } from './schedules.ts'
+import { MayHaveSent, SCHEDULE_ATTEMPTS_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, ScheduleChanged } from './schedules.ts'
 import { ADD_FEATURE, FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery, type Outcome } from './agent-queues.ts'
 import { COORDINATOR_OFFER } from './channel-coordinator.ts'
 import { DELIVERY_STATE_FEATURE } from './inbox.ts'
@@ -1171,7 +1171,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, VOICE_IN_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, LIAISON_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, VOICE_IN_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, LIAISON_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       ...(this.hub.passes.on && this.hub.access.isHubOwner(userId) && { passes: this.hub.passes.names(userId) }),
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
@@ -1912,16 +1912,16 @@ export class ClientApi {
     return (await this.hub.queues.offered(channelId, way)) ? way : null
   }
 
-  // Files this device uploaded, as Discord attachment objects with signed URLs. Any number:
+  // Files this person uploaded, from any of their devices, as Discord attachment objects with signed URLs. Any number:
   // Discord's 10 per message does not hold on Vocorum, and none is ever left out.
   // descriptions: optional alt text per attachment id, as Discord's `description`.
-  private async attachmentsFor(v: Viewer, value: unknown, descriptions?: unknown): Promise<APIAttachment[]> {
+  async attachmentsFor(v: Pick<Viewer, 'userId'>, value: unknown, descriptions?: unknown): Promise<APIAttachment[]> {
     const ids = Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : []
     const alt = descriptions && typeof descriptions === 'object' ? (descriptions as Record<string, unknown>) : {}
     const attachments: APIAttachment[] = []
     for (const id of ids) {
       const row = await this.hub.store.getAttachment(id)
-      if (!row || row.uploadedBy !== `device:${v.device.id}`) throw new FileGone(400, 'Unknown attachment')
+      if (!row || (await this.hub.uploaderOf(row)) !== v.userId) throw new FileGone(400, 'Unknown attachment')
       if (!(await this.hub.attachments.whole(row))) throw new FileGone(409, 'A file of this message is not whole on the hub. Send it again.')
       const url = this.hub.attachments.url(row.id, row.filename)
       attachments.push({

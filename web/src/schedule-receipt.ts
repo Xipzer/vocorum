@@ -1,6 +1,6 @@
-import { knownZone, nextCron, type Schedule } from '../../src/schedule-contract.ts'
+import { knownZone, nextCron, type Schedule, type ScheduledFile } from '../../src/schedule-contract.ts'
 
-export type ScheduleRequest = { channel_id: string; content: string; flags?: number; delivery?: NonNullable<Schedule['delivery']>; message_id?: string; ping?: false } &
+export type ScheduleRequest = { channel_id: string; content: string; flags?: number; delivery?: NonNullable<Schedule['delivery']>; message_id?: string; ping?: false; attachmentIds?: string[]; descriptions?: Record<string, string> } &
   ({ at: number } | { cron: string; zone: string })
 
 // A create returns the stored row. Once it has fired the original due time
@@ -9,6 +9,7 @@ export function matchesSchedule(request: ScheduleRequest, viewer: string | undef
   if (!viewer || !row || typeof row.id !== 'string' || !row.id.trim() || row.user_id !== viewer ||
       row.kind !== 'message' || row.channel_id !== request.channel_id || row.message_id !== (request.message_id ?? null) || row.ping !== request.ping || row.content !== request.content ||
       row.flags !== ((request.flags ?? 0) & 4096) || row.delivery !== (request.delivery ?? null) ||
+      JSON.stringify(request.attachmentIds ?? []) !== JSON.stringify((row.files ?? []).map((f) => f.id)) ||
       row.status !== 'pending' || row.last_run_at !== null || row.last_result !== null ||
       !Number.isSafeInteger(row.created_at) || row.created_at <= 0 || !Number.isFinite(new Date(row.created_at).getTime()) ||
       !Number.isSafeInteger(row.next_at) || row.next_at === null) return false
@@ -24,3 +25,9 @@ export function matchesSchedule(request: ScheduleRequest, viewer: string | undef
     return false
   }
 }
+
+/** The files of a scheduled message, as a request names them. */
+export const scheduledFiles = (files: ScheduledFile[]) => ({
+  attachmentIds: files.map((f) => f.id),
+  descriptions: Object.fromEntries(files.flatMap((f) => f.description ? [[f.id, f.description]] : [])),
+})

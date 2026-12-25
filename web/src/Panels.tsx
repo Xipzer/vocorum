@@ -2157,7 +2157,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           if (edit) return <div key={s.id} className="reminder-row scheduled">
             <div className="reminder-main">
               {head}
-              <ScheduledEdit edit={edit} canSave={!!edit.text.trim()} />
+              <ScheduledEdit edit={edit} canSave={!!(edit.text.trim() || s.files)} />
               {edit.error && <span className="reminder-error" role="alert">{edit.error}</span>}
             </div>
           </div>
@@ -2174,7 +2174,8 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             ]}>
               <button className="reminder-main" data-opens={s.channel_id} disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
                 {head}
-                <span className="reminder-text">{plain(s.content)}</span>
+                {s.content && <span className="reminder-text">{plain(s.content)}</span>}
+                {s.files?.map((f) => <span key={f.id} className="scheduled-file"><Icon name="paperclip" size={14} /><span>{f.filename.replace(/^SPOILER_/, '')}</span></span>)}
                 {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
                 {missed(s) && <span className="reminder-error">Not sent {remindSaid(s.last_run_at!)}: {s.last_result}</span>}
                 {action.error && <span className="reminder-error" role="alert">{action.error}</span>}

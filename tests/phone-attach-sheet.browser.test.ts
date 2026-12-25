@@ -515,12 +515,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await sheet(page).waitFor({ state: 'detached' })
       expect(await focused(page)).toBe(false)
 
-      // Schedule: text only, as from the desktop menu. With files it says so; with text alone it asks when.
+      // Schedule asks when, as from the desktop menu (with files: schedule-files.browser.test.ts).
       await page.locator('.composer textarea').fill('see you at nine')
       await page.locator('.composer textarea').blur()
-      await plus(page).tap()
-      await bar(page).getByRole('button', { name: 'Schedule' }).tap()
-      await page.getByText('Scheduled messages are text only. Remove the files to schedule it.').waitFor()
       for (const name of ['IMG_0001.png', 'IMG_0002.png', 'image.png', 'notes.txt']) await page.getByRole('button', { name: `Remove ${name}` }).tap()
       await plus(page).tap()
       await bar(page).getByRole('button', { name: 'Schedule' }).tap()

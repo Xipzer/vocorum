@@ -1,4 +1,5 @@
 export type ScheduleKind = 'message' | 'reminder'
+export type ScheduledFile = { id: string; filename: string; description?: string }
 export type Schedule = {
   id: string
   user_id: string
@@ -15,6 +16,8 @@ export type Schedule = {
   flags: number
   /** queue or fork: checked again when it is sent, and refused then rather than sent as an interrupt. */
   delivery: 'queue' | 'fork' | null
+  /** The files it is sent with, in order; left out when there are none. */
+  files?: ScheduledFile[]
   cron: string | null
   next_at: number | null
   status: 'pending' | 'done' | 'failed' | 'cancelled'

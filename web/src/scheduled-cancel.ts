@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
 import { because } from './failure.ts'
-import type { ScheduleRequest } from './schedule-receipt.ts'
+import { scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
 import { sessionActions } from './session-actions.ts'
 import { store } from './store.ts'
 
@@ -161,7 +161,7 @@ async function cancel(row: Schedule, target: Target) {
 // and where it was not taken its words stay in the list, to be read and copied.
 async function scheduleAgain(row: Schedule, viewer: () => boolean) {
   if (!viewer()) return
-  const { channel_id, content, cron, next_at, message_id } = row
+  const { channel_id, content, files, cron, next_at, message_id } = row
   const { flags, zone, delivery, ping } = row as Schedule & { flags?: number; zone?: string | null; delivery?: ScheduleRequest['delivery'] | null; ping?: false }
   const keep = (why: string) => {
     edits.set(row.id, { viewer, channel: channel_id, was: content, text: content })
@@ -170,7 +170,7 @@ async function scheduleAgain(row: Schedule, viewer: () => boolean) {
   }
   if (!cron && !(next_at && next_at > Date.now())) return keep('Not scheduled again: its time has passed.')
   try {
-    await api.schedule({ channel_id, content, ...(flags && { flags }), ...(cron ? { cron, ...(zone && { zone }) } : { at: next_at! }), ...(delivery && { delivery }),
+    await api.schedule({ channel_id, content, ...(flags && { flags }), ...(cron ? { cron, ...(zone && { zone }) } : { at: next_at! }), ...(delivery && { delivery }), ...(files && scheduledFiles(files)),
       ...(message_id && { message_id, ...(ping === false && { ping }) }) } as ScheduleRequest)
   } catch (error) {
     if (!viewer()) return
@@ -218,7 +218,7 @@ type Edit = { viewer: () => boolean; channel: string; was: string; text: string;
 const edits = new Map<string, Edit>()
 async function save(id: string, edit: Edit) {
   const row = store.data.scheduled.find(s => s.id === id)
-  if (!row || edit.saving || !edit.text.trim()) return
+  if (!row || edit.saving || !(edit.text.trim() || row.files)) return
   if (edit.text === row.content) return leave(id)
   edit.saving = true
   delete edit.error

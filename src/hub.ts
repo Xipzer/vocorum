@@ -1048,6 +1048,12 @@ export class Hub {
     }
   }
 
+  /** Whose device sent this file up; null for what came from elsewhere (a bot, a mirror, the Workspace). */
+  async uploaderOf(row: { uploadedBy: string }) {
+    const device = row.uploadedBy.startsWith('device:') ? await this.store.getDevice(row.uploadedBy.slice('device:'.length)) : null
+    return device && this.userOf(device)
+  }
+
   // Without a signed URL, a signed-in person gets a file only if they uploaded
   // it from one of their devices or it is in a message in a channel they can view.
   private async canSeeAttachment(userId: string, attachmentId: string) {
@@ -1057,8 +1063,7 @@ export class Hub {
     if (!row) return false
     // A link preview's image: whoever can read the channel it was made for.
     if (row.uploadedBy.startsWith(PREVIEW_UPLOAD)) return this.access.can(userId, row.uploadedBy.slice(PREVIEW_UPLOAD.length), 0n)
-    const uploader = row.uploadedBy.startsWith('device:') ? await this.store.getDevice(row.uploadedBy.slice('device:'.length)) : null
-    if (uploader && this.userOf(uploader) === userId) return true
+    if ((await this.uploaderOf(row)) === userId) return true
     for (const message of await this.messagesWithAttachment(attachmentId)) if (await this.access.can(userId, message.channelId, 0n)) return true
     return false
   }

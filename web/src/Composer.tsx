@@ -48,7 +48,7 @@ import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
 import { draftFiles, sendFiles } from './uploads.ts'
 import { pressSend } from './join.ts'
-import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
+import { matchesSchedule, scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
 import { neverSent } from './writes.ts'
 import { deliveryFields, joiningOffered, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
 import { keepCaret, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
@@ -654,6 +654,9 @@ function uploadedBatch(draft: string, files: DraftFile[]) {
 
 const sameUpload = (f: TargetDraft['files'][number], u: DraftFile) =>
   f.key === u.key && f.upload === u.attachment?.id && f.name === uploadName(u) && f.description === u.description
+
+// Said by a hub from before it kept files with one.
+const TEXT_ONLY = 'Scheduled messages are text only. Remove the files to schedule it.'
 
 const onRim = (target: EventTarget) => target instanceof Element && target.matches('.composer-box, .composer')
 
@@ -1704,10 +1707,11 @@ export function Composer({
   const changeUpload = (u: Upload, patch: Pick<Partial<Upload>, 'name' | 'description' | 'spoiler'>) => draftFiles.change(draftKey, u.key, patch)
   const removeUpload = (u: Upload) => draftFiles.remove(draftKey, [u.key])
 
-  // Right-click or hold Send: post it later instead (text only; the hub posts it as you).
+  // Right-click or hold Send: post it later instead (the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const localInput = inviting || inviteInput !== null || typedInvite
   const canSchedule = schedulesOn && !target && !localInput
+  const schedulesFiles = useStore((d) => d.state?.features?.includes('schedule-files') === true)
   const canAttachText = takesFiles && !command && !localInput && text.trim()
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
   // Even if a peer changes the draft back to the submitted words, an
@@ -1727,18 +1731,36 @@ export function Composer({
     saved: committed.current.entry === entry && committed.current.text === text &&
       entry.key === draftKey && entry.text === text && !composition.current && savedScheduleDraft(draftKey, text),
   })
+  // Every file of a message at the hub, as Send does it. Null when one was taken away or did not arrive.
+  const filesUp = async (files: DraftFile[]) => {
+    if (sending.current) return null
+    handOver()
+    setPosting(new Set(files.filter((u) => !u.attachment).map((u) => u.key)))
+    try {
+      draftFiles.begin(draftKey)
+      const up = await uploadedBatch(draftKey, files)
+      if (!up) throw new Error('An attachment failed to upload. Retry or remove it first.')
+      if (attachmentsChanged(draftKey, files, up, reviewing.current)) throw new Error(outbox.attachmentChanged)
+      return up.map((a, i) => ({ ...a, description: files[i]!.description.trim() }))
+    } finally {
+      handedOver(false)
+      setPosting(null)
+    }
+  }
   const scheduleSheet = (at: SheetAt, origin = scheduleOrigin()): SheetSpec => {
-    const content = text, { revision, field, peer, saved } = origin
+    const content = text, files = uploads, { revision, field, peer, saved } = origin
     const answers = replyTo && { message_id: replyTo.id, ...(!replyPing && { ping: false as const }) }, answered = replyRevision.current
     const owned = () => sameViewer() && currentInput() && draftOf(channelId) === draftKey
     const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
       const { body, flags } = quiet(sentWords(content, guildId))
       const expanded = await expandEmoji(body, guildId)
       if (!owned()) return
+      const attached = files.length ? await filesUp(files) : []
+      if (!attached || !owned()) return
       const request: ScheduleRequest = {
         channel_id: channelId, content: expanded, ...(flags && { flags }),
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
-        ...deliveryFields(when), ...answers,
+        ...deliveryFields(when), ...answers, ...(attached.length > 0 && scheduledFiles(attached)),
       }
       const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }
       let s
@@ -1756,7 +1778,12 @@ export function Composer({
         // The checked removal already committed. Reflect it without a second
         // write, and never replace an edit queued ahead of this update.
         setEntry(previous => previous === entry ? { key: draftKey, text: '', revision: 0 } : previous)
+      } else if (attached.length && !field?.isConnected) {
+        // He left the chat while its files went up: the words that went with them do not wait there alone.
+        clearScheduledDraft(draftKey, content)
       }
+      // What was changed or added since stays for the next message.
+      if (attached.length && !attachmentsChanged(draftKey, files, attached, reviewing.current)) draftFiles.remove(draftKey, files.map((u) => u.key))
       if (answers && replyRevision.current === answered) onCancelReply()
       store.upsertScheduled(s)
       store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindSaid(when.at)}.`)
@@ -1769,8 +1796,8 @@ export function Composer({
   const sendPress = usePress((at) => {
     const held = pressOrigin.current
     pressOrigin.current = null
-    if (!canSchedule || !text.trim()) return
-    if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
+    if (!canSchedule || !(text.trim() || uploads.length)) return
+    if (uploads.length && !schedulesFiles) return onError(TEXT_ONLY)
     setSheet(scheduleSheet(at, held?.entry === entry ? held.origin : undefined))
   })
   // Where the thread takes them, a hold on Send offers the ways (SendChoices.tsx) and Schedule
@@ -1806,14 +1833,14 @@ export function Composer({
   const attach = useRef<HTMLButtonElement>(null)
   const [plusMenu, setPlusMenu] = useState<SheetSpec | null>(null)
   const scheduleTyped = (at: SheetAt, origin?: ReturnType<typeof scheduleOrigin>) => {
-    if (!text.trim()) { onError('Write the message first, then schedule it.'); return textarea.current?.focus() }
-    if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
+    if (!text.trim() && !uploads.length) { onError('Write the message first, then schedule it.'); return textarea.current?.focus() }
+    if (uploads.length && !schedulesFiles) return onError(TEXT_ONLY)
     setSheet(scheduleSheet(at, origin))
   }
   const openPlusMenu = () => {
     const at = below(attach.current!, 'start')
     const revision = textRevision.current
-    const origin = canSchedule && text.trim() && !uploads.length ? scheduleOrigin() : undefined
+    const origin = canSchedule && (uploads.length ? schedulesFiles : text.trim()) ? scheduleOrigin() : undefined
     const attachText = () => {
       if (generation !== inputGeneration() || !textarea.current) return
       if (revision !== textRevision.current || textarea.current.value !== text) return store.fail('The message changed. Open Add again to attach it.')

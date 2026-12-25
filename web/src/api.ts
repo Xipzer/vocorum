@@ -1,4 +1,4 @@
-import type { Schedule as ScheduleReceipt } from '../../src/schedule-contract.ts'
+import type { Schedule as ScheduleReceipt, ScheduledFile } from '../../src/schedule-contract.ts'
 import type { ScheduleRequest } from './schedule-receipt.ts'
 // Client API + event socket. Cookies carry the device session (same origin).
 // In the app the same paths are served by Rust, which signs in with the device key.
@@ -169,7 +169,7 @@ export type NotificationState = { settings: Record<string, NotifySetting>; defau
 export type MachineIcon = { avatar: string | null; guild_icon: string | null }
 // The hub's schedules, per person: a message posted later, or a reminder about a message
 // (or with a note). A reminder that has fired is "done" until it is dismissed.
-export type Schedule = { id: string; kind: 'message' | 'reminder'; channel_id: string; message_id: string | null; content: string; cron: string | null; next_at: number | null; status: 'pending' | 'done' | 'failed' | 'cancelled' | 'dismissed'; last_run_at: number | null; last_result?: string | null; created_at: number; message?: { content: string; author: { id: string; username: string; global_name: string | null; bot?: boolean; writer?: Writer } | null } | null }
+export type Schedule = { id: string; kind: 'message' | 'reminder'; channel_id: string; message_id: string | null; content: string; files?: ScheduledFile[]; cron: string | null; next_at: number | null; status: 'pending' | 'done' | 'failed' | 'cancelled' | 'dismissed'; last_run_at: number | null; last_result?: string | null; created_at: number; message?: { content: string; author: { id: string; username: string; global_name: string | null; bot?: boolean; writer?: Writer } | null } | null }
 // Kimaki's own routines on each machine, read-only here (they are edited in Kimaki).
 export type Routine = { id: string; prompt: string; schedule: string; channel_id: string | null; thread_id: string | null; agent: string | null; model: string | null; next_run: string | null; status: string | null }
 export type MachineRoutines = { machine: string; updated_at?: number; routines: Routine[] }
