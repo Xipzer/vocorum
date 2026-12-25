@@ -126,6 +126,18 @@ test.skipIf(!ready)('phone: a login signed out on another machine is fine on its
     await open('Desk', 'someone@example.test')
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Laptop' }).tap()
     await line('Desk').getByRole('status').filter({ hasText: /^Not done: Laptop needs a new sign-in$/ }).waitFor()
+    // The machine knows better than the hub: its own words, whole within the line on the narrowest phone.
+    const refusal = 'This login needs a new sign-in (/login). The one in use stays.'
+    await p.route('**/client/usage/plans/*/activate', (r) => r.fulfill({ json: { results: [{ machine: 'laptop', ok: false, error: refusal }] } }))
+    await p.setViewportSize({ width: 320, height: 640 })
+    await open('Desk', 'someone@example.test')
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Laptop' }).tap()
+    const told = line('Desk').getByRole('status').filter({ hasText: refusal })
+    await told.waitFor()
+    const room = await told.evaluate((el) => { const text = document.createRange(); text.selectNodeContents(el); const t = text.getBoundingClientRect(), row = el.parentElement!.getBoundingClientRect(); return { over: Math.round(row.top - t.top), under: Math.round(t.bottom - row.bottom), right: Math.round(t.right - row.right), row: Math.round(row.height) } })
+    expect([room.over <= 0, room.under <= 0, room.right <= 0]).toEqual([true, true, true])
+    await p.unroute('**/client/usage/plans/*/activate')
+    await p.setViewportSize({ width: 393, height: 852 })
 
     await report('laptop', [old, other])
     await p.locator('.machines-panel .db-list-head', { hasText: 'Accounts 2' }).waitFor()

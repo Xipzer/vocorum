@@ -926,6 +926,8 @@ for (const [label, action, reply, expected] of [
   ['machine refused', 'activate', { results: [{ ...maple, ok: false, error: 'gone' }] }, 'Not done: Maple no longer has it'],
   ['one refusal', 'remove', { results: [offline, maple] }, 'Signed out of Spare, except: Cedar is offline'],
   ['all refused', 'remove', { results: [{ ...maple, ok: false, error: 'timeout' }, offline] }, 'Not done: Maple did not answer, Cedar is offline'],
+  ['said by the bot', 'activate', { results: [{ ...maple, ok: false, error: 'This login needs a new sign-in (/login). The one in use stays.' }] }, 'This login needs a new sign-in (/login). The one in use stays.'],
+  ['said by the bot, beside another', 'remove', { results: [{ ...maple, ok: false, error: 'The login file is locked.' }, offline] }, 'Not done: Maple: The login file is locked, Cedar is offline'],
 ] as const) check(`action feedback: ${label}`, async () => {
   const remove = action === 'remove'
   const s = await controls()

@@ -58,7 +58,10 @@ function outcome(a: PlanAccount, action: Action, results: Result[]): string {
   const failed = results.filter((r) => !r.ok)
   const done = action === 'activate' ? `${a.name} is now active on ${listed(results.filter((r) => r.ok).map((r) => r.machine))}` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
   if (!failed.length) return action !== 'activate' && results.length > 1 ? `${done} on ${results.length} machines` : done
-  const why = failed.map((r) => `${machineName(r.machine)} ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`).join(', ')
+  // What a machine's bot says in a sentence of its own is said as it came, and by its machine where several were asked.
+  const own = (r: Result) => (r.error && / .*[.!?]$/.test(r.error) ? r.error : '')
+  if (results.length === 1 && own(failed[0]!)) return own(failed[0]!)
+  const why = failed.map((r) => `${machineName(r.machine)}${own(r) ? `: ${own(r).slice(0, -1)}` : ` ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`}`).join(', ')
   return failed.length === results.length ? `Not done: ${why}` : `${done}, except: ${why}`
 }
 
