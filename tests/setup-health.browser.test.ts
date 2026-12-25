@@ -173,7 +173,7 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and its buttons start under them', async () => {
+test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and its one button at their right', async () => {
   const p = await f.page('phone')
   try {
     const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum.', ignorable: true }
@@ -185,8 +185,8 @@ test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and i
     expect(sign.x + sign.width).toBeLessThan(words.x)
     expect(sign.y).toBeGreaterThanOrEqual(words.y)
     expect(sign.y + sign.height).toBeLessThanOrEqual(words.y + words.height)
-    expect(button.y).toBeGreaterThanOrEqual(words.y + words.height)
-    expect(Math.abs(button.x - words.x)).toBeLessThanOrEqual(1)
+    expect(button.x).toBeGreaterThanOrEqual(words.x + words.width)
+    expect(button.y).toBeLessThan(words.y + words.height)
   } finally {
     await p.context().close()
   }
