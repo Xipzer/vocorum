@@ -254,6 +254,8 @@ type Upload = CommandForm['files'][string] & { consumed?: boolean }
 // How long a run the bot has not answered reads as still working before it may have run.
 export const STILL_WORKING_MS = 15_000
 
+const MAY_HAVE_RUN = 'Check the thread before sending again. This command may have run.'
+
 export function useSlashCommand({
   command,
   setCommand,
@@ -306,6 +308,8 @@ export function useSlashCommand({
   const [miss, setMiss] = useState<{ name: string; words: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // In the box again from what was kept while he filled it in.
+  const [back, setBack] = useState(false)
   const submitting = useRef(false)
   const timer = useRef<number | undefined>(undefined)
   const listId = useId()
@@ -343,7 +347,8 @@ export function useSlashCommand({
     setFiles(restored?.files ?? {})
     setFound([])
     setMiss(null)
-    setError(restored && 'saved' in restored ? 'Check the thread before sending again. This command may have run.' : null)
+    setError(restored && 'saved' in restored ? MAY_HAVE_RUN : null)
+    setBack(Boolean(restored) && !('saved' in restored!))
     setClosed(null)
   }, [command])
   // Back in the chat, or after a restart: the words in the box are the command he was filling in, once it is known here.
@@ -776,7 +781,9 @@ export function useSlashCommand({
       inBox={(o) => Boolean(segment(o.name))}
       miss={wanting}
       uploading={uploading?.name}
-      error={error}
+      // Changed after a run without an answer, it is another one; that run is still not answered, and its own note
+      // (`recovery`) does not show while a command is in the box.
+      error={error ?? (back && !busy && pending.some((f) => f.id === command.id && f.name === command.name) ? MAY_HAVE_RUN : null)}
       onPill={tapPill}
       choices={
         focused && listed.length > 0 ? (

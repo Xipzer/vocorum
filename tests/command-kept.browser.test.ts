@@ -98,3 +98,46 @@ for (const kept of [false, true]) test.skipIf(!behaviour)(`a command that may ha
     expect(ran.length).toBe(before + 1)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a command still running in another chat takes nothing of the one kept here', async () => {
+  const [a, b] = [await f.demo.kimaki.threads.create({ name: 'Room that waits' }), await f.demo.kimaki.threads.create({ name: 'Room beside it' })], p = await f.page('desktop')
+  let answer = () => {}
+  try {
+    await p.route('**/client/commands', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); await new Promise<void>((done) => { answer = done }); await r.fallback() })
+    await f.go(p, `#/c/${b.id}`)
+    await box(p).waitFor()
+    const words = await fill(p, 'half of')
+    await go(p, a.id)
+    await fill(p, 'slow')
+    const before = ran.length
+    await box(p).press('Enter')
+    await p.waitForTimeout(300)
+    await go(p, b.id)
+    await expect.poll(() => box(p).inputValue()).toBe(words)
+    await p.waitForTimeout(300)
+    expect(await p.evaluate(() => Object.keys(localStorage).filter((k) => /^(draft|command):/.test(k)).length)).toBe(2)
+    answer()
+    await expect.poll(() => ran.length).toBe(before + 1)
+    expect(await box(p).inputValue()).toBe(words)
+  } finally { answer(); await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('one that was changed after a run without an answer still says so when it is there again', async () => {
+  const room = await f.demo.kimaki.threads.create({ name: 'Room of a changed one' }), p = await f.page('desktop')
+  try {
+    await p.route('**/client/commands', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); await r.fetch(); await r.abort() })
+    await f.go(p, `#/c/${room.id}`)
+    await box(p).waitFor()
+    const words = await fill(p, 'once'), before = ran.length
+    await box(p).press('Enter')
+    await expect.poll(() => ran.length).toBe(before + 1)
+    await p.locator('.slash-command .slash-error').first().waitFor()
+    await box(p).press('Control+End')
+    await box(p).pressSequentially('!')
+    await p.waitForTimeout(200)
+    await go(p, other)
+    await go(p, room.id)
+    await expect.poll(() => box(p).inputValue()).toBe(`${words}!`)
+    await expect.poll(() => p.getByText(/may have run/).count()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
