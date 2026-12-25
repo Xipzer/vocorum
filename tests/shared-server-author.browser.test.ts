@@ -93,7 +93,7 @@ test.skipIf(!ready)("each thread's agent carries its machine's name and picture 
   await expect.poll(() => other.locator('.author').textContent()).toBe('Desk PC')
 })
 
-for (const where of ['its project', 'a channel of nobody']) test.skipIf(!ready)(`a message from another computer's agent has that computer's name, picture and a head of its own: ${where}`, async () => {
+for (const where of ['its project', 'a channel of nobody']) test.skipIf(!ready)(`a message from another computer's agent is one line under that computer's name, and the thread's own agent goes on after it: ${where}`, async () => {
   const home = where === 'its project' ? project : mine
   const visitor = (await peer.channels.fetch(home.id)) as ThreadChannel
   await visit(page, `http://localhost:${t.hub.port}/#/c/${home.id}`)
@@ -104,10 +104,15 @@ for (const where of ['its project', 'a channel of nobody']) test.skipIf(!ready)(
   await home.send('Six are left.')
   for (const _ of ['as it comes', 'from the list']) {
     await row('Six are left.').waitFor()
-    await expect.poll(() => row('How many rolls are left?').locator('.author').textContent()).toBe('Desk PC')
-    expect(await row('How many rolls are left?').locator('.avatar').getAttribute('src') ?? '').not.toContain('/runner/')
-    expect(await row('I need two for tomorrow.').locator('.author').count()).toBe(0)
-    expect(await row('Six are left.').locator('.author').textContent()).toBe('Laptop')
+    // Each is one quiet line with who wrote it; opened, all of it (web/src/relayed.ts).
+    for (const words of ['How many rolls are left?', 'I need two for tomorrow.']) {
+      await expect.poll(() => row(words).locator('.steps b').allTextContents()).toEqual(['Desk PC'])
+      expect(await row(words).locator('.steps .what').textContent()).toBe(words)
+      expect(await row(words).locator('.author, .avatar').count()).toBe(0)
+    }
+    // As steps are, the lines are no break: the thread's own agent goes on under the head it had.
+    expect(await row('Six are left.').locator('.author').count()).toBe(0)
+    expect((await page.locator('.messages .message .author').allTextContents()).at(-1)).toBe('Laptop')
     if (process.env['HUB_SCREENSHOTS']) await page.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/posted-by.png` })
     await page.reload()
   }
