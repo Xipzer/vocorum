@@ -790,7 +790,7 @@ for (const [view, engine] of engines) {
       for (let t = 0; t < end; t += 1000 / 60) {
         for (const a of moves) a.currentTime = t
         const ground = Number(getComputedStyle(el, '::before').opacity)
-        const words = ['.talk-screen-top', '.talk-stage-state', '.talk-stage-words', '.talk-screen-controls'].map((w) => Number(getComputedStyle(el.querySelector(w)!).opacity))
+        const words = ['.talk-screen-top', '.talk-stage-state', '.talk-stage-words', '.talk-screen-hold', '.talk-screen-controls'].map((w) => Number(getComputedStyle(el.querySelector(w)!).opacity))
         if (ground < 0.99 && Math.max(...words) > 0.01) both.push(Math.round(t))
       }
       for (const a of moves) a.currentTime = end - 0.01
@@ -815,12 +815,12 @@ for (const [view, engine] of engines) {
     await opened()
     const { last: _there, ...comes } = await smear()
     await again()
-    expect(comes).toEqual({ both: [], end: 370, moves: 6 })
+    expect(comes).toEqual({ both: [], end: 370, moves: 7 })
     await screen.getByRole('button', { name: 'Minimise' }).evaluate((b: HTMLElement) => b.click())
     const { last, ...goes } = await smear()
     const lastRing = await ringOf('.talk-screen .voice-figure canvas')
     await again()
-    expect(goes).toEqual({ both: [], end: 200, moves: 6 })
+    expect(goes).toEqual({ both: [], end: 200, moves: 7 })
     // Its last frame lies on the circle that then stands there: nothing jumps.
     for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(last[k] - at[k]), k).toBeLessThan(0.6)
     for (const i of [0, 1] as const) expect(Math.abs(lastRing[i] - ring[i]), `ring ${lastRing} on ${ring}`).toBeLessThan(1)
