@@ -270,9 +270,11 @@
 }
 /* The reserved tile sets both limits. A portrait's intrinsic grid minimum
    must not push its bottom outside the tile before object-fit runs. */
-.mosaic .media-open img {
+.mosaic .media-open :is(img, video) {
   min-width: 0;
   min-height: 0;
+}
+.mosaic .media-open img {
   object-fit: contain;
 }
 .mosaic-row {

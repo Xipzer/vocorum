@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -103,3 +104,30 @@ for (const theme of ['vocorum', 'dark']) for (const size of ['desktop', 'phone']
     } finally { loaded.resolve(); await p.context().close() }
   }, 25_000)
 }
+
+const tall = (() => {
+  try {
+    return execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=180x320:rate=15', '-t', '1', '-c:v', 'libvpx', '-b:v', '200k', '-f', 'webm', 'pipe:1'], { timeout: 30_000 })
+  } catch { return null }
+})()
+// Not in WebKit: its Linux build here reads no WebM, so the film never has a shape.
+test.skipIf(!behaviour || !tall || engine === 'webkit')('a tall film beside another keeps to its tile, its middle in the middle', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Tall films' })
+  await thread.send({ files: [1, 2].map((i) => ({ attachment: tall!, name: `tall-${i}.webm` })) })
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const films = p.locator('.chat-history .mosaic-row.pair video')
+    // The still gives the film its shape before a second of it is read.
+    await expect.poll(() => films.evaluateAll((els) => Promise.all(els.map(async (el) => {
+      const still = new Image()
+      still.src = (el as HTMLVideoElement).poster
+      return still.decode().then(() => still.naturalHeight > still.naturalWidth, () => false)
+    }))), { timeout: 15_000 }).toEqual([true, true])
+    await p.waitForTimeout(300)
+    expect(await films.evaluateAll((els) => els.map((el) => {
+      const film = el.getBoundingClientRect(), tile = el.closest('.media-cell')!.getBoundingClientRect()
+      return [film.width - tile.width, film.height - tile.height, film.top - tile.top].map(Math.round)
+    }))).toEqual([[0, 0, 0], [0, 0, 0]])
+  } finally { await p.context().close() }
+}, 40_000)
