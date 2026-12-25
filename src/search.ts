@@ -546,6 +546,19 @@ export class SearchIndex {
     return { total, ...(total >= TOTAL_CAP && { total_capped: true }), results: ids.map((id) => ({ messageId: id, snippet: fts && texts.has(id) ? snippet(texts.get(id)!, query, context ? 72 : undefined) : null })) }
   }
 
+  async counted(matches: string[], channels: ReadonlySet<string>, since: number) {
+    await this.settle()
+    const found = await Promise.all(matches.map(async (match) => {
+      const { rows } = await this.db.executeAside({ sql: 'SELECT i.channel_id AS id, count(*) AS n FROM message_fts f JOIN message_index i ON i.id = f.rowid WHERE f.message_fts MATCH ? AND i.ts >= ? GROUP BY 1', args: [match, since] })
+      return new Map(rows.map((r) => [String(r['id']), Number(r['n'])] as const).filter(([id]) => channels.has(id)))
+    }))
+    const { rows } = await this.db.executeAside({
+      sql: 'SELECT value AS id, (SELECT count(*) FROM message_index WHERE channel_id = value AND ts >= ?) AS n FROM json_each(?)',
+      args: [since, JSON.stringify([...new Set(found.flatMap((one) => [...one.keys()]))])],
+    })
+    return { found, sizes: new Map(rows.map((r) => [String(r['id']), Number(r['n'])] as const)) }
+  }
+
   async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = 100 }: { days?: number; limit?: number } = {}) {
     await this.settle()
     const rows = await this.db.execute({

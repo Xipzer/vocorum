@@ -1,18 +1,37 @@
-// A thread by its name as somebody says it, "the login page thread", also from a voice note: words in any order, small
-// mistakes, "log in" for "login". Pure, no hub in it (docs/thread-reading.md).
+// A thread as somebody says it. By its name, "the login page thread", also from a voice note: words in any order, small
+// mistakes, "log in" for "login". And by what was done there, "the one who did the login page": by how often its messages
+// have these words. Pure, no hub in it (docs/thread-reading.md).
 
-export type Candidate = { id: string; name: string; before: string[]; beside: string[]; archived: boolean }
+/** `home`: in the project of the asking chat. `last`: when the last message came. */
+export type Candidate = { id: string; name: string; before: string[]; beside: string[]; archived: boolean; home?: boolean; last?: number }
+/** One thing to look for in the messages, and in how many of a thread's messages it is. */
+export type Said = { match: string; weight: number; in: ReadonlyMap<string, number> }
 
 export const plain = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const wordsOf = (text: string) => plain(text).split(' ').filter(Boolean)
 
 // What is said around a name and is hardly ever the name.
-const AROUND = new Set('the a an that this my our your thread threads chat session agent agents guy one of on in at to for with from about and please go look talk ask read tell him her it der die das den dem im am vom zum zur mit von und mein meine'.split(' '))
+const AROUND = new Set('the a an that this my our your thread threads chat session agent agents guy one who which did does do was is has have made make built owner owners lead manager of on in at to for with from about and please go look talk ask read tell him her it der die das den dem im am vom zum zur mit von und mein meine'.split(' '))
+// Said for who works there, and in some names: they count where the name has them.
+const ROLES = new Set('owner owners lead manager'.split(' '))
 // What a name is called by, behind it.
-const CALLED = new Set('thread threads chat session agent agents guy one'.split(' '))
+const CALLED = new Set('thread threads chat session agent agents guy one owner lead manager'.split(' '))
 // The least a found one has, and how near the best another must be to be meant as well.
 const ENOUGH = 0.62
 const NEAR = 0.12
+// From here a name is said as it stands.
+const WRITTEN = 1.05
+// Otherwise name and work count the same, beside them that it is the asking chat's own project and was worked in lately.
+// Measured on 267 real requests, each against the threads there were then; small changes to these make little difference.
+const NAME = 0.6
+const WORK = 0.6
+const HOME = 0.3
+const LATELY = 0.35
+const DAY_MS = 86_400_000
+const LATELY_DAYS = 2
+const NEAR_IN_ALL = 0.35
+// Said often enough that it was worked on there, not only mentioned.
+const WORKED = 4
 
 /** A name written out in a text. One word alone is no name there: "login is broken" points at nothing. */
 export function namedIn(text: string, name: string) {
@@ -82,7 +101,7 @@ function meant(spoken: string[], name: string[]) {
     if (pair.length >= 4 && !name.includes(all[i]!) && name.includes(pair)) said.push(all[++i - 1]! + all[i]!)
     else said.push(all[i]!)
   }
-  const kept = said.filter((w) => !AROUND.has(w))
+  const kept = said.filter((w) => !AROUND.has(w) || (ROLES.has(w) && name.includes(w)))
   return kept.length ? kept : said
 }
 
@@ -117,14 +136,52 @@ function asWritten(spoken: string[], name: string) {
   return best
 }
 
-/** The best few, the best first. `sure`: it fits about as well as the best; two of them, and only he can say which. */
-export function bestMatches(text: string, candidates: Candidate[], most = 5): Array<{ id: string; sure: boolean }> {
-  const all = wordsOf(text)
-  const scored = candidates.map((c) => {
+type Scored = { id: string; score: number }
+const bestFirst = (a: Scored, b: Scored) => b.score - a.score || (BigInt(b.id) > BigInt(a.id) ? 1 : -1)
+
+function byName(all: string[], candidates: Candidate[]): Scored[] {
+  return candidates.map((c) => {
     const beside = c.beside.flatMap(wordsOf)
     const fit = fits(all, c.name, beside)
     const score = Math.max(asWritten(all, c.name), fit === 1 ? 1.15 : fit, ...c.before.map((name) => 0.9 * fits(all, name, beside)))
     return { id: c.id, score: score - (c.archived ? 0.1 : 0) }
-  }).filter((c) => c.score >= ENOUGH).sort((a, b) => b.score - a.score || (BigInt(b.id) > BigInt(a.id) ? 1 : -1))
-  return scored.slice(0, most).map((c) => ({ id: c.id, sure: c.score >= scored[0]!.score - NEAR }))
+  }).filter((c) => c.score >= ENOUGH).sort(bestFirst)
+}
+
+/** What to look for in the messages, for the index (search.ts): each word in any of its forms, and all of them close together. */
+export function searched(text: string): Array<{ match: string; weight: number }> {
+  const said = [...new Set(wordsOf(text).filter((w) => !AROUND.has(w) && w.length > 1))].slice(0, 8)
+  const one = (word: string) => {
+    const stem = word.replace(/(?:ing|ed|s)$/, ''), short = stem.length >= 4 ? stem : word
+    return `"${short}"${short.length > 3 ? '*' : ''}`
+  }
+  return [...said.map((word) => ({ match: one(word), weight: 1 })), ...(said.length > 1 ? [{ match: `NEAR(${said.map((word) => `"${word}"`).join(' ')}, 6)`, weight: 2 }] : [])]
+}
+
+// How much of a thread is about these words: a rare word says more, and in a long thread a few of them say less.
+function byWork(said: Said[], sizes: ReadonlyMap<string, number>, candidates: Candidate[]) {
+  const words = said.filter((one) => one.weight === 1), work = new Map<string, { score: number; all: boolean }>()
+  for (const { id } of candidates) {
+    let score = 0
+    for (const one of said) {
+      const n = one.in.get(id)
+      if (n) score += (one.weight * Math.log(1 + candidates.length / (1 + one.in.size)) * n) / (n + 4 + (sizes.get(id) ?? 0) / 100)
+    }
+    if (score) work.set(id, { score, all: words.every((one) => (one.in.get(id) ?? 0) >= WORKED) })
+  }
+  return work
+}
+
+/** The best few, the best first. `sure`: it fits about as well as the best; two of them, and only he can say which. */
+export function bestMatches(text: string, candidates: Candidate[], { said = [], sizes = new Map(), now = Date.now(), most = 5 }: { said?: Said[]; sizes?: ReadonlyMap<string, number>; now?: number; most?: number } = {}): Array<{ id: string; sure: boolean }> {
+  const all = wordsOf(text), named = byName(all, candidates), best = named[0]?.score ?? 0
+  const work = byWork(said, sizes, candidates), top = Math.max(0, ...[...work.values()].map((w) => w.score))
+  if (!top || (best >= WRITTEN - 0.1 && searched(text).length > 1)) return named.slice(0, most).map((c) => ({ id: c.id, sure: c.score >= best - NEAR }))
+  const names = new Map(named.map((c) => [c.id, c.score]))
+  const scored = candidates.filter((c) => names.has(c.id) || work.has(c.id)).map((c) => ({
+    id: c.id,
+    score: NAME * (names.get(c.id) ?? 0) + (WORK * (work.get(c.id)?.score ?? 0)) / top + (c.home ? HOME : 0) + LATELY * Math.exp(-Math.max(0, now - (c.last ?? 0)) / DAY_MS / LATELY_DAYS) - (c.archived ? 0.1 : 0),
+  })).sort(bestFirst)
+  const enough = (id: string) => names.has(id) || work.get(id)!.all
+  return scored.slice(0, most).map((c) => ({ id: c.id, sure: enough(scored[0]!.id) && enough(c.id) && c.score >= scored[0]!.score - NEAR_IN_ALL }))
 }

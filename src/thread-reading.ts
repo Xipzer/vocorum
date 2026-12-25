@@ -18,7 +18,7 @@ import { components as drawn, covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { machineTrust } from './machine-trust.ts'
 import { RELAY_FOOTER } from './writers.ts'
-import { bestMatches, namedIn, plain } from './thread-find.ts'
+import { bestMatches, namedIn, plain, searched } from './thread-find.ts'
 
 /** In a bot's hello, and in `features` of its computer in the app's `machines`. */
 export const READS_THREADS_FEATURE = 'reads-threads'
@@ -36,6 +36,8 @@ const NOBODY = new Set(['cli', 'kimaki', 'user'])
 const DAY_MS = 24 * 60 * 60_000
 // So long after the last word in the newest one that fits, another of that name is not the one that is meant.
 const SILENT_MS = 7 * DAY_MS
+// What was done in a thread longer ago does not count when it is looked for by its work.
+const WORK_DAYS = 60
 /** As long as a question waits for its answer at most. */
 export const LONGEST_MS = 7 * DAY_MS
 const MOST_MESSAGES = 100
@@ -494,25 +496,34 @@ export class ThreadReading {
     const threads = (await this.hub.twin.channels.all()).filter((c) => THREAD_TYPES.has(c.type) && c.id !== chat.id && c.guildId && this.hub.guildIds.has(c.guildId) && !apart.has(c.guildId))
     const views = await Promise.all(readers.map(async (userId) => (this.hub.guests.is(userId) ? new Set<string>() : this.hub.access.listedChannels(userId))))
     const channels = new Map((await this.prisma.channel.findMany({ where: { id: { in: [...new Set(threads.flatMap((t) => t.parentId ?? []))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]))
+    const home = chat.parentId
     const project = (parent: string | null) => (parent ? (channels.get(parent) ?? null) : null)
-    const found = bestMatches(words, threads.filter((t) => readers.length > 0 && !elsewhere && views.every((ids) => ids.has(t.id))).map((t) => {
+    const candidates = threads.filter((t) => readers.length > 0 && !elsewhere && views.every((ids) => ids.has(t.id))).map((t) => {
       const { role_line, title_history } = this.hub.threadNames.fields(t.id, Boolean(t.archived))
-      return { id: t.id, name: t.name ?? '', before: title_history.map((h) => h.name), beside: [project(t.parentId), role_line, this.hub.sessions.summaryOf(t.id)?.machine ?? null].filter((x) => x !== null), archived: Boolean(t.archived) }
-    }))
-    const rows = [], had = new Set<string>()
+      return {
+        id: t.id, name: t.name ?? '', before: title_history.map((h) => h.name), beside: [project(t.parentId), role_line, this.hub.sessions.summaryOf(t.id)?.machine ?? null].filter((x) => x !== null), archived: Boolean(t.archived),
+        home: t.parentId !== null && t.parentId === home, last: t.lastMessageId ? snowflakeDate(t.lastMessageId).getTime() : 0,
+      }
+    })
+    const looked = searched(words)
+    const { found: counts, sizes } = await this.hub.search.counted(looked.map((one) => one.match), new Set(candidates.map((c) => c.id)), Date.now() - WORK_DAYS * DAY_MS)
+    const found = bestMatches(words, candidates, { said: looked.map((one, i) => ({ ...one, in: counts[i]! })), sizes })
+    const rows = [], had = new Set<string>(), alive = new Map<string, number>()
     for (const { id, sure } of found) {
       const thread = await this.channel(id)
       // One that went on in another channel is that one, and found by its own name already.
       if (!thread || had.has(thread.id) || (await this.may(asking, thread)) !== 'all') continue
       had.add(thread.id)
       // The last that somebody said: under an answer stand small lines of the bot (`-# `).
-      const last = (await this.page(thread, { before: null, limit: 20 })).rows.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
+      const page = (await this.page(thread, { before: null, limit: 20 })).rows
+      alive.set(thread.id, page.at(-1)?.timestamp.getTime() ?? 0)
+      const last = page.findLast((row) => row.content.trim() && !row.content.startsWith('-# '))
       const unasked = !(await this.may(asking, thread, 'drive')) || !(await this.showsWhatIsAsked(asking, thread))
       rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
     }
     // Of namesakes he means the one that is alive.
-    const newest = Math.max(...rows.filter((row) => row.sure).map((row) => Date.parse(row.last?.at ?? '') || 0))
-    for (const row of rows) if (newest - (Date.parse(row.last?.at ?? '') || 0) > SILENT_MS) row.sure = false
+    const newest = Math.max(...rows.filter((row) => row.sure).map((row) => alive.get(row.id)!))
+    for (const row of rows) if (newest - alive.get(row.id)! > SILENT_MS) row.sure = false
     // What somebody named there himself: its number and name, as that is what he said.
     for (const one of others(asking) ? await said() : []) {
       const id = 'last' in one && one.last ? await this.namedBy(one) : null

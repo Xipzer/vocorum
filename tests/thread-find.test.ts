@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { bestMatches, namedIn, type Candidate } from '../src/thread-find.ts'
+import { bestMatches, namedIn, searched, type Candidate } from '../src/thread-find.ts'
 
 const threads = (...names: Array<string | [string, Partial<Candidate>]>): Candidate[] =>
   names.map((n, i) => ({ id: String(i + 1), before: [], beside: [], archived: false, ...(typeof n === 'string' ? { name: n } : { name: n[0], ...n[1] }) }))
@@ -55,4 +55,18 @@ test('a name in a text is the whole name, and more than one word', () => {
   expect(namedIn('login is broken', 'Login')).toBe(false)
   expect(namedIn('a bc d', 'a b')).toBe(false)
   expect(namedIn('anything', '')).toBe(false)
+})
+
+test('without a name in it: by the work, with more for the own project and for what is alive', () => {
+  const now = Date.now(), week = now - 7 * 86_400_000
+  const list = threads(['Blue Monday', { last: now }], ['Green Friday', { last: now }], ['Page Turner', { last: week }])
+  const matches = (text: string, counts: Array<Record<string, number>>, among = list) =>
+    bestMatches(text, among, { said: searched(text).map((one, i) => ({ ...one, in: new Map(Object.entries(counts[i] ?? {})) })), sizes: new Map([['1', 50], ['2', 50], ['3', 50]]), now }).filter((m) => m.sure).map((m) => among.find((c) => c.id === m.id)!.name)
+  expect(searched('the one who did the login pages').map((one) => one.match)).toEqual(['"login"*', '"page"*', 'NEAR("login" "pages", 6)'])
+  expect(matches('who did the login page', [{ 1: 20, 2: 1 }, { 1: 20, 2: 1 }, { 1: 12 }])).toEqual(['Blue Monday'])
+  expect(matches('who did the login page', [{ 1: 1 }, { 1: 1 }, { 1: 1 }])).toEqual([])
+  // As much in both: he says which.
+  expect(matches('who did the login page', [{ 1: 20, 2: 20 }, { 1: 20, 2: 20 }, {}])).toEqual(['Green Friday', 'Blue Monday'])
+  // A whole name stays the name, whoever else speaks of it.
+  expect(matches('the green friday thread', [{ 1: 40 }, { 1: 40 }, { 1: 40 }])).toEqual(['Green Friday'])
 })

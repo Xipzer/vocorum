@@ -9,9 +9,11 @@ With the machine's hub bot credential, both `GET`:
   the newest 50 without `limit`. `thread`: `id`, `name`, `project`, `computer`, `state` (`working`, `waiting`, `idle`), `offline`
   when that computer's bot is not connected, `shared` when others read the asking chat who cannot see this one. `more`: there are
   older ones, `before` them. `limit=0` gives no messages. The Discord number of a mirrored thread works as well.
-- `/hub/threads/find?q={words}&from={asking thread}`: up to five `threads` whose name fits what somebody says ("the login
-  page thread"), the best first, each as above with the beginning of what was last said. `sure`: fits about as well as the best, and is
-  not silent for a week longer than the newest of these. A whole name goes before a longer one that has it in it.
+- `/hub/threads/find?q={words}&from={asking thread}`: up to five `threads` whose name or work fits what somebody says ("the login
+  page thread", "the one who did the login page"), the best first, each as above with the beginning of what was last said. `sure`: fits about as well as the best, and is
+  not silent for a week longer than the newest of these. A whole name goes before a longer one that has it in it,
+  and before work. Work is how many of a thread's messages of the last 60 days have these words; a thread that only mentions them is
+  offered, never `sure`. The asking chat's own project and what was worked in lately count too.
   Two of them are for the person to choose from. In a chat others read, only threads that all of them may read are looked through;
   a thread that somebody named there himself comes with its number and name alone. `unasked`: it may be read, but its agent takes
   no question from here until somebody names it here himself (`questions.md`, 3).

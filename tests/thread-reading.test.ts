@@ -206,6 +206,21 @@ test('by name: over all his computers, with a small mistake, and two of one name
   expect((await find(desk, 'holiday planner', from)).body.threads).toEqual([])
 })
 
+test('by what was done there: worked on, and not only mentioned', async () => {
+  const from = await thread(desk, 'Asks who did it'), did = await thread(laptop, 'Blue Monday'), other = await thread(desk, 'Green Friday', 'the lighthouse brochure is somebody else')
+  for (const said of ['Start with the lighthouse brochure.', 'The lighthouse brochure has two pages now.', 'Printed a lighthouse brochure', 'brochures: the lighthouse one is folded']) await api(laptop, `/channels/${did}/messages`, { content: said })
+  const found = async (q: string, bot = desk, chat = from) => (await find(bot, q, chat)).body.threads as Array<{ id: string; sure: boolean }>
+  const rows = await found('the one who did the lighthouse brochure')
+  expect(rows.filter((one) => one.sure).map((one) => one.id)).toEqual([did])
+  expect(rows.map((one) => one.id)).toContain(other)
+  // Said once somewhere: offered, never taken for it.
+  expect((await found('somebody else')).filter((one) => one.sure)).toEqual([])
+  // The words of a chat that not everybody here may read find nothing.
+  await withFriend()
+  const shared = await thread(desk, 'shared asks who did it')
+  expect((await found('the lighthouse brochure', desk, shared)).map((one) => one.id)).not.toContain(did)
+})
+
 test('of two that fit, one silent for weeks is not the one he means', async () => {
   const from = await thread(desk, 'Asks for a planner'), [old, live] = [await thread(laptop, 'Garden Planner'), await thread(desk, 'Garden Planner')]
   const sure = async () => ((await find(desk, 'the garden planner', from)).body.threads as Array<{ id: string; sure: boolean }>).filter((one) => one.sure).map((one) => one.id).sort()
@@ -349,7 +364,7 @@ test('a voice note names it too: its words are the reply his computer wrote unde
   // An agent's answer to a typed message is not what he said.
   expect((await read(desk, target, from)).status).toBe(404)
   await t.hub.twin.prisma.message.update({ where: { id: note }, data: { flags: 1 << 13, content: '' } })
-  expect((await find(desk, 'garden lights', from)).body.threads.map((f: any) => f.id)).toEqual([target])
+  expect((await find(desk, 'garden lights', from)).body.threads[0].id).toBe(target)
   expect((await read(desk, target, from)).status).toBe(200)
 })
 
