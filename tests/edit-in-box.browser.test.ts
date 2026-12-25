@@ -120,3 +120,34 @@ test.skipIf(!behaviour)('the bar of a reply has the same reach for a finger', as
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: the edit itself, heard of before its answer, is not called a change by somebody else`, async () => {
+  const p = await f.page(size, {}, size === 'phone' ? PHONE : {}), { id } = await f.demo.kimaki.threads.create({ name: 'Heard first' })
+  try {
+    await f.go(p, `#/c/${id}`)
+    const mine = await post(p, id, 'Before'), row = p.locator(`#m-${mine}`)
+    await row.waitFor()
+    let answer!: () => void
+    const held = new Promise<void>((r) => { answer = r })
+    await p.route(`**/messages/${mine}`, async (r) => {
+      if (r.request().method() !== 'PATCH') return r.continue()
+      const response = await r.fetch()
+      await held
+      await r.fulfill({ response })
+    })
+    if (size === 'phone') await edit(p, mine)
+    else await p.locator('.composer textarea').first().press('ArrowUp')
+    const field = p.locator('.composer[data-edit] textarea, .edit-box textarea')
+    await field.fill('After')
+    await p.evaluate(() => { new MutationObserver(() => { if (document.body.textContent!.includes('Message changed')) document.body.dataset['said'] = '' }).observe(document.body, { childList: true, subtree: true, characterData: true }) })
+    if (size === 'phone') await p.getByRole('button', { name: 'Save', exact: true }).tap()
+    else await field.press('Enter')
+    await expect.poll(async () => (await f.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: mine } })).content).toBe('After')
+    await p.waitForTimeout(500)
+    expect(await p.evaluate(() => 'said' in document.body.dataset), 'called a change by somebody else').toBe(false)
+    answer()
+    await field.waitFor({ state: 'detached' })
+    await row.getByText('After', { exact: true }).waitFor()
+    expect(await p.evaluate(() => 'said' in document.body.dataset)).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)

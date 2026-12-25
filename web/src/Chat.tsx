@@ -1152,6 +1152,8 @@ const MessageItem = memo(function MessageItem({
     try { draft?.typing(next) } catch { onError('Could not keep the edit. Keep this window open.') }
   }
   const [saving, setSaving] = useState(false)
+  // This very edit, heard of before the hub has answered it, is no change by somebody else.
+  const otherEdit = changedEdit && !(saving && message.content === savedEdit?.text)
   // A late response, echo or history row has to describe this author's
   // exact target and advance the version the author actually reviewed.
   const confirms = (edit: EditProposal, row: Message) =>
@@ -1761,10 +1763,10 @@ const MessageItem = memo(function MessageItem({
     </SystemLine>
   )
   const editBox = editing !== null && (
-    <EditBox text={editing} busy={saving} foot={inBox ? leavesBox : undefined} canSave={!changedEdit && writable} onCompose={invalidateApproval}
+    <EditBox text={editing} busy={saving} foot={inBox ? leavesBox : undefined} canSave={!otherEdit && writable} onCompose={invalidateApproval}
       onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
       onSave={() => void saveEdit(editing)} onCancel={() => void cancelEdit()} before={<>
-      {changedEdit && <div className="send-waiting" role="status">
+      {otherEdit && <div className="send-waiting" role="status">
         <span>Message changed. Current text: {displayText(message.content)}</span>
         <button type="button" className="link-button" disabled={saving || !writable} onClick={() => { setEditBase(revision); invalidateApproval() }}>Keep my correction</button>
       </div>}
