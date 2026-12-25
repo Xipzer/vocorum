@@ -61,7 +61,7 @@ const APP = (sound: string, pieces: number[]) => `(() => {
     t.next++
   }
   const close = () => { const t = take; if (t) { clearInterval(t.pieces); clearInterval(t.levels); clearTimeout(t.opening) } take = null; return t }
-  app.end = (why) => { piece(); const t = close(); t?.say({ t: 'ended', why }) }
+  app.end = (why) => { take?.due(); piece(); const t = close(); t?.say({ t: 'ended', why }) }
   window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
     if (!cmd.startsWith('mic_')) return base(cmd, args)
     app.calls.push(cmd)
@@ -71,11 +71,14 @@ const APP = (sound: string, pieces: number[]) => `(() => {
       if (way.silent) return
       if (way.ended) return void setTimeout(() => say({ t: 'ended', why: way.ended }), 30)
       take = { nonce: args.nonce, box: args.box, say, next: 0 }
+      // A piece comes once it is spoken, by the clock: held up, the page gets what is due with its next turn.
+      take.due = () => { while (take && take.next < pieces.length && performance.now() - take.from >= (take.next + 1) * 250) piece() }
       if (way.asking) say({ t: 'asking' })
       take.opening = setTimeout(() => {
         say({ t: 'live', ...(way.took && { took: way.took }) })
-        piece()
-        take.pieces = setInterval(piece, 250)
+        take.from = performance.now()
+        keep(take.nonce, { box: take.box, bytes: 0 })
+        take.pieces = setInterval(take.due, 250)
         take.levels = setInterval(() => say({ t: 'level', v: 0.2 }), 100)
       }, way.asking ?? way.live ?? 60)
       return
@@ -83,6 +86,7 @@ const APP = (sound: string, pieces: number[]) => `(() => {
     if (cmd === 'mic_stop') {
       if (app.way.deaf) return new Promise(() => {})
       if (take?.nonce !== args.nonce) throw 'No such recording.'
+      take.due()
       piece()
       return { bytes: close().bytes }
     }
@@ -97,8 +101,8 @@ const APP = (sound: string, pieces: number[]) => `(() => {
 })()`
 
 type Scene = { p: Page; cdp: CDPSession; ups: Buffer[]; posts: string[]; app: <T>(run: (app: App) => T) => Promise<T>; hold: () => Promise<void>; let: () => Promise<void>; to: (x: number, y: number) => Promise<void> }
-async function scene(way: App['way'] = {}, seed?: Record<string, Take>): Promise<Scene> {
-  const p = await f.page('phone', { theme: 'dark' }, { ios: [...IOS_APP_FEATURES, 'mic'], touch: true })
+async function scene(way: App['way'] = {}, seed?: Record<string, Take>, motion: true | 'reduced' = true): Promise<Scene> {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: [...IOS_APP_FEATURES, 'mic'], touch: true, motion })
   await p.context().grantPermissions(['microphone'])
   if (seed) await p.addInitScript((s) => { if (!sessionStorage['seeded']) { sessionStorage['seeded'] = '1'; localStorage.setItem('app-takes', s) } }, JSON.stringify(seed))
   await p.addInitScript(APP(sound.toString('base64'), pieces))
@@ -133,7 +137,7 @@ const holds = (up: Buffer, n: number) => up.includes(sound.subarray(0, pieces[n 
 const whole = (up: Buffer) => pieces.findLastIndex((_, i) => holds(up, i + 1)) + 1
 
 test.skipIf(!runs)('a hold: the app records, the strip follows its loudness, and the note goes up whole', async () => {
-  const s = await scene()
+  const s = await scene({}, undefined, 'reduced')
   try {
     await s.hold()
     await live(s.p)
@@ -163,11 +167,19 @@ test.skipIf(!runs)('a note let go of at 2.2 s says 0:03 from then on', async () 
       const look = () => {
         const text = [...document.querySelectorAll('.chat-history .voice-message')].slice(had).at(-1)?.querySelector('.voice-time')?.textContent
         if (text && said.at(-1) !== text) said.push(text)
+        // He lets go as it says 0:02, in the same turn: a lift sent from outside the page came a second later on a busy computer.
+        if (finger !== undefined && document.querySelector('.recording-label .num')?.textContent === '0:02') {
+          document.querySelector('.composer .mic')!.dispatchEvent(new PointerEvent('pointerup', { pointerId: finger, pointerType: 'touch', bubbles: true }))
+          finger = undefined
+        }
       }
+      let finger: number | undefined
+      addEventListener('pointerdown', (e) => { finger = e.pointerId }, true)
       new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true })
     })
     await s.hold()
-    await s.p.locator('.recording-label .num', { hasText: '0:02' }).waitFor({ timeout: 8_000 })
+    await s.p.locator('.recording-label').waitFor()
+    await s.p.locator('.recording-label').waitFor({ state: 'detached', timeout: 8_000 })
     await s.let()
     await expect.poll(() => s.posts.length, { timeout: 10_000 }).toBe(1)
     await expect.poll(() => s.p.locator('.chat-history .message.sending').count(), { timeout: 10_000 }).toBe(0)
@@ -379,6 +391,8 @@ test.skipIf(!runs)('a take of another account stays with the app', async () => {
   } finally { await s.p.context().close() }
 }, 60_000)
 
+/** A note's end is offered once its message is out: the page has the hub's answer and keeps the note no more. */
+const isOut = (p: Page) => expect.poll(() => p.evaluate(() => new Promise((done) => { const r = indexedDB.open('vocorum-voice-drafts'); r.onsuccess = () => { const all = r.result.transaction('drafts').objectStore('drafts').count(); all.onsuccess = () => { r.result.close(); done(all.result) } } }))).toBe(0)
 test.skipIf(!runs)('sent by hand without its end: the whole of it comes back, and can be sent as well', async () => {
   const s = await scene({ lost: [4, 5, 6, 7, 8, 9], deaf: true })
   try {
@@ -389,7 +403,7 @@ test.skipIf(!runs)('sent by hand without its end: the whole of it comes back, an
     await unsent(s.p).click({ timeout: 10_000 })
     await expect.poll(() => s.ups.length, { timeout: 10_000 }).toBe(1)
     await expect.poll(() => unsent(s.p).count()).toBe(0)
-    await s.p.waitForTimeout(500)
+    await isOut(s.p)
     const had = await s.app((a) => Object.values(a.takes())[0]!.bytes)
     await s.p.addInitScript(() => { window.app.way = {} })
     await s.p.reload()
@@ -479,7 +493,7 @@ for (const sentShort of [false, true]) test.skipIf(!runs)(`a note for an agent t
       await f.go(s.p, `#/c/${other.id}`)
       await expect.poll(words, { timeout: 20_000 }).toEqual([about])
       await expect.poll(() => unsent(s.p).count()).toBe(0)
-      await s.p.waitForTimeout(500)
+      await isOut(s.p)
     }
     const had = await s.app((a) => Object.values(a.takes())[0]!.bytes), before = s.ups.length
     await s.p.addInitScript(() => { window.app.way = {} })
