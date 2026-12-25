@@ -67,12 +67,13 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   }
 
   loadFrom(at.programs)
+  // Once: an update brings another one while this one goes on running, which knows only its own.
+  const program = path.join(at.programs, 'voice.mjs')
+  fs.copyFileSync(at.voiceSource, program)
   /** `forCard`: what one on the graphics card needs besides (talk-card.ts). */
   const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): Promise<void> }> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
-    const program = path.join(at.programs, 'voice.mjs')
-    fs.copyFileSync(at.voiceSource, program)
     const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
     let resting = false
     if (!forCard) {

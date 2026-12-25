@@ -358,3 +358,20 @@ test('a card that was full is not tried every ten minutes while Talk rests', asy
   await vi.advanceTimersByTimeAsync(60 * MIN)
   expect(tries).toBe(2)
 })
+
+test('a voice that did not start once is tried again with the next sentence, and after a rest', async () => {
+  vi.useRealTimers()
+  let starts = 0
+  const it = restingVoice(async () => {
+    if (++starts % 2) throw new Error('no space left')
+    return { voice: async () => Float32Array.of(starts), end: async () => {} }
+  })
+  const say = () => it.voice('Hello.', new AbortController().signal)
+  await expect(say()).rejects.toThrow('no space left')
+  expect(await say()).toEqual(Float32Array.of(2))
+  await it.rest()
+  const broken = it.wake().catch(() => {})
+  await it.rest()
+  await broken
+  expect(await say()).toEqual(Float32Array.of(4))
+})

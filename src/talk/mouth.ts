@@ -13,13 +13,19 @@ export type Voice = (text: string, signal: AbortSignal) => Promise<Float32Array>
 export function restingVoice(open: () => Promise<{ voice: Voice; end(): Promise<unknown> }>) {
   let on: ReturnType<typeof open> | null = null
   let going: Promise<unknown> = Promise.resolve()
-  const wake = () => (on ??= going.then(open))
+  const wake = () => {
+    if (on) return on
+    const mine = (on = going.then(open))
+    // It did not start (a full disk): the next sentence tries again.
+    mine.catch(() => { if (on === mine) on = null })
+    return mine
+  }
   return {
     wake,
     rest(): Promise<unknown> {
       const before = on
       on = null
-      return (going = Promise.all([going, before?.then((program) => program.end())]))
+      return (going = Promise.all([going, before?.then((program) => program.end(), () => {})]))
     },
     voice: (async (text, signal) => {
       const late = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }))

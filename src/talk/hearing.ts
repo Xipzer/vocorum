@@ -15,7 +15,9 @@ import { turnModels } from './turn.ts'
 const STARTS_MS = 120_000
 
 type Files = Parameters<typeof recognizerModels>[0] & Parameters<typeof turnModels>[0]
-/** The first word to the program that hears, also where Vocorum is built as one file (cli.ts). */
+/** The first word to the program that hears, also where Vocorum is built as one file (cli.ts). An update puts a new file
+ *  there while the bot runs on: where the two say something else to each other than before, this is another word, so that
+ *  the new program ends at once and the service starts the bot anew. */
 export const HEARS = 'talk-hearing'
 /** What it is told first: `best` holds a key, which is nothing for its command line. */
 type Begin = { programs: string; files: Files; best: string | undefined }
