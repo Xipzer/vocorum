@@ -13,6 +13,7 @@ import { isDelivery } from './busy-contract.ts'
 import { waysFor, type Way } from './SendWay.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { longPress, SLOP } from './gesture.ts'
+import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
 import { store } from './store.ts'
 import { Tip } from './tips.tsx'
@@ -232,12 +233,14 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
 }
 
 /** "Hold Send for more ways", on the line over the box, once Send has stood there for a moment and no finger is down: it
- *  came up during the very press of Send. */
+ *  came up during the very press of Send. Nothing is open either: the list that line opened has its count there, to close it. */
 export function HoldTip({ held }: { held: boolean }) {
+  const covered = useLayerOpen()
   const [at, setAt] = useState<'before' | 'up' | 'over'>('before')
   useEffect(() => {
     if (at !== 'before') return
     if (held) return setAt('over')
+    if (covered) return
     const wait = () => window.setTimeout(() => setAt('up'), TIP_AFTER_MS)
     let id = wait()
     const heard = new AbortController(), options = { capture: true, passive: true, signal: heard.signal }
@@ -245,12 +248,12 @@ export function HoldTip({ held }: { held: boolean }) {
     window.addEventListener('pointerdown', () => window.clearTimeout(id), options)
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, lifted, options)
     return () => { window.clearTimeout(id); heard.abort() }
-  }, [at, held])
+  }, [at, held, covered])
   useEffect(() => {
     if (at !== 'up') return
-    const id = window.setTimeout(() => setAt('over'), held ? 0 : TIP_MS)
+    const id = window.setTimeout(() => setAt('over'), held || covered ? 0 : TIP_MS)
     return () => window.clearTimeout(id)
-  }, [at, held])
+  }, [at, held, covered])
   return <Tip id="send-ways" on={at === 'up'} className="over-box">Hold Send for more ways</Tip>
 }
 
