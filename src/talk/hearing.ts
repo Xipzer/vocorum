@@ -27,7 +27,7 @@ export type EarsLike = Pick<Ears, 'push' | 'finish' | 'goOn' | 'close'> & { behi
 export type Hearing = (on: EarsEvents) => EarsLike
 
 /** `ended`: the hearing broke off, and nothing more is heard. `best`: where the program on the graphics card listens. */
-export async function openHearing(programs: string, files: Files, ended: (error: Error) => void, { best, program = new URL(import.meta.url) }: { best?: string; program?: URL } = {}): Promise<Hearing & { end(): Promise<void>; pid: number | undefined }> {
+export async function openHearing(programs: string, files: Files, ended: (error: Error) => void, { best, program = new URL(import.meta.url), stop }: { best?: string; program?: URL; stop?: AbortSignal } = {}): Promise<Hearing & { end(): Promise<void>; pid: number | undefined }> {
   // The bot's key is nothing for it.
   const child = fork(fileURLToPath(program), [HEARS], { serialization: 'advanced', env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...NO_TELEMETRY } })
   const tell = (order: Begin | Order) => void (child.connected && child.send(order, () => {}))
@@ -36,6 +36,7 @@ export async function openHearing(programs: string, files: Files, ended: (error:
   const talks = new Map<number, EarsEvents>()
   await new Promise<void>((resolve, reject) => {
     const late = setTimeout(() => (reject(new Error(`it was not ready after ${STARTS_MS / 1000} s`)), void end()), STARTS_MS)
+    stop?.addEventListener('abort', () => (clearTimeout(late), void end().then(() => reject(stop.reason as Error))), { once: true })
     const over = (error: Error) => (clearTimeout(late), reject(error), closing || ended(error))
     child.on('error', over)
     child.on('exit', (code, signal) => over(new Error(`it stopped with code ${signal ?? code}`)))

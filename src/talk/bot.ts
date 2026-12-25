@@ -24,6 +24,8 @@ export type TalkOptions = LoopParts & {
   /** Before each room: the hub makes a new voice certificate each time it starts. */
   beforeJoin?: () => void
   presenceMs?: number
+  /** Someone opens a talk: before all else, so that the hearing is there soon. */
+  opens?: () => void
 }
 
 type Room = {
@@ -181,6 +183,11 @@ export class TalkBot {
     await this.client.destroy()
   }
 
+  /** A talk is open, or opens. */
+  get inUse() {
+    return this.rooms.size > 0 || this.opening.size > 0
+  }
+
   get openRooms() {
     return [...this.rooms.keys()]
   }
@@ -215,6 +222,7 @@ export class TalkBot {
       const isHere = () => this.isIn(now.guild.id, threadId, now.id)
       if (thread?.isThread() && isHere()) {
         tried = true
+        this.options.opens?.()
         const turn = this.line.then(() => (isHere() && !this.stopped ? this.open(now, threadId, before) : undefined))
         this.line = turn.catch(() => {})
         await turn

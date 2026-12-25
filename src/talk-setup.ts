@@ -157,7 +157,7 @@ export function talkSlow({ made, sounds, behind }: Speed): string | null {
   return null
 }
 
-export const standsIn = (at: TalkPaths) => (strengthOf(at) === 'best' && fs.existsSync(at.standIn) ? 'Best stopped working on this computer, so Light runs in its place. To try Best again: choose it again.' : null)
+export const standsIn = (at: TalkPaths) => (strengthOf(at) === 'best' && fs.existsSync(at.standIn) ? 'Best does not work on this computer now, so Light runs in its place. Talk tries Best again after your next talk.' : null)
 export const runsBest = (at: TalkPaths) => strengthOf(at) === 'best' && fs.existsSync(at.ready) && !fs.existsSync(at.standIn)
 export function roomForBest(at: TalkPaths, free: number): string | null {
   // A Best that is here runs without what its voice needs on the card, whose download asks for its own room.
@@ -212,10 +212,10 @@ words, as it gets typed ones.
 What it costs
 ${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e9).toFixed(1)} GB
   Disk       about ${(COST.diskGb + BEST_DISK_GB).toFixed(1)} GB
-  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and ${BEST_COST.memoryGb} GB of the computer's, all the time it is on
+  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and ${BEST_COST.memoryGb} GB of the computer's while you talk. After a while without a talk it is given back
   When the card cannot do it, the processor takes over, as in Light: about one core while you talk.` : `  Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
-  Memory     about ${COST.memoryGb} GB, all the time it is on
+  Memory     about ${COST.memoryGb} GB while you talk. After a while without a talk it is given back
   Processor  about one core while you talk, next to nothing otherwise. No graphics card needed.
   With less than two free cores the answers come late and in pieces; setup tries it and says so.`}
 
@@ -340,8 +340,8 @@ export async function makeBot(config: HubConfig, paths: HubPaths, replace: boole
       if (now && !replace) throw new Error(OTHER_BOT)
       if (now) await store.revokeBot(TALK_MACHINE)
       const made = await store.addBot(TALK_MACHINE, guilds)
-      const voice = readEnv(at.env)['VOCORUM_TALK_VOICE']
-      writeWhole(at.env, `# The key of this hub's Talk bot. Keep it to yourself.\nTALK_BOT_TOKEN=${made.clientId}:${made.secret}\n${voice ? `VOCORUM_TALK_VOICE=${voice}\n` : ''}`)
+      const his = Object.entries(readEnv(at.env)).filter(([name]) => name.startsWith('VOCORUM_TALK_'))
+      writeWhole(at.env, `# The key of this hub's Talk bot. Keep it to yourself.\nTALK_BOT_TOKEN=${made.clientId}:${made.secret}\n${his.map(([name, value]) => `${name}=${value}\n`).join('')}`)
       fs.chmodSync(at.env, 0o600)
     }
     await store.setBotUser(TALK_MACHINE, 'Talk', snowflake)

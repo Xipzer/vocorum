@@ -1,5 +1,6 @@
 // The hearing a talk goes by, in one of two strengths: Best on the graphics card, Light on the processor. When Best does
 // not start or breaks off, Light takes its place, also in the middle of a talk; when Light breaks off, it is started anew.
+// Best is tried again once nobody talks, beside a Light that goes on hearing until Best is there: nobody waits for that.
 // It can also rest, with all it holds given back. While there is none, what he says is kept, and heard once there is.
 
 import type { EarsEvents, Hears } from './ears.ts'
@@ -8,8 +9,8 @@ import { log } from './libs.ts'
 import { RATE } from './turn.ts'
 
 export type Strength = { hearing: Hearing; end(): unknown }
-/** `ended`: it broke off after its start. */
-export type Opens = (ended: (why: string) => void) => Promise<Strength>
+/** `ended`: it broke off after its start. `stop`: it is not waited for any more, and is to end; it settles once it has. */
+export type Opens = (ended: (why: string) => void, stop: AbortSignal) => Promise<Strength>
 
 /** Of what he says: more is not kept, so that a hearing that never comes does not fill the memory. */
 const KEEPS_S = 60
@@ -19,6 +20,9 @@ const SPELLS_MS = 2500
 /** So often within so long Light may break off, or not start, before it is given up. */
 const TRIES = 3
 const TRIES_MS = 10 * 60_000
+/** For Best to hear: where he waits for it, and where nobody does. */
+const WAITS_MS = 20_000
+const STARTS_MS = 90_000
 
 class Talk implements EarsLike {
   private ears: EarsLike | null = null
@@ -107,16 +111,21 @@ function joined(parts: Float32Array[]) {
   return all
 }
 
-/** `standsIn`: Light in place of Best, and why. `lost`: there is no hearing to be had here. */
-export function twoStrengths(best: Opens, light: Opens, standsIn: (why: string) => void, lost: (why: string) => void = () => {}) {
+/** `standsIn`: Light in place of Best, and why; null once Best is back. `lost`: there is no hearing to be had here. */
+export function twoStrengths(best: Opens, light: Opens, standsIn: (why: string | null) => void, lost: (why: string) => void = () => {}) {
   let chosen: 'best' | 'light' = 'light'
   let now: Strength | null = null
   let isBest = false
   let coming: Promise<void> | null = null
-  /** What is being given back: the next waits for it. */
-  let going: Promise<unknown> = Promise.resolve()
+  /** What is being given back: the next of its kind waits for it. Light never waits for Best, whose card may hang. */
+  const going: Record<'best' | 'light', Promise<unknown>> = { best: Promise.resolve(), light: Promise.resolve() }
   /** It does not do its work here, so it is not tried again. */
   let poor = false
+  /** Light stands in for Best, also after a rest, until Best was there again. */
+  let failed = false
+  /** Best, tried again while nobody talks. */
+  let trying: AbortController | null = null
+  let started = false
   let broke: number[] = []
   let over = false
   let tookMs = Infinity
@@ -134,29 +143,46 @@ export function twoStrengths(best: Opens, light: Opens, standsIn: (why: string) 
     over = true
     lost(why)
   }
-  const open = async (opens: Opens, ended: (why: string) => void) => {
+  const giveBack = (kind: 'best' | 'light', end: () => unknown) => {
+    going[kind] = Promise.all([going[kind], end()]).catch(() => {})
+  }
+  const open = async (kind: 'best' | 'light', ended: (why: string) => void, stop = new AbortController(), within?: number) => {
     let strength: Strength | null = null, early: string | null = null
-    strength = await opens((why) => {
-      early ??= why
-      if (strength && now === strength) ended(why)
+    const late = within && setTimeout(() => stop.abort(new Error(`it was not ready after ${within / 1000} seconds`)), within)
+    const work = going[kind].then(() => {
+      stop.signal.throwIfAborted()
+      return (kind === 'best' ? best : light)((why) => {
+        early ??= why
+        if (strength && now === strength) ended(why)
+      }, stop.signal)
     })
-    if (early === null) {
-      isBest = opens === best
-      return put(strength)
+    const stopped = new Promise<never>((_, no) => stop.signal.addEventListener('abort', () => no(stop.signal.reason as Error), { once: true }))
+    try {
+      strength = await Promise.race([work, stopped])
+      stop.signal.throwIfAborted()
+      if (early !== null) throw new Error(early)
+    } catch (error) {
+      // What still comes of it goes at once.
+      giveBack(kind, () => work.then((late) => late.end(), () => {}))
+      throw error
+    } finally {
+      clearTimeout(late)
     }
-    void strength.end()
-    throw new Error(early)
+    isBest = kind === 'best'
+    put(strength)
   }
   const instead = (why: string) => {
     leave()
+    failed = true
     standsIn(why)
     return bringLight()
   }
   /** Tried again a few times, then given up. */
   const bringLight = async (): Promise<void> => {
     try {
-      await open(light, (why) => {
+      await open('light', (why) => {
         log(`talk: the hearing broke off and is started anew: ${why}`)
+        drop()
         leave()
         again(why)
       })
@@ -175,53 +201,86 @@ export function twoStrengths(best: Opens, light: Opens, standsIn: (why: string) 
     const before = now
     if (!before) return
     put(null)
-    going = Promise.all([going, before.end()])
+    giveBack(isBest ? 'best' : 'light', before.end)
   }
 
-  const openBest = () => open(best, (why) => void comes(instead(why)))
-  const bring = async () => {
-    await going
+  const openBest = async (within: number, stop?: AbortController) => {
+    await open('best', (why) => void comes(instead(why)), stop, within)
+    if (failed) standsIn(null)
+    failed = false
+  }
+  const bring = async (within: number) => {
     const began = performance.now()
-    if (chosen === 'best' && !poor) await openBest().catch((error: Error) => instead(error.message))
+    if (chosen === 'best' && !poor && !failed) await openBest(within).catch((error: Error) => instead(error.message))
     else await bringLight()
     tookMs = performance.now() - began
   }
-  /** Until it hears. */
-  const wake = async () => {
-    while (!over && (!now || coming)) await (coming ?? comes(bring()))
+  const heard = async (within: number) => {
+    while (!over && (!now || coming)) await (coming ?? comes(bring(within)))
+  }
+  const drop = () => {
+    const stop = trying
+    trying = null
+    stop?.abort(new Error('a talk opens'))
+  }
+  /** The last talk has closed. One that opens meanwhile is Light's, and Best is let go until that has closed too. */
+  const bestAgain = async () => {
+    while (coming) await coming
+    if (!started || !failed || poor || over || trying || talks.size || !now) return
+    const before = now, stop = (trying = new AbortController()), began = performance.now()
+    try {
+      await openBest(STARTS_MS, stop)
+      giveBack('light', before.end)
+      tookMs = performance.now() - began
+    } catch (error) {
+      if (trying === stop) standsIn((error as Error).message)
+    } finally {
+      if (trying === stop) trying = null
+    }
+  }
+  /** As a talk opens: until it hears. */
+  const wake = () => {
+    drop()
+    return heard(WAITS_MS)
   }
 
   return {
     wake,
     /** It is on its way. */
-    loads: () => coming !== null,
+    loads: () => coming !== null || trying !== null,
     /** How long the last start took, until it heard. */
     tookMs: () => tookMs,
     /** Until all it held is given back. */
     rest(): Promise<unknown> {
+      drop()
       leave()
-      return going
+      return Promise.all([going.best, going.light])
     },
     /** `tried`: why that strength does not do its work here, or null. */
     async start(strength: 'best' | 'light', tried: (hearing: Hearing) => Promise<string | null>) {
       chosen = strength
-      await wake()
+      await heard(STARTS_MS)
       if (isBest) {
         const why = await tried(now!.hearing).catch((error: Error) => error.message)
-        if (isBest && !why) return
+        if (isBest && !why) return void (started = true)
         // It may have broken off meanwhile.
         if (isBest) {
           poor = true
           void comes(instead(why!))
         }
-        await wake()
+        await heard(STARTS_MS)
       }
       if (now) await tried(now.hearing).catch(() => {}) // A slow computer is told, never refused.
+      started = true
     },
     hearing: ((on) => {
+      drop()
       const talk = new Talk(on), { close } = talk
       talks.add(talk)
-      talk.close = () => (talks.delete(talk), close.call(talk))
+      talk.close = () => {
+        close.call(talk)
+        if (talks.delete(talk) && !talks.size) void bestAgain()
+      }
       talk.hears(now?.hearing ?? null)
       return talk
     }) as Hearing,

@@ -10,17 +10,22 @@ const AGAIN_MS = 10 * 60_000
  *  took it 1.1 s at the most, and 15% more with another program on the card. The processor then needs about 0.7 s. */
 const LATE_MS = 3_000
 
-export function cardFirst(open: () => Promise<{ voice: Voice; end(): void }>, processor: Voice, { againMs = AGAIN_MS, lateMs = LATE_MS, say = log as (line: string) => void } = {}) {
+export function cardFirst(open: () => Promise<{ voice: Voice; end(): unknown }>, processor: Voice, { againMs = AGAIN_MS, lateMs = LATE_MS, say = log as (line: string) => void } = {}) {
   let card: Awaited<ReturnType<typeof open>> | null = null
   let told = false
+  let again: NodeJS.Timeout | undefined
+  /** One after the other: started, given back. */
+  let turns: Promise<unknown> = Promise.resolve()
   const without = (why: string) => {
-    card?.end()
+    void card?.end()
     card = null
     if (!told) say(`talk: the voice runs on the processor, not on the graphics card: ${why}`)
     told = true
-    setTimeout(() => void start(), againMs).unref()
+    clearTimeout(again)
+    again = setTimeout(() => void start(), againMs).unref()
   }
-  const start = async () => {
+  const start = () => (turns = turns.then(async () => {
+    if (card) return
     try {
       card = await open()
       say('talk: the voice runs on the graphics card')
@@ -28,7 +33,14 @@ export function cardFirst(open: () => Promise<{ voice: Voice; end(): void }>, pr
     } catch (error) {
       without((error as Error).message)
     }
-  }
+  }))
+  const rest = () => (turns = turns.then(() => {
+    clearTimeout(again)
+    const before = card
+    card = null
+    told = false
+    return before?.end()
+  }))
   // One after another, so that a sentence has its time from its own turn on.
   let line: Promise<unknown> = Promise.resolve()
   const byCard = (text: string, signal: AbortSignal): Promise<Float32Array | null> => {
@@ -48,5 +60,5 @@ export function cardFirst(open: () => Promise<{ voice: Voice; end(): void }>, pr
     return turn
   }
   const voice: Voice = async (text, signal) => (card && (await byCard(text, signal))) || processor(text, signal)
-  return { start, voice }
+  return { start, rest, voice }
 }

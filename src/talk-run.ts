@@ -2,7 +2,7 @@
 // a program of its own, on a local port, with a key made for this run. It ends with this one, also when it is killed: it
 // watches the input this holds open. The hearing is one too (talk/hearing.ts); in Best it asks the program on the
 // graphics card (talk-best.ts), and Light's starts when that one does not, or ends. A second voice program then runs on
-// the card (talk-card.ts), and is asked first.
+// the card (talk-card.ts), and is asked first. All but the bot goes when nobody has talked for a while (talk/rest.ts).
 
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -14,14 +14,16 @@ import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
 import { card, startBest } from './talk-best.ts'
 import { startCardVoice } from './talk-card.ts'
+import { settingUp } from './talk-choice.ts'
 import { chosenVoice, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
 import { cardFirst } from './talk/card-first.ts'
 import { openHearing, type Hearing } from './talk/hearing.ts'
-import { loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
-import { lightVoice, voicePort, type Voice } from './talk/mouth.ts'
+import { endProgram, loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
+import { lightVoice, restingVoice, voicePort, type Voice } from './talk/mouth.ts'
 import { ownVoice } from './talk/own-voice.ts'
+import { rests } from './talk/rest.ts'
 import { twoStrengths, type Opens } from './talk/strengths.ts'
 import { FIRST_VOICE } from './talk/voices.ts'
 
@@ -66,60 +68,72 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
 
   loadFrom(at.programs)
   /** `forCard`: what one on the graphics card needs besides (talk-card.ts). */
-  const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): void }> => {
+  const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): Promise<void> }> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
     const program = path.join(at.programs, 'voice.mjs')
     fs.copyFileSync(at.voiceSource, program)
     const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
+    let resting = false
     if (!forCard) {
       voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
-      voice.once('exit', (code, signal) => void end(1, `the voice ended by itself (${signal ?? code})`))
+      voice.once('exit', (code, signal) => resting || void end(1, `the voice ended by itself (${signal ?? code})`))
     }
     const port = await (forCard ? voicePort(voice, CARD_VOICE_STARTS_MS) : voicePort(voice).catch(() => new Promise<never>(() => {})))
-    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill('SIGKILL') }
+    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => ((resting = true), endProgram(voice, () => voice.stdin.end())) }
   }
   const light: Opens = async (ended) => {
     const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message))
     return { hearing, end: hearing.end }
   }
-  const best: Opens = async (ended) => {
-    const program = await startBest(at.best, (why) => ending || ended(why))
-    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message), { best: program.hears }).catch((error) => {
-      void program.stop()
+  const best: Opens = async (ended, stop) => {
+    const program = await startBest(at.best, (why) => ending || ended(why), { stop })
+    const hearing = await openHearing(at.programs, files(at), (error) => ending || ended(error.message), { best: program.hears, stop }).catch(async (error) => {
+      await program.stop()
       throw error
     })
     return { hearing, end: () => Promise.all([hearing.end(), program.stop()]) }
   }
   fs.rmSync(at.standIn, { force: true })
   const parts = twoStrengths(best, light, (why) => {
+    if (why === null) return fs.rmSync(at.standIn, { force: true })
     log(`talk: Best does not run, and Light stands in: ${why}`)
     fs.writeFileSync(at.standIn, why)
     fs.rmSync(at.speed, { force: true })
   }, (why) => void end(1, `there is no hearing: ${why}`))
-  const starts = startVoice()
+  const onProcessor = restingVoice(startVoice)
+  void onProcessor.wake()
   await parts.start(strengthOf(at), async (hearing) => {
     // Once after a setup; with this computer's work of the moment it would be another number each time.
     if (ending || fs.existsSync(at.speed)) return null
-    const speed = await tryOut(hearing, (await starts).voice)
+    const speed = await tryOut(hearing, onProcessor.voice)
     if (!speed) return null
     fs.writeFileSync(at.speed, JSON.stringify(speed))
     // Only its hearing is Best's: a slow voice is as slow in Light.
     return talkSlow({ ...speed, made: 0 })
   })
-  const { voice: onProcessor } = await starts
+  await onProcessor.wake()
   if (ending) return
 
   const address = process.env['VOCORUM_TALK_VOICE']
-  const own = address ? ownVoice(address, onProcessor, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
-  const onCard = strengthOf(at) === 'best' && !own ? cardFirst(() => startCardVoice(at.best, at.programs, card, startVoice), onProcessor) : null
+  const own = address ? ownVoice(address, onProcessor.voice, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
+  const onCard = strengthOf(at) === 'best' && !own ? cardFirst(() => startCardVoice(at.best, at.programs, card, startVoice), onProcessor.voice) : null
   void onCard?.start()
+  // Best's hearing first: what it leaves of the card decides whether the voice has room there.
+  const rule = rests({
+    always: readEnv(at.env)['VOCORUM_TALK_READY'] === 'always',
+    inUse: () => ending || !!bot?.inUse || parts.loads() || settingUp(paths),
+    tookMs: parts.tookMs,
+    wake: () => Promise.all([onProcessor.wake(), parts.wake().then(() => void onCard?.start())]),
+    rest: () => Promise.all([onProcessor.rest(), parts.rest(), onCard?.rest()]),
+  })
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({
     hub,
     token,
     hearing: parts.hearing,
-    voice: own?.voice ?? onCard?.voice ?? onProcessor,
+    voice: own?.voice ?? onCard?.voice ?? onProcessor.voice,
+    opens: rule.wake,
     beforeJoin: () => {
       own?.wake()
       const file = path.join(paths.root, 'voice-cert.pem')

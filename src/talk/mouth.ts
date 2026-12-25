@@ -9,6 +9,26 @@ import { FIRST_VOICE } from './voices.ts'
 /** A sentence as sound, VOICE_RATE. */
 export type Voice = (text: string, signal: AbortSignal) => Promise<Float32Array>
 
+/** A voice whose program comes and goes: asked while it is on its way, it answers once it is there. */
+export function restingVoice(open: () => Promise<{ voice: Voice; end(): Promise<unknown> }>) {
+  let on: ReturnType<typeof open> | null = null
+  let going: Promise<unknown> = Promise.resolve()
+  const wake = () => (on ??= going.then(open))
+  return {
+    wake,
+    rest(): Promise<unknown> {
+      const before = on
+      on = null
+      return (going = Promise.all([going, before?.then((program) => program.end())]))
+    },
+    voice: (async (text, signal) => {
+      const late = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }))
+      const { voice } = await Promise.race([wake(), late])
+      return voice(text, signal)
+    }) as Voice,
+  }
+}
+
 /** Talk's own: the voice program (talk-programs/voice.mjs). `chosen`: asked for each sentence. */
 export const lightVoice = ({ url, key }: { url: string; key: string }, chosen: () => string = () => FIRST_VOICE): Voice => async (text, signal) => {
   const response = await fetch(`${url}/speak`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ text, voice: chosen() }), signal })

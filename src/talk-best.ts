@@ -30,6 +30,8 @@ export const BEST_DISK_GB = 3.6
 export const BEST_COST = { diskGb: 3.7, cardGb: 2.8, memoryGb: 3 }
 const CARD_MB = 3_500
 const FREE_MB = 2_800
+/** What its hearing alone takes there (measured, with some room). */
+const HEARS_MB = 1_300
 
 const programIn = (dir: string) => path.join(dir, NAME, 'bin/nemo-speech')
 const surroundings = (dir: string) => ({ PATH: process.env['PATH'] ?? '', HOME: dir, NEMO_SPEECH_MODEL_DIR: path.join(dir, 'models'), ...(process.env['LD_LIBRARY_PATH'] && { LD_LIBRARY_PATH: process.env['LD_LIBRARY_PATH'] }) })
@@ -114,14 +116,18 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   })
 })
 
-/** Starts it and waits until it can hear; `ended` once it is gone after that. It ends with this process. */
-export async function startBest(dir: string, ended: (why: string) => void): Promise<{ hears: string; stop(): Promise<void> }> {
+/** Starts it and waits until it can hear; `ended` once it is gone after that. It ends with this process, and on `stop`. */
+export async function startBest(dir: string, ended: (why: string) => void, { look = card, stop: enough }: { look?: () => Promise<Card | null>; stop?: AbortSignal } = {}): Promise<{ hears: string; stop(): Promise<void> }> {
   // One whose Talk was killed: it would hold its part of the card.
   const pid = path.join(dir, 'program.pid')
   const before = runningPid(pid)
   if (before) process.kill(before)
   for (const name of VOICE_BEFORE) fs.rmSync(path.join(dir, 'models/nvidia', name), { recursive: true, force: true })
+  // Others may have filled the card since the last talk: it does not press them out.
+  const found = before ? null : await look()
+  if (found && found.freeMb < HEARS_MB) throw new Error(`other programs leave ${found.freeMb} MB of the graphics card`)
   const port = await freePort()
+  enough?.throwIfAborted()
   const key = crypto.randomBytes(24).toString('hex')
   const child = spawn(programIn(dir), ['serve', '--host', '127.0.0.1', '--port', String(port), '--no-ui', '--device', 'cuda', '--asr-model', HEARS, '--asr.endpointing.enable=false', '--asr.streaming.rnnt_right_context', '1'], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], env: { ...surroundings(dir), NEMO_SPEECH_HTTP_API_KEY: key } })
   if (child.pid) writePid(pid, child.pid)
@@ -143,13 +149,13 @@ export async function startBest(dir: string, ended: (why: string) => void): Prom
   child.once('exit', (code, signal) => over(`it ended (${signal ?? code}): ${last.trim().split('\n').at(-1) ?? ''}`.replaceAll(os.homedir(), '~')))
   for (const until = Date.now() + 90_000; gone === null; await new Promise((resolve) => setTimeout(resolve, 250))) {
     const answer = await fetch(`http://127.0.0.1:${port}/ready`, { signal: AbortSignal.timeout(2000) }).then((r) => (r.ok ? r.json() : null), () => null) as { ready?: boolean } | null
-    if (gone === null && answer?.ready) {
+    if (gone === null && !enough?.aborted && answer?.ready) {
       ready = true
       return { hears: `ws://127.0.0.1:${port}/v1/audio/transcriptions/realtime?api_key=${key}`, stop }
     }
-    if (Date.now() > until) {
-      void stop()
-      throw new Error('it was not ready after 90 seconds')
+    if (enough?.aborted || Date.now() > until) {
+      await stop()
+      throw enough?.reason ?? new Error('it was not ready after 90 seconds')
     }
   }
   throw new Error(gone)

@@ -45,6 +45,9 @@ function going(progress: Progress | null): boolean {
   return progress.pid ? age < LONGEST_SILENCE_MS && stillRuns(progress as { pid: number; started: string | null }) : age < 30_000
 }
 
+/** A setup from the app is at work. */
+export const settingUp = (paths: HubPaths) => going(readProgress(paths))
+
 /** The job: `vocorum talk setup --for-app <id>`. */
 export async function talkSetupJob(config: HubConfig, paths: HubPaths, strength: TalkStrength, id: string): Promise<void> {
   const say = (next: Partial<Progress>) => {

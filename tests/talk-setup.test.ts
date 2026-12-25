@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { bestObstacle } from '../src/talk-best.ts'
+import { readEnv } from '../src/platform.ts'
 import { chosenVoice, fetchFile, files, makeBot, talkKilled, talkObstacles, talkPaths, talkReadiness, talkSlow, talkRemove, talkSetup, talkTerms, voiceNow } from '../src/talk-setup.ts'
 import { chooseTalk, talkChoice } from '../src/talk-choice.ts'
 import { thisProcess, writePid } from '../src/folder-owner.ts'
@@ -138,6 +139,13 @@ test('its bot: every server but Admin, one key kept, and never in the place of a
     // Again: the same key.
     await makeBot(config, paths, false)
     expect((await active())[0]!.clientId).toBe(mine!.clientId)
+
+    // A new key: what he set beside it stays.
+    fs.appendFileSync(at.env, 'VOCORUM_TALK_READY=always\nVOCORUM_TALK_VOICE=http://127.0.0.1:1/speech\n')
+    await hub.store.revokeBot('talk')
+    await makeBot(config, paths, false)
+    expect(fs.readFileSync(at.env, 'utf8')).not.toContain(mine!.clientId)
+    expect(readEnv(at.env)).toMatchObject({ VOCORUM_TALK_READY: 'always', VOCORUM_TALK_VOICE: 'http://127.0.0.1:1/speech' })
 
     // Someone put another in its place: that one stays.
     await hub.store.revokeBot('talk')
