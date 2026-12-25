@@ -336,7 +336,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
       <Versions output={output} v={v} onV={onV} />
       {output.kind === 'image' && prev && (
         <button className="icon-button" aria-pressed={compare} onClick={() => setCompare(!compare)} aria-label="Compare with the previous version" title="Compare with the previous version">
-          <Icon name="sidebar" size={20} />
+          <Icon name="compare" size={20} />
         </button>
       )}
       {(output.kind === 'markdown' || (ext === 'json' && rows)) && (
