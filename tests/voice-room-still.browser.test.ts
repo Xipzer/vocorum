@@ -27,7 +27,10 @@ for (const [name, size, how] of SIZES) test.skipIf(!behaviour)(`nothing in the v
     await act()
     await there()
     await p.waitForTimeout(700)
-    const { found: all } = await leaps(p)
+    const { found: all, frames } = await leaps(p)
+    // Fewer than this and nobody looked.
+    expect(frames).toBeGreaterThan(10)
+    if (process.env['LEAP_OUT']) fs.appendFileSync(process.env['LEAP_OUT'], `${name} ${what} ${frames}\n`)
     if (all.length) found[what] = all
     if (shots) await p.screenshot({ path: `${shots}/${name}-${what.replaceAll(' ', '-')}.png` })
   }
