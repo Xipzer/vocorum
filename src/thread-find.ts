@@ -136,6 +136,9 @@ function asWritten(spoken: string[], name: string) {
   return best
 }
 
+// A thread still called what it was begun with, "ask the bench thread how long it is", is not the one asked for.
+const ERRAND = /^(?:(?:hey|hi|so|now|um|uh|please|go|can|could|you|and) )*(?:ask|talk to|speak to|speak with|check with|find out from) /
+
 type Scored = { id: string; score: number }
 const bestFirst = (a: Scored, b: Scored) => b.score - a.score || (BigInt(b.id) > BigInt(a.id) ? 1 : -1)
 
@@ -144,7 +147,7 @@ function byName(all: string[], candidates: Candidate[]): Scored[] {
     const beside = c.beside.flatMap(wordsOf)
     const fit = fits(all, c.name, beside)
     const score = Math.max(asWritten(all, c.name), fit === 1 ? 1.15 : fit, ...c.before.map((name) => 0.9 * fits(all, name, beside)))
-    return { id: c.id, score: score - (c.archived ? 0.1 : 0) }
+    return { id: c.id, score: score - (c.archived ? 0.1 : 0) - (score < WRITTEN && ERRAND.test(plain(c.name)) ? NEAR * 2 : 0) }
   }).filter((c) => c.score >= ENOUGH).sort(bestFirst)
 }
 
@@ -180,7 +183,7 @@ export function bestMatches(text: string, candidates: Candidate[], { said = [], 
   const names = new Map(named.map((c) => [c.id, c.score]))
   const scored = candidates.filter((c) => names.has(c.id) || work.has(c.id)).map((c) => ({
     id: c.id,
-    score: NAME * (names.get(c.id) ?? 0) + (WORK * (work.get(c.id)?.score ?? 0)) / top + (c.home ? HOME : 0) + LATELY * Math.exp(-Math.max(0, now - (c.last ?? 0)) / DAY_MS / LATELY_DAYS) - (c.archived ? 0.1 : 0),
+    score: NAME * (names.get(c.id) ?? 0) + (WORK * (work.get(c.id)?.score ?? 0)) / top + (c.home && !ERRAND.test(plain(c.name)) ? HOME : 0) + LATELY * Math.exp(-Math.max(0, now - (c.last ?? 0)) / DAY_MS / LATELY_DAYS) - (c.archived ? 0.1 : 0),
   })).sort(bestFirst)
   const enough = (id: string) => names.has(id) || work.get(id)!.all
   return scored.slice(0, most).map((c) => ({ id: c.id, sure: enough(scored[0]!.id) && enough(c.id) && c.score >= scored[0]!.score - NEAR_IN_ALL }))
