@@ -5,6 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { forumWith } from './gone-focus-kit.ts'
+import { pairedDevice } from './helpers.ts'
 import { snowflakeAt } from './journeys-kit.ts'
 
 let f: Fold
@@ -313,5 +314,20 @@ test.skipIf(!behaviour)('Manage Threads has no "Close 0 threads" while none is c
     expect(await close.count()).toBe(0)
     await all.tap()
     await close.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a person met in a direct message has no empty tab on his page', async () => {
+  const owner = await pairedDevice(f.hub, 'walk-dm')
+  const { user } = await owner.json(`/client/guilds/${f.hub.options.config.guildId}/invites`, { method: 'POST', json: { username: 'robin' } })
+  const dm = (await owner.json('/client/dms', { method: 'POST', json: { user_id: user.id } })).id
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${dm}`)
+    await p.locator('.chat-title').tap()
+    const body = p.locator('.profile-body')
+    await body.waitFor()
+    await body.getByText('Devices', { exact: true }).waitFor()
+    expect(await body.getByRole('tab').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

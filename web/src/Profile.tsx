@@ -166,6 +166,13 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
     </div>
   )
   const held = !machine && channelId && guildId && target && <Roles state={state} guild={guildId} member={target} name={name} />
+  const activity = <>
+    <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>
+    {!pending && (devices || <div className="profile-presence">No current activity</div>)}
+  </>
+  const since = joined && Number.isFinite(Date.parse(joined)) ? joined : undefined
+  // A person met in a direct message can have nothing of the first tab: then the other one stands alone, without tabs.
+  const main = Boolean(self?.panels || user.bio || writes || machine || since || held)
   return (
     <>
       <div className="profile-banner" style={{ '--person': hue } as CSSProperties} />
@@ -199,10 +206,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {held}
           {actions.length > 0 && buttons}
           {canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
-        </> : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? <>
-          <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>
-          {!pending && (devices || <div className="profile-presence">No current activity</div>)}
-        </> : <>
+        </> : !main ? activity : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? activity : <>
           {self?.panels && (
             <div className="profile-group">
               {self.panels.map((i) => (
@@ -218,9 +222,9 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {user.bio ? <div className="profile-bio" dir="auto"><WordsWithLinks text={user.bio} /></div>
             : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('account'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
           {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machine} · {STATUS_TEXT[status]}</div></>}
-          {joined && Number.isFinite(Date.parse(joined)) && <div className="profile-since">
+          {since && <div className="profile-since">
             <div className="profile-heading">Member since</div>
-            <time dateTime={joined}>{new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
+            <time dateTime={since}>{new Date(since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
           </div>}
           {held}
         </>} />}
