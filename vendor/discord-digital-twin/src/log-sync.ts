@@ -194,7 +194,8 @@ export class LogSync {
     const upTo = this.made
     try {
       await datasync(this.fd)
-      this.kept = upTo
+      // close() may have covered more meanwhile: an older count would start one more flush, on a file that is closed.
+      this.kept = Math.max(this.kept, upTo)
       this.clean()
     } catch (error) {
       this.refuse(error as Error)

@@ -270,6 +270,29 @@ test('a commit made during a flush waits for the next one, and one inside a tran
   db.close()
 })
 
+test('a database that closes while one flush runs and a write waits for the next has kept both, and no disk refused', async () => {
+  const { db, log, own, write } = apart('closing.db')
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const refused: Error[] = []
+  const off = onRefused((error) => refused.push(error))
+  const flushes: Array<() => void> = []
+  vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => (fd === own ? void flushes.push(() => real(fd, done)) : real(fd, done))) as typeof fs.fdatasync)
+  write('CREATE TABLE a (n)')
+  const first = log.settled()
+  write('INSERT INTO a VALUES (1)')
+  const second = log.settled()
+  // Closing covers the second write itself: nothing is left for a flush after it, whose file is closed by then.
+  expect(log.close()).toBe(true)
+  expect(flushes).toHaveLength(1)
+  flushes.shift()!()
+  await first
+  await Promise.race([second, new Promise((_, reject) => setTimeout(() => reject(new Error('still waits for a flush')), 1000))])
+  expect(flushes).toHaveLength(0)
+  expect([refused, said.mock.calls]).toEqual([[], []])
+  off()
+  db.close()
+})
+
 test('a database that is not in WAL mode, or in memory, waits for the disk in each write as before', () => {
   const file = path.join(t.paths.root, 'plain.db')
   const db = new DatabaseSync(file)
