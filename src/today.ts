@@ -12,7 +12,7 @@ import { HttpError } from './auth.ts'
 import { match } from './http.ts'
 import type { Hub } from './hub.ts'
 import { envelopeSource, withoutLines } from './writers.ts'
-import { maskSecrets } from './mask-secrets.ts'
+import { maskSecrets, REDACTED } from './mask-secrets.ts'
 import { displayText } from './secret-patterns.ts'
 import { deliveryOf, FOOTER, isToolOnly, plainText, wordsOf, type LiteMessage } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
@@ -41,7 +41,7 @@ export function firstLine(content: string): string {
   const read = (part: string) => plainText(part.replace(/^\s*[-*]\s+/, '')).replace(/^\d+\.\s+/, '')
   // A few words in bold by themselves (whom it is for, what follows) are a heading too.
   const heads = (p: string) => /^\s*(#|\||-#)/.test(p) || (/^\s*(\*\*|__)(?:(?!\1).)+\1:?\s*$/.test(p) && read(p).length < SHORT)
-  const part = parts.find((p) => p.trim() && !heads(p) && read(p)) ?? parts.find((p) => !/^\s*(\||-#)/.test(p) && read(p))
+  const part = parts.find((p) => p.trim() && !heads(p) && read(p) && read(p) !== REDACTED) ?? parts.find((p) => !/^\s*(\||-#)/.test(p) && read(p))
   if (!part) return ''
   const words = read(part), line = (SENTENCE.exec(words)?.[0] ?? words).replace(/[.:]$/, '')
   return line.length > LINE_MAX ? `${line.slice(0, LINE_MAX - 1).replace(/\s+\S*$/, '')}…` : line

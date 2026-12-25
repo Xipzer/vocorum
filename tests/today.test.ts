@@ -43,6 +43,8 @@ test('the first thing said, as one line', () => {
   expect(firstLine('The key stands in the file\nAPI_TOKEN=harbour22fence9931')).toBe('The key stands in the file ••••••')
   // Nor a value that only the name above it or before it tells: out of its chat, that name may be left out.
   for (const said of ['**Password**\n\nharbour22fence9931', '## Password\n\nharbour22fence9931', '**Wifi password:** harbour22fence9931', 'The new one is set, password: harbour22fence9931']) expect(firstLine(said), said).not.toContain('harbour')
+  // The name above it says more than the hidden value alone.
+  expect(firstLine('**Password**\n\nharbour22fence9931')).toBe('Password')
   // Words about a password are no secret.
   expect(firstLine('The password field keeps what was typed')).toBe('The password field keeps what was typed')
   expect(firstLine('word '.repeat(80)).length).toBeLessThanOrEqual(160)
