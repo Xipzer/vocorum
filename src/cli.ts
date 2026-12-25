@@ -30,7 +30,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isMainThread, workerData } from 'node:worker_threads'
-import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
+import { botEnv, deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
 import { withOwnGit } from './git.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
 import { HubStore, outsideStore } from './store.ts'
@@ -563,7 +563,7 @@ async function main() {
       const invite = (await admin(config, 'POST', '/admin/people', { username: name, guilds, tailscale_login: personLogin })) as { user: { username: string; id: string }; code: string }
       console.log(`Invited ${invite.user.username} (${invite.user.id}). Pairing code for their first device (single use, 24 hours): ${invite.code}`)
       const listener = config.privateListener
-      if (listener) console.log(`They open https://${listener.names[0]}:${listener.port} (after installing the profile from http://${listener.address}:${listener.httpPort ?? 47080}), choose "Pair this device" and create a passkey.`)
+      if (listener) console.log(`They open https://${listener.names[0]}:${listener.port} (after installing the profile from http://${listener.address}:${listener.httpPort ?? DEVICE_HTTP_PORT}), choose "Pair this device" and create a passkey.`)
       if (!personLogin) console.log('No Tailscale login set: they can only connect from a network the private listener allows without Tailscale.')
       return
     }
@@ -667,8 +667,8 @@ async function main() {
       const before = deviceListener(config)
       const privateListener = {
         address,
-        port: port ? Number(port) : (config.privateListener?.port ?? 47443),
-        httpPort: httpPort === 'off' ? null : httpPort ? Number(httpPort) : (config.privateListener?.httpPort ?? 47080),
+        port: port ? Number(port) : (config.privateListener?.port ?? DEVICE_PORT),
+        httpPort: httpPort === 'off' ? null : httpPort ? Number(httpPort) : (config.privateListener?.httpPort ?? DEVICE_HTTP_PORT),
         names: listenName ? listenName.split(',') : (before?.names ?? ['hub.home.arpa']),
         // Default: the tailnet range (and the address's own /32 for other private networks).
         allowedCidrs: allow ? allow.split(',') : (before?.allowedCidrs ?? ['100.64.0.0/10', 'fd7a:115c:a1e0::/48']),

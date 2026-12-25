@@ -46,7 +46,7 @@ git clone https://github.com/Xipzer/vocorum && cd vocorum
 node bin/vocorum.js setup --open
 ```
 
-Then open the address it prints (http://localhost:47100, or 47200 and so on if another hub
+Then open the address it prints (http://localhost:17100, or 17200 and so on if another hub
 has that port) in a browser on the same computer and write a message.
 
 `--dry-run` shows what setup would do. On a fresh clone it still installs the packages first,

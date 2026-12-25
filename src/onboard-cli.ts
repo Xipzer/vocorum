@@ -74,7 +74,7 @@ Sets up the hub on this machine in one go, and is safe to run again.
     and prints a pairing link and QR code.
 
   --open        the quickest start, for trying it on this computer: the app opens at the
-                http://localhost address setup prints (port 47100 unless another hub has it)
+                http://localhost address setup prints (port 17100 unless another hub has it)
                 with no certificate, code or passkey, and no other device can connect. Anyone
                 and any program on this computer can read and post, so do not forward this
                 port to other machines (ssh -L or -R, socat): whoever reaches the forward
@@ -87,7 +87,7 @@ Sets up the hub on this machine in one go, and is safe to run again.
   --address IP  listen on this private address instead of the one found
   --name A,B    hub names, the first is the app address
   --allow CIDR  networks allowed to connect (default: the tailnet)
-  --port N      local port for a new hub (default 47100)
+  --port N      local port for a new hub (default 17100)
   --no-service  do not install a service; start it with: vocorum start`,
   talk: `vocorum talk setup [--yes] [--replace] [--no-service] [--json]
 vocorum talk status [--json]

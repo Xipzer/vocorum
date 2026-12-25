@@ -14,7 +14,7 @@ import { projectsRootFor } from './projects-root.ts'
 import { execFile } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
-import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
+import { deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, HUB_NODE_FLAGS, HUB_PORT, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
 import { backgroundPid, installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tool, WINDOWS } from './platform.ts'
@@ -331,15 +331,15 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (!network.address || !existing.privateListener.localApp) ? existing.privateListener : null
   // Another hub on this machine may hold the usual ports: take the next free ones and say so.
   const notes: string[] = []
-  const hubPort = existing ? existing.port : (options.port ?? (await freePort('127.0.0.1', 47100)))
-  if (!existing && options.port === undefined && hubPort !== 47100) notes.push(`port 47100 is taken (another hub?), so this hub uses ${hubPort}`)
+  const hubPort = existing ? existing.port : (options.port ?? (await freePort('127.0.0.1', HUB_PORT)))
+  if (!existing && options.port === undefined && hubPort !== HUB_PORT) notes.push(`port ${HUB_PORT} is taken (another hub?), so this hub uses ${hubPort}`)
   // Same address: keep its ports. A new address: the usual ports, unless something holds them there.
-  let listenPort = existing?.privateListener?.port ?? 47443
-  let httpPort = existing?.privateListener?.httpPort ?? 47080
+  let listenPort = existing?.privateListener?.port ?? DEVICE_PORT
+  let httpPort = existing?.privateListener?.httpPort ?? DEVICE_HTTP_PORT
   if (!kept && network.address && existing?.privateListener?.address !== network.address) {
     listenPort = await freePort(network.address, listenPort)
     httpPort = await freePort(network.address, httpPort, [listenPort])
-    if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on ${network.address} (another hub?), so devices use ${listenPort} and ${httpPort}`)
+    if (listenPort !== DEVICE_PORT || httpPort !== DEVICE_HTTP_PORT) notes.push(`${DEVICE_PORT} or ${DEVICE_HTTP_PORT} is taken on ${network.address} (another hub?), so devices use ${listenPort} and ${httpPort}`)
   }
   // This computer alone (open on it, no private network found, or a loopback address given): the
   // Vocorum app here pairs over loopback, and nothing else can.
@@ -350,7 +350,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     const at = loopback ?? '127.0.0.1'
     listenPort = await freePort(at, listenPort)
     httpPort = await freePort(at, httpPort, [listenPort])
-    if (listenPort !== 47443 || httpPort !== 47080) notes.push(`47443 or 47080 is taken on ${at} (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
+    if (listenPort !== DEVICE_PORT || httpPort !== DEVICE_HTTP_PORT) notes.push(`${DEVICE_PORT} or ${DEVICE_HTTP_PORT} is taken on ${at} (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
   }
   const listener: PrivateListenerConfig | null = kept ?? (here ? { address: loopback ?? '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: [loopback === '::1' ? '::1/128' : '127.0.0.1/32'], localApp: true } : network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : null)
   const forDevices = listener && !listener.localApp ? listener : null

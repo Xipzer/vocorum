@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { hubPaths, initHub } from '../src/config.ts'
+import { HUB_PORT, hubPaths, initHub } from '../src/config.ts'
 import { setup, stillPaired } from '../src/setup.ts'
 
 const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-bin-'))
@@ -35,10 +35,16 @@ test('plain setup moves the device listener to the Tailscale address it now find
   const result = await setup(hubPaths(root), { service: false, yes: false, dryRun: true, json: true, repo })
   expect(result.listener).toMatchObject({ address: '100.64.0.9' })
   expect(result.listener?.localApp).toBeUndefined()
+  expect([result.listener?.port, result.listener?.httpPort], 'a hub that has ports keeps them').toEqual([47443, 47080])
   const said = result.steps.map((s) => s.detail).join('\n')
   expect(said).toMatch(/moves? .*100\.64\.0\.9/)
   expect(said).toMatch(/pairs? again/)
   expect(said).toMatch(/vocorum pair .*--here/)
+})
+
+test('a new hub takes a port that no outgoing connection is given, so nothing holds it while it restarts', () => {
+  expect(HUB_PORT).toBeGreaterThan(1024)
+  expect(HUB_PORT).toBeLessThan(32768)
 })
 
 test('after new names, setup names the devices that stay signed in from before', () => {
