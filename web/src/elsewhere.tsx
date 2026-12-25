@@ -13,6 +13,7 @@ import { unavailable, waiting } from './ModelMenus.tsx'
 import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { byId, dmName, isDm, store, useStore } from './store.ts'
 import { plain } from './text.ts'
+import { isPhone } from './viewport.ts'
 import { Waits } from './WaitRing.tsx'
 
 const TITLE = 'Open on Another Device'
@@ -65,7 +66,7 @@ export function ConfirmElsewhere({ url, verb, className = 'button success' }: { 
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  if (!others.length) return <p className="confirm-elsewhere-note">None of your devices can confirm this yet. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('devices')}>Add your phone</button></p>
+  if (!others.length) return <p className="confirm-elsewhere-note">None of your devices can confirm this yet. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('devices')}>{isPhone() ? 'Add another device' : 'Add your phone'}</button></p>
   // A phone where one of his can: that is what he reaches for.
   const icons = others.map((name) => deviceIcon(name, null))
   const icon = (['handset', 'tablet', 'monitor'] as const).find((i) => icons.includes(i))!

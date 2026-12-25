@@ -210,7 +210,7 @@ impl Home {
           // An older hub does not know the request (404).
           let _ = hub.send(reqwest::Method::DELETE, "/client/devices/current/approval-key", Default::default(), Vec::new()).await;
         }
-        Err("This device's approval key is missing. Approve in a browser, or pair the app again.".into())
+        Err("This device's approval key is gone. Confirm on another of your devices, or pair this app again.".into())
       }
     }
   }

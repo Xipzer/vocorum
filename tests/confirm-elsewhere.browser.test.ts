@@ -1,7 +1,7 @@
 // A request to approve on a computer that has nothing to approve with: no button that must fail, one press asks
 // on the phone, and there it opens on the request. Deny works everywhere. The same for secrets and the terminal.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 import { NO_CHAT } from './helpers.ts'
 
 let f: Fold
@@ -79,5 +79,40 @@ test.skipIf(!behaviour)('secrets on a device that cannot confirm: remove stays, 
   await desk.getByRole('button', { name: /^Show or change on / }).click()
   await phone.locator('.open-here').getByRole('button', { name: /Open Secrets/ }).tap()
   await phone.getByText('SAMPLE_KEY').waitFor()
+  await phone.context().close(); await desk.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('an app whose key is gone: the first press finds it out, and there the other device is offered, or what to do without one', async () => {
+  const phone = await f.page('phone', { theme: 'dark' }, { ios: [...IOS_APP_FEATURES, 'step-up'] }), desk = await f.page('desktop', { theme: 'dark' })
+  const store = f.hub.store
+  const id = await file()
+  await f.go(desk, NO_CHAT)
+  await f.go(phone, NO_CHAT)
+  const device = async (p: typeof phone) => (await p.evaluate(async () => (await fetch('/client/devices')).json()) as { devices: Array<{ id: string; current: boolean }> }).devices.find((d) => d.current)!.id
+  const mine = await device(phone), other = await device(desk)
+  // The phone is an app with a key behind Face ID; the computer has its passkey.
+  await store.db.execute({ sql: 'DELETE FROM credentials WHERE device_id IN (?, ?)', args: [mine, other] })
+  await store.addAppKey('a-key', mine, Buffer.alloc(32), Buffer.alloc(65))
+  await store.addCredential({ id: 'a-passkey', deviceId: other, publicKey: new Uint8Array(1), counter: 0, transports: [] })
+  // What the shell does when iOS has the key no more (homes.rs sign).
+  await phone.evaluate(() => {
+    const bridge = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__, invoke = bridge.invoke
+    bridge.invoke = async (cmd, args) => {
+      if (cmd !== 'approve_request') return invoke(cmd, args)
+      await fetch('/client/devices/current/approval-key', { method: 'DELETE' })
+      throw "This device's approval key is gone. Confirm on another of your devices, or pair this app again."
+    }
+  })
+  await f.go(phone, `#/requests/${id}`)
+  const card = phone.locator('.request-card.pending').first()
+  await card.getByRole('button', { name: 'Approve', exact: true }).tap()
+  await card.getByRole('button', { name: /^Approve on desktop/ }).waitFor()
+  await card.getByText("This device's approval key is gone. Confirm on another of your devices, or pair this app again.").waitFor()
+  expect(await card.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0)
+  if (LOOK) await phone.screenshot({ path: `${LOOK}/key-gone.png` })
+  // No other either: the phone is not told to add itself.
+  await store.db.execute({ sql: 'DELETE FROM credentials WHERE device_id = ?', args: [other] })
+  store.onDevices()
+  await expect.poll(() => card.locator('.confirm-elsewhere-note').innerText()).toBe('None of your devices can confirm this yet. Add another device')
   await phone.context().close(); await desk.context().close()
 }, 90_000)
