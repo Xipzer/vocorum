@@ -30,7 +30,7 @@ afterAll(async () => { if (ready) await f.stop() })
 
 type Mic = { hold: () => void; open: () => void; fail: () => void; soundless: () => void; live: () => number; asked: () => number; slowEnd: () => void; endNow: () => void; slowAnalysis: () => void; analyse: () => void }
 type Sample = { t: number; fingerY: number | null; bar: boolean; dot: boolean; tip: string; sendY: number | null; sendFill: number | null; glyph: number | null; shut: number | null; timer: string }
-type Film = { down: number; finger: number | null; samples: Sample[]; on: boolean }
+type Film = { before: number | undefined; finger: number | null; samples: Sample[]; on: boolean }
 declare global {
   interface Window { mic: Mic; film: Film }
 }
@@ -105,10 +105,10 @@ async function film(p: Page) {
   await p.evaluate(() => {
     const w = window
     if (!w.film) {
-      addEventListener('pointerdown', (e) => { w.film.down ||= e.timeStamp; w.film.finger = e.clientY }, { capture: true })
+      addEventListener('pointerdown', (e) => { w.film.before ??= w.film.samples.length; w.film.finger = e.clientY }, { capture: true })
       addEventListener('pointermove', (e) => { w.film.finger = e.clientY }, { capture: true, passive: true })
     }
-    w.film = { down: 0, finger: null, samples: [], on: true }
+    w.film = { before: undefined, finger: null, samples: [], on: true }
     // A colour's alpha as drawn: rgb(), rgba() or color(srgb r g b / a), as color-mix() is given back.
     const alpha = (c: string) => Number(c.match(/\/\s*([\d.]+)\s*\)$/)?.[1] ?? c.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/)?.[1] ?? 1)
     const look = (t: number) => {
@@ -186,7 +186,8 @@ const note = (name: string, what: unknown) => { fs.mkdirSync(shots, { recursive:
 const snap = (p: Page, name: string) => p.screenshot({ path: path.join(shots, `voice-hold-${name}.png`), clip: { x: 0, y: 560, width: 390, height: 284 } })
 
 // The first frame drawn after the finger came down, and the frames that follow it.
-const afterDown = (film: Film) => film.samples.filter((s) => s.t >= film.down)
+// From the page's hearing of the press on. The press has the time of the touch: a busy browser hands it over some frames later.
+const afterDown = (film: Film) => film.samples.slice(film.before!)
 
 for (const ios of [true, false]) test.skipIf(!fingers)(`phone ${ios ? 'app' : 'browser'} (X012): the lock stays clear of the last player`, async () => {
   const { p, touch, slide, at, notes, drop } = await phone(ios, undefined, undefined, undefined, ios ? true : 'reduced')
@@ -773,7 +774,9 @@ test.skipIf(!fingers)('phone, as the app: a hold straight after the last take re
     await touch('touchStart')
     await frames(p, 4)
     const seen = afterDown(await cut())
-    expect(seen.findIndex((s) => s.bar && s.dot)).toBeLessThanOrEqual(1)
+    const shown = seen.findIndex((s) => s.bar && s.dot)
+    expect(shown).toBeGreaterThanOrEqual(0)
+    expect(shown).toBeLessThanOrEqual(1)
     expect(await p.locator('.recording-label').getAttribute('aria-busy')).toBe('false')
     expect(await p.evaluate(() => window.mic.asked())).toBe(asked)
     await slide({ x: at.x, y: at.y - 100 })
