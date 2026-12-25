@@ -40,6 +40,7 @@ export class Asks {
   }
 
   // GET /client/asks?since=<ms>: every one that is open, and those closed since then, the newest first.
+  // &thread=<id>: those of one thread, from the machine that runs it.
   // POST /client/asks/<machine>/<id> {state: 'done' | 'open'}: his own word on one.
   async handleClient(req: http.IncomingMessage, url: URL, v: Viewer): Promise<unknown> {
     const one = match('/client/asks/:machine/:id', url.pathname)
@@ -64,11 +65,15 @@ export class Asks {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed')
     const since = Number(url.searchParams.get('since'))
     if (!Number.isFinite(since) || since <= 0 || since > now) bad('since must be a time in milliseconds')
-    const told = this.hub.queues.saying(ASKS_FEATURE), missing: string[] = []
+    const thread = url.searchParams.get('thread')
+    if (thread !== null && !SNOWFLAKE.test(thread)) bad('thread must be the id of a thread')
+    const saying = this.hub.queues.saying(ASKS_FEATURE), on = thread ? this.hub.sessions.summaryOf(thread)?.machine : undefined
+    // Where it is not known who runs it every one is asked; so they are where that machine does not tell it now, and it is named.
+    const told = on && saying.includes(on) ? [on] : saying, missing: string[] = on && !saying.includes(on) ? [on] : []
     let more = false as boolean
     const all = await Promise.all(told.map((m) => this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose }).then((said) => { more ||= said.more; if (said.partial) missing.push(m); return shown(m, said.asks) }).catch(() => (missing.push(m), null))))
     if (told.length && all.every((a) => a === null)) throw new HttpError(503, 'No machine answered')
-    return { asks: all.flatMap((a) => a ?? []).sort((a, b) => b.at - a.at), missing, ...(more && { more: true as const }) } satisfies AsksReply
+    return { asks: all.flatMap((a) => a ?? []).filter((a) => !thread || a.thread === thread).sort((a, b) => b.at - a.at), missing, ...(more && { more: true as const }) } satisfies AsksReply
   }
 
   // PUT /hub/asks/<request> {asks: [{id, thread_id, message_id, words, state, note, created_at, updated_at}], more?, partial?, set?}

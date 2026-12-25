@@ -9,12 +9,14 @@ The hub keeps nothing of it: it asks the machines when someone opens the list. S
 
 ```http
 GET /client/asks?since={milliseconds}
+GET /client/asks?since={milliseconds}&thread={id}
 POST /client/asks/{machine}/{id}   {"state": "done" | "open"}
 ```
 
 - `GET` answers `{"asks": [{"id", "machine", "thread", "title", "message_id", "words", "state", "note", "at", "changed"}], "missing": []}`,
   the newest first: every open one, and those closed since `since` (30 days at most). `missing` names machines that did
   not answer within five seconds, or not in full; `more` says that a machine has more than 500. 503: none answered. Only threads the owner may read are in it.
+- With `thread`, only what was asked in that one, from the machine that runs it. A thread's own menu has it as "What you asked".
 - `state` is `open`, `queued`, `doing`, `waiting-you`, `waiting-agent`, `done` or `not-doing`; `note` is what proves it,
   what it waits for, or why not. `words` is empty where the message was a picture or a file alone.
 - `POST` is the owner's own word on one. It answers `{"ask": {...}}` as the machine has it now.

@@ -8,6 +8,7 @@ import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
+import { hasAsked } from './Asked.tsx'
 import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { wasTitle } from './thread-names.ts'
@@ -2854,6 +2855,7 @@ export function Chat({
           // In a narrow header this leaves the toolbar for this menu, so the title keeps room.
           ...(!dm && !guest && onWorkspace && isDesktop() && folded() ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []),
           ...(!dm && !guest && !noAgents ? [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, leads: true, run: onLinks }] : []),
+          ...(isThread && !guest && hasAsked() ? [{ label: 'What you asked', icon: 'check' as const, leads: true, run: () => sessionActions.asked?.(channel.id) }] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),

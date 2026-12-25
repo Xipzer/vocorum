@@ -10,7 +10,7 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 const H = 3_600_000
-async function open(size: Size, touch: boolean) {
+async function open(size: Size, touch: boolean, inThread = false) {
   const p = await f.page(size, {}, { ios: touch, touch })
   const at = (h: number) => Date.now() - h * H, thread = f.demo.thread.id, other = f.demo.kimaki.id
   const ask = (n: number, words: string, state: Ask['state'], h: number, more: Partial<Ask> = {}): Ask => ({ id: `s1:${n}`, machine: 'workstation', thread, title: 'Review the cover', message_id: '103', words, state, at: at(h), changed: at(h / 2), ...more })
@@ -27,14 +27,16 @@ async function open(size: Size, touch: boolean) {
   ]
   const said: unknown[] = []
   await p.route('**/client/asks**', async (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: { asks, missing: [] } })
+    const one = new URL(r.request().url()).searchParams.get('thread')
+    if (r.request().method() === 'GET') return r.fulfill({ json: { asks: asks.filter((a) => !one || a.thread === one), missing: [] } })
     const { state } = r.request().postDataJSON() as { state: Ask['state'] }, id = decodeURIComponent(r.request().url().split('/').at(-1)!)
     said.push([id, state])
     asks = asks.map((a) => (a.id === id ? { ...a, state, note: 'Your own word', changed: Date.now() } : a))
     return r.fulfill({ json: { ask: asks.find((a) => a.id === id) } })
   })
   await rewriteState(p, (s) => ({ ...s, features: [...(s.features ?? []), 'asks'] }))
-  await f.go(p, `#/c/${other}`)
+  await f.go(p, `#/c/${inThread ? thread : other}`)
+  if (inThread) return { p, said }
   if (touch) { await p.locator('.chat-header .menu').first().tap(); await p.waitForTimeout(700) }
   await openDashboardTab(p, 'Asked', touch)
   await p.locator('.asked-row').first().waitFor()
@@ -70,7 +72,36 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
   } finally { await p.context().close() }
 }, 60_000)
 
+async function ofThread(p: Page, touch: boolean) {
+  const title = p.locator('.chat .chat-header .chat-title').first()
+  if (touch) {
+    await title.tap()
+    await p.getByRole('button', { name: 'More options' }).tap()
+  } else await title.click({ button: 'right' })
+  const item = p.locator('.sheet-item', { hasText: /^What you asked$/ })
+  await (touch ? item.tap() : item.click())
+  await p.locator('.asked-row').first().waitFor()
+}
+for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test.skipIf(!behaviour)(`${size}: a thread's menu has what was asked in it, and nothing of another`, async () => {
+  const { p } = await open(size, touch, true)
+  try {
+    await ofThread(p, touch)
+    expect(await heads(p)).toEqual(['Waits for you 1', 'Not started 1', 'Being worked on 2', 'Done 10'])
+    expect(await p.locator('.asked').innerText()).not.toContain('Send the prices')
+    // Its own name on each row says nothing here.
+    expect(await p.locator('.asked-row', { hasText: 'an hour earlier' }).locator('.asked-from').count()).toBe(0)
+    const row = p.locator('.asked-row .today-main', { hasText: 'an hour earlier' })
+    await (touch ? row.tap() : row.click())
+    expect(p.url()).toContain(f.demo.thread.id)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!stills)('stills', async () => {
+  for (const [name, size, touch] of [['desktop', 'desktop', false], ['phone', 'phone', true], ['narrow', { width: 320, height: 640 }, true]] as Array<[string, Size, boolean]>) {
+    const { p } = await open(size, touch, true)
+    await ofThread(p, touch); await p.waitForTimeout(900); await still(p, `asked-here-${name}`)
+    await p.context().close()
+  }
   for (const [name, size, touch] of [['desktop', 'desktop', false], ['phone', 'phone', true], ['narrow', { width: 320, height: 640 }, true]] as Array<[string, Size, boolean]>) {
     const { p } = await open(size, touch)
     await p.waitForTimeout(700); await still(p, `asked-${name}`)

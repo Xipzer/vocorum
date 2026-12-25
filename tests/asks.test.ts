@@ -82,3 +82,21 @@ test('his own word goes to the machine that has it; no one else may see or say',
   expect((await other.fetch(`/client/asks?since=${since}`)).status).toBe(403)
   expect((await other.json('/client/state')).features).not.toContain('asks')
 })
+
+test('of one thread: only what was asked there, and only the machine that runs it is asked', async () => {
+  const before = [yard.asked.length, shed.asked.length], reply = owner.fetch(`/client/asks?since=${since}&thread=${thread.id}`)
+  const a = (await waitFor(() => yard.asked[before[0]!]))!
+  await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:7', { thread_id: thread.parentId, words: 'The hedge' })] }, yard)
+  expect(((await (await reply).json()) as { asks: Array<{ id: string }> }).asks.map((x) => x.id)).toEqual(['s1:1'])
+  expect(shed.asked.length).toBe(before[1])
+  expect((await owner.fetch(`/client/asks?since=${since}&thread=../x`)).status).toBe(400)
+})
+
+test('of a thread whose machine is off: it is named as missing, so that an empty list does not read as nothing asked', async () => {
+  await yard.bot.destroy()
+  const m = shed.asked.length
+  await waitFor(() => !t.hub.queues.saying('asks').includes('yard'))
+  const reply = owner.fetch(`/client/asks?since=${since}&thread=${thread.id}`)
+  await hub(`/hub/asks/${(await waitFor(() => shed.asked[m]))!['request']}`, 'PUT', { asks: [] }, shed)
+  expect(await (await reply).json()).toEqual({ asks: [], missing: ['yard'] })
+}, 20_000)

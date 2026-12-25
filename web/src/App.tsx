@@ -37,6 +37,7 @@ import { useWaits } from './Overview.tsx'
 import { openForm } from './open-forms.ts'
 import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
+import { AskedPanel } from './Asked.tsx'
 import { agentTabs, DashboardPanel, firstAgentTab, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
 import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { useRowLight } from './arrivals.ts'
@@ -2915,10 +2916,10 @@ function Navigation() {
 }
 
 // Lists a message is opened from that come back on Back (Main, leftList).
-const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links'])
-type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
+const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links', 'asked'])
+type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'asked' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
 // What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
-const OVER_PAGE = new Set(['search', 'threads', 'links', 'agents', 'machines'])
+const OVER_PAGE = new Set(['search', 'threads', 'links', 'asked', 'agents', 'machines'])
 const staysUnder = (kind: string) => kind === 'search' || (isPhone() && OVER_PAGE.has(kind))
 type LeftList = { panel: NonNullable<PanelState>; route: string | null; to: string; entry: number; same: boolean; /** It lay over a phone's list of channels. */ listed: boolean; /** A phone's page, and how it was left. */ page: boolean; copy?: HTMLElement }
 function DeleteNotices() {
@@ -3384,6 +3385,7 @@ function Main() {
   })
   const togglePanel = (next: { kind: 'pins' | 'links' | 'threads' | 'members' | 'workspace'; channelId: string }) => setPanel((p) => (p && p.kind === next.kind && 'channelId' in p && p.channelId === next.channelId ? null : next))
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
+  sessionActions.asked = (channelId) => setPanel({ kind: 'asked', channelId })
   sessionActions.threads = (channelId) => setPanel({ kind: 'threads', channelId })
   // A phone's member list is a drawer over the chat (PanelDrawer), as Discord's; the swipe from
   // the chat's edge (usePhoneSwipes) still pulls it in from the side.
@@ -4023,6 +4025,7 @@ function Main() {
         return isPhone() ? <PanelDrawer key={`cpd${pageOf}`} place={`cpd${pageOf}`} under={panel?.kind !== 'channel'} title={plain(store.channel(pageOf)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
       })()}
       {panel?.kind === 'links' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={closeOver} onOpen={openLinked} onJump={jump} /></OverPage.Provider>}
+      {panel?.kind === 'asked' && <OverPage.Provider value={isPhone() && Boolean(panel.from)}><AskedPanel key={`q${panel.channelId}`} thread={panel.channelId} onClose={closeOver} onJump={jump} /></OverPage.Provider>}
       {panel?.kind === 'split' && channel && (() => {
         const thread = state.threads.find((t) => t.id === panel.channelId)
         if (!thread || thread.id === channel.id) return null

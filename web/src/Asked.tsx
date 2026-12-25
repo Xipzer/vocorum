@@ -11,7 +11,7 @@ import { lastRead } from './last-read.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { useMessageAge } from './message-age.ts'
-import type { Jump } from './Panels.tsx'
+import { Panel, type Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
@@ -35,7 +35,7 @@ const GROUPS: Array<{ title: string; dot: string; of: AskState[] }> = [
   { title: 'Done', dot: 'done', of: ['done', 'not-doing'] },
 ]
 
-function useAsks() {
+function useAsks(thread?: string) {
   const [reply, setReply] = useState<AsksReply | null>(null), [failed, setFailed] = useState(false)
   const [asked, again] = useState(0)
   const viewer = useStore((d) => d.viewerVersion)
@@ -46,11 +46,11 @@ function useAsks() {
       out?.abort()
       const mine = (out = new AbortController())
       try {
-        const got = await call<AsksReply>(`/client/asks?since=${Date.now() - DAYS * 86_400_000}`, { signal: mine.signal })
+        const got = await call<AsksReply>(`/client/asks?since=${Date.now() - DAYS * 86_400_000}${thread ? `&thread=${thread}` : ''}`, { signal: mine.signal })
         if (mine.signal.aborted) return
         setReply(got)
         setFailed(false)
-        kept.set(got)
+        if (!thread) kept.set(got)
       } catch (e) {
         if (mine.signal.aborted) return
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) kept.drop()
@@ -59,19 +59,20 @@ function useAsks() {
     }
     const off = whileSeen(() => void read(), EVERY)
     return () => { off(); out?.abort() }
-  }, [viewer, asked])
-  const earlier = reply ? null : kept.get()?.value ?? null
+  }, [viewer, asked, thread])
+  const last = reply ? null : kept.get()?.value ?? null, earlier = useMemo(() => (last && thread ? { ...last, asks: last.asks.filter((a) => a.thread === thread) } : last), [last, thread])
   return { reply: reply ?? earlier, earlier: !reply && !!earlier, failed, again: useCallback(() => again((n) => n + 1), []) }
 }
 
 const days = (ms: number) => { const n = Math.floor(ms / 86_400_000); return n === 1 ? 'a day' : `${n} days` }
 
 type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a: Ask, state: 'done' | 'open') => void }
-const AskRow = memo(function AskRow({ a, dot, busy, go }: { a: Ask; dot: string; busy: boolean; go: Go }) {
+const AskRow = memo(function AskRow({ a, dot, here, busy, go }: { a: Ask; dot: string; /** In its own thread, whose name says nothing. */ here: boolean; busy: boolean; go: Go }) {
   drawn('ask-row')
   const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => age(Date.now() - t))
   // Being worked on says little once nothing has changed for days.
   const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? days(silent) : ''
+  const from = `${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}${here ? '' : go.names(a.title)}`
   const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
   return (
     <div className="today-row asked-row" data-row-action="">
@@ -80,16 +81,21 @@ const AskRow = memo(function AskRow({ a, dot, busy, go }: { a: Ask; dot: string;
         <span className="asked-words">{words}</span>
         <span className="today-time num">{time}</span>
         {a.note && <span className="asked-note">{go.names(a.note)}</span>}
-        <span className="asked-from">{a.state === 'not-doing' && 'Not done. '}{still && `No news for ${still}. `}{go.names(a.title)}</span>
+        {from && <span className="asked-from">{from}</span>}
       </button>
       <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} size={18} /></button>
     </div>
   )
 })
 
-export function AskedBody({ onOpen, onJump }: { onOpen: (id: string) => void; onJump: Jump }) {
+/** What he asked in one thread, from its menu. */
+export function AskedPanel({ thread, onClose, onJump }: { thread: string; onClose: () => void; onJump: Jump }) {
+  return <Panel title="What you asked" icon="check" onClose={onClose}><div className="panel-body"><AskedBody thread={thread} onOpen={onClose} onJump={onJump} /></div></Panel>
+}
+
+export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen: (id: string) => void; onJump: Jump }) {
   drawn('asked')
-  const { reply, earlier, failed, again } = useAsks(), away = useAwaySaid()
+  const { reply, earlier, failed, again } = useAsks(thread), away = useAwaySaid()
   const users = useStore((d) => d.state?.users), named = useStore((d) => nameVersion(d.state))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const names = useCallback((text: string) => plain(text), [users, named])
@@ -119,7 +125,7 @@ export function AskedBody({ onOpen, onJump }: { onOpen: (id: string) => void; on
           const open = all[title] || !!want
           return rows.length > 0 && <section key={title} aria-label={title}>
             <h3 className="db-list-head">{title} <span className="num">{rows.length}</span></h3>
-            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} dot={over(now) ? (now.state === 'done' ? 'done' : 'idle') : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
+            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} here={!!thread} dot={over(now) ? (now.state === 'done' ? 'done' : 'idle') : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
             {!want && rows.length > SHOWN && <button className="link-button today-all" onClick={() => setAll({ ...all, [title]: !open })}>{open ? 'Show fewer' : `Show ${rows.length - SHOWN} more`}</button>}
           </section>
         })}
