@@ -314,7 +314,12 @@ async function agent(says: () => string) {
   await bot.application!.commands.set([{ name: 'login', description: 'Connect an OpenCode provider', defaultMemberPermissions: '8' }, { name: 'model', description: 'Set the preferred model for this channel or session' }], f.hub.options.config.guildId)
   initHub(f.hub.options.paths, { generalAgent: { machine: 'studio-pc', channelId: home } })
   await f.hub.reload()
-  return { bot, threads, logins: () => logins, models: () => models }
+  const hello = async (features: string[]) => {
+    const said = await fetch(`${f.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${minted.clientId}:${minted.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ features }) })
+    expect(said.status).toBe(200)
+    f.hub.events.send('MACHINES_UPDATE', await f.hub.sessions.machines(), { hubOwner: true })
+  }
+  return { bot, threads, hello, logins: () => logins, models: () => models }
 }
 
 test.skipIf(!behaviour)('someone who is not the owner is told who can connect one, until there is one; the free model at its limit offers the sign-in', async () => {
@@ -346,6 +351,9 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await mine.getByText('Connect a provider.').first().waitFor()
     // Signed in, the chat goes on with the free model until it is switched.
     expect(await row.innerText()).toContain('switch this chat to its model')
+    // An agent that does both by itself says so, and the way is shorter.
+    await a.hello(['first-plan-goes-on'])
+    await expect.poll(() => row.innerText()).toContain('Sign in to your own AI plan. Your question is then asked again.')
     // The list of providers opens by itself, a moment after the words.
     await mine.getByRole('dialog', { name: 'Provider' }).waitFor()
     await mine.keyboard.press('Escape')

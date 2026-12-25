@@ -10,6 +10,7 @@ import { Icon } from './icons.tsx'
 import { LoginContext } from './login.tsx'
 import { ModelChangeContext } from './ModelBadge.tsx'
 import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason, rowMore, waitFor, waitLine, type PlanCause, type WaitLine } from './resume.ts'
+import { useStore } from './store.ts'
 import { dayTime } from './text.ts'
 import { unfold } from './unfold.ts'
 
@@ -53,11 +54,16 @@ const PLAN: Record<PlanCause, { what: string; way: string }> = {
   model: { what: 'This model is not available.', way: 'Sign in or switch to another model, then ask again.' },
 }
 
-/** What of his AI plan ended the run, and the way on. A bot that takes a sign-in goes on with the model this chat had, so that is changed here too. */
-export function PlanRow({ cause, said }: { cause: PlanCause; said: string }) {
+/** Said by an agent that, after a sign-in, moves its chats off the free model and asks the question the limit stopped again. */
+const GOES_ON = 'first-plan-goes-on'
+
+/** What of his AI plan ended the run, and the way on. Another agent goes on with the model this chat had, so that is changed here too. */
+export function PlanRow({ cause, said, machine }: { cause: PlanCause; said: string; machine?: string | null }) {
   const login = useContext(LoginContext)
   const { model } = useContext(ModelChangeContext)
-  const { what, way } = PLAN[cause]
+  const { what, way: ways } = PLAN[cause]
+  const goesOn = useStore((d) => cause === 'free' && d.machines.some((m) => m.name === machine && m.features?.includes(GOES_ON)))
+  const way = goesOn ? 'Sign in to your own AI plan. Your question is then asked again.' : ways
   return (
     <div className="resume-row">
       <div className="resume-error">
