@@ -72,8 +72,8 @@ export const CLIENT_EVENTS = new Set([
   'GUILD_APPLICATION_COMMANDS_UPDATE',
 ])
 
-// What a guest's window may say: which chat it shows, whether it is in front, whose typing it draws, and that it reads pulses.
-const GUEST_FOCUS = ['channel_id', 'visible', 'front', 'typing', 'takes'] as const
+// What a guest's window may say: which chat it shows, whether it is in front, that its computer is locked, whose typing it draws, and that it reads pulses.
+const GUEST_FOCUS = ['channel_id', 'visible', 'front', 'away', 'typing', 'takes'] as const
 const pickOut = <T extends object>(from: T, keys: readonly (keyof T)[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(from, k)).map((k) => [k, from[k]])) as Partial<T>
 
 // The most threads one window is sent live runs of, and channels typing notices of.
@@ -913,9 +913,9 @@ export class ClientEvents {
       this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
       this.hub.presence.changed()
     })
-    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
+    // {op: 'focus', d: {channel_id: string | null, visible: boolean, front?: boolean, away?: 'locked', live?: string[], typing?: string[], app?: {version, build?, platform?}}}
     ws.on('message', (raw) => {
-      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
+      let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; front?: unknown; away?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
       try {
         message = JSON.parse(String(raw))
       } catch {
@@ -932,8 +932,10 @@ export class ClientEvents {
       const channelId = message.d.channel_id
       const previous = connection.channelId
       connection.channelId = typeof channelId === 'string' && /^\d{1,20}$/.test(channelId) ? channelId : null
-      connection.visible = message.d.visible !== false
-      connection.front = message.d.front !== false
+      // A locked computer: the window stands as it stood, and nobody sits before it.
+      const away = message.d.away === 'locked'
+      connection.visible = message.d.visible !== false && !away
+      connection.front = message.d.front !== false && !away
       if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
       if (Array.isArray(message.d.live)) {
         const before = connection.live

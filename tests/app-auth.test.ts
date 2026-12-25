@@ -207,6 +207,19 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
   expect(await waitFor(() => events.find((e) => e.t === 'NOTIFY'))).toMatchObject({ d: { body: '@you and now you are not' } })
   events.length = 0
 
+  // A locked computer: its window still stands in front with the chat open, and nobody sits there.
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 1)
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true, away: 'locked' } }))
+  await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 0)
+  expect(t.hub.presence.visibleDevices(t.config.ownerUserId).size).toBe(0)
+  await new Promise((r) => setTimeout(r, 3100))
+  await general.send(`<@${t.config.ownerUserId}> while it is locked`)
+  expect(await waitFor(() => events.find((e) => e.t === 'NOTIFY'))).toMatchObject({ d: { body: '@you while it is locked' } })
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 1)
+  events.length = 0
+
   // The test notification reaches the app too.
   expect(await (await app('/client/push/test', { token, json: {} })).json()).toMatchObject({ sent: 1 })
   expect(await waitFor(() => events.find((e) => e.t === 'NOTIFY'))).toBeTruthy()
