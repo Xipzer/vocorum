@@ -1,7 +1,7 @@
 // What stops a page that an agent publishes, and what does not: a name alone is no secret in code, a key or a password is.
 import fs from 'node:fs'
 import path from 'node:path'
-import { transformSync } from 'esbuild'
+import { transform, transformSync } from 'esbuild'
 import { expect, test } from 'vitest'
 import { pageSecrets, textSecrets } from '../src/page-secrets.ts'
 
@@ -18,8 +18,8 @@ const spots = ['N = @', 'const N = @;', 'let N = opts.N || @', 'N = opts.N ?? @;
 const passwords = ['password', 'dbPassword', 'clientSecret', 'dbPass', 'wallet_password', 'adminPwd', 'passphrase'], keys = ['apiKey', 'api_key', 'accessToken', 'authToken', 'privateKey', 'X-Api-Key', 'STRIPE_SECRET_KEY']
 const random = ['hunter2hunter2', 'Tr0ub4dor&3', 'q7Zx-91kd', 'abc12345', 'Zx81kQ9fLmN2pR7t']
 
-test('a made-up key or password in the code of a page is found wherever it stands, also in a small one', () => {
-  const missed: string[] = []
+test('a made-up key or password in the code of a page is found wherever it stands, also in a small one', async () => {
+  const missed: string[] = [], smaller: Promise<{ name: string; secret: string; small: string } | null>[] = []
   for (const name of [...passwords, ...keys, 'token', 'key']) for (const spot of spots) for (const secret of [...random, ...(passwords.includes(name) ? ['correct-horse', 'hunter'] : [])]) for (const quote of ["'", '"', '`']) {
     if (/X-|&/.test(name) && !/"N"/.test(spot)) continue
     // In a remark or a comparison the common words need a value that looks like a key, as a chat asks for them.
@@ -28,8 +28,12 @@ test('a made-up key or password in the code of a page is found wherever it stand
     const code = spot.replaceAll('N', name).replace('@', () => quote + secret + quote)
     if (!refused(code)) missed.push(code)
     if (/^(?:\/|function|export)|\/\//.test(spot) || quote !== '"') continue
-    let small = ''
-    try { small = transformSync(`async function run(a,b,c,d,f,g,ok,opts,load,env,form,go,storage,headers,decode,y,z){ ${code}\n; return [typeof ${/^[\w]+$/.test(name) ? name : 'a'}, this] }`, { minify: true, loader: 'ts', logLevel: 'silent' }).code } catch { continue }
+    smaller.push(transform(`async function run(a,b,c,d,f,g,ok,opts,load,env,form,go,storage,headers,decode,y,z){ ${code}\n; return [typeof ${/^[\w]+$/.test(name) ? name : 'a'}, this] }`, { minify: true, loader: 'ts', logLevel: 'silent' }).then(({ code }) => ({ name, secret, small: code }), () => null))
+  }
+  // Side by side: thousands one after the other ran out of time on a busy machine.
+  for (const made of await Promise.all(smaller)) {
+    if (!made) continue
+    const { name, secret, small } = made
     // A name of the function's own is a letter in a small file: nothing is left to find there but a key by its shape.
     if (small.includes(name) && new RegExp(`${name}["'\`\\]]*(?:[:=.,|?]|!=|\\))`).test(small) && small.includes(secret) && !refused(small)) missed.push(small)
   }
