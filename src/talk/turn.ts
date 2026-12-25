@@ -1,7 +1,7 @@
 // Has he finished? The end of one person's turn, from the sound alone. Silero VAD finds the pause; after
 // 200 ms of silence Smart Turn scores whether the turn sounds finished, once more where it does not, and the
-// highest score is held for the rest of the pause. A long pause raises it to 1 by itself (1 s to 2.5 s), so a turn that sounds
-// unfinished still ends.
+// highest score is held for the rest of the pause. A long pause raises it to 1 by itself, so a turn that sounds unfinished
+// still ends: later where it clearly does, as he is thinking.
 
 import { onnx, openModel, type Model } from './libs.ts'
 import { mel } from './mel.ts'
@@ -17,6 +17,9 @@ const SOUNDS_FINISHED = 0.7
 /** Silence after which the last word cannot grow any more. */
 export const LAST_WORD_S = 0.24
 const RAMP_S = [1, 2.5] as const
+// Of real people in meetings who stopped in the middle of a thought, three in four score below this, of those who had finished one in twelve.
+const SOUNDS_OPEN = 0.1
+const THINKS_RAMP_S = [2.5, 3.9] as const
 /** Well after a pause has raised the score by itself: forgotten sooner, the turn would never end. */
 export const NEW_TURN_AFTER_S = 4
 const HEARD_S = 8
@@ -224,7 +227,8 @@ export class Turn {
       this.looks++
       this.score = Math.max(this.score, await this.models.finished(joined(this.sound)))
     }
-    return Math.max(this.score, Math.min(1, Math.max(0, (this.silence - RAMP_S[0]) / (RAMP_S[1] - RAMP_S[0]))))
+    const [from_s, to_s] = this.score < SOUNDS_OPEN ? THINKS_RAMP_S : RAMP_S
+    return Math.max(this.score, Math.min(1, Math.max(0, (this.silence - from_s) / (to_s - from_s))))
   }
 }
 

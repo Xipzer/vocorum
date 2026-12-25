@@ -52,6 +52,12 @@ test('a turn that never sounds finished still ends, before it is forgotten', asy
   expect(ended).toBeLessThan(NEW_TURN_AFTER_S - 1)
 })
 
+test('one that clearly sounds unfinished may pause for 3 s to think, and still ends before it is forgotten', async () => {
+  const ended = await pause(new Turn(models(0.02)), NEW_TURN_AFTER_S)
+  expect(ended).toBeGreaterThan(3.2)
+  expect(ended).toBeLessThan(NEW_TURN_AFTER_S - 0.2)
+})
+
 test('a pause that does not sound finished is scored again as it goes on, and one that does is not', async () => {
   const asked: number[] = [], said = [0.2, 0.9]
   const turn: Turn = new Turn({ ...models(0), finished: async () => (asked.push(turn.silence), said[asked.length - 1]!) })

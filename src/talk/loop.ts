@@ -18,14 +18,16 @@ import { Mouth, type Voice } from './mouth.ts'
 const ALONG = /^(yeah|yep|yes|ok(ay)?|(?=.*m)[mhu\s-]+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!?,\s]*$/i
 // Of these, what is no answer either. "Yes" and "yeah" are one to a question, and where the reply was at its end.
 const NOTHING_SAID = /^((?=.*m)[mhu\s-]+|uh-?huh|right|lol|haha+|nice|cool|i see|wow)[.!,\s]*$/i
-// Ends on a word or a comma that asks for more: the sentence is not finished.
-const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|on|at|to|of|for|with|from|into|about|the|a|an|my|your|our|their|this|that|these|those|is|are|was|were|be|which|who|if|when|then|than|basically|actually|just|also|maybe|i|we|you|it's|i'm|i've|i'd))\s*$/i
+// Ends on a word or a comma that asks for more: the sentence is not finished. Not "that", "this", "on", "to", "then", "maybe":
+// finished ones end on them as well, and where one is not finished it mostly sounds so (turn.ts).
+const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|at|of|for|with|from|into|about|the|a|an|my|your|our|their|is|are|was|were|be|which|who|if|when|than|basically|actually|just|also|i|we|you|it's|i'm|i've|i'd))\s*$/i
 
 // From hearing that he has finished to taking his turn: he may only have caught his breath.
 const SURE_MS = 500
-// The hearing ends every pause itself, some 3 s at most; this is for when it does not.
+// The hearing ends every pause itself, some 4 s at most; this is for when it does not.
 const NO_END_MS = 5000
-const UNFINISHED_MS = 1500
+/** So long he may be silent to think in such a sentence. */
+const UNFINISHED_MS = 4200
 /** He goes on after a hold: he has had to find his way back into the sentence. */
 const BACK_IN_MS = 15_000
 const LAST_SOUND_MS = 60
@@ -67,7 +69,6 @@ export class TalkLoop {
   private finished = 0
   private ending = false
   private endTimer: NodeJS.Timeout | null = null
-  private unfinishedSince = 0
   private muting: NodeJS.Timeout | null = null
   private held = false
   /** After a hold, until his next word: a pause heard now is still the one of before. */
@@ -127,7 +128,6 @@ export class TalkLoop {
     if (!this.words.length && !/[\p{L}\p{N}]/u.test(word)) return
     this.words.push(word)
     this.backIn = false
-    this.unfinishedSince = 0
     // "Mm hum" comes as two.
     if ((this.sounds || this.silenced) && (this.words.length >= 2 || word.length > 3) && !ALONG.test(this.words.join(' '))) this.cutIn()
     this.endIn(this.ending ? SURE_MS : NO_END_MS)
@@ -222,12 +222,9 @@ export class TalkLoop {
       this.hooks.onOpen?.('')
       return this.goOn()
     }
-    // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.
-    if (!sure && UNFINISHED.test(text)) {
-      this.unfinishedSince ||= Date.now()
-      if (Date.now() - this.unfinishedSince < UNFINISHED_MS) return this.endIn(500)
-    }
-    this.unfinishedSince = 0
+    // "Put it on the ..." and a pause to think.
+    const silent = performance.now() - this.voiceAt
+    if (!sure && silent < UNFINISHED_MS && UNFINISHED.test(text)) return this.endIn(UNFINISHED_MS - silent)
     this.words = []
     this.backIn = false
     this.finished = 0

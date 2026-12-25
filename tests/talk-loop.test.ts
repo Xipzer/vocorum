@@ -79,7 +79,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
   loop.stop()
 }, 30_000)
 
-test('each new word gives an unfinished sentence its longer wait anew', async () => {
+test('after a word that asks for more he may think for 3 s, each time anew; after one that can end a sentence he need not wait', async () => {
   // Its clock is the test's: a busy computer would make the pauses longer.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
   onTestFinished(() => void vi.useRealTimers())
@@ -87,18 +87,28 @@ test('each new word gives an unfinished sentence its longer wait anew', async ()
   let ears: EarsEvents
   const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, finish() {}, goOn() {}, close() {} }) })
   loop.start()
+  // As sure as can be from the sound alone.
   const says = (text: string) => {
+    ears.speaking(80)
+    ears.finished(0)
     for (const word of text.split(' ')) ears.word(word)
+    ears.speaking(0)
     for (let i = 0; i < 5; i++) ears.finished(1)
   }
   says('Put it on the')
-  await vi.advanceTimersByTimeAsync(1700)
+  await vi.advanceTimersByTimeAsync(3200)
   says('front of the')
-  await vi.advanceTimersByTimeAsync(1200)
+  await vi.advanceTimersByTimeAsync(3200)
   says('page.')
-  await vi.advanceTimersByTimeAsync(1500)
-  loop.stop()
+  await vi.advanceTimersByTimeAsync(700)
   expect(turns).toEqual(['Put it on the front of the page.'])
+  says('I am fine with that')
+  await vi.advanceTimersByTimeAsync(700)
+  expect(turns[1]).toBe('I am fine with that')
+  says('Put it on the')
+  await vi.advanceTimersByTimeAsync(4500)
+  loop.stop()
+  expect(turns[2]).toBe('Put it on the')
 }, 30_000)
 
 test('the full stop of the turn before, heard as he speaks again, does not begin his next one', async () => {
