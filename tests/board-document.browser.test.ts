@@ -51,8 +51,8 @@ for (const [name, size] of [['desktop', 'desktop'], ['tablet', { width: 834, hei
       await pop.locator('.wsp-title').click()
       const menu = p.locator('.wsl-sheet')
       await menu.waitFor()
-      const rows = await menu.locator('.sheet-item').allInnerTexts()
-      expect(rows.filter((row) => /release check|board/i.test(row))).toHaveLength(1)
+      // Its words come a moment after the panel.
+      await expect.poll(async () => (await menu.locator('.sheet-item').allTextContents()).filter((row) => /release check|board/i.test(row)).length).toBe(1)
       await p.keyboard.press('Escape')
       await menu.waitFor({ state: 'detached' })
       expect(await p.locator('.chat-history').getByText('Board updated').count()).toBe(0)
