@@ -90,7 +90,7 @@ offers the model to his agents at an address of its own. It lasts until one of t
 - The friend's texts and the answers cross the owner's computer in the open, and the model's server sees them.
 - `GET /hub/lent`, for the friend's own bots: `{models: [{id, name, path, key, tokens}]}`; none for a computer with less than full trust.
   `path` (`/hub/lent/{id}/v1`) has `models` and `chat/completions`; `key` opens these two and nothing else. Busy is `503` with
-  `retry-after`, too long `413`, the day used up `400`. Several requests at once
+  `retry-after`, too long `413`, the day used up or ten minutes at one answer `400`. Several requests at once
   go one after the other.
 
 ## Routes

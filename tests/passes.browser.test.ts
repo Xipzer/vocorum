@@ -229,6 +229,7 @@ check('a friend’s model: pasted it is a line that says how it is chosen, and S
     const s = await open('phone', '#/channels')
     await s.locator('.user-panel-me').tap(); await s.locator('.profile-dock button').tap(); await s.locator('.settings-phone-row').filter({ hasText: /^Passes$/ }).tap()
     await s.getByText('Mia’s big model', { exact: true }).waitFor()
+    await s.getByText('What they send it goes to Mia’s computer.').waitFor()
     await still(s, 'model-friend-settings-phone')
     await s.getByRole('button', { name: 'Stop' }).tap()
     await waitFor(() => [...(mia.hub.passes as any).passes.values()].filter((x: any) => x.kind).every((x: any) => x.why === 'left'))

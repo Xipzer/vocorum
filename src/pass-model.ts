@@ -10,6 +10,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
+import { Readable } from 'node:stream'
 import { readBody } from './http.ts'
 import type { Answer } from './pass-road.ts'
 
@@ -23,13 +24,13 @@ export type Used = { ms: number; asked: number; in: number; out: number }
 
 // c: words, r: thinking, t: tools to call, f: why it ended, u: tokens in and out.
 type Piece = { c?: string; r?: string; t?: Array<{ i: number; id?: string; n?: string; a?: string }>; f?: string; u?: [number, number] }
-type Why = 'busy' | 'day' | 'long' | 'bad' | 'away' | 'gone'
+type Why = 'busy' | 'day' | 'late' | 'long' | 'bad' | 'away' | 'gone'
 type Job = { id: string; parts: string[]; size: number; say: Piece[]; first: number; sent: number; written: number; done: Why | 'ok' | null; running: boolean; stop: AbortController; heard: number; wake: Set<() => void> }
 
 export const LENT = { minutes: 30, quiet: 60, tokens: 100_000, out: 8_000, slice: 12_000, slices: 400, written: 2_000_000, days: 30 } as const
 const LOOK = 5_000, WATCH = 250, WAIT = 6_000, FORGET = 45_000, LATE = 10 * 60_000
 const WHY: Record<Why, string> = {
-  busy: 'is needed by its owner right now. Try again in a few minutes.', day: 'was used for as long as it is lent today. It goes on tomorrow.', long: 'is lent for shorter texts than this.',
+  busy: 'is needed by its owner right now. Try again in a few minutes.', day: 'was used for as long as it is lent today. It goes on tomorrow.', late: 'was at this answer for ten minutes, the most for one. Ask for less at a time.', long: 'is lent for shorter texts than this.',
   bad: 'did not take this request.', away: 'can’t be reached right now. Try again later.', gone: 'is not lent any more.',
 }
 
@@ -234,20 +235,23 @@ export class LentModel {
 
   private async run(pass: string, j: Job, body: Record<string, unknown>, left: number) {
     const began = Date.now(), cut = (why: Why) => { this.finish(j, why); j.stop.abort() }
-    const day = setTimeout(() => cut('day'), Math.min(left, LATE)), watch = setInterval(() => void this.card.look().then((other) => { if (other && this.card.mine) cut('busy') }), WATCH)
-    let used: [number, number] = [0, 0]
+    const day = setTimeout(() => cut(left <= LATE ? 'day' : 'late'), Math.min(left, LATE)), watch = setInterval(() => void this.card.look().then((other) => { if (other && this.card.mine) cut('busy') }), WATCH)
+    let used: [number, number] = [0, 0], whole = false
     this.card.mine = true
     try {
       const r = await fetch(`${this.from.url.replace(/\/$/, '')}/chat/completions`, { method: 'POST', redirect: 'error', signal: j.stop.signal, headers: { 'content-type': 'application/json', ...key(this.from) }, body: JSON.stringify(body) })
       if (!r.ok || !r.body) { await r.body?.cancel(); this.finish(j, r.status >= 500 || r.status === 429 ? 'away' : r.status === 413 ? 'long' : 'bad'); return }
-      for await (const e of events(r.body)) {
+      for await (const e of events(Readable.fromWeb(r.body as import('node:stream/web').ReadableStream) as AsyncIterable<Buffer>)) {
+        // It says so in the middle of the stream and ends it properly.
+        if ((e as Record<string, unknown> | null)?.['error']) break
         const p = piece(e)
         if (!p) continue
         if (p.u) used = p.u
+        if (p.f) whole = true
         this.add(j, p)
-        if (j.written > LENT.written) break
+        if (j.written > LENT.written) { this.add(j, { f: 'length' }); whole = true; break }
       }
-      this.finish(j, 'ok')
+      this.finish(j, whole ? 'ok' : 'away')
     } catch {
       // Which words it was about stands in no log.
       if (!j.stop.signal.aborted) console.warn('[passes] the lent model broke off')

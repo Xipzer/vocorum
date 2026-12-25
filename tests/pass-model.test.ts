@@ -166,6 +166,19 @@ test('one at a time over all friends, and none learns of another', { timeout: 60
   expect(JSON.stringify([await list(lee), await list(mia)])).not.toMatch(/used_ms|days/)
 })
 
+test('half an answer is not given as a whole one', { timeout: 60_000 }, async () => {
+  const l = await lend(mia)
+  for (const last of [{ error: { message: 'out of memory' } }, { ends: true }]) {
+    await quiet()
+    engine.say = async function* () { yield { content: 'half' }; yield last }
+    expect(await said(await ask(l))).toMatchObject({ status: 503, body: { error: { type: 'away' } } })
+    await quiet()
+    const all = await (await ask(l, { stream: true })).text()
+    expect(all).toContain('can’t be reached right now')
+    expect(all).not.toMatch(/DONE|out of memory/)
+  }
+})
+
 test('what one agent asks at once goes one after the other, and nothing of it is lost', { timeout: 60_000 }, async () => {
   const l = await lend(mia)
   await quiet()

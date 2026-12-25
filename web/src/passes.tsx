@@ -221,7 +221,7 @@ export function PassesPage() {
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
   </Item>
-  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? 'A model your agents can use, whenever it is free' : `Until ${untilTime(f.ends_at)}`}>
+  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use, whenever it is free. What they send it goes to ${f.owner || 'your friend'}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
     {f.state !== 'ended' && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
   </Item>
   return (

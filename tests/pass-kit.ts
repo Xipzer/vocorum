@@ -108,7 +108,7 @@ export async function fakeEngine(key = '') {
       r.on('close', () => done(!r.writableFinished))
       r.writeHead(200, { 'content-type': 'text/event-stream' })
       let last = 'stop'
-      for await (const delta of e.say(json)) { if (over) return; if (delta['tool_calls']) last = 'tool_calls'; r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`) }
+      for await (const delta of e.say(json)) { if (over) return; if (delta['error'] || delta['ends']) { r.end(delta['error'] ? `data: ${JSON.stringify(delta)}\n\ndata: [DONE]\n\n` : ''); return } if (delta['tool_calls']) last = 'tool_calls'; r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`) }
       r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: last }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 11, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`)
       r.end()
     })
