@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Frame, Page, Request } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
-import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { IOS_APP_FEATURES, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 import { slowLine, type SlowLine } from './slow-line.ts'
 
@@ -161,12 +161,13 @@ test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, an
   } finally { await p.context().close(); await line.stop() }
 }, 60_000)
 
-// In the iPhone, iPad and Mac app a film cannot be played from its address: the app fetches it and hands it over.
-for (const app of [false, true]) {
-  test.skipIf(!behaviour || !plays || engine === 'webkit')(`${app ? 'in the iPad app' : 'in a browser'} a film of the page plays, by the page's own button and by its address`, async () => {
+// In the iPhone, iPad and Mac app a film cannot be played from its address: the app fetches it and hands it over,
+// until it is a version that answers for a page's films itself.
+for (const [where, app, able] of [['in a browser', false, false], ['in the iPad app', true, false], ['in an iPad app that answers for films', true, true]] as const) {
+  test.skipIf(!behaviour || !plays || engine === 'webkit')(`${where} a film of the page plays, by the page's own button and by its address`, async () => {
     const line = await slowLine(f.hub.port, WEAK)
     f.hub.options.config.publicUrl = `http://localhost:${line.port}`
-    const p = await f.page(IPAD, {}, { touch: true, ios: app })
+    const p = await f.page(IPAD, {}, { touch: true, ios: able ? [...IOS_APP_FEATURES, 'workspace-films'] : app })
     // The app's own scheme, which this browser does not have, is the hub's address here.
     if (app) await p.addInitScript(() => {
       const own = Element.prototype.setAttribute
@@ -180,11 +181,11 @@ for (const app of [false, true]) {
       line.weak()
       await open(p, 'films')
       await page(p).getByRole('button', { name: 'Play the first' }).click()
-      if (app) await p.locator('.wsp-coming', { hasText: /Loading the film/ }).waitFor()
+      if (app && !able) await p.locator('.wsp-coming', { hasText: /Loading the film/ }).waitFor()
       const state = () => inside(p).then((frame) => frame.evaluate(() => [...document.querySelectorAll('video')].map((v) => [v.currentSrc.startsWith('blob:'), v.videoWidth, v.currentTime > 0])))
-      await expect.poll(state, { timeout: 25_000 }).toEqual([[app, 320, true], [app, 320, false]])
+      await expect.poll(state, { timeout: 25_000 }).toEqual([[app && !able, 320, true], [app && !able, 320, false]])
       expect(await page(p).locator('#told').innerText()).toBe('plays')
-      expect(direct.length > 0).toBe(!app)
+      expect(direct.length > 0).toBe(!app || able)
       await p.locator('.wsp-coming').waitFor({ state: 'detached' })
     } finally { await p.context().close(); await line.stop() }
   }, 60_000)

@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { signed, UNSIGNED } from '../../src/page-sign.ts'
 import { Arrival, arrivalOf } from './arrival.ts'
 import { keepWorkspacePage, readPage } from './kept-pages.ts'
-import { appPlatform, native } from './native.ts'
+import { appCan, appPlatform, native } from './native.ts'
 import { onBack } from './hub-away.ts'
 
 /** The few lines the frame begins with are asked for again after this. */
@@ -19,8 +19,9 @@ const FRAME_MS = 10_000
 const KEPT_MS = 700
 
 // Apple's player asks for every short run of a film by itself, and the app answers fast enough only for the chat's own files
-// (pieces.rs); WebKit on Linux plays nothing from an app's own addresses. There the film is fetched here and handed over.
-const hands = () => native && !/^(windows|android)$/.test(appPlatform() ?? '')
+// (pieces.rs); WebKit on Linux plays nothing from an app's own addresses. There the film is fetched here and handed over,
+// until the app says that it answers for a page's films too.
+const hands = () => native && !/^(windows|android)$/.test(appPlatform() ?? '') && !appCan('workspace-films')
 
 export type PageArrival = {
   /** Where the frame begins. */
