@@ -431,6 +431,20 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
   }, 60_000)
 }
 
+check("the list's bar keeps its own size and corners, apart from the bar that stands where a chat's message box stood", async () => {
+  for (const [size, touch] of [[{ width: 1440, height: 900 }, false], [{ width: 1376, height: 1032 }, true]] as const) {
+    const p = await f.page(size, {}, { touch })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await unfold(p)
+      await row(p, ids[3]!).click({ modifiers: ['Control'] })
+      const bar = p.locator('.bulk-bar')
+      await bar.waitFor()
+      expect(await bar.evaluate((el) => [el.getBoundingClientRect().height, getComputedStyle(el).borderRadius]), `${size.width}`).toEqual([46, '8px'])
+    } finally { await p.context().close() }
+  }
+}, 60_000)
+
 for (const [device, size, gap] of [['a computer', 'desktop', 6], ['a phone', 'phone', 12]] as const) {
   check(`${device}: the list's unread pill stands clear above the selection's bar, and the bar inside the list's own edges`, async () => {
     // Enough channels under the threads that the last lies below the fold, and something unread in it.

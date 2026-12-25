@@ -366,9 +366,10 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   }
 }
 /* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css)
-   and the output-only bar all read these. */
+   the output-only bar and the bar of a selection all read these. */
 .footer,
-.output-bar {
+.output-bar,
+.selection-dock {
   --composer-fill: var(--composer-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
   --composer-rule: var(--composer-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
 }

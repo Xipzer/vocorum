@@ -62,3 +62,21 @@ test.skipIf(!behaviour)('iPad: the command, people and emoji lists take the box\
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const [name, size, touch] of [['phone', { width: 402, height: 874 }, true], ['iPad', IPAD, true], ['computer', { width: 1440, height: 900 }, false]] as const)
+  test.skipIf(!behaviour)(`${name}: the bar of Select Messages stands exactly where the message box stood`, async () => {
+    const p = await f.page(size, {}, { touch })
+    const look = (sel: string) => p.evaluate((sel) => {
+      const el = document.querySelector(`.app > .chat ${sel}`)!, r = el.getBoundingClientRect(), c = getComputedStyle(el)
+      return { at: [r.left, r.top, r.right, r.bottom].map(Math.round), corner: c.borderTopLeftRadius, fill: c.backgroundColor, line: sel === '.composer-box' ? c.boxShadow.replace(/\) .*/, ')') : c.borderTopColor }
+    }, sel)
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.locator('.composer textarea').waitFor()
+      const box = await look(name === 'phone' ? '.composer-box' : '.footer')
+      await p.locator('.message').last().locator('.markdown').first().click({ button: 'right' })
+      await p.getByRole('menuitem', { name: 'Select Messages', exact: true }).click()
+      await p.locator('.selection-dock').waitFor()
+      expect(await look('.selection-dock')).toEqual(box)
+    } finally { await p.context().close() }
+  }, 60_000)

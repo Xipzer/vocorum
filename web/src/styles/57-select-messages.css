@@ -47,6 +47,15 @@
   border: 1px solid var(--line-card);
   border-radius: var(--r-control);
 }
+/* A chat's own stands in the message box's place, in its size, shape and colours (26-review-pass.css). The list's
+   (.bulk-bar, 67-thread-card-bulk.css) stands over the user panel and keeps the size above. */
+.selection-dock:not(.bulk-bar) {
+  min-height: var(--dock-h);
+  margin: 8px var(--dock-edge) var(--float-foot);
+  background: var(--composer-fill);
+  border-color: var(--composer-rule);
+  border-radius: var(--dock-r);
+}
 .selection-controls { display: flex; gap: 8px; align-items: center; min-height: 40px; }
 .selection-controls strong { flex: 1; font-size: 14px; color: var(--text-strong); }
 .selection-controls .pick-delete { color: var(--danger-text); }
@@ -69,7 +78,9 @@
 @media (pointer: coarse) {
   .pick-row .message { min-height: 44px; }
 }
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .selection-dock { margin-bottom: max(8px, env(safe-area-inset-bottom)); } }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .selection-dock:not(.bulk-bar) { margin: 8px var(--page-inset) max(10px, env(safe-area-inset-bottom)); border-radius: var(--float-r); }
+}
 
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
 .message.sending { opacity: 0.5; pointer-events: none; }
