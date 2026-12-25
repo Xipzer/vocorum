@@ -262,7 +262,7 @@ function Devices({ status }: { status: Status }) {
     {!!apps?.length && <div className="update-devices">
       {apps.map(d => {
         const here = d.current ? local : null
-        const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !status.installing)
+        const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && status.installing !== 'hub')
         return <details key={d.id}>
           <summary>
             <Icon name={deviceIcon(d.name, d.app?.platform)} />

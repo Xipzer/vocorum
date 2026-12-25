@@ -458,6 +458,10 @@ check('devices use the published UI, never the running hub commit; technical det
   const old = await open({ checked: checked([]) }, { devices, app: APP })
   await expect.poll(() => old.locator('.update-state').allInnerTexts()).toEqual(['App update ready', 'Unknown', 'Unknown', 'Unknown', 'Unknown'])
   expect(await tones(old)).toEqual(['warn', 'muted', 'muted', 'muted', 'muted'])
+  // Its own update going in takes nothing from what is known of it.
+  await button(old).click()
+  await expect.poll(() => status(old)).toContain('Updating Vocorum')
+  expect(await old.locator('.update-state').first().innerText()).toBe('App update ready')
   await old.context().close()
   const local = await open({ checked: checked([]), reach }, { devices: [device('Desktop', { source: 'bundle', seq: 11, commit: 'fedcba987654' }, true)], app: { ...APP, ready: null, pending: latest.seq } })
   await expect.poll(() => local.locator('.update-state').allInnerTexts()).toEqual(['On next open'])
