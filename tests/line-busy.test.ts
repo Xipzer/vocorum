@@ -1,4 +1,5 @@
 // The app's one line to the hub is full, and it answers a small question itself: no connection. That is a wait, not a failure.
+import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { HubState } from '../web/src/api.ts'
 import type { LoadRecord } from '../web/src/load-record.ts'
@@ -92,4 +93,13 @@ test('ends with its asker: called off, another account, and after three minutes'
   answers = [() => new Response('{"found":1}')]
   await vi.advanceTimersByTimeAsync(5000)
   expect(other).toEqual({ failed: 502 })
+})
+
+test('a packed answer is unpacked by the page, and one cut short is a lost connection', async () => {
+  const bytes = gzipSync(JSON.stringify({ found: 'words '.repeat(500) })), type = { headers: { 'content-type': 'application/gzip' } }
+  answers = [() => new Response(bytes, type), () => new Response(bytes.subarray(0, bytes.length - 12), type)]
+  vi.useRealTimers()
+  const { call } = await page(true)
+  expect(await call('/client/search?q=heron')).toEqual({ found: 'words '.repeat(500) })
+  await expect(call('/client/search?q=heron')).rejects.toMatchObject({ status: 0, message: LOST })
 })

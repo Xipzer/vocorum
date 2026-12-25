@@ -63,10 +63,15 @@ export function sendUnkept(res: http.ServerResponse, status: number, value: unkn
   writeJson(res, status, value === undefined ? '' : JSON.stringify(value), {})
 }
 
+/** The type of an answer that the page unpacks for itself (web/src/api.ts). */
+const PACKED = 'application/gzip'
+
 function writeJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string>) {
   const base = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
   const accepts = String(res.req?.headers['accept-encoding'] ?? '')
-  const encoding = body.length < 1400 ? null : /\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null
+  // An app before 0.2.107 neither asks for packed answers nor unpacks them, but hands both on: its page asks, and unpacks.
+  const byPage = !accepts && res.req?.headers['x-vocorum-packed'] === 'gzip'
+  const encoding = body.length < 1400 ? null : /\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) || byPage ? 'gzip' : null
   if (!encoding) {
     res.writeHead(status, base)
     res.end(body)
@@ -78,7 +83,7 @@ function writeJson(res: http.ServerResponse, status: number, body: string, heade
       res.end(body)
       return
     }
-    res.writeHead(status, { ...base, 'content-encoding': encoding, vary: 'Accept-Encoding', 'content-length': String(data.length) })
+    res.writeHead(status, { ...base, ...(byPage ? { 'content-type': PACKED } : { 'content-encoding': encoding, vary: 'Accept-Encoding' }), 'content-length': String(data.length) })
     res.end(data)
   }
   if (encoding === 'br') zlib.brotliCompress(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } }, done)

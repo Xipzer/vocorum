@@ -473,6 +473,25 @@ test('large JSON goes out compressed when the client accepts it', async () => {
   }
 })
 
+test('a page in an app that does not unpack asks for packed answers itself, and nobody else gets them so', async () => {
+  const get = (headers: Record<string, string>, route = '/client/state') => new Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    http.get(`${t.hub.localUrl}${route}`, { headers: { cookie: phone.cookie!, 'tailscale-user-login': LOGIN, origin: phone.origin, ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c)).on('end', () => resolve({ headers: res.headers, body: Buffer.concat(chunks) }))
+    }).on('error', reject)
+  })
+  const plain = await get({})
+  expect(plain.headers['content-type']).toBe('application/json')
+  const packed = await get({ 'x-vocorum-packed': 'gzip' })
+  expect([packed.headers['content-type'], packed.headers['content-encoding']]).toEqual(['application/gzip', undefined])
+  expect(JSON.parse(zlib.gunzipSync(packed.body).toString()).me).toEqual(JSON.parse(plain.body.toString()).me)
+  expect(packed.body.length).toBeLessThan(plain.body.length)
+  // A client that says what it unpacks is answered by that alone, and a short answer stays as it is.
+  const both = await get({ 'x-vocorum-packed': 'gzip', 'accept-encoding': 'br' })
+  expect([both.headers['content-type'], both.headers['content-encoding']]).toEqual(['application/json', 'br'])
+  expect((await get({ 'x-vocorum-packed': 'gzip' }, '/client/auth/status')).headers['content-type']).toBe('application/json')
+})
+
 test('a body that is not a JSON object and a path with a broken percent-escape get 400', async () => {
   for (const body of ['null', '5', '"read"']) {
     for (const [route, method] of [['/client/read', 'PUT'], [`/client/channels/${general}/messages`, 'POST'], ['/client/commands', 'POST']] as const) {

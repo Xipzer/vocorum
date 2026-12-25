@@ -581,12 +581,15 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
     if (owner !== writer()) throw new ApiError(412, OTHER_ACCOUNT)
     headers.set('x-vocorum-input', writer()!)
   }
+  // An app before 0.2.107 hands an answer on as it came and does not ask for a packed one (src/http.ts): the page does both.
+  if (native && typeof DecompressionStream !== 'undefined') headers.set('x-vocorum-packed', 'gzip')
   const lost = () => { throw new ApiError(0, LOST) }
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
   if (response.ok) for (const heard of answered) heard()
   began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.
-  const text = await response.text().catch(lost)
+  const packed = response.headers.get('content-type') === 'application/gzip'
+  const text = await (packed && response.body ? new Response(response.body.pipeThrough(new DecompressionStream('gzip'))) : response).text().catch(lost)
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
