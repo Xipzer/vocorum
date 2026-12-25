@@ -30,7 +30,7 @@ import { watchFilm } from './film-watch.ts'
 import { copyPicture, mediaLink, readable, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
-import { reducedMotion } from './motion.ts'
+import { motionAt, reducedMotion } from './motion.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
@@ -329,14 +329,26 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   useEffect(() => close.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions), [])
   // Its bar is another one at an iPad's width, and its arrows go with the last neighbour: focus stays in the viewer.
   const kept = useFocusKept(layer, '.lightbox-bar, .lightbox-nav', '.lightbox-bar [aria-label="Close"]')
-  // Zoom keeps the clicked point under the pointer.
+  // Zoom keeps the clicked point under the pointer, and the picture goes there and back from where it stood, in one move.
+  const stood = useRef<DOMRect | null>(null), sizing = useRef<Animation | null>(null)
   useLayoutEffect(() => {
-    const el = stage.current
-    if (!el || !zoom) return
-    const r = picture.current?.getBoundingClientRect()
-    if (!r) return
-    el.scrollLeft += r.left + zoom.x * r.width - zoom.clientX
-    el.scrollTop += r.top + zoom.y * r.height - zoom.clientY
+    const el = stage.current, img = picture.current, from = stood.current
+    stood.current = null
+    sizing.current?.cancel()
+    if (!el || !img) return
+    let r = img.getBoundingClientRect()
+    if (zoom) {
+      el.scrollLeft += r.left + zoom.x * r.width - zoom.clientX
+      el.scrollTop += r.top + zoom.y * r.height - zoom.clientY
+      r = img.getBoundingClientRect()
+    }
+    if (!from || !r.width || reducedMotion()) return
+    // Drawn smaller it would take the room it is scrolled in with it.
+    const room = zoom && el.appendChild(document.createElement('i'))
+    if (room) Object.assign(room.style, { position: 'absolute', left: 0, top: 0, width: `${r.width}px`, height: `${r.height}px`, visibility: 'hidden' })
+    const { ms, ease } = motionAt(img, '--move', '--ease-out')
+    const run = sizing.current = img.animate([{ transformOrigin: '0 0', transform: `translate(${from.left - r.left}px, ${from.top - r.top}px) scale(${from.width / r.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: ms, easing: ease })
+    run.onfinish = run.oncancel = () => room?.remove()
   }, [zoom])
   const magnify = (x?: number, y?: number) => {
     // On a touch screen the button zooms as two fingers and a double tap do (pinch.ts), and Fit takes that zoom away: it
@@ -345,10 +357,11 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       strip.current.finish()
       return pinched.current.toggle(x, y)
     }
-    const r = picture.current?.getBoundingClientRect()
-    if (!r) return
+    const img = picture.current, r = img?.getBoundingClientRect()
+    if (!img || !r) return
+    stood.current = r
     const clientX = x ?? r.left + r.width / 2, clientY = y ?? r.top + r.height / 2
-    setZoom(zoom ? null : { x: (clientX-r.left)/r.width, y: (clientY-r.top)/r.height, width: r.width * 2, clientX, clientY })
+    setZoom(zoom ? null : { x: (clientX-r.left)/r.width, y: (clientY-r.top)/r.height, width: img.offsetWidth * 2, clientX, clientY })
   }
   // Two fingers or a double tap zoom the picture, not the page (pinch.ts); one moves it about once zoomed. A mouse's click
   // zooms by its layout (magnify), for the wheel to scroll it.

@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold, chat = ''
 beforeAll(async () => {
@@ -182,5 +183,36 @@ test.skipIf(!behaviour)('with reduced motion it zooms at once and stays where it
     const lifted = await fingers(p, line([280, 480], [200, 480], 10))
     await p.waitForTimeout(200)
     expect((await seen(p)).x).toBeCloseTo(lifted.x, 0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer: a click zooms the picture in one move about the pointer, and the next one takes it back', async () => {
+  const p = await f.page({ width: 1280, height: 800 }, {}, { motion: true })
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await p.locator('.chat-history .media-open').first().click()
+    const img = p.locator('.lightbox-stage img').first()
+    await expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await rest(p)
+    const fit = await seen(p), at = { x: Math.round(fit.x + fit.w / 5), y: Math.round(fit.y + 60) }
+    /** What of the picture lies under the pointer, frame by frame, as a share of its width. */
+    const under = () => img.evaluate(async (e, x) => {
+      const all: Array<[number, number]> = []
+      for (const t0 = performance.now(); performance.now() - t0 < 700;) { const r = e.getBoundingClientRect(); all.push([(x - r.left) / r.width, r.width]); await new Promise(requestAnimationFrame) }
+      return all
+    }, at.x)
+    await p.mouse.move(at.x, at.y)
+    for (const [what, width] of [['in', fit.w * 2], ['back', fit.w], ['in again', fit.w * 2]] as const) {
+      await watchLeaps(p, '.lightbox-stage')
+      const way = under()
+      await p.mouse.click(at.x, at.y)
+      const frames = await way, last = await seen(p)
+      expect((await leaps(p)).found, what).toEqual([])
+      expect(last.w, what).toBeCloseTo(width, 0)
+      expect(new Set(frames.map(([, w]) => Math.round(w))).size, `${what}: sizes on the way`).toBeGreaterThan(2)
+      if (what !== 'back') for (const [share] of frames) expect(share, what).toBeCloseTo((at.x - fit.left) / fit.w, 1)
+      else expect(Math.abs(last.x - fit.x) + Math.abs(last.y - fit.y)).toBeLessThan(1)
+    }
+    expect(await p.locator('.lightbox-stage > i').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
