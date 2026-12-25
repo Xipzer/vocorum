@@ -6,7 +6,6 @@ import type http from 'node:http'
 import { readable } from './access.ts'
 import { ASK_STATES, type Ask, type AsksReply, type AskState } from './asks-types.ts'
 import { HttpError } from './auth.ts'
-import { hubUserOfDiscord } from './config.ts'
 import type { Viewer } from './client-api.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -24,7 +23,7 @@ const ID = /^[\w:.-]{1,128}$/
 const SNOWFLAKE = /^[1-9]\d{0,19}$/
 const STATES = new Set<unknown>(ASK_STATES)
 
-type Said = Omit<Ask, 'machine' | 'title'> & { by?: string }
+type Said = Omit<Ask, 'machine' | 'title'>
 type Told = { asks: Said[]; more: boolean; partial: boolean; gone: boolean }
 const bad = (message: string): never => { throw new HttpError(400, message) }
 const text = (value: unknown, most: number) => (typeof value === 'string' ? displayText(maskSecrets(value)).trim().slice(0, most) : '')
@@ -48,14 +47,16 @@ export class Asks {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees what was asked')
     const now = Date.now(), may = readable(await this.hub.access.view(v.userId))
     const names = new Map((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: [...may] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]))
-    // Another person's words in his threads are theirs; whose they are is not always known.
-    const shown = (machine: string, all: Said[]): Ask[] => all.filter((a) => may.has(a.thread) && (!a.by || hubUserOfDiscord(this.hub.options.config, a.by) === v.userId)).map(({ by: _by, ...a }) => ({ ...a, machine, title: this.hub.sessions.summaryOf(a.thread)?.title ?? (plainText(names.get(a.thread) ?? '') || 'untitled') }))
+    // Another person's words in his threads are theirs: the machine tells, and takes his word on, his own alone. Those from
+    // before it was written down who asked are the owner's to see.
+    const whose = { users: [v.userId, ...(this.hub.options.config.ownerDiscordIds ?? [])], unnamed: true }
+    const shown = (machine: string, all: Said[]): Ask[] => all.filter((a) => may.has(a.thread)).map((a) => ({ ...a, machine, title: this.hub.sessions.summaryOf(a.thread)?.title ?? (plainText(names.get(a.thread) ?? '') || 'untitled') }))
     if (one) {
       if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
       const { state } = await readJson(req)
       if (state !== 'done' && state !== 'open') bad('state is done or open')
       if (!ID.test(one['id']!)) bad('Not the id of something asked')
-      const told = await this.machines.ask(one['machine']!, { now, since: now, set: { id: one['id'], state } })
+      const told = await this.machines.ask(one['machine']!, { now, since: now, ...whose, set: { id: one['id'], state } })
       const ask = shown(one['machine']!, told.asks).find((a) => a.id === one['id'])
       if (!ask || told.gone) throw new HttpError(404, 'The machine does not have it any more')
       return { ask }
@@ -65,12 +66,12 @@ export class Asks {
     if (!Number.isFinite(since) || since <= 0 || since > now) bad('since must be a time in milliseconds')
     const told = this.hub.queues.saying(ASKS_FEATURE), missing: string[] = []
     let more = false as boolean
-    const all = await Promise.all(told.map((m) => this.machines.ask(m, { now, since: Math.max(since, now - LONGEST) }).then((said) => { more ||= said.more; if (said.partial) missing.push(m); return shown(m, said.asks) }).catch(() => (missing.push(m), null))))
+    const all = await Promise.all(told.map((m) => this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose }).then((said) => { more ||= said.more; if (said.partial) missing.push(m); return shown(m, said.asks) }).catch(() => (missing.push(m), null))))
     if (told.length && all.every((a) => a === null)) throw new HttpError(503, 'No machine answered')
     return { asks: all.flatMap((a) => a ?? []).sort((a, b) => b.at - a.at), missing, ...(more && { more: true as const }) } satisfies AsksReply
   }
 
-  // PUT /hub/asks/<request> {asks: [{id, thread_id, message_id, user_id, words, state, note, created_at, updated_at}], more?, partial?, set?}
+  // PUT /hub/asks/<request> {asks: [{id, thread_id, message_id, words, state, note, created_at, updated_at}], more?, partial?, set?}
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
     const params = match('/hub/asks/:request', pathname)
     if (!params || req.method !== 'PUT') throw new HttpError(404, 'Not found')
@@ -79,10 +80,10 @@ export class Asks {
     const asks = (Array.isArray(list) ? list as unknown[] : bad('asks is a list')).slice(0, MOST).map((value, i): Said => {
       const a = (value ?? {}) as Record<string, unknown>, at = time(a['created_at'])
       // An agent reads it just now.
-      const state = a['state'] === 'reading' ? 'doing' : a['state'], by = a['user_id']
+      const state = a['state'] === 'reading' ? 'doing' : a['state']
       if (typeof a['id'] !== 'string' || !ID.test(a['id']) || typeof a['thread_id'] !== 'string' || !SNOWFLAKE.test(a['thread_id']) || !STATES.has(state) || !at) return bad(`asks[${i}] needs an id, a thread_id, a state and created_at`)
       const note = text(a['note'], 400), message = a['message_id']
-      return { id: a['id'], thread: a['thread_id'], words: text(a['words'], 400), state: state as AskState, at, changed: time(a['updated_at']) ?? at, ...(note && { note }), ...(typeof message === 'string' && SNOWFLAKE.test(message) && { message_id: message }), ...(typeof by === 'string' && { by }) }
+      return { id: a['id'], thread: a['thread_id'], words: text(a['words'], 400), state: state as AskState, at, changed: time(a['updated_at']) ?? at, ...(note && { note }), ...(typeof message === 'string' && SNOWFLAKE.test(message) && { message_id: message }) }
     })
     done({ asks, more: body['more'] === true || (list as unknown[]).length > MOST, partial: body['partial'] === true, gone: body['set'] === 'gone' })
     return {}

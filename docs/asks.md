@@ -25,13 +25,14 @@ POST /client/asks/{machine}/{id}   {"state": "done" | "open"}
 A bot that says `asks` in its hello, to a hub that answers with it, gets this on its gateway:
 
 ```json
-{"t": "ASKS", "d": {"request": "Zk3…", "now": 1797910000000, "since": 1796700000000, "set": {"id": "ses_1:4", "state": "done"}}}
+{"t": "ASKS", "d": {"request": "Zk3…", "now": 1797910000000, "since": 1796700000000, "users": ["1", "100000000000000001"], "unnamed": true, "set": {"id": "ses_1:4", "state": "done"}}}
 ```
 
-- It answers with `PUT /hub/asks/{request}` and `{"asks": [{"id", "thread_id", "message_id", "user_id", "words", "state", "note", "created_at", "updated_at"}]}`:
+- It answers with `PUT /hub/asks/{request}` and `{"asks": [{"id", "thread_id", "message_id", "words", "state", "note", "created_at", "updated_at"}]}`:
   every open one and those closed since `since`, the newest first. The first 500 are read. `id` is the bot's own (letters,
   digits and `_:.-`, 128 at most) and stays the same. A message that was split into several is left out; its parts are told.
-- `user_id` is who wrote the message; another person's are not shown to the owner. `null` where that is not known.
+- `users` are the ids of the one person who asks: the hub's own, and those on Discord. Only what was written by one of them is
+  told, and `set` counts for nothing else (`"gone"`). `unnamed`: also those where it is not known who wrote them.
 - `set`, when it is there, is applied first. The answer then has `"set": "done"` and holds that one whatever its state, or `"set": "gone"`.
 - `more: true` when there are more than it tells, `partial: true` when it could not read all it has.
 - Only the machine that was asked can answer, once. 404: nothing waits for it any more.

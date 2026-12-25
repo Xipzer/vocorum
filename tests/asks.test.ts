@@ -25,6 +25,7 @@ async function side(name: string): Promise<Side> {
 
 beforeAll(async () => {
   t = await startTestHub({ extensions: [] })
+  t.config.ownerDiscordIds = ['100000000000000001']
   owner = await pairedDevice(t.hub)
   yard = await side('yard')
   shed = await side('shed')
@@ -46,13 +47,14 @@ test('every machine is asked; the newest first, secrets out, and nothing of a ch
   const reply = list()
   const [a, b] = [(await waitFor(() => yard.asked[0]))!, (await waitFor(() => shed.asked[0]))!]
   expect(a['since']).toBe(since)
+  // Whose they are is the machine's to hold to: it is told who asks.
+  expect([a, b].map((d) => [d['users'], d['unnamed']])).toEqual([[[t.config.ownerUserId, '100000000000000001'], true], [[t.config.ownerUserId, '100000000000000001'], true]])
   expect((await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:2', { words: 'The gate, password: harbour22fence9931', state: 'done', note: 'It closes', updated_at: '2026-01-02T12:00:00Z' }), ask('s2:1', { thread_id: '99' })] }, shed)).status).toBe(404)
-  await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:2', { words: 'The gate, password: harbour22fence9931', state: 'done', note: 'It closes', updated_at: '2026-01-02T12:00:00Z' }), ask('s2:1', { thread_id: '99' }), ask('s1:3', { user_id: '77', words: 'Mine alone' }), ask('s1:4', { user_id: t.config.ownerUserId, state: 'reading', created_at: '2026-01-01T10:00:00Z' })], partial: true, more: true }, yard)
+  await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:2', { words: 'The gate, password: harbour22fence9931', state: 'done', note: 'It closes', updated_at: '2026-01-02T12:00:00Z' }), ask('s2:1', { thread_id: '99' }), ask('s1:4', { state: 'reading', created_at: '2026-01-01T10:00:00Z' })], partial: true, more: true }, yard)
   await hub(`/hub/asks/${b['request']}`, 'PUT', { asks: [ask('s9:1', { words: null, created_at: '2026-01-03T10:00:00Z' })] }, shed)
   const got = await (await reply).json() as { asks: Array<Record<string, unknown>>; missing: string[] }
   expect(got.asks.map((x) => [x['machine'], x['id'], x['title'], x['state'], x['note']])).toEqual([['shed', 's9:1', 'The fence', 'open', undefined], ['yard', 's1:1', 'The fence', 'open', undefined], ['yard', 's1:2', 'The fence', 'done', 'It closes'], ['yard', 's1:4', 'The fence', 'doing', undefined]])
   expect(got).toMatchObject({ missing: ['yard'], more: true })
-  expect(JSON.stringify(got)).not.toContain('Mine alone')
   expect(got.asks[0]!['words']).toBe('')
   expect(JSON.stringify(got)).not.toContain('harbour')
 })
@@ -68,7 +70,7 @@ test('a list that is none is refused, and a machine that says nothing is named',
 test('his own word goes to the machine that has it; no one else may see or say', async () => {
   const n = yard.asked.length, post = owner.fetch('/client/asks/yard/s1:1', { method: 'POST', json: { state: 'done' } })
   const a = (await waitFor(() => yard.asked[n]))!
-  expect(a['set']).toEqual({ id: 's1:1', state: 'done' })
+  expect(a).toMatchObject({ set: { id: 's1:1', state: 'done' }, users: [t.config.ownerUserId, '100000000000000001'], unnamed: true })
   await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1', { state: 'done', note: 'He said so' })] }, yard)
   expect(await (await post).json()).toMatchObject({ ask: { id: 's1:1', state: 'done', note: 'He said so', machine: 'yard' } })
   const m = yard.asked.length, late = owner.fetch('/client/asks/yard/s1:1', { method: 'POST', json: { state: 'open' } })
