@@ -180,8 +180,8 @@
     background: var(--fill-hover);
   }
 }
-/* Three tiles across a phone, as Discord's; a wider place (a tablet's channel page) takes more
-   tiles of that size, not three larger ones. */
+/* Three tiles across a phone, as Discord's; a wider panel takes more tiles of that size. An iPad's whole page keeps
+   three across, however it is held. */
 .search-media {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(104px, 30%), 1fr));
@@ -214,6 +214,12 @@
   transition: none;
   opacity: 0;
 }
+.whole-page .search-media {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: var(--phone-gap) 8px;
+}
+.whole-page .search-media:empty { padding: 0; }
+.whole-page .search-media-tile { border-radius: 16px; }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .search-panel .panel-head {
     padding-right: var(--control-pad);

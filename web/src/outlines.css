@@ -17,6 +17,8 @@
 .outlines[data-of='card'] .outline { padding: 12px; }
 .outlines[data-of='tile'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(104px, 30%), 1fr)); gap: var(--r-inline); padding: var(--r-inline) var(--r-control); }
 .outlines[data-of='tile'] .outline-mark { width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--r-inline); }
+.whole-page .outlines[data-of='tile'] { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--phone-gap) 8px; }
+.whole-page .outlines[data-of='tile'] .outline-mark { border-radius: 16px; }
 .outlines[data-of='setting'] .outline { min-height: 56px; padding: 8px 0; }
 .outlines[data-of='page'] { flex: 1; gap: 20px; padding: 24px 20px; }
 .outlines[data-of='page'] .outline .skeleton-bar.name { height: 16px; border-radius: 8px; }

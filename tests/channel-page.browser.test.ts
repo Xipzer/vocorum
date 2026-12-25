@@ -106,19 +106,21 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     // Media, Links and Files: what this channel holds, as Search's tabs of those names list it.
     let send = () => {}
     const asked = new Promise<void>((r) => { send = r })
-    await p.route(/\/attachments\/.*[?&]width=/, async (route) => { await asked; await route.fallback() })
+    await p.route(/\/attachments\//, async (route) => { await asked; await route.fallback() })
     await page.getByRole('tab', { name: 'Media' }).tap()
     await expect.poll(() => page.locator('.search-media-tile').count()).toBe(1)
     // Its tile stays plain until the picture is there: no mark for a missing one, no file name in it.
     const shown = () => page.locator('.search-media-tile img').evaluate((el) => getComputedStyle(el).opacity)
-    // (One the chat had shown long enough to keep a copy of is there at once, from the device.)
-    const kept = await page.locator('.search-media-tile img').evaluate((el) => (el.getAttribute('src') ?? '').startsWith('blob:'))
-    if (!kept) expect(await shown()).toBe('0')
+    // (One the chat had shown long enough to keep a copy of is there at once, from the device; an iPad's is the picture
+    // itself, which the chat has drawn already.)
+    const first = await page.locator('.search-media-tile img').evaluate((el) => ({ kept: (el.getAttribute('src') ?? '').startsWith('blob:'), opacity: getComputedStyle(el).opacity }))
+    if (!first.kept && at !== PAGE.ipad) expect(first.opacity).toBe('0')
     send()
     await expect.poll(shown).toBe('1')
-    // A tile is a copy about its own size from the hub, not the original (asked once the tile knows its size); once
-    // the device keeps that copy, it is drawn from there and says whose it is behind the #.
-    await expect.poll(() => page.locator('.search-media-tile img').getAttribute('src')).toMatch(/^(?:blob:[^#]+#)?\/attachments\/.*[?&]width=\d+$/)
+    // A tile is a copy about its own size from the hub, not the original (asked once the tile knows its size), unless
+    // the picture is no larger than the tile, as on an iPad's; once the device keeps that copy, it is drawn from there and
+    // says whose it is behind the #.
+    await expect.poll(() => page.locator('.search-media-tile img').getAttribute('src')).toMatch(at === PAGE.ipad ? /^(?:blob:[^#]+#)?\/attachments\/.*harbour\.png/ : /^(?:blob:[^#]+#)?\/attachments\/.*[?&]width=\d+$/)
     await page.getByRole('tab', { name: 'Links' }).tap()
     await page.locator('.find-row', { hasText: 'https://example.com/flamingo' }).waitFor()
     await page.getByRole('tab', { name: 'Files' }).tap()
