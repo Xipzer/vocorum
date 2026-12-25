@@ -215,12 +215,19 @@ test.skipIf(!behaviour)('a chat the hub refuses does not come up from the device
         if (args[0] !== 'vocorum-messages') return request
         let heard: ((e: Event) => void) | null = null
         Object.defineProperty(request, 'onsuccess', { set: (run) => { heard = run } })
-        request.addEventListener('success', (e) => setTimeout(() => { performance.mark('kept-read'); heard?.(e) }, 2500))
+        request.addEventListener('success', (e) => {
+          const late = setInterval(() => { if ('refused' in window) { clearInterval(late); performance.mark('kept-read'); heard?.(e) } }, 50)
+        })
         return request
       }
     })
     await p.route(`**/client/channels/${kept.id}/messages*`, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"Missing Access","code":50001}' }))
+    // The device's copy comes after the hub's no, however slow this computer is.
+    const refused = p.waitForResponse((r) => r.status() === 403 && r.url().includes(`/client/channels/${kept.id}/messages`))
     await p.reload()
+    await refused
+    await p.waitForTimeout(300)
+    await p.evaluate(() => Object.assign(window, { refused: true }))
     await p.waitForFunction(() => performance.getEntriesByName('kept-read').length === 1)
     await p.waitForTimeout(500)
     expect(await rows(p).filter({ hasText: 'Kept line' }).count()).toBe(0)

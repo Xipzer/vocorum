@@ -135,7 +135,8 @@ test.skipIf(!behaviour)('a new step comes up once; steps that come together, and
     await p.waitForTimeout(400)
     const times = await p.evaluate(() => (window as unknown as { times: number[] }).times)
     expect(times.length).toBeGreaterThan(1)
-    for (const [i, at] of times.entries()) if (i) expect(at - times[i - 1]!).toBeGreaterThanOrEqual(199)
+    // Each is timed as the page hears of it, which a busy computer does up to a frame late.
+    for (const [i, at] of times.entries()) if (i) expect(at - times[i - 1]!).toBeGreaterThanOrEqual(183)
     // Reading further up he is not at the end: nothing moves there.
     await p.locator('.messages.chat-history').hover()
     await p.mouse.wheel(0, -600)

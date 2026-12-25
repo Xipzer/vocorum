@@ -2012,7 +2012,7 @@ test.skipIf(!ready)('upload tiles: previews in the composer, spoiler, rename and
     return messages.find((m) => m.content === 'zz-tiles')?.attachments.map((a) => [a.filename, a.description ?? null])
   }, demo.thread.id)
   await expect.poll(names, { timeout: 10_000 }).toEqual([['SPOILER_tide-chart.png', null], ['harbour-map.png', 'A map of the harbour']])
-  await expect(sent.locator('.media-cell.spoiler').count()).resolves.toBe(1)
+  await expect.poll(() => sent.locator('.media-cell.spoiler').count()).toBe(1)
   await context.close()
 })
 

@@ -77,7 +77,7 @@ test.skipIf(!ready)('it is there in every server and in the direct messages, wit
 
 test.skipIf(!ready)('one press ends it, and says what happened and what only he can do', async () => {
   const { p, asked, answers, say } = await open([SAM])
-  answers.push({ json: done({ undo_ms: 1500, from_discord: true, since: Date.UTC(2026, 11, 3, 12), missing: ['routine'], added: [{ kind: 'device', id: '6', name: 'Blue laptop', guild_id: null, at: 1 }, { kind: 'bot', id: '7', name: 'Helper bot', guild_id: null, at: 1 }, { kind: 'role', id: '8', name: 'Kimaki', guild_id: '1', at: 1 }] }) }, { status: 500 }, { status: 204 })
+  answers.push({ json: done({ undo_ms: 6000, from_discord: true, since: Date.UTC(2026, 11, 3, 12), missing: ['routine'], added: [{ kind: 'device', id: '6', name: 'Blue laptop', guild_id: null, at: 1 }, { kind: 'bot', id: '7', name: 'Helper bot', guild_id: null, at: 1 }, { kind: 'role', id: '8', name: 'Kimaki', guild_id: '1', at: 1 }] }) }, { status: 500 }, { status: 204 })
   await line(p).getByRole('button', { name: 'End access' }).click()
   await say([])
   const sheet = p.getByRole('dialog', { name: 'Sam is out' })
@@ -91,7 +91,7 @@ test.skipIf(!ready)('one press ends it, and says what happened and what only he 
   await sheet.getByRole('button', { name: 'Undo' }).waitFor()
   await still(p, 'access-ended')
   // Undo is offered for its time only.
-  await sheet.getByRole('button', { name: 'Undo' }).waitFor({ state: 'detached', timeout: 4000 })
+  await sheet.getByRole('button', { name: 'Undo' }).waitFor({ state: 'detached', timeout: 12_000 })
   // What he takes away goes from the list when it is gone, not before.
   const bot = sheet.locator('li', { hasText: 'Helper bot' })
   await bot.getByRole('button', { name: 'Remove' }).click()

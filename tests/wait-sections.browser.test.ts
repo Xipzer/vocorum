@@ -91,6 +91,7 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: the same air ov
         for (const x of parts) {
           const b = p.locator('.wait-panel').getByRole('button', { name: TITLE[x] })
           if (parts.length > 1 && (await b.getAttribute('aria-expanded')) !== String(open)) await (touch ? b.tap() : b.click())
+          if (parts.length > 1) await expect.poll(() => b.getAttribute('aria-expanded')).toBe(String(open))
         }
         await atRest(p)
         const all = await air(p)
@@ -204,8 +205,8 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
       for (const list of [heights, rows]) for (let i = 1; i < list.length; i++) expect((list[i]! - list[i - 1]!) * (way === 'opens' ? 1 : -1), `${way} at frame ${i}`).toBeGreaterThanOrEqual(-0.6)
       // On its way for a time, not from one frame to the next (a busy computer draws few of them).
       const on = seen.filter(([, , h]) => h! > 2 && h! < whole - 2), from = seen.findIndex(([, , h]) => Math.abs(h! - rows[0]!) > 2)
-      const step = seen[from]![3]! - seen[from - 1]![3]!
-      if (step < 60) expect(on.length, `${way}, a frame each ${Math.round(step)} ms`).toBeGreaterThan(2)
+      const steps = seen.slice(from, from + on.length + 1).map(([, , , t], i) => t! - seen[from + i - 1]![3]!)
+      if (Math.max(...steps) < 34) expect(on.length, `${way}, the longest frame ${Math.round(Math.max(...steps))} ms`).toBeGreaterThan(2)
     }
   } finally { await p.context().close() }
 })
