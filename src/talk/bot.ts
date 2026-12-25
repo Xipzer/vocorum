@@ -227,11 +227,12 @@ export class TalkBot {
     const player: AudioPlayer = createAudioPlayer({ behaviors: { maxMissedFrames: 750 } })
     player.on('error', (error) => log('talk: the reply broke off:', error.message))
     connection.subscribe(player)
-    let telling = false
+    // Beside the news of the voice, which must not wait for it. One at a time, always the newest.
+    let shown = Promise.resolve(), telling = false
     const tellOpen = () => {
       if (telling) return
       telling = true
-      room.telling = room.telling.then(() => {
+      shown = shown.then(() => {
         telling = false
         return this.tell('open', { channel_id: threadId, text: loop.sentence })
       })

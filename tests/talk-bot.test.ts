@@ -290,6 +290,7 @@ test('he pauses and goes on before the answer is heard: one message, and only th
     req.on('data', (chunk) => (body += chunk)).on('end', async () => {
       const answer = await fetch(real + req.url, { method: 'POST', headers: { authorization: req.headers.authorization!, 'content-type': 'application/json' }, body })
       const text = await answer.text()
+      if (!req.url!.endsWith('/messages')) return void res.writeHead(answer.status).end(text)
       taken.push(JSON.parse(body).content)
       await wait(700)
       if (taken.at(-1) === 'the red ones' && !lost++) return void res.destroy()
@@ -373,8 +374,10 @@ test('an answer to a turn that was replaced or stopped is shown, never spoken; t
   const slowly = http.createServer((req, res) => {
     let body = ''
     req.on('data', (chunk) => (body += chunk)).on('end', async () => {
-      coming = true
-      await wait(1500)
+      if (req.url!.endsWith('/messages')) {
+        coming = true
+        await wait(1500)
+      }
       const answer = await fetch(real + req.url, { method: 'POST', headers: { authorization: req.headers.authorization!, 'content-type': 'application/json' }, body })
       res.writeHead(answer.status).end(await answer.text())
     })
@@ -826,16 +829,16 @@ test('muting himself sends what he said at once, also in the middle of a sentenc
     expect(await words()).toEqual(before)
     mute(false)
     await wait(200)
-    for (const word of ['Put', 'it', 'on', 'the']) ears!.word(word)
+    for (const word of ['Hang', 'it', 'on', 'the']) ears!.word(word)
     const at = Date.now()
     mute(true)
-    await posted('Put it on the')
+    await posted('Hang it on the')
     expect(Date.now() - at).toBeLessThan(1500)
     mute(false)
     await wait(200)
     says('front page.')
-    await posted('Put it on the front page.')
-    expect((await words()).filter((text) => text.startsWith('Put it on'))).toEqual(['Put it on the front page.'])
+    await posted('Hang it on the front page.')
+    expect((await words()).filter((text) => text.startsWith('Hang it on'))).toEqual(['Hang it on the front page.'])
   } finally {
     await answers(FOOTER)
     await room.leave()
@@ -864,10 +867,10 @@ test('each turn tells that what stands under a line is not said', async () => {
 test('on hold his sentence stays open, muted and past every wait; he sees it, goes on in the same sentence, and it is sent once', async () => {
   const room = await talk()
   const mute = (on: boolean) => room.send({ op: 'state', self_mute: on, self_deaf: false })
-  const mine = async () => (await messages()).filter((m) => m.author.id === t.config.ownerUserId && m.content.startsWith('Paint the')).map((m) => m.content)
+  const mine = async () => (await messages()).filter((m) => m.author.id === t.config.ownerUserId && m.content.startsWith('Varnish the')).map((m) => m.content)
   try {
-    for (const word of ['Paint', 'the']) ears!.word(word)
-    await waitFor(() => room.heard.open.at(-1) === 'Paint the')
+    for (const word of ['Varnish', 'the']) ears!.word(word)
+    await waitFor(() => room.heard.open.at(-1) === 'Varnish the')
     const done = finishes
     room.send({ op: 'keep', on: true })
     mute(true)
@@ -875,15 +878,15 @@ test('on hold his sentence stays open, muted and past every wait; he sees it, go
     // The last word comes only now, and the hearing says that he has finished.
     ears!.word('door')
     for (let i = 0; i < 5; i++) ears!.finished(1)
-    await waitFor(() => room.heard.open.at(-1) === 'Paint the door')
+    await waitFor(() => room.heard.open.at(-1) === 'Varnish the door')
     await wait(5500)
     expect(await mine()).toEqual([])
     room.send({ op: 'keep', on: false })
     mute(false)
     await wait(200)
     says('green.')
-    await posted('Paint the door green.')
-    expect(await mine()).toEqual(['Paint the door green.'])
+    await posted('Varnish the door green.')
+    expect(await mine()).toEqual(['Varnish the door green.'])
     await waitFor(() => room.heard.open.at(-1) === '')
     // Held again and gone: nothing is sent.
     ears!.word('Then')

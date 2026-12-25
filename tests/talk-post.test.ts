@@ -24,7 +24,7 @@ async function room(channel: string) {
     ws.once('unexpected-response', (_req, res) => reject(new Error(String(res.statusCode))))
   })
   const told: unknown[] = []
-  ws.on('message', (data, binary) => { if (!binary && JSON.parse(String(data)).op === 'voice') told.push(JSON.parse(String(data))) })
+  ws.on('message', (data, binary) => { if (!binary && ['voice', 'open'].includes(JSON.parse(String(data)).op)) told.push(JSON.parse(String(data))) })
   return { told, send: (message: object) => ws.send(JSON.stringify(message)), leave: async () => { ws.close(); await closed } }
 }
 
@@ -176,6 +176,21 @@ test('a Talk that reads up to a line says so to the bot of the thread', async ()
     expect(await turn({ line: 'yes' })).toBe(400)
   } finally {
     goes.mockRestore()
+    await r.leave()
+  }
+})
+
+test('what he is saying reaches only the device he talks from, from the Talk bot alone', async () => {
+  const tell = (credential: string, body: object) => fetch(`${t.hub.localUrl}/hub/talk/open`, { method: 'POST', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
+  const r = await room(thread)
+  try {
+    expect(await tell(desk, { channel_id: thread, text: 'Move the' })).toBe(403)
+    expect(await tell(talk, { channel_id: thread })).toBe(400)
+    expect(await tell(talk, { channel_id: otherThread, text: 'Not here' })).toBe(200)
+    expect(await tell(talk, { channel_id: thread, text: 'Move the' })).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(r.told).toEqual([{ op: 'open', text: 'Move the' }])
+  } finally {
     await r.leave()
   }
 })
