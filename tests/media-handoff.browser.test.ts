@@ -608,8 +608,9 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
     }
 
     if (size === 'desktop') continue
+    // A busy line (502 to 504) is no failure: it is asked again quietly (fetchFile in api.ts).
     for (const [kind, code, reason] of [
-      ['expired', 410, /unavailable|not available/i], ['denied', 403, /access/i], ['temporary', 503, /try again/i],
+      ['expired', 410, /unavailable|not available/i], ['denied', 403, /access/i], ['temporary', 500, /try again/i],
       ['empty', 200, /empty|incomplete/i], ['partial', 206, /incomplete/i], ['truncated', 200, /incomplete/i], ['interrupted', 200, /try again/i],
       ['too large', 200, /up to 64 MB. Save this one on a computer/],
     ] as const) test.skipIf(!behaviour || engine !== 'chromium')(`archive download rejects ${kind} bytes before a good retry: ${label}`, async () => {

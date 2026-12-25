@@ -32,9 +32,9 @@ for (const as of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a bot's car
     await row.locator('.embed-media img').waitFor({ state: 'attached' })
     const id = (name: string) => m.attachments.find((a) => a.name === name)!.id
     const ids = (at: string) => row.locator(at).evaluateAll((all) => all.map((el) => /\/attachments\/(\d+)/.exec((el as HTMLImageElement).src)?.[1]))
-    expect(await ids('.embed-media img')).toEqual([id('chart.png')])
-    expect(await ids('.embed-thumb img')).toEqual([id('logo.png')])
-    expect(await ids('.attachments img')).toEqual([id('loose.png')])
+    await expect.poll(() => ids('.embed-media img')).toEqual([id('chart.png')])
+    await expect.poll(() => ids('.embed-thumb img')).toEqual([id('logo.png')])
+    await expect.poll(() => ids('.attachments img')).toEqual([id('loose.png')])
     await expect.poll(() => row.locator('img:not(.avatar)').evaluateAll((all) => all.every((el) => (el as HTMLImageElement).naturalWidth > 0))).toBe(true)
   } finally { await f.stop() }
 }, 60_000)
