@@ -141,3 +141,17 @@ test.skipIf(!ready)('an older app says nothing of the lock, and its page goes on
     expect(await said(p)).not.toHaveProperty('away')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('he writes in the window, so the screen is open, though nobody said that it opened', async () => {
+  const p = await app()
+  try {
+    await screen(p, true)
+    await expect.poll(() => readers(f.demo.website.id)).toBe(0)
+    await p.keyboard.press('Shift')
+    await expect.poll(() => readers(f.demo.website.id)).toBe(1)
+    expect(await said(p)).not.toHaveProperty('away')
+    // The next lock counts again.
+    await screen(p, true)
+    await expect.poll(() => readers(f.demo.website.id)).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

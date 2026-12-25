@@ -20,10 +20,8 @@ function tellTruth() {
   Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => !locked && focused() })
 }
 
-const read = async () => {
-  // Two answers can come in the other order: only the last one asked for is the state now.
-  const mine = ++asks, now = await invoke<boolean>('screen_locked').catch(() => false)
-  if (mine !== asks || now === locked) return
+function say(now: boolean) {
+  if (now === locked) return
   // A window in front loses the focus to the lock and gets it back, with the events of any other window he leaves.
   const left = document.hasFocus()
   locked = now
@@ -32,9 +30,20 @@ const read = async () => {
   for (const f of listeners) f()
 }
 
+const read = async () => {
+  // Two answers can come in the other order: only the last one asked for is the state now.
+  const mine = ++asks, now = await invoke<boolean>('screen_locked').catch(() => false)
+  if (mine === asks) say(now)
+}
+
+// Behind a lock no key and no press reaches this page. One that does says that the word of its opening was lost: without
+// this he would read on, with nothing marked as read and an alert for each message.
+const here = (e: Event) => { if (locked && e.isTrusted) { asks++; say(false) } }
+
 if (!view) void appReady.then(() => {
   if (!appCan('screen-lock')) return
   tellTruth()
   window.addEventListener('vocorum-screen', () => void read())
+  for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, here, { capture: true, passive: true })
   void read()
 })
