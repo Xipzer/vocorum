@@ -1377,10 +1377,10 @@ export class HubStore {
     return new Map((await this.rows('SELECT device_id, made_by FROM pairings WHERE device_id IS NOT NULL AND made_by IS NOT NULL')).map((r) => [String(r['device_id']), String(r['made_by'])]))
   }
 
-  /** Who else was let in on each device: by a code that still opens, or that signed in a device which still is. */
+  /** Who else was let in on each device: by a code that still opens, or that was used by somebody who is still in, on whatever device. */
   async invitedOn(): Promise<Array<{ device: string; userId: string }>> {
-    return (await this.rows(`SELECT DISTINCT p.made_by, p.user_id FROM pairings p JOIN devices m ON m.id = p.made_by LEFT JOIN devices d ON d.id = p.device_id
-      WHERE p.user_id IS NOT NULL AND p.user_id IS NOT m.user_id AND ((p.used_at IS NULL AND p.expires_at > ?) OR (d.id IS NOT NULL AND d.revoked_at IS NULL))`, [Date.now()])).map((r) => ({ device: String(r['made_by']), userId: String(r['user_id']) }))
+    return (await this.rows(`SELECT DISTINCT p.made_by, p.user_id FROM pairings p JOIN devices m ON m.id = p.made_by
+      WHERE p.user_id IS NOT NULL AND p.user_id IS NOT m.user_id AND CASE WHEN p.used_at IS NULL THEN p.expires_at > ? ELSE EXISTS (SELECT 1 FROM devices d WHERE d.user_id = p.user_id AND d.revoked_at IS NULL) END`, [Date.now()])).map((r) => ({ device: String(r['made_by']), userId: String(r['user_id']) }))
   }
 
   async consumePairing(codeHash: string): Promise<boolean> {
@@ -1472,8 +1472,8 @@ export class HubStore {
       await this.db.execute({ sql: 'DELETE FROM sessions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
-      // An invitation of somebody else goes on, and is named (invitedOn).
-      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND user_id IS ? AND used_at IS NULL', args: [device.id, device.userId] })
+      // An invitation of somebody else goes on, and is named (invitedOn). A code for nobody is the owner's, whose device may bear his number.
+      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND (user_id IS NULL OR user_id = ?) AND used_at IS NULL', args: [device.id, device.userId] })
     }
     this.onDevices()
     return devices.map((device) => device.id)

@@ -199,10 +199,20 @@ test('a device that is signed out: its codes for his own devices end, and who wa
   await comes(dan, 'dan@example.test')
   await owner.json(`/client/people/${dan.user.id}/end`, { method: 'POST', json: {} })
   expect((await of()).invited).toEqual(['ANN', 'BEA'])
+  // She is still in, on another device than the one she came with.
+  const [first] = (await hub.store.listDevices()).filter((d) => d.userId === bea.user.id)
+  await hub.store.createDevice('second', bea.user.id)
+  await hub.store.revokeDevice(first!.id)
+  expect((await of()).invited).toEqual(['ANN', 'BEA'])
   // Only on the one it was, and for nobody else to read.
   expect((await owner.json('/client/devices')).devices.filter((d: any) => d.invited && d.name !== 'phone' && d.invited.some((n: string) => /ANN|BEA/.test(n)))).toEqual([])
   const id = (await of()).id
   expect((await owner.fetch(`/client/devices/${id}`, { method: 'DELETE' })).status).toBe(200)
   await expect(new TestDevice(hub).pair(mine.code)).rejects.toThrow()
   expect(await comes(ann, 'ann@example.test')).toBe(ann.user.id)
+  // The browser on the hub's own computer is a device that bears the owner's number; his codes bear none.
+  const local = await hub.store.createDevice('This computer', hub.options.config.ownerUserId)
+  const { code } = await hub.store.createDevicePairing('', { madeBy: local.id })
+  await hub.store.revokeDevice(local.id)
+  await expect(new TestDevice(hub).pair(code)).rejects.toThrow()
 })
