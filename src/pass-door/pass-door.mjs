@@ -17,16 +17,19 @@ const tell = (o) => frame(0, bytes(o))
 let begin
 const begun = new Promise((r) => (begin = r)), heard = { say: () => {}, ask: () => {} }, sockets = new Map()
 let buffer = Buffer.alloc(0)
+// Each in a turn of its own, in order, as in a browser: the road begins to listen for messages only once it has heard that the line is
+// open, and the relay's first one may have come in the same piece.
+const on = (s, what) => setImmediate(() => { const line = sockets.get(s); if (line) what(line) })
 process.stdin.on('data', (chunk) => {
   buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk
   while (buffer.length >= 4 && buffer.length >= 4 + buffer.readUInt32BE(0)) {
     const end = 4 + buffer.readUInt32BE(0), kind = buffer[4], body = buffer.subarray(5, end)
     buffer = buffer.subarray(end)
-    if (kind === 1) { sockets.get(body.readUInt32BE(0))?.take(body.subarray(4)); continue }
+    if (kind === 1) { on(body.readUInt32BE(0), (line) => line.take(body.subarray(4))); continue }
     const m = JSON.parse(text(body))
     if (m.t === 'begin') begin(m)
-    else if (m.t === 'open') sockets.get(m.s)?.opened(m.protocol)
-    else if (m.t === 'shut') sockets.get(m.s)?.closed()
+    else if (m.t === 'open') on(m.s, (line) => line.opened(m.protocol))
+    else if (m.t === 'shut') on(m.s, (line) => line.closed())
     else heard[m.t]?.(m)
   }
 })

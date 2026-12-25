@@ -12,7 +12,8 @@ export async function open({ key, relay }) {
   if (!(await fetch(new Request(new URL('/ping', relay)))).ok || (await fetch('https://example.com/ping').then(() => true, () => false))) throw new Error('the relay’s /ping is answered here, and nothing else')
   const id = crypto.createHash('sha256').update(key).digest('hex'), lines = new Map(), knocks = queue()
   let ws, up, isUp = new Promise((r) => (up = r))
-  const dial = () => { ws = new WebSocket(new URL('/relay', relay.replace(/^http/, 'ws')), ['iroh-relay-v1']); ws.binaryType = 'arraybuffer'; ws.onopen = () => ws.send(JSON.stringify({ me: id })); ws.onclose = () => { for (const l of lines.values()) l.end(); setTimeout(dial, 200) }; ws.onmessage = (e) => { const m = JSON.parse(Buffer.from(e.data).toString()); m.up ? up() : take(m.from, unseal(m.body)) } }
+  // As the real one: the relay speaks first, and it is listened to only some moments after the line has opened.
+  const dial = () => { ws = new WebSocket(new URL('/relay', relay.replace(/^http/, 'ws')), ['iroh-relay-v1']); ws.binaryType = 'arraybuffer'; ws.onopen = async () => { for (let i = 0; i < 9; i++) await null; ws.onmessage = heard }; ws.onclose = () => { for (const l of lines.values()) l.end(); setTimeout(dial, 200) }; const heard = (e) => { const m = JSON.parse(Buffer.from(e.data).toString()); m.hi ? ws.send(JSON.stringify({ me: id })) : m.up ? up() : take(m.from, unseal(m.body)) } }
   const tell = (to, o) => ws.send(JSON.stringify({ to, body: seal(o) }))
   const lineOf = (peer, c, mine) => {
     const asked = queue(), waits = new Map(); let over, n = 0, closed = false; const ended = new Promise((r) => (over = r))

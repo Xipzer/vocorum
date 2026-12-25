@@ -207,14 +207,15 @@ test('one that keeps dying is started ever later, until it has stood for a minut
   } finally { vi.useRealTimers() }
 })
 
-test('the relay goes and comes back', { timeout: 60_000 }, async () => {
+test('the relay goes and comes back', { timeout: 90_000 }, async () => {
   const sam = owner(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
   await mia.ask({ op: 'read' })
   const port = relay.port
   await relay.stop()
   await expect(mia.ask({ op: 'read' })).rejects.toThrow('away')
   relay = await fakeRelay(port)
-  await waitFor(() => relay.here().length === 2, { timeout: 20_000 })
+  // The real road tries ever later, half a minute at most.
+  await waitFor(() => relay.here().length === 2, { timeout: 40_000 })
   expect(await mia.ask({ op: 'read' })).toMatchObject({ ok: true })
 })
 
