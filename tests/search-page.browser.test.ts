@@ -507,26 +507,40 @@ for (const [name, size] of [['a phone', 'phone'], ['the narrowest phone', { widt
     } finally { await p.context().close() }
   }, 90_000)
 
-inBoth('the tabs beside Messages do not move as its count comes, or as he types on', async (app) => {
+inBoth('the tabs stand evenly, make room for the count in one move, and stay as he types on', async (app) => {
   const p = await open('channel', { app })
+  const gaps = () => p.locator('.search-tab').evaluateAll((all) => all.slice(1).map((el, i) => Math.round(el.getBoundingClientRect().left - all[i]!.getBoundingClientRect().right)))
+  const even = async () => { const all = await gaps(); return Math.max(...all) - Math.min(...all) }
+  /** Every place the second tab is drawn at from now on. */
+  const watch = () => p.evaluate(() => {
+    const w = window as unknown as { __at: number[] }, first = !w.__at
+    w.__at = []
+    const look = () => {
+      const at = document.querySelectorAll('.search-tab')[1]!.getBoundingClientRect().left
+      if (at !== w.__at.at(-1)) w.__at.push(at)
+      requestAnimationFrame(look)
+    }
+    if (first) look()
+  })
+  const seen = () => p.evaluate(() => (window as unknown as { __at: number[] }).__at)
   try {
     await p.route('**/client/search*', async (r) => { await new Promise((d) => setTimeout(d, 400)); await r.continue().catch(() => {}) })
     await field(p).fill('flamingo')
     await p.getByRole('tab', { name: 'Messages' }).waitFor()
-    await p.evaluate(() => {
-      const w = window as unknown as { __at: string[] }
-      w.__at = []
-      const look = () => {
-        const at = [...document.querySelectorAll('.search-tab')].slice(1).map((el) => Math.round(el.getBoundingClientRect().left)).join()
-        if (at !== w.__at.at(-1)) w.__at.push(at)
-        requestAnimationFrame(look)
-      }
-      look()
-    })
+    await expect.poll(even).toBeLessThanOrEqual(1)
+    await watch()
     await expect.poll(async () => (await tabs(p))[0]).toBe('Messages (1)')
+    await expect.poll(even).toBeLessThanOrEqual(1)
+    const way = await seen()
+    expect(way.every((at, i) => !i || at >= way[i - 1]!), way.join()).toBe(true)
+    await watch()
     await field(p).fill('flaming')
     await p.waitForTimeout(1500)
-    expect(await p.evaluate(() => (window as unknown as { __at: string[] }).__at)).toHaveLength(1)
+    expect(await seen()).toHaveLength(1)
+    // Where only the tab he is in is asked, Messages has no count, and no hole where one would be.
+    await p.getByRole('tab', { name: 'Files' }).click()
+    await field(p).fill('flam')
+    await expect.poll(even).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 })
 

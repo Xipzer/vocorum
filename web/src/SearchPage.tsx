@@ -406,6 +406,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const [counted, setCounted] = useState<{ query: string; within?: SearchWithin; access?: number; n: string } | null>(null)
   const messagesQuery = text ? scoped(words, 'messages') : ''
   const messagesCount = counted && counted.access === access && counted.query === messagesQuery && counted.within === within ? counted.n : null
+  // While he types on, the tabs beside it keep the room of the last count.
+  const countRoom = messagesCount ?? (tab === 'messages' && counted && counted.access === access ? counted.n : null)
 
   // The field takes focus as search opens, and gives it back to what had it as search goes (the
   // layers' one rule): Escape from a search started in the message box types there again.
@@ -724,8 +726,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             {!desktop && t === 'messages' && messagesCount !== null && <span className="search-tab-count num">{` (${messagesCount})`}</span>}
             <i className="reach" aria-hidden="true" />
           </button>
-          // Its count comes after the words: the tabs beside it stand where they will from the start.
-          return desktop || t !== 'messages' ? button : <span key={t} role="presentation" className="search-tab-room"><span aria-hidden="true">{LABEL[t]} (9999)</span>{button}</span>
+          return desktop || t !== 'messages' ? button : <span key={t} role="presentation" className="search-tab-room">{countRoom !== null && <span aria-hidden="true">{LABEL[t]} ({countRoom})</span>}{button}</span>
         })}
       </div>
       {desktop && <div ref={toolbar} className="search-toolbar">
