@@ -29,15 +29,7 @@ fn clear_old(dir: &std::path::Path, keep: &str) {
 
 #[cfg(desktop)]
 fn folder(home: &Home) -> Option<std::path::PathBuf> {
-  folder_of(&home.app, &home.label)
-}
-
-/// Each hub's films lie by themselves: two hubs may have the same id for two.
-#[cfg(desktop)]
-pub fn folder_of(app: &tauri::AppHandle, page: &str) -> Option<std::path::PathBuf> {
-  use tauri::Manager;
-  let cache = crate::data_dir().or_else(|| app.path().app_cache_dir().ok())?;
-  Some(cache.join(if page == crate::MAIN { "films".into() } else { format!("films-{page}") }))
+  crate::homes::cache_folder(&home.app, crate::homes::FILMS, &home.label)
 }
 
 /// The app starts: nobody may ever press again, so the old copies go here too.

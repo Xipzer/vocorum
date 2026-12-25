@@ -364,6 +364,10 @@ impl Events {
         Ok(token) => self.session(&home, &hub, token).await,
         Err(error) => {
           refused = matches!(error, HubError::Removed(_) | HubError::NotAMember(_));
+          // It may pass, and then this comes from the hub again: what is private does not wait for that.
+          if refused {
+            home.empty();
+          }
           Err(error.message())
         }
       };

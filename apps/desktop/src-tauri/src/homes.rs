@@ -99,6 +99,17 @@ pub fn own(app: &AppHandle) -> Home {
   shell(app).own()
 }
 
+pub const FILMS: &str = "films";
+const PAGES: &str = "pages";
+/// What the app keeps of a hub's files in its cache.
+pub const CACHES: [&str; 2] = [FILMS, PAGES];
+
+/// Each hub's lie by themselves: two hubs may have the same id for two.
+pub fn cache_folder(app: &AppHandle, what: &str, page: &str) -> Option<PathBuf> {
+  let cache = crate::data_dir().or_else(|| app.path().app_cache_dir().ok())?;
+  Some(cache.join(if page == MAIN { what.into() } else { format!("{what}-{page}") }))
+}
+
 #[derive(Clone)]
 pub struct Home(Arc<State>);
 
@@ -133,6 +144,7 @@ impl Home {
       reports: Default::default(),
       uploads: Default::default(),
       pieces: Default::default(),
+      kept: crate::kept::Kept::new(cache_folder(app, PAGES, label)),
       voice: Default::default(),
       sockets: Default::default(),
       workspace: Default::default(),
@@ -394,9 +406,16 @@ impl Home {
       eprintln!("[vocorum] the hub kept the old device {}: {}", hub.config.device_id, error.message());
     }
     drop_keys(&self.dir, &hub.config);
+    self.kept.leave(&hub.config.pairing());
+    self.empty();
+  }
+
+  /// What the hub's files left in this app goes.
+  pub fn empty(&self) {
     #[cfg(desktop)]
     crate::films::forget(self);
     self.pieces.forget();
+    self.kept.empty();
   }
 }
 

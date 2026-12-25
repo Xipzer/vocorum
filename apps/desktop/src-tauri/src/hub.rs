@@ -49,6 +49,11 @@ impl HubConfig {
     self.key_entry.as_deref().unwrap_or(&self.key_id)
   }
 
+  /// This device at this hub, and no other pairing.
+  pub fn pairing(&self) -> String {
+    format!("{}/{}", self.ca_sha256, self.device_id)
+  }
+
   pub fn origin(&self) -> String {
     if self.port == 443 {
       format!("https://{}", self.name)

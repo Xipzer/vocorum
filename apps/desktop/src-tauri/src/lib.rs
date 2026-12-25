@@ -27,6 +27,7 @@ mod lock;
 mod homes;
 mod hubs;
 mod hub;
+mod kept;
 mod page;
 #[cfg(any(target_os = "ios", test))]
 mod parts;
@@ -102,6 +103,7 @@ pub struct State {
   reports: reports::Reports,
   uploads: uploads::Uploads,
   pieces: pieces::Pieces,
+  kept: Arc<kept::Kept>,
   voice: voice::Voice,
   sockets: sockets::Sockets,
   // The hub's workspace port, when it is not the hub's own (workspace.rs); the page passes it on.

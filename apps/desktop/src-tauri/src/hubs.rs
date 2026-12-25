@@ -187,9 +187,8 @@ async fn clear(app: &AppHandle, gone: Vec<One>) {
         done = false;
       }
     }
-    #[cfg(desktop)]
-    if let Some(films) = crate::films::folder_of(app, &format!("hub-{}", one.id)) {
-      done &= !films.exists() || std::fs::remove_dir_all(films).is_ok();
+    for kept in crate::homes::CACHES.iter().filter_map(|what| crate::homes::cache_folder(app, what, &format!("hub-{}", one.id))) {
+      done &= !kept.exists() || std::fs::remove_dir_all(kept).is_ok();
     }
     if !done {
       left.push(one);
