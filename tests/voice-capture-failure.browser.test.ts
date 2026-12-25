@@ -22,7 +22,9 @@ function writeTone(file: string, hz: number) {
   pcm.writeUInt32LE(16, 16); pcm.writeUInt16LE(1, 20); pcm.writeUInt16LE(1, 22)
   pcm.writeUInt32LE(rate, 24); pcm.writeUInt32LE(2 * rate, 28); pcm.writeUInt16LE(2, 32); pcm.writeUInt16LE(16, 34)
   pcm.write('data', 36); pcm.writeUInt32LE(2 * rate, 40)
-  for (let i = 0; i < rate; i++) pcm.writeInt16LE(Math.round(8500 * Math.sin(i * 2 * Math.PI * hz / rate)), 44 + 2 * i)
+  // With pauses, as speech has: the call's noise suppression takes a steady tone for noise and within three seconds
+  // nothing more of it is sent. They are shorter than what the meter below looks at, so a tone is never quiet to it.
+  for (let i = 0; i < rate; i++) pcm.writeInt16LE(i % 4800 < 2880 ? Math.round(8500 * Math.sin(i * 2 * Math.PI * hz / rate)) : 0, 44 + 2 * i)
   fs.writeFileSync(file, pcm)
 }
 
