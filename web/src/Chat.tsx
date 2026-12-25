@@ -4144,7 +4144,7 @@ export function Chat({
               }} onClick={(e) => {
                 if (isDesktop()) return
                 // A direct message: the person's profile, as Discord's (NAV0168); the rest is under its More.
-                if (dm && dmWith && !channel.machine) return setSheet(profileSheet({ user: dmWith }, below(e.currentTarget, 'start'), channel.id))
+                if (dm && dmWith && !channel.machine) return setSheet({ ...profileSheet({ user: dmWith }, below(e.currentTarget, 'start'), channel.id), page: true })
                 // A channel or a thread: its own page, as Discord's (Panels.tsx ChannelPage); the
                 // rest of its options are under More there. Beside its channel (split), its menu. So too for a
                 // guest: members, pins, media and search, all that page has, are not his to read.
