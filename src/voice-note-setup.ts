@@ -31,7 +31,7 @@ const PROGRAMS: Record<string, File> = {
   'darwin-x64': program('macos-x86_64', 'tar.gz', 7_080_771, '5aec456bb39b9cc8a9d3ccd1d7af18bda4682b97446f19ff355281391c582859'),
 }
 /** Tried on a real computer of the kind. */
-const WORKED = ['linux-x64', 'win32-x64']
+const WORKED = ['linux-x64', 'win32-x64', 'darwin-arm64']
 /** 32 languages. A file of numbers: nothing in it runs. Licence OpenMDW 1.1. */
 const MODEL: File = {
   name: 'nemotron-3.5-asr-streaming-0.6b.q8_0.gguf',

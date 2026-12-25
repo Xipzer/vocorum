@@ -79,7 +79,7 @@ in the search box to clear the search.
   When the agent is not working, there are **Send** and **Fork**. Voice notes go the
   same way.
 - A voice note is turned into text by an AI plan that can listen (ChatGPT, or an OpenAI or Gemini key). Without one,
-  **Do it on this computer** under the note does it on the hub's computer from then on (Linux and Windows, 0.8 GB): with NVIDIA's
+  **Do it on this computer** under the note does it on the hub's computer from then on (Linux, Windows and a Mac with Apple silicon, 0.8 GB): with NVIDIA's
   [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) and its
   [Nemotron](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) model, which knows 32 languages. Settings,
   Setup and health takes it away again, and so does `vocorum voice-notes remove`.
