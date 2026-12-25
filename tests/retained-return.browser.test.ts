@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { api, type HubState, type Message } from '../web/src/api.ts'
+import { api, ApiError, type HubState, type Message } from '../web/src/api.ts'
 import * as cache from '../web/src/message-cache.ts'
 import { store } from '../web/src/store.ts'
 
@@ -78,4 +78,24 @@ test.each(['older', 'partial', 'unknown', 'foreign', 'local', 'private', 'pendin
   }
   expect(get).toHaveBeenCalledOnce()
   expect(change).not.toHaveBeenCalled()
+})
+
+// Two places can ask for a chat as the app starts. Only the one whose question was refused knew of it: the other drew
+// the kept page over the refusal, once the device had read it.
+test('a refusal keeps the late kept page away from everyone who asked for the chat', async () => {
+  vi.stubGlobal('window', { setTimeout, clearTimeout })
+  const s = new (store.constructor as new () => typeof store)()
+  s.data.state = { bot: { id: '1' }, me: { id: '2' }, channels: [], guilds: [], threads: [{ id: '8', parent_id: '5', type: 11, permissions: '68608' }] } as unknown as HubState
+  const read = Promise.withResolvers<void>()
+  let has = false
+  vi.spyOn(cache, 'messagesRead').mockResolvedValue(false)
+  vi.spyOn(cache, 'keptRead').mockReturnValue(read.promise)
+  vi.spyOn(cache, 'keptPage').mockImplementation(() => (has ? [row('11', 'Kept')] : undefined))
+  vi.spyOn(api, 'messages').mockRejectedValue(new ApiError(403, 'Missing Access'))
+  s.show('8')
+  await Promise.allSettled([s.loadMessages('8'), s.loadMessages('8')])
+  has = true
+  read.resolve()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(s.data.messages['8']?.list ?? []).toEqual([])
 })

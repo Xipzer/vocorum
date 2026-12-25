@@ -1800,7 +1800,6 @@ class Store {
   // space between them is a gap, which the open chat then loads by itself (fillGap).
   async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
     const epoch = this.accountEpoch
-    let refused = false
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
     // catch-up and the hub's newest page takes the kept page's place without a jump.
@@ -1811,7 +1810,7 @@ class Store {
       // A device slow to read them: the hub is asked meanwhile, and the kept page still shows as soon
       // as it is read, if the hub has not answered by then. Never after the hub said he may not read it.
       if (!read) void keptRead().then(() => {
-        if (!refused && epoch === this.accountEpoch && this.showKept(channelId)) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
+        if (this.refusedIn.get(channelId) !== epoch && epoch === this.accountEpoch && this.showKept(channelId)) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
       })
     }
     const current = this.data.messages[channelId]
@@ -1998,6 +1997,7 @@ class Store {
         if (old.length) void this.readKeptAgain(channelId, old, epoch).catch(() => {})
       }
       this.catchUpOver(channelId)
+      this.refusedIn.delete(channelId)
       this.showWaiting(channelId)
       // Only the reader waits for earlier history (and sees its errors).
       // Other chats can resume as soon as this newest page is current.
@@ -2008,7 +2008,8 @@ class Store {
         earlier.finish(this.loadMessages(channelId, { older: true }))
       }
     } catch (error) {
-      refused = error instanceof ApiError && [401, 403, 404].includes(error.status)
+      const refused = error instanceof ApiError && [401, 403, 404].includes(error.status)
+      if (refused) this.refusedIn.set(channelId, epoch)
       if (retired(true)) return
       const now = this.data.messages[channelId]
       const list = now?.list ?? current?.list ?? []
@@ -2080,6 +2081,8 @@ class Store {
 
 
   private initialPages = new Map<string, AbortController>()
+  /** The chats the hub refused, and for whom (accountEpoch): whoever else asked for one draws no kept page of it either. */
+  private refusedIn = new Map<string, number>()
   private catchUpReads = new Map<string, { connection: number; abort: AbortController }>()
   private refreshAfter = new Set<string>()
   private currentReads = new Map<string, { connection: number; snapshot: number; gap: number; done: Promise<void> }>()
