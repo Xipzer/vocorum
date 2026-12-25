@@ -595,7 +595,7 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Res
     await face.click()
     await page.locator('.talk-screen').waitFor()
   }
-  const says = (text: string) => hub.voice.talkOpen(demo.thread.id, text)
+  const says = (text: string) => hub.voice.openWords(demo.thread.id, text, { talk: true })
   const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent.splice(0).map((x) => JSON.parse(x)))
   await start()
   const hold = page.getByRole('button', { name: 'Hold', exact: true }), resume = page.getByRole('button', { name: 'Resume', exact: true })
@@ -794,7 +794,7 @@ for (const [view, engine] of engines) {
       for (let t = 0; t < end; t += 1000 / 60) {
         for (const a of moves) a.currentTime = t
         const ground = Number(getComputedStyle(el, '::before').opacity)
-        const words = ['.talk-screen-top', '.talk-stage-state', '.talk-stage-words', '.talk-screen-hold', '.talk-screen-controls'].map((w) => Number(getComputedStyle(el.querySelector(w)!).opacity))
+        const words = ['.talk-screen-top', '.talk-stage-state', '.talk-stage-words', '.hold-sentence', '.talk-screen-controls'].map((w) => Number(getComputedStyle(el.querySelector(w)!).opacity))
         if (ground < 0.99 && Math.max(...words) > 0.01) both.push(Math.round(t))
       }
       for (const a of moves) a.currentTime = end - 0.01

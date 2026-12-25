@@ -33,7 +33,7 @@
   }
   .talk-stage-state,
   .talk-stage-words,
-  .talk-screen-hold,
+  .hold-sentence,
   .talk-screen-controls {
     animation: talk-rise var(--move) var(--pop-ease) var(--fast) backwards;
   }
@@ -46,7 +46,7 @@
   &[data-leaving]::before {
     animation: talk-ground-out var(--fast) var(--pop-ease) calc(var(--panel-out) - var(--fast)) both;
   }
-  &[data-leaving] :is(.talk-screen-top, .talk-stage-state, .talk-stage-words, .talk-screen-hold, .talk-screen-controls) {
+  &[data-leaving] :is(.talk-screen-top, .talk-stage-state, .talk-stage-words, .hold-sentence, .talk-screen-controls) {
     animation: talk-words-out calc(var(--panel-out) - var(--fast)) var(--pop-ease) forwards;
   }
   &[data-leaving]:not([data-circle]) .voice-figure {
@@ -119,11 +119,6 @@
   width: min(560px, 100%);
   min-height: 148px;
 }
-/* What he is saying: its last two lines, in the room its three have once it is sent. */
-.talk-stage-words .figure-words.open .figure-tail {
-  height: 40px;
-  margin-bottom: 20px;
-}
 .talk-said {
   white-space: pre-wrap;
 }
@@ -151,15 +146,19 @@
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-/* Hold comes and goes with his open sentence: its row is always there, so nothing else moves. */
-.talk-screen-hold {
+/* Hold comes and goes with his open sentence: its row (HoldSentence.tsx) is always there, so nothing else moves. */
+.hold-sentence {
   flex: none;
   display: grid;
   place-items: center;
   height: 56px;
   margin-top: 4px;
 }
-.talk-screen-hold button {
+/* In a voice room, as far from the buttons under it as on the call screen. */
+.voice-dock-bar .hold-sentence {
+  margin-bottom: 12px;
+}
+.hold-sentence button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -177,10 +176,10 @@
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.talk-screen-hold button:active {
+.hold-sentence button:active {
   background: var(--fill-press);
 }
-.talk-screen-hold button.on {
+.hold-sentence button.on {
   background: var(--accent);
   color: var(--accent-ink, #fff);
 }

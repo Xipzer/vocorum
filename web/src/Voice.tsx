@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { noChat } from './chat-open.ts'
 import { Avatar } from './Avatar.tsx'
 import { CallBubble } from './CallBubble.tsx'
+import { HoldSentence } from './HoldSentence.tsx'
 import type { Channel, HubState, VoiceState } from './api.ts'
 import { E } from './emoji.tsx'
 import { Icon } from './icons.tsx'
@@ -342,6 +343,8 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
       )}
       {(voice.channelId === channel.id || !voice.channelId) && <FormError className="voice-error">{voice.error}</FormError>}
       <div className="voice-dock-bar">
+        {/* A room an extension knows keeps the row's place always; any other has it from the first word a bot there tells until the last bot leaves. */}
+        {(own || (here && voice.opens)) && <HoldSentence open={here ? voice.open : null} box={own?.box} />}
         <Controls state={state} channel={channel} here={here} chat={pane && { open: chatOpen, toggle: () => showChat(!chatOpen) }} />
       </div>
       </div>

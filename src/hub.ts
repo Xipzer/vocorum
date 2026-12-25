@@ -313,6 +313,10 @@ export class Hub {
   botTokensOf(userId: string): string[] {
     return [...this.botUsers].filter(([token, user]) => user === userId && this.activeBotTokens.has(token)).map(([token]) => token)
   }
+  // The bots with their own user in this voice room now, by their gateway token.
+  botTokensIn(channelId: string): Set<string> {
+    return new Set(this.twin.voiceStates().filter((s) => s.channel_id === channelId).flatMap((s) => this.botTokensOf(s.user_id)))
+  }
   // The hub's guilds (spaces), primary first. Refreshed on start and reload.
   guilds: GuildRow[] = []
   private pendingHomeId?: string
@@ -1252,10 +1256,12 @@ export class Hub {
           return sendJson(res, 200, {})
         }
         if (pathname === '/hub/talk/open' && req.method === 'POST') {
-          if (machine !== TALK_MACHINE) throw new HttpError(403, 'Only the Talk bot hears a talk')
-          const { channel_id, text } = await readJson<{ channel_id?: unknown; text?: unknown }>(req)
-          if (typeof channel_id !== 'string' || typeof text !== 'string') throw new HttpError(400, 'channel_id and text')
-          this.voice.talkOpen(channel_id, text)
+          const { channel_id, text, user_id } = await readJson<{ channel_id?: unknown; text?: unknown; user_id?: unknown }>(req)
+          if (typeof channel_id !== 'string') throw new HttpError(400, 'channel_id and text')
+          const talks = machine === TALK_MACHINE
+          if (!talks && !this.botTokensIn(channel_id).has(botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, '')))) throw new HttpError(403, 'Only a bot in this voice channel hears what is said there')
+          if (typeof text !== 'string' || (user_id !== undefined && typeof user_id !== 'string')) throw new HttpError(400, 'channel_id and text, and user_id where it is told')
+          this.voice.openWords(channel_id, text, { talk: talks, userId: user_id })
           return sendJson(res, 200, {})
         }
         if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))

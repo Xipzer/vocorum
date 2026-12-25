@@ -75,7 +75,7 @@ export class VoiceSpeed {
 
   /** Somebody in this room can change the pace. */
   private can(c: SpeedListener): boolean {
-    return (c.talk && this.talkCan) || (this.listeners.get(c)?.bot ?? null) !== null
+    return (c.talk && this.talkCan) || (this.enabled && (this.listeners.get(c)?.bot ?? null) !== null)
   }
 
   private async load(userId: string) {
@@ -138,30 +138,23 @@ export class VoiceSpeed {
     if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ op: 'speed', rate: s.rate, hold_rate: s.hold_rate, hold: s.hold }))
   }
 
-  // The bots with their own user in his room now, by their gateway token.
-  private botsIn(c: SpeedListener): Set<string> {
-    const tokens = new Set<string>()
-    for (const s of this.hub.twin.voiceStates()) {
-      if (s.channel_id !== c.channelId || s.user_id === c.userId) continue
-      for (const token of this.hub.botTokensOf(s.user_id)) tokens.add(token)
-    }
-    return tokens
-  }
-
   // Each bot in his room has his state as it is now; a held state is said again (`again`).
   private sync(c: SpeedListener, again = false) {
     const told = this.listeners.get(c)
     if (!told) return
-    const bots = this.botsIn(c)
-    if (this.enabled && bots.size) {
+    const bots = this.hub.botTokensIn(c.channelId)
+    if (bots.size) {
       const first = told.bot === null
       told.bot = performance.now()
       if (first) this.tellClient(c)
     } else if (told.bot !== null && performance.now() - told.bot >= GONE_MS) {
       told.bot = null
-      if (!this.can(c)) {
+      const open = c.ws.readyState === c.ws.OPEN
+      // Nor does anyone hear a sentence of his that he could hold (voice.ts openWords).
+      if (open && !c.talk) c.ws.send(JSON.stringify({ op: 'open', text: null }))
+      if (this.enabled && !this.can(c)) {
         told.hold = false
-        if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ op: 'speed', rate: null }))
+        if (open) c.ws.send(JSON.stringify({ op: 'speed', rate: null }))
       }
     }
     if (!this.can(c)) return

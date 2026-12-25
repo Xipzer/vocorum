@@ -176,7 +176,7 @@ test.skipIf(!ready)('one button: each press is the next speed and is kept, hold 
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['1.5×', '1.75×'])
 
   // With Hold above and Stop beside it the row stays one line within the screen.
-  await expect.poll(() => (hub.voice.talkOpen(demo.thread.id, 'Move the opening hours up, and then I think we'), screen.getByRole('button', { name: 'Hold', exact: true }).count())).toBe(1)
+  await expect.poll(() => (hub.voice.openWords(demo.thread.id, 'Move the opening hours up, and then I think we', { talk: true }), screen.getByRole('button', { name: 'Hold', exact: true }).count())).toBe(1)
   for (const [name, width, height] of [['small phone', 320, 568], ['iphone', 375, 812], ['ipad', 834, 1194], ['computer', 1280, 800]] as const) {
     await page.setViewportSize({ width, height })
     const boxes = await screen.locator('.talk-screen-controls > button').evaluateAll((all) => all.map((el) => { const { x, y, width, height } = el.getBoundingClientRect(); return { x, y, width, height } }))

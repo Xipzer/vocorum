@@ -41,8 +41,9 @@ export type ClientExtension = {
   ownerOnly?: boolean
   // A hook: a voice room this extension knows as its own gets its stage in place of the tiles and,
   // if it has one, its chat in the room's chat pane, and with `bubble` its call floats on phones
-  // as a face rather than the pill; null for any other room.
-  useVoiceRoom?: (props: { channel: Channel; state: HubState; here: boolean }) => { stage: ReactNode; chat?: ReactNode; bubble?: CallBubbleSpec } | null
+  // as a face rather than the pill; null for any other room. `box`: the message box (Composer's
+  // channelId) his held words go to when he leaves instead of going on; without it the room's own.
+  useVoiceRoom?: (props: { channel: Channel; state: HubState; here: boolean }) => { stage: ReactNode; chat?: ReactNode; bubble?: CallBubbleSpec; box?: string } | null
   Page?: (props: { onMenu: () => void; onOpen: (id: string) => void }) => ReactNode
   // A hook: the agent the page belongs to (its machine's name), if any. Services then offers that
   // agent's own, as a machine's direct messages do.

@@ -104,6 +104,15 @@
   height: 60px;
   color: var(--text-muted);
 }
+/* What he is saying and has not sent: its last two lines, in the room both have once it is sent. */
+.figure-words.open {
+  align-content: start;
+  min-height: 148px;
+}
+.figure-words.open .figure-tail {
+  height: 40px;
+  margin-bottom: 20px;
+}
 .figure-tail[data-fade] {
   mask-image: linear-gradient(transparent -18px, black 12px);
 }

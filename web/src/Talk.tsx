@@ -20,8 +20,9 @@ import { usePicture } from './picture.ts'
 import { leave as leaveLayer } from './text.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
+import { HoldSentence } from './HoldSentence.tsx'
 import { wordsInto } from './outbox.ts'
-import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setHold, setMute, useVoice, type VoiceUi } from './voice.ts'
+import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -274,14 +275,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         <Words view={view} agent={call.agentName} />
         <Spoken view={view} agent={call.agentName} />
       </div>
-      <div className="talk-screen-hold">
-        {voice.open && (
-          <button className={voice.open.held ? 'on' : undefined} onClick={() => setHold(!voice.open!.held)}>
-            <Icon name={voice.open.held ? 'play' : 'pause'} size={22} />
-            {voice.open.held ? 'Resume' : 'Hold'}
-          </button>
-        )}
-      </div>
+      <HoldSentence open={voice.open} />
       <div className="talk-screen-controls">
         <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
         <HoldButton action={speaker} />

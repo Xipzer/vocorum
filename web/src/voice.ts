@@ -38,6 +38,8 @@ export type VoiceUi = {
   talkEnded: string | null
   // What he has said that is not sent yet, as the agent hears it, and whether he holds it open. Null while there is nothing.
   open: { text: string; held: boolean } | null
+  // Someone in this call tells it (a talk's bot, or a bot in the voice room that can).
+  opens: boolean
   // How fast the agent talks to him: his speed, the speed while he holds, and whether he holds
   // one. Null until the hub says that this agent's can be changed, so no control shows before.
   speed: { rate: number; holdRate: number; hold: boolean } | null
@@ -65,6 +67,7 @@ let ui: VoiceUi = {
   person: false,
   talkEnded: null,
   open: null,
+  opens: false,
   speed: null,
 }
 const listeners = new Set<() => void>()
@@ -140,9 +143,12 @@ function callClosed(e: Closed, opened: boolean): string | null {
 }
 
 // On hold the microphone is off and his sentence stays open: nothing is sent until he goes on and ends it. However
-// the hold ends else (he stops, the line drops, the app is closed), his words go into the thread's message box (Talk.tsx).
-export function setHold(on: boolean) {
+// the hold ends else (he stops, the line drops, the app is closed), his words go into the message box of the thread or
+// the room, or into `box` (Talk.tsx).
+let heldBox: string | null = null
+export function setHold(on: boolean, box?: string) {
   if (!ui.open || ui.open.held === on || session?.ws.readyState !== WebSocket.OPEN) return
+  if (on) heldBox = box ?? ui.channelId
   set({ open: { ...ui.open, held: on }, mute: on, ...(!on && { deaf: false }) })
   session.mix.gain.value = ui.deaf ? 0 : 1
   keepHeld()
@@ -160,7 +166,7 @@ function keepHeld() {
     void navigator.locks?.request(key, () => over).catch(() => {})
   }
   try {
-    if (ui.open?.held) localStorage.setItem(key, JSON.stringify({ channelId: ui.channelId, text: ui.open.text }))
+    if (ui.open?.held) localStorage.setItem(key, JSON.stringify({ channelId: heldBox, text: ui.open.text }))
     else localStorage.removeItem(key)
   } catch { /* no room: this page has it */ }
   if (!ui.open?.held) release()
@@ -189,13 +195,13 @@ function sendState() {
   if (session?.ws.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ op: 'state', self_mute: ui.mute || ui.listenOnly, self_deaf: ui.deaf }))
 }
 
-// In a talk, muting says "that is all" (src/talk/loop.ts mute): the sound of his last word is still on its way
-// through the microphone and the encoder as he presses, and goes out before the word that he is muted.
+// In a talk, muting says "that is all" (src/talk/loop.ts mute), and Hold mutes in any call: the sound of his last word
+// is still on its way through the microphone and the encoder as he presses, and goes out before the word that he is muted.
 const LAST_SOUND_MS = 120
 let soundUntil = 0
 const silent = () => ui.listenOnly || (ui.mute && performance.now() >= soundUntil)
 function tellMute() {
-  soundUntil = ui.talk && ui.mute && session?.capture ? performance.now() + LAST_SOUND_MS : 0
+  soundUntil = (ui.talk || ui.open?.held) && ui.mute && session?.capture ? performance.now() + LAST_SOUND_MS : 0
   if (soundUntil) setTimeout(lastSoundIsOut, LAST_SOUND_MS)
   else sendState()
 }
@@ -401,10 +407,10 @@ export function leave() {
     stopOutput(s)
   }
   // A hold the call ends first: muted again, as he left it. A talk opened live: the bar goes back
-  // to this device's own choice.
-  const mute = ui.talk || ui.person ? savedMute() : held || ui.mute
+  // to this device's own choice, and so after Hold.
+  const mute = ui.talk || ui.person || ui.open?.held ? savedMute() : held || ui.mute
   held = false
-  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, open: null, talk: false, person: false, mute })
+  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, open: null, opens: false, talk: false, person: false, mute })
   background(null)
   pressed = null
   untold = false
@@ -637,7 +643,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string }
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null }
         // The last agent has left the room: people alone have no speed.
         if (msg.op === 'speed' && msg.rate === null) {
           pressed = null
@@ -650,10 +656,13 @@ export async function join(channelId: string, meId: string, live?: { title: stri
           untold = false
           if (pressed === null) set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false } })
         }
-        if (msg.op === 'open') {
+        // The last agent has left the room: people alone have no sentence to hold. What he held goes into his message
+        // box, and as others may hear him he stays muted.
+        if (msg.op === 'open' && msg.text === null) set({ open: null, opens: false })
+        else if (msg.op === 'open') {
           // His turn ended as he pressed Hold: it is sent, nothing is held, and he is not left muted.
           if (!msg.text) setHold(false)
-          set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null })
+          set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null, opens: true })
           if (ui.open?.held) keepHeld()
         }
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })

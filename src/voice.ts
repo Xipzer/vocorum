@@ -5,12 +5,12 @@
 // the twin's voice server (whose frames come back the same way). Nothing is
 // recorded. Speaking indicators come from the audio itself.
 //
-// Client to hub: text {op:'state', self_mute, self_deaf} and, in a talk, {op:'seen', ids} (hasRead) and {op:'keep', on}
-// (he holds his sentence open); binary: one byte
+// Client to hub: text {op:'state', self_mute, self_deaf}, {op:'keep', on} (he holds his sentence open: tellHold) and, in a
+// talk, {op:'seen', ids} (hasRead); binary: one byte
 // format (0: an Opus packet, 48 kHz mono 20 ms; 1: 20 ms of PCM s16le 48 kHz
 // mono, which the hub encodes), then the payload.
 // Hub to client: text {op:'speaking', user_id, speaking}, {op:'error',
-// message} and, in a talk, {op:'voice', user_id, voice} (talkVoice) and {op:'open', text} (talkOpen); binary: one byte length of the speaker's user id, the id in
+// message}, {op:'open', text} (openWords; null: the last bot has left) and, in a talk, {op:'voice', user_id, voice} (talkVoice); binary: one byte length of the speaker's user id, the id in
 // ASCII, then one Opus packet.
 //
 // A direct message (/client/voice?channel=<dm>) is a room for its two people. It has no guild, and
@@ -70,6 +70,8 @@ type Connection = {
   selfDeaf: boolean
   canSpeak: boolean
   talk: boolean
+  // He holds his sentence open in a voice channel (a talk's bot leaves with him).
+  holds: boolean
   // When he last heard another here, or somebody came or went, himself too (the monotonic clock).
   company: number
   encoder: Opus | null
@@ -104,7 +106,7 @@ export class VoiceRooms {
   // The gateway connections of the Talk bot (the machine named "talk", as live-runs.ts answers it).
   private talkTokens(): ReadonlySet<string> {
     const tokens = new Set<string>()
-    for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === 'talk') tokens.add(token)
+    for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) tokens.add(token)
     return tokens
   }
 
@@ -138,18 +140,17 @@ export class VoiceRooms {
   /** What the Talk bot's voice does as he speaks over it: `low` while it may be only an "mhm", `full` again, or `cut`,
    *  and then his device lets go of the sound that waits there. It comes after that sound, on the same socket. */
   talkVoice(channelId: string, voice: 'low' | 'full' | 'cut') {
-    this.tellTalker(channelId, { op: 'voice', user_id: this.talkBot, voice })
-  }
-
-  /** What he has said that is not sent yet, for his eyes alone: it is kept nowhere. */
-  talkOpen(channelId: string, text: string) {
-    this.tellTalker(channelId, { op: 'open', text })
-  }
-
-  private tellTalker(channelId: string, message: object) {
     const room = this.talkRooms.get(channelId)
     const c = room && this.byUser.get(room.userId)
-    if (this.talkBot && c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify(message))
+    if (this.talkBot && c?.talk && c.channelId === channelId) c.ws.send(JSON.stringify({ op: 'voice', user_id: this.talkBot, voice }))
+  }
+
+  /** What he has said that is not sent yet, for his eyes alone: it is kept nowhere. Without `userId` it is told only
+   *  where nobody else is there who may have said it. */
+  openWords(channelId: string, text: string, { talk, userId }: { talk: boolean; userId?: string }) {
+    const there = [...this.connections].filter((c) => c.guildId && c.channelId === channelId && c.talk === talk && this.byUser.get(c.userId) === c)
+    const c = userId === undefined ? there.length === 1 && there[0] : there.find((c) => c.userId === userId)
+    if (c) c.ws.send(JSON.stringify({ op: 'open', text }))
   }
 
   start() {
@@ -252,7 +253,7 @@ export class VoiceRooms {
         canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
       }
       const guildId = channel.guildId
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
       socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : status === 409 ? 'Conflict' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
@@ -266,6 +267,7 @@ export class VoiceRooms {
       this.byUser.delete(c.userId)
       this.connections.delete(previous)
       this.companyIn(previous.channelId)
+      this.endHold(previous)
       previous.encoder?.delete()
       previous.ws.close(4000, 'Moved to another voice connection')
     }
@@ -278,10 +280,9 @@ export class VoiceRooms {
       this.setSpeaking(c.userId, previous.channelId, false)
       if ((previous.guildId ?? previous.channelId) !== (c.guildId ?? c.channelId)) this.publish(previous, null)
     }
-    if (c.talk) {
-      this.openTalk(c)
-      this.tellHold(c, false, true)
-    }
+    if (c.talk) this.openTalk(c)
+    // Whatever a bot there did not hear the end of.
+    this.tellHold(c, false, true)
     debug(c, `joined channel ${c.channelId}`)
     void this.publish(c)
     void this.speed.joined(c).catch((error) => console.error('[voice]', error))
@@ -304,6 +305,7 @@ export class VoiceRooms {
     c.encoder?.delete()
     c.encoder = null
     this.speed.left(c)
+    this.endHold(c)
     // He is out before his room closes, so that leaving is told only to whom the room was.
     if (this.byUser.get(c.userId) === c) {
       this.byUser.delete(c.userId)
@@ -354,8 +356,16 @@ export class VoiceRooms {
     void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId, ...(channelId && { selfMute: c.selfMute, selfDeaf: c.selfDeaf }) }).catch((error) => console.error('[voice]', error))
   }
 
+  // To the bot that hears him: the Talk bot, or those with their own user in his voice channel. `fresh`: what he left
+  // open before is in his message box, or gone. None is ever in a direct message.
   private tellHold(c: Connection, on: boolean, fresh = false) {
-    for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, user_id: c.userId, on, ...(fresh && { fresh }) })
+    if (!c.guildId) return
+    c.holds = on && !c.talk
+    for (const token of c.talk ? this.talkTokens() : this.hub.botTokensIn(c.channelId)) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, user_id: c.userId, on, ...(fresh && { fresh }) })
+  }
+
+  private endHold(c: Connection) {
+    if (c.holds) this.tellHold(c, false, true)
   }
 
   private control(c: Connection, text: string) {
@@ -371,9 +381,9 @@ export class VoiceRooms {
       if (room && Array.isArray(message.ids)) for (const id of message.ids.slice(0, 100)) if (typeof id === 'string' && /^\d{1,20}$/.test(id) && room.seen.size < 1000) room.seen.add(id)
       return
     }
-    // Hold: the Talk bot keeps his sentence open (src/talk/loop.ts). Not `hold`, which is the speed's.
+    // Hold: the bot keeps his sentence open (src/talk/loop.ts). Not `hold`, which is the speed's.
     if (message.op === 'keep') {
-      if (c.talk && this.byUser.get(c.userId) === c) this.tellHold(c, message.on === true)
+      if (this.byUser.get(c.userId) === c) this.tellHold(c, message.on === true)
       return
     }
     if (message.op !== 'state') return

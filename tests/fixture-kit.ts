@@ -6,6 +6,7 @@
 //   fixture.apply     "1": the edition renames, recording `window.fixtureApplied`
 //   fixture.bubble    a voice room's id: the extension owns that room and floats its call as a face,
 //                     whose level is `window.fixtureLevel` (a slow pulse while unset)
+//   fixture.box       the message box that room's held words go to (a channel's id)
 //   fixture.needs     how many items it holds for him (its Inbox count)
 //   fixture.around    "1": that room draws round its face itself (a dashed circle) in place of the ring
 // `window.fixtureAsked` and `window.fixtureAborted` count the suggestions asked for and aborted.
@@ -27,6 +28,7 @@ export const fixture = {
   useInboxCount: () => Number(get('fixture.needs') || 0),
   useVoiceRoom: ({ channel }) => get('fixture.bubble') === channel.id ? {
     stage: createElement('div', { className: 'fixture-stage' }, 'Assistant room'),
+    box: get('fixture.box') ?? undefined,
     bubble: { image: FACE, label: 'Assistant', level: () => window.fixtureLevel ?? 0.5 + 0.5 * Math.sin(performance.now() / 260), ...(get('fixture.around') === '1' && { around: createElement('span', { className: 'fixture-around', style: { position: 'absolute', inset: 0, border: '2px dashed #3ad', borderRadius: '50%' } }) }) },
   } : null,
   renamer: {
