@@ -973,7 +973,7 @@ export class ClientApi {
     if (method === 'POST' && pathname === '/client/uploads/parts') {
       const asked = new URL(req.url ?? '/', 'http://x').searchParams
       const size = asked.get('size') ?? req.headers['x-size'], voice = spokenOf(asked.get('voice'), asked.get('durationSecs'), asked.get('waveform'))
-      return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req), ...(voice && { voice, type: String(req.headers['content-type'] || 'application/octet-stream') }) }))
+      return send(200, await this.hub.attachments.parts.begin({ device: device.id, hubOwner: this.hub.access.isHubOwner(v.userId), key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req), ...(voice && { voice, type: String(req.headers['content-type'] || 'application/octet-stream') }) }))
     }
     if ((params = match('/client/uploads/parts/:id', pathname)) && method === 'PUT') {
       const asked = new URL(req.url ?? '/', 'http://x').searchParams, at = asked.get('at') ?? ''

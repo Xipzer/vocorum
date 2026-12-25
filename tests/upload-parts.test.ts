@@ -7,7 +7,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { backup } from '../src/backup.ts'
 import { UploadParts } from '../src/upload-parts.ts'
-import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { LOGIN, memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let device: TestDevice, other: TestDevice
@@ -217,6 +217,10 @@ test('a file the disk has no room for is refused before its first byte, with the
     const no = await begin('draft:room-2')
     expect(no.status).toBe(413)
     expect(await no.text()).toMatch(/short of space: this file needs 3 MB, and 1 MB can be used/)
+    // Another person hears that it does not fit, not how much there is.
+    const { device: sam } = await memberDevice(t.hub, 'sam')
+    const his = await begin('draft:room-2', file.length, sam)
+    expect([his.status, await his.text()]).toEqual([413, expect.stringMatching(/no room for this file of 3 MB\. Whoever runs the hub/)])
     expect(await of(begin('draft:room-1'))).toMatchObject({ status: 200, have: 2_500_000 })
     // Less than the hub keeps for itself: what is here whole only has to be finished.
     spy.mockResolvedValue({ ...disk, bsize: 1, bavail: 5_000_000 } as never)
