@@ -1897,6 +1897,11 @@ select.settings-input {
   color: var(--text-faint);
   transition: background var(--fast), color var(--fast);
 }
+/* A finger: 40 by 32 drawn and 44 tall to the touch, for they stand side by side and one of them takes a right away. */
+@media (pointer: coarse) {
+  .settings-tri button { position: relative; width: 40px; height: 32px; }
+  .settings-tri button::before { content: ''; position: absolute; inset: -6px 0; }
+}
 @media (hover: hover) {
   .settings-tri button:hover:not(:disabled):not(.on) {
     color: var(--text);

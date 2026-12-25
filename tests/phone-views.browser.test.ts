@@ -71,3 +71,25 @@ test.skipIf(!behaviour)('small controls answer a finger 44 tall: a forum\'s tags
     for (const i of [0, 1]) expect(await tall(views.nth(i)), 'a view of Usage').toBeGreaterThanOrEqual(42)
   } finally { await p.context().close() }
 }, 90_000)
+
+const channelPage = async (p: Page, channelId: string, page: string) => {
+  await f.go(p, `#/c/${channelId}`)
+  await p.locator('.chat-title').tap()
+  await p.locator('.channel-panel').getByRole('button', { name: /^Edit/ }).tap()
+  await p.locator('.settings-phone-row', { hasText: page }).tap()
+}
+test.skipIf(!behaviour)('a permission\'s three answers are each a finger wide and tall', async () => {
+  const p = await phone()
+  try {
+    await channelPage(p, f.demo.website.id, 'Permissions')
+    const answers = p.locator('.settings-tri').first().getByRole('radio')
+    await answers.first().waitFor()
+    await p.waitForTimeout(500)
+    for (let i = 0; i < 3; i++) {
+      expect((await box(answers.nth(i))).width, `answer ${i}`).toBeGreaterThanOrEqual(40)
+      expect(await tall(answers.nth(i)), `answer ${i}`).toBeGreaterThanOrEqual(44)
+    }
+    const row = p.locator('.settings-item', { has: p.locator('.settings-tri') }).first(), room = await box(row)
+    expect((await box(answers.last())).right).toBeLessThanOrEqual(room.right)
+  } finally { await p.context().close() }
+}, 60_000)
