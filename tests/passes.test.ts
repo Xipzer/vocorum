@@ -85,7 +85,7 @@ test('pasted once: the friend’s agent reads this thread, and the link is nowhe
     const bytes = fs.readFileSync(path.join(s.t.paths.root, file))
     expect([file, bytes.includes(code), bytes.includes(secret.toString('base64url')), bytes.includes(secret)]).toEqual([file, false, false, false])
   }
-  expect(relay.carried()).not.toMatch(/4100|Login page/)
+  expect(/4100|Login page/.test(relay.carried())).toBe(false)
   expect((await mia.owner.json('/client/state')).passes).toMatchObject({ [p.id]: { name: 'Login page', owner: 'Sam', state: 'open' } })
 })
 
@@ -290,6 +290,9 @@ test('used at the end of its first day, it still lasts a day', { timeout: 60_000
   const change = (ends_at: number) => post(sam.owner, `/client/passes/${pass.id}`, { ends_at }, 'PATCH')
   expect((await change(used.used_at + 30 * day)).status).toBe(200)
   expect((await change(used.used_at + 31 * day)).status).toBe(400)
+  // Ten may be alive at a time.
+  expect((await sam.owner.fetch(`/client/passes/${pass.id}`, { method: 'DELETE' })).status).toBe(204)
+  await read(mia, chat, n)
 })
 
 test('only the owner makes and uses one; his own link is just his thread', { timeout: 60_000 }, async () => {

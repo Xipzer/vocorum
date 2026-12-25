@@ -3,7 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, expect, test, vi } from 'vitest'
 import { endLeft, endLocked, judge, keysForAll, macProfile, proveLock, startLocked, SYSTEM } from '../src/pass-lock.ts'
 import { PassRoad, type Answer, type RoadOptions, type RoadState } from '../src/pass-road.ts'
 import { waitFor } from './helpers.ts'
@@ -12,6 +12,7 @@ import { fakeRelay, passFolders } from './pass-kit.ts'
 const folders = passFolders(), roads: PassRoad[] = []
 let relay = await fakeRelay()
 afterEach(async () => { await Promise.all(roads.splice(0).map((r) => r.stop())) })
+afterAll(async () => { await relay.stop(); folders.clean() })
 const road = (o: Partial<RoadOptions>) => { const states: RoadState[] = [], r = new PassRoad({ dir: folders.dir, keep: folders.keep, relay: relay.url, key: crypto.randomBytes(32), state: (s) => states.push(s), ...o }); roads.push(r); r.start(); return Object.assign(r, { states }) }
 const up = (r: PassRoad & { states: RoadState[] }) => waitFor(() => r.states.includes('online') && r.id, { timeout: 20_000 }) as Promise<string>
 const SECRET = 'only-once'
@@ -175,8 +176,8 @@ test('a friend’s hub is let in with the secret, once, and asks', { timeout: 40
   expect(sam.seen.map((s) => s.q)).toEqual([{ op: 'open', secret: SECRET, calls: 'Mia' }, { op: 'read', before: '5' }])
   expect(sam.seen[0]!.by).toBe(mia.id)
   // What the relay carried: neither the secret nor a word, and only over the one address.
-  expect(relay.carried()).toContain(mia.id)
-  expect(relay.carried()).not.toMatch(/only-once|heard|Mia/)
+  expect(relay.saw(mia.id!)).toBe(true)
+  expect(/only-once|heard|Mia/.test(relay.carried())).toBe(false)
   expect(new Set(relay.paths)).toEqual(new Set(['/relay']))
 })
 

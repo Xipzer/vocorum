@@ -43,7 +43,7 @@ async function realRelay(port: number) {
   const at = await listen(tap, port)
   return {
     url: `http://127.0.0.1:${at}`, port: at, paths, here: () => [...open].map((_, i) => String(i)), log: () => log,
-    carried: () => { const all = Buffer.concat(passed); return `${all.toString('latin1')}\n${all.toString('hex')}` },
+    carried: () => Buffer.concat(passed).toString('latin1'), saw: (id: string) => Buffer.concat(passed).includes(Buffer.from(id, 'hex')),
     async stop() { program.kill('SIGKILL'); for (const c of open) c.destroy(); await new Promise((r) => tap.close(r)); fs.rmSync(root, { recursive: true, force: true }) },
   }
 }
@@ -67,7 +67,7 @@ export async function fakeRelay(port = 0) {
     })
   })
   const at = (server.address() as net.AddressInfo).port
-  return { url: `http://127.0.0.1:${at}`, port: at, paths, carried: () => carried, here: () => [...who.keys()], async stop() { for (const ws of all) ws.terminate(); await new Promise((r) => server.close(r)) } }
+  return { url: `http://127.0.0.1:${at}`, port: at, paths, carried: () => carried, saw: (id: string) => carried.includes(id), here: () => [...who.keys()], async stop() { for (const ws of all) ws.terminate(); await new Promise((r) => server.close(r)) } }
 }
 
 /** A made-up model: keeps every request it was sent, and says what `say` returns. */
