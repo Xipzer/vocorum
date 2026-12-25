@@ -48,6 +48,13 @@ const fenced = (unit: string, start: string, end: string, kind = 'log') => fill(
 
 const hostile: Record<string, Shape> = {
   'ordinary text': fill('The quick brown fox jumps over the lazy dog.\n', '', ''),
+  'values before their names': fill('"value": "x1y2z3w4", "type": "a", '),
+  'values with fields under them': fill('value: x1y2z3w4\ntype: a\n'),
+  'many values on one line': fill('value: 0 } '),
+  'words that are something': fill('x1y2z3w4 is the '),
+  'variables in quotes that never close': fill('-e "API_TOKEN=x y '),
+  'inputs that never name themselves': fill('<input value="x" '),
+  'a password of words, line after line': fill('password: blue horse 7\n', '', ''),
   'one line of spaces': fill(' '),
   'one line of tabs': fill('\t'),
   'spaces and tabs in turn': fill(' \t'),

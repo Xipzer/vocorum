@@ -700,7 +700,7 @@ const LOGIN = new RegExp(`(?:${[
   `\\bopenssl[ \\t]${GAP}-(?:k|K)[ \\t]{1,8}(?=\\S)`, `\\bgh[ \\t]secret[ \\t]set[ \\t]${GAP}(?:-b|--body)[ \\t=]{1,8}(?=\\S)`,
 ].join('|')})`, 'g')
 // echo x | docker login --password-stdin.
-const PIPED = /\b(?:echo[ \t]{1,8}(?:-n[ \t]{1,8})?|printf[ \t]{1,8}(?:(["']?)%[^\s"']{1,8}\1[ \t]{1,8})?)(?=[^\n|]{1,400}\|[^\n]{0,200}(?:--(?:[\w-]{1,40}-)?stdin|--with-token|\bsudo[ \t](?:[^\n|]{0,80}[ \t])?-S|\bchpasswd)\b)/g
+const PIPED = /\b(?:echo[ \t]{1,8}(?:-n[ \t]{1,8})?|printf[ \t]{1,8}(?:(["']?)%[^\s"']{1,8}\1[ \t]{1,8})?)(?=[^\n|]{1,400}\|[^\n]{0,200}(?:--(?:[\w-]{1,40}-)?stdin|--with-token|\bsudo[ \t](?:[^\n|]{0,80}[ \t])?-S|\bchpasswd|\bgh[ \t]secret[ \t]set|\bwrangler[ \t]secret[ \t]put)\b)/g
 // docker login --password-stdin <<< x.
 const FED = /(?:--(?:[\w-]{1,40}-)?stdin|--with-token|\bsudo[ \t][^\n|<]{0,80}-S|\bchpasswd)\b[^\n|<]{0,200}<<<[ \t]{0,8}(?=\S)/g
 // The same tools as a list of arguments: ["curl", "-u", "me:x"], ["mysql", "-px"].
@@ -1023,6 +1023,98 @@ function byHand(text: string, page: boolean, reads: Reads): Span[] {
   }
   return spans
 }
+// What the rules above do not reach, as they read from a name to the first word or quote behind it.
+// A value that stands before its name. Two fields the other way round: "value": "x", "name": "DB_PASSWORD".
+const VALUE_FIRST = new RegExp(`(?<![\\w-])${MARK}(?:value|val|default|content)${MARK}[ \\t]{0,8}(?::|=(?=[ \\t]{0,8}["']))[ \\t]{0,8}(?=\\S)`, 'gi')
+const NAME_AFTER = new RegExp(`${MARK}${BETWEEN}${APART}${MARK}(?:name|key|id|label|variable|var|field|header)${MARK}[ \\t]{0,8}[:=][ \\t]{0,8}${MARK}([A-Za-z_][\\w-]{0,80})(?=${MARK}[ \\t]{0,8}(?:[,}\\])\\r\\n#]|$))`, 'iy')
+const FIELD_LINE = /^[ \t]*(?:["'][\w-]{1,60}["']|[A-Za-z_][\w-]{0,60})[ \t]*:/
+// <input value="x" name="password">.
+const INPUT = /<[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t]value=(["'])([^"'\n]{1,400})\1[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["']/g
+// In words: x is the password, use x as the token, x (the API key), x # DB_PASSWORD, x -> DB_PASSWORD.
+const NAMED_AFTER = /(?<=\S)[ \t]{1,8}(?:(?:is|was|as|=>|->|→|#|\/\/|(?<=["'`][*_]{0,3}[ \t]{1,8})for)[ \t]{1,8}|\()(?=[*_`"']{0,3}[A-Za-z_])/g
+// A name, also with a number at its end: AUTH_V2, apiKey2. And what is called by words and a version: GPT-5.1, claude-3-5-sonnet.
+const NAMELIKE = /^[A-Za-z]+\d{0,2}(?:_(?:[A-Za-z]+\d{0,2}|\d{1,2}))*$/
+const VERSIONED = /^[A-Za-z]+\d{0,2}(?:[-_.:](?:[A-Za-z]+\d{0,2}|\d{1,8}[A-Za-z]?))*$/
+const ARTICLE = /^(?:the|a|an|my|your|our|his|her|their|its|this|that)$/i
+// Words that may follow the name in the same sentence; before any other the name only tells of what kind that is: the password field.
+const GOES_FURTHER = /^(?:for|of|to|on|in|at|from|by|with|and|or|but|so|now|there|here|until|again|you|we|i|it)$/i
+// A variable with its value in one pair of quotes: Environment="DB_PASSWORD=two words", docker run -e 'API_TOKEN=x y'.
+const QUOTED_ENV = /(?:\bEnvironment=[^\n"']{0,200}|(?<=[ \t])(?:-e|--env|--build-arg|--set)[ \t=]{1,4}|\bexport[ \t]{1,4})(["'])([A-Za-z_]\w{0,80})=(?=\S)/g
+const ENV_LENGTH = 400
+// Password: and several words behind it, on a line that begins with the name. A sentence about it stays.
+const WORDS_AFTER = /(?:^|\n)[ \t>]{0,8}(?:(?:[-*+•]|\d{1,3}[.)])[ \t]{1,4})?[*_`"']{0,3}([A-Za-z](?:[\w -]{0,60}\w)?)[*_`"']{0,3}:[*_]{0,3}[ \t]{1,8}(?=[^\s"'`([{<])([^\n]{1,200})/g
+const SPACED_NAME = /(?:^|[ _-]|[a-z](?=P))pass(?:word|wd|code)$|(?:^|[ _-])pwd$/i
+const TELLS = /^(?:the|a|an|my|our|is|are|be|been|must|should|can|was|were|to|for|your|you|see|ask|it|this|that|has|have|had|not|no|will|same|if|when|new|required|optional|string)$/i
+const SAID_WORD = /^[\p{L}\p{N}!@#$%^&*+_'’-]{1,60}[.,!?]?$/u
+function behind(text: string, page: boolean, reads: Reads): Span[] {
+  const spans: Span[] = []
+  const give = (start: number, end: number, name: string, quoted: boolean) => {
+    const value = text.slice(start, end), strength = nameStrength(name.replace(/\W+/g, '_'))
+    if (strength && value && !value.startsWith(REDACTED) && !STAND_IN.test(value) && value.toLowerCase() !== name.toLowerCase() && secretLike(value, strength, quoted)) spans.push([start, end])
+  }
+  const lineEnd = (at: number) => { const eol = text.indexOf('\n', at); return eol < 0 ? text.length : eol }
+  // The line they stand on is read to its end once.
+  let eol = -1
+  VALUE_FIRST.lastIndex = 0
+  while (VALUE_FIRST.test(text)) {
+    const at = VALUE_FIRST.lastIndex
+    if (at > eol) eol = lineEnd(at)
+    const near = text.slice(at, Math.min(eol, at + ENV_LENGTH))
+    let [start, end] = argument(text, at, true)
+    const quoted = start > at
+    // In YAML the rest of the line is the value.
+    if (!quoted && !/[,}]/.test(near)) end = at + near.replace(/[ \t]#.*$/, '').trimEnd().length
+    NAME_AFTER.lastIndex = end
+    const name = NAME_AFTER.exec(text)?.[1]
+    if (name) give(start, end, name, quoted)
+    // The name may still come, below fields of another kind.
+    let to = name ? NAME_AFTER.lastIndex : eol
+    if (!name) for (let line = 0; line < 5 && to < text.length; line++) { const next = lineEnd(to + 1), said = text.slice(to + 1, Math.min(next, to + 200)); to = next; if (next < text.length && !FIELD_LINE.test(said)) break }
+    reads(at, to)
+    VALUE_FIRST.lastIndex = Math.max(at, end)
+  }
+  for (const m of text.matchAll(INPUT)) { const at = m.index + m[0].indexOf(m[2]!, m[0].search(/[ \t]value=/) + 7); give(at, at + m[2]!.length, m[3]!, false) }
+  NAMED_AFTER.lastIndex = 0
+  for (let m = NAMED_AFTER.exec(text); m; m = NAMED_AFTER.exec(text)) {
+    let from = m.index
+    while (from > 0 && m.index - from <= 256 && !/\s/.test(text[from - 1]!)) from--
+    const said = text.slice(from, m.index), lead = /^[*_("'`]*/.exec(said)![0], value = said.slice(lead.length).replace(/[*_"'`]{1,4}$/, ''), code = /["'`]/.test(lead)
+    if (value.length < 5 || value.length > 256) continue
+    const after = /^[^.,;:!?)\n]*/.exec(text.slice(NAMED_AFTER.lastIndex, NAMED_AFTER.lastIndex + 80))![0].replace(/[*_`"']+(?=\s|$)|(?<=^|\s)[*_`"']+/g, '').trim().split(/\s+/)
+    if (ARTICLE.test(after[0]!)) after.shift()
+    // The name's own words, up to four, then the end or a word that goes on.
+    const more = after.findIndex((word) => GOES_FURTHER.test(word)), name = after.slice(0, more < 0 ? undefined : more).join(' ')
+    const last = name.split(' ').at(-1)!
+    // In brackets a remark stands as often as a name.
+    if (m[0].endsWith('(') && (/^secrets?$|s$/i.test(last) || !/\d/.test(value))) continue
+    // The password field is no password, nor is a name of one that is spoken of, or that gets another name.
+    const spoken = /^[ \t]+(?:is|was|as|for)\b/.test(m[0]), named = nameStrength(value) > 0
+    if (spoken ? named && /^[A-Za-z]+(?:_[A-Za-z\d]+)*$/.test(value) : NAMELIKE.test(value) && (named || value.includes('_'))) continue
+    // A key has no words in it; what stands beside one that has is the model or the service it is for.
+    if (!CREDENTIAL.test(last) && !CREDENTIAL_WORDS.has(last.toLowerCase()) && VERSIONED.test(value)) continue
+    if (/^[A-Za-z_][\w -]*$/.test(name) && name.split(' ').length <= 4 && nameStrength(last) && underName(name, value, code)) spans.push([from + lead.length, from + lead.length + value.length])
+  }
+  QUOTED_ENV.lastIndex = 0
+  for (let m = QUOTED_ENV.exec(text); m; m = QUOTED_ENV.exec(text)) {
+    const at = QUOTED_ENV.lastIndex, near = text.slice(at, at + ENV_LENGTH)
+    let end = 0
+    while (end < near.length && near[end] !== m[1]) end += near[end] === '\\' ? 2 : 1
+    const closed = end < near.length
+    // Not closed yet: its line.
+    if (!closed) end = Math.min(...[near.indexOf('\n'), near.length].filter((n) => n >= 0))
+    if (nameStrength(m[2]!) === STRONG) { give(at, at + end, m[2]!, true); reads(m.index, closed ? at + end : at + near.length) }
+    QUOTED_ENV.lastIndex = at + end
+  }
+  WORDS_AFTER.lastIndex = 0
+  if (!page) for (let m = WORDS_AFTER.exec(text); m; m = WORDS_AFTER.exec(text)) {
+    const start = WORDS_AFTER.lastIndex - m[2]!.length, line = m[2]!.replace(/[ \t]\(.*$/, '').trimEnd(), words = line.split(/[ \t]+/)
+    if (!SPACED_NAME.test(m[1]!) || words.length < 2 || words.length > 8 || words.some((word) => TELLS.test(word) || !SAID_WORD.test(word) || NO_TEXT.test(word))) continue
+    // One word that is a password by its look, and a remark behind it.
+    if (/\d/.test(words[0]!) && words.slice(1).every((word) => PLAIN_WORD.test(word) && !/^[A-Z]/.test(word))) continue
+    give(start, start + line.length, 'password', false)
+  }
+  return spans
+}
 // How far a value goes to the mark that ends it, on its line.
 function upTo(text: string, at: number, mark: string) {
   const near = text.slice(at, at + 4096), line = near.indexOf('\n'), end = near.indexOf(mark)
@@ -1082,7 +1174,7 @@ export function maskShapes(text: string, at = 0, blocks?: Span[]) {
 // once more as spaces, and what either reading hides is hidden.
 const REMARK_BETWEEN = /(?<=([=:,(|?][ \t]{0,8})?)\/\*(?:[^*\n]|\*(?!\/)){0,400}\*\/(?=([ \t]{0,8}(?:[=:|?!\]]|\/\*))?)/g
 const withoutRemarks = (text: string) => (text.includes('/*') ? text.replace(REMARK_BETWEEN, (remark, before?: string, after?: string) => (before ?? after ? ' '.repeat(remark.length) : remark)) : text)
-const spansOf = (text: string, page: boolean, reads: Reads): Span[] => [...argued(text, page, reads), ...assigned(text, page, reads), ...besides(text), ...titled(text, reads), ...byHand(text, page, reads)]
+const spansOf = (text: string, page: boolean, reads: Reads): Span[] => [...argued(text, page, reads), ...assigned(text, page, reads), ...besides(text), ...titled(text, reads), ...byHand(text, page, reads), ...behind(text, page, reads)]
 // What is hidden for the name beside it or the command it stands in.
 export function spansIn(text: string, page = false, reads: Reads = () => {}): Span[] {
   const plain = withoutRemarks(text), spans = spansOf(text, page, reads)
