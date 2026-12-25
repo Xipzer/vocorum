@@ -59,7 +59,7 @@ html[data-voice='on'] .offline-notice { --spot-over: 64px; }
 html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
 .app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 34px; }
 @media (pointer: coarse) { .app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 45px; } }
-.offline-notice, .copy-notice {
+.offline-notice, .copy-notice, .error-pill {
   position: fixed;
   top: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) + 8px);
   left: 50%;
@@ -88,13 +88,14 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
 :where(html:not([data-motion='reduce'])) :is(.copy-notice, .snackbar)[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }
 @keyframes said-in { from { translate: 0 var(--said-from, -100%); opacity: 0; } }
 /* The connection's pill comes down from behind the header on Discord's spring, and goes back up when the hub answers. */
-:where(html:not([data-motion='reduce'])) .offline-notice { --said-from: calc(-100% - 8px); animation: offline-in calc(var(--spring-in) * 2) var(--spring); }
+:where(html:not([data-motion='reduce'])) .offline-notice { --said-from: calc(-100% - 8px); }
+:where(html:not([data-motion='reduce'])) :is(.offline-notice, .error-pill) { animation: offline-in calc(var(--spring-in) * 2) var(--spring); }
 :where(html:not([data-motion='reduce'])) .offline-notice.leaving { animation: offline-out var(--move) var(--ease-out) forwards; }
 @keyframes offline-in { 0% { translate: 0 var(--said-from); opacity: 0; } 16% { opacity: 1; } }
 @keyframes offline-out { to { translate: 0 var(--said-from); opacity: 0; } }
 /* As wide as its words: from the middle of the screen it would otherwise get half of a phone's width. */
-.offline-notice { width: max-content; max-width: calc(100vw - 24px); height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
-.offline-notice > .icon, .offline-notice > svg { flex: none; }
+:is(.offline-notice, .error-pill) { width: max-content; max-width: calc(100vw - 24px); height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
+:is(.offline-notice, .error-pill) > svg { flex: none; }
 .offline-words { min-width: 0; }
 .offline-age { white-space: nowrap; }
 /* What can be done, small and inside the pill; a finger still has 44px of it. */
@@ -141,6 +142,21 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .offline-notice[data-spot='list'] { bottom: var(--spot-list); }
 /* The list's last row still scrolls up clear of it. */
 .app:has(> .offline-notice[data-spot='list']) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
+
+/* What went wrong on a page or in a dialog (ErrorPill.tsx): in the card it belongs to, at its foot, above the buttons there. */
+.error-pill {
+  --said-from: calc(100% + 8px);
+  position: absolute;
+  top: auto;
+  bottom: max(var(--pill-foot, 0px), calc(env(safe-area-inset-bottom) + 24px));
+  z-index: 3;
+  max-width: min(100% - 24px, 480px);
+  cursor: default;
+}
+:is(.modal, .sheet) > .error-pill { bottom: max(var(--pill-foot, 0px), 16px); }
+body > .error-pill { position: fixed; z-index: var(--z-editor); }
+.error-pill[data-gone] { opacity: 0; translate: 0 var(--said-from); pointer-events: none; }
+:where(html:not([data-motion='reduce'])) .error-pill[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }
 
 /* "Can't reach the hub" at launch (HubUnreachable.tsx): the sign-in card, as one layer over the
    window, so that when the hub answers it can fade into the app drawn under it with nothing moving. */

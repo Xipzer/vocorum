@@ -89,8 +89,15 @@ async function open(update: object | (() => object), options: Options = {}) {
   if (options.theme) await page.addInitScript(theme => localStorage.setItem('theme', theme), options.theme)
   if (options.owner === false) await rewriteState(page, state => ({ ...state, hub_owner: false }))
   if (app) {
-    if (!ios) await page.addInitScript(`window.calls = []; window.offer = ${JSON.stringify(app.ready)}; window.auto = ${!!app.auto}; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
+    if (!ios) await page.addInitScript(`window.calls = []; window.offer = ${JSON.stringify(app.ready)}; window.auto = ${!!app.auto}; window.heard = []; window.__TAURI_INTERNALS__ = { transformCallback: cb => window.heard.push(cb) - 1, invoke: async (cmd, args) => {
       window.calls.push(cmd)
+      // Its live events, as the app hands them on: without them the page says that the hub is away.
+      if (cmd === 'events_subscribe') {
+        let index = 0
+        const ws = new WebSocket('ws://' + location.host + '/client/events')
+        ws.onmessage = m => window.heard[args.channel.id]?.({ index: index++, message: JSON.parse(m.data) })
+        return null
+      }
       if (cmd === 'ui_pending') return ${app.pending ?? 'null'}
       if (cmd === 'check_app_update') {
         if (window.failCheck) throw 'Cannot check the app.'
@@ -135,6 +142,7 @@ const tones = (p: Page) => p.locator('.update-state').evaluateAll((els) => {
     return svg && getComputedStyle(svg).color !== getComputedStyle(el).color ? `${at}, its mark not` : at
   })
 })
+const pill = (p: Page) => p.locator('.error-pill:not([data-gone])')
 const status = (p: Page) => p.locator('.updates-page .settings-item-text').first().innerText()
 const button = (p: Page) => p.locator('.updates-page .settings-group').first().locator('button.button')
 const actions = (p: Page) => button(p).allInnerTexts()
@@ -171,11 +179,12 @@ check('one status for current, offered, running, failed, blocked and manually up
   await p.context().close()
   p = await open({ checked: checked(), run: run('failed', 'restart', 'Build failed') })
   await actionsAre(p, ['Try again'])
-  expect(await p.getByRole('alert').innerText()).toContain('Build failed')
-  // The status, what failed and the cards share both edges, with room between them.
-  const [words, error, news, auto] = await p.locator('.updates-page').evaluate((el) => ['.settings-item', '.error-note', '.changelog', '.update-auto'].map((s) => { const r = el.querySelector(s)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }))
-  for (const part of [words!, error!, news!]) expect([part.left, part.right]).toEqual([auto!.left, auto!.right])
-  expect(news!.top - error!.bottom).toBeGreaterThanOrEqual(12)
+  // What lasts is no red note: the label says it, the line under it says why.
+  await expect.poll(() => status(p)).toBe('Update unsuccessful\nThe hub kept its previous version. Build failed')
+  expect(await p.locator('.error-note, .error-pill').count()).toBe(0)
+  // The status and the cards share both edges.
+  const [words, news, auto] = await p.locator('.updates-page').evaluate((el) => ['.settings-item', '.changelog', '.update-auto'].map((s) => { const r = el.querySelector(s)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }))
+  for (const part of [words!, news!]) expect([part.left, part.right]).toEqual([auto!.left, auto!.right])
   await p.context().close()
   p = await open({ checked: checked([]), run: run('done', 'restart') })
   await expect.poll(() => status(p)).toContain('Updated 1 min ago.')
@@ -200,7 +209,8 @@ check('one status for current, offered, running, failed, blocked and manually up
   p = await open({ checked: checked(MIXED, { blocked: 'Local edits' }) })
   await expect.poll(() => status(p)).toContain('Update blocked')
   expect(await actions(p)).toEqual(['Check now'])
-  expect(await p.getByRole('alert').innerText()).toContain('Local edits')
+  expect(await status(p)).toBe('Update blocked\nLocal edits')
+  expect(await p.locator('.error-note, .error-pill').count()).toBe(0)
   await p.context().close()
   p = await open({ checked: { supported: false, reason: 'Updated with git.' } })
   await expect.poll(() => status(p)).toContain('Updated by hand')
@@ -220,9 +230,11 @@ check('Check now checks both; only the signed local offer can restart, with retr
   expect(await calls(p, 'check_app_update')).toBe(1)
   expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again.')
   await button(p).click()
-  expect(await p.getByRole('alert').innerText()).toContain('App install failed')
+  await pill(p).getByText('App install failed').waitFor()
+  // The page stays as it was, and the pill tries it again.
+  await actionsAre(p, ['Restart to update'])
   await p.evaluate(() => { (window as any).failInstall = false })
-  await button(p).click()
+  await pill(p).getByRole('button', { name: 'Retry' }).click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(2)
   await p.context().close()
 })
@@ -251,16 +263,16 @@ for (const next of [null, '0.2.25']) check(`both offers: hub first, then check t
 check('the arrow is there only when a press does something he needs', async () => {
   const arrow = '.hub-update-badge, .titlebar-update'
   const target = 'b'.repeat(40)
-  for (const [answer, options, shown] of [
+  for (const [answer, options, shown, says = 'Vocorum update available'] of [
     [{ checked: checked() }, {}, 1],
     [{ mode: 'auto', kept_until: NOW + 3_600_000, checked: checked(MIXED, { target }) }, {}, 0],
-    [{ mode: 'auto', checked: checked(MIXED, { target }), run: run('failed', 'check', 'It did not start') }, {}, 1],
+    [{ mode: 'auto', checked: checked(MIXED, { target }), run: run('failed', 'check', 'It did not start') }, {}, 1, 'Update unsuccessful'],
     [{ mode: 'auto', checked: checked(MIXED, { target: 'c'.repeat(40) }), run: run('failed', 'check', 'It did not start') }, {}, 0],
     [{ mode: 'auto', checked: checked() }, { app: APP }, 1],
   ] as const) {
     const p = await open(answer, options)
     // The page itself offers the version all the same.
-    await expect.poll(() => status(p)).toContain('Vocorum update available')
+    await expect.poll(() => status(p)).toContain(says)
     expect(await p.locator(arrow).count()).toBe(shown)
     await p.context().close()
   }
@@ -369,7 +381,7 @@ check('a wall clock step does not say an update did not start before a minute ha
   const p = await open({ checked: checked(), run: run('done', 'restart') }, { ticking: true })
   await actionsAre(p, ['Update now'])
   await button(p).click()
-  const said = () => p.locator('.updates-page [role=alert]').allInnerTexts()
+  const said = () => pill(p).allInnerTexts()
   // The hub answers with the run from before the request: the updater has not started yet.
   const hear = () => p.evaluate(async () => {
     const summary = await (await fetch('/client/hub/update')).json()
@@ -390,7 +402,7 @@ check('refreshed hub answers replace withdrawn offers after refusal and reconnec
   let p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'No update', summary: upToDate } } })
   await button(p).click()
   await actionsAre(p, ['Check now'])
-  expect(await p.locator('.changelog, .updates-page [role=alert]').count()).toBe(0)
+  expect(await p.locator('.changelog, .error-pill').count()).toBe(0)
   await p.context().close()
   let answer: object = { checked: checked() }
   p = await open(() => answer)
@@ -406,13 +418,21 @@ check('failed hub and app checks both surface; a failed hub install can be retri
   let p = await open({ checked: checked([]) }, { app: { ...APP, ready: null }, check: { status: 502, json: { error: 'Cannot check the hub.' } } })
   await p.evaluate(() => { (window as any).failCheck = true })
   await button(p).click()
-  await actionsAre(p, ['Try again'])
-  await expect.poll(() => p.locator('.updates-page [role=alert]').count()).toBe(2)
+  await pill(p).getByText("Couldn't check for updates.").waitFor()
+  // One pill for both, and what the page last knew stands.
+  expect(await pill(p).count()).toBe(1)
+  expect(await status(p)).toMatch(/^Vocorum is up to date\n/)
+  await actionsAre(p, ['Check now'])
+  // Put away by a tap, it comes back when a check has failed again, not at the press.
+  await pill(p).click({ position: { x: 40, y: 12 } })
+  await pill(p).waitFor({ state: 'detached' })
+  await button(p).click()
+  await pill(p).waitFor()
   await p.context().close()
   p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'Backup in progress' } } })
   await button(p).click()
-  expect(await p.getByRole('alert').innerText()).toContain('Backup in progress')
-  expect(await actions(p)).toEqual(['Try again'])
+  await pill(p).getByText('Backup in progress').waitFor()
+  expect(await actions(p)).toEqual(['Update now'])
   await p.context().close()
 })
 
@@ -504,8 +524,7 @@ check('native build and active UI are independent; a downloaded pack is not acti
   }
 })
 
-// Every row starts at one left edge, every control beside its text ends at one right edge (on a
-// phone a row's buttons take a row of their own under its text, at its start), unclipped and on
+// Every row starts at one left edge, every control beside its text ends at one right edge, unclipped and on
 // one line, and the gaps between rows (and between days) are all the same.
 async function layout(page: Page) {
   return page.evaluate(() => {
@@ -552,7 +571,7 @@ for (const [name, phone, ios] of [['desktop', false, false], ['phone browser', t
     const l = await layout(page)
     expect(l.lines).toHaveLength(phone ? 6 : 7)
     expect(l.controls).toBe(phone ? 2 : 3)
-    expect(l.under).toEqual(phone ? [{ button: true, left: 16 /* the card's own edge */ }] : [])
+    expect(l.under).toEqual([])
     expect(l.buttons).toBe(1)
     for (const edges of [l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
     expect(l.unclipped.every(Boolean), JSON.stringify(l.unclipped)).toBe(true)
@@ -632,7 +651,9 @@ for (const phone of [false, true]) check(`a check moves nothing on the page by a
   await press(hub({ checked: checked([], { checked_at: NOW }) }))
   expect(await status(page)).toBe('Vocorum is up to date\nChecked just now.')
   await press({ error: 'The release server did not answer.' }, 502)
-  await actionsAre(page, ['Try again'])
+  // It could not check: the pill floats over the page, which stays as it was.
+  await pill(page).getByText("Couldn't check for updates.").waitFor()
+  await actionsAre(page, ['Check now'])
   await press({ error: 'The release server did not answer.' }, 502)
   await press(hub({ checked: checked([], { checked_at: NOW }) }))
   await actionsAre(page, ['Check now'])

@@ -288,7 +288,7 @@ test.skipIf(!ready)('at 3840 every User Settings page is one centred column of t
       return { cols: getComputedStyle(c).columnCount, width: Math.round(r.width), off: Math.round(r.left - body.left - (body.right - r.right)) }
     })
   }
-  for (const name of ['Updates', 'Devices', 'Notifications']) expect(await page(name), name).toEqual({ cols: 'auto', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
+  for (const name of ['Updates', 'Devices', 'Notifications']) expect(await page(name), name).toEqual({ cols: 'auto', width: 1200, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
   await p.context().close()
 })
 

@@ -16,6 +16,8 @@ type Updates = {
   checking: boolean
   installing: 'hub' | 'app' | null
   hubError: string | null
+  /** It is an install that hubError tells of, not a look for a new version. */
+  notInstalled?: boolean
   appError: string | null
 }
 let state: Updates = { hub: null, app: null, checking: false, installing: null, hubError: null, appError: null }
@@ -77,7 +79,7 @@ function receive(hub: HubUpdate) {
   requested = null
   const running = run?.status === 'running'
   const completed = !running && !error && ((wasRunning && run?.status === 'done') || (pending(state.hub).length > 0 && !pending(hub).length))
-  set({ hub, hubError: error, installing: running ? 'hub' : state.installing === 'hub' ? null : state.installing,
+  set({ hub, hubError: error, notInstalled: Boolean(error), installing: running ? 'hub' : state.installing === 'hub' ? null : state.installing,
     // The old offer is from the previous hub. Never let it become the next action.
     ...(completed && desktopUpdates && { app: null, appError: null }) })
   if (!running) window.clearTimeout(poll)
@@ -101,7 +103,7 @@ async function refreshHub() {
     if (before === revision) receive(next)
   } catch (e) {
     // The hub is expected to be unreachable while it restarts; the page looks again at the grace.
-    if (before === revision && !hubRunning(state)) set({ hubError: errorText(e) })
+    if (before === revision && !hubRunning(state)) set({ hubError: errorText(e), notInstalled: false })
     else if (before === revision) set({})
   } finally { loading = false }
 }
@@ -150,7 +152,7 @@ export async function checkUpdates(includeHub = true) {
     try {
       const result = !hub || hub.checked?.supported === false || hub.mode === 'off' ? await api.hubUpdate() : await api.hubUpdateCheck()
       if (before === revision) receive(result)
-    } catch (e) { if (before === revision) set({ hubError: errorText(e) }) }
+    } catch (e) { if (before === revision) set({ hubError: errorText(e), notInstalled: false }) }
   }
   await Promise.allSettled([checkHub(), ...(desktopUpdates ? [checkDesktop()] : [])])
   set({ checking: false })
@@ -169,7 +171,7 @@ export async function installHub() {
     set({ installing: null })
     const summary = e instanceof ApiError && e.status === 409 ? (e.body as { summary?: HubUpdate } | undefined)?.summary : undefined
     if (summary) receive(summary)
-    if (!summary || pending(summary).length) set({ hubError: errorText(e) })
+    if (!summary || pending(summary).length) set({ hubError: errorText(e), notInstalled: true })
   }
 }
 

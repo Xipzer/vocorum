@@ -2,7 +2,7 @@
 // so there is only one next step, even when both updaters have something to install.
 import { Fragment, useEffect, useState } from 'react'
 import { api, type DeviceInfo, type HubUpdate } from './api.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorPill } from './ErrorPill.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { deviceIcon } from './device-icon.ts'
 import { couldNotRead } from './failure.ts'
@@ -95,7 +95,7 @@ function AgentVersion({ agent }: { agent: NonNullable<HubUpdate['agent']> }) {
     <Item label={`Agent on ${machineName(agent.machine)}`} note={<span role="status">{note}</span>}>
       {!asked && (state === 'failed' || (state === 'waiting' && since)) && <button className="button medium" onClick={now}>{state === 'failed' ? 'Try again' : 'Update now'}</button>}
     </Item>
-    {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}
+    {error && <ErrorPill retry={now}>{error}</ErrorPill>}
   </>
 }
 
@@ -108,7 +108,9 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const manual = checked?.supported === false
   const blocked = checked?.supported && checked.blocked
   const run = hub?.run
-  const failed = !running && run?.status === 'failed'
+  // One that failed for an older version is past once a newer one waits.
+  const past = checked?.supported && checked.target && run?.to && run.to !== checked.target && pending(hub).length > 0
+  const failed = !running && run?.status === 'failed' && !past
   const step = running ? run?.status === 'running' ? run.step : 'backup' : null
   // 'app' stands in for the restart when only the app is new.
   const progress = step ? Math.max(0, ORDER.indexOf(step === 'app' ? 'restart' : step)) + 1 : 0
@@ -116,24 +118,25 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   // A pending hub version is the action unless the hub installs it itself and this app has one ready.
   const first = pending(hub).length > 0 && (!app || holdsApp(status))
   const restart = !first && !loading && !hubError && !!app
-  const error = hubError || appError || failed
   const waiting = first || restart
-  // The label says that it could not check; under it, why, unless the hub is away: the bar above says that.
-  const why = hubError && couldNotRead('', hubError)
+  // What he pressed and did not work is the pill, and the page stays as it was; what lasts is said by the label and the line under it.
+  const wrong = hubError || appError
+  const unread = hubError ? !status.notInstalled : appError && !app
   const canCheck = desktopUpdates || (owner && !manual && hub?.mode !== 'off')
   // A hub on automatic updates keeps its installs apart, and says when the next one may start.
   const alone = hub?.mode === 'auto' && hub.kept_until && hub.kept_until > Date.now() ? clock(new Date(hub.kept_until)) : null
   const updated = run?.status === 'done' && run.finished_at && Date.now() - run.finished_at < 86_400_000 ? run.finished_at : null
   const label = installing ? 'Updating Vocorum'
     : loading || checking ? 'Checking for updates'
+    : failed && !restart ? 'Update unsuccessful'
     : waiting ? 'Vocorum update available'
-    : failed || appError ? 'Update unsuccessful'
-    : hubError ? "Couldn't check for updates"
     : blocked ? 'Update blocked'
     : manual && !desktopUpdates ? 'Updated by hand'
     : !canCheck ? 'Update checks are off'
     : checked?.supported || desktopUpdates ? 'Vocorum is up to date' : 'Not checked yet'
   const note = step ? `${STEPS[step] ?? 'Updating'}.${step === 'app' ? '' : ' Vocorum reconnects automatically.'}`
+    : failed && !restart ? `The hub kept its previous version. ${run.error ?? ''}`.trim()
+    : blocked ? blocked
     : installing === 'app' ? 'The app will restart when the update is installed.'
     : first && alone ? `Installs by itself after ${alone}, with everything new by then.`
     : first ? app ? 'The hub updates first. Vocorum checks this app again after reconnecting.'
@@ -147,22 +150,19 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     else if (restart) void installDesktop().catch(() => {})
     else void checkUpdates()
   }
-  const action = first ? failed || hubError ? 'Try again' : 'Update now' : restart ? 'Restart to update' : error ? 'Try again' : 'Check now'
+  const action = first ? failed ? 'Try again' : 'Update now' : restart ? 'Restart to update' : 'Check now'
   // One ring a row: its button has it while it checks, the bar shows an install.
   const ringed = installing ? !step : loading || (checking && !waiting && !canCheck)
   return <Group grows>
     <Item label={<span role="status">{ringed ? <WaitLine>{label}</WaitLine> : label}</span>} note={note}>
-      {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}><Waits on={checking} failed={!!error}>{action}</Waits></button>}
+      {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}><Waits on={checking} failed={!!wrong}>{action}</Waits></button>}
     </Item>
     {step && <div className="update-progress" role="progressbar" aria-label={STEPS[step] ?? 'Updating'} aria-valuemin={0} aria-valuemax={ORDER.length} aria-valuenow={progress}>
       <i style={{ width: `${progress / ORDER.length * 100}%` }} />
     </div>}
     {waiting && interrupted && <p className="settings-note">{interrupted}</p>}
     {manual && <p className="settings-note">{checked.reason}</p>}
-    {blocked && <ErrorNote className="settings-feedback bad">{blocked}</ErrorNote>}
-    {failed && !hubError && <ErrorNote className="settings-feedback bad">The hub kept its previous version. {run.error}</ErrorNote>}
-    {why && <ErrorNote className="settings-feedback bad">{why}</ErrorNote>}
-    {appError && <ErrorNote className="settings-feedback bad">{appError}</ErrorNote>}
+    {wrong && <ErrorPill retry={unread ? () => void checkUpdates() : act} busy={checking} detail={unread ? wrong : undefined}>{unread ? "Couldn't check for updates." : wrong}</ErrorPill>}
     {!installing && hub?.agent && <AgentVersion agent={hub.agent} />}
     {!installing && <ChangeList days={changes(status)} />}
   </Group>
@@ -198,7 +198,7 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
     {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes, never during a call, recording or upload.">
       {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} saving={saving} disabled={disabled || automatic === null} onChange={on => void desktop(on)} />}
     </Item>}
-    {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}
+    {error && <ErrorPill>{error}</ErrorPill>}
     </div>
   </details>
 }

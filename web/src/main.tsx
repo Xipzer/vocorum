@@ -29,6 +29,7 @@ import { installUsage } from './usage/state.ts'
 import './outbox.ts'
 import './uploads.ts'
 import { TitleBar } from './TitleBar.tsx'
+import { ErrorPills } from './ErrorPill.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
 import { ViewBar } from './guests/ViewBar.tsx'
 
@@ -106,6 +107,7 @@ createRoot(document.getElementById('root')!).render(
         <App />
       </Profiler>
       <UpdateCheck />
+      <ErrorPills />
       <Mounted />
     </AppBoundary>
   </StrictMode>,

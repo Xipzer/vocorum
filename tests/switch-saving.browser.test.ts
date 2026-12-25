@@ -48,7 +48,7 @@ test.skipIf(!ready)('Automatic updates: the pressed switch moves at once, none o
     await expect.poll(() => answers.length).toBe(1)
     expect(await main.getAttribute('aria-checked')).toBe('true')
     answers.shift()!()
-    await p.locator('.update-auto .error-note').waitFor()
+    await p.locator('.error-pill').waitFor()
     expect(await main.getAttribute('aria-checked')).toBe('false')
   } finally { for (const a of answers) a(); await p.context().close() }
 }, 60_000)

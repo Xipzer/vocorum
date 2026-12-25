@@ -1,6 +1,6 @@
 // Buttons sit where Discord puts them on a desktop: on the line of the text they act on, at its
-// right edge, or in a row of buttons. On a phone, and for a failed run's Resume at every width,
-// they take their own row under the text, which can run to several lines there. They are drawn
+// right edge, or in a row of buttons. On a phone one button stays there too and the text wraps; two, those beside a
+// server's picture, and a failed run's Resume at every width take their own row under the text. They are drawn
 // at Discord's sizes: 32px on a desktop, 36px on a phone with a 44pt touch area round them.
 // FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
 
@@ -132,7 +132,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
 
 const boxes = (l: Locator) => l.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } }))
 
-test.skipIf(!behaviour)('buttons share a line with their text on a desktop and take a row under it on a phone, at Discord\'s sizes', async () => {
+test.skipIf(!behaviour)('buttons share a line with their text on a desktop and on a phone take a row under it when there are two, at Discord\'s sizes', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     for (const s of scenes) {
       if (s.only && s.only !== size) continue
@@ -168,7 +168,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and t
       for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(size === 'phone' ? 36 : 32)
       if (s.text) {
         const text = await boxes(s.text(p))
-        if (size === 'phone' || s.name === 'resume') {
+        if (s.name === 'resume' || (size === 'phone' && (drawn.length > 1 || s.name === 'server-icon'))) {
           // Under the text: every button starts below the text's last line, the row's buttons side by
           // side (a failed run's stacked at full width on a phone), lined up with the text's start.
           for (const b of drawn) expect(b.top, `${s.name} ${size}: under its text`).toBeGreaterThanOrEqual(Math.max(...text.map((t) => t.bottom)))

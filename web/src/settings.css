@@ -485,8 +485,8 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-heading + :not(.settings-note) {
   margin-top: 12px;
 }
-/* A section's own buttons beside its title and note, at the right edge. On a phone they take a
-   row of their own under the note, at its start, as a sentence there runs to several lines. */
+/* A section's own buttons beside its title and note, at the right edge. On a phone two or
+   more take a row of their own under the note, at its start; one stays there and the words wrap (as .settings-item below). */
 .settings-group-head {
   display: flex;
   align-items: center;
@@ -520,11 +520,11 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child .settings-note:first-child {
   color: var(--text);
 }
-.settings-layer.phone .settings-group-head {
+.settings-layer.phone .settings-group-head:has(> .settings-actions .button ~ .button) {
   flex-wrap: wrap;
   gap: 12px;
 }
-.settings-layer.phone .settings-group-head > .settings-group-head-text {
+.settings-layer.phone .settings-group-head:has(> .settings-actions .button ~ .button) > .settings-group-head-text {
   flex-basis: 100%;
 }
 .settings-item {
@@ -545,12 +545,13 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-item.stack > .settings-item-control:has(> .colour-choice) {
   container-type: inline-size;
 }
-/* A phone: a row's buttons go under its label and note, which run to several lines there. */
-.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button) {
+/* A phone: one button stays at the right, in line with the label, whatever the row says under it: the words wrap. Two or
+   more would leave the words no room: they go under them. */
+.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button ~ .button) {
   flex-wrap: wrap;
   row-gap: 12px;
 }
-.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button) > .settings-item-text {
+.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button ~ .button) > .settings-item-text {
   flex-basis: 100%;
 }
 .settings-item-text {
@@ -1051,15 +1052,15 @@ select.settings-input {
   flex: none;
   color: var(--text-faint);
 }
-/* A phone: a device's or a setting's buttons go under its name and note, lined up with them. */
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) {
+/* A phone: two buttons go under the name and note of their row, lined up with them; one stays beside them (as .settings-item above). */
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions > .button ~ .button) {
   flex-wrap: wrap;
   row-gap: 8px;
 }
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text {
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions > .button ~ .button) > .settings-item-text {
   flex-basis: calc(100% - var(--lead, 0px));
 }
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text + :is(.settings-actions, .button) {
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions > .button ~ .button) > .settings-item-text + .settings-actions {
   margin-left: var(--lead, 0px);
 }
 /* What stands before the words, with the gap after it: it keeps its place beside them. */
