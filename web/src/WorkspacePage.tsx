@@ -368,8 +368,8 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={source ? 'Show the page' : "Show the page's source"} title={source ? 'Preview' : 'Source'}>
         <Icon name="code" size={20} />
       </button>
-      {!source && frames && (
-        <button className="icon-button" onClick={again} aria-label="Reload the page" title="Reload">
+      {frames && (
+        <button className="icon-button" disabled={source} onClick={again} aria-label="Reload the page" title="Reload">
           <Icon name="retry" size={20} />
         </button>
       )}

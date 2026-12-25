@@ -33,6 +33,7 @@ import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, store, useStore } from './store.ts'
 import { popSheetMotion } from './motion.ts'
+import { sizeGlides, sizeOf } from './size-glide.ts'
 import { displayName, leave } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
@@ -310,8 +311,18 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     return () => setShowing(null)
   }, [channelId, hubItem, hubV])
 
-  const [mode, setMode] = useState<Mode>('panel')
+  const [mode, pickMode] = useState<Mode>('panel')
   const box = useRef<HTMLElement>(null)
+  const sized = useRef<ReturnType<typeof sizeOf> | null>(null)
+  const setMode = (next: Mode) => {
+    sized.current = box.current && sizeOf(box.current)
+    pickMode(next)
+  }
+  useLayoutEffect(() => {
+    const el = box.current, from = sized.current
+    sized.current = null
+    if (el && from) sizeGlides(el, from, el.querySelector<HTMLElement>(':scope > .wsp-body'))
+  }, [mode])
   const [opener] = useState(focusNow)
   const focused = useRef<HTMLElement | null>(null)
   // Enter on the opener should reach the popover even when that button
