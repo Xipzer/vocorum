@@ -396,7 +396,7 @@ export type CommandForm = {
 }
 // Run again unchanged after review, a form is the same attempt. Any edit,
 // pick or newly chosen file makes it a new one he chose after the warning.
-const sameCommand = (a: CommandForm, b: CommandForm) => a.id === b.id && a.name === b.name && a.text === b.text &&
+export const sameCommand = (a: CommandForm, b: CommandForm) => a.id === b.id && a.name === b.name && a.text === b.text &&
   JSON.stringify(a.picked) === JSON.stringify(b.picked) && Object.keys(a.files).length === Object.keys(b.files).length &&
   Object.entries(a.files).every(([k, f]) => b.files[k]?.id === f.id && b.files[k]?.name === f.name)
 // The editable form can change without changing which saved attempt it owns.

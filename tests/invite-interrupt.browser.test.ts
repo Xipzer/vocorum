@@ -192,7 +192,8 @@ for (const theme of ['vocorum', 'dark']) {
       await card.getByRole('button', { name: 'Close' }).click()
       await card.waitFor({ state: 'detached' })
       await check(`${kind}-cancel`)
-      expect(await saved(p)).toBeFalsy()
+      // The command's own words are kept, and nothing of the invitation.
+      expect(await saved(p) ?? '').toBe(empty ? '' : before)
       expect(queries.every(q => !q.includes(marker) && !q.includes('/invite'))).toBe(true)
       if (empty) {
         expect(await field.inputValue()).toBe('')
@@ -357,7 +358,7 @@ for (const theme of ['vocorum', 'dark']) {
         await p.keyboard.insertText('revised')
         await p.clock.runFor(250)
         await expect.poll(() => queries.at(-1)).toBe('left revised right')
-        expect(await saved(p)).toBeFalsy()
+        expect(await saved(p)).toBe(await field.inputValue())
       }
     } finally { await close() }
   }, 20_000)

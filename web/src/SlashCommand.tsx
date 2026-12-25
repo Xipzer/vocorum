@@ -9,7 +9,7 @@
 // option with choices lists them over the header. The box's own round Send runs it.
 
 import { handling, listen } from './perf.ts'
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { api, type Command, type CommandOption, type InteractionResult } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { useBoxRoom } from './box-room.ts'
@@ -22,7 +22,8 @@ import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { CommandUnreadable, commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
+import { keptCommand } from './command-draft.ts'
+import { CommandUnreadable, commandDrafts, sameCommand, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
@@ -257,6 +258,7 @@ export function useSlashCommand({
   command,
   setCommand,
   text,
+  here,
   caret,
   replaceRange,
   textarea,
@@ -270,6 +272,8 @@ export function useSlashCommand({
   command: Listed | null
   setCommand: (c: Listed | null) => void
   text: string
+  /** The text is this chat's: false for the moment the box still has the one he came from. */
+  here: boolean
   caret: number
   replaceRange: (start: number, end: number, insert: string, select?: [number, number]) => void
   textarea: RefObject<HTMLTextAreaElement | null>
@@ -310,7 +314,7 @@ export function useSlashCommand({
   const scope = `${hub?.bot.id}:${hub?.guild.id}:${hub?.me.id}:${channelId}`
   const currentScope = useRef(scope)
   currentScope.current = scope
-  const restoring = useRef<CommandForm | null>(null)
+  const restoring = useRef<CommandForm | RecoveredCommand | null>(null)
   // Retry on a kept run: once it is back in the box (its text), it runs.
   const runRestored = useRef<string | null>(null)
   // The runs this box sent, while it is open: those are the ones still working for a while.
@@ -323,8 +327,8 @@ export function useSlashCommand({
     const forms = await commandDrafts(channelId).read()
     if (mine === reading.current && currentScope.current === scope) setPending(forms)
   }, [channelId, scope])
+  useLayoutEffect(() => { restoring.current = null }, [refresh])
   useEffect(() => {
-    restoring.current = null
     setPending([])
     void refresh()
     return () => { reading.current++ }
@@ -333,15 +337,23 @@ export function useSlashCommand({
 
   // A new command starts clean.
   useEffect(() => {
-    const restored = restoring.current
-    restoring.current = null
+    const restored = command && restoring.current
+    if (command) restoring.current = null
     setPicked(restored?.picked ?? {})
     setFiles(restored?.files ?? {})
     setFound([])
     setMiss(null)
-    setError(restored ? 'Check the thread before sending again. This command may have run.' : null)
+    setError(restored && 'saved' in restored ? 'Check the thread before sending again. This command may have run.' : null)
     setClosed(null)
   }, [command])
+  // Back in the chat, or after a restart: the words in the box are the command he was filling in, once it is known here.
+  useLayoutEffect(() => {
+    const form = !here || command || !text.startsWith('/') ? null : keptCommand(channelId, text)
+    const c = form && withSubcommands(store.commandsFor(channelId)).find((row) => row.id === form.id && row.name === form.name)
+    if (!c) return
+    restoring.current = form
+    setCommand(c)
+  }, [here, command, text, channelId, hub, setCommand])
   // Retry on a kept run: it is in the box again, with what was picked, and runs.
   useEffect(() => {
     if (!command || runRestored.current === null || text !== runRestored.current) return
@@ -798,6 +810,13 @@ export function useSlashCommand({
     ? <Chips key={command?.id ?? 'typed'} textarea={textarea} text={text} segments={segments} miss={wanting?.name ?? null} />
     : /```|https?:\/\//i.test(text) && <DraftInk textarea={textarea}>{draftText(text)}</DraftInk>
   const send = command && <RunCommand desktop={desktop} disabled={busy || Boolean(uploading)} run={run} />
+  // What is kept of it with the words in the box (Composer.tsx). Not while it runs, nor as it ran: that is a kept run
+  // (outbox.ts), which he is asked about.
+  const form = useMemo((): CommandForm | null => {
+    if (!command || busy || reservedInvite(command.name) || hasInvite(text)) return null
+    const now = { id: command.id, name: command.name, text, picked, files: Object.fromEntries(Object.entries(files).filter(([, f]) => !f.uploading)) }
+    return retry.current && sameCommand(JSON.parse(retry.current.raw) as CommandForm, now) ? null : now
+  }, [command, busy, text, picked, files, error])
   // Review: the kept run goes back in the box, as it was, for him to look at and run again (the same
   // attempt, which the hub knows: it is not run twice). Retry: the same, and it runs.
   const review = async (form: RecoveredCommand, andRun: boolean) => {
@@ -858,7 +877,7 @@ export function useSlashCommand({
       /{form.name} may have run. Check the thread.
     </ErrorNote>
   ))
-  return { header: recovery || header, backdrop, send, keyDown, pick, run, takeFile, populated }
+  return { header: recovery || header, backdrop, send, keyDown, pick, run, takeFile, populated, form }
 }
 
 function RunCommand({ desktop, disabled, run }: { desktop: boolean; disabled: boolean; run: () => void }) {

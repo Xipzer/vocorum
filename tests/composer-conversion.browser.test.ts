@@ -195,7 +195,7 @@ for (const theme of ['vocorum', 'dark']) {
       await expect.poll(() => queries.at(-1)).toBe('Left 完成 末尾!')
       await check('option')
       expect(await field.inputValue()).toBe(`/${lookup.name} note: Left 完成 末尾!`)
-      expect(await saved(p)).toBeFalsy()
+      expect(await saved(p)).toBe(`/${lookup.name} note: Left 完成 末尾!`)
       await main.focus()
       await p.keyboard.insertText('!')
       expect(await main.inputValue()).toBe('Main draft!')

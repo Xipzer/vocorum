@@ -20,6 +20,7 @@ import { heldKey, recordVoice, targetDraft, voiceFile, voiceKey as voiceKeyOf, v
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
+import { keepCommand, keptCommand } from './command-draft.ts'
 import { clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
@@ -1231,15 +1232,14 @@ export function Composer({
   }, [draftKey, entry.key])
   // The same chat's box in another window is this box: what is typed or sent there shows here, so nothing is
   // typed over it unseen. Its words are kept already, and this shows them without writing.
+  // A bot's command is the window's he fills it in: another shows none of it, and one he has written on here stays.
+  const filling = useRef(false)
+  filling.current = Boolean(command) && entry.revision > 0
   useEffect(() => onOtherDraft(draftKey, () => {
-    if (composition.current) return
-    const kept = restoredDraft(draftKey)
+    if (composition.current || filling.current) return
+    const draft = restoredDraft(draftKey), kept = keptCommand(channelId, draft.text) ? { ...draft, text: '' } : draft
     setEntry(previous => previous.key !== draftKey || previous.text === kept.text ? previous : kept)
   }), [draftKey])
-  useEffect(() => {
-    if (entry.key !== draftKey || !entry.revision) return
-    writeDraft(draftKey, command ? '' : entry.text)
-  }, [draftKey, entry, command])
   // A send held back as a likely secret (outbox.ts; any other refusal stays in the chat, failed):
   // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent, files) => {
@@ -1599,7 +1599,16 @@ export function Composer({
     },
   }), [])
   const pausedForm = command && (editingInvite || inviting)
-  const slash = useSlashCommand({ command, setCommand, text: pausedForm ? draft : text, caret: pausedForm || preedit !== null ? 0 : caret.end, replaceRange, textarea: commandField, channelId, channels, desktop, app, onResult, onError })
+  const slash = useSlashCommand({ command, setCommand, text: pausedForm ? draft : text, here: entry.key === draftKey, caret: pausedForm || preedit !== null ? 0 : caret.end, replaceRange, textarea: commandField, channelId, channels, desktop, app, onResult, onError })
+  useEffect(() => {
+    // One that is only shown again is not written. That it was run is a change of his too, with no key typed: left as it
+    // was, it would stand here again without a word that it may have run.
+    const ran = Boolean(command) && !slash.form
+    if (entry.key !== draftKey || (!entry.revision && !ran)) return
+    if (!entry.revision) setEntry(e => e.key === draftKey && !e.revision ? { ...e, revision: 1 } : e)
+    keepCommand(channelId, slash.form)
+    writeDraft(draftKey, command && !slash.form ? '' : entry.text)
+  }, [draftKey, entry, command, slash.form])
 
   // Wrap (or unwrap) the selection in a Discord marker; quote prefixes each line.
   const format = (f: (typeof FORMATS)[number]) => {
