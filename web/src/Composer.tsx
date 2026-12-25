@@ -21,7 +21,7 @@ import { confirmedSend, setTargetSending, targetSending, useTargetSending, type 
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
-import { clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
+import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion, plain } from './text.ts'
 import { score } from './Switcher.tsx'
@@ -1780,7 +1780,7 @@ export function Composer({
         setEntry(previous => previous === entry ? { key: draftKey, text: '', revision: 0 } : previous)
       } else if (attached.length && !field?.isConnected) {
         // He left the chat while its files went up: the words that went with them do not wait there alone.
-        clearScheduledDraft(draftKey, content)
+        clearLeftDraft(draftKey, content)
       }
       // What was changed or added since stays for the next message.
       if (attached.length && !attachmentsChanged(draftKey, files, attached, reviewing.current)) draftFiles.remove(draftKey, files.map((u) => u.key))

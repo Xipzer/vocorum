@@ -128,6 +128,10 @@ export function clearScheduledDraft(key: string, expected: string) {
   notePresence(key, textPresent, false)
   return true
 }
+/** The same once he has left that chat: a box open there again meanwhile shows the words as he left them, and hears that they went. */
+export function clearLeftDraft(key: string, expected: string) {
+  if (clearScheduledDraft(key, expected)) for (const [box, notify] of boxes) if (box === key) notify()
+}
 
 /** A photo or video in the phone's library, by the library's own id. */
 export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; height: number; durationSecs?: number }

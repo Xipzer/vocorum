@@ -56,8 +56,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
   } finally { await p.context().close() }
 })
 
-test.skipIf(!behaviour)('the chat left while a file goes up: it is scheduled all the same, and nothing of it waits in the box', async () => {
+for (const back of ['after', 'before'] as const) test.skipIf(!behaviour)(`the chat left while a file goes up, and opened again ${back} it is scheduled: nothing of it waits in the box`, async () => {
   const p = await f.page('desktop', {})
+  const answer = Promise.withResolvers<void>()
+  await p.route('**/client/schedules', async (r) => { if (back === 'before' && r.request().method() === 'POST') await answer.promise; return r.fallback() })
   const uploading = Promise.withResolvers<void>()
   await p.route('**/client/uploads*', async (r) => { await uploading.promise; return r.fallback() })
   try {
@@ -70,12 +72,16 @@ test.skipIf(!behaviour)('the chat left while a file goes up: it is scheduled all
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.website.id)
     await p.getByPlaceholder('Message #website').waitFor()
     uploading.resolve()
-    await p.getByText(/^Message scheduled for /).waitFor()
-    expect((await f.hub.schedules['rows']('channel_id = ?', [f.demo.kimaki.id])).map((s) => [s.content, s.files?.length])).toEqual([['With a plan', 1]])
+    const said = p.getByText(/^Message scheduled for /), box = p.locator('.composer textarea').first()
+    if (back === 'after') await said.waitFor()
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.kimaki.id)
     await p.getByPlaceholder('Message #kimaki').waitFor()
-    expect(await p.locator('.composer textarea').first().inputValue()).toBe('')
-    expect(await p.locator('.upload-tiles li').count()).toBe(0)
+    if (back === 'before') expect(await box.inputValue()).toBe('With a plan')
+    answer.resolve()
+    await said.waitFor()
+    await expect.poll(() => box.inputValue()).toBe('')
+    await expect.poll(() => p.locator('.upload-tiles li').count()).toBe(0)
+    expect((await f.hub.schedules['rows']('channel_id = ?', [f.demo.kimaki.id])).slice(-1).map((s) => [s.content, s.files?.length])).toEqual([['With a plan', 1]])
   } finally { await p.context().close() }
 })
 
