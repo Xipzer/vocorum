@@ -134,21 +134,38 @@ html:not([data-desktop]) {
     height: var(--phone-tool);
     border-radius: var(--r-control);
   }
-  .sidebar .thread-search-tools > .search:has(input:placeholder-shown):not(:focus-within) {
-    justify-content: center;
-    gap: 4px;
-    color: var(--text-strong);
+  /* At rest its word stands in the middle beside its icon, and pressed at the field's start: the room on both sides of
+     them closes, so they glide there and back. The input is as wide as its words and the rest is room: a fixed width
+     lost the word's last letter to the text field's own inset on a phone. */
+  .sidebar .thread-search-tools > .search {
+    --room: 0;
+    transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast);
   }
-  .sidebar .thread-search-tools > .search:not(:focus-within) input:placeholder-shown {
-    /* Centre the actual word beside its icon. The old fixed box lost the
-       last letter to the text field's native inset on a phone. */
-    flex: 0 1 auto;
+  .sidebar .thread-search-tools > .search > svg {
+    margin-right: calc(var(--room) * -2px);
+    transition: margin var(--move) var(--ease-out);
+  }
+  .sidebar .thread-search-tools > .search::before,
+  .sidebar .thread-search-tools > .search::after {
+    content: '';
+    flex: var(--room) 0 0;
+    margin-right: -6px;
+    transition: flex-grow var(--move) var(--ease-out);
+  }
+  .sidebar .thread-search-tools > .search::after { margin: 0 0 0 -6px; }
+  .sidebar .thread-search-tools > .search input {
+    flex: calc(1 - var(--room)) 1 auto;
     padding-inline: 0;
     width: 4.25em;
     field-sizing: content;
+    transition: flex-grow var(--move) var(--ease-out);
   }
   @supports (field-sizing: content) {
-    .sidebar .thread-search-tools > .search:not(:focus-within) input:placeholder-shown { width: auto; }
+    .sidebar .thread-search-tools > .search input { width: auto; }
+  }
+  .sidebar .thread-search-tools > .search:has(input:placeholder-shown):not(:focus-within) {
+    --room: 1;
+    color: var(--text-strong);
   }
   .sidebar .thread-search-tools > .search:not(:focus-within) input::placeholder { color: var(--text-strong); }
 }

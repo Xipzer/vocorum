@@ -2698,7 +2698,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
           </span>
         </div>
         {searching ? (
-          <div className="dm-search-row">
+          <div key="find" className="dm-search-row">
             <label className="search">
               <Icon name="search" size={18} />
               <input {...composition} autoFocus={finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
@@ -2706,7 +2706,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
             <button className="dm-cancel" onClick={() => { setQuery(''); setFinding(false) }}>Cancel</button>
           </div>
         ) : (
-          <div className="dm-actions">
+          <div key="actions" className="dm-actions">
             <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
               <Icon name="search" size={18} full />
             </button>

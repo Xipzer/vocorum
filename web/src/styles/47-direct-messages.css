@@ -54,6 +54,13 @@
   flex: 1;
   min-width: 0;
 }
+/* The field opens out of the Search square it takes the place of. */
+.dm-search-row .search { animation: field-opens var(--move) var(--ease-out); }
+.dm-cancel { animation: line-in var(--move) var(--ease-out); }
+@keyframes field-opens {
+  from { clip-path: inset(0 calc(100% - var(--phone-tool)) 0 0 round var(--r-control)); }
+  to { clip-path: inset(-2px round var(--r-control)); }
+}
 .dm-add {
   position: relative;
   flex: 1;
@@ -82,6 +89,8 @@
   flex: none;
   padding: 0 4px;
   min-height: 44px;
+  /* Its touch is taller than the row, which stays as high as the buttons' was. */
+  margin-block: calc((var(--phone-tool) - 44px) / 2);
   font: 500 16px/20px var(--font);
   color: var(--text-strong);
 }
