@@ -1,42 +1,30 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 4,
- "app_number": 4,
- "at": "2026-12-25T15:19:56.799Z",
- "version": "0.2.107",
- "notes": "- On a weak line everything loads in a fraction of the time, and the app keeps its connection instead of starting over.\n- Windows: a right click on the title bar opens the window's own menu.",
- "pub_date": "2026-12-25T14:21:29Z",
+ "hub_number": 5,
+ "app_number": 5,
+ "at": "2026-12-25T18:47:11.475Z",
+ "version": "0.2.108",
+ "notes": "- Photos and films you send go on where they stopped when the network changes, instead of starting over.\n- iPhone and iPad: you can save files of any size.\n- Pages in the Workspace open faster, and films in them start at once (not yet on Linux).\n- After an update, a window that filled the whole screen fills it again.\n- On a weak line, the chats your device kept are there after two seconds.\n- Linux: after an update the window comes back where it was.\n- Windows: if a part of Windows that Vocorum needs is missing, the app says so and helps you get it.",
+ "pub_date": "2026-12-25T18:30:08Z",
  "files": {
   "windows-x86_64": {
-   "name": "Vocorum_0.2.107_x64-setup.exe",
-   "size": 10548629,
-   "sha256": "0a1f2a3dbe91d71979827297e1d81efdecb17e6594ebfba7215c2574462ed915",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelhnOUhIYjNLZk1DdVoyRjVxcUlPYU8zN2ozV2FPNVIxMjVqanFtM1hJcGtON2FLY1pwelpwVGExQkEwNGRBMzVXUkRvMERvMlhwNkNIdDV6ZzhXbHdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4NDc4CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTA3CmFZcURPazV0YUYzZnpWUGE4RzVMVmVRbHoyRFdLL093MTVJNHVQTzBiL2NPSVI3NGxEMjd1Nmo2VDYyei9oSG9kY2Q2VWZHTEVKcldweHZ6c0xSVUF3PT0K"
+   "name": "Vocorum_0.2.108_x64-setup.exe",
+   "size": 10638004,
+   "sha256": "965b964115ebb45f7cbe0c6d74bb54e20c3b30e4cf1ac86f7fdec69e87fa76cd",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelFIT1FCMUNPQ3BPTjAvN0xCbVUrZm5lMWE5ZjhQWUxlaElJUHVKdXE5YUNXQ1lZL0VYaFNXWDdEcWdlNGl0WjF2STNwWFRCNmkvM0owNUEyTUtNNWdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzNDAzCWZpbGU6Vm9jb3J1bV8wLjIuMTA4X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTA4ClFtUU92U2xxam9wNVhOM3U0Z3JCbitHNEtON1dTRTRpZy9IaHZyZnBmTjV4WUw1bFBiUUplS2lnVit6Nlo5TUJCQUNkS2V2dTFVcXUxSzVIUVNQSUFnPT0K"
   },
   "linux-x86_64-appimage": {
-   "name": "Vocorum_0.2.107_amd64.AppImage",
-   "size": 96934392,
-   "sha256": "2dcdd82cb83c3f643fda1d0fc088e41573447c0986e5e4197e170d061a17742b",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemVUdUxITVVKelJCL3BOVVB3R2hrUlR4QXpGb0RhTFE5U0pWbEMwNGZXRmdYTzQ3dnEvS2RZbHh5Sjl2bnN4Mk9ZMTUraHUvdWhzQjBRditIWGwrRFFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4MTQ0CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjEwNwozLzhrelBhejhUZU5uVWtYa3o2RzZHYStMeVhDdGgvcy8xWVVlL0h4SmtyL0dOdUlWaFBxY3VnWnRodU5SWXBSQVlEOEFDRk9EOWIrcVBaNjZBQmRBdz09Cg=="
+   "name": "Vocorum_0.2.108_amd64.AppImage",
+   "size": 96967160,
+   "sha256": "7bb3be1756fceeccbfbfac8fdf845b95bdaad59b68c81f3a8b6aed9bb9cf1217",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelcxaGtLQm13bHFlZWppakJwaiswb2Y0TDA1SnV3WFJ1TDEyL0ozc1cwMHoyekRzekhGM3NZWVdoaWdIdGNKTXpvZHlwQWl3bzd4bGdMT3BXeXArU1FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTc1CWZpbGU6Vm9jb3J1bV8wLjIuMTA4X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjEwOApGSURkZVFtTW1uMFIvcDJXZWlNOHJvT3FNcTRRMktQS3pxVk94ZFFxbmlpeTlFeExERnBjVUxXT0ZmQ01hNlNUTGM5VjVEY0x6VGw5WTF6OUphcFNDdz09Cg=="
   },
   "linux-x86_64-deb": {
-   "name": "Vocorum_0.2.107_amd64.deb",
-   "size": 12848766,
-   "sha256": "e7b3437c2c937d110ff1bcf27a7d6b57548b7fa9f52f62c5c45c93dec9d41487",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelc2NjhRTmtBSnJBUW1zT2k0aVNJS0pLMUNrdDZla1gwSUVvSWxIOStiejl4NkFSZ0FyUWlTL3ZXZTJzVWVGYzJHQ2tHRGFrZU50MUszZWxRWFU5ZFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjA4MTQ0CWZpbGU6Vm9jb3J1bV8wLjIuMTA3X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDcKRHhmVFN0YWhmeXp5QnlaY1FGWUFDc2tya2UvWEd6b25xNVlIYVEvUE1XZHlEUXZHK05nR0tTYjIyZXRRQ2xmRUJMb090c2hrM3VHS1VsTlRTZlptQ2c9PQo="
-  },
-  "darwin-aarch64": {
-   "name": "Vocorum_0.2.107_universal.app.tar.gz",
-   "size": 23872006,
-   "sha256": "eb76ef5b303cbfa9411880b9d2858cff1ce6c2fb1bda455baf260e466f357b83",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemNiellELzNkZTJpU2Rmbk8rQ1NkQk5lbit5WjZ2TUZiMFBrZU44N1Z4SkEybGhZbGNjQ3pla2pZNEVDd3BMMVdzZ0lSVkJ0bGpCRStIMFNlL3dYN2dJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjExNjExCWZpbGU6Vm9jb3J1bV8wLjIuMTA3X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwNwptb0Y4Ni8wUGJzNjZpVEV4V3ZJOCszVlBuWjVTNmJQQm9aNDRiVTZSQWZYbk0vaWxQbTJLK0djRTBaeUR1bWN6WEJSblh0ZjBybUtuK1RtbDNMaG9DZz09Cg=="
-  },
-  "darwin-x86_64": {
-   "name": "Vocorum_0.2.107_universal.app.tar.gz",
-   "size": 23872006,
-   "sha256": "eb76ef5b303cbfa9411880b9d2858cff1ce6c2fb1bda455baf260e466f357b83",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemNiellELzNkZTJpU2Rmbk8rQ1NkQk5lbit5WjZ2TUZiMFBrZU44N1Z4SkEybGhZbGNjQ3pla2pZNEVDd3BMMVdzZ0lSVkJ0bGpCRStIMFNlL3dYN2dJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjExNjExCWZpbGU6Vm9jb3J1bV8wLjIuMTA3X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjEwNwptb0Y4Ni8wUGJzNjZpVEV4V3ZJOCszVlBuWjVTNmJQQm9aNDRiVTZSQWZYbk0vaWxQbTJLK0djRTBaeUR1bWN6WEJSblh0ZjBybUtuK1RtbDNMaG9DZz09Cg=="
+   "name": "Vocorum_0.2.108_amd64.deb",
+   "size": 12893818,
+   "sha256": "4ecac82a5ad5688e570893ae36395b1846a985875226bfd3cd78782a05d9bcc7",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelhnbmFSRjVhQ0t6dTVCWHBvZ3lkYUVQV1BOSzh2SEFWVDZkd09UZG1uSUpwMkdqOElZTjZsd0pJOVRyeU1sbFo1dGZidmdxSEtISjU3RWR5SmpmV3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTc1CWZpbGU6Vm9jb3J1bV8wLjIuMTA4X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMDgKc2F2dlJNaXBnK1hFTGZabFBmcTU2R3lzS2UvWnNObTBUZUJxMnRaMTIrM3R1T1NUcnc4OWdYWG9NNWNwY2RReTZPaWlTOS9Kem5vZnNHd25DeERvQmc9PQo="
   }
  },
  "withdrawn": []
