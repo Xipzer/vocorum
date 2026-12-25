@@ -6,7 +6,7 @@
 // The way between them is pass-road.ts. What comes over it is somebody else's on both sides: here every question is decided
 // anew, by what stands in this file's own database, and every answer is built from named fields. A question to this side's
 // agent is no message: it waits here for the owner, and only his press gives it to the agent (`lay`), whose answer he sees
-// before it leaves.
+// before it leaves. A pass he lets answer by itself asks a model that has nothing but this thread (pass-answers.ts).
 //
 // passes.db is in no backup and no copy (backup.ts): a hub put back has no key, so no ended pass comes alive again.
 import crypto from 'node:crypto'
@@ -22,6 +22,7 @@ import { covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { machineTrust } from './machine-trust.ts'
+import { GIVEN, answerFrom, type Said } from './pass-answers.ts'
 import { proven } from './pass-lock.ts'
 import { PassRoad, ROAD, doorDir, type Answer } from './pass-road.ts'
 import { rehearsal } from './rehearsal.ts'
@@ -32,7 +33,7 @@ export const PASSES_FEATURE = 'passes-v1'
 const HOUR = 60 * 60_000, DAY = 24 * HOUR
 export const PASS_LIMITS = { alive: 10, unused: HOUR, mostUnused: DAY, lasts: DAY, mostLasts: 30 * DAY, question: 2_000, answer: 20_000, aDay: 50, page: 50, bytes: 600_000 } as const
 const ENDED = 'This pass has ended. The user can ask for a new one'
-const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
+const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, SOON = 3 * 60_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
 const LINK = /vocorum-pass:([A-Za-z0-9_-]{40,600})/g
 // What is copied: the link, with words for a person who gets it in a messenger. The friend's hub takes both out (`take`).
 const passText = (link: string) => `A pass to one of my agents. Paste this whole message into a chat with your own agent in Vocorum. No Vocorum yet? Get it here: https://github.com/Xipzer/vocorum#get-started\n\n${link}`
@@ -42,8 +43,8 @@ const WORDS = /A pass to one of my agents\.\s+Paste this whole message (?:(?!voc
 type Why = 'time' | 'you' | 'two' | 'left' | 'gone' | 'off'
 type Line = { at: number; what: 'took' | 'read' | 'asked' | 'answered' | 'declined' | 'stopped'; text?: string }
 // `key`, `secret` (its hash) are gone when it ended. `peer`: what the link names it by. `hub`: the key of the one hub that took it.
-type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; log: Line[] }
-type Ask = { id: string; pass: string; theirs: string; text: string; state: 'waits' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; answer: string | null; reason: string | null; machine: string | null; message: string | null; askedAt: number; endedAt: number | null }
+type Pass = { id: string; thread: string; peer: string; key: string | null; secret: string | null; relay: string; from: number | null; madeAt: number; unusedUntil: number; endsAt: number; hub: string | null; calls: string | null; usedAt: number | null; endedAt: number | null; why: Why | null; byItself?: boolean; log: Line[] }
+type Ask = { id: string; pass: string; theirs: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; byItself?: boolean; answer: string | null; reason: string | null; machine: string | null; message: string | null; askedAt: number; endedAt: number | null }
 // A friend's pass used here. `id` stands for his thread, as a number of this hub's own. `chats`: where it was pasted.
 type Carried = { id: string; peer: string; relay: string; key: string | null; secret: string | null; by: string; chats: string[]; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; working: boolean; why: string | null; madeAt: number; endsAt: number; endedAt: number | null; open: string | null }
 type Row = Pass | Ask | Carried
@@ -57,6 +58,9 @@ const plain = (value: unknown, most: number) => (typeof value === 'string' ? val
 const title = (value: unknown, most: number) => plain(value, most).replace(/\s+/g, ' ').replace(/[<>`*_~|\\[\]]/g, '').trim()
 const list = (value: unknown, most: number): Record<string, any>[] => (Array.isArray(value) ? value.slice(0, most).filter((v) => v && typeof v === 'object') : [])
 const quoted = (text: string) => text.split('\n').map((l) => `> ${l}`).join('\n')
+
+// The words of a card, whatever holds them.
+const inside = (value: unknown): string[] => list(value, 50).flatMap((c) => [c['content'], c['label'], ...inside(c['components']), ...inside(c['items'])]).filter((t) => typeof t === 'string')
 
 const copied = (link: string) => ({ link, text: passText(link) })
 
@@ -92,6 +96,9 @@ export class Passes {
   /** Friends' threads of before a restore: their names stand in messages, and passes.db began anew. */
   private former = new Map<string, { name: string; owner: string; by: string; chats: string[] }>()
   private turns = new Map<string, Promise<unknown>>()
+  private thinking = new Map<string, AbortController>()
+  /** Asked a moment ago: an answer may come soon. */
+  private lately = new Map<string, number>()
   private timer: NodeJS.Timeout | null = null
   private namesAt = 0
 
@@ -141,6 +148,7 @@ export class Passes {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.proven = false
+    for (const t of this.thinking.values()) t.abort()
     await Promise.all([...this.roads.values()].map(({ road }) => road.stop()))
     this.roads.clear()
     this.db?.close()
@@ -266,7 +274,7 @@ export class Passes {
         if (q['op'] === 'stop' && !a.endedAt) { await this.takeBack(a); await this.note(id, { what: 'stopped' }) }
         const n = this.asks.get(a.id)!
         // What he has of it before he sends it is his alone.
-        return { ok: true, state: n.state === 'working' || n.state === 'draft' ? 'waits' : n.state, ...(n.state === 'answered' && { text: n.answer }) }
+        return { ok: true, state: n.state === 'thinking' || n.state === 'working' || n.state === 'draft' ? 'waits' : n.state, ...(n.state === 'answered' && { text: n.answer }) }
       }
       case 'leave': await this.end(id, 'left'); return { ok: true, over: true }
     }
@@ -312,13 +320,62 @@ export class Passes {
     if (mine.filter((a) => a.askedAt > Date.now() - DAY).length >= PASS_LIMITS.aDay) return { ok: false, why: 'enough for today' }
     // His hub never has two open: one that still stands is one whose answer it never heard of, and the new one takes its place.
     for (const a of mine) if (!a.endedAt) await this.takeBack(a)
-    await this.put('asks', { id: `pass_${crypto.randomBytes(9).toString('base64url')}`, pass: p.id, theirs, text, state: 'waits', answer: null, reason: null, machine: null, message: null, askedAt: Date.now(), endedAt: null })
+    const id = `pass_${crypto.randomBytes(9).toString('base64url')}`, now = this.passes.get(p.id)!.byItself === true && this.answers !== null
+    await this.put('asks', { id, pass: p.id, theirs, text, state: now ? 'thinking' : 'waits', answer: null, reason: null, machine: null, message: null, askedAt: Date.now(), endedAt: null })
     await this.note(p.id, { what: 'asked', text })
-    await this.alert(p, `${p.calls} asks about ${name}`)
+    if (now) void this.think(id)
+    else await this.alert(p, `${p.calls} asks about ${name}`)
     return { ok: true, state: 'waits' }
   }
 
+  private get answers() { return this.hub.options.config.passes?.answers ?? null }
+
+  // Not in the pass's turn: reading, stopping and ending it go on meanwhile. One at a time for the whole hub.
+  private async think(id: string) {
+    if (this.thinking.has(id)) return
+    const stop = new AbortController()
+    this.thinking.set(id, stop)
+    let away = false
+    try {
+      const text = await this.turn('thinking', async () => {
+        const a = this.asks.get(id), p = a && this.passes.get(a.pass), from = this.answers
+        if (a?.state !== 'thinking' || !p?.byItself || !from || stop.signal.aborted) return null
+        const before = [...this.asks.values()].filter((x) => x.pass === p.id && x.state === 'answered').sort((x, y) => x.askedAt - y.askedAt).slice(-6)
+        await this.named()
+        return answerFrom(from, { owner: this.ownerName, thread: await this.known(p), before: before.flatMap((x) => [{ who: 'Question', text: x.text }, { who: 'Answer', text: x.answer! }]), question: a.text }, stop.signal)
+      }).catch((error) => { if (!stop.signal.aborted) console.error('[passes] answer:', error); away = true; return null })
+      const pass = this.asks.get(id)?.pass
+      if (!pass || !this.db) return
+      await this.turn(pass, async () => {
+        const a = this.asks.get(id), p = this.passes.get(pass)
+        if (a?.state !== 'thinking' || !p || p.endedAt) return
+        const answer = p.byItself && text ? masked(text).slice(0, PASS_LIMITS.answer) : null
+        await this.put('asks', answer ? { ...a, state: 'answered', byItself: true, answer, endedAt: Date.now() } : { ...a, state: 'waits', reason: away ? 'away' : 'unsaid' })
+        if (answer) return this.note(p.id, { what: 'answered', text: answer })
+        await this.alert(p, away ? `${p.calls} asks, and no model could answer` : `${p.calls} asks something your thread doesn’t say`)
+      })
+    } finally { this.thinking.delete(id) }
+  }
+
+  /** The thread's newest words, as its pass shows them to the friend himself. */
+  private async known(p: Pass): Promise<Said[]> {
+    const all: Said[] = []
+    let size = 0, before: string | null = null
+    for (;;) {
+      const page: Awaited<ReturnType<typeof this.hub.threadReading.passed>> = await this.hub.threadReading.passed(p.thread, { before, limit: PASS_LIMITS.page, from: p.from })
+      for (const m of [...page.messages].reverse() as Array<Record<string, any>>) {
+        const words = [m['content'], ...list(m['embeds'], 10).flatMap((e) => [e['title'], e['description']]), ...inside(m['components']), ...list(m['attachments'], 20).map((f) => `[file: ${f['filename']}]`)].filter(Boolean).join('\n')
+        if ((size += words.length) > GIVEN) return all
+        if (words) all.unshift({ who: title(m['author']?.['global_name'] ?? m['author']?.['username'], 60) || 'Somebody', text: words })
+      }
+      const first = page.messages[0] as { id?: string } | undefined
+      if (!page.more || !first?.id || first.id === before) return all
+      before = first.id
+    }
+  }
+
   private async takeBack(a: Ask) {
+    this.thinking.get(a.id)?.abort()
     await this.put('asks', { ...a, state: 'stopped', answer: null, endedAt: Date.now() })
     if (a.state === 'working' && a.machine) await this.hub.questions.withdraw(a.machine, a.id, a.message)
   }
@@ -331,6 +388,7 @@ export class Passes {
     return this.turn(p.id, async () => {
       const a = this.asks.get(id)!
       if (a.endedAt || p.endedAt) throw new HttpError(409, 'This question is over')
+      this.thinking.get(id)?.abort()
       switch (body['act']) {
         case 'decline':
           await this.put('asks', { ...a, state: 'declined', answer: null, endedAt: Date.now() })
@@ -338,7 +396,7 @@ export class Passes {
           await this.note(p.id, { what: 'declined' })
           break
         case 'agent': {
-          if (a.state !== 'waits' && a.state !== 'draft') throw new HttpError(409, 'Your agent is at it')
+          if (a.state !== 'waits' && a.state !== 'thinking' && a.state !== 'draft') throw new HttpError(409, 'Your agent is at it')
           const name = `${p.calls} (somebody else, by a pass)`
           const { machine, message } = await this.hub.questions.lay({
             thread: p.thread, id: a.id, asker: name,
@@ -546,6 +604,7 @@ export class Passes {
     if (c.open) return 'A question to this friend is still open. Only one at a time'
     if (text.length > PASS_LIMITS.question) return `A question to a friend has at most ${PASS_LIMITS.question} characters`
     await this.put('carried', { ...c, open: question })
+    this.lately.set(id, Date.now())
     const a = await this.to(id, { op: 'ask', id: question, text })
     if (a?.ok) return true
     const now = this.carried.get(id)!
@@ -583,6 +642,8 @@ export class Passes {
       else if (this.on) this.roadOf(p)
     }
     for (const a of this.asks.values()) if (!this.passes.has(a.pass)) await this.forget('asks', a.id)
+    // Cut off by a stop of this hub: asked again.
+    if (this.on) for (const a of this.asks.values()) if (a.state === 'thinking') void this.think(a.id)
     if (now - this.namesAt > DAY) { this.namesAt = now; await this.forgetNames() }
     for (const c of this.carried.values()) {
       if (c.state === 'ended' && c.open) { await this.settled(c.id, { state: 'failed' }); continue }
@@ -590,7 +651,7 @@ export class Passes {
       if (now >= c.endsAt || (c.state === 'reaching' && now > c.madeAt + HOUR)) await this.drop(c.id, c.state === 'reaching' ? 'away' : 'ended')
       else if (!this.on) continue
       else if (c.state === 'reaching') { if (now - (this.tried.get(c.id) ?? 0) > AGAIN) void this.look(c.id) }
-      else if (c.open) { if (now - (this.polled.get(c.id) ?? 0) > POLL) void this.poll(c).catch((error) => console.error('[passes]', error)) }
+      else if (c.open) { if (now - (this.polled.get(c.id) ?? 0) > (now - (this.lately.get(c.id) ?? 0) < SOON ? 0 : POLL)) void this.poll(c).catch((error) => console.error('[passes]', error)) }
       else if (now - (this.roads.get(c.id)?.used ?? now) > IDLE) await this.shut(c.id)
     }
   }
@@ -607,12 +668,12 @@ export class Passes {
 
   // --- the app
 
-  private shownAsk({ id, text, state, answer, reason, askedAt, endedAt }: Ask) {
-    return { id, text, state, answer, asked_at: askedAt, ended_at: endedAt, ...(reason && { reason }) }
+  private shownAsk({ id, text, state, byItself, answer, reason, askedAt, endedAt }: Ask) {
+    return { id, text, state, ...(byItself && { by_itself: true }), answer, asked_at: askedAt, ended_at: endedAt, ...(reason && { reason }) }
   }
   private async shown(p: Pass) {
     const name = (await this.hub.twin.prisma.channel.findUnique({ where: { id: p.thread }, select: { name: true } }))?.name ?? ''
-    return { id: p.id, thread: p.thread, name, calls: p.calls, from: p.from, made_at: p.madeAt, unused_until: p.unusedUntil, ends_at: p.endsAt, used_at: p.usedAt, ended_at: p.endedAt, why: p.why, log: p.log, questions: [...this.asks.values()].filter((a) => a.pass === p.id).map((a) => this.shownAsk(a)) }
+    return { id: p.id, thread: p.thread, name, calls: p.calls, from: p.from, made_at: p.madeAt, unused_until: p.unusedUntil, ends_at: p.endsAt, used_at: p.usedAt, ended_at: p.endedAt, why: p.why, by_itself: p.byItself === true, log: p.log, questions: [...this.asks.values()].filter((a) => a.pass === p.id).map((a) => this.shownAsk(a)) }
   }
   private shownCarried(c: Carried) {
     return { id: c.id, name: c.name, owner: c.owner, state: c.state, why: c.why, chats: c.chats, made_at: c.madeAt, ends_at: c.endsAt, ended_at: c.endedAt, open: c.open }
@@ -627,7 +688,7 @@ export class Passes {
     if (!this.db || !this.hub.access.isHubOwner(v.userId) || v.device.viewedBy) return undefined
     const { method } = req
     let params: Record<string, string> | null
-    if (pathname === '/client/passes' && method === 'GET') return { on: this.on, switched: this.on_, able: this.proven, why: this.refused, passes: await Promise.all([...this.passes.values()].sort((a, b) => b.madeAt - a.madeAt).map((p) => this.shown(p))), friends: [...this.carried.values()].sort((a, b) => b.madeAt - a.madeAt).map((c) => this.shownCarried(c)) }
+    if (pathname === '/client/passes' && method === 'GET') return { on: this.on, switched: this.on_, able: this.proven, why: this.refused, answers: this.answers !== null, passes: await Promise.all([...this.passes.values()].sort((a, b) => b.madeAt - a.madeAt).map((p) => this.shown(p))), friends: [...this.carried.values()].sort((a, b) => b.madeAt - a.madeAt).map((c) => this.shownCarried(c)) }
     if (pathname === '/client/passes' && method === 'PUT') return this.switch((await readJson(req))['on'])
     if (method === 'POST' && (params = match('/client/channels/:id/passes', pathname))) {
       if (!this.on) throw new HttpError(409, 'Passes are off')
@@ -667,8 +728,13 @@ export class Passes {
       if (p.endedAt) throw new HttpError(409, 'This pass has ended')
       const time = (name: string, most: number, was: number) => (body[name] === undefined ? was : typeof body[name] === 'number' && body[name] > Date.now() && body[name] <= p.madeAt + most ? body[name] : bad(`${name} is a time from now to ${most / DAY} days after the pass was made`))
       if (p.hub && body['unused_until'] !== undefined) return bad('This pass is used already')
+      if (body['by_itself'] !== undefined && typeof body['by_itself'] !== 'boolean') return bad('by_itself must be true or false')
+      if (body['by_itself'] === true && !this.answers) throw new HttpError(409, 'No model is set that could answer')
+      const byItself = (body['by_itself'] ?? p.byItself) === true
       const unusedUntil = time('unused_until', PASS_LIMITS.mostUnused, p.unusedUntil)
-      await this.put('passes', { ...p, unusedUntil, endsAt: Math.max(time('ends_at', PASS_LIMITS.mostLasts, p.endsAt), p.hub ? 0 : unusedUntil) })
+      await this.put('passes', { ...p, byItself, unusedUntil, endsAt: Math.max(time('ends_at', PASS_LIMITS.mostLasts, p.endsAt), p.hub ? 0 : unusedUntil) })
+      if (!byItself && p.byItself) for (const a of this.asks.values()) if (a.pass === id && a.state === 'thinking') { this.thinking.get(a.id)?.abort(); await this.put('asks', { ...a, state: 'waits' }) }
+      if (byItself && !p.byItself) for (const a of this.asks.values()) if (a.pass === id && a.state === 'waits') { await this.put('asks', { ...a, state: 'thinking', reason: null }); void this.think(a.id) }
       return { pass: await this.shown(this.passes.get(id)!) }
     })
   }

@@ -81,3 +81,17 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* A talk he was not needed for: a line as that of another agent's words (.steps). */
+.pass-talk {
+  padding: 2px 16px 2px var(--gutter);
+}
+.pass-talk .steps > b {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pass-told p {
+  margin: 0;
+}

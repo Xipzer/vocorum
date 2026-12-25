@@ -10,7 +10,8 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { Outlines } from './LoadingRows.tsx'
-import { friendName, loadPasses, passNow, passesOn, usePasses, usePassesFailed, type FriendPass, type Pass, type PassQuestion } from './pass-list.ts'
+import { answersHere, friendName, loadPasses, passNow, passesOn, usePasses, usePassesFailed, type FriendPass, type Pass, type PassQuestion } from './pass-list.ts'
+import { unfold } from './unfold.ts'
 import { below, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { store, THREAD_TYPES } from './store.ts'
@@ -35,7 +36,8 @@ function changeSheet(was: Pass, at: SheetAt): SheetSpec {
     ({ label, radio: true, checked: Math.abs(pass[field] - pass.made_at - ms) < 60_000, run: () => void change(pass.id, { [field]: pass.made_at + ms }) })
   const last = row('ends_at'), wait = row('unused_until')
   const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => pass.made_at + ms > Date.now()).map(([label, ms]) => row(label, ms))
-  return { at, title: 'Change pass', subtitle: pass.name, headings: [pass.used_at ? undefined : 'If nobody uses it', 'Used, it ends'], groups: [
+  return { at, title: 'Change pass', subtitle: pass.name, headings: [...(answersHere() ? [undefined] : []), pass.used_at ? undefined : 'If nobody uses it', 'Used, it ends'], groups: [
+    ...(answersHere() ? [[{ label: 'Answers by itself', sub: 'From this thread alone. What it does not say waits for you.', toggle: true, checked: pass.by_itself === true, run: () => void change(pass.id, { by_itself: !pass.by_itself }) }]] : []),
     ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),
     still([['After a day', DAY], ['After 3 days', 3 * DAY], ['After 7 days', 7 * DAY], ['After 30 days', 30 * DAY]], last),
   ] }
@@ -131,7 +133,7 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
         <p className="pass-note">{q.state === 'draft' ? 'Your agent wrote this. Nothing has left yet.' : 'Nothing has left yet.'}</p>
       </>}
       {q.state === 'working' && draft === null && <p className="pass-note"><span className="working-dots" aria-hidden="true"><i /><i /><i /></span> Your agent is writing an answer. You see it before it leaves.</p>}
-      {q.state === 'waits' && q.reason && draft === null && <p className="pass-note">Your agent did not answer. You can ask it again.</p>}
+      {q.state === 'waits' && q.reason && draft === null && <p className="pass-note">{q.reason === 'unsaid' ? 'This thread doesn’t say it.' : q.reason === 'away' ? 'No model could be reached to answer.' : 'Your agent did not answer. You can ask it again.'}</p>}
       <div className="pass-buttons">
         {draft !== null
           ? <PressButton key="send" className="button small primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {who}</PressButton>
@@ -142,6 +144,22 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
       </div>
     </section>
   )
+}
+
+/** What a friend's agent asked and was told without him: one quiet line for all of it, opened by a press. */
+function Talk({ pass, asked }: { pass: Pass; asked: PassQuestion[] }) {
+  const [open, setOpen] = useState(false), last = asked.at(-1)!
+  return <div className="pass-talk">
+    <button type="button" className={`steps${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))}>
+      <Icon name="chevron" size={14} />
+      <b dir="auto">{pass.calls}’s agent</b>
+      {!open && <span className="what" dir="auto">{asked.length > 1 && `${asked.length} questions · `}{last.text}</span>}
+      {last.state === 'thinking' && <span className="working-dots" aria-label="Being answered"><i /><i /><i /></span>}
+    </button>
+    {open && <div className="unfolds"><div className="relayed">
+      {asked.map((q) => <div key={q.id} className="pass-told"><p className="pass-words" dir="auto">{q.text}</p>{q.answer && <p className="pass-words pass-quiet" dir="auto">{q.answer}</p>}</div>)}
+    </div></div>}
+  </div>
 }
 
 const stopUse = (f: FriendPass) => void end(f.id).catch(orSay('The pass was not stopped.'))
@@ -156,11 +174,13 @@ function FriendLine({ friend: f, first }: { friend: FriendPass; first: boolean }
 export function PassRows({ chat, open, follow }: { chat: string; open: (spec: SheetSpec) => void; follow: { grew: () => void } }) {
   const all = usePasses()
   const mine = all?.passes.filter((p) => p.thread === chat && !p.ended_at) ?? [], friends = all?.friends.filter((f) => f.chats.includes(chat) && f.state !== 'ended') ?? []
-  const asked = mine.flatMap((pass) => pass.questions.filter((q) => !q.ended_at).map((question) => ({ pass, question })))
-  const lines = [...mine.map((p) => p.used_at), ...asked.map(({ question }) => question.state), ...friends.map((f) => f.state)].join()
+  const talks = mine.map((pass) => ({ pass, asked: pass.questions.filter((q) => q.state === 'thinking' || q.by_itself) })).filter((t) => t.asked.length)
+  const asked = mine.flatMap((pass) => pass.questions.filter((q) => !q.ended_at && q.state !== 'thinking').map((question) => ({ pass, question })))
+  const lines = [...mine.map((p) => p.used_at), ...talks.map((t) => t.asked.length), ...asked.map(({ question }) => question.state), ...friends.map((f) => f.state)].join()
   useLayoutEffect(() => { follow.grew() }, [follow, lines])
   return <>
     {mine.map((p) => <OwnPass key={p.id} pass={p} first={all!.passes.length === 1} open={open} />)}
+    {talks.map((t) => <Talk key={t.pass.id} {...t} />)}
     {asked.map(({ pass, question }) => <Question key={question.id} pass={pass} question={question} />)}
     {friends.map((f) => <FriendLine key={f.id} friend={f} first={all!.friends.length === 1} />)}
   </>

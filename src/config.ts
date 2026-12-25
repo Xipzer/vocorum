@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { AnswersFrom } from './pass-answers.ts'
 import { quiet, rehearsal, unquiet } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -85,7 +86,8 @@ export type HubConfig = {
   // Guests may be made and let in (guests.ts). Absent: none is, and one made before is shut out.
   guests?: true | null
   // Passes (passes.ts): the relays they may go over, the first for those made here. Absent: there are none.
-  passes?: { relays: string[] } | null
+  // answers: the model that may answer a friend's agent by itself (pass-answers.ts). Absent: each question waits for the owner.
+  passes?: { relays: string[]; answers?: AnswersFrom | null } | null
   // Services on this computer that machines use through the hub (shared-services.ts), by name.
   // kind whisper: an OpenAI speech-to-text server (speaches, whisper.cpp), url its /v1.
   sharedServices?: Record<string, SharedService> | null

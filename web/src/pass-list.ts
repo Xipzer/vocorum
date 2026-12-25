@@ -4,10 +4,10 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
 import { store, useStore } from './store.ts'
 
-export type PassQuestion = { id: string; text: string; state: 'waits' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; answer: string | null; reason?: string; asked_at: number; ended_at: number | null }
-export type Pass = { id: string; thread: string; name: string; calls: string | null; from: number | null; made_at: number; unused_until: number; ends_at: number; used_at: number | null; ended_at: number | null; why: string | null; log: Array<{ at: number; what: string; text?: string }>; questions: PassQuestion[] }
+export type PassQuestion = { id: string; text: string; state: 'waits' | 'thinking' | 'working' | 'draft' | 'answered' | 'declined' | 'stopped'; by_itself?: true; answer: string | null; reason?: string; asked_at: number; ended_at: number | null }
+export type Pass = { id: string; thread: string; name: string; calls: string | null; from: number | null; made_at: number; unused_until: number; ends_at: number; used_at: number | null; ended_at: number | null; why: string | null; by_itself?: boolean; log: Array<{ at: number; what: string; text?: string }>; questions: PassQuestion[] }
 export type FriendPass = { id: string; name: string; owner: string; state: 'reaching' | 'open' | 'ended'; why: string | null; chats: string[]; made_at: number; ends_at: number; ended_at: number | null; open: string | null }
-export type PassList = { on: boolean; switched: boolean; able: boolean; why: string | null; passes: Pass[]; friends: FriendPass[] }
+export type PassList = { on: boolean; switched: boolean; able: boolean; why: string | null; answers?: boolean; passes: Pass[]; friends: FriendPass[] }
 
 /** `passes-v1`: they can be made and used now. `passes-off`: they could, and he has switched them off.
  *  `passes-refused`: this computer cannot lock the small program in. */
@@ -51,6 +51,9 @@ export function usePasses(): PassList | null {
 
 /** There is no list, for it could not be read. */
 export const usePassesFailed = () => useSyncExternalStore(subscribe, () => !list && failed)
+
+/** A model is set that may answer a friend by itself. */
+export const answersHere = () => list?.answers === true
 
 export const passNow = (id: string) => list?.passes.find((p) => p.id === id)
 

@@ -46,6 +46,7 @@ export const QUESTION_LIMITS = { text: 20_000, open: 10, rounds: 6 } as const
 const HOUR_MS = 60 * 60_000
 const KEPT_MS = 30 * 24 * HOUR_MS
 const SWEEP_MS = 60_000
+const ROUNDS = 'Six rounds without a person. Tell the user what you have; you can ask there again once they wrote'
 const PAUSED = '-# Six rounds between two agents without a person. They stop asking each other until somebody writes here.'
 
 const bad = (message: string): never => { throw new HttpError(400, message) }
@@ -174,7 +175,7 @@ export class Questions {
     const round = (await this.rows('((from_thread = ?1 AND to_thread = ?2) OR (from_thread = ?2 AND to_thread = ?1)) AND asked_at > ?3', [threads.from.id, threads.to.id, since])).length + 1
     if (round > QUESTION_LIMITS.rounds) {
       for (const thread of [threads.from.id, threads.to.id]) await this.pause(thread, since)
-      throw new Declined('Six rounds without a person. Tell the user what you have; you can ask there again once they wrote', 'rounds')
+      throw new Declined(ROUNDS, 'rounds')
     }
     const question: Question = {
       id: crypto.randomBytes(9).toString('base64url'), fromMachine: machine, toMachine: other, from: threads.from.id, to: threads.to.id, text: words, state: 'waits', forPerson: false,
@@ -192,6 +193,11 @@ export class Questions {
   // To a friend's thread, by his pass (passes.ts): it waits for him over there, and nothing is laid down here.
   private async askFriend(machine: string, { key, from, to, text }: { key: string; from: string; to: string; text: string }) {
     const chat = await this.hub.threadReading.worksIn(machine, from), id = crypto.randomBytes(9).toString('base64url')
+    const since = await this.hub.threadReading.lastPerson(from, from)
+    if ((await this.rows('from_thread = ? AND to_thread = ? AND asked_at > ?', [from, to, since])).length >= QUESTION_LIMITS.rounds) {
+      await this.pause(from, since)
+      throw new Declined(ROUNDS, 'rounds')
+    }
     const taken = await this.hub.passes.ask(chat, to, id, masked(text))
     if (taken === null) return unknown()
     if (taken !== true) throw new Declined(taken, 'pass')
