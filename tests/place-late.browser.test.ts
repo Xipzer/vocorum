@@ -84,6 +84,6 @@ for (const [name, open, panel] of LISTS) test.skipIf(!behaviour)(`a computer: ${
     const then = await read()
     // The first rows he sees: one that comes in between two in view puts those below it further down.
     const moved = (a: typeof was) => Object.entries(was.rows).sort((a, b) => a[1] - b[1]).slice(0, 3).filter(([k]) => k in a.rows).map(([k, y]) => a.rows[k]! - (y as number))
-    for (const r of [away, held, then]) { expect.soft(moved(r).length).toBeGreaterThan(0); expect.soft(moved(r).every((d) => Math.abs(d) <= 1)).toBe(true) }
+    for (const [when, r] of Object.entries({ away, held, then })) { expect.soft(moved(r).length, when).toBeGreaterThan(0); expect.soft(moved(r).filter((d) => Math.abs(d) > 1), when).toEqual([]) }
   } finally { holding = false; for (const g of go.splice(0)) g(); await p.context().close() }
 }, 60_000)
