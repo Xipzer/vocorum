@@ -1,5 +1,6 @@
 // Nothing leaps in the lists' own heads (R231): a press on Search leads its words to the field's start and back, and
-// Messages' field opens out of the square it takes the place of.
+// Messages' field opens out of the square it takes the place of. A chat he left reading further up stands there again
+// at once, however slow the hub: it had kept its newest hundred rows, showed those and leapt as the older ones came.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
@@ -40,5 +41,36 @@ for (const [name, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, hei
       await still('Find a conversation', () => p.locator('.dm-find').tap())
       expect(await p.locator('.dm-search-row input').evaluate((el) => el === document.activeElement)).toBe(true)
       await still('Cancel', () => p.locator('.dm-cancel').tap())
+    } finally { await p.context().close() }
+  }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!ready)(`a chat left reading further up is there again at once (${size})`, async () => {
+    const p = await f.page(size, {}, size === 'phone' ? { touch: true, ios: true } : {})
+    try {
+      const c = await f.demo.website.threads.create({ name: `Compost ${size}` }), ids: string[] = []
+      for (let i = 0; i < 150; i++) ids.push((await c.send(i % 5 ? `Bin ${i}` : 'A paragraph of words that wraps across lines and lines. '.repeat(4))).id)
+      const go = (h: string) => p.evaluate((h) => { location.hash = h }, h)
+      await f.go(p, `#/c/${c.id}`)
+      await p.locator(`#m-${ids.at(-1)}`).waitFor()
+      await go(`#/c/${c.id}/${ids[20]}`)
+      await p.locator(`#m-${ids[20]}.highlight`).waitFor()
+      await p.waitForTimeout(1200)
+      const place = () => p.evaluate(() => {
+        const list = document.querySelector('.app > .chat .chat-history')!, top = list.getBoundingClientRect().top
+        const row = [...list.querySelectorAll('.message')].find((m) => m.getBoundingClientRect().top >= top)!
+        return [row.id, Math.round(row.getBoundingClientRect().top - top)]
+      })
+      const was = await place()
+      await go(`#/c/${f.demo.kimaki.id}`)
+      await p.locator(`#m-${ids[20]}`).waitFor({ state: 'detached' })
+      await p.route(`**/client/channels/${c.id}/messages?*`, async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue().catch(() => {}) })
+      await watchLeaps(p, '.app > .chat')
+      await go(`#/c/${c.id}`)
+      await p.locator(`#m-${ids[25]}`).waitFor()
+      expect(await place()).toEqual(was)
+      await p.waitForTimeout(1500)
+      expect(await place()).toEqual(was)
+      expect((await leaps(p)).found).toEqual([])
     } finally { await p.context().close() }
   }, 60_000)

@@ -202,7 +202,7 @@ test.skipIf(!ready)('history read far back is let go when the channel is left', 
     await expect.poll(shown).toBeGreaterThan(count)
   }
   expect(await shown()).toBeGreaterThan(200)
-  // Leave a real reading position outside the newest hundred, with an earlier page still to load.
+  // Leave a real reading position outside the newest hundred, with earlier rows above it.
   const history = page.locator('.chat-history')
   const anchor = history.locator('.message').filter({ has: page.getByText('history line 90', { exact: true }) })
   await anchor.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
@@ -212,27 +212,12 @@ test.skipIf(!ready)('history read far back is let go when the channel is left', 
   // Same page, so the store stays: only the route changes.
   await page.evaluate((page) => (location.hash = page), NO_CHAT)
   await history.waitFor({ state: 'detached' })
-  // A fast hub can restore the saved row before the test sees the retained page.
-  const gate = Promise.withResolvers<void>()
-  const older = `**/client/channels/${demo.kimaki.id}/messages?**before=*`
-  let restoring = false
-  await page.route(older, async route => {
-    restoring = true
-    await gate.promise
-    await route.continue()
-  }, { times: 1 })
-  try {
-    await page.evaluate((id) => (location.hash = `#/c/${id}`), demo.kimaki.id)
-    await history.getByText('history line 259', { exact: true }).waitFor()
-    const kept = await shown()
-    expect(kept).toBeLessThanOrEqual(100)
-    expect(kept).toBeGreaterThan(50)
-    expect(await anchor.count()).toBe(0)
-    await expect.poll(() => restoring).toBe(true)
-  } finally {
-    gate.resolve()
-    if (!restoring) await page.unroute(older)
-  }
+  // Kept from where he reads on, with a few rows above it: he is there again at once, and nothing older is.
+  await page.evaluate((id) => (location.hash = `#/c/${id}`), demo.kimaki.id)
+  await history.getByText('history line 259', { exact: true }).waitFor()
+  const kept = await shown()
+  expect(kept).toBeLessThanOrEqual(200)
+  expect(await anchor.count()).toBe(1)
   await anchor.waitFor()
   await expect.poll(offset).toBeCloseTo(y, 0)
   const restored = await shown()

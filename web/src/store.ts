@@ -74,6 +74,8 @@ const RETRY_MS = [2000, 30_000] as const
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
 const KEEP_HIDDEN = 100
+// Where he left it reading further up, it keeps the rows from there on as well, with a few above them, up to this many.
+const KEEP_LEFT = 300, KEEP_ABOVE = 20
 // Discord's IS_VOICE_MESSAGE flag.
 const IS_VOICE = 1 << 13
 
@@ -2322,6 +2324,19 @@ class Store {
     else this.setMessages(channelId, page, false)
   }
 
+  private leftAt = new Map<string, string>()
+  /** He leaves a chat reading further up: the message at the top of his view. None: he was at the newest. */
+  left(channelId: string, messageId?: string) {
+    if (messageId) this.leftAt.set(channelId, messageId)
+    else this.leftAt.delete(channelId)
+  }
+  /** How many of its newest rows a chat keeps that no view shows. */
+  private hiddenRows(channelId: string, { list }: ChannelMessages) {
+    const at = this.leftAt.get(channelId), from = at ? list.findIndex((m) => !snowflakeGt(at, m.id)) : -1
+    const rows = from < 0 ? 0 : list.length - from + KEEP_ABOVE
+    return rows > KEEP_LEFT ? KEEP_HIDDEN : Math.max(KEEP_HIDDEN, rows)
+  }
+
   private setMessages(channelId: string, value: ChannelMessages, save = true) {
     if (this.closedToHim(channelId)) {
       const left = this.withoutHistory(value)
@@ -2335,7 +2350,7 @@ class Store {
     // Reopening removes the channel from hidden before it needs the older rows.
     if (!this.shown.has(channelId)) {
       const cut = this.hidden.has(channelId) ? lastHole(value) : undefined
-      value = retained(value, KEEP_HIDDEN, cut)
+      value = retained(value, this.hiddenRows(channelId, value), cut)
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
@@ -2672,7 +2687,7 @@ class Store {
       // Gaps belong to the view that slept: opening the channel again starts from the newest.
       const current = this.data.messages[channelId]
       if (current) {
-        const closed = retained(current, KEEP_HIDDEN, lastHole(current))
+        const closed = retained(current, this.hiddenRows(channelId, current), lastHole(current))
         if (closed !== current) this.setMessages(channelId, closed)
       }
       this.catchUpOver(channelId)

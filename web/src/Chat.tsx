@@ -3267,6 +3267,7 @@ export function Chat({
   useLayoutEffect(() => () => {
     const el = scroller.current
     places.delete(channel.id)
+    store.left(channel.id)
     if (!el || follow.toEnd || isEnd(el)) return
     const view = el.getBoundingClientRect(), saved: ReadingRow[] = []
     for (const row of el.querySelectorAll<HTMLElement>('[id^="m-"]')) {
@@ -3275,6 +3276,7 @@ export function Chat({
       if (saved.length === 3) break
     }
     if (saved.length) places.set(channel.id, saved)
+    store.left(channel.id, saved[0]?.id)
   }, [])
 
   // The newest page is on its way: the first load, or the one after a sleep.
