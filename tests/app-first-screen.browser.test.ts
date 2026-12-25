@@ -85,3 +85,63 @@ check('a hub that breaks off while it adds the device says to try again, not a n
   expect(text).toContain('The hub could not do that now. Try again in a moment.')
   expect(text).not.toContain('421')
 })
+
+// Advanced setup or the code step, with each command's words kept for the test.
+async function screen(step: 'Enter code' | 'Advanced setup') {
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  await ctx.addInitScript(`window.asked = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw 'HUB_UNREACHABLE: nothing answered.' } return null } }`)
+  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'] } }))
+  await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(10_000)
+  await p.goto(`http://localhost:${t.hub.port}/`)
+  await p.getByRole('button', { name: step }).click()
+  const paste = (into: string, text: string) =>
+    p.locator(into).evaluate((field: HTMLInputElement, text) => {
+      field.focus()
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', text)
+      if (field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, text)
+    }, text)
+  const add = async () => {
+    await p.keyboard.press('Enter')
+    await p.getByRole('alert').waitFor()
+    return JSON.stringify(await p.evaluate(`window.asked.at(-1) ?? null`))
+  }
+  return { p, paste, add, close: () => ctx.close() }
+}
+
+check('Advanced setup takes the port typed into the address, and a pasted web address', async () => {
+  const s = await screen('Advanced setup'), of = (id: string) => s.p.locator(id).inputValue()
+  await s.p.locator('#adv-code').fill('ABC123')
+  await s.p.locator('#adv-hub').fill('203.0.113.7:48443')
+  const asked = await s.add()
+  expect(asked).toContain('203.0.113.7"')
+  expect(asked).toContain('48443')
+  expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['203.0.113.7', '48443', '47080'])
+  await s.p.locator('#adv-hub').fill('')
+  await s.paste('#adv-hub', 'http://box.example.com:48080/')
+  expect([await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]).toEqual(['box.example.com', '48443', '48080'])
+  await s.close()
+})
+
+check('a web address pasted as the code goes to the address, and a text that is nothing is said to be nothing', async () => {
+  const s = await screen('Advanced setup'), of = (id: string) => s.p.locator(id).inputValue()
+  await s.paste('#adv-code', 'https://box.example.com:48443/')
+  expect([await of('#adv-code'), await of('#adv-hub'), await of('#adv-port')]).toEqual(['', 'box.example.com', '48443'])
+  expect(await s.p.getByRole('alert').innerText()).toContain("That is your hub's address, so it is under Hub address now.")
+  await s.paste('#adv-code', 'See you at ten, Sam')
+  expect(await of('#adv-code')).toBe('')
+  expect(await s.p.getByRole('alert').innerText()).toContain('That is neither a code nor a pairing link.')
+  await s.paste('#adv-code', 'abc 123')
+  expect(await of('#adv-code')).toBe('ABC 123')
+  await s.p.locator('#adv-hub').fill('the one upstairs')
+  expect(await s.add()).toBe('null')
+  expect(await s.p.getByRole('alert').innerText()).toContain('That is not an address.')
+  await s.close()
+
+  const quick = await screen('Enter code')
+  await quick.paste('#pairing-code', 'http://box.example.com:48080/?code=ABC123')
+  expect([await quick.p.locator('#pairing-code').inputValue(), await quick.p.locator('#pairing-hub').inputValue()]).toEqual(['ABC 123', 'box.example.com:48080'])
+  await quick.close()
+})

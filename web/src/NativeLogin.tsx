@@ -6,12 +6,12 @@
 // device can also hand its sign-in over with one tap: the app pairs from that link by itself.
 
 import { whyOut } from './signout.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
-import { pairLinkOf } from './pair-link.ts'
+import { canBeCode, hubAddressOf, pairLinkOf } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -47,6 +47,8 @@ export const FAILURES: Record<string, { text: string; advanced?: string; then?: 
   CAMERA_DENIED: { text: 'Vocorum may not use the camera. Allow it in Settings, Vocorum, Camera, or enter the code instead.', then: 'code' },
   NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one you were sent, or the one under Settings, Devices, Add a device.' },
   CERT_MISMATCH: { text: "The hub's certificate does not match, so nothing was sent. Someone may be in between: scan the QR code instead, which checks it, or compare the fingerprint in Advanced setup.", then: 'advanced' },
+  NO_CODE: { text: 'That is neither a code nor a pairing link. The code is the 6 characters shown under the QR code.' },
+  NOT_AN_ADDRESS: { text: 'That is not a hub name. It is shown under the code.', advanced: "That is not an address. It is the hub's name or its IP address, as on the other device." },
   HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code instead, or update the hub first.' },
 }
 
@@ -138,13 +140,56 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const link = pairLinkOf(code)
   const typed = link ? '' : clean(code)
   const shown = typed.length > 3 && typed.length <= 6 ? `${typed.slice(0, 3)} ${typed.slice(3)}` : typed
+  const type = (text: string) => setCode(pairLinkOf(text) ? text.trim() : clean(text).slice(0, 10))
+  // The address and the ports as they are with this text for the address: a port in it goes to its own field, where he sees it.
+  // http:// is the setup page's. Without either word it is the port the app talks on, unless it is the setup port that stands there.
+  const placed = (text: string) => {
+    const at = hubAddressOf(text)
+    if (!at) return null
+    const setup = at.web === 'http' || (!at.web && at.port === httpPort)
+    return { hub: at.host, port: (!setup && at.port) || port, httpPort: (setup && at.port) || httpPort, code: at.code }
+  }
+  const place = (text: string) => {
+    const at = placed(text)
+    if (!at) return false
+    setHub(at.hub)
+    setPort(at.port)
+    setHttpPort(at.httpPort)
+    if (at.code) type(at.code)
+    return true
+  }
+  const pasteAddress = (e: ClipboardEvent) => {
+    const text = e.clipboardData.getData('text/plain'), at = hubAddressOf(text)
+    if (!at?.port && !at?.web) return
+    e.preventDefault()
+    place(text)
+    setError(null)
+  }
+  // What can be no code never becomes one by its letters: an address goes to its field, and of anything else he is told.
+  const pasteCode = (e: ClipboardEvent) => {
+    const text = e.clipboardData.getData('text/plain')
+    if (!text.trim() || pairLinkOf(text) || canBeCode(text)) return
+    e.preventDefault()
+    const at = /^\s*https?:/i.test(text) ? hubAddressOf(text) : null
+    if (!at) return fail('NO_CODE: ')
+    // Quick setup has one field for the place, with the setup page's port in it.
+    if (step === 'advanced') place(text)
+    else {
+      setHub(at.web === 'http' && at.port ? `${at.host}:${at.port}` : at.host)
+      if (at.code) type(at.code)
+    }
+    setError(at.code ? null : { text: `That is your hub's address, so it is under ${step === 'advanced' ? 'Hub address' : 'Hub'} now. The code is the 6 characters shown under the QR code.` })
+  }
   const go = (next: Step) => (setError(null), setStep(next))
   // Advanced: a link carries everything; a code goes to the address given, checked against the
   // fingerprint when there is one.
   const advanced = () =>
     void run('Adding this device', async () => {
       if (link) return void (await pairAppAdvanced({ link, name: name.trim() || null }))
-      await pairAppAdvanced({ address: (hub ?? '').trim(), port: Number(port) || 47443, httpPort: Number(httpPort) || 47080, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
+      const at = placed(hub ?? '')
+      if (!at) throw new Error('NOT_AN_ADDRESS: ')
+      place(hub ?? '')
+      await pairAppAdvanced({ address: at.hub, port: Number(at.port) || 47443, httpPort: Number(at.httpPort) || 47080, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
     })
   const quiet = (label: string, next: Step) => (
     <button className="link-button login-help" onClick={() => go(next)}>
@@ -187,13 +232,17 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              void run('Adding this device', async () => void (link ? await pairApp(link) : await pairAppByCode(typed, hub?.trim() || null)))
+              void run('Adding this device', async () => {
+                if (link) return void (await pairApp(link))
+                if (hub?.trim() && !hubAddressOf(hub)) throw new Error('NOT_AN_ADDRESS: ')
+                await pairAppByCode(typed, hub?.trim() || null)
+              })
             }}
           >
             <label className="login-label" htmlFor="pairing-code">
               Code
             </label>
-            <PasteField id="pairing-code" className="code-input" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} autoFocus />
+            <PasteField id="pairing-code" className="code-input" value={link ? code : shown} onPaste={pasteCode} onChange={(e) => type(e.target.value)} placeholder="ABC 123" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} autoFocus />
             {hub !== null && (
               <>
                 <label className="login-label" htmlFor="pairing-hub">
@@ -218,13 +267,13 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
             <label className="login-label" htmlFor="adv-code">
               Code or pairing link
             </label>
-            <PasteField id="adv-code" className="code-input link" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123, or vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+            <PasteField id="adv-code" className="code-input link" value={link ? code : shown} onPaste={pasteCode} onChange={(e) => type(e.target.value)} placeholder="ABC 123, or vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
             {!link && (
               <>
                 <label className="login-label" htmlFor="adv-hub">
                   Hub address
                 </label>
-                <PasteField id="adv-hub" className="code-input link" value={hub ?? ''} onChange={(e) => setHub(e.target.value)} placeholder="Its name or IP address, as on the other device" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                <PasteField id="adv-hub" className="code-input link" value={hub ?? ''} onPaste={pasteAddress} onBlur={(e) => place(e.target.value)} onChange={(e) => setHub(e.target.value)} placeholder="Its name or IP address, as on the other device" autoComplete="off" autoCapitalize="none" spellCheck={false} />
                 <div className="login-row">
                   <div>
                     <label className="login-label" htmlFor="adv-port">

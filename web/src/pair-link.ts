@@ -14,3 +14,15 @@ export function pairLinkOf(text: string): string | null {
     return null
   }
 }
+
+/** Where a hub is, from what was typed or pasted: a name or an IP address, alone, with a port, or in a web address. Null when it can be none of these. */
+export function hubAddressOf(text: string): { host: string; port: string | null; web: 'http' | 'https' | null; code: string | null } | null {
+  const t = text.trim()
+  if (/^[0-9a-f]*(:[0-9a-f]*){2,}$/i.test(t)) return { host: t, port: null, web: null, code: null }
+  const [, web, host, port, rest] = /^(?:(https?):\/\/)?(\[[0-9a-f:.]+\]|[a-z0-9][a-z0-9._-]*)(?::(\d{1,5}))?([/?#].*)?$/i.exec(t) ?? []
+  if (!host || Number(port ?? 1) < 1 || Number(port ?? 1) > 65535) return null
+  return { host: host.replace(/^\[|\]$/g, ''), port: port ?? null, web: (web?.toLowerCase() as 'http' | 'https' | undefined) ?? null, code: /[?&]code=([a-z0-9]+)/i.exec(rest ?? '')?.[1] ?? null }
+}
+
+/** Whether a pasted text can be a code, or a part of one. */
+export const canBeCode = (text: string) => /^[a-z0-9]{1,10}$/i.test(text.replace(/[\s-]/g, ''))
