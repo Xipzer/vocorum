@@ -155,6 +155,16 @@
   flex: none;
   color: var(--text-muted);
 }
+/* A search made before stands on a round, as Discord's, so it is told from a place. */
+.search-recent-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-3);
+}
 .search-recent-text span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -167,6 +177,10 @@
   min-width: 0;
 }
 .search-place b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 500;
   color: var(--text-strong);
 }

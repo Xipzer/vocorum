@@ -59,7 +59,7 @@ inBoth('from a server: full screen, the field focused and named for the server, 
   expect(await p.locator('.tokens, .token').count()).toBe(0)
   // Suggested: the channels with something in them, each saying when.
   await p.locator('.search-head', { hasText: 'Suggested' }).waitFor()
-  expect(await shownText(p.locator('.search-place').first())).toMatch(/\n?Active today$/)
+  expect(await shownText(p.locator('.search-place').first())).toMatch(/\n?Active (just now|\d+m ago)$/)
   await p.context().close()
 }, 90_000)
 
@@ -102,7 +102,7 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
   expect(await shownTexts(p.locator('.search-place b'))).toEqual(['website'])
   await p.locator('.search-place', { hasText: 'website' }).click()
   await p.locator('.search-chip', { hasText: '#website' }).waitFor()
-  expect(await tabs(p)).toEqual(['Recent', 'Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
+  expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   // Links in that channel: the hub's has:link there.
   await p.getByRole('tab', { name: 'Links' }).click()
   await p.locator('.find-row', { hasText: 'https://example.com/flamingo' }).waitFor()
@@ -123,7 +123,7 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
 inBoth('from a channel: an in: chip, the channel tabs, and the whole server where the channel has nothing', async (app) => {
   const p = await open('channel', { app })
   await p.locator('.search-chip', { hasText: '#kimaki' }).waitFor()
-  expect(await tabs(p)).toEqual(['Recent', 'Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
+  expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   await p.getByRole('tab', { name: 'Threads' }).click()
   await p.locator('.search-place', { hasText: 'Fix footer on short turns' }).waitFor()
   // Words search messages in the channel only (Threads, picked, lists the threads named so).
@@ -533,7 +533,7 @@ inBoth('the tabs beside Messages do not move as its count comes, or as he types 
 inBoth("with words typed, the first tab is Messages with its count, and it is chosen; then the channel's tabs in its page's order", async (app) => {
   const p = await open('channel', { app })
   try {
-    expect((await tabs(p))[0]).toBe('Recent')
+    expect((await tabs(p))[0]).toBe('Members')
     await field(p).fill('flamingo')
     await expect.poll(async () => (await tabs(p))[0]).toBe('Messages (1)')
     expect(await p.locator('.search-tab').first().getAttribute('aria-selected')).toBe('true')
@@ -542,9 +542,9 @@ inBoth("with words typed, the first tab is Messages with its count, and it is ch
     // Members lists the people his words name, not messages.
     await p.getByRole('tab', { name: 'Members' }).click()
     expect(await p.locator('.result').count()).toBe(0)
-    // Cleared, the channel's tabs again, Recent first.
+    // Cleared, the channel's tabs again.
     await field(p).fill('')
-    expect((await tabs(p))[0]).toBe('Recent')
+    expect((await tabs(p))[0]).toBe('Members')
   } finally { await p.context().close() }
 }, 90_000)
 

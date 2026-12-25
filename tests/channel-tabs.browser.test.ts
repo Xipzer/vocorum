@@ -49,7 +49,7 @@ test.skipIf(!ready)("a phone: Search in a channel has its page's tabs in its pag
     await p.goBack()
     await p.locator('.panel-sheet').waitFor({ state: 'detached' })
     await search(p)
-    expect(await names(p, '.search-panel .search-tab')).toEqual(['Recent', ...page])
+    expect(await names(p, '.search-panel .search-tab')).toEqual(page)
     await type(p, 'deploy')
     expect(await names(p, '.search-panel .search-tab')).toEqual(['Messages', ...page])
     // Members, which the strip used to push off a 390pt screen, is wholly in view.
@@ -81,8 +81,6 @@ test.skipIf(!ready)("a phone: a machine's bot has the same name in Search's Memb
     await p.goBack()
     await p.locator('.panel-sheet').waitFor({ state: 'detached' })
     await search(p)
-    // Search opens on Recent (its Suggested channels are .search-place rows too): Members is picked.
-    await p.locator('.search-panel .search-tab', { hasText: 'Members' }).first().tap()
     await p.locator('.search-panel .search-head', { hasText: /^Online/ }).waitFor()
     expect((await names(p, '.search-panel .member-card .member .member-line > b')).sort()).toEqual(listed)
     expect(listed).toContain('Workstation')

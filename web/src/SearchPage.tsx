@@ -2,14 +2,15 @@
 // opened (a server: "Search in <server>"; a channel: an "in: #name" chip, × widens it to the
 // server). On an iPad it is a whole page as there, however it was opened (Panels.tsx panelForm).
 // Tabs under the field: a server's Recent, Members, Channels, Media, Pins, Links, Files; a channel's
-// Recent, Members, Media, Pins, Threads, Links, Files (no Threads in a thread). Once he types, Messages (n) comes
-// first and is chosen. Recent, where Search opens as Discord's does, keeps his past searches on this
-// device, each with ×, and Clear all, then Suggested channels and the newest Photos & Media. Members and Channels narrow as he types and pick a from: or in: filter;
+// Members, Media, Pins, Threads, Links, Files (no Threads in a thread; a computer's have Recent before them). Once he
+// types, Messages (n) comes first and is chosen. Recent, where a server's Search opens as Discord's does, keeps his past
+// searches on this device, each with ×, and Clear all, then the Suggested channels and threads and the newest Photos &
+// Media. Members and Channels narrow as he types and pick a from: or in: filter; a thread among the channels opens.
 // Media, Pins, Links and Files are the hub's has: searches.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { ApiError, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
+import { ApiError, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { can, channelIcon, P } from './perms.ts'
 import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -27,7 +28,7 @@ import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { dateTime, plain } from './text.ts'
-import { useDesktop, useTablet } from './viewport.ts'
+import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { keepPlace, takePlace } from './list-place.ts'
@@ -36,11 +37,11 @@ export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
 const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', members: 'Members', channels: 'Channels', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
 // A channel's tabs are its page's, in its page's order (CHANNEL_TABS); a server's are the same with
-// its channels after its members and no threads. Both open on Recent, as Discord's Search does; with
+// its channels after its members, its threads among them. It opens on Recent, as Discord's Search does; with
 // words typed, Messages takes its place (with its count) and is chosen. Recent is only for no words.
 const CHANNEL_TABS: Tab[] = ['recent', ...CHANNEL_ORDER]
-// Discord's iPad opens a channel's Search on its Members, with no Recent.
-const IPAD_CHANNEL_TABS: Tab[] = [...CHANNEL_ORDER]
+// Discord's iPhone and iPad open a channel's Search on its Members, with no Recent.
+const TOUCH_CHANNEL_TABS: Tab[] = [...CHANNEL_ORDER]
 const SERVER_TABS: Tab[] = ['recent', ...CHANNEL_ORDER.flatMap((t): Tab[] => (t === 'threads' ? [] : t === 'members' ? ['members', 'channels'] : [t]))]
 const CHANNEL_TYPED: Tab[] = ['messages', ...CHANNEL_ORDER]
 const SERVER_TYPED: Tab[] = ['messages', ...SERVER_TABS.filter((t) => t !== 'recent')]
@@ -83,8 +84,10 @@ export const recentSearches = {
 }
 
 function active(iso: number) {
-  const days = Math.floor((Date.now() - iso) / 86_400_000)
-  if (days < 1) return 'Active today'
+  const minutes = Math.floor((Date.now() - iso) / 60_000), days = Math.floor(minutes / 1440)
+  if (minutes < 1) return 'Active just now'
+  if (minutes < 60) return `Active ${minutes}m ago`
+  if (days < 1) return `Active ${Math.floor(minutes / 60)}h ago`
   if (days < 30) return `Active ${days} ${days === 1 ? 'day' : 'days'} ago`
   const months = Math.floor(days / 30)
   if (months < 12) return `Active ${months} ${months === 1 ? 'month' : 'months'} ago`
@@ -133,9 +136,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const guildName = guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (state?.guild.id === guildId ? state.guild.name : null)) : null
   const [q, setQ] = useState(resume?.q ?? initial)
   const text = q.trim()
-  const tablet = useTablet()
+  // The results and their field share a lifetime. A jump replaces the chat
+  // header, and a narrow window can cover it with the results themselves.
+  const desktop = useDesktop()
   const inThread = Boolean(channel && THREAD_TYPES.has(channel.type))
-  const tabs = (text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : !channel ? SERVER_TABS : tablet ? IPAD_CHANNEL_TABS : CHANNEL_TABS).filter((t) => t !== 'threads' || !inThread)
+  const tabs = (text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : !channel ? SERVER_TABS : desktop ? CHANNEL_TABS : TOUCH_CHANNEL_TABS).filter((t) => t !== 'threads' || !inThread)
   // The tab he picked, while it is one of these; else Messages once he types, else the first. (The
   // first tab was chosen for him and kept as he typed: a channel's Members, its words' messages under it.)
   const [picked, setTab] = useState<Tab | null>(resume?.tab ?? null)
@@ -143,9 +148,6 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // The chosen tab is in view in its strip, also when the strip changed under it (revealTab).
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (strip.current) revealTab(strip.current) }, [tab, tabs.join()])
-  // The results and their field share a lifetime. A jump replaces the chat
-  // header, and a narrow window can cover it with the results themselves.
-  const desktop = useDesktop()
   const [history, setRecent] = useState(recentSearches.list)
   // A recent in: filter can itself name a private thread. Resolve every
   // directed term against this viewer's listed places, including on reload.
@@ -179,6 +181,13 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         .sort((a, b) => Number(BigInt(lasts[b.id] ?? '0') - BigInt(lasts[a.id] ?? '0'))),
     [state?.channels, guildId, lasts, dm, inChannel, channel],
   )
+  // Its threads stand among its channels, as in Discord's Suggested and Channels, the most recently active first: the
+  // open ones, and once he types the closed ones named so too.
+  const guildPlaces = useMemo(() => {
+    const own = new Set(guildChannels.map((c) => c.id))
+    return [...guildChannels, ...(state?.threads ?? []).filter((t) => t.parent_id && own.has(t.parent_id) && THREAD_TYPES.has(t.type))]
+      .sort((a, b) => Number(BigInt(lasts[b.id] ?? '0') - BigInt(lasts[a.id] ?? '0')))
+  }, [guildChannels, state?.threads, lasts])
   // Activity can reorder the channel suggestions. It cannot choose which
   // server's members appear, or widen an empty/refreshing server to everyone.
   const people = useMemo(() => {
@@ -198,6 +207,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const threads = useMemo(() => (channel ? (state?.threads ?? []).filter((t) => t.parent_id === channel.id && THREAD_TYPES.has(t.type)) : []), [state?.threads, channel])
   const matchedThreads = tab === 'threads' ? threads.filter(t => matchesTitle(t, text.toLowerCase())) : []
   const like = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase())
+  const matchedPlaces = tab !== 'channels' && tab !== 'recent' ? [] : guildPlaces.filter((c) => (text ? matchesTitle(c, text.toLowerCase()) : !c.thread_metadata?.archived))
   // Each person under the name every list gives them: a machine's own bot is that machine (memberName).
   // A pick filters by author (from:), so a bot shared by several machines is one row under its own
   // name: a row per machine would search every machine's messages under one machine's name.
@@ -641,7 +651,19 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const previewTiles = tilesOf(preview).slice(0, PREVIEW)
   const grid = (items: ReturnType<typeof tilesOf>) => <MediaGrid items={items} onOpen={open} author={author} />
   // Not the channel searched already: a suggestion moves the search there.
-  const suggested = guildChannels.filter((c) => lasts[c.id] && c.id !== inChannel).slice(0, 3)
+  const suggested = matchedPlaces.filter((c) => lasts[c.id] && c.id !== inChannel).slice(0, 3)
+  const placeRow = (c: Channel) => {
+    const thread = THREAD_TYPES.has(c.type)
+    return (
+      <button key={c.id} data-opens={thread ? c.id : undefined} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
+        <Icon name={thread ? 'threadCrumb' : channelIcon(c)} size={22} />
+        <span>
+          <b>{plain(c.name ?? '')}</b>
+          {lasts[c.id] && <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>}
+        </span>
+      </button>
+    )
+  }
   const count = total !== null ? `${total.toLocaleString()}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : null
   const result = (r: SearchResult) => {
     const { message: m } = r
@@ -723,7 +745,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             {recent.length > 0 && (
               <>
                 <div className="search-head">
-                  <span>Recent</span>
+                  <span>Search History</span>
                   <button className="link-button" onClick={() => forget(null)}>
                     Clear all
                   </button>
@@ -737,7 +759,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                     input.current?.focus({ preventScroll: true })
                     setQ(s)
                   }}>
-                      <Icon name="clock" size={18} />
+                      <i className="search-recent-mark"><Icon name="search" size={16} /></i>
                       <span>{s}</span>
                     </button>
                   </HoldRow>
@@ -745,15 +767,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               </>
             )}
             {suggested.length > 0 && <div className="search-head">Suggested</div>}
-            {suggested.map((c) => (
-              <button key={c.id} className="search-place" onClick={() => setInChannel(c.id)}>
-                <Icon name={channelIcon(c)} size={22} />
-                <span>
-                  <b>{plain(c.name ?? '')}</b>
-                  <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>
-                </span>
-              </button>
-            ))}
+            {suggested.map(placeRow)}
             {previewTiles.length > 0 && (
               <>
                 <div className="search-head">
@@ -817,36 +831,19 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           })
         ))}
         {inThread && tab === 'members' && !roster?.size && <RosterNote read={left || Boolean(roster)} retry={readRoster} />}
-        {(tab === 'members' ? !inThread || roster?.size : tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (
+        {(tab === 'members' ? !inThread || roster?.size : tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : matchedPlaces.length) === 0 && (
           <Empty icon="search" title="No results">{`No ${tab} match these words.`}</Empty>
         )}
         {tab === 'channels' && (
           <>
-            {guildChannels
-              .filter((c) => like(c.name ?? ''))
-              .map((c) => (
-                <button key={c.id} className="search-place" onClick={() => (setInChannel(c.id), setQ(''), input.current?.focus())}>
-                  <Icon name={channelIcon(c)} size={22} />
-                  <span>
-                    <b>{plain(c.name ?? '')}</b>
-                    {lasts[c.id] && <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>}
-                  </span>
-                </button>
-              ))}
+            {matchedPlaces.length > 0 && <div className="search-head">Text Channels</div>}
+            {matchedPlaces.slice(0, 100).map(placeRow)}
           </>
         )}
         {tab === 'threads' && !suggestions.length && (
           <>
             {matchedThreads.length === 0 && <Empty icon="thread" title="No threads">{text ? 'No thread here is named so.' : 'Threads in this channel show here.'}</Empty>}
-            {matchedThreads.map((t) => (
-              <button key={t.id} data-opens={t.id} className="search-place" onClick={() => onOpen?.(t.id)}>
-                <Icon name="thread" size={20} />
-                <span>
-                  <b>{plain(t.name ?? '')}</b>
-                  {lasts[t.id] && <span className="search-sub">{active(snowflakeTime(lasts[t.id]!))}</span>}
-                </span>
-              </button>
-            ))}
+            {matchedThreads.map(placeRow)}
           </>
         )}
         {searching && (
