@@ -126,3 +126,36 @@ test.skipIf(!ready)('a denied first page withdraws the hit instead of opening th
     expect(new URL(p.url()).hash).toBe(origin)
   } finally { await f.stop() }
 }, 30_000)
+
+for (const way of ['a search result', 'a link'] as const)
+  test.skipIf(!ready)(`${way} in a chat not opened yet asks for the chat and for the message's place together, once each`, async () => {
+    const f = await startFold()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    try {
+      const target = await f.demo.website.threads.create({ name: 'Seed trays' })
+      const seed = await target.send('Trellis checklist')
+      for (let i = 0; i < 160; i++) await target.send(`Tray ${i}`)
+      const p = await f.page('desktop'), asked: string[] = []
+      await p.route(`**/channels/${target.id}/messages?*`, async (route) => {
+        const q = new URL(route.request().url()).searchParams
+        asked.push(q.has('before') ? 'before' : q.has('after') ? 'after' : 'newest')
+        const response = await route.fetch()
+        await held
+        await route.fulfill({ response }).catch(() => {})
+      })
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (way === 'a link') await p.evaluate((to) => { location.hash = to }, `#/c/${target.id}/${seed.id}`)
+      else {
+        await p.keyboard.press('Control+Shift+F')
+        await p.locator('.search-page-field input').fill('Trellis')
+        await p.locator(`[data-result="${seed.id}"]`).click()
+      }
+      // (The hub's greeting may ask for the newest page once more.)
+      await expect.poll(() => [...new Set(asked)].sort()).toEqual(['after', 'before', 'newest'])
+      release()
+      await p.locator(`#m-${seed.id}.highlight`).waitFor()
+      // What was asked ahead is what he gets: its stretch is not asked for again (pages above him may be).
+      expect(asked.filter((a) => a === 'after')).toHaveLength(1)
+    } finally { release(); await f.stop() }
+  }, 60_000)

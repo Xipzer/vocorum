@@ -3322,7 +3322,7 @@ export function Chat({
     const page = store.data.messages[channel.id], access = store.data.accessVersion
     // The newest page first: it says what is new. And under the access he has: not while that is being checked.
     const waits = told && !store.data.pendingAccess && isWaiting(page)
-    if (!waits) store.dropAhead(channel.id)
+    if (!waits && onEntry.after) store.dropAhead(channel.id, onEntry.after)
     // It is still being read, but what is here holds a page of new messages without an end: the newest page will not
     // reach him either. (Read on elsewhere, it may: then what is here ends before him.)
     else if (!seeking.current && page?.loading && onEntry.after && page.list.length >= PAGE && snowflakeGt(page.list[0]!.id, onEntry.after)) store.windowAhead(channel.id, onEntry.after)
@@ -3873,6 +3873,7 @@ export function Chat({
     // Wait for a real page, even across retries, without polling or reading its tail.
     if (!page || page.initialPending || page.initialFailed) {
       waitingJump.current = again
+      if (!store.data.pendingAccess) store.windowAhead(channel.id, id)
       return
     }
     // Where he comes from: the stretch the message is in lands between the two.
@@ -3921,6 +3922,7 @@ export function Chat({
         return
       }
     }
+    store.dropAhead(channel.id, id)
     const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
     if (!current() || !el) {
       if (retired() || !current()) return

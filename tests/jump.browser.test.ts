@@ -389,8 +389,13 @@ test.skipIf(!ready)('a jump far back stops loading pages when its chat is left, 
       await pageWait(page, 150)
     }
     await latest.waitFor()
-    await waitFor(() => pending === 0)
-    const read = asked
+    // The wheel's own pages are in, and it asks for no other.
+    let read = -1
+    while (read !== asked) {
+      await waitFor(() => pending === 0)
+      read = asked
+      await pageWait(page, 1000)
+    }
     held = holdPage(read + 1)
     await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, old[0]!.id])
     await held
@@ -418,7 +423,8 @@ test.skipIf(!ready)('retry after a live arrival keeps the original link and leav
   let attempts = 0, fail = () => {}, recover = () => {}
   const first = new Promise<void>(r => { fail = r }), retry = new Promise<void>(r => { recover = r })
   try {
-    await page.route(u => u.pathname === path && !u.searchParams.has('before'), async route => {
+    // Its newest page: the stretch round the target is asked for beside it.
+    await page.route(u => u.pathname === path && !u.searchParams.has('before') && !u.searchParams.has('after'), async route => {
       if (++attempts === 1) { await first; return route.fulfill({ status: 500, body: 'Unavailable' }) }
       await retry
       await route.fulfill({ json: snapshot })

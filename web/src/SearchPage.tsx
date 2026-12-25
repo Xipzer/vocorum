@@ -528,9 +528,13 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const ready = !!existing && !existing.initialFailed && !existing.staleFrom
     setOpening({ hit: r, from, ready })
     if (ready) return
-    void store.loadMessages(id, { refresh: !!existing?.initialFailed, inPlace: true }).then(() => {
+    const read = store.loadMessages(id, { refresh: !!existing?.initialFailed, inPlace: true })
+    store.windowAhead(id, r.message.id)
+    void read.then(() => {
       if (mine === request.current) setOpening({ hit: r, from, ready: true })
+      else store.dropAhead(id, r.message.id)
     }, e => {
+      store.dropAhead(id, r.message.id)
       if (mine !== request.current || store.data.accessVersion !== access) return
       setOpening(null)
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) setDenied(old => new Set(old).add(id))
@@ -545,7 +549,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     if (valid && (!page || page.loading || page.initialPending)) return
     request.current++
     setOpening(null)
-    if (!valid || store.data.accessVersion !== access) return
+    if (!valid || store.data.accessVersion !== access) return store.dropAhead(hit.channel.id, hit.message.id)
     if (page?.initialFailed || page?.staleFrom) return setRetry(hit)
     if (!page?.hasMore && !page?.list.some(m => m.id === hit.message.id && m.channel_id === hit.channel.id)) {
       setGone(old => new Set(old).add(hit.message.id))

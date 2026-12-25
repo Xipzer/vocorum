@@ -2214,8 +2214,9 @@ class Store {
     return this.held(channelId, before).reduce((n, p) => n + (p.got?.messages.length ?? 0), 0)
   }
 
-  // The stretch round the message he read last, asked for while the newest page is read once more after the hub's
-  // greeting: it is put in only after that page (loadJumpWindow), and one after the other was a wait more on a slow line.
+  // The stretch round the message he read last, or the one a search result or a link leads to, asked for while the chat's
+  // newest page is read: it is put in only after that page (loadJumpWindow), and one after the other was a wait more on a
+  // slow line.
   // Held with what has changed since it was asked, and only for the connection and the access it was asked on.
   private ahead = new Map<string, { id: string; connection: number; gap: number; access?: number; history: ReturnType<Store['beginHistory']>; both: ReturnType<Store['window']> }>()
   private window(channelId: string, id: string) {
@@ -2230,7 +2231,9 @@ class Store {
     both.catch(() => {})
     this.ahead.set(channelId, { id, connection: this.connection, gap: this.gaps, access: this.data.accessVersion, history, both })
   }
-  dropAhead(channelId: string) {
+  /** `id`: only the stretch round that one. */
+  dropAhead(channelId: string, id?: string) {
+    if (id && this.ahead.get(channelId)?.id !== id) return
     this.ahead.get(channelId)?.history.finish()
     this.ahead.delete(channelId)
   }
