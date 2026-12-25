@@ -3397,10 +3397,12 @@ class Store {
           if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
         } else if (at && snowflakeGt(at, this.data.seen[id])) {
           this.setSeen(id, at)
+          // Read on another device, message by message: without mentions here there is nothing to draw for it (markSeen).
+          if (!this.data.mentions[id]) break
           if (!snowflakeGt(this.last(id), at)) {
             const { [id]: _, ...mentions } = this.data.mentions
             this.set({ mentions })
-          } else if (this.data.mentions[id]) {
+          } else {
             // Another window read through a submitted cutoff, not the newer
             // tail. Only this channel's undismissed mentions after it count.
             this.askMentions(id, at)

@@ -11,7 +11,7 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
 import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
-import { authorName, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
+import { authorName, byId, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
@@ -841,7 +841,7 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
-  const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id
+  const guildId = (hub && (byId(hub.channels, channelId) ?? byId(hub.threads, channelId))?.guild_id) ?? hub?.guild.id
   const voiceKey = voiceKeyOf(hub && inputHub(hub) || undefined, hub?.me.id, channelId)
   const targetCurrent = voiceOwner(voiceKey)
   // `during`: read while its send was on its way, so once that is over it says nothing until read again.
@@ -1471,7 +1471,7 @@ export function Composer({
   const app = (() => {
     if (!hub) return null
     const user = hub.users.find((u) => u.id === hub.bot.id)
-    const machine = machineOf(hub, hub.channels.find((c) => c.id === channelId) ?? hub.threads.find((c) => c.id === channelId))
+    const machine = machineOf(hub, byId(hub.channels, channelId) ?? byId(hub.threads, channelId))
     return { id: hub.bot.id, name: authorName(hub.machine_bots, user ?? { bot: true, username: 'Bot' }, machine), avatar: user?.avatar, machine }
   })()
 

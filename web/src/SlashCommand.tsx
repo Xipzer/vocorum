@@ -17,7 +17,7 @@ import { Icon, VocorumGlyph } from './icons.tsx'
 import { highlight } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { Outlines } from './LoadingRows.tsx'
-import { RELOAD, store, useStore } from './store.ts'
+import { byId, RELOAD, store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
@@ -337,7 +337,7 @@ export function useSlashCommand({
     void refresh()
     return () => { reading.current++ }
   }, [refresh])
-  const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id ?? ''
+  const guildId = (hub && (byId(hub.channels, channelId) ?? byId(hub.threads, channelId))?.guild_id) ?? hub?.guild.id ?? ''
 
   // A new command starts clean.
   useEffect(() => {

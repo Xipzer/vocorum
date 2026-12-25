@@ -75,3 +75,10 @@ test('a slide holds what comes until it is over', async () => {
   release()
   expect(told.toSorted()).toEqual(['all', 'session'])
 })
+
+test('a chat without mentions, read on another device, leaves the mentions as they are', async () => {
+  const { mentions } = store.data
+  store.apply('MESSAGE_ACK', { channel_id: '81', message_id: store.last('81'), manual: false })
+  expect(store.data.seen['81']).toBe(store.last('81'))
+  expect(store.data.mentions).toBe(mentions)
+})

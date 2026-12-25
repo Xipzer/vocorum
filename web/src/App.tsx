@@ -3775,7 +3775,7 @@ function Main() {
     reveal(channelId)
   }
   const wanted = current ?? (/^#?\/?$/.test(location.hash) ? closedAt[guildPick] : undefined)
-  const routed = wanted && (state.channels.find((c) => c.id === wanted) ?? state.threads.find((c) => c.id === wanted) ?? opened[wanted])
+  const routed = wanted && (byId(state.channels, wanted) ?? byId(state.threads, wanted) ?? opened[wanted])
   // An alert pressed as the app starts names a message this device has not kept: the hub is asked for it once it is
   // there, not refused it meanwhile.
   const jumpNow = kept && jumpTo?.link && !store.data.messages[jumpTo.channelId]?.list.some((m) => m.id === jumpTo.messageId) ? null : jumpTo
