@@ -16,7 +16,8 @@ export type SpeedId = 'open-here' | 'open-kept' | 'open-hub' | 'start-kept' | 's
 /** What has a number and no time: a chat left before it stood or that could not be opened, older messages waited for, a load that needed several tries,
  *  one that failed, something that could not be drawn. */
 export type SpeedCount = 'left' | 'older' | 'retried' | 'failed' | 'broken'
-/** `mid`, `tenth`: the middle one and where the slowest tenth begins, in ms; not there when there are too few. `was`: the middle one of the week before. */
+/** Of the `n` newest: `mid`, `tenth`: the middle one and where the slowest tenth begins, in ms; not there when there are too few.
+ *  `was`: the middle one of those before them. */
 export type SpeedRow = { id: SpeedId; n: number; mid?: number; tenth?: number; was?: number }
 export type SpeedDevice = { name: string; rows: SpeedRow[]; counts: Partial<Record<SpeedCount, number>>; wrong: number }
 export type SpeedReply = { days: number; devices: SpeedDevice[] }

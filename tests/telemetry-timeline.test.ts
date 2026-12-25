@@ -99,9 +99,14 @@ test('no path of class names is ever among the words', async () => {
 test('the speed: the middle and the slowest tenth of what is a wait, against the week before, and nothing of what only looks like one', async () => {
   const now = Date.now() - SINCE, week = now - 8 * 24 * HOUR
   await pairedDevice(t.hub, 'quick tablet')
+  await pairedDevice(t.hub, 'iPad in the kitchen')
+  keep((await t.hub.store.listDevices()).find((d) => d.name === 'iPad in the kitchen')!.id, now, [ev(now, 'drawer-open', { ms: 60 })])
   const tablet = (await t.hub.store.listDevices()).find((d) => d.name === 'quick tablet')!.id
   const strokes = (at: number, n: number, wait: number) => Array.from({ length: n }, (_, i) => ev(at - i * 1000, 'touch-stroke', { wait: wait + i }))
   keep(tablet, week, strokes(week, 40, 101))
+  // Slow until it was cured four days ago: it is said as it is since then.
+  const cured = now - 4 * 24 * HOUR
+  keep(tablet, cured, Array.from({ length: 170 }, (_, i) => ev(cured + i, 'mic-live', { ms: i < 60 ? 2000 : 90 })))
   keep(tablet, now, [
     ...strokes(now, 40, 21), ...Array.from({ length: 50 }, (_, i) => ev(now - i, 'touch-stroke', {})), ...Array.from({ length: 29 }, () => ev(now, 'drawer-open', { ms: 60 })),
     // Thirty by a press, and one that a long press opened.
@@ -113,8 +118,10 @@ test('the speed: the middle and the slowest tenth of what is a wait, against the
   const { days, devices } = await owner.json<SpeedReply>('/client/telemetry/timeline/speed')
   expect(days).toBe(7)
   expect(devices.map((d) => d.name)).not.toContain('Removed device')
+  // A name of its own spelling is left as it is.
+  expect(devices.map((d) => d.name)).toContain('iPad in the kitchen')
   expect(devices.find((d) => d.name === 'Quick tablet')).toEqual({
     name: 'Quick tablet', wrong: 1, counts: { older: 1, left: 1 },
-    rows: [{ id: 'open-hub', n: 1 }, { id: 'list', n: 40, mid: 40, tenth: 56, was: 120 }, { id: 'sheet', n: 30, mid: 50, tenth: 50 }, { id: 'drawer', n: 29 }],
+    rows: [{ id: 'open-hub', n: 1 }, { id: 'list', n: 40, mid: 40, tenth: 56, was: 120 }, { id: 'sheet', n: 30, mid: 50, tenth: 50 }, { id: 'drawer', n: 29 }, { id: 'mic', n: 100, mid: 90, tenth: 90, was: 2000 }],
   })
 })

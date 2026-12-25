@@ -135,9 +135,10 @@ Privacy, "See the timeline" leads there.
 
 ## The speed
 
-The fourth view, Speed (feature `telemetry-speed`): for each device what he waited for in the last seven days, as a word
-(quick, fine, sometimes slow, slow), the middle time and where the slowest tenth begins. Never the average, and no word
-under 30 of a kind. `src/telemetry-speed.ts` says which events count; `web/src/usage/speed.tsx` from when on one is slow.
+The fourth view, Speed (feature `telemetry-speed`): for each device what he waited for, as a word (quick, fine,
+sometimes slow, slow), the middle time and where the slowest tenth begins. Each row is of the last two days, and of days
+before them only until it has 100 of a kind, a week back at most: a wait that has been cured is not to stand there for a
+week. The counts under a device are of seven days. Never the average, and no word under 30 of a kind. `src/telemetry-speed.ts` says which events count; `web/src/usage/speed.tsx` from when on one is slow.
 
 - **Left out, as they are no waits:** `run-line`, the `ms` of `history-landing`, how long a list glides on, a stroke at
   the end of a list (it has no `wait`), and a sheet that a long press opens (its time holds the finger's own half second).

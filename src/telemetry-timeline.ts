@@ -9,7 +9,7 @@ import fs from 'node:fs/promises'
 import { setImmediate as breathe } from 'node:timers/promises'
 import { HttpError } from './auth.ts'
 import { machineLabel } from './shown-name.ts'
-import { samplesOf, SPEED_DAYS, speedCounts, speedRows, type Samples } from './telemetry-speed.ts'
+import { samplesOf, SPEED_DAYS, SPEED_FRESH, speedCounts, speedRows, type Samples } from './telemetry-speed.ts'
 import { controlWords, isControl, layerWords, placeWords, viewWords } from './telemetry-words.ts'
 import type { Span, SpeedReply, TimelineCount, TimelineDay, TimelineDays, TimelineLane, TimelineLine, TimelineLines } from './telemetry-timeline-types.ts'
 import type { TelemetryBatch, TelemetryEvent } from './telemetry.ts'
@@ -276,14 +276,14 @@ export class Timeline {
     return { lines: lines.slice(skip, skip + LINES), total: lines.length }
   }
 
-  /** The last seven days, by the day the hub received them, and the seven before. A device it no longer knows is left out. */
+  /** The newest of the last seven days, by the day the hub received them, and what was before those. A device it no longer knows is left out. */
   async speed(now: number): Promise<SpeedReply> {
-    const from = (days: number) => new Date(now - days * DAY).toISOString().slice(0, 10), week = from(SPEED_DAYS - 1), before = from(2 * SPEED_DAYS - 1)
+    const from = (days: number) => new Date(now - days * DAY).toISOString().slice(0, 10), week = from(SPEED_DAYS - 1), before = from(2 * SPEED_DAYS - 1), fresh = from(SPEED_FRESH - 1)
     const devices: SpeedReply['devices'] = []
     for (const { name, files } of await this.lanes(this.files().filter((f) => f.day >= before))) {
       if (name === REMOVED) continue
-      const mine: Array<Samples & { wrong: number }> = [], was: Samples[] = []
-      for (const f of files) { const { speed } = await this.summed(f); (f.day >= week ? mine : was).push(speed) }
+      const mine: Array<Samples & { wrong: number; fresh: boolean }> = [], was: Samples[] = []
+      for (const f of files.toSorted((a, b) => (a.day < b.day ? -1 : 1))) { const { speed } = await this.summed(f); if (f.day >= week) mine.push({ ...speed, fresh: f.day >= fresh }); else was.push(speed) }
       const rows = speedRows(mine, was), counts = speedCounts(mine), wrong = mine.reduce((n, s) => n + s.wrong, 0)
       if (rows.length || wrong) devices.push({ name, rows, counts, wrong })
     }

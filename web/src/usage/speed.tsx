@@ -58,8 +58,8 @@ function Row({ row }: { row: SpeedRow }) {
       <span className="sp-what">{what.label}</span>
       <b className="sp-word" data-tone={tone ?? undefined}>{tone ? SAID[tone] : 'Too few to say'}</b>
       <span className="sp-time num">
-        {tone && <>usually {time(mid!)}, one in ten over {time(tenth!)}{was !== undefined && changed(mid!, was) && <>, {time(was)} the week before</>} · </>}
-        {n === 1 ? 'once' : `${n.toLocaleString()} times`}
+        {tone && <>usually {time(mid!)}, one in ten over {time(tenth!)}{was !== undefined && changed(mid!, was) && <>, {time(was)} before that</>} · </>}
+        {tone ? `the last ${n.toLocaleString()} times` : n === 1 ? 'once' : `${n.toLocaleString()} times`}
       </span>
     </li>
   )
