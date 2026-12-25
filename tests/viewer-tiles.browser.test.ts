@@ -73,7 +73,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone as ${mode}: the view
       if (stage !== 'before') {
         expect(Number(await panel.evaluate(el => getComputedStyle(el, '::before').opacity))).toBe(1)
         expect((await picture.boundingBox())!.x).toBeLessThan(-90)
-        await painted(230, [153, 68, 136])
+        await painted(300, [153, 68, 136])
       }
       await touch('touchend', -150, 38)
       if (stage === 'before') continue

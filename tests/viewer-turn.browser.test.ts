@@ -1,6 +1,7 @@
 // Turning from picture to picture in the viewer, as it is painted: the one that has come stays, never the one before it
 // again, never nothing. The strip was put to rest before the next picture was drawn, so the old one stood there once more
-// after every turn; and the next one's <img> was emptied until its file was decoded.
+// after every turn; and the next one's <img> was emptied until its file was decoded. And both come and go over the edge of the
+// stage: the pictures stood a gutter apart, so beside one narrower than the stage a piece of the other was in sight to the end.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { AttachmentBuilder } from 'discord.js'
@@ -8,17 +9,19 @@ import type { Page, Route } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
-import { colours, paced, paintedFrames, type Painted } from './painted-frames.ts'
+import { inSight, more, paced, paintedFrames } from './painted-frames.ts'
 
 const COLOURS = { desk: [200, 70, 60], laptop: [60, 160, 90], studio: [60, 100, 200], lamp: [210, 180, 60], walk: [150, 70, 170] } as const
 type Name = keyof typeof COLOURS
 const NAMES = ['desk', 'laptop', 'studio', 'lamp'] as const
+// Upright, square, wide, and a phone's own screen.
+const SHAPES = [[1500, 2100], [1600, 1600], [2400, 1000], [1179, 2556]] as const
 const V2 = 1 << 15
 type Sent = { thread: string; message: string }
 let f: Fold, numbered: Sent, together: Sent, film: Sent
 // A photo's grain, so the browser has something to decode.
 const photo = async (name: Name, i: number) => {
-  const width = i === 2 ? 2000 : 1500, height = i === 2 ? 1400 : 2100, raw = Buffer.alloc(width * height * 3)
+  const [width, height] = SHAPES[i]!, raw = Buffer.alloc(width * height * 3)
   for (let n = 0, seed = 7 + i; n < raw.length; n++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; raw[n] = COLOURS[name][n % 3]! + (seed % 13) - 6 }
   return new AttachmentBuilder(await sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 85 }).toBuffer(), { name: `${name}.jpg` })
 }
@@ -67,11 +70,12 @@ async function open(size: { width: number; height: number }, { thread, message }
   await paced(p)
   return { p, free }
 }
-/** Fingers across the picture, one stroke each, by their own clock. `gap`: frames from a lift to the next finger. */
-const swipes = (p: Page, ways: number[], gap = 2) => p.locator('.lightbox-stage').evaluate(async (stage, { ways, gap }) => {
+/** Fingers across the picture, one stroke each, by their own clock: so far, or so far and then back to there. `gap`: frames
+ *  from a lift to the next finger. `held`: the landing stands still a moment before its end. */
+const swipes = (p: Page, ways: Array<number | [number, number]>, gap = 2, held = false) => p.locator('.lightbox-stage').evaluate(async (stage, { ways, gap, held }) => {
   const frame = () => new Promise(requestAnimationFrame)
   for (const way of ways) {
-    const target = stage.querySelector('img:not(.viewer-neighbour)') ?? stage, from = innerWidth / 2 - way / 2, y = innerHeight / 2
+    const places = [way].flat(), target = stage.querySelector('img:not(.viewer-neighbour)') ?? stage, from = innerWidth / 2 - places[0]! / 2, y = innerHeight / 2
     let at = performance.now()
     const send = (type: string, x: number) => {
       const point = { identifier: 1, target, clientX: x, clientY: y }, touches = type === 'touchend' ? [] : [point], e = new Event(type, { bubbles: true, cancelable: true })
@@ -79,12 +83,14 @@ const swipes = (p: Page, ways: number[], gap = 2) => p.locator('.lightbox-stage'
       target.dispatchEvent(e)
     }
     send('touchstart', from)
-    for (let i = 1; i <= 4; i++) { at += 16; send('touchmove', from + (way * i) / 4); await frame() }
+    let x = 0
+    for (const place of places) for (let i = 1, was = x; i <= 4; i++) { at += 16; x = was + ((place - was) * i) / 4; send('touchmove', from + x); await frame() }
     at += 8
-    send('touchend', from + way)
+    send('touchend', from + x)
+    if (held) for (const run of stage.getAnimations()) { run.pause(); run.currentTime = Number(run.effect!.getComputedTiming().endTime) - 0.1 }
     for (let i = 0; i < gap; i++) await frame()
   }
-}, { ways, gap })
+}, { ways, gap, held })
 
 /** What the bar says from now on and where its picture lies, each time that is another thing in the frame about to be painted. */
 const bar = (p: Page) => p.evaluateHandle(() => {
@@ -106,35 +112,29 @@ async function to(p: Page, name: Name) {
   await p.waitForTimeout(600)
 }
 
-/** What is seen in the middle of the stage: a picture, or nothing. Two at once is the strip on its way. */
-async function middle(p: Page, frame: Painted) {
-  const { x, y, width, height } = (await p.locator('.lightbox-stage').boundingBox())!, reach = Math.min(width, height) / 6
-  const seen = (await colours(frame, [-reach, 0, reach].map((d) => ({ x: x + width / 2 + d, y: y + height / 2 })), p.viewportSize()!.width)).map((c) =>
-    Math.max(...c) < 60 ? 'nothing' : (Object.keys(COLOURS) as Name[]).reduce((a, b) => (far(c, a) <= far(c, b) ? a : b)))
-  return [...new Set(seen)]
-}
-const far = (c: number[], name: Name) => Math.hypot(...COLOURS[name].map((v, i) => v - c[i]!))
-/** Runs `turn` and tells what was painted: which pictures in their order, how often an earlier one came back and how often there was none. */
+/** The stage, while the strip is at rest. */
+const stageOf = async (p: Page) => (await p.locator('.lightbox-stage').boundingBox())!
+/** Runs `turn` and tells what was painted: which pictures in their order, how often an earlier one came back, how often there was
+ *  none, and how often two at once: the strip on its way. */
 async function painted(p: Page, order: Name[], turn: () => Promise<unknown>, after?: () => void) {
-  const film = await paintedFrames(p)
-  const more = (n: number) => { const from = film.all.length; return vi.waitFor(() => { if (film.all.length < from + n) throw new Error('too few frames') }, { timeout: 15_000 }) }
-  await more(2)
+  const film = await paintedFrames(p), stage = await stageOf(p)
+  await more(film, 2)
   await turn()
-  await Promise.all([more(8), p.waitForTimeout(500)])
+  await Promise.all([more(film, 8), p.waitForTimeout(500)])
   after?.()
-  await Promise.all([more(12), p.waitForTimeout(900)])
+  await Promise.all([more(film, 12), p.waitForTimeout(900)])
   await film.stop()
-  const frames = await Promise.all(film.all.map((frame) => middle(p, frame)))
-  let furthest = 0, back = 0, nothing = 0
-  for (const seen of frames) {
-    if (seen.join() === 'nothing') { nothing++; continue }
-    const at = Math.max(...seen.map((s) => order.indexOf(s as Name)))
+  const frames = await Promise.all(film.all.map(async (frame) => [...(await inSight(p, frame, stage, COLOURS)).keys()]))
+  let furthest = 0, back = 0
+  for (const seen of frames.filter((names) => names.length)) {
+    const at = Math.max(...seen.map((name) => order.indexOf(name)))
     if (at < furthest) back++
     furthest = Math.max(furthest, at)
   }
-  const runs = frames.map((s) => s.join('+')).reduce<Array<[string, number]>>((all, s) => { const last = all.at(-1); if (last?.[0] === s) last[1]++; else all.push([s, 1]); return all }, [])
-  if (process.env['TURNS']) fs.appendFileSync(process.env['TURNS'], `${engine} | ${expect.getState().currentTestName} | ${order.join(' > ')} | ${frames.length} frames, ${back} back, ${nothing} nothing | ${runs.map(([s, n]) => `${s} x${n}`).join(', ')}\n`)
-  return { back, nothing, last: frames.at(-1)!.join('+'), frames: frames.length }
+  const nothing = frames.filter((names) => !names.length).length, two = frames.filter((names) => names.length > 1).length
+  const runs = frames.map((names) => names.join('+') || 'nothing').reduce<Array<[string, number]>>((all, s) => { const last = all.at(-1); if (last?.[0] === s) last[1]++; else all.push([s, 1]); return all }, [])
+  if (process.env['TURNS']) fs.appendFileSync(process.env['TURNS'], `${engine} | ${expect.getState().currentTestName} | ${order.join(' > ')} | ${frames.length} frames, ${back} back, ${nothing} nothing, ${two} two | ${runs.map(([s, n]) => `${s} x${n}`).join(', ')}\n`)
+  return { back, nothing, two, last: frames.at(-1)!.join('+'), frames: frames.length }
 }
 
 for (const [line, held] of [['kept files', () => false], ['slow files', ({ name }: { name: Name }) => name !== 'desk']] as const) {
@@ -165,10 +165,38 @@ for (const [line, held] of [['kept files', () => false], ['slow files', ({ name 
       const back = await painted(p, ['studio', 'laptop'], () => go('prev'), free)
       const round = await painted(p, ['laptop', 'desk', 'lamp'], async () => { await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft') })
       expect.soft(await label(p)).toContain('lamp')
-      expect({ key, on, back, round }).toMatchObject({ key: { back: 0, nothing: 0, last: 'laptop' }, on: { back: 0, nothing: 0, last: 'studio' }, back: { back: 0, nothing: 0, last: 'laptop' }, round: { back: 0, nothing: 0, last: 'lamp' } })
+      // Only a finger slides them: else the one is there in the frame after the other.
+      const cut = { back: 0, nothing: 0, two: 0 }, way = size === DESKTOP ? cut : { back: 0, nothing: 0 }
+      expect({ key, on, back, round }).toMatchObject({ key: { ...cut, last: 'laptop' }, on: { ...way, last: 'studio' }, back: { ...way, last: 'laptop' }, round: { ...cut, last: 'lamp' } })
     } finally { free(); await p.context().close() }
   }, 90_000)
 }
+
+for (const [name, size, reach] of [['phone', PHONE, 300], ['iPad', TABLET, 900]] as const) test.skipIf(!behaviour)(`${name}: as the strip comes to rest nothing of the other picture is left in sight, turned or called off, whatever their shapes`, async () => {
+  const { p } = await open(size, numbered, () => false)
+  try {
+    const film = await paintedFrames(p), stage = await stageOf(p)
+    // In the last moment of its landing the strip looks as it does once it is done, to the px, but for the recorder's own.
+    const landing = async (what: string, stays: Name, way: number | [number, number]) => {
+      await swipes(p, [way], 0, true)
+      await more(film, 6)
+      const last = await inSight(p, film.all.at(-1)!, stage, COLOURS)
+      await p.locator('.lightbox-stage').evaluate((el) => { for (const run of el.getAnimations()) run.play() })
+      await expect.poll(() => viewer(p).locator('.viewer-neighbour').count()).toBe(0)
+      await more(film, 6)
+      const rest = await inSight(p, film.all.splice(0).at(-1)!, stage, COLOURS)
+      if (process.env['TURNS']) fs.appendFileSync(process.env['TURNS'], `${engine} | ${name} | ${what} | ${[last, rest].map((seen) => [...seen].map(([n, [from, to]]) => `${n} ${from} to ${to}`).join(', ')).join(' | ')}\n`)
+      expect.soft([last, rest].map((seen) => [...seen.keys()]), what).toEqual([[stays], [stays]])
+      expect.soft(Math.max(...[0, 1].map((i) => Math.abs(last.get(stays)![i]! - rest.get(stays)![i]!))), `${what}: how far it moves then`).toBeLessThanOrEqual(1)
+    }
+    for (const by of [1, -1]) for (let i = 0; i < NAMES.length; i++) {
+      const [here, there] = [i, i + 1].map((n) => NAMES[(n * by + NAMES.length) % NAMES.length]!) as [Name, Name], lift = (-by * reach * 2) / 3
+      await landing(`${here}, ${there} called off`, here, [-by * reach, lift])
+      await landing(`${here} to ${there}`, there, lift)
+    }
+    await film.stop()
+  } finally { await p.context().close() }
+}, 120_000)
 
 // Some Linux WebKit builds crash on video without the GStreamer WebM plugins.
 test.skipIf(!behaviour || engine === 'webkit')('phone: a film among pictures comes in as its still, which stands until it plays', async () => {

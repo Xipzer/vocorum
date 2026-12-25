@@ -371,18 +371,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   // Phones and iPads: a vertical swipe throws the picture away; a short, slow one lets it spring back.
   const zoomed = useRef(false)
   zoomed.current = zoom !== null
-  // A sideways swipe draws the strip: this picture, and beside it the next or the last. A picture stands in it as it will
-  // stand alone, but for its way there: two fitted portraits have side margins, so that is their own widths and the
-  // gallery's gutter. On whole pixels, or the one that lands would be drawn anew.
-  const ways = useRef<Record<number, number>>({})
-  useLayoutEffect(() => {
-    const mine = stage.current?.querySelector<HTMLElement>('img:not(.viewer-neighbour, .viewer-still), video')
-    for (const el of stage.current?.querySelectorAll<HTMLElement>('.viewer-neighbour') ?? []) {
-      const by = Number(el.dataset['side']), way = by * Math.round(((mine ?? el).offsetWidth + el.offsetWidth) / 2 + 8)
-      ways.current[by] = way
-      el.style.setProperty('--way', `${way}px`)
-    }
-  }, [sides, turns])
+  // A sideways swipe draws the strip: this picture, and beside it the next or the last, each on a page of its own as wide as
+  // the stage, with the gallery's gutter between. So a picture comes and goes over the edge, and beside one at rest there is
+  // nothing of another, however narrow it is. On whole pixels, or the one that lands would be drawn anew.
+  const way = (by: number) => by * (stage.current!.clientWidth + 8)
   /** The one on that side stands in the strip, if there is anything of it to show. */
   const joined = (by: number) => {
     if (stands.current.includes(by)) return true
@@ -434,14 +426,14 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       reset()
     }
     const slide = (by: number) => {
-      const run = el.animate([{ transform: `translateX(${at}px)` }, { transform: `translateX(${by && -ways.current[by]!}px)` }], { duration: 160, easing: 'ease-out', fill: 'forwards' })
+      const run = el.animate([{ transform: `translateX(${at}px)` }, { transform: `translateX(${-way(by)}px)` }], { duration: 160, easing: 'ease-out', fill: 'forwards' })
       turn = { run, by }
       void run.finished.then(() => { if (turn?.run === run) land() }, () => {})
     }
     // A finger that comes down on a strip on its way takes it up where it is. The turn is done: what it went to is this
     // picture now, and the one before stands beside it until the strip rests.
     const caught = ({ run, by }: { run: Animation; by: number }) => {
-      const x = new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 + (by && ways.current[by]!)
+      const x = new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 + way(by)
       turn = undefined
       if (by) now.current.move(by, [-by])
       run.cancel()
@@ -637,7 +629,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
           const picturing = { item: it, first: () => best(i), copy: screenCopy(it), current: !by, fill: Boolean(onSize), ready }
           return (
             <Fragment key={`${turns + by} ${pictureOf(it)}`}>
-              {by ? (still || !it.video) && <ViewerPicture {...picturing} className="viewer-neighbour" data-side={by} alt="" />
+              {by ? (still || !it.video) && <ViewerPicture {...picturing} className="viewer-neighbour" style={{ translate: `${way(by)}px` }} alt="" />
                 : it.video ? <ViewerVideo key={it.url} item={it} stand={opened ? undefined : still}><ViewerPicture {...picturing} className="viewer-still" alt="" /></ViewerVideo>
                 : (
                   <ViewerPicture

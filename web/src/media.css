@@ -1668,12 +1668,11 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   from { transform: var(--tile-transform); }
   to { transform: none; }
 }
-/* Out of the flow both stand where the picture itself does, in the middle: the next in the strip but for its way there. */
+/* Out of the flow both stand where the picture itself does, in the middle: the next in the strip on its own page. */
 .lightbox-stage :is(.viewer-neighbour, .viewer-still) {
   position: absolute;
   pointer-events: none;
 }
-.lightbox-stage .viewer-neighbour { translate: var(--way); }
 /* A player is painted in whole pixels, up to one less than its box: its still does not look out from behind it. */
 .viewer-still { clip-path: inset(0 1px 1px 0); }
 .viewer-still + video { position: relative; }
