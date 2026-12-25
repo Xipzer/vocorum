@@ -122,12 +122,16 @@ test.skipIf(!behaviour)('a picture whose version is not its bytes (brought over 
     await expect.poll(() => onDevice(p)).toContainEqual(expect.stringContaining('a_discordsown'))
     answers.length = 0
     await p.reload()
-    await expect.poll(() => answers).toEqual([304])
+    await expect.poll(() => answers).toEqual([204])
     await expect.poll(() => colour(p, '.rail-item[data-rail-server] .rail-guild img')).toBe('0,192,0')
-    // Others now, under the same version.
+    // Others now, under the same version, which the browser still has the old ones of: the page is there as they change,
+    // and shows the new ones without another start.
     expect(await put(p, `/client/guilds/${guild()}/icon`, await picture(p, '#0000c0'))).toBe(200)
+    await expect.poll(() => onDevice(p)).not.toContainEqual(expect.stringContaining('a_discordsown'))
     await f.hub.store.setGuildIcon(guild(), 'a_discordsown')
     await f.hub.refreshGuilds()
+    await expect.poll(() => onDevice(p)).toContainEqual(expect.stringContaining('a_discordsown'))
+    await expect.poll(() => colour(p, '.rail-item[data-rail-server] .rail-guild img')).toBe('0,0,192')
     await p.reload()
     await expect.poll(() => colour(p, '.rail-item[data-rail-server] .rail-guild img')).toBe('0,0,192')
   } finally {

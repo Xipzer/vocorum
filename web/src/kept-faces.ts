@@ -144,8 +144,11 @@ export function keepFace(src: string) {
     await ready
     was = faces.get(path)
     if (!current() || (was?.src === src && was.sure)) return
-    const answer = await fetch(src, { credentials: 'same-origin', ...(was?.src === src && (was.tag ? { headers: { 'if-none-match': was.tag } } : { cache: 'no-cache' as const })) })
-    if (answer.status === 304) return void tries.delete(src)
+    // Never what the browser has of this address by itself: a version that is not the picture's bytes can come back with
+    // others. The tag goes in the address: WebKit never gives a script the answer to an `if-none-match` of its own.
+    const tag = was?.src === src ? was.tag?.replaceAll('"', '') : undefined
+    const answer = await fetch(tag ? `${src}&have=${tag}` : src, { credentials: 'same-origin', cache: tag ? 'no-store' : 'no-cache' })
+    if (answer.status === 204) return void tries.delete(src)
     const type = answer.headers.get('content-type') ?? ''
     // No longer there, or not for him any more.
     if ([401, 403, 404].includes(answer.status) && current()) {
@@ -154,15 +157,15 @@ export function keepFace(src: string) {
       return
     }
     if (!answer.ok || !type.startsWith('image/')) throw new Error('No picture')
-    const bytes = await answer.arrayBuffer(), sure = /\bimmutable\b/.test(answer.headers.get('cache-control') ?? ''), tag = answer.headers.get('etag') ?? undefined
+    const bytes = await answer.arrayBuffer(), sure = /\bimmutable\b/.test(answer.headers.get('cache-control') ?? ''), etag = answer.headers.get('etag') ?? undefined
     if (!current() || bytes.byteLength > MAX_ONE) return
-    const face = await draw({ owner: who, path, src, type, bytes, sure, tag })
+    const face = await draw({ owner: who, path, src, type, bytes, sure, tag: etag })
     // Asked here, with nothing waited for before it is counted: many arrive together on a first start.
     const all = [...faces.values()].reduce((n, f) => n + (f.path === path ? 0 : f.bytes.byteLength), bytes.byteLength)
     if (!current() || all > MAX_ALL) return release(face)
     tries.delete(src)
     put(face)
-    await change((store) => { if (current()) store.put({ owner: who, path, src, type, bytes, sure, tag } satisfies Kept) })
+    await change((store) => { if (current()) store.put({ owner: who, path, src, type, bytes, sure, tag: etag } satisfies Kept) })
   })().catch(() => {
     if (!current()) return
     looked.delete(src)
