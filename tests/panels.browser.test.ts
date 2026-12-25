@@ -376,6 +376,8 @@ test.skipIf(!ready)("the image viewer on a computer says who posted the picture 
   await p.getByRole('dialog', { name: 'Forward To' }).waitFor()
   await viewer.waitFor({ state: 'detached' })
   await p.keyboard.press('Escape')
+  // A press on a dialog still on its way out presses nothing behind it.
+  await p.locator('.overlay').waitFor({ state: 'detached' })
   // A pinned picture has no row to speak for it: the viewer is as it was there.
   await posted.pin()
   await p.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
