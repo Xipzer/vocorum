@@ -145,8 +145,6 @@ pub fn start(app: &AppHandle) {
     let home = Home::new(app, &format!("hub-{}", one.id), dir);
     home.set_name(one.name);
     shell.add(home.clone());
-    #[cfg(desktop)]
-    crate::films::tidy(&home);
     // Never before his own: nothing here is waited for.
     tauri::async_runtime::spawn(async move {
       home.events.set_away(true).await;

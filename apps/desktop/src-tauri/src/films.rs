@@ -1,7 +1,7 @@
 // An attached film in the computer's own player, for one this app has no decoder for (the page offers it
 // under "open-video"). Only a film by its name: nothing else a message carries is ever opened by the
 // system. The copy lies in the app's cache, by the attachment's id, so a second press opens the same one;
-// copies older than a day go at the next, and when the app starts. All of them go when this device leaves its
+// copies older than a day go at the next, and every hour while the app runs. All of them go when this device leaves its
 // hub: they came from it, and another hub's film may have the same id.
 
 #[cfg(desktop)]
@@ -26,16 +26,31 @@ fn clear_old(dir: &std::path::Path, keep: &str) {
   }
 }
 
+/// A copy opened again is one of today: its folder's own time says so, and that changes with what lies in it.
+#[cfg(desktop)]
+fn used(dir: &std::path::Path) {
+  let mark = dir.join("opened");
+  let _ = std::fs::write(&mark, b"").and_then(|()| std::fs::remove_file(&mark));
+}
+
 #[cfg(desktop)]
 fn folder(home: &Home) -> Option<std::path::PathBuf> {
   crate::homes::cache_folder(&home.app, crate::homes::FILMS, &home.label)
 }
 
-/// The app starts: nobody may ever press again, so the old copies go here too.
+/// Nobody may ever press again, and the app may run for weeks, so the old copies of every hub go here too.
 #[cfg(desktop)]
-pub fn tidy(home: &Home) {
-  if let Some(dir) = folder(home) {
-    std::thread::spawn(move || clear_old(&dir, ""));
+pub fn watch(app: &tauri::AppHandle) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(clear_each(std::time::Duration::from_secs(3600), move || crate::homes::shell(&app).all().iter().filter_map(folder).collect()));
+}
+
+#[cfg(desktop)]
+async fn clear_each(round: std::time::Duration, folders: impl Fn() -> Vec<std::path::PathBuf>) {
+  loop {
+    let folders = folders();
+    let _ = tokio::task::spawn_blocking(move || folders.iter().for_each(|dir| clear_old(dir, ""))).await;
+    tokio::time::sleep(round).await;
   }
 }
 
@@ -63,7 +78,9 @@ pub async fn open_video(home: Home, path: String) -> Result<(), String> {
   clear_old(&films, &id);
   let dir = films.join(&id);
   let file = dir.join(&name);
-  if !file.exists() {
+  if file.exists() {
+    used(&dir);
+  } else {
     let hub = home.hub().ok_or("Not signed in")?;
     let response = hub.send(reqwest::Method::GET, &path, Default::default(), bytes::Bytes::new()).await.map_err(|e| e.message())?;
     if !response.status().is_success() {
@@ -112,6 +129,45 @@ mod tests {
     let left = (std::fs::read_to_string(&file).unwrap(), two.exists());
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(left, ("first".into(), false));
+  }
+
+  #[cfg(desktop)]
+  #[tokio::test]
+  async fn copies_go_also_while_the_app_runs_on() {
+    let dir = std::env::temp_dir().join(format!("vocorum-films-on-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("1")).unwrap();
+    let of = dir.clone();
+    let clears = tokio::spawn(clear_each(std::time::Duration::from_millis(50), move || vec![of.clone()]));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let today = dir.join("1").exists();
+    let days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
+    std::fs::File::open(dir.join("1")).unwrap().set_modified(days_ago).unwrap();
+    for _ in 0..200 {
+      if !dir.join("1").exists() {
+        break;
+      }
+      tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let later = dir.join("1").exists();
+    clears.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!((today, later), (true, false));
+  }
+
+  #[cfg(all(desktop, unix))]
+  #[test]
+  fn a_copy_opened_again_stays_for_another_day() {
+    let dir = std::env::temp_dir().join(format!("vocorum-films-again-{}", std::process::id()));
+    let days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
+    for id in ["1", "2"] {
+      std::fs::create_dir_all(dir.join(id)).unwrap();
+      std::fs::File::open(dir.join(id)).unwrap().set_modified(days_ago).unwrap();
+    }
+    used(&dir.join("1"));
+    clear_old(&dir, "");
+    let left = (dir.join("1").exists(), dir.join("2").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(left, (true, false));
   }
 
   #[cfg(desktop)]

@@ -1527,7 +1527,7 @@ pub fn run() {
       #[cfg(any(target_os = "macos", windows))]
       lock::watch(&handle);
       #[cfg(desktop)]
-      films::tidy(&home);
+      films::watch(&handle);
       // A saved hub that cannot be used (damaged record) must not stop the app from
       // opening: it starts unpaired and shows the pairing screen. The record stays on disk.
       if let Some(config) = HubConfig::load(&dir) {
