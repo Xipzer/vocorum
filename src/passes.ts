@@ -31,7 +31,7 @@ import { SqliteDb } from './sqlite.ts'
 /** In /client/state features: this hub can make and use passes now. */
 export const PASSES_FEATURE = 'passes-v1'
 const HOUR = 60 * 60_000, DAY = 24 * HOUR
-export const PASS_LIMITS = { alive: 10, unused: HOUR, mostUnused: DAY, lasts: DAY, mostLasts: 30 * DAY, question: 2_000, answer: 20_000, aDay: 50, page: 50, bytes: 600_000 } as const
+export const PASS_LIMITS = { alive: 10, unused: DAY, mostUnused: DAY, lasts: DAY, mostLasts: 30 * DAY, question: 2_000, answer: 20_000, aDay: 50, page: 50, bytes: 600_000 } as const
 const ENDED = 'This pass has ended. The user can ask for a new one'
 const KEPT = 30 * DAY, SWEEP = 5_000, POLL = 15_000, SOON = 3 * 60_000, LINGER = 45_000, IDLE = 10 * 60_000, AGAIN = 20_000, REACH = 12_000
 const LINK = /vocorum-pass:([A-Za-z0-9_-]{40,600})/g
@@ -304,7 +304,9 @@ export class Passes {
     // The link is in two hands. Which one was meant nobody can say here.
     if (p.hub) { await this.end(p.id, 'two'); await this.alert(p, `Two Vocorums used your pass for ${name}. It has ended.`); return { ok: false, why: 'two' } }
     const calls = title(q['calls'], 60) || 'somebody'
-    await this.note(p.id, { what: 'took', text: calls }, { hub: by, calls, usedAt: Date.now() })
+    // How long it lasts counts from here, or one that is opened in the evening would be over by the morning.
+    const at = Date.now()
+    await this.note(p.id, { what: 'took', text: calls }, { hub: by, calls, usedAt: at, endsAt: at + p.endsAt - p.madeAt })
     await this.alert(p, `A Vocorum that calls itself ${calls} took your pass for ${name}`)
     return this.welcome(p, name)
   }
@@ -652,7 +654,7 @@ export class Passes {
     for (const c of this.carried.values()) {
       if (c.state === 'ended' && c.open) { await this.settled(c.id, { state: 'failed' }); continue }
       if (c.state === 'ended') { if (now - c.endedAt! > KEPT) await this.forget('carried', c.id); continue }
-      if (now >= c.endsAt || (c.state === 'reaching' && now > c.madeAt + HOUR)) await this.drop(c.id, c.state === 'reaching' ? 'away' : 'ended')
+      if (now >= c.endsAt) await this.drop(c.id, c.state === 'reaching' ? 'away' : 'ended')
       else if (!this.on) continue
       else if (c.state === 'reaching') { if (now - (this.tried.get(c.id) ?? 0) > AGAIN) void this.look(c.id) }
       else if (c.open) { if (now - (this.polled.get(c.id) ?? 0) > (now - (this.lately.get(c.id) ?? 0) < SOON ? 0 : POLL)) void this.poll(c).catch((error) => console.error('[passes]', error)) }
@@ -730,7 +732,7 @@ export class Passes {
     return this.turn(id, async () => {
       const p = this.passes.get(id)!
       if (p.endedAt) throw new HttpError(409, 'This pass has ended')
-      const time = (name: string, most: number, was: number) => (body[name] === undefined ? was : typeof body[name] === 'number' && body[name] > Date.now() && body[name] <= p.madeAt + most ? body[name] : bad(`${name} is a time from now to ${most / DAY} days after the pass was made`))
+      const time = (name: string, most: number, was: number) => (body[name] === undefined ? was : typeof body[name] === 'number' && body[name] > Date.now() && body[name] <= (p.usedAt ?? p.madeAt) + most ? body[name] : bad(`${name} is a time from now to ${most / DAY} days after the pass was made`))
       if (p.hub && body['unused_until'] !== undefined) return bad('This pass is used already')
       if (body['by_itself'] !== undefined && typeof body['by_itself'] !== 'boolean') return bad('by_itself must be true or false')
       if (body['by_itself'] === true && !this.answers) throw new HttpError(409, 'No model is set that could answer')

@@ -151,7 +151,7 @@ check('on a phone: Change moves its end', async () => {
   await line.waitFor()
   await line.getByRole('button', { name: 'Change' }).click()
   const chosen = async () => (await p.getByRole('menuitemradio', { checked: true }).allInnerTexts()).map((t) => t.trim())
-  expect(await chosen()).toEqual(['After 1 hour', 'After a day'])
+  expect(await chosen()).toEqual(['After a day', 'After a day'])
   await still(p, 'pass-change-phone')
   await p.getByRole('menuitemradio', { name: 'After 7 days' }).click()
   await waitFor(async () => { const [pass] = [...(f.hub.passes as unknown as { passes: Map<string, { madeAt: number; endsAt: number; endedAt: number | null }> }).passes.values()].filter((x) => !x.endedAt); return pass!.endsAt - pass!.madeAt === 7 * 24 * 60 * 60_000 })

@@ -30,9 +30,9 @@ tried again before the program starts.
 ## A pass
 
 - The link holds a key, a secret used once, the minute it was made in, and the relay. No name. It is no web address.
-- Unused it ends after an hour, used after a day. Change moves that: a day unused at most, 30 days in all.
+- Unused it ends after a day, used a day after its first use. Change moves that: a day unused at most, 30 days from the first use.
 - It belongs to the first Vocorum that uses it. From then on that one is known by its key. A second one with the same link within
-  the unused hour ends the pass, as nobody can say which was meant.
+  that first day ends the pass, as nobody can say which was meant.
 - The owner is told when it is taken, by the name the other Vocorum gives itself, which is no proof.
 - End, the switch in Settings, Passes, or the end of the thread end it at once: its key is wiped and its program stopped.
 - `passes.db` is in no backup and no copy, and a restore deletes the one that is there: a hub put back has no pass, so none that

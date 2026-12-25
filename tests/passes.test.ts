@@ -79,7 +79,7 @@ test('pasted once: the friend’s agent reads this thread, and the link is nowhe
   expect((await read(mia, p.chat, p.id, '&limit=0')).body).toMatchObject({ thread: { name: 'Login page' }, messages: [] })
   expect(await passOf(sam, p.pass.id)).toMatchObject({ calls: 'Mia', log: [{ what: 'took', text: 'Mia' }, { what: 'read' }] })
   expect(alerts).toContain('A Vocorum that calls itself Mia took your pass for Login page')
-  // Neither hub keeps the secret after that hour, and hers none at all; no message, no file holds the link.
+  // Neither hub keeps the secret after that day, and hers none at all; no message, no file holds the link.
   const code = p.link.slice('vocorum-pass:'.length), secret = Buffer.from(code, 'base64url').subarray(33, 65)
   for (const s of [sam, mia]) for (const file of fs.readdirSync(s.t.paths.root).filter((f) => /\.db/.test(f))) {
     const bytes = fs.readFileSync(path.join(s.t.paths.root, file))
@@ -264,18 +264,32 @@ test('End is at once, and the key is gone', { timeout: 60_000 }, async () => {
   expect((await write(mia, p.chat, p.link)).status).toBe(409)
 })
 
-test('unused, its hour ends; Change moves it, and no further than it may', { timeout: 60_000 }, async () => {
+test('unused, its day ends; Change moves it, and no further than it may', { timeout: 60_000 }, async () => {
   const id = await thread(sam, 'Nobody came'), { pass, link } = await make(sam, id), passes = sam.t.hub.passes as any
   const change = (json: object) => post(sam.owner, `/client/passes/${pass.id}`, json, 'PATCH')
   expect((await change({ ends_at: Date.now() + 31 * 24 * 60 * 60_000 })).status).toBe(400)
   expect((await change({ unused_until: Date.now() + 25 * 60 * 60_000 })).status).toBe(400)
   expect((await change({ ends_at: Date.now() + 7 * 24 * 60 * 60_000 })).status).toBe(200)
   passes.passes.set(pass.id, { ...passes.passes.get(pass.id), unusedUntil: Date.now() - 1 })
-  // Two hours later the link says so itself; a fresh one whose hub is away is sent, and tried again.
+  // Two days later the link says so itself; a fresh one whose hub is away is sent, and tried again.
   const parts = Buffer.from(link.slice('vocorum-pass:'.length), 'base64url')
-  parts.writeUInt32BE(Math.floor(Date.now() / 60_000) - 120, 65)
+  parts.writeUInt32BE(Math.floor(Date.now() / 60_000) - 2 * 24 * 60, 65)
   expect(await write(mia, await thread(mia, 'Late'), `vocorum-pass:${parts.toString('base64url')}`)).toMatchObject({ status: 409, body: { error: expect.stringContaining('too old') } })
   expect(await passOf(sam, pass.id)).toMatchObject({ why: 'time', used_at: null })
+})
+
+test('used at the end of its first day, it still lasts a day', { timeout: 60_000 }, async () => {
+  const id = await thread(sam, 'In the evening'), { pass, link } = await make(sam, id), passes = sam.t.hub.passes as any, day = 24 * 60 * 60_000, late = 23 * 60 * 60_000
+  const p = passes.passes.get(pass.id)
+  passes.passes.set(pass.id, { ...p, madeAt: p.madeAt - late, unusedUntil: p.unusedUntil - late, endsAt: p.endsAt - late })
+  const chat = await thread(mia, 'Late reader'), n = number((await write(mia, chat, link)).body.content)
+  await waitFor(async () => (await passOf(sam, pass.id)).used_at)
+  const used = await passOf(sam, pass.id)
+  expect(used.ends_at - used.used_at).toBe(day)
+  expect((await list(mia)).friends.find((f: any) => f.id === n)).toMatchObject({ state: 'open', ends_at: used.ends_at })
+  const change = (ends_at: number) => post(sam.owner, `/client/passes/${pass.id}`, { ends_at }, 'PATCH')
+  expect((await change(used.used_at + 30 * day)).status).toBe(200)
+  expect((await change(used.used_at + 31 * day)).status).toBe(400)
 })
 
 test('only the owner makes and uses one; his own link is just his thread', { timeout: 60_000 }, async () => {

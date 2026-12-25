@@ -32,10 +32,12 @@ const change = (id: string, to: object) => call(`/client/passes/${id}`, { method
 function changeSheet(was: Pass, at: SheetAt): SheetSpec {
   // As it is now: the notice it may be opened from is as old as the pass.
   const pass = passNow(was.id) ?? was
+  // Used, its time counts from the first use.
+  const from = pass.used_at ?? pass.made_at
   const row = (field: 'ends_at' | 'unused_until') => (label: string, ms: number): SheetAction =>
-    ({ label, radio: true, checked: Math.abs(pass[field] - pass.made_at - ms) < 60_000, run: () => void change(pass.id, { [field]: pass.made_at + ms }) })
+    ({ label, radio: true, checked: Math.abs(pass[field] - from - ms) < 60_000, run: () => void change(pass.id, { [field]: from + ms }) })
   const last = row('ends_at'), wait = row('unused_until')
-  const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => pass.made_at + ms > Date.now()).map(([label, ms]) => row(label, ms))
+  const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => from + ms > Date.now()).map(([label, ms]) => row(label, ms))
   return { at, title: 'Change pass', subtitle: pass.name, headings: [...(answersHere() ? [undefined] : []), ...(pass.used_at ? ['It ends'] : ['If nobody uses it', 'Used, it ends'])], groups: [
     ...(answersHere() ? [[{ label: 'Answers by itself', sub: 'From this thread alone. What it does not say waits for you.', toggle: true, checked: pass.by_itself === true, run: () => void change(pass.id, { by_itself: !pass.by_itself }) }]] : []),
     ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),
@@ -57,7 +59,7 @@ async function copyPass(thread: Channel, at: SheetAt, open: (spec: SheetSpec) =>
     await loadPasses()
     await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
     if (lineInSight(pass.id)) return store.notice('Pass copied.', undefined, { pill: true })
-    store.notice(`Pass copied. Only this thread. Unused, it lasts until ${untilTime(pass.unused_until)}; used, until ${untilTime(pass.ends_at)}.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
+    store.notice(`Pass copied. Only this thread. Unused, it lasts until ${untilTime(pass.unused_until)}; used, a day from then.`, { label: 'Change', run: () => open(changeSheet(pass, at)) }, { also: { label: 'End', run: () => void end(pass.id).then(() => store.notice('The pass has ended.', undefined, { pill: true }), orSay('The pass was not ended.')) } })
   }
   try {
     if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then((text) => new Blob([text], { type: 'text/plain' })) })])
