@@ -126,6 +126,11 @@ for (const theme of ['vocorum', 'dark']) {
         await x.refresh()
         if (mode === 'viewer') { await x.layer.waitFor({ state: 'detached' }); await x.open() }
       } else if (mode === 'second') {
+        // The button opens nothing while the first is under way. With the settings opened anew another can be picked.
+        expect(await x.layer.getByRole('button', { name: 'Change icon' }).getAttribute('aria-disabled')).toBe('true')
+        await x.p.keyboard.press('Escape')
+        await x.layer.waitFor({ state: 'detached' })
+        await x.open()
         await x.upload()
         await expect.poll(x.icon).toContain('v=second')
       } else {
