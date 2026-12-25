@@ -236,10 +236,15 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBe(pid)
   expect((await t.hub.store.listBots()).filter((b) => !b.revokedAt && b.machine !== 'talk')).toHaveLength(1)
   await expect(connectMachine(config(), t.paths, { machine: 'other' })).rejects.toThrow(/already connected as desk/)
-  // Stopped: started again.
+  // One that ends at its start is no agent, also where its channel is there already.
   process.kill(pid!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
-  await comes(connectMachine(config(), t.paths), 4)
+  fs.writeFileSync(path.join(t.paths.root, 'break'), '')
+  await expect(connectMachine(config(), t.paths)).rejects.toThrow(/stopped during its first start/)
+  expect(await local()).toMatchObject({ machine: 'desk', failed: 'start' })
+  fs.rmSync(path.join(t.paths.root, 'break'))
+  // Stopped: started again.
+  await comes(connectMachine(config(), t.paths), 5)
   // Stopped, and its login is at the hub all the same: he started it another way.
   process.kill(runningPid(path.join(t.paths.root, 'kimaki.pid'))!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
@@ -251,7 +256,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
     expect(await local()).toMatchObject({ machine: 'desk', state: 'connected' })
     await connectMachine(config(), t.paths)
     expect(runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
-    expect(starts()).toHaveLength(4)
+    expect(starts()).toHaveLength(5)
   } finally { await bot.destroy() }
 }, 60_000)
 

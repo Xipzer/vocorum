@@ -178,7 +178,10 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
         return !already && fs.existsSync(pid) && runningPid(pid) === null
       }
       // Its channel can be there before it is (first-start.ts), so that alone does not say that it answers.
-      for (const until = Date.now() + 300_000; Date.now() < until && !(await runs(config, paths, machine)) && !(await stopped()); ) await new Promise((resolve) => setTimeout(resolve, 1000))
+      for (const until = Date.now() + 300_000; !(await runs(config, paths, machine)); await new Promise((resolve) => setTimeout(resolve, 1000))) {
+        if (await stopped()) throw new Error('Kimaki stopped during its first start. Its log says why: kimaki.log in the hub\'s folder')
+        if (Date.now() >= until) throw new Error('Kimaki has not come online within 5 minutes. Its log says why: kimaki.log in the hub\'s folder')
+      }
       await kimakiGeneral(config, paths, { machine, stopped })
     }
     say({ stage: 'ready' })
