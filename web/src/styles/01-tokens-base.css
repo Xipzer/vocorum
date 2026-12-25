@@ -753,6 +753,10 @@ html:root[data-accent] {
     --float-r: 16px;
     --dock-edge: 16px;
     --dock-r: var(--float-r);
+    /* A list over the box is the phone's: the box's own edges (over its 1px rule), 12 and 8 corners. */
+    --box-dock-inset: -1px;
+    --suggest-r: var(--r-float);
+    --suggest-row-r: var(--r-control);
   }
 }
 

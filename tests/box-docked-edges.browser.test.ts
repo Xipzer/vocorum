@@ -42,3 +42,23 @@ for (const size of [{ width: 390, height: 844 }, { width: 440, height: 956 }]) {
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+const IPAD = { width: 1032, height: 1376 }
+test.skipIf(!behaviour)('iPad: the command, people and emoji lists take the box\'s own edges, in its shape', async () => {
+  const p = await f.page(IPAD, {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const box = p.locator('.composer textarea')
+    await box.waitFor()
+    for (const [typed, corner] of [['/', '16px'], ['@', '12px'], [':smi', '12px']] as const) {
+      await box.fill('')
+      await box.pressSequentially(typed)
+      await p.locator('.palette').first().waitFor()
+      expect(await p.evaluate(() => {
+        const box = document.querySelector('.app > .chat .footer')!.getBoundingClientRect(), list = document.querySelector('.app > .chat .palette')!
+        const r = list.getBoundingClientRect()
+        return [r.left - box.left, r.right - box.right, getComputedStyle(list).borderTopLeftRadius]
+      }), typed).toEqual([0, 0, corner])
+    }
+  } finally { await p.context().close() }
+}, 60_000)
