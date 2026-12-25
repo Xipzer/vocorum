@@ -6,15 +6,16 @@ import type { LoadRecord } from '../web/src/load-record.ts'
 
 const LOST = "Can't reach the hub. Check the connection and try again."
 const full = (reason: string | null = null) => new Response(JSON.stringify({ error: LOST, reason }), { status: 502 })
-let answers: Array<() => Response>, asked: string[]
+let answers: Array<() => Response>, asked: string[], packs: Array<string | null>
 beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers()
   asked = []
+  packs = []
   const saved = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) })
   vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout: (...a: Parameters<typeof setTimeout>) => setTimeout(...a), clearTimeout: (t: number) => clearTimeout(t) }))
-  vi.stubGlobal('fetch', async (path: string) => { asked.push(path); return (answers.length > 1 ? answers.shift()! : answers[0]!)() })
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => { asked.push(path); packs.push(new Headers(init?.headers).get('x-vocorum-packed')); return (answers.length > 1 ? answers.shift()! : answers[0]!)() })
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -102,4 +103,17 @@ test('a packed answer is unpacked by the page, and one cut short is a lost conne
   const { call } = await page(true)
   expect(await call('/client/search?q=heron')).toEqual({ found: 'words '.repeat(500) })
   await expect(call('/client/search?q=heron')).rejects.toMatchObject({ status: 0, message: LOST })
+})
+
+test('an app that cannot unpack what came whole is asked for plain answers from then on', async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: {} })
+  answers = [() => new Response('{}')]
+  vi.useRealTimers()
+  const { call } = await page()
+  // What the app's own part of the page asks as it starts is no question to the hub.
+  packs = []
+  answers = [() => new Response('no gzip', { headers: { 'content-type': 'application/gzip' } }), () => new Response('{"found":1}')]
+  expect(await call('/client/search?q=heron')).toEqual({ found: 1 })
+  expect(await call('/client/search?q=heron')).toEqual({ found: 1 })
+  expect(packs).toEqual(['gzip', null, null])
 })

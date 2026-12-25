@@ -557,6 +557,11 @@ async function bytesOf(form: FormData) {
   return { type: encoded.headers.get('content-type')!, bytes: await encoded.arrayBuffer().catch(() => { throw new ApiError(0, LOST) }) }
 }
 
+// An app before 0.2.107 hands an answer on as it came and does not ask for a packed one (src/http.ts): the page does both.
+// Until an answer that came whole cannot be unpacked: from then on this page takes them as they are.
+let unpacks = native && typeof DecompressionStream !== 'undefined'
+const unpacked = (bytes: ArrayBuffer) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+
 async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
@@ -581,15 +586,20 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
     if (owner !== writer()) throw new ApiError(412, OTHER_ACCOUNT)
     headers.set('x-vocorum-input', writer()!)
   }
-  // An app before 0.2.107 hands an answer on as it came and does not ask for a packed one (src/http.ts): the page does both.
-  if (native && typeof DecompressionStream !== 'undefined') headers.set('x-vocorum-packed', 'gzip')
+  const asksPacked = unpacks
+  if (asksPacked) headers.set('x-vocorum-packed', 'gzip')
   const lost = () => { throw new ApiError(0, LOST) }
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
   if (response.ok) for (const heard of answered) heard()
   began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.
   const packed = response.headers.get('content-type') === 'application/gzip'
-  const text = await (packed && response.body ? new Response(response.body.pipeThrough(new DecompressionStream('gzip'))) : response).text().catch(lost)
+  const came = packed ? await response.arrayBuffer().catch(lost) : await response.text().catch(lost)
+  const text = typeof came === 'string' ? came : await unpacked(came).catch(() => null)
+  if (text === null) {
+    unpacks = false
+    return asksPacked && (init.method ?? 'GET') === 'GET' ? ask<T>(path, { began, ...init }, expectedStatus) : lost()
+  }
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
