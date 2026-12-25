@@ -161,3 +161,20 @@ test.skipIf(!behaviour)('a routine with no next time says how often in words, on
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a person whose name takes two lines keeps clear of the card\'s edges', async () => {
+  const guildId = f.hub.options.config.guildId, id = await f.hub.twin.createUser({ username: 'bartholomew', globalName: 'Bartholomew Featherstonehaugh-Cholmondeley' })
+  await f.hub.twin.addGuildMember({ guildId, userId: id })
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header').getByRole('button', { name: /Search/ }).tap()
+    await p.locator('input[aria-label="Search messages"]').fill('barthol')
+    await p.getByRole('tab', { name: 'Members' }).tap()
+    const row = p.locator('.member-card > .member', { hasText: 'Bartholomew' })
+    await row.waitFor()
+    const [card, words] = [await box(row), await box(row.locator('.member-name'))]
+    expect(words.top - card.top).toBeGreaterThanOrEqual(8)
+    expect(card.bottom - words.bottom).toBeGreaterThanOrEqual(8)
+  } finally { await p.context().close() }
+}, 60_000)

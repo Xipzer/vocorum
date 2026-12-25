@@ -24,7 +24,7 @@ button.member {
   position: relative;
   min-height: var(--sheet-row-h);
   margin: 0;
-  padding: 0 12px;
+  padding: 8px 12px;
   border-radius: 0;
 }
 /* A thread's empty roster: a line where its rows would be, starting where the "Thread members" head's
