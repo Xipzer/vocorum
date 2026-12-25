@@ -16,7 +16,7 @@ import { readSecret, snowflake, type HubConfig, type HubPaths } from './config.t
 import { npmCommand } from './kimaki-setup.ts'
 import { machineTrust } from './machine-trust.ts'
 import { agentServiceState, launchdFile, launchdLabel, readEnv, runningPid, serviceManager, startAgent, stopAgent, systemdFile } from './platform.ts'
-import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, hasBest } from './talk-best.ts'
+import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, lacksOfBest } from './talk-best.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { FIRST_VOICE, isKokoro, VOICES, type TalkVoice } from './talk/voices.ts'
 import { writeWhole } from './whole-file.ts'
@@ -59,7 +59,10 @@ const LICENCES = [
 ] as const
 
 const BEST_LICENCES = [
-  ['Runs Best', 'NVIDIA NeMo-Speech.cpp, with parts of NVIDIA CUDA in it', 'Apache 2.0, and the NVIDIA CUDA licence', 'https://github.com/NVIDIA/NeMo-Speech.cpp'],
+  ['Runs the hearing of Best', 'NVIDIA NeMo-Speech.cpp, with parts of NVIDIA CUDA in it', 'Apache 2.0, and the NVIDIA CUDA licence', 'https://github.com/NVIDIA/NeMo-Speech.cpp'],
+  ['Runs the voice of Best', 'ONNX Runtime for NVIDIA cards', 'MIT', 'https://github.com/microsoft/onnxruntime/blob/main/LICENSE'],
+  ['and that runs on', 'NVIDIA CUDA: its runtime, cuBLAS and cuRAND', 'NVIDIA CUDA licence', 'https://docs.nvidia.com/cuda/eula/index.html'],
+  ['and on', 'NVIDIA cuDNN', 'NVIDIA licence for software development kits', 'https://pypi.org/project/nvidia-cudnn-cu13/'],
 ] as const
 
 export function talkPaths(paths: HubPaths) {
@@ -120,7 +123,7 @@ const PACKAGES_BYTES = 120e6
 /** Bytes that are still to come. */
 export function lacking(at: TalkPaths, strength: TalkStrength): number {
   const light = Object.values(MODELS).reduce((sum, m) => sum + (hasModel(at, m) ? 0 : m.bytes), hasPackages(at) ? 0 : PACKAGES_BYTES)
-  return strength === 'best' && !hasBest(at.best) ? light + BEST_BYTES : light
+  return strength === 'best' ? light + lacksOfBest(at.best) : light
 }
 
 /** Why the service cannot run, or null. */
@@ -154,7 +157,7 @@ export function talkSlow({ made, sounds, behind }: Speed): string | null {
 
 export const standsIn = (at: TalkPaths) => (strengthOf(at) === 'best' && fs.existsSync(at.standIn) ? 'Best stopped working on this computer, so Light runs in its place. To try Best again: choose it again.' : null)
 export const runsBest = (at: TalkPaths) => strengthOf(at) === 'best' && fs.existsSync(at.ready) && !fs.existsSync(at.standIn)
-export const roomForBest = (at: TalkPaths, free: number) => (hasBest(at.best) || free > (lacking(at, 'light') ? COST.diskGb : 0) * 1e9 + (BEST_COST.diskGb + 1) * 1e9 ? null : `Best needs ${BEST_COST.diskGb} GB of disk more than Light, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`)
+export const roomForBest = (at: TalkPaths, free: number) => (lacksOfBest(at.best) === 0 || free > (lacking(at, 'light') ? COST.diskGb : 0) * 1e9 + (BEST_COST.diskGb + 1) * 1e9 ? null : `Best needs ${BEST_COST.diskGb} GB of disk more than Light, and some room to unpack. ${(free / 1e9).toFixed(1)} GB are free.`)
 
 function measured(at: TalkPaths): string | null {
   try {
@@ -202,8 +205,8 @@ words, as it gets typed ones.
 What it costs
 ${strength === 'best' ? `  Download   about ${(COST.downloadGb + BEST_BYTES / 1e9).toFixed(1)} GB
   Disk       about ${(COST.diskGb + BEST_DISK_GB).toFixed(1)} GB
-  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and 1.5 GB of the computer's, all the time it is on
-  When the card cannot do it, Light takes over: about ${COST.memoryGb} GB of memory and one core.` : `  Download   about ${COST.downloadGb} GB
+  Memory     about ${BEST_COST.cardGb} GB on the NVIDIA graphics card and 3 GB of the computer's, all the time it is on
+  When the card cannot do it, the processor takes over, as in Light: about one core while you talk.` : `  Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
   Memory     about ${COST.memoryGb} GB, all the time it is on
   Processor  about one core while you talk, next to nothing otherwise. No graphics card needed.
@@ -382,12 +385,13 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, str
     })
     here += m.bytes
   }
-  if (strength === 'best' && !hasBest(at.best)) {
-    say(`Getting NVIDIA's program and its model (${(BEST_BYTES / 1e9).toFixed(1)} GB)`)
+  const best = strength === 'best' ? lacksOfBest(at.best) : 0
+  if (best) {
+    say(`Getting what runs on the graphics card (${(best / 1e9).toFixed(1)} GB)`)
     let told = 0
     await fetchBest(at.best, fetchFile, (bytes) => {
       got((here + bytes) / all)
-      const tenth = Math.floor((bytes / BEST_BYTES) * 10)
+      const tenth = Math.floor((bytes / best) * 10)
       if (tenth > told && tenth < 10) say(`  ${(told = tenth) * 10}%`)
     })
   }

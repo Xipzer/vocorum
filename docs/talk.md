@@ -25,17 +25,19 @@ agent gets your message as it gets a typed one, so its AI provider sees the text
 
 ## Two strengths
 
-**Light**, above, runs on the processor. **Best** hears you sooner, on a graphics card:
+**Light**, above, runs on the processor. **Best** hears you sooner and begins to answer sooner, on a
+graphics card:
 
 | | |
 |---|---|
-| Graphics card | NVIDIA with 3 GB of memory or more, of which it takes 1.3, all the time it is on. Its driver must be installed |
-| Download | 1.4 GB more than Light (2.5 GB in all). Disk: 1.7 GB more, and a little room to unpack |
-| Memory | About 1.5 GB |
+| Graphics card | NVIDIA with 4 GB of memory or more, of which it takes 2.3 to 2.8, all the time it is on, and 1 GB more after a very long sentence if there is room. Its driver must be installed, version 580 or later |
+| Download | 2.6 GB more than Light (3.7 GB in all). Disk: 3.6 GB more, and a little room to unpack |
+| Memory | About 3 GB: the voice also stands ready on the processor, for when the card has no room |
 
 Everything else is the same in both, the voice too. Light is always set up beside Best. If the card or
-its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. AMD and Intel
-cards are not used yet, and there is no Best on a Mac yet.
+its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. When the card is
+full, or its driver older than 580, the voice alone goes on from the processor, and tries the card again every ten
+minutes. AMD and Intel cards are not used yet, and there is no Best on a Mac yet.
 
 ## Turn it on
 
@@ -125,7 +127,10 @@ backup: after a restore Talk is off, and you turn it on again.
 | Part | From | Licence |
 |---|---|---|
 | Hearing | [NVIDIA Nemotron Speech Streaming](https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b), packed by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) |
-| Runs Best | [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp), with parts of NVIDIA CUDA in it | Apache 2.0, and the NVIDIA CUDA licence |
+| Runs the hearing of Best | [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp), with parts of NVIDIA CUDA in it | Apache 2.0, and the NVIDIA CUDA licence |
+| Runs the voice of Best | [ONNX Runtime for NVIDIA cards](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Gpu.Linux) | MIT |
+| What that runs on | NVIDIA CUDA: its [runtime](https://pypi.org/project/nvidia-cuda-runtime/), [cuBLAS](https://pypi.org/project/nvidia-cublas/) and [cuRAND](https://pypi.org/project/nvidia-curand/) | [NVIDIA CUDA licence](https://docs.nvidia.com/cuda/eula/index.html) |
+| | [NVIDIA cuDNN](https://pypi.org/project/nvidia-cudnn-cu13/) | NVIDIA's licence for its software development kits. The text comes with it |
 | Voice | [Kokoro 82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) by hexgrad, with its voices af_heart (called Wendy here), af_bella, af_sarah, am_michael and am_puck | Apache 2.0 |
 | Letters to sounds | [phonemizer](https://www.npmjs.com/package/phonemizer), with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) in it | Apache 2.0, and GPL 3 for eSpeak NG |
 | End of your turn | [Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3) | BSD 2-Clause |

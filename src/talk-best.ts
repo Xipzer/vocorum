@@ -1,5 +1,5 @@
 // Talk's stronger strength, Best: the hearing by NVIDIA's own program (NeMo-Speech.cpp) on an NVIDIA card. It is the
-// same model as Light's, and the voice is Light's. What it needs, whether this computer has it, and the program itself,
+// same model as Light's, and so is the voice, which runs on the card too (talk-card.ts). What it needs, whether this computer has it, and the program itself,
 // which `vocorum talk run` holds. Light is always set up beside it: it takes over where this one does not start or
 // breaks off.
 
@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { runningPid, writePid } from './folder-owner.ts'
+import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice } from './talk-card.ts'
 
 const run = promisify(execFile)
 const VERSION = '0.3.1'
@@ -21,12 +22,13 @@ const HEARS = 'nemotron-en'
 const VOICE_BEFORE = ['magpie_tts_multilingual_357m', 'nemo-nano-codec-22khz-1.89kbps-21.5fps']
 const PROGRAM = { name: `${NAME}.tar.gz`, url: `https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v${VERSION}/${NAME}.tar.gz`, bytes: 704_005_317, sha256: 'b9e5e436bb0e1b1958f1a1ddaacf99f68631f0dde7cfb11ecba33464b4f6396a' }
 const MODEL_BYTES = 700_000_000
-export const BEST_BYTES = PROGRAM.bytes + MODEL_BYTES
-export const BEST_DISK_GB = 1.7
+const HEARS_BYTES = PROGRAM.bytes + MODEL_BYTES
+export const BEST_BYTES = HEARS_BYTES + CARD_VOICE_BYTES
+export const BEST_DISK_GB = 3.6
 /** On top of Light: on the disk, with its archive while it is unpacked, and on the card (measured). */
-export const BEST_COST = { diskGb: 1.8, cardGb: 1.3 }
-const CARD_MB = 2_800
-const FREE_MB = 1_600
+export const BEST_COST = { diskGb: 3.7, cardGb: 2.8 }
+const CARD_MB = 3_500
+const FREE_MB = 2_800
 
 const programIn = (dir: string) => path.join(dir, NAME, 'bin/nemo-speech')
 const surroundings = (dir: string) => ({ PATH: process.env['PATH'] ?? '', HOME: dir, NEMO_SPEECH_MODEL_DIR: path.join(dir, 'models'), ...(process.env['LD_LIBRARY_PATH'] && { LD_LIBRARY_PATH: process.env['LD_LIBRARY_PATH'] }) })
@@ -40,11 +42,18 @@ function sizeOf(dir: string): number {
 }
 
 type Fetch = typeof import('./talk-setup.ts').fetchFile
-/** `got`: bytes of BEST_BYTES that are here. Broken off, it goes on where it stopped. */
+/** Bytes of BEST_BYTES that are still to come. An installation from before its voice ran on the card has the hearing. */
+export const lacksOfBest = (dir: string) => (hasBest(dir) ? 0 : HEARS_BYTES) + (hasCardVoice(dir) ? 0 : CARD_VOICE_BYTES)
+/** `got`: bytes that came. Broken off, it goes on where it stopped. */
 export async function fetchBest(dir: string, fetchFile: Fetch, got: (bytes: number) => void): Promise<void> {
+  const heard = hasBest(dir) ? 0 : HEARS_BYTES
+  await fetchHearing(dir, fetchFile, got)
+  await fetchCardVoice(dir, fetchFile, (bytes) => got(heard + bytes))
+}
+async function fetchHearing(dir: string, fetchFile: Fetch, got: (bytes: number) => void): Promise<void> {
   if (hasBest(dir)) return
   // An earlier version's.
-  if (fs.existsSync(dir)) for (const name of fs.readdirSync(dir)) if (![NAME, `${PROGRAM.name}.part`, 'models'].includes(name)) fs.rmSync(path.join(dir, name), { recursive: true })
+  if (fs.existsSync(dir)) for (const name of fs.readdirSync(dir)) if (![NAME, `${PROGRAM.name}.part`, 'models'].includes(name) && !path.join(dir, name).startsWith(cardVoiceIn(dir))) fs.rmSync(path.join(dir, name), { recursive: true })
   if (!fs.existsSync(programIn(dir))) {
     const archive = path.join(dir, PROGRAM.name)
     await fetchFile(PROGRAM, archive, got)
@@ -90,9 +99,9 @@ export function readCards(text: string): Card | null {
 /** Why Best cannot run here, or null. `running`: it holds its own part of the card already. */
 export function bestObstacle(found: Card | null, running = false, platform: string = process.platform): string | null {
   if (platform === 'darwin') return "Needs an NVIDIA graphics card. There is no Best for Apple's chip yet."
-  if (!found) return 'Needs an NVIDIA graphics card with 3 GB of memory. This computer has none, or its driver is missing.'
-  if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 3 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
-  if (!running && found.freeMb < FREE_MB) return `Needs 1.6 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`
+  if (!found) return 'Needs an NVIDIA graphics card with 4 GB of memory. This computer has none, or its driver is missing.'
+  if (found.totalMb < CARD_MB) return `Needs an NVIDIA graphics card with 4 GB of memory. This one has ${Math.round(found.totalMb / 1024)}.`
+  if (!running && found.freeMb < FREE_MB) return `Needs 2.8 GB free on the graphics card. Other programs leave ${(found.freeMb / 1024).toFixed(1)} GB now.`
   return null
 }
 

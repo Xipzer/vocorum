@@ -1,8 +1,9 @@
 // The voice of `vocorum talk`: a program of its own, on a local port. POST /speak {text, voice} answers with the
-// sound at that voice's own pace, 24 kHz mono 32 bit floats. `voice` is one of Kokoro's names (af_heart). It runs on what `vocorum talk setup` fetched beside it: Kokoro's model
-// (Apache 2.0) and phonemizer, which holds eSpeak NG (GPL 3).
+// sound at that voice's own pace, 24 kHz mono 32 bit floats. `voice` is one of Kokoro's names (af_heart). It runs on what
+// `vocorum talk setup` fetched beside it: Kokoro's model (Apache 2.0) and phonemizer, which holds eSpeak NG (GPL 3).
 //
 //   node voice.mjs <model> <its sounds> <the folder of the voices>     TALK_KEY: the key every request carries
+//   TALK_CARD: it runs on the NVIDIA card, or not at all (talk-card.ts)
 // It prints {"port": n} when it is ready, and ends when its input is closed.
 
 import fs from 'node:fs'
@@ -17,7 +18,16 @@ const key = process.env.TALK_KEY
 if (!voices || !key) throw new Error('usage: TALK_KEY=... node voice.mjs <model> <its sounds> <the folder of the voices>')
 process.stdin.resume().on('end', () => process.exit(0))
 
+const card = !!process.env.TALK_CARD
+// ONNX Runtime says first where in its own code it was, and last what was the matter.
+const why = (error) => String(error?.message).split('\n')[0].slice(-200)
+const failed = (error) => {
+  console.error('the voice could not start:', why(error))
+  process.exit(1)
+}
 const MOST = 480 // sounds the model takes at once are 510, with some room
+// The room it takes on the card grows with its longest sentence and is kept: 1.1 GB up to here, and to 2 GB beyond.
+const USUAL = card ? 110 : MOST
 const vocab = JSON.parse(fs.readFileSync(soundsFile, 'utf8')).model.vocab
 const known = new Map()
 function stylesOf(voice) {
@@ -30,7 +40,12 @@ function stylesOf(voice) {
 }
 // A quarter of a large processor: a sentence of 5 s took 0.62 s with 8 threads and 0.72 s with 4.
 const threads = Math.min(8, Math.max(4, os.availableParallelism() >> 2))
-const session = await ort.InferenceSession.create(model, { intraOpNumThreads: threads, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: '0' } } } })
+const session = await ort.InferenceSession.create(model, {
+  ...(card && { executionProviders: ['cuda', 'cpu'], enableMemPattern: false, logSeverityLevel: 4 }),
+  intraOpNumThreads: threads,
+  interOpNumThreads: 1,
+  extra: { session: { intra_op: { allow_spinning: '0' }, ...(card && { use_device_allocator_for_initializers: '1' }) } },
+}).catch(failed)
 
 // eSpeak drops the punctuation, which the model speaks by: it goes back between the pieces.
 async function sounds(text) {
@@ -43,11 +58,14 @@ async function sounds(text) {
   return out.join('').replace(/ʲ/g, 'j').replace(/r/g, 'ɹ').replace(/x/g, 'k').replace(/ɬ/g, 'l')
 }
 
-// A sentence longer than the model takes is said in parts, cut at a pause or between words.
+// A long sentence is said in parts, cut at a pause; one that is longer than the model takes, also between words.
 function parts(tokens) {
   const out = []
-  while (tokens.length > MOST) {
-    const pause = Math.max(...[',', ';', ':'].map((c) => tokens.lastIndexOf(vocab[c], MOST)))
+  while (tokens.length > USUAL) {
+    const pauseBy = (most) => Math.max(...[',', ';', ':'].map((c) => tokens.lastIndexOf(vocab[c], most)))
+    const usual = pauseBy(USUAL)
+    if (usual <= 0 && tokens.length <= MOST) break
+    const pause = usual > 0 ? usual : pauseBy(MOST)
     const at = pause > 0 ? pause : tokens.lastIndexOf(vocab[' '], MOST)
     out.push(tokens.splice(0, at > 0 ? at + 1 : MOST))
   }
@@ -89,10 +107,10 @@ const server = http.createServer((req, res) => {
       const sound = await speak(String(text), String(voice), wanted)
       if (sound) answer(200, sound)
     }).catch((error) => {
-      console.error('the voice failed:', error.message)
+      console.error('the voice failed:', why(error))
       if (!res.headersSent) answer(500)
     })
   })
 })
-await speak('Ready.', 'af_heart', () => true) // the first run is the slow one
+await speak('Ready.', 'af_heart', () => true).catch(failed) // the first run is the slow one
 server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ port: server.address().port })))

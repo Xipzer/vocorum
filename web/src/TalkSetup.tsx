@@ -13,7 +13,7 @@ import { hubAway } from './writes.ts'
 
 type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
-const GOOD = { best: 'Hears you sooner.', light: 'Runs without a graphics card.' }
+const GOOD = { best: 'Hears you sooner, and answers sooner.', light: 'Runs without a graphics card.' }
 
 /** What the hub says of Talk, read again while it loads; null before its first answer and on a hub without it. */
 export function useTalkSetup() {

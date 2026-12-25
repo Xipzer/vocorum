@@ -1,7 +1,8 @@
 // `vocorum talk run`: what the Talk service runs: a hearing, a voice, and the bot. The voice (talk-programs/voice.mjs) is
 // a program of its own, on a local port, with a key made for this run. It ends with this one, also when it is killed: it
 // watches the input this holds open. In Light the hearing is loaded here; in Best it is the program on the graphics card
-// (talk-best.ts), and Light's starts when that one does not, or ends.
+// (talk-best.ts), and Light's starts when that one does not, or ends. A second voice program then runs on the card
+// (talk-card.ts), and is asked first.
 
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -11,10 +12,12 @@ import tls from 'node:tls'
 import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
-import { startBest } from './talk-best.ts'
-import { chosenVoice, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
+import { card, startBest } from './talk-best.ts'
+import { CARD_VOICE_BYTES, CARD_VOICE_MB, fetchCardVoice, hasCardVoice, readyCardVoice } from './talk-card.ts'
+import { chosenVoice, fetchFile, files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, talkSlow } from './talk-setup.ts'
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
+import { cardFirst } from './talk/card-first.ts'
 import { openHearing, type Hearing } from './talk/hearing.ts'
 import { loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
 import { lightVoice, type Voice } from './talk/mouth.ts'
@@ -61,22 +64,34 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   }
 
   loadFrom(at.programs)
-  const startVoice = async (): Promise<Voice> => {
+  /** `forCard`: what one on the graphics card needs besides (talk-card.ts). */
+  const startVoice = async (forCard?: Record<string, string>): Promise<{ voice: Voice; end(): void }> => {
     // The bot's key is nothing for the voice.
     const key = crypto.randomBytes(24).toString('hex')
     const program = path.join(at.programs, 'voice.mjs')
     fs.copyFileSync(at.voiceSource, program)
-    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY } })
-    voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
-    voice.once('exit', (code) => void end(1, `the voice ended by itself (${code})`))
-    const port = await new Promise<number>((resolve) => {
+    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, at.models], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY, ...forCard } })
+    const port = await new Promise<number>((resolve, reject) => {
+      const over = (why: string) => (forCard ? reject(new Error(why)) : void end(1, why))
+      voice.once('error', (error) => over(`the voice could not be started: ${error.message}`))
+      voice.once('exit', (code, signal) => over(`the voice ended by itself (${signal ?? code})`))
       let said = ''
       voice.stdout.on('data', (chunk) => {
         const line = /^\{"port":(\d+)\}$/m.exec((said += String(chunk)))
         if (line) resolve(Number(line[1]))
       })
     })
-    return lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE)
+    return { voice: lightVoice({ url: `http://127.0.0.1:${port}`, key }, () => chosenVoice(at) ?? FIRST_VOICE), end: () => void voice.kill() }
+  }
+  const startCardVoice = async () => {
+    if (!hasCardVoice(at.best)) {
+      log(`talk: getting what the voice needs to run on the graphics card (${(CARD_VOICE_BYTES / 1e9).toFixed(1)} GB)`)
+      await fetchCardVoice(at.best, fetchFile)
+    }
+    const found = await card()
+    if (!found) throw new Error('there is none, or its driver is missing')
+    if (found.freeMb < CARD_VOICE_MB) throw new Error(`other programs leave ${found.freeMb} MB of its memory`)
+    return startVoice(readyCardVoice(at.best, at.programs))
   }
   const light = async (): Promise<Strength> => ({ hearing: await openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), end() {} })
   const best = async (): Promise<Strength> => {
@@ -97,23 +112,25 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   await parts.start(strengthOf(at), async (hearing) => {
     // Once after a setup; with this computer's work of the moment it would be another number each time.
     if (ending || fs.existsSync(at.speed)) return null
-    const speed = await tryOut(hearing, await starts)
+    const speed = await tryOut(hearing, (await starts).voice)
     if (!speed) return null
     fs.writeFileSync(at.speed, JSON.stringify(speed))
     // Only its hearing is Best's: a slow voice is as slow in Light.
     return talkSlow({ ...speed, made: 0 })
   })
-  const voice = await starts
+  const { voice: onProcessor } = await starts
   if (ending) return
 
   const address = process.env['VOCORUM_TALK_VOICE']
-  const own = address ? ownVoice(address, voice, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
+  const own = address ? ownVoice(address, onProcessor, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
+  const onCard = strengthOf(at) === 'best' && !own ? cardFirst(startCardVoice, onProcessor) : null
+  void onCard?.start()
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({
     hub,
     token,
     hearing: parts.hearing,
-    voice: own?.voice ?? voice,
+    voice: own?.voice ?? onCard?.voice ?? onProcessor,
     beforeJoin: () => {
       own?.wake()
       const file = path.join(paths.root, 'voice-cert.pem')
