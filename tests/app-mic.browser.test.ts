@@ -449,3 +449,50 @@ test.skipIf(!runs)('one take the app cannot read does not keep the others from h
     await expect.poll(() => s.app((a) => Object.keys(a.takes()))).toEqual(['123456789012345678'])
   } finally { await s.p.context().close() }
 }, 60_000)
+
+// "Give to my agent…" by voice: the thread is named in the words beside the note (give-voice.browser.test.ts has the rest).
+// The whole of it comes back from the app under a name of its own, and those words were kept under the first one.
+for (const sentShort of [false, true]) test.skipIf(!runs)(`a note for an agent that only the app has whole names its thread: ${sentShort ? 'sent by hand without its end' : 'nothing of it came to the page'}`, async () => {
+  const machines = f.hub.sessions.machines, about = `Look at <#${f.demo.thread.id}>.`
+  const other = await f.demo.website.threads.create({ name: 'Website redesign' })
+  await other.send('The new page is ready.\n*website ⋅ main ⋅ 2m 10s ⋅ 12% ⋅ claude-opus-5*')
+  f.hub.sessions.machines = async (...a: Parameters<typeof machines>) => (await machines.apply(f.hub.sessions, a)).map((m) => ({ ...m, features: ['reads-threads'] }))
+  const s = await scene({ lost: Array.from({ length: 32 }, (_, i) => i).slice(sentShort ? 4 : 0), deaf: true })
+  try {
+    const said = new Map<string, string>(), words = () => [...said.values()]
+    s.p.on('request', (r) => { if (r.method() === 'POST' && /\/messages(\/when-uploaded)?$/.test(r.url())) said.set(r.postDataJSON().nonce, r.postDataJSON().content) })
+    const kept = () => s.p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('vocorum.voice-words')))
+    await f.go(s.p, `#/c/${other.id}`)
+    await f.go(s.p, '#/channels')
+    await s.p.locator(`.sidebar [data-nav="${f.demo.thread.id}"]`).first().dispatchEvent('contextmenu')
+    await s.p.getByRole('menuitem', { name: 'Give to my agent…' }).click()
+    const card = s.p.getByRole('dialog', { name: 'Give to my agent' })
+    await card.getByRole('button', { name: 'Record voice message' }).click()
+    await card.locator('.give-voice[aria-busy=false]').waitFor({ timeout: 8000 })
+    await s.p.waitForTimeout(1700)
+    if (sentShort) {
+      await card.getByRole('button', { name: 'Send' }).click()
+      // It goes to that chat unsent, and the card stays.
+      await card.locator('.give-voice').waitFor({ state: 'detached' })
+      await s.p.keyboard.press('Escape')
+      await card.waitFor({ state: 'detached' })
+      await f.go(s.p, `#/c/${other.id}`)
+      await unsent(s.p).click({ timeout: 10_000 })
+      await expect.poll(words, { timeout: 10_000 }).toEqual([about])
+      await expect.poll(() => unsent(s.p).count()).toBe(0)
+      await s.p.waitForTimeout(500)
+    }
+    const had = await s.app((a) => Object.values(a.takes())[0]!.bytes), before = s.ups.length
+    await s.p.addInitScript(() => { window.app.way = {} })
+    await s.p.evaluate((to) => history.replaceState(null, '', to), `#/c/${other.id}`)
+    await s.p.reload()
+    await unsent(s.p).click({ timeout: 10_000 })
+    await expect.poll(words, { timeout: 10_000 }).toEqual(sentShort ? [about, about] : [about])
+    await expect.poll(() => s.ups.length, { timeout: 10_000 }).toBe(before + 1)
+    expect(s.ups.at(-1)!.includes(sound.subarray(0, had))).toBe(true)
+    await expect.poll(kept).toEqual([])
+  } finally {
+    f.hub.sessions.machines = machines
+    await s.p.context().close()
+  }
+}, 60_000)

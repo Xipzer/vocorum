@@ -1,5 +1,5 @@
 // Keep the original bytes until the hub acknowledges the message, not just the upload.
-import { appForget, appLeft, appLetGo, type LeftTake } from './app-mic.ts'
+import { appForget, appHasMore, appLeft, appLetGo, type LeftTake } from './app-mic.ts'
 import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
 import { keptDb, onBytesLost, onceRead, opens } from './device-db.ts'
@@ -312,8 +312,9 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
   if (!applied) return false
   if (fragments) {
     recorded.delete(fragments)
-    keepBeside(fragments)
     appLetGo(fragments, !d)
+    // The whole of it, back from the app, says the same.
+    if (!appHasMore(fragments)) keepBeside(fragments)
   }
   if (d && next?.revision) d.revision = next.revision
   if (from) memory.delete(from)
@@ -427,6 +428,7 @@ async function takeOne(t: LeftTake) {
   // for the first, so the whole one gets a name of its own (always the same, should this be asked again).
   if (!here.row && !here.pieces.length) here = await look(String(BigInt(t.nonce) + 1n))
   const { nonce, row, pieces } = here
+  const words = wordsBeside(t.nonce)
   const have = row ? row.blob.size : pieces.reduce((n, b) => n + b.size, 0)
   if (have < t.bytes) {
     // Sent without its end, for want of the app's answer: that comes up once the message is out.
@@ -438,17 +440,23 @@ async function takeOne(t: LeftTake) {
     if (row) {
       const blob = new Blob([await whole(row.blob), rest], { type: row.blob.type })
       put = await saveVoice(row.key, { ...row, blob, attachment: undefined, meta: undefined, revision: undefined }, undefined, undefined, { draft: row })
-    } else await withBlobs(() => [rest], () => new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(['drafts', 'audio'], 'readwrite'), drafts = tx.objectStore('drafts'), audio = tx.objectStore('audio')
-      const held = drafts.getKey(heldKey(t.box, nonce)), sent = drafts.getKey(sentKey(t.box, nonce)), now = audio.count(parts(t.box, nonce))
-      now.onsuccess = () => {
-        put = held.result === undefined && sent.result === undefined && now.result === pieces.length
-        if (put) audio.add(storable(rest), [t.box, nonce, pieces.length])
-      }
-      tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
-    }))
+    } else {
+      // Under its new name before the sound is: another window may offer it from then on.
+      if (words) keepBeside(nonce, words)
+      await withBlobs(() => [rest], () => new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['drafts', 'audio'], 'readwrite'), drafts = tx.objectStore('drafts'), audio = tx.objectStore('audio')
+        const held = drafts.getKey(heldKey(t.box, nonce)), sent = drafts.getKey(sentKey(t.box, nonce)), now = audio.count(parts(t.box, nonce))
+        now.onsuccess = () => {
+          put = held.result === undefined && sent.result === undefined && now.result === pieces.length
+          if (put) audio.add(storable(rest), [t.box, nonce, pieces.length])
+        }
+        tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
+      }))
+    }
     if (!put) return
   }
+  // A note stored here has them in itself.
+  if (row || nonce !== t.nonce) keepBeside(t.nonce)
   appLetGo(t.nonce, true)
 }
 let taken: { by?: string; done: Promise<void> } | undefined

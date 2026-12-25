@@ -42,6 +42,10 @@ const read = (nonce: string, from: number) => invoke<{ bytes: string }>('mic_rea
 
 // Takes this page has whole. Of every other the app keeps its copy, for the next start if need be.
 const whole = new Set<string>()
+// Those the app has more of than this page: they come back at a next start.
+const more = new Set<string>()
+/** Whether the app will bring this take back, whole. */
+export const appHasMore = (nonce: string) => more.has(nonce)
 
 /** Records under `nonce`. `box`: the message box it is for, kept with it by the app. A piece is handed on as its bytes:
  *  a Blob made while storage's process is away (device-db.ts) is empty from the start, and nothing says so. */
@@ -103,7 +107,7 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
       }
       const ok = await Promise.race([last(), new Promise<boolean>((done) => window.setTimeout(done, ANSWER_MS, false))])
       closed = true
-      if (ok) whole.add(nonce)
+      ;(ok ? whole : more).add(nonce)
       return ok
     },
     cancel,
@@ -113,6 +117,7 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
 /** This device keeps the note itself now, or he let it go (`gone`): the app's copy goes. */
 export function appLetGo(nonce: string, gone: boolean) {
   if (!appCan('mic') || !(whole.delete(nonce) || gone)) return
+  more.delete(nonce)
   void invoke('mic_have', { nonce }).catch(() => {})
 }
 /** Signed out: everything it recorded goes. */
@@ -124,5 +129,6 @@ export async function appLeft(): Promise<LeftTake[]> {
   await appReady
   if (!appCan('mic')) return []
   const { takes } = await invoke<{ takes: { nonce: string; box: string; bytes: number }[] }>('mic_left')
+  for (const { nonce } of takes) more.add(nonce)
   return takes.map(({ nonce, box, bytes }) => ({ nonce, box, bytes, rest: async (from) => new Blob([await read(nonce, from)], { type: 'audio/mp4' }) }))
 }
