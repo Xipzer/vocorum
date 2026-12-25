@@ -607,7 +607,8 @@ button img,
   border-bottom: 2px solid var(--spine);
   border-bottom-left-radius: 6px;
 }
-.channel-pin { display: inline-flex; flex: none; color: var(--text-muted); }
+/* The last of the row: a count that goes, or the gear and the invite of a row under the mouse, come beside it and move it nowhere. */
+.channel-pin { order: 1; display: inline-flex; flex: none; color: var(--text-muted); }
 .channel[data-pin-drop=before] { box-shadow: inset 0 2px var(--accent-mark); }
 .channel[data-pin-drop=after] { box-shadow: inset 0 -2px var(--accent-mark); }
 /* Thread names that last: the role line under the name, as the note under a name in Discord's DM
@@ -625,6 +626,7 @@ button img,
   flex-basis: 0;
 }
 .channel-role {
+  order: 2;
   flex: none;
   width: 100%;
   overflow: hidden;
