@@ -198,26 +198,29 @@ pub async fn discover(code: &str, hint: Option<&str>, known: Option<&HubConfig>)
   if !online {
     return Err("NO_NETWORK: this device is not connected to a network.".into());
   }
+  find(&code, places(hint, known).await, hint.is_some_and(|h| !h.trim().is_empty()), known, tailnet).await
+}
+
+/// `typed`: he named the hub, and these are its places alone.
+async fn find(code: &str, places: Vec<(String, u16)>, typed: bool, known: Option<&HubConfig>, tailnet: bool) -> Result<(PairLink, String), String> {
   let client = client()?;
-  let places = places(hint, known).await;
   // All at once: the first hub to answer is the one (a tailnet has one Vocorum hub per person).
   let mut asks = tokio::task::JoinSet::new();
-  let typed = hint.is_some_and(|h| !h.trim().is_empty());
-  for (at, (host, port)) in places.into_iter().enumerate() {
+  for (host, port) in places {
     let client = client.clone();
-    asks.spawn(async move { (typed && at == 0, ask(&client, &host, port).await) });
+    asks.spawn(async move { ask(&client, &host, port).await });
   }
   let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
   let (mut old, mut no_hub) = (false, false);
   while let Ok(Some(answer)) = tokio::time::timeout_at(deadline, asks.join_next()).await {
     match answer {
-      Ok((_, Answer::Hub(info, port))) => {
+      Ok(Answer::Hub(info, port)) => {
         let pinned = known.filter(|k| k.name == info.name.to_ascii_lowercase()).map(|k| k.ca_sha256.clone());
-        return link_from(&info, port, &code, pinned.as_deref());
+        return link_from(&info, port, code, pinned.as_deref());
       }
-      Ok((_, Answer::Old)) => old = true,
+      Ok(Answer::Old) => old = true,
       // Only of the place he named: other devices on his network may well have a website.
-      Ok((true, Answer::NoHub)) => no_hub = true,
+      Ok(Answer::NoHub) if typed => no_hub = true,
       _ => {}
     }
   }
@@ -352,6 +355,33 @@ mod tests {
     }
     answers.await.unwrap();
     assert!(matches!(ask(&client, "127.0.0.1", port).await, Answer::Nothing));
+  }
+
+  // A place that answers every request with `body`, `after` a moment.
+  async fn site(body: String, after: Duration) -> (String, u16) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = site.local_addr().unwrap().port();
+    tokio::spawn(async move {
+      while let Ok((mut to, _)) = site.accept().await {
+        let _ = to.read(&mut [0; 2048]).await;
+        tokio::time::sleep(after).await;
+        let _ = to.write_all(format!("HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len()).as_bytes()).await;
+      }
+    });
+    ("127.0.0.1".into(), port)
+  }
+
+  #[tokio::test]
+  async fn a_website_at_any_place_of_the_hub_he_named_is_said_to_be_no_hub() {
+    let router = site("<h1>Router</h1>".into(), Duration::ZERO).await;
+    // A port nobody listens on, as the first of the two that are asked.
+    let nobody = ("127.0.0.1".to_string(), std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port());
+    let said = |typed| find("ABC123", vec![nobody.clone(), router.clone()], typed, None, true);
+    assert!(said(true).await.err().unwrap().starts_with("NOT_A_HUB"));
+    // One he did not name is some device of his, not his hub.
+    assert!(said(false).await.err().unwrap().starts_with("hub-not-found"));
   }
 
   #[test]

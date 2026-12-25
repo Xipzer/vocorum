@@ -20,6 +20,8 @@ type Step = 'start' | 'code' | 'advanced'
 
 // "ABC123", "abc 123" or "ABC-123" all read as ABC123.
 // The app's camera, by the name of either app build.
+// The hub's setup page, unless he says otherwise (src/cli.ts).
+const SETUP_PORT = '47080'
 const YES_LINK = 'pair-link-yes'
 const canScan = () => appCan('scan') || appCan('scan-qr')
 
@@ -60,23 +62,31 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const [code, setCode] = useState('')
   const [hub, setHub] = useState<string | null>(null)
   const [port, setPort] = useState('47443')
-  const [httpPort, setHttpPort] = useState('47080')
+  const [httpPort, setHttpPort] = useState(SETUP_PORT)
   const [fingerprint, setFingerprint] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code' } | null>(null)
+  // What the app did with a paste, until he goes on.
+  const [moved, setMoved] = useState<string | null>(null)
   const handed = useRef<string | null>(null)
   // Another hub is in this app already, and this place is a new one for a further hub.
   const [further, setFurther] = useState(false)
   const called = useHubName(), others = useOtherHubs(), beside = others.find((h) => h.own) ?? others[0]
   const [asked, setAsked] = useState<string | null>(null)
+  const quieten = () => (setError(null), setMoved(null))
   // What went wrong, from the app's 'WORD: message' or the hub's own words, as its sentence and fix.
   const fail = (text: string) => {
     // The app also says hub-not-found in words: the same as NO_HUB.
     const kind = /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : undefined)
     const known = kind ? FAILURES[kind] : undefined, ofHubs = kind && hubFailure(text, '')
     if (ofHubs) setError({ text: ofHubs })
-    else if (kind === 'BAD_CODE') setError({ text: loginError(new Error(text.slice(kind.length + 2))) })
+    else if (kind === 'BAD_CODE') {
+      // The app chose the hub: with two on his network it may have been the other one.
+      const which = step === 'code' && !hub?.trim() && /unknown pairing code/i.test(text)
+      setError({ text: `${loginError(new Error(text.slice(kind.length + 2)))}${which ? ' If you have more than one hub, type its name.' : ''}` })
+      if (which) setHub('')
+    }
     else if (known) {
       setError(step === 'advanced' && known.advanced ? { text: known.advanced } : known)
       if (known.then === 'hub') setHub((h) => h ?? '')
@@ -84,7 +94,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   }
   const run = async (doing: string, fn: () => Promise<void>) => {
     setBusy(doing)
-    setError(null)
+    quieten()
     try {
       await fn()
       onDone()
@@ -142,15 +152,16 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const shown = typed.length > 3 && typed.length <= 6 ? `${typed.slice(0, 3)} ${typed.slice(3)}` : typed
   const type = (text: string) => setCode(pairLinkOf(text) ? text.trim() : clean(text).slice(0, 10))
   // The address and the ports as they are with this text for the address: a port in it goes to its own field, where he sees it.
-  // http:// is the setup page's. Without either word it is the port the app talks on, unless it is the setup port that stands there.
-  const placed = (text: string) => {
+  // http:// is the setup page's. Without either word it is the port the app talks on, unless it is the setup port that stands there,
+  // or it was given in quick setup, whose one field takes the setup port.
+  const placed = (text: string, quick = false) => {
     const at = hubAddressOf(text)
     if (!at) return null
-    const setup = at.web === 'http' || (!at.web && at.port === httpPort)
+    const setup = at.web === 'http' || (!at.web && (at.port === httpPort || (quick && at.port !== port)))
     return { hub: at.host, port: (!setup && at.port) || port, httpPort: (setup && at.port) || httpPort, code: at.code }
   }
-  const place = (text: string) => {
-    const at = placed(text)
+  const place = (text: string, quick = false) => {
+    const at = placed(text, quick)
     if (!at) return false
     setHub(at.hub)
     setPort(at.port)
@@ -162,25 +173,29 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
     const text = e.clipboardData.getData('text/plain'), at = hubAddressOf(text)
     if (!at?.port && !at?.web) return
     e.preventDefault()
+    quieten()
     place(text)
-    setError(null)
   }
   // What can be no code never becomes one by its letters: an address goes to its field, and of anything else he is told.
   const pasteCode = (e: ClipboardEvent) => {
     const text = e.clipboardData.getData('text/plain')
     if (!text.trim() || pairLinkOf(text) || canBeCode(text)) return
     e.preventDefault()
+    quieten()
     const at = /^\s*https?:/i.test(text) ? hubAddressOf(text) : null
     if (!at) return fail('NO_CODE: ')
+    place(text)
     // Quick setup has one field for the place, with the setup page's port in it.
-    if (step === 'advanced') place(text)
-    else {
-      setHub(at.web === 'http' && at.port ? `${at.host}:${at.port}` : at.host)
-      if (at.code) type(at.code)
-    }
-    setError(at.code ? null : { text: `That is your hub's address, so it is under ${step === 'advanced' ? 'Hub address' : 'Hub'} now. The code is the 6 characters shown under the QR code.` })
+    if (step !== 'advanced' && at.web === 'http' && at.port) setHub(`${at.host}:${at.port}`)
+    if (!at.code) setMoved(`That is your hub's address, so it is under ${step === 'advanced' ? 'Hub address' : 'Hub'} now. The code is the 6 characters shown under the QR code.`)
   }
-  const go = (next: Step) => (setError(null), setStep(next))
+  const go = (next: Step) => {
+    quieten()
+    setStep(next)
+    if (!hub?.trim()) return
+    if (next === 'advanced') place(hub, true)
+    else if (step === 'advanced' && httpPort && httpPort !== SETUP_PORT && /^[^:]+$/.test(hub.trim())) setHub(`${hub.trim()}:${httpPort}`)
+  }
   // Advanced: a link carries everything; a code goes to the address given, checked against the
   // fingerprint when there is one.
   const advanced = () =>
@@ -203,6 +218,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
           <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
           <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
+        {moved && <p className="settings-note" role="status">{moved}</p>}
         {error && (
           <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>
         )}
@@ -230,6 +246,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
         )}
         {step === 'code' && (
           <form
+            onChange={quieten}
             onSubmit={(e) => {
               e.preventDefault()
               void run('Adding this device', async () => {
@@ -251,7 +268,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
                 <PasteField id="pairing-hub" className="code-input link" value={hub} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" spellCheck={false} />
               </>
             )}
-            <button className="button success wide" disabled={busy !== null || (!link && typed.length < 6) || (hub !== null && !hub.trim())}>
+            <button className="button success wide" disabled={busy !== null || (!link && typed.length < 6)}>
               Add this device
             </button>
           </form>
@@ -259,6 +276,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
         {step === 'advanced' && (
           <form
             className="login-advanced"
+            onChange={quieten}
             onSubmit={(e) => {
               e.preventDefault()
               advanced()

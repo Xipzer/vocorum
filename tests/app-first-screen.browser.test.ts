@@ -87,9 +87,9 @@ check('a hub that breaks off while it adds the device says to try again, not a n
 })
 
 // Advanced setup or the code step, with each command's words kept for the test.
-async function screen(step: 'Enter code' | 'Advanced setup') {
+async function screen(step: 'Enter code' | 'Advanced setup', said = 'HUB_UNREACHABLE: nothing answered.') {
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 780 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
-  await ctx.addInitScript(`window.asked = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw 'HUB_UNREACHABLE: nothing answered.' } return null } }`)
+  await ctx.addInitScript(`window.asked = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd, said) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') { window.asked.push(said); throw ${JSON.stringify(said)} } return null } }`)
   await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'linux', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['pair-code', 'pair-advanced'] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
   const p = await ctx.newPage()
@@ -104,7 +104,7 @@ async function screen(step: 'Enter code' | 'Advanced setup') {
       if (field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, text)
     }, text)
   const add = async () => {
-    await p.keyboard.press('Enter')
+    await p.getByRole('button', { name: 'Add this device' }).click()
     await p.getByRole('alert').waitFor()
     return JSON.stringify(await p.evaluate(`window.asked.at(-1) ?? null`))
   }
@@ -129,10 +129,18 @@ check('a web address pasted as the code goes to the address, and a text that is 
   const s = await screen('Advanced setup'), of = (id: string) => s.p.locator(id).inputValue()
   await s.paste('#adv-code', 'https://box.example.com:48443/')
   expect([await of('#adv-code'), await of('#adv-hub'), await of('#adv-port')]).toEqual(['', 'box.example.com', '48443'])
-  expect(await s.p.getByRole('alert').innerText()).toContain("That is your hub's address, so it is under Hub address now.")
+  // Something the app did for him: a quiet word, not a fault, and gone with the first character of the code.
+  expect(await s.p.getByRole('status').innerText()).toContain("That is your hub's address, so it is under Hub address now.")
+  expect(await s.p.getByRole('alert').count()).toBe(0)
+  await s.p.locator('#adv-code').pressSequentially('A')
+  await s.p.getByRole('status').waitFor({ state: 'detached' })
+  await s.p.locator('#adv-code').fill('')
   await s.paste('#adv-code', 'See you at ten, Sam')
   expect(await of('#adv-code')).toBe('')
   expect(await s.p.getByRole('alert').innerText()).toContain('That is neither a code nor a pairing link.')
+  await s.p.locator('#adv-code').pressSequentially('A')
+  await s.p.getByRole('alert').waitFor({ state: 'detached' })
+  await s.p.locator('#adv-code').fill('')
   await s.paste('#adv-code', 'abc 123')
   expect(await of('#adv-code')).toBe('ABC 123')
   await s.p.locator('#adv-hub').fill('the one upstairs')
@@ -143,5 +151,50 @@ check('a web address pasted as the code goes to the address, and a text that is 
   const quick = await screen('Enter code')
   await quick.paste('#pairing-code', 'http://box.example.com:48080/?code=ABC123')
   expect([await quick.p.locator('#pairing-code').inputValue(), await quick.p.locator('#pairing-hub').inputValue()]).toEqual(['ABC 123', 'box.example.com:48080'])
+  await quick.paste('#pairing-code', 'https://box.example.com:48443/')
+  expect(await quick.p.getByRole('status').innerText()).toContain('so it is under Hub now.')
+  if (process.env['SHOT']) await quick.p.screenshot({ path: process.env['SHOT'] })
   await quick.close()
+})
+
+check('after a code no hub knows he can name his hub, and need not', async () => {
+  const s = await screen('Enter code', 'BAD_CODE: Unknown pairing code')
+  await s.p.locator('#pairing-code').fill('ABC123')
+  expect(await s.p.locator('#pairing-hub').count()).toBe(0)
+  expect(await s.add()).toContain('"hub":null')
+  expect(await s.p.getByRole('alert').innerText()).toContain('That code is not right. Check it against the other screen. If you have more than one hub, type its name.')
+  // One hub and a slip of the finger: the code alone is enough again.
+  await s.p.locator('#pairing-code').fill('ABC124')
+  expect(await s.add()).toContain('"hub":null')
+  await s.p.locator('#pairing-hub').fill('box')
+  expect(await s.add()).toContain('"hub":"box"')
+  expect(await s.p.getByRole('alert').innerText()).not.toContain('more than one hub')
+  await s.close()
+  // A hub that knows the code is the right one.
+  const used = await screen('Enter code', 'BAD_CODE: Pairing code already used')
+  await used.p.locator('#pairing-code').fill('ABC123')
+  await used.add()
+  expect(await used.p.locator('#pairing-hub').count()).toBe(0)
+  await used.close()
+})
+
+check('the setup port given in quick setup is the setup port in Advanced setup, and the other way', async () => {
+  const s = await screen('Enter code'), of = (id: string) => s.p.locator(id).inputValue(), to = (name: string) => s.p.getByRole('button', { name }).click()
+  const all = async () => [await of('#adv-hub'), await of('#adv-port'), await of('#adv-http')]
+  await s.paste('#pairing-code', 'http://box:48080/')
+  await to('Advanced setup')
+  expect(await all()).toEqual(['box', '47443', '48080'])
+  await to('Quick setup')
+  await to('Enter code')
+  expect(await of('#pairing-hub')).toBe('box:48080')
+  // Typed there it means the same; the port his browser shows is the app's own.
+  await s.p.locator('#pairing-hub').fill('box:49080')
+  await to('Advanced setup')
+  expect(await all()).toEqual(['box', '47443', '49080'])
+  await to('Quick setup')
+  await to('Enter code')
+  await s.p.locator('#pairing-hub').fill('box:47443')
+  await to('Advanced setup')
+  expect(await all()).toEqual(['box', '47443', '49080'])
+  await s.close()
 })
