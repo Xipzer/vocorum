@@ -75,6 +75,21 @@ test('an agent asks with its own login; without a program here the hub says at o
   expect(await (await listen('hello')).json()).toEqual({ text: 'hello 1 voice-notes write' })
 })
 
+test('a Kimaki that asks whether it was ever installed does not hear that it was not', async () => {
+  expect((await fetch(`${t.origin()}/api/onboarding/status?client_id=a&secret=b`)).status).toBe(503)
+})
+
+test('one note that cannot be pressed does not take the others with it', async () => {
+  const [one, two] = [await failedNote(null), await failedNote(null)]
+  here()
+  const press = t.hub.api.interaction
+  t.hub.api.interaction = (async (_: unknown, body: { messageId: string }) => { if (body.messageId === one.message) throw new Error('not there'); presses.push(body); return {} }) as never
+  writeState(t.paths, { id: 'a', at: new Date().toISOString(), done: true, notes: [one, two] })
+  await notes.tick()
+  t.hub.api.interaction = press
+  expect(presses.map((p) => p.messageId)).toEqual([two.message])
+})
+
 test('ended hard under a note: the hub goes on, says why, and the next note starts it anew', async () => {
   here()
   const ended = await listen('die')

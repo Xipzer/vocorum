@@ -426,7 +426,7 @@ export class Hub {
         // A bot gets the gateway on the listener it reached us through: loopback stays plain, the private listener is TLS.
         gatewayUrl: (host) => this.gatewayUrlFor(host),
         handle: (req, res) => void this.handle(req, res),
-        alsoOwns: new Set(['/api/transcribe']),
+        alsoOwns: new Set(['/api/transcribe', '/api/onboarding/status']),
         upgrade: (req, socket, head) => this.upgrade(req, socket, head),
       },
     })
@@ -1194,6 +1194,9 @@ export class Hub {
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
       if (pathname.startsWith('/hub/shared/')) return await handleShared(this, req, res, pathname)
       if (pathname === '/api/transcribe' && req.method === 'POST') return await this.voiceNotes.handle(req, res)
+      // A Kimaki that starts on its saved login asks kimaki.dev whether it was ever installed. "Not found" would make it
+      // install itself anew; that nobody can say leaves it as it is.
+      if (pathname === '/api/onboarding/status') throw new HttpError(503, 'Not known here')
       // Asked by an app that lost its hub, before it signs in there. Only a device of this hub hears where else it may run.
       if (pathname === '/hub/in-charge' && req.method === 'GET') {
         if (!this.charge) throw new HttpError(404, 'No other computer can take over from this hub')

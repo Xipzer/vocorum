@@ -197,8 +197,13 @@ export class VoiceNotes {
       // The wish is gone from the disk before a note is pressed: a hub that stops here never does one twice.
       writeState(this.paths, null)
       for (const note of state.notes ?? []) {
-        const customId = await this.retryOf(note)
-        if (customId) await this.hub.api.interaction(this.hub.byHand, { type: 'button', channelId: note.channel, messageId: note.message, customId })
+        // One that cannot be pressed keeps its Retry, and the others are still done.
+        try {
+          const customId = await this.retryOf(note)
+          if (customId) await this.hub.api.interaction(this.hub.byHand, { type: 'button', channelId: note.channel, messageId: note.message, customId })
+        } catch (error) {
+          console.error('[voice notes]', (error as Error).message)
+        }
       }
     } catch (error) {
       console.error('[voice notes]', (error as Error).message)
