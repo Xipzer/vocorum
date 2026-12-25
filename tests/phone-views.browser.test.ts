@@ -211,3 +211,23 @@ test.skipIf(!behaviour || engine === 'webkit')('a sound\'s play, speed and volum
     expect(await own(volume, 'left')).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a server without a picture has its letter on a tile that shows, in the light theme too', async () => {
+  const p = await f.page(PHONE, { theme: 'light' }, { touch: true, ios: true })
+  try {
+    await f.go(p, '#/channels')
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').first().tap()
+    await p.locator('.settings-phone-row', { hasText: 'Overview' }).first().tap()
+    const tile = p.locator('.settings-server-icon')
+    await tile.waitFor()
+    const [own, under] = await tile.evaluate((el) => {
+      const ground = (e: Element) => getComputedStyle(e).backgroundColor
+      let up = el.parentElement!
+      while (/^(transparent|rgba\(.*, 0\))$/.test(ground(up)) && up.parentElement) up = up.parentElement
+      const light = (c: string) => { const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return x.getImageData(0, 0, 1, 1).data[1]! }
+      return [light(ground(el)), light(ground(up))]
+    })
+    expect(Math.abs(under! - own!), 'steps of 255 between the tile and the page').toBeGreaterThanOrEqual(10)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -1141,7 +1141,7 @@ select.settings-input {
   place-items: center;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--bg-4);
+  background: var(--avatar-bg);
   font: 600 32px/1 var(--font);
   color: var(--text-strong);
 }
