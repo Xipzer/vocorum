@@ -227,6 +227,24 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the T
   } finally { await p.context().close(); await f.hub.twin.prisma.channel.delete({ where: { id: other } }) }
 }, 60_000)
 
+test.skipIf(!behaviour)('what the agent writes while it is still set up has its computer\'s name from the first moment', async () => {
+  const owner = await pairedDevice(f.hub, 'desk')
+  const greeting = (await owner.json(`/client/channels/${home}/messages`, { method: 'POST', json: { content: 'Hello, I am your agent.' } }) as { id: string }).id
+  const p = await f.page('desktop')
+  try {
+    const s = await machine(p, {})
+    await p.route(`**/client/channels/${home}/messages*`, async (r) => {
+      if (r.request().method() !== 'GET') return r.fallback()
+      const response = await r.fetch(), body = await response.json(), all = (Array.isArray(body) ? body : body.messages) as Array<{ id: string; author: Record<string, unknown> }>
+      for (const m of all) if (m.id === greeting) m.author = { ...m.author, bot: true, username: 'Kimaki' }
+      await r.fulfill({ response, json: body })
+    })
+    s.local = { ...s.local, state: 'setup', stage: 'start', machine: 'studio-pc' }
+    await f.go(p, `#/c/${home}`)
+    await expect.poll(() => p.locator(`#m-${greeting} .author`).first().innerText()).toBe('Studio-pc')
+  } finally { await p.context().close(); await cleared() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a chat stands still from its first frame, before, while and after the hub is asked who answers', async () => {
   const owner = await pairedDevice(f.hub, 'laptop')
   const sent: string[] = []

@@ -51,6 +51,15 @@ const hearing = new Set<(next: LocalMachine) => void>()
 // a second), which takes nothing back while there is no agent.
 let came: Heard = null
 
+/** The computer whose agent is being set up for this channel: what it writes before the hub names it as the one there has its name already. */
+export function useComing(channelId: string): string | null {
+  const [said, setLocal] = useState(() => heard?.viewer() ? heard.local : null)
+  const first = useStore((d) => d.state?.local_machine ?? null)
+  useEffect(() => { hearing.add(setLocal); return () => { hearing.delete(setLocal) } }, [])
+  const local = said ?? first
+  return local?.general === channelId ? local.machine : null
+}
+
 /** Null: not offered (connectOffered). */
 export function useConnectComputer(): Connecting | null {
   const offered = useStore(connectOffered)

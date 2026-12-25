@@ -114,7 +114,7 @@ import { VoiceNoteRow } from './VoiceNotesHere.tsx'
 import { LoginContext } from './login.tsx'
 import { PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
-import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
+import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers, useComing } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayer, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
@@ -2968,7 +2968,8 @@ export function Chat({
     if (keep.length !== receipts.length) setReceipts(keep)
   }, [list, receipts])
   const category = state.channels.find((c) => c.id === project.parent_id)
-  const botName = useStore((d) => machineOf(d.state, channel))
+  const coming = useComing(channel.id)
+  const botName = useStore((d) => machineOf(d.state, channel)) ?? coming
 
   // The channel page's More opens this chat's options over the page.
   const options = useRef<NonNullable<typeof sessionActions.options>>(() => {})
