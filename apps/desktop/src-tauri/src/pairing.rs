@@ -204,6 +204,7 @@ pub async fn discover(code: &str, hint: Option<&str>, known: Option<&HubConfig>)
 /// `typed`: he named the hub, and these are its places alone.
 async fn find(code: &str, places: Vec<(String, u16)>, typed: bool, known: Option<&HubConfig>, tailnet: bool) -> Result<(PairLink, String), String> {
   let client = client()?;
+  let named = places.first().filter(|_| typed).map(|(_, port)| *port);
   // All at once: the first hub to answer is the one (a tailnet has one Vocorum hub per person).
   let mut asks = tokio::task::JoinSet::new();
   for (host, port) in places {
@@ -214,7 +215,8 @@ async fn find(code: &str, places: Vec<(String, u16)>, typed: bool, known: Option
   let (mut old, mut no_hub) = (false, false);
   while let Ok(Some(answer)) = tokio::time::timeout_at(deadline, asks.join_next()).await {
     match answer {
-      Ok(Answer::Hub(info, port)) => {
+      // One computer may run two hubs: that at the usual setup port is the one he named only when it is on the port he gave.
+      Ok(Answer::Hub(info, port)) if named.is_none_or(|named| port == named || info.port == named) => {
         let pinned = known.filter(|k| k.name == info.name.to_ascii_lowercase()).map(|k| k.ca_sha256.clone());
         return link_from(&info, port, code, pinned.as_deref());
       }
@@ -382,6 +384,22 @@ mod tests {
     assert!(said(true).await.err().unwrap().starts_with("NOT_A_HUB"));
     // One he did not name is some device of his, not his hub.
     assert!(said(false).await.err().unwrap().starts_with("hub-not-found"));
+  }
+
+  fn hub(name: &str, port: u16) -> String {
+    serde_json::json!({ "name": name, "address": "127.0.0.1", "port": port, "httpPort": 47080, "fingerprint": "ab".repeat(32) }).to_string()
+  }
+
+  #[tokio::test]
+  async fn of_two_hubs_on_one_computer_the_code_goes_to_the_one_on_the_port_he_gave() {
+    let slow = Duration::from_millis(300);
+    let (his, other) = (site(hub("his.example.com", 48443), slow).await, site(hub("other.example.com", 47443), Duration::ZERO).await);
+    let found = |places: Vec<(String, u16)>| async { find("ABC123", places, true, None, true).await.map(|(link, _)| link.name) };
+    assert_eq!(found(vec![his.clone(), other.clone()]).await.unwrap(), "his.example.com");
+    // The port his browser shows, where nothing answers a setup question: the hub at the usual place says that it is its own.
+    let silent = |port| ("127.0.0.2".to_string(), port);
+    assert_eq!(found(vec![silent(47443), other.clone()]).await.unwrap(), "other.example.com");
+    assert!(found(vec![silent(48443), other]).await.unwrap_err().starts_with("HUB_UNREACHABLE"));
   }
 
   #[test]
