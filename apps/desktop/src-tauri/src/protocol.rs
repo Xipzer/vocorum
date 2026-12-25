@@ -307,7 +307,8 @@ const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos
 // "open-video": the open_video command opens an attached film in the computer's own player (films.rs).
 // "saves": a file of the hub asked for in a new window goes to Downloads, and the window event vocorum:save says how it goes: detail { id, state: "saving" | "saved" | "failed", name }, with `folder` once saved, and `why` when it failed: "gone" (the hub does not give it), "hub" (not reached, or the line broke), "full" (no room), "folder" (Downloads cannot be written), or nothing where the web view does not say. A file the page made itself (a download of a `blob:`) is told the same way (lib.rs).
 // "close-waits": page_sends says whether the page has a file on its way up; a window closed meanwhile goes on out of sight until it is there (closing.rs).
-const ON_DESKTOP: &[&str] = &["copy-image", "open-video", "saves", "close-waits"];
+// "screen-lock": screen_locked says whether the computer's screen is locked or asleep, and the window event "vocorum-screen" that it changed (screen.rs).
+const ON_DESKTOP: &[&str] = &["copy-image", "open-video", "saves", "close-waits", "screen-lock"];
 
 /// The feature words of the app built for `os` (std::env::consts::OS).
 fn features_on(os: &str) -> Vec<&'static str> {

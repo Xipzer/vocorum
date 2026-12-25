@@ -233,7 +233,7 @@ impl Events {
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = home;
     #[cfg(any(windows, target_os = "linux"))]
-    if focus.get("visible").and_then(Value::as_bool) == Some(true) {
+    if reads(&focus) {
       if let Some(channel) = focus.get("channel_id").and_then(Value::as_str) {
         #[cfg(windows)]
         toast::clear(&toast_group(home.id(), channel));
@@ -624,6 +624,14 @@ fn record_frame(path: &std::path::Path, kind: &str, size: usize, pieces: usize, 
   }
 }
 
+/// He has the chat before him, so its alerts have done their work. Seen beside another program, or behind a locked screen,
+/// it has not been read. An older page says only whether it is visible.
+#[cfg(any(windows, target_os = "linux", test))]
+fn reads(focus: &Value) -> bool {
+  let says = |key: &str| focus.get(key).and_then(Value::as_bool);
+  says("visible") == Some(true) && says("front") != Some(false) && focus.get("away").is_none_or(Value::is_null)
+}
+
 fn send_focus(inner: &Inner) {
   let Some(outbox) = &inner.outbox else { return };
   let mut focus = inner.focus.clone().unwrap_or_else(|| json!({ "channel_id": null, "visible": true }));
@@ -813,10 +821,21 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, reads, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
+
+  #[test]
+  fn only_a_chat_that_is_read_lets_go_of_its_alerts() {
+    let chat = |more: serde_json::Value| {
+      let mut focus = json!({ "channel_id": "123", "visible": true });
+      focus.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+      reads(&focus)
+    };
+    assert!(chat(json!({})) && chat(json!({ "front": true })) && chat(json!({ "front": true, "away": null })));
+    assert!(!chat(json!({ "visible": false })) && !chat(json!({ "front": false })) && !chat(json!({ "front": true, "away": "locked" })));
+  }
 
   #[test]
   fn alerts_turned_off_stay_off_and_a_device_that_never_chose_has_them_on() {

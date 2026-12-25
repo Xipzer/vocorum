@@ -40,6 +40,8 @@ mod outside;
 mod place;
 mod protocol;
 mod reports;
+#[cfg(desktop)]
+mod screen;
 #[cfg(windows)]
 mod runtime;
 mod secrets;
@@ -1464,6 +1466,7 @@ pub fn run() {
       exports::export_file,
       exports::export_cancel,
       #[cfg(desktop)] zoom::zoom,
+      #[cfg(desktop)] screen::screen_locked,
       workspace_origin,
       site_frame,
       set_focus,
@@ -1509,6 +1512,10 @@ pub fn run() {
       dock::watch(&handle);
       let home = shell.own();
       app.manage(shell);
+      #[cfg(desktop)]
+      app.manage(screen::Screen::default());
+      #[cfg(any(target_os = "macos", target_os = "linux"))]
+      screen::watch(&handle);
       #[cfg(any(target_os = "macos", windows))]
       lock::watch(&handle);
       #[cfg(desktop)]

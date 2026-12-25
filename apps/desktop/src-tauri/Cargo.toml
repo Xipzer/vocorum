@@ -16,7 +16,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [features]
 # Docked chats between two people (dock.rs, vault.rs): off until its trial.
-dock = ["dep:vocorum-dock", "dep:zeroize", "dep:zbus", "dep:objc2-app-kit", "dep:objc2-ui-kit"]
+dock = ["dep:vocorum-dock", "dep:zeroize", "dep:objc2-ui-kit"]
 # More than one hub in the app (hubs.rs, stage.rs): off until the whole is reviewed.
 two-hubs = []
 
@@ -57,8 +57,8 @@ webkit2gtk = { version = "2", features = ["v2_40"] }
 gtk = "0.18"
 open = "5"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
-# The one the keyring above brings along: hears the screen lock and the computer go to sleep (dock/away.rs).
-zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"], optional = true }
+# The one the keyring above brings along: hears the screen lock and the computer go to sleep (screen.rs, dock/away.rs).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 [profile.release]
 codegen-units = 1
@@ -79,7 +79,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LABiometryType", "block2"] }
 core-foundation = "0.10"
 dispatch2 = "0.3"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"], optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 vocorum-photos = { path = "photos" }

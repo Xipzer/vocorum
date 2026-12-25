@@ -9,6 +9,7 @@ import { sessionActions } from './session-actions.ts'
 import { isGuest } from './guests/frames.ts'
 import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
+import { onScreenLock, screenLocked } from './screen-lock.ts'
 import { isDesktop } from './viewport.ts'
 import { untilTime } from './text.ts'
 import { W } from './menu-words.ts'
@@ -42,12 +43,16 @@ const touch = () => window.matchMedia('(pointer: coarse)').matches
 
 // Tells the hub which channel this window shows and whether anyone is looking:
 // hidden, or 5 minutes without input, counts as away (Discord's idle). Beside another program it can
-// be seen, but only what has the focus is being read: its chat then alerts like any other.
+// be seen, but only what has the focus is being read: its chat then alerts like any other. Behind a
+// locked screen nobody reads, whatever the window says of itself; `away` tells the hub why.
 export function useFocusReporting(channelId: string | null) {
   useEffect(() => {
     let idle: ReturnType<typeof setTimeout>
     let away = false
-    const send = () => reportFocus({ channel_id: channelId, visible: document.visibilityState === 'visible' && !away, front: touch() || document.hasFocus() })
+    const send = () => {
+      const locked = screenLocked()
+      reportFocus({ channel_id: channelId, visible: document.visibilityState === 'visible' && !away, front: !locked && (touch() || document.hasFocus()), away: locked ? 'locked' : undefined })
+    }
     const active = () => {
       clearTimeout(idle)
       if (away) {
@@ -64,6 +69,8 @@ export function useFocusReporting(channelId: string | null) {
     document.addEventListener('visibilitychange', send)
     window.addEventListener('focus', send)
     window.addEventListener('blur', send)
+    // Unlocking is input: a window that was idle behind the lock is in use again.
+    const offLock = onScreenLock(() => { if (!screenLocked()) active(); send() })
     active()
     send()
     return () => {
@@ -72,6 +79,7 @@ export function useFocusReporting(channelId: string | null) {
       document.removeEventListener('visibilitychange', send)
       window.removeEventListener('focus', send)
       window.removeEventListener('blur', send)
+      offLock()
     }
   }, [channelId])
 }

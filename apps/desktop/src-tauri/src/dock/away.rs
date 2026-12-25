@@ -68,35 +68,12 @@ fn follow(bus: &Connection, sign: &Sign, away: &Away) -> zbus::Result<()> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use std::io::{BufRead, BufReader, Read};
+  use crate::screen::tests::Bus;
+  use std::io::Read;
   use std::os::unix::net::UnixStream;
-  use std::process::{Command, Stdio};
   use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
   use std::sync::mpsc;
   use std::time::Duration;
-
-  struct Bus(std::process::Child, String);
-
-  impl Bus {
-    // One of its own: the real one has listeners of the desktop.
-    fn new() -> Option<Self> {
-      let mut daemon = Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address"]).stdout(Stdio::piped()).spawn().ok()?;
-      let mut address = String::new();
-      BufReader::new(daemon.stdout.take()?).read_line(&mut address).ok()?;
-      Some(Self(daemon, address.trim().into()))
-    }
-
-    fn connect(&self) -> Builder<'_> {
-      Builder::address(self.1.as_str()).unwrap()
-    }
-  }
-
-  impl Drop for Bus {
-    fn drop(&mut self) {
-      let _ = self.0.kill();
-      let _ = self.0.wait();
-    }
-  }
 
   struct Logind(std::sync::Mutex<mpsc::Sender<UnixStream>>);
 

@@ -490,7 +490,9 @@ mod imp {
       }
       extern "C" fn heard(_: *const c_void, _: *mut c_void, name: CFStringRef, _: *const c_void, _: *const c_void) {
         let Some(app) = APP.get() else { return };
-        if unsafe { CFString::wrap_under_get_rule(name) }.to_string().ends_with("Unlocked") {
+        let open = unsafe { CFString::wrap_under_get_rule(name) }.to_string().ends_with("Unlocked");
+        crate::screen::locked(app, !open);
+        if open {
           back(app);
         } else {
           // The cover first: it never waits for the chats to be shut.
@@ -507,6 +509,7 @@ mod imp {
         unsafe { CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), std::ptr::null(), heard, name.as_concrete_TypeRef(), std::ptr::null(), 4) };
         std::mem::forget(name);
       }
+      crate::screen::ask(app);
     }
   }
 
@@ -557,16 +560,24 @@ mod imp {
           let on = app.clone();
           match w.0 as u32 {
             WTS_SESSION_LOCK => {
+              crate::screen::locked(&app, true);
               drop(app.run_on_main_thread(move || leave(&on)));
               gone(&app);
             }
-            WTS_SESSION_UNLOCK => drop(app.run_on_main_thread(move || back(&on))),
+            WTS_SESSION_UNLOCK => {
+              crate::screen::locked(&app, false);
+              drop(app.run_on_main_thread(move || back(&on)));
+            }
             _ => {}
           }
         }
       }
-      if let (WM_POWERBROADCAST, PBT_APMSUSPEND, Some(app)) = (message, w.0 as u32, APP.get()) {
-        gone(app);
+      if let (WM_POWERBROADCAST, Some(app)) = (message, APP.get()) {
+        match w.0 as u32 {
+          PBT_APMSUSPEND => gone(app),
+          PBT_APMRESUMEAUTOMATIC => crate::screen::ask(app),
+          _ => {}
+        }
       }
       DefWindowProcW(window, message, w, l)
     }
@@ -584,6 +595,9 @@ mod imp {
           Ok(window) => window,
           Err(error) => return eprintln!("[vocorum] the lock does not hear the screen lock: {error}"),
         };
+        if let Some(app) = APP.get() {
+          crate::screen::ask(app);
+        }
         // A window that is never shown is told of sleep only when it asks.
         if let Err(error) = RegisterSuspendResumeNotification(HANDLE(window.0), DEVICE_NOTIFY_WINDOW_HANDLE) {
           eprintln!("[vocorum] the app does not hear the computer go to sleep: {error}");
