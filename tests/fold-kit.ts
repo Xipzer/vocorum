@@ -27,6 +27,12 @@ export const executablePath = findChromium()
 // FOLD_ENGINE=webkit runs the same windows in WebKit, the engine of the iPhone, iPad and Mac apps.
 export const webkitRun = path.join(os.homedir(), '.cache/ms-playwright/webkit-2248/pw_run.sh')
 export const engine: 'chromium' | 'webkit' = process.env['FOLD_ENGINE'] === 'webkit' && fs.existsSync(webkitRun) ? 'webkit' : 'chromium'
+// Without GStreamer's plugins WebKit's page crashes at the first sound or microphone.
+const gst = path.join(os.homedir(), '.local/share/vocorum-toolchain/sysroot/usr/lib/x86_64-linux-gnu')
+const gstHere = !process.env['GST_PLUGIN_PATH'] && fs.existsSync(path.join(gst, 'gstreamer-1.0'))
+const webkitEnv = { ...process.env, ...(gstHere && { LD_LIBRARY_PATH: gst, GST_PLUGIN_PATH: path.join(gst, 'gstreamer-1.0'), GST_REGISTRY: path.join(os.tmpdir(), 'webkit-gst-registry.bin') }) } as Record<string, string>
+/** The engine of this run can open a call. A test of one is skipped where WebKit has no GStreamer plugins. */
+export const calls = engine === 'chromium' || Boolean(webkitEnv['GST_PLUGIN_PATH'])
 export const ready = Boolean(fs.existsSync(path.join(webDir, 'index.html')) && executablePath)
 /** The assertions run; the stills are taken instead under FOLD_SHOTS. */
 export const behaviour = ready && !stage
@@ -292,7 +298,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
   await hub.start()
   const demo = await start(hub)
   // Headless Chromium normally hides even the hit targets of native scrollbars.
-  const browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun }) : await chromium.launch({
+  const browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun, env: webkitEnv }) : await chromium.launch({
     executablePath, args,
     ...(classicScrollbars && { ignoreDefaultArgs: ['--hide-scrollbars'] }),
   })) as Browser

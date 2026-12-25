@@ -2,13 +2,13 @@
 // What he presses stays under his finger, and what has to move goes there in one glide he can follow.
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, calls, engine, startFold, type Fold } from './fold-kit.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 import { seedVoiceRoom } from './voice-room-seed.ts'
 
 let f: Fold, room: { id: string }
 beforeAll(async () => {
-  if (!behaviour) return
+  if (!behaviour || !calls) return
   f = await startFold({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
   room = await seedVoiceRoom(f.hub, f.demo)
 }, 90_000)
@@ -16,7 +16,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 const SIZES = [['computer', 'desktop', {}], ['small window', { width: 1180, height: 760 }, {}], ['iPad', { width: 1180, height: 820 }, { touch: true, ios: true }], ['phone', 'phone', { ios: true }]] as const
 
-for (const [name, size, how] of SIZES) test.skipIf(!behaviour)(`nothing in the voice room leaps, ${name}`, async () => {
+for (const [name, size, how] of SIZES) test.skipIf(!behaviour || !calls)(`nothing in the voice room leaps, ${name}`, async () => {
   const p = await f.page(size as never, { 'voice:mute': '0' }, { ...how, motion: true } as never)
   await p.context().grantPermissions(['microphone']).catch(() => {})
   const shots = process.env['LEAP_SHOTS']
