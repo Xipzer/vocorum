@@ -80,8 +80,8 @@ for (const theme of ['vocorum', 'dark'] as const) for (const size of ['desktop',
     await p.context().close()
   }, 60_000)
 
-test.skipIf(!behaviour)('a restart under way has its ring in the button pressed, and a refusal is said on its page, or where he is by then', async () => {
-  const p = await open('desktop')
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a restart under way has its ring in the button pressed, and a refusal is said on its page, or where he is by then, ${size}`, async () => {
+  const p = await open(size)
   try {
     const waiting: Array<() => void> = []
     await p.route('**/client/services/*/restart', async (r) => {
@@ -90,21 +90,21 @@ test.skipIf(!behaviour)('a restart under way has its ring in the button pressed,
     })
     const restart = panel(p).locator('.service-actions').getByRole('button', { name: /^Restart/ })
     const ask = async () => {
-      await restart.click()
-      await p.getByRole('menuitem', { name: /^Restart/ }).click()
+      await press(p, size, restart)
+      await press(p, size, p.getByRole('menuitem', { name: /^Restart/ }))
       await expect.poll(() => waiting.length).toBe(1)
     }
-    await row(p, 'shop-worker-03').click()
+    await press(p, size, row(p, 'shop-worker-03'))
     await ask()
     await restart.locator('.send-mark').waitFor()
     // Back and in again: it is still under way.
-    await panel(p).getByRole('button', { name: 'All services' }).click()
-    await row(p, 'shop-worker-03').click()
+    await press(p, size, panel(p).getByRole('button', { name: 'All services' }))
+    await press(p, size, row(p, 'shop-worker-03'))
     await restart.locator('.send-mark').waitFor()
     waiting.shift()!()
     await panel(p).locator('.service-detail').getByRole('alert').filter({ hasText: 'It did not restart. Refused here.' }).waitFor()
     await ask()
-    await panel(p).getByRole('button', { name: 'All services' }).click()
+    await press(p, size, panel(p).getByRole('button', { name: 'All services' }))
     await panel(p).locator('.service-find').waitFor()
     waiting.shift()!()
     await p.locator('.snackbar').filter({ hasText: 'shop-worker-03 did not restart. Refused here.' }).waitFor()
