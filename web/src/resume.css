@@ -161,6 +161,24 @@
   font-size: 11px;
   line-height: 16px;
 }
-.voice-note-row .connect-progress {
-  margin-top: 8px;
+.voice-note-curing {
+  display: flex;
+  gap: 6px;
+  color: var(--text-muted);
+  font: 400 14px/20px var(--font);
+}
+.voice-note-curing > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.voice-note-curing > span {
+  flex: 1;
+  max-width: 420px;
+}
+.voice-note-curing .connect-progress {
+  margin: 8px 0;
+}
+.voice-note-asking {
+  color: transparent;
+  background: var(--skeleton);
 }

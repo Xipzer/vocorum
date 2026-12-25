@@ -1413,7 +1413,9 @@ const MessageItem = memo(function MessageItem({
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && message.voice_note && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
-  const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (open || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
+  // A voice note under which he pressed: being done, it neither failed nor waits for him.
+  const [curing, setCuring] = useState(false)
+  const needs = !(note && curing) && !reads && !ask && !used && !privateReply && current && message.author.bot && (open || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
@@ -1436,7 +1438,7 @@ const MessageItem = memo(function MessageItem({
   // A waiting line whose controls are gone says when the retry was set for.
   const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
   const under = settled ? message.content.split('\n').slice(1).join('\n').trim() : '', settledRest = over ? rowMore(under) : under
-  const failed = Boolean(resume) || (message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
+  const failed = Boolean(resume) || (note !== null && !curing) || (note === null && message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
   const pressedHere = useRef(false)
   const interact: Interact = async (body, stillCurrent) => {
     if (body.type === 'button') pressedHere.current = true
@@ -1786,7 +1788,7 @@ const MessageItem = memo(function MessageItem({
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
           </>} />
         ) : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}

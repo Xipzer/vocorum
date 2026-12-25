@@ -12,22 +12,25 @@ import { PressButton } from './PressButton.tsx'
 import { LoginContext } from './Resume.tsx'
 import type { Unheard } from './resume.ts'
 import { Confirm, Feedback, Group, useFeedback } from './SettingsKit.tsx'
+import { refold } from './unfold.ts'
 import { hubAway } from './writes.ts'
 
 type Note = { channel: string; message: string }
 
 /** What the hub says of it, read again while something is under way; null before its first answer, and where he may not. */
-function useVoiceNotes(note?: Note, off = false) {
+function useVoiceNotes(note?: Note, off = false, show: (said: VoiceNotesHere, set: () => void) => void = (_, set) => set()) {
   const [now, setNow] = useState<VoiceNotesHere | null>(null)
   const [lost, setLost] = useState(false)
   const [again, setAgain] = useState<number | null>(off ? null : 0)
   const open = useRef(true)
   const about = useRef(note)
+  const shown = useRef(show)
+  shown.current = show
   const moving = now?.state === 'loading' || (now?.state === 'on' && !!now.asked)
   useEffect(() => {
     open.current = true
     if (off) return
-    const read = () => api.voiceNotes(about.current).then((said) => { if (open.current) { setNow(said); setLost(false) } }, (e) => { if (open.current) { setLost(true); if (refused(e)) setAgain(null) } })
+    const read = () => api.voiceNotes(about.current).then((said) => { if (open.current) shown.current(said, () => { setNow(said); setLost(false) }) }, (e) => { if (open.current) { setLost(true); if (refused(e)) setAgain(null) } })
     void read()
     const timer = moving ? setInterval(read, 2000) : undefined
     return () => { open.current = false; clearInterval(timer) }
@@ -36,10 +39,11 @@ function useVoiceNotes(note?: Note, off = false) {
   return {
     now,
     lost,
+    refused: again === null,
     async choose(on: boolean) {
       // Not known whether it was made: the hub says which it is.
       const said = await api.setVoiceNotes(on, about.current).catch((e) => { if (hubAway(e) && open.current) setAgain((n) => (n ?? 0) + 1); throw e })
-      if (open.current) setNow(said)
+      if (open.current) shown.current(said, () => setNow(said))
     },
   }
 }
@@ -47,29 +51,46 @@ function useVoiceNotes(note?: Note, off = false) {
 const getting = ({ percent = 0 }: VoiceNotesHere) => `Getting it ready, ${percent}%.`
 const Bar = ({ percent = 0 }: { percent?: number }) => <span className="connect-progress" role="progressbar" aria-label="Voice notes" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></span>
 
-export function VoiceNoteRow({ note, said, retry, offer, why, interact }: { note: Note; said: string; interact: Interact } & Unheard) {
+const curing = (now: VoiceNotesHere | null) => !!now?.asked && (now.state === 'loading' || now.state === 'on')
+const canHere = (now: VoiceNotesHere | null) => !!now && now.off === null && now.state !== 'on'
+
+/** `onCuring`: while it is being done, nothing about its message is red or waits for him. */
+export function VoiceNoteRow({ note, said, retry, offer, why, interact, onCuring }: { note: Note; said: string; interact: Interact; onCuring: (on: boolean) => void } & Unheard) {
   const login = useContext(LoginContext)
-  const { now, choose } = useVoiceNotes(note, !offer)
+  const row = useRef<HTMLDivElement>(null)
+  const { now, choose, refused: never } = useVoiceNotes(note, !offer, (next, set) => {
+    const change = () => { set(); onCuring(curing(next)) }
+    // Another height goes there in one move.
+    if (row.current && (curing(next) !== curing(now) || (canHere(next) !== (now ? canHere(now) : !!login)))) refold(row.current, change)
+    else change()
+  })
   const feedback = useFeedback({ latestOnly: true, target: note.message })
   const on = now?.state === 'on'
-  const here = !!now && now.off === null && !on
-  const failed = here && now.state === 'failed' && now.asked
+  const here = now && canHere(now) ? now : null
+  const doing = now && curing(now) ? now : null
+  // Its place, until the hub has said whether it can.
+  const asking = !!login && offer && !now && !never
+  const failed = here?.state === 'failed' && here.asked
   const signIn = !!login && !on && why === null
-  const line = why ?? (failed ? now.why : on ? null : !login ? 'The owner can sign in to an AI plan that can listen.' : here ? 'Sign in to an AI plan that can listen, or do it on this computer. Then the recording stays here.' : 'Sign in to an AI plan that can listen, then try again.')
+  const line = why ?? (failed ? here.why : on ? null : !login ? 'The owner can sign in to an AI plan that can listen.' : here || asking ? 'Sign in to an AI plan that can listen, or do it on this computer. Then the recording stays here.' : 'Sign in to an AI plan that can listen, then try again.')
   return (
-    <div className="resume-row voice-note-row">
-      <div className="resume-error">
-        <Icon name="error" size={16} />
-        <span title={said}>This voice note couldn't be turned into text.</span>
-      </div>
-      {now?.asked && (now.state === 'loading' || on) ? (
-        <div className="resume-why resume-act" role="status"><span>{getting(on ? { ...now, percent: 100 } : now)}</span><Bar percent={on ? 100 : now.percent} /></div>
+    <div ref={row} className="resume-row voice-note-row">
+      {doing ? (
+        <div className="voice-note-curing" role="status">
+          <Icon name="mic" size={16} />
+          <span>Writing this one out as soon as it is ready<Bar percent={on ? 100 : doing.percent} /></span>
+        </div>
       ) : (
         <>
+          <div className="resume-error">
+            <Icon name="error" size={16} />
+            <span title={said}>This voice note couldn't be turned into text.</span>
+          </div>
           {line && <span className="resume-why resume-act">{line}</span>}
           <div className="resume-actions"><div className="resume-buttons">
-            {here && <PressButton className="button primary" onPress={() => feedback.run(() => choose(true))}>{failed ? 'Try again' : `Do it on this computer${now.download_gb ? ` (${now.download_gb.toFixed(1)} GB)` : ''}`}</PressButton>}
-            {signIn && <button type="button" className={`button${here ? '' : ' primary'}`} onClick={login}>Sign in to your AI plan</button>}
+            {asking && <span className="button voice-note-asking" aria-hidden="true">Do it on this computer (0.8 GB)</span>}
+            {here && <PressButton className="button primary" onPress={() => feedback.run(() => choose(true))}>{failed ? 'Try again' : `Do it on this computer${here.download_gb ? ` (${here.download_gb.toFixed(1)} GB)` : ''}`}</PressButton>}
+            {signIn && <button type="button" className={`button${here || asking ? '' : ' primary'}`} onClick={login}>Sign in to your AI plan</button>}
             <Button c={{ ...retry, style: here || signIn ? 2 : 3 }} interact={interact} disabled={false} first={!here && !signIn} />
           </div></div>
           <Feedback text={feedback.text} />

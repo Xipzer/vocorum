@@ -12,7 +12,7 @@ let bot: Client
 let failed: Message
 let logins = 0
 const retries: string[] = []
-const SAID = "✗ Transcription API returned 422: No AI plan can listen to voice notes yet. Sign in to one that can, or have it done on the hub's computer, in the app."
+const SAID = "-# ✗ Transcription API returned 422: No AI plan can listen to voice notes yet. Sign in to one that can, or have it done on the hub's computer, in the app."
 
 beforeAll(async () => {
   if (!ready) return
@@ -70,17 +70,38 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`one press
     await expect.poll(() => logins).toBeGreaterThan(0)
   }
   await row.getByRole('button', { name: /^Do it on this computer/ }).click()
-  await row.getByText('Getting it ready, 43%.').waitFor()
+  await row.getByText('Writing this one out as soon as it is ready').waitFor()
+  await expect.poll(() => row.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('43')
+  const message = p.locator('.message', { has: p.locator('.voice-note-row') }).last()
+  expect(await message.evaluate((el) => [el.classList.contains('failed'), el.classList.contains('needs')])).toEqual([false, false])
   expect(hub.puts).toEqual([{ on: true, channel: f.demo.kimaki.id, message: failed.id }])
   expect(await row.getByRole('button').count()).toBe(0)
   await still(p, `voice-note-loading-${size}`)
   if (behaviour) {
     hub.now = { ...hub.now, state: 'on' }
-    await row.getByText('Getting it ready, 100%.').waitFor()
+    await expect.poll(() => row.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100')
     // As the hub does then.
     await failed.edit({ content: '-# transcribing again', components: [] })
-    await expect.poll(() => p.locator('.voice-note-row').count()).toBe(0)
+    await expect.poll(() => p.locator('.voice-note-row').count(), { timeout: 10_000 }).toBe(0)
   } else await failed.delete()
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready || !behaviour)('three buttons turn into one bar in one move, not at once', async () => {
+  const { p, row } = await page('phone', {})
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await p.evaluate(`(() => {
+    const above = [...document.querySelectorAll('.message')].at(-2), tops = window.__tops = []
+    const look = () => { tops.push(above.getBoundingClientRect().top); if (tops.length < 90) requestAnimationFrame(look) }
+    look()
+  })()`)
+  await row.getByRole('button', { name: /^Do it on this computer/ }).click()
+  await expect.poll(() => p.evaluate('window.__tops.length')).toBe(90)
+  const tops = await p.evaluate('window.__tops') as number[]
+  const way = tops.at(-1)! - tops[0]!, steps = tops.slice(1).map((y, i) => Math.abs(y - tops[i]!))
+  expect(Math.abs(way)).toBeGreaterThan(60)
+  expect(steps.filter((s) => s > 0.5).length).toBeGreaterThanOrEqual(3)
+  await failed.delete()
   await p.context().close()
 }, 60_000)
 
@@ -93,12 +114,12 @@ test.skipIf(!ready || !behaviour)('one the hub was not asked, one that cannot, o
     [{ state: 'failed', why: 'The connection broke.', asked: true }, ['Try again', 'Sign in to your AI plan', 'Retry']],
   ] as Array<[Partial<Now>, string[], string?]>) {
     const { p, row } = await page('desktop', first, said)
-    await expect.poll(() => row.getByRole('button').allTextContents()).toEqual(buttons)
+    await expect.poll(() => row.getByRole('button').allTextContents(), { timeout: 10_000 }).toEqual(buttons)
     if (said?.includes('long note')) expect(await row.innerText()).toContain('its text is not ready yet')
     if (buttons.length === 1) {
       await row.getByRole('button').click()
       await expect.poll(() => retries.length).toBeGreaterThan(0)
-      await expect.poll(() => p.locator('.voice-note-row').count()).toBe(0)
+      await expect.poll(() => p.locator('.voice-note-row').count(), { timeout: 10_000 }).toBe(0)
     }
     await failed.delete()
     await p.context().close()
