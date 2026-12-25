@@ -553,6 +553,8 @@ export class Passes {
     await this.hub.api.writable(v, channelId)
     const { machine } = await this.hub.inbox.machineIn(channelId)
     if (machine && links.some(([, l]) => !l?.kind) && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a pass yet: it lacks the part that asks another thread. A later update brings it. Nothing was sent.`)
+    // It would be used up for nothing: the model never comes into /model there.
+    if (machine && links.some(([, l]) => l?.kind) && this.hub.queues.connected(machine) && !this.hub.queues.hasFeature(machine, LENT_FEATURE)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a lent model yet. A later update brings it. Nothing was sent.`)
     let text = content.replace(WORDS, '')
     for (const [link, parts] of links) {
       if (!parts || !this.relays.includes(parts.relay)) throw new HttpError(409, parts ? 'This pass uses a way this Vocorum does not know. Nothing was sent.' : 'This pass is not whole. Copy it again. Nothing was sent.')

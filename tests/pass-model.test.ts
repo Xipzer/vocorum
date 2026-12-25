@@ -254,6 +254,15 @@ test('the friend’s bot hears that the list changed, and nothing of what stands
     // His hub asks once an hour whether it is still lent, and hears it at the next use.
     expect(await said(await ask(l))).toMatchObject({ status: 400, body: { error: { type: 'gone' } } })
     await waitFor(() => heard.length === 2)
+    // A Kimaki that lacks the part would never offer it: said at the paste, and the pass is not used up.
+    const older = await fetch(`${lee.t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${lee.bot}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: ['questions-v1'] }) })
+    expect(older.status).toBe(200)
+    const make = async (body: object) => ((await (await fetch(`${lee.t.hub.localUrl}/api/v10/guilds/${lee.t.config.guildId}/channels`, { method: 'POST', headers: { authorization: `Bot ${lee.bot}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()) as { id: string }).id
+    const project = await make({ name: 'shop two', type: 0, parent_id: await make({ name: 'Kimaki desk', type: 4 }) })
+    const next = (await sam.owner.json('/client/passes/model', { method: 'POST', json: {} })) as any, sent = await paste({ ...lee, chat: project }, next.text)
+    expect(sent).toMatchObject({ status: 409, body: { error: 'The Kimaki on desk cannot use a lent model yet. A later update brings it. Nothing was sent.' } })
+    expect((await list(sam)).passes.find((p) => p.id === next.pass.id)).toMatchObject({ used_at: null })
+    await sam.owner.fetch(`/client/passes/${next.pass.id}`, { method: 'DELETE' })
     expect(await models()).toBe(before)
     expect(heard).toEqual([{}, {}])
   } finally { await bot.destroy() }
