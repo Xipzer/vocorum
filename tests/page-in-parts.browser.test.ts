@@ -110,6 +110,23 @@ test.skipIf(!behaviour)('on a weak line its first words and pictures are there i
   } finally { await p.context().close(); await line.stop() }
 }, 60_000)
 
+test.skipIf(!behaviour)('the next part of a page lets a small question go first, and one never answered does not stop it', async () => {
+  const line = await slowLine(f.hub.port, WEAK)
+  const p = await onLine(line, 'long')
+  const parts: string[] = []
+  try {
+    await p.locator('.wsp-coming').getByText(/Loading the page, \d+%/).waitFor()
+    await p.route(/\/messages\?/, () => {})
+    const [older] = await Promise.all([p.waitForRequest(/\/messages\?/), p.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop = 0 })])
+    expect(older.url()).toContain('before=')
+    p.on('request', (r) => { if (r.url().includes('page=1')) parts.push(r.url()) })
+    // What was on its way comes in; no more is asked for as long as the question may still be answered.
+    await p.waitForTimeout(2200)
+    expect(parts.length).toBe(0)
+    await expect.poll(() => parts.length, { timeout: 8000 }).toBeGreaterThan(0)
+  } finally { await p.context().close(); await line.stop() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a long page shows its beginning, says how far it is, and goes on after a break where it was', async () => {
   const line = await slowLine(f.hub.port, WEAK)
   const p = await onLine(line, 'long')

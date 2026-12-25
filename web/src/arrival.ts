@@ -2,6 +2,7 @@
 // looks. What has come stays. Slow is no failure and neither is a line that is gone: only the hub's own no is one.
 
 import { useEffect, useState } from 'react'
+import { asking, whenQuiet } from './api.ts'
 import { originalProblem } from './media-export.tsx'
 import { onBack } from './hub-away.ts'
 import { store } from './store.ts'
@@ -16,6 +17,8 @@ const LEAST = 32 * 1024
 const LATE_MS = 25_000
 /** Two at a time: the next is on its way while one comes. */
 const ASKED = 2
+/** So long the next part lets a small question of the app's go first: one that is never answered does not stop a file. */
+const TURN_MS = 3000
 
 /** The hub's own no: he may not see it, or it is gone. */
 export class Refused extends Error {}
@@ -84,6 +87,7 @@ export class Arrival {
   private next = 0
   private failures = 0
   private timer: ReturnType<typeof setTimeout> | undefined
+  private turn: (() => void) | undefined
   constructor(public url: string) {}
 
   /** How much of it is here, 0 to 1. */
@@ -115,13 +119,20 @@ export class Arrival {
   private tell() { for (const each of [...this.heard]) each() }
   private rest() {
     clearTimeout(this.timer)
+    this.turn?.()
+    this.turn = undefined
     for (const ask of this.asks) ask.abort()
     this.asks.clear()
     this.early.clear()
     this.next = this.got
   }
-  private go() {
-    if (this.done || this.problem || !this.heard.size) return
+  private go(waited = false) {
+    if (this.done || this.problem || !this.heard.size || this.turn) return
+    // The first is what he waits for himself.
+    if (!waited && this.total !== null && asking()) {
+      this.turn = whenQuiet(() => { this.turn = undefined; this.go(true) }, TURN_MS)
+      return
+    }
     // How long it is comes with the first.
     const most = this.total === null || this.failures ? 1 : ASKED
     while (this.asks.size < most && (this.total === null || this.next < this.total)) {

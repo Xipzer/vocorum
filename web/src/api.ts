@@ -562,7 +562,25 @@ async function bytesOf(form: FormData) {
 let unpacks = native && typeof DecompressionStream !== 'undefined'
 const unpacked = (bytes: ArrayBuffer) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
 
-async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
+// What is asked of the hub and not answered yet. A file that comes in parts lets it go first (arrival.ts).
+let open = 0
+const quiet = new Set<() => void>()
+/** Whether a question waits for its answer. */
+export const asking = () => open > 0
+/** Once nothing waits any more, or after `most` ms. Returns the way to stop waiting. */
+export function whenQuiet(done: () => void, most: number) {
+  const stop = () => { clearTimeout(timer); quiet.delete(go) }
+  const go = () => { stop(); done() }
+  const timer = setTimeout(go, most)
+  quiet.add(go)
+  return stop
+}
+async function ask<T>(path: string, init: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
+  open++
+  try { return await askNow<T>(path, init, expectedStatus) } finally { if (!--open) for (const go of [...quiet]) go() }
+}
+
+async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
   let body = init.body
@@ -598,7 +616,7 @@ async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, exp
   const text = typeof came === 'string' ? came : await unpacked(came).catch(() => null)
   if (text === null) {
     unpacks = false
-    return asksPacked && (init.method ?? 'GET') === 'GET' ? ask<T>(path, { began, ...init }, expectedStatus) : lost()
+    return asksPacked && (init.method ?? 'GET') === 'GET' ? askNow<T>(path, { began, ...init }, expectedStatus) : lost()
   }
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
