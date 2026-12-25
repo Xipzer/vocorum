@@ -156,6 +156,13 @@ fn route_from(to: &str) -> Option<std::net::IpAddr> {
   socket.local_addr().ok().map(|a| a.ip())
 }
 
+/// What this device would send from: towards the hub, into a tailnet, and to the internet by either kind of address. A new
+/// one here is a network that came or changed, on every system and without a packet; over a tailnet the way to the hub
+/// itself stays the same through all of that.
+pub fn paths(hub: std::net::SocketAddr) -> [Option<std::net::IpAddr>; 4] {
+  [route_from(&hub.to_string()), route_from("100.100.100.100:53"), route_from("1.1.1.1:53"), route_from("[2606:4700:4700::1111]:53")]
+}
+
 /// Whether this device has a way into a tailnet (Tailscale's own resolver is routed through it), and
 /// whether it is on any network at all.
 pub fn network() -> (bool, bool) {

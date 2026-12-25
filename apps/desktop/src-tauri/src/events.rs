@@ -51,6 +51,15 @@ struct Inner {
   hurry: Arc<Notify>,
 }
 
+impl Inner {
+  /// The connection is over, or the try for one: whether the hub had greeted it (HELLO), and whether there was one at all.
+  fn over(&mut self) -> (bool, bool) {
+    let made = self.outbox.take().is_some();
+    self.asks = None;
+    (std::mem::take(&mut self.connected), made)
+  }
+}
+
 /// The alerts this app has shown since it started, by the hub's id, newest last. The hub hears of them
 /// at each new connection and stops owing them; one that comes again (the hub's answer was lost, or Apple
 /// had brought it) is not shown twice. On an iPhone or iPad with alerts through Apple the ids are kept in
@@ -328,7 +337,9 @@ impl Events {
   async fn run(&self, home: Home, hub: Arc<Hub>) {
     let mut delay = FIRST_RETRY;
     let hurry = self.0.lock().await.hurry.clone();
+    let paths = || hub.config.socket().map(crate::pairing::paths).unwrap_or_default();
     loop {
+      let before = paths();
       // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
       // ask again every ten minutes, not every few seconds.
       let mut refused = false;
@@ -346,22 +357,19 @@ impl Events {
       if let Err(error) = &ended {
         eprintln!("[vocorum] event socket: {error}");
       }
-      // Whether the hub had greeted this connection (HELLO): read before the state is cleared.
-      let (connected, restarting) = {
+      let (connected, made, restarting) = {
         let mut inner = self.0.lock().await;
-        let was = inner.connected;
+        let (connected, made) = inner.over();
         let restarting = still_restarting(inner.restarting, std::time::Instant::now());
         if !restarting {
           inner.restarting = None;
         }
-        inner.connected = false;
         inner.lost.notify_one();
         inner.outage.add(ended.as_ref().err().map(String::as_str));
-        (inner.outbox, inner.asks) = (None, None);
         if let Some(page) = &inner.page {
           let _ = page.send(json!({ "t": "CLOSED", "d": {} }));
         }
-        (was, restarting)
+        (connected, made, restarting)
       };
       // The line under it died, and what the page asks went over the same one: those connections go too. Kept, they took each
       // new request and never answered, while the stream was long there again and said that all is well. This ends
@@ -372,9 +380,15 @@ impl Events {
       if connected && !restarting && ended.is_err() && !full {
         home.clone().renew_soon(hub.clone(), quiet);
       }
-      let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, connected || ended.is_ok()) };
-      pause(if refused { Duration::from_secs(600) } else { wait }, Duration::ZERO, Some(&hurry)).await;
-      delay = next;
+      let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, made || ended.is_ok()) };
+      // Another network, or one again, ends the wait. A phone's system says so itself.
+      let path = async {
+        if !cfg!(desktop) || refused {
+          std::future::pending::<()>().await;
+        }
+        other_path(before, paths, Duration::from_secs(1)).await
+      };
+      delay = rest(if refused { Duration::from_secs(600) } else { wait }, next, &hurry, path).await;
     }
   }
 
@@ -491,6 +505,23 @@ async fn pause(wait: Duration, short: Duration, doubt: Option<&Notify>) {
   }
 }
 
+/// Waits before the next try, and says how long to wait after that one: `next`, or the shortest where something ended this
+/// wait. It once grew in that case too, and after a few in a row the app waited 15 s with the hub there again.
+async fn rest(wait: Duration, next: Duration, hurry: &Notify, path: impl std::future::Future<Output = ()>) -> Duration {
+  tokio::select! {
+    _ = tokio::time::sleep(wait) => next,
+    _ = hurry.notified() => FIRST_RETRY,
+    _ = path => FIRST_RETRY,
+  }
+}
+
+/// Returns once there is a way out that was not there `before`.
+async fn other_path<const N: usize>(before: [Option<std::net::IpAddr>; N], now: impl Fn() -> [Option<std::net::IpAddr>; N], each: Duration) {
+  while !now().iter().zip(&before).any(|(now, before)| now.is_some() && now != before) {
+    tokio::time::sleep(each).await;
+  }
+}
+
 // "Notifications off for this device" is this device's own choice and is kept with it: a marker file
 // beside the hub record (as "Update automatically" is, updates.rs), there while alerts are off, so a
 // device that never chose has them on. It was a flag in memory that every start of the event stream set
@@ -536,8 +567,9 @@ fn still_restarting(since: Option<std::time::Instant>, now: std::time::Instant) 
 /// to 15 s while the hub cannot be reached. A connection that was made starts over at the shortest
 /// wait however it ended: the wait used to start over only after a clean close, so each hub restart
 /// that cut the connection left the next reconnect slower (15 to 45 s from the second restart on).
-/// A change of network or a return to the front does not wait at all: State::refresh starts
-/// the stream again.
+/// Nor does it matter whether the hub's first word had come: a line cut before that, some times in a
+/// row, waited up to 15 s with the hub there. A change of network or a return to the front does not
+/// wait at all: `other_path`, and State::refresh, which starts the stream again.
 fn retry(delay: Duration, connected: bool) -> (Duration, Duration) {
   let wait = if connected { FIRST_RETRY } else { delay };
   (wait, (wait * 2).min(SLOWEST_RETRY))
@@ -788,7 +820,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, reads, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -907,12 +939,39 @@ mod tests {
   async fn a_press_of_retry_ends_the_wait_it_finds_and_no_later_one() {
     let events = Events::default();
     let hurry = events.0.lock().await.hurry.clone();
-    let wait = || pause(Duration::from_secs(20), Duration::ZERO, Some(&hurry));
+    let wait = || rest(Duration::from_secs(20), SLOWEST_RETRY, &hurry, std::future::pending());
     let ended = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(wait(), events.hurry()) }).await;
-    assert!(ended.is_ok());
+    // A wait nobody sat out does not make the next one longer.
+    assert_eq!(ended.map(|(next, ())| next), Ok(FIRST_RETRY));
+    let sat_out = rest(Duration::from_millis(5), SLOWEST_RETRY, &hurry, std::future::pending()).await;
+    assert_eq!(sat_out, SLOWEST_RETRY);
     // A try was under way: it is not followed by another at once.
     events.hurry().await;
     assert!(tokio::time::timeout(Duration::from_millis(100), wait()).await.is_err());
+  }
+
+  #[tokio::test]
+  async fn a_network_that_comes_or_changes_ends_the_wait_and_one_that_goes_does_not() {
+    let ip = |n: u8| Some(std::net::IpAddr::from([192, 0, 2, n]));
+    let each = Duration::from_millis(10);
+    let ends = |before, now| async move { tokio::time::timeout(Duration::from_millis(200), super::other_path(before, || now, each)).await.is_ok() };
+    assert!(ends([None, ip(1)], [ip(2), ip(1)]).await);
+    assert!(ends([ip(1), None], [ip(2), None]).await);
+    assert!(!ends([ip(1), ip(2)], [ip(1), ip(2)]).await);
+    assert!(!ends([ip(1), ip(2)], [None, None]).await);
+    let looks = std::sync::atomic::AtomicU32::new(0);
+    let later = || if looks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { [None] } else { [ip(1)] };
+    assert!(tokio::time::timeout(Duration::from_secs(20), super::other_path([None], later, each)).await.is_ok());
+  }
+
+  #[test]
+  fn a_connection_cut_before_its_first_word_starts_the_waits_over() {
+    let mut inner = super::Inner { outbox: Some(super::mpsc::unbounded_channel().0), ..Default::default() };
+    let (greeted, made) = inner.over();
+    assert_eq!((greeted, made), (false, true));
+    assert_eq!(retry(SLOWEST_RETRY, made).0, FIRST_RETRY);
+    // The next try finds no hub.
+    assert_eq!(inner.over(), (false, false));
   }
 
   #[test]
