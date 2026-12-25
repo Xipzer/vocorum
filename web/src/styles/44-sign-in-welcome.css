@@ -186,6 +186,15 @@
 /* A row like the others, with a button of its own on it: the row's reaches over the whole card. */
 .welcome-connect {
   position: relative;
+  /* Growing (card-grows.ts), what stands in it keeps its place, and the rest comes in at its foot. */
+  align-items: flex-start;
+  align-content: flex-start;
+}
+:is(.welcome-connect, .nobody-answers)[data-grows] {
+  overflow: clip;
+}
+.welcome-connect > svg {
+  margin: 12px 0;
 }
 .welcome-connect > .welcome-text {
   padding: 0;
@@ -202,6 +211,7 @@
   border-radius: inherit;
 }
 .welcome-connect > .button {
+  align-self: center;
   position: relative;
   z-index: 1;
   flex: none;
@@ -215,6 +225,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-content: flex-start;
   gap: 8px 12px;
   margin: 8px 16px 0 72px;
   font: 400 14px/18px var(--font);
@@ -236,8 +247,9 @@
 }
 /* At the hub's computer a button comes beside it. */
 @media (hover: hover) and (pointer: fine) {
-  .nobody-answers {
+  .nobody-says {
     min-height: var(--button-h);
+    align-content: center;
   }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

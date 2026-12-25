@@ -4012,6 +4012,7 @@ export function Chat({
   }
   const firstNewAt = firstNew ? byId.get(firstNew)?.timestamp : undefined
   const lastOwnerId = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19))?.id
+  const sending = list.at(-1)?.local === true && !list.at(-1)!.local_failed && list.at(-1)!.author.id === state.me.id
   const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && editsWords(m) && !isVoiceNote(m))?.id
   useEffect(() => {
     const onEditLast = (e: Event) => {
@@ -4398,8 +4399,10 @@ export function Chat({
             ]
           })}
           </>}
+          {/* From his message's first frame, also before the hub has it: the line came after it and pushed the chat up once more. In here
+              the chat keeps its end as it grows: its button came in under the message box. */}
+          {unanswered && !dm && (sending || (lastOwnerId && lastOwnerId === list.at(-1)?.id)) && <NobodyAnswers channel={channel.id} message={sending ? null : lastOwnerId!} />}
         </div>
-        {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers channel={channel.id} message={lastOwnerId} />}
         <JobHistory channelId={channel.id} follow={follow} />
         <PassRows key={`passes-${channel.id}`} chat={channel.id} open={setSheet} follow={follow} />
         {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}

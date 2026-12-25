@@ -5,9 +5,11 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, type LocalMachine } from './api.ts'
+import { useGrows } from './card-grows.ts'
 import { Confirm } from './Confirm.tsx'
 import { PressButton } from './PressButton.tsx'
 import { Empty } from './Empty.tsx'
+import { endKept } from './follow.ts'
 import type { IconName } from './icons.tsx'
 import { machineName, store, useStore } from './store.ts'
 
@@ -43,6 +45,8 @@ export const connectOffered = (d: typeof store.data) => d.state?.hub_owner === t
 // card above it was told already, and is read again.
 type Heard = { local: LocalMachine; viewer: () => boolean } | null
 let heard: Heard = null
+// The card above and the line under a message stand on one page: what one of them hears, the other says too.
+const hearing = new Set<(next: LocalMachine) => void>()
 // And what came with the state last. A later state is without it when the hub was slow to look (it waits half
 // a second), which takes nothing back while there is no agent.
 let came: Heard = null
@@ -60,8 +64,9 @@ export function useConnectComputer(): Connecting | null {
   const hear = useCallback((next: LocalMachine, viewer: () => boolean) => {
     if (!viewer()) return
     heard = { local: next, viewer }
-    setLocal(next)
+    for (const tell of hearing) tell(next)
   }, [])
+  useEffect(() => { hearing.add(setLocal); return () => { hearing.delete(setLocal) } }, [])
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
   const working = local?.stage != null && WORKING.has(local.stage)
@@ -138,27 +143,28 @@ export function NoAgents({ icon, title = 'No agents yet', children }: { icon: Ic
 }
 
 /** Under a first message on a hub with no agent: why nothing answers, and the way on. */
-export function NobodyAnswers({ channel, message }: { channel: string; message: string }) {
+export function NobodyAnswers({ channel, message }: { channel: string; /** Null while it is on its way to the hub. */ message: string | null }) {
   const connect = useConnectComputer()
+  const grows = useGrows<HTMLDivElement>(endKept)
   // An answer is promised only once the hub has noted the message for the first agent: it takes none
   // of another channel, and none of long ago.
   const [promised, setPromised] = useState<string | null>(null)
-  const ask = connect?.under != null && connect.general === channel && promised !== message
+  const ask = message !== null && connect?.under != null && connect.general === channel && promised !== message ? message : null
   useEffect(() => {
     if (!ask) return
     let current = true
-    api.promiseAnswer(message).then((r) => { if (current && r.promised) setPromised(message) }, () => {})
+    api.promiseAnswer(ask).then((r) => { if (current && r.promised) setPromised(ask) }, () => {})
     return () => { current = false }
-  }, [ask, message])
+  }, [ask])
   const told = useStore((d) => d.state?.hub_owner !== true)
   if (told) return <div className="nobody-answers" role="status">No agent is connected yet. The owner can connect one.</div>
   if (!connect) return null
   return (
-    <div className="nobody-answers" role="status">
+    <div ref={grows} className="nobody-answers" role="status">
       {/* It has the place of its longest line from the start, however many rows that takes here, so
           the chat above does not move when the hub answers. */}
       <span className="nobody-says" data-longest={connect.longest}>
-        <span>{promised === message && connect.under ? connect.under : connect.line}</span>
+        <span>{promised !== null && promised === message && connect.under ? connect.under : connect.line}</span>
       </span>
       {connect.button}
       {connect.bar}

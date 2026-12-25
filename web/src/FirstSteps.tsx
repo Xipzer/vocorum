@@ -8,6 +8,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
+import { useGrows } from './card-grows.ts'
+import { endKept } from './follow.ts'
 import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
@@ -67,6 +69,8 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
   const none = useStore(noAgentYet)
   const computer = useConnectComputer()
   const connect = none ? computer : null
+  // Its line and its bar change as it goes on: what stands around it goes along.
+  const connects = useGrows<HTMLDivElement>(endKept)
   const openHealth = () => sessionActions.settings?.('health')
   // Nothing answers before this is done, so it is first where the app can do it. Where it cannot, Setup and
   // health only says what is missing: the first machine is an agent's work there.
@@ -89,7 +93,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
   return (
     <div className="welcome-steps">
       {connect && (
-        <div className="welcome-step welcome-connect">
+        <div ref={connects} className="welcome-step welcome-connect">
           <span className="welcome-icon">
             <Icon name="server" size={20} />
           </span>

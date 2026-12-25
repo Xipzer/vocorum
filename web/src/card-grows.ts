@@ -1,12 +1,17 @@
 // What a dialog says may change while it stands: an answer comes with its notes, a line is added, a failure takes something
 // away. The card goes to its new height in the time a new message glides in, as the foot of a chat does (foot-grows.ts), and
 // its buttons with it. In one frame, a card in the middle of the window leaped at both ends.
+import { useCallback } from 'react'
 import { reducedMotion } from './motion.ts'
 import { TAP_GLIDE } from './text.ts'
 
 const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
 
-export function cardGrows(card: HTMLElement): () => void {
+/** The same as a ref, for a box that comes and goes. */
+export const useGrows = <T extends HTMLElement>(placed?: (box: HTMLElement) => void) => useCallback((box: T | null) => (box ? cardGrows(box, placed) : undefined), [placed])
+
+/** `placed`: each time its content changed, once the box has the height it is drawn with. */
+export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => void): () => void {
   let stood = card.offsetHeight, run: Animation | null = null, held = 0
   // The window's size, the keyboard, a field that grows with his words: the card has those at once.
   const sizes = new ResizeObserver(() => { if (!run) stood = card.offsetHeight })
@@ -21,7 +26,7 @@ export function cardGrows(card: HTMLElement): () => void {
     if (run) { run.onfinish = run.oncancel = null; run.cancel(); cancelAnimationFrame(held); card.style.height = ''; over() }
     const to = card.offsetHeight
     stood = to
-    if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion()) return
+    if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion()) return placed?.(card)
     const body = card.querySelector<HTMLElement>(':scope > .modal-body')
     // On the way it is lower than it will be: a bar only where there will be one.
     card.dataset['grows'] = body && body.scrollHeight > body.clientHeight ? 'bar' : ''
@@ -30,6 +35,7 @@ export function cardGrows(card: HTMLElement): () => void {
     run = card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: TAP_GLIDE.ms, easing: EASE })
     run.onfinish = run.oncancel = over
     held = requestAnimationFrame(() => { card.style.height = '' })
+    placed?.(card)
   })
   changes.observe(card, { childList: true, characterData: true, subtree: true })
   return () => {

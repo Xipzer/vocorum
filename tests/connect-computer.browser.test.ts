@@ -11,6 +11,7 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import { initHub } from '../src/config.ts'
 import { promised } from '../src/connect-machine.ts'
 import { memberDevice, pairedDevice, rewriteState } from './helpers.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
 type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
@@ -273,6 +274,52 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     await expect.poll(() => card.innerText()).toContain('Kimaki could not be downloaded. Open Vocorum on Studio-pc to try again.')
   } finally { await p.context().close() }
 }, 60_000)
+
+// The card's line went from one row to three and its bar came under it, all in one frame, and the start of the channel
+// with it; the line under a first message came a moment after the message, and pushed it up once more.
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`from Connect to the end nothing jumps, and a first message comes with its line: ${size}`, async () => {
+  await cleared()
+  const p = await f.page(size, {}, { motion: true })
+  const during = async (act: () => unknown, ms = 1000) => {
+    await watchLeaps(p)
+    await act()
+    await p.waitForTimeout(ms)
+    return (await leaps(p)).found
+  }
+  try {
+    const s = await machine(p, {})
+    await f.go(p, `#/c/${home}`)
+    const card = p.locator('.welcome-connect'), under = p.locator('.nobody-answers')
+    await card.waitFor()
+    await p.waitForTimeout(800)
+    // The bar's own way to its new length is a move, and hid what stood around it from the recorder.
+    await p.addStyleTag({ content: '.connect-progress > i { transition: none !important }' })
+    const press = async (at: typeof card, name: string) => {
+      await at.getByRole('button', { name }).click()
+      await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
+    }
+    const next = (now: Partial<Local>) => async () => { s.local = { ...s.local, ...now } }
+    expect(await during(() => press(card, 'Connect this computer'))).toEqual([])
+    for (const now of [{ gotMb: 84 }, { gotMb: 190, saved: 0.4 }, { stage: 'start', saved: null }, { stage: 'failed', failed: 'start' }]) expect(await during(next(now), 3000)).toEqual([])
+    expect(await during(() => press(card, 'Try again'))).toEqual([])
+    expect(await during(() => card.getByRole('button', { name: 'Cancel' }).click())).toEqual([])
+    // His own message is there at once, as anywhere: one move, the line in it.
+    const moves = await during(async () => {
+      await p.locator('.composer textarea').fill('Hello')
+      if (size === 'phone') await p.getByRole('button', { name: 'Send' }).tap()
+      else await p.locator('.composer textarea').press('Enter')
+      await under.waitFor()
+    }, 2000)
+    expect(moves.length).toBeLessThanOrEqual(1)
+    await expect.poll(() => under.innerText()).toContain('Your message is answered once an agent is connected.')
+    expect(await during(() => press(under, 'Connect this computer'))).toEqual([])
+    for (const now of [{ stage: 'start' }, { stage: 'failed', failed: 'start' }]) expect(await during(next(now), 3000)).toEqual([])
+    // The card says the same as the line, though it was the line that was pressed; and the button that came stands whole above the box.
+    expect(await card.innerText()).toContain('Your agent did not finish its first start.')
+    const again = (await under.getByRole('button', { name: 'Try again' }).boundingBox())!, box = (await p.locator('.composer').boundingBox())!
+    expect(again.y + again.height).toBeLessThanOrEqual(box.y)
+  } finally { await p.context().close() }
+}, 120_000)
 
 // A window of someone who is not the owner.
 async function caseys(size: 'desktop' | 'phone', theme = 'vocorum') {

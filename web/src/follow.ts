@@ -50,6 +50,12 @@ export function outOfView(el: HTMLElement, field: Element) {
   if (box.top < top) return Math.round(box.top - top) - 8
   return box.bottom > bottom ? Math.round(Math.min(box.bottom - bottom, box.top - top)) + 8 : 0
 }
+/** What stands in a chat changed what it says. For a moment it was less tall, and the browser fitted the offset to that: seen in
+ *  the scroll event to come, just after a press, it looked like him leaving the end. */
+export const endKept = (el: Element) => {
+  const list = el.closest<HTMLElement>('.messages')
+  if (list) readers.get(list)?.keep(list)
+}
 /** Glides the list by that much; it is kept at its newest message only if that is where it comes to rest. */
 export const moveList = (el: HTMLElement, by: number) => readers.get(el)?.glideBy(el, by)
 /** The list's top for what measures its rows: while what came glides in, the rows are drawn lower than they stand. */

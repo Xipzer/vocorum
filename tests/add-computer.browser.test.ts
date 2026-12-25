@@ -4,6 +4,7 @@ import type { Page } from 'playwright-core'
 import type { AddedComputer, Computers, ComputersPage } from '../web/src/api.ts'
 import { ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { friendly } from './friends-kit.ts'
+import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -15,8 +16,8 @@ const laptop = (over: Partial<AddedComputer> = {}): AddedComputer => ({ name: 'l
 const none: Computers = { line: null, added: [] }
 const open = (over: Partial<NonNullable<Computers['line']>> = {}): Computers['line'] => ({ id: 'l1', made_on: 'my-phone', expires_at: Date.now() + 30 * 60_000, asking: null, ...over })
 
-async function page(size: Size, at: Computers = none, more: Partial<ComputersPage> = {}, owner = true) {
-  const p = await f.page(size, process.env['FOLD_LIGHT'] ? { theme: 'light' } : {})
+async function page(size: Size, at: Computers = none, more: Partial<ComputersPage> = {}, owner = true, motion?: true) {
+  const p = await f.page(size, process.env['FOLD_LIGHT'] ? { theme: 'light' } : {}, { motion })
   const hub = await friendly(p, ['full-access-v1', 'add-computer-v1'], { full_access: [], computers: at, hub_owner: owner })
   await p.addInitScript(() => { const w = window as unknown as { shared: string[] }; w.shared = []; Object.defineProperty(navigator, 'share', { configurable: true, value: async (d: ShareData) => { w.shared.push(d.text ?? '') } }) })
   const asked: string[] = [], now = { list: at }
@@ -188,3 +189,28 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { await p.close() }
   }, 60_000)
 }
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: from the first question to the end nothing in it jumps`, async () => {
+  const { p, say } = await page(size, none, { tailscale: false, again: ['tower'] }, true, true)
+  try {
+    await machines(p)
+    await p.waitForTimeout(1000)
+    let answer!: () => void
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    await p.route('**/client/computers', async (r) => { if (r.request().method() === 'GET') await held; await r.fallback() })
+    const steps: Array<[string, () => unknown]> = [
+      ['opened', async () => { await p.getByRole('button', { name: 'Add a computer' }).click(); await p.waitForTimeout(700); answer() }],
+      ['a code', async () => { await dialog(p).getByRole('button', { name: 'Get a code' }).click(); say({ line: open(), added: [] }) }],
+      ['its system', () => dialog(p).getByRole('radio', { name: 'Mac or Linux' }).click()],
+      ['asking', () => say({ line: open({ asking: 'laptop' }), added: [] })],
+      ['added', () => say({ line: null, added: [laptop({ connected: false })] })],
+      ['connected', () => say({ line: null, added: [laptop()] })],
+    ]
+    for (const [name, act] of steps) {
+      await watchLeaps(p)
+      await act()
+      await p.waitForTimeout(1000)
+      expect({ name, found: (await leaps(p)).found }).toEqual({ name, found: [] })
+    }
+  } finally { await p.context().close() }
+}, 60_000)
