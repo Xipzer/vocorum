@@ -286,3 +286,24 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(sides).toEqual([[true, true, true], [true, true, true]])
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: no services known, and then none read: that is said in the middle of the empty panel`, async () => {
+  const it = await app(size)
+  const { p } = it
+  let refuse = false
+  await p.route('**/client/machines/laptop/services', (r) => r.fulfill({ json: { services: [] } }))
+  try {
+    await p.route('**/client/services', (r) => (refuse ? r.abort() : r.fulfill({ json: { available: true, services: [], host: { machine: 'studio', memory: 62e9 } } })))
+    await it.start()
+    await it.show('Services')
+    await panel(p).getByText('No services').waitFor()
+    refuse = true
+    await it.show('Usage')
+    await it.show('Services')
+    const said = panel(p).locator('.not-loaded')
+    await said.waitFor()
+    expect(await said.getAttribute('class')).toContain('empty')
+    expect(await panel(p).getByText('No services').count()).toBe(0)
+  } finally { await p.close() }
+}, 60_000)
+

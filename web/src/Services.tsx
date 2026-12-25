@@ -404,6 +404,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   )
   // The field and its counts stand from the start, so the list does not move down when it comes.
   const unread = !all && !error
+  const nothing = !list.length && !sites?.length && !started.length && !away.length
   return (
     <Panel title="Services" icon="service" count={list.filter((s) => s.kind === 'service' && s.status === 'running').length} onClose={onClose}>
       {offered && (
@@ -412,7 +413,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
-        {error && <NotLoaded line={Boolean(all)} reads={load}>{error}</NotLoaded>}
+        {error && <NotLoaded line={!nothing} reads={load}>{error}</NotLoaded>}
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
@@ -434,7 +435,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !error && !sites?.length && !started.length && !away.length && (
+            {services?.length === 0 && !error && nothing && (
               <Empty icon="service" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
             )}
             {rest.length > 0 && (
