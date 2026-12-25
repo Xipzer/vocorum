@@ -226,6 +226,18 @@ check('what he does not get of a message is said in one quiet line', async () =>
   await p.context().close()
 })
 
+check('on a phone the name of a thread opens what he can do there, and no list that the hub does not give him', async () => {
+  const { p, refused } = await guest('phone', { at: `c/${f.demo.thread.id}` })
+  await p.locator('.chat-history').getByText('Found it').waitFor()
+  const before = refused.length
+  await p.locator('.chat-title').tap()
+  await p.getByRole('menuitem', { name: 'Notifications' }).waitFor()
+  await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
+  expect(await p.locator('.channel-panel').count()).toBe(0)
+  expect(refused.slice(before)).toEqual([])
+  await p.context().close()
+})
+
 test.skipIf(!stills)('pictures', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     const { p, refused } = await guest(size, { threads: () => [f.demo.thread.id, second.id], at: size === 'phone' ? '' : `c/${f.demo.thread.id}` })

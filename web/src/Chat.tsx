@@ -4145,8 +4145,9 @@ export function Chat({
                 // A direct message: the person's profile, as Discord's (NAV0168); the rest is under its More.
                 if (dm && dmWith && !channel.machine) return setSheet(profileSheet({ user: dmWith }, below(e.currentTarget, 'start'), channel.id))
                 // A channel or a thread: its own page, as Discord's (Panels.tsx ChannelPage); the
-                // rest of its options are under More there. Beside its channel (split), its menu.
-                if (!split && !dm && sessionActions.channelPage) return sessionActions.channelPage(channel.id)
+                // rest of its options are under More there. Beside its channel (split), its menu. So too for a
+                // guest: members, pins, media and search, all that page has, are not his to read.
+                if (!split && !dm && !guest && sessionActions.channelPage) return sessionActions.channelPage(channel.id)
                 threadSheet(below(e.currentTarget, 'start'))
               }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
