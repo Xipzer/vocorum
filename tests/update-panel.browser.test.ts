@@ -77,7 +77,10 @@ test.skipIf(!behaviour)('the update panel has no scroll bar while it checks, gro
     await card.getByText('The update didn\'t install.').waitFor()
     await expect.poll(() => card.getByRole('button', { name: 'Restart to update' }).isEnabled()).toBe(true)
     expect(await card.getByRole('listitem').count()).toBe(20)
-    expect(leaps(await seen(p))).toBe(0)
+    await p.waitForTimeout(400)
+    const after = await seen(p)
+    expect(after.length).toBeGreaterThan(2)
+    expect(leaps(after)).toBe(0)
     await card.getByRole('button', { name: 'Later' }).click()
     await card.waitFor({ state: 'detached' })
   } finally { await p.context().close() }
