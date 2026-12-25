@@ -7,18 +7,19 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, Mutex};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 
 use crate::hub::Hub;
+use crate::pulse::Pulse;
 
 pub const PATHS: &[&str] = &["/client/terminal"];
 
@@ -84,35 +85,26 @@ impl Sockets {
   }
 }
 
-async fn session(hub: &Hub, path: &str, query: &str, page: &Channel<InvokeResponseBody>, mut rx: mpsc::UnboundedReceiver<Message>) -> Result<(u16, String), String> {
-  let mut token = hub.token().await.map_err(|e| e.message())?;
-  let mut tries = 0;
-  let socket = loop {
-    tries += 1;
-    let url = format!("wss://{}:{}{path}?{query}", hub.config.name, hub.config.port);
-    let mut request = url.into_client_request().map_err(|e| e.to_string())?;
-    request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
-    let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(hub.config.socket()?))
-      .await
-      .map_err(|_| "connect timed out")?
-      .map_err(|e| e.to_string())?;
-    let _ = tcp.set_nodelay(true);
-    let connector = tokio_tungstenite::Connector::Rustls(hub.tls.clone());
-    match tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(connector)).await {
-      Ok((socket, _)) => break socket,
-      Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401 && tries == 1 => {
-        hub.invalidate(&token).await;
-        token = hub.token().await.map_err(|e| e.message())?;
-      }
-      Err(tokio_tungstenite::tungstenite::Error::Http(response)) => return Ok((1008, format!("The hub refused it ({}).", response.status().as_u16()))),
-      Err(error) => return Err(error.to_string()),
-    }
+async fn session(hub: &Hub, path: &str, query: &str, page: &Channel<InvokeResponseBody>, rx: mpsc::UnboundedReceiver<Message>) -> Result<(u16, String), String> {
+  let socket = match hub.socket(&format!("{path}?{query}")).await? {
+    Ok(socket) => socket,
+    Err(status) => return Ok((1008, format!("The hub refused it ({status})."))),
   };
   let _ = page.send(InvokeResponseBody::Json(json!({ "__socket": "open" }).to_string()));
+  carry(socket, page, rx, std::time::SystemTime::now).await
+}
+
+/// Carries an open socket until it ends.
+async fn carry<S: AsyncRead + AsyncWrite + Unpin>(socket: WebSocketStream<S>, page: &Channel<InvokeResponseBody>, mut rx: mpsc::UnboundedReceiver<Message>, clock: impl Fn() -> std::time::SystemTime) -> Result<(u16, String), String> {
   let (mut write, mut read) = socket.split();
+  let mut pulse = Pulse::by(clock);
   loop {
     tokio::select! {
-      frame = read.next() => match frame {
+      ping = pulse.due() => {
+        ping?;
+        write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
+      }
+      frame = read.next() => match pulse.heard(frame) {
         Some(Ok(Message::Text(text))) => { let _ = page.send(InvokeResponseBody::Json(text.to_string())); }
         Some(Ok(Message::Binary(data))) => { let _ = page.send(InvokeResponseBody::Raw(data.to_vec())); }
         Some(Ok(Message::Ping(data))) => { let _ = write.send(Message::Pong(data)).await; }
@@ -137,7 +129,34 @@ async fn session(hub: &Hub, path: &str, query: &str, page: &Channel<InvokeRespon
 
 #[cfg(test)]
 mod tests {
-  use super::{plain_query, PATHS};
+  use std::time::Duration;
+  use super::*;
+  use tokio_tungstenite::tungstenite::protocol::Role;
+
+  /// A hub at the other end of a pipe.
+  async fn line() -> (WebSocketStream<tokio::io::DuplexStream>, WebSocketStream<tokio::io::DuplexStream>) {
+    let (here, there) = tokio::io::duplex(4096);
+    (WebSocketStream::from_raw_socket(here, Role::Client, None).await, WebSocketStream::from_raw_socket(there, Role::Server, None).await)
+  }
+
+  #[cfg(desktop)]
+  #[tokio::test]
+  async fn after_a_sleep_a_dead_line_ends_and_its_page_hears_so_and_one_that_answers_is_kept() {
+    // A clock that jumps by an hour at the second look.
+    let slept = || {
+      let looks = std::sync::atomic::AtomicU64::new(0);
+      move || std::time::UNIX_EPOCH + Duration::from_secs(if looks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { 1000 } else { 4600 })
+    };
+    let ((ours, _dead_hub), (_tx, rx)) = (line().await, mpsc::unbounded_channel());
+    let dead = tokio::spawn(async move { carry(ours, &Channel::new(|_| Ok(())), rx, slept()).await });
+    let ((ours, mut hub), (_tx2, rx)) = (line().await, mpsc::unbounded_channel());
+    let alive = tokio::spawn(async move { carry(ours, &Channel::new(|_| Ok(())), rx, slept()).await });
+    let reads = tokio::spawn(async move { while hub.next().await.is_some() {} });
+    assert_eq!(tokio::time::timeout(Duration::from_secs(20), dead).await.expect("it still waits").unwrap(), Err(crate::pulse::QUIET.to_string()));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!alive.is_finished());
+    (alive.abort(), reads.abort());
+  }
 
   #[test]
   fn only_listed_paths_and_plain_queries() {

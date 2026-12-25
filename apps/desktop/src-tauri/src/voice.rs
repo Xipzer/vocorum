@@ -23,12 +23,12 @@ use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::json;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::{mpsc, Mutex};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::hub::Hub;
+use crate::pulse::Pulse;
 
 // What one speaker's frame plays for.
 const FRAME: Duration = Duration::from_millis(20);
@@ -194,38 +194,22 @@ impl Voice {
   }
 
   async fn session(&self, hub: &Hub, query: &str, page: &Channel<InvokeResponseBody>, mut rx: mpsc::UnboundedReceiver<Message>) -> Result<(u16, String), String> {
-    let mut token = hub.token().await.map_err(|e| e.message())?;
-    let mut tries = 0;
-    let socket = loop {
-      tries += 1;
-      let url = format!("wss://{}:{}/client/voice?{query}", hub.config.name, hub.config.port);
-      let mut request = url.into_client_request().map_err(|e| e.to_string())?;
-      request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
-      let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(hub.config.socket()?))
-        .await
-        .map_err(|_| "connect timed out")?
-        .map_err(|e| e.to_string())?;
-      let _ = tcp.set_nodelay(true);
-      let connector = tokio_tungstenite::Connector::Rustls(hub.tls.clone());
-      match tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(connector)).await {
-        Ok((socket, _)) => break socket,
-        Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401 && tries == 1 => {
-          hub.invalidate(&token).await;
-          token = hub.token().await.map_err(|e| e.message())?;
-        }
-        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
-          let reason = if response.status() == 403 { "You cannot join this voice channel.".to_string() } else { format!("The hub refused the call ({}).", response.status().as_u16()) };
-          return Ok((1008, reason));
-        }
-        Err(error) => return Err(error.to_string()),
-      }
+    let socket = match hub.socket(&format!("/client/voice?{query}")).await? {
+      Ok(socket) => socket,
+      Err(403) => return Ok((1008, "You cannot join this voice channel.".into())),
+      Err(status) => return Ok((1008, format!("The hub refused the call ({status})."))),
     };
     let _ = page.send(InvokeResponseBody::Json(json!({ "__voice": "open" }).to_string()));
     let (mut write, mut read) = socket.split();
     let mut playout = Playout::default();
+    let mut pulse = Pulse::new();
     loop {
       tokio::select! {
-        frame = read.next() => match frame {
+        ping = pulse.due() => {
+          ping?;
+          write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
+        }
+        frame = read.next() => match pulse.heard(frame) {
           Some(Ok(Message::Text(text))) => { let _ = page.send(InvokeResponseBody::Json(text.to_string())); }
           Some(Ok(Message::Binary(data))) => {
             // Everything else already waiting is read now, before any of it is handed over, so a burst

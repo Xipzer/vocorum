@@ -24,7 +24,8 @@ use tokio_tungstenite::WebSocketStream;
 
 use crate::elsewhere::{self, Known, Place};
 use crate::homes::Home;
-use crate::hub::{Hub, HubConfig, HubError};
+use crate::hub::{greeted, Hub, HubConfig, HubError, GREETING};
+use crate::pulse::{Pulse, QUIET};
 
 #[derive(Default)]
 struct Inner {
@@ -91,22 +92,14 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
   clock: impl Fn() -> std::time::SystemTime,
 ) -> Result<(), String> {
   let (mut write, mut read) = socket.split();
-  // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change):
-  // after 45 quiet seconds the socket is dropped and opened again, over whatever path the
-  // phone has now (it was 90 s).
-  let mut idle = tokio::time::interval(ROUND);
-  idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-  idle.tick().await;
-  let mut quiet = 0u64;
-  let mut looked = clock();
+  let mut pulse = Pulse::by(clock);
   // Who asked whether the line answers, by the number their ping carries.
   let mut asked: Vec<(u32, oneshot::Sender<()>)> = Vec::new();
   let mut number = 0u32;
   loop {
     tokio::select! {
       frame = read.next() => {
-        quiet = 0;
-        match frame {
+        match pulse.heard(frame) {
           Some(Ok(Message::Text(text))) => heard(text).await,
           Some(Ok(Message::Ping(data))) => { let _ = write.send(Message::Pong(data)).await; }
           Some(Ok(Message::Pong(data))) => {
@@ -130,31 +123,13 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
         asked.push((number, tell));
         write.send(Message::Ping(number.to_be_bytes().to_vec().into())).await.map_err(|e| e.to_string())?;
       }
-      _ = idle.tick() => {
-        // The computer slept: a Mac and Linux do not count that time, so a line that died in it would have its 45 s
-        // from now. It answers at once, or is dropped.
-        let now = clock();
-        let slept = cfg!(desktop) && now.duration_since(looked).is_ok_and(|since| since > ROUND + Duration::from_secs(10));
-        looked = now;
-        quiet = if slept { LAST_ROUND } else { quiet + 1 };
-        if quiet > LAST_ROUND { return Err(QUIET.into()); }
-        if slept { idle.reset_after(AWAKE_ANSWER); }
-        if slept || quiet % PING_ROUNDS == 0 {
-          write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
-        }
+      ping = pulse.due() => {
+        ping?;
+        write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
       }
     }
   }
 }
-
-/// How often the line is looked at, in how many rounds it is pinged, and the last one it may stay quiet: 45 s in all.
-const ROUND: Duration = Duration::from_secs(if cfg!(desktop) { 5 } else { 15 });
-const PING_ROUNDS: u64 = 15 / ROUND.as_secs();
-const LAST_ROUND: u64 = 45 / ROUND.as_secs() - 1;
-const AWAKE_ANSWER: Duration = Duration::from_secs(4);
-
-/// How a connection ended on which nothing came any more, not even an answer to our pings.
-const QUIET: &str = "no traffic for 45 seconds";
 
 /// The tries since the hub was last there, for one line to the hub afterwards: only the phone knows how far each came.
 #[derive(Default)]
@@ -411,16 +386,8 @@ impl Events {
     if let Ok(label) = crate::protocol::app_label(home).parse() {
       request.headers_mut().insert("x-vocorum-app", label);
     }
-    let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(hub.config.socket()?))
-      .await
-      .map_err(|_| "connect timed out")?
-      .map_err(|e| format!("connect failed: {e}"))?;
-    let _ = tcp.set_nodelay(true);
-    let connector = tokio_tungstenite::Connector::Rustls(hub.tls.clone());
-    // On a line that lets only small packets through the hub is reached and then nothing more comes.
-    let greeting = tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(connector));
-    let (socket, _) = match tokio::time::timeout(Duration::from_secs(10), greeting).await.map_err(|_| "greeting timed out")? {
-      Ok(pair) => pair,
+    let socket = match greeted(request, hub.config.socket()?, hub.tls.clone(), GREETING).await? {
+      Ok(socket) => socket,
       Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401 => {
         hub.invalidate(&token).await;
         return Err("signed out, signing in again".into());

@@ -39,6 +39,7 @@ mod pieces;
 mod outside;
 mod place;
 mod protocol;
+mod pulse;
 mod reports;
 #[cfg(desktop)]
 mod screen;

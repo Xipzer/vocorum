@@ -352,6 +352,24 @@ impl Hub {
     self.dead.send_replace(true);
   }
 
+  /// One of the hub's sockets for a page (voice, a terminal), signed in once more if the hub wants that. The inner error is
+  /// the status the hub refused it with.
+  pub async fn socket(&self, path_and_query: &str) -> Result<Result<Socket, u16>, String> {
+    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Error};
+    let mut again = true;
+    loop {
+      let token = self.token().await.map_err(|e| e.message())?;
+      let mut request = format!("wss://{}:{}{path_and_query}", self.config.name, self.config.port).into_client_request().map_err(|e| e.to_string())?;
+      request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
+      match greeted(request, self.config.socket()?, self.tls.clone(), GREETING).await? {
+        Ok(socket) => return Ok(Ok(socket)),
+        Err(Error::Http(response)) if response.status() == 401 && std::mem::take(&mut again) => self.invalidate(&token).await,
+        Err(Error::Http(response)) => return Ok(Err(response.status().as_u16())),
+        Err(error) => return Err(error.to_string()),
+      }
+    }
+  }
+
   pub fn url(&self, path_and_query: &str) -> String {
     format!("{}{}", self.config.origin(), path_and_query)
   }
@@ -672,6 +690,19 @@ impl Hub {
   }
 }
 
+pub type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+pub const GREETING: Duration = Duration::from_secs(10);
+
+/// A socket to the hub. One that takes the connection and then says nothing (a line that lets only small packets through)
+/// is given up after `within`: nobody else would end that wait.
+pub async fn greeted(request: tokio_tungstenite::tungstenite::handshake::client::Request, to: SocketAddr, tls: Arc<rustls::ClientConfig>, within: Duration) -> Result<Result<Socket, tokio_tungstenite::tungstenite::Error>, String> {
+  let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(to)).await.map_err(|_| "connect timed out")?.map_err(|e| format!("connect failed: {e}"))?;
+  let _ = tcp.set_nodelay(true);
+  let greeting = tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(tokio_tungstenite::Connector::Rustls(tls)));
+  Ok(tokio::time::timeout(within, greeting).await.map_err(|_| "greeting timed out")?.map(|(socket, _)| socket))
+}
+
 const KEY_RETRY: Duration = Duration::from_secs(60);
 
 // How long every other request of the app waits behind a renewal, at most.
@@ -764,6 +795,27 @@ mod refusal_tests {
     assert!(matches!(refusal(StatusCode::FORBIDDEN, br#"{"error":"x","reason":"not-a-member"}"#), HubError::Removed(_)));
     assert!(matches!(refusal(StatusCode::FORBIDDEN, br#"{"error":"This device was removed."}"#), HubError::Removed(m) if m == "This device was removed."));
     assert!(matches!(refusal(StatusCode::NOT_FOUND, b""), HubError::Other(_)));
+  }
+}
+
+#[cfg(test)]
+mod socket_tests {
+  use super::*;
+  use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+  #[tokio::test]
+  async fn a_hub_that_takes_the_connection_and_says_nothing_is_given_up() {
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let to = silent.local_addr().unwrap();
+    let _held = tokio::spawn(async move {
+      let held = silent.accept().await;
+      tokio::time::sleep(Duration::from_secs(60)).await;
+      drop(held);
+    });
+    let trust = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap();
+    let tls = Arc::new(trust.with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth());
+    let asked = greeted("wss://hub.example.com/client/voice".into_client_request().unwrap(), to, tls, Duration::from_millis(200));
+    assert_eq!(tokio::time::timeout(Duration::from_secs(20), asked).await.expect("it still waits").err().as_deref(), Some("greeting timed out"));
   }
 }
 
