@@ -248,6 +248,13 @@ impl Home {
     self.left_at.lock().ok().and_then(|at| *at)
   }
 
+  /// The page is gone, or begins anew: its call and its terminals go with it. The hub would have him in the call, unheard,
+  /// and would keep a shell for somebody who seems to watch it.
+  pub async fn hang_up(&self) {
+    self.voice.close().await;
+    self.sockets.close_all().await;
+  }
+
   /// The window he sees this page in.
   pub fn frame(&self) -> Option<WebviewWindow> {
     if cfg!(desktop) { self.app.get_webview_window(MAIN) } else { self.window() }
@@ -388,7 +395,7 @@ impl Home {
     *self.hub.write().map_err(|e| e.to_string())? = None;
     HubConfig::remove(&self.dir);
     self.events.stop().await;
-    self.voice.close().await;
+    self.hang_up().await;
     // Also when the hub could not be told: Apple brings nothing more from it.
     #[cfg(target_os = "ios")]
     if self.is_own() {

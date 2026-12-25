@@ -348,7 +348,10 @@ fn let_page_go(home: &Home) -> bool {
   home.place.unloaded();
   stage::forget(&window);
   let home = home.clone();
-  tauri::async_runtime::spawn(async move { home.events.unsubscribe().await });
+  tauri::async_runtime::spawn(async move {
+    home.hang_up().await;
+    home.events.unsubscribe().await
+  });
   true
 }
 

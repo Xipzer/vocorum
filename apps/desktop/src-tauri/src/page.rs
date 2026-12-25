@@ -102,9 +102,8 @@ pub fn lost(webview: &Webview, cause: String) {
   let Some(home) = shell(webview.app_handle()).of(webview.label()) else { return };
   // The page loads again: a link or a tapped alert waits for it (place.rs).
   home.place.unloaded();
-  // A call went with it: the hub would still have him in there, unheard.
-  let call = home.clone();
-  tauri::async_runtime::spawn(async move { call.voice.close().await });
+  let gone = home.clone();
+  tauri::async_runtime::spawn(async move { gone.hang_up().await });
   // So did a file it was sending: the new page says so itself when it goes on with it.
   #[cfg(desktop)]
   home.sends.store(false, std::sync::atomic::Ordering::Relaxed);

@@ -1408,6 +1408,13 @@ pub fn run() {
     builder = builder.on_web_content_process_terminate(|webview| page::lost(webview, "content process ended".into()));
   }
   builder
+    // Loaded again by itself or by him: nothing else tells that the page before is gone.
+    .on_page_load(|webview, load| {
+      let begins = load.event() == tauri::webview::PageLoadEvent::Started;
+      if let Some(home) = webview.try_state::<Shell>().filter(|_| begins).and_then(|shell| shell.of(webview.label())) {
+        tauri::async_runtime::spawn(async move { home.hang_up().await });
+      }
+    })
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_notification::init())
     // Without its click script: that script stops a link's click and calls a command this window
@@ -1637,8 +1644,7 @@ pub fn run() {
           #[cfg(desktop)]
           home.sends.store(false, std::sync::atomic::Ordering::Relaxed);
           tauri::async_runtime::spawn(async move {
-            // Its call went with the page: nobody is there to speak or to hear.
-            home.voice.close().await;
+            home.hang_up().await;
             home.events.set_hidden(true).await;
             // His own page is the one that shows when he opens it again.
             if home.is_own() {

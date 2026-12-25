@@ -36,6 +36,10 @@ fn closed(page: &Channel<InvokeResponseBody>, code: u16, reason: &str) {
   let _ = page.send(InvokeResponseBody::Json(json!({ "__socket": "close", "code": code, "reason": reason }).to_string()));
 }
 
+fn leave(outbox: mpsc::UnboundedSender<Message>) {
+  let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
+}
+
 /// A query the page may pass on: its own words only, no second path or fragment.
 fn plain_query(query: &str) -> bool {
   query.len() <= 2048 && query.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '=' | '&' | '-' | '_' | '.' | '%' | '~'))
@@ -80,8 +84,13 @@ impl Sockets {
 
   pub async fn close(&self, id: u64) {
     if let Some(outbox) = self.0.lock().await.open.remove(&id) {
-      let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
+      leave(outbox);
     }
+  }
+
+  /// The page they were opened for is gone.
+  pub async fn close_all(&self) {
+    self.0.lock().await.open.drain().for_each(|(_, outbox)| leave(outbox));
   }
 }
 
@@ -156,6 +165,24 @@ mod tests {
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!alive.is_finished());
     (alive.abort(), reads.abort());
+  }
+
+  #[tokio::test]
+  async fn with_its_page_every_socket_is_closed_at_the_hub() {
+    let sockets = Sockets::default();
+    let mut hubs = Vec::new();
+    for id in 0..3 {
+      let ((ours, hub), (tx, rx)) = (line().await, mpsc::unbounded_channel());
+      sockets.0.lock().await.open.insert(id, tx);
+      tokio::spawn(async move { carry(ours, &Channel::new(|_| Ok(())), rx, std::time::SystemTime::now).await });
+      hubs.push(hub);
+    }
+    sockets.close_all().await;
+    for mut hub in hubs {
+      let said = tokio::time::timeout(Duration::from_secs(20), hub.next()).await.expect("it is still open");
+      assert!(matches!(said, Some(Ok(Message::Close(Some(frame)))) if frame.code == CloseCode::Normal));
+    }
+    assert!(sockets.0.lock().await.open.is_empty());
   }
 
   #[test]
