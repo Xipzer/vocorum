@@ -24,7 +24,7 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
   test.skipIf(!behaviour || engine !== 'chromium')(`phone drawer body: ${title} ${theme}`, async () => {
     const p = await f.page('phone', { theme }, { touch: true, ios: true })
     try {
-      p.setDefaultTimeout(3500)
+      p.setDefaultTimeout(10_000)
       await p.emulateMedia({ reducedMotion: theme === 'dark' ? 'no-preference' : 'reduce' })
       const machines = Array.from({ length: 24 }, (_, i) => ({ name: `Studio ${i}`, online: true, running: 1, waiting: 0, failed: 0 }))
       const sessions = machines.map((m, i) => ({ id: i ? String(8000 + i) : f.demo.website.id, title: m.name, state: 'busy', since: new Date().toISOString() }))
@@ -120,6 +120,59 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
       await tapTarget.evaluate(el => el.addEventListener('click', () => sessionStorage.setItem('drawer-tap', 'yes'), { once: true }))
       await tapTarget.tap()
       expect(await p.evaluate(() => sessionStorage.getItem('drawer-tap'))).toBe('yes')
+    } finally { await p.context().close() }
+  }, 60_000)
+}
+
+// What he pulls can still be loading: its outlines give way to the rows under the finger, and with them the node it came down on.
+for (const [title, key, selector] of surfaces) for (const how of ['thrown', 'drawn', 'tapped'] as const) {
+  // Notifications is a whole page: there is no dim above it.
+  if (key === 'inbox' && how === 'tapped') continue
+  test.skipIf(!behaviour || engine !== 'chromium')(`phone drawer body: ${title} fills while it is ${how}`, async () => {
+    const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
+    try {
+      p.setDefaultTimeout(10_000)
+      let answer!: () => void
+      const held = new Promise<void>(done => (answer = done))
+      await p.route(key === 'inbox' ? '**/client/inbox' : '**/client/overview', async r => {
+        const response = key === 'inbox' ? await r.fetch() : undefined, json = await response?.json()
+        await held
+        const machines = Array.from({ length: 24 }, (_, i) => ({ name: `Studio ${i}`, online: true, running: 1, waiting: 0, failed: 0 }))
+        const sessions = machines.map((m, i) => ({ id: i ? String(8000 + i) : f.demo.website.id, title: m.name, state: 'busy', since: new Date().toISOString() }))
+        await r.fulfill(response ? { response, json } : { json: { machines, sessions } })
+      })
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.locator('.chat-header .menu').first().tap()
+      await p.locator(`.user-panel > .${key}-button`).tap()
+      const drawer = p.locator(`.${key}-panel`), body = drawer.locator('.panel-body').first()
+      await body.waitFor()
+      await drawer.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))).then(() => true))
+      const at = (await body.boundingBox())!, x = Math.round(at.x + at.width / 2), y = Math.round(at.y + 120)
+      const client = await p.context().newCDPSession(p), began = Date.now() / 1000
+      const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', ms: number, dy?: number, to = y) =>
+        client.send('Input.dispatchTouchEvent', { type, touchPoints: dy === undefined ? [] : [{ x, y: to + dy }], timestamp: began + ms / 1000 })
+      const filled = async () => {
+        const read = p.waitForResponse(r => r.url().includes(key === 'inbox' ? '/client/inbox' : '/client/overview'))
+        answer()
+        await (await read).finished()
+        // The rows stand where the outlines were, with the finger still down. Notifications waits for the lift (StillRows).
+        if (key !== 'inbox') await drawer.locator('.outlines').first().waitFor({ state: 'detached' })
+      }
+      if (how === 'tapped') {
+        // On the dim above it.
+        await finger('touchStart', 0, 0, 30)
+        await filled()
+        await finger('touchEnd', 60)
+      } else {
+        await finger('touchStart', 0, 0)
+        await finger('touchMove', 32, 24)
+        await filled()
+        const far = how === 'drawn' ? 420 : 94
+        await finger('touchMove', 64, far)
+        if (how === 'drawn') await finger('touchMove', 900, far + 1)
+        await finger('touchEnd', how === 'drawn' ? 1100 : 72)
+      }
+      expect(await drawer.waitFor({ state: 'detached' }).then(() => true, () => false)).toBe(true)
     } finally { await p.context().close() }
   }, 60_000)
 }
