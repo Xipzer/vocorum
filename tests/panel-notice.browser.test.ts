@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-kit.ts'
 import { seedVoiceRoom } from './voice-room-seed.ts'
+import { allOfIt } from './thread-menu.ts'
 
 const check = test.skipIf(!ready)
 let f: Fold, room = ''
@@ -118,6 +119,7 @@ for (const [name, size, touch] of SIZES) check(`the app's own word is whole over
     if (size.width < 768) await p.evaluate(() => { location.hash = '#/channels' })
     await p.waitForTimeout(500)
     await p.locator('[data-thread-row][data-nav]').filter({ visible: true }).first().dispatchEvent('contextmenu', { clientX: 200, clientY: 300 })
+    await allOfIt(p)
     await p.getByRole('menuitem', { name: 'Add to Favorites' }).dispatchEvent('click')
     // The menu goes by a step back, which would take the chat with it.
     await p.locator('.sheet-layer').waitFor({ state: 'detached' })

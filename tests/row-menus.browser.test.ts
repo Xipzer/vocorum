@@ -111,7 +111,7 @@ test.skipIf(!behaviour)('a right click on a name is that person\'s menu: in a me
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('on a phone a thread\'s menu has a card for each purpose, and Stop is with the agent, not beside Delete', async () => {
+test.skipIf(!behaviour)('on a phone a thread\'s menu has what is done most first, Stop on top while its agent works, and the rest under More, a card for each purpose', async () => {
   const th = await f.demo.website.threads.create({ name: 'At work' })
   await th.send('-# ┣ read src/startup.ts')
   await expect.poll(() => f.hub.sessions.summaryOf(th.id)?.state).toBe('busy')
@@ -123,15 +123,19 @@ test.skipIf(!behaviour)('on a phone a thread\'s menu has a card for each purpose
     await row.waitFor()
     await row.dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 300 })
     await p.locator('.sheet-item').first().waitFor()
-    const cards = await p.locator('.sheet-group').evaluateAll((all) => all.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
-    expect(cards.length).toBeLessThanOrEqual(5)
-    expect(cards[0]).toEqual(['Give to my agent…', expect.stringMatching(/^Mark /), 'Add to Favorites', 'Select'])
-    expect(cards.find((c) => c.includes('Stop the run'))).not.toContain('Delete Thread')
-    expect(cards[1]).toContain('Stop the run')
-    expect(cards.at(-1)!.at(-1)).toBe('Delete Thread')
+    const cards = () => p.locator('.sheet-group').evaluateAll((all) => all.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
+    expect(await cards()).toEqual([['Stop the run'], ['Change model', 'Give to my agent…'], ['Mute Thread', 'Close Thread', 'Rename'], ['More']])
+    // They are in reach as the sheet opens, without a scroll.
+    expect(await p.getByRole('menuitem', { name: 'More', exact: true }).evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
     // The server's picture, with what the agent does on its corner.
     expect(await p.locator('.sheet-badge .st.busy').count()).toBe(1)
     expect(await p.locator('.sheet-badge .sheet-guild').count()).toBe(1)
+    await p.getByRole('menuitem', { name: 'More', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Select' }).waitFor()
+    const rest = await cards()
+    expect(rest[0]).toEqual([expect.stringMatching(/^Mark /), 'Add to Favorites', 'Select'])
+    expect(rest.at(-1)!.at(-1)).toBe('Delete Thread')
+    expect(rest.flat()).not.toContain('Stop the run')
   } finally { await p.context().close() }
 }, 60_000)
 

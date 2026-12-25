@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold } from './fold-kit.ts'
 import { snowflakeAt } from './journeys-kit.ts'
 import { kimakiModel, seedThreads, type ModelCall } from './kimaki-model-bot.ts'
+import { allOfIt } from './thread-menu.ts'
 
 const check = test.skipIf(!behaviour)
 let f: Awaited<ReturnType<typeof startFold>>
@@ -409,6 +410,7 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     // Select starts picking: a tap then adds a row instead of opening it.
     await hold(p, cdp, ids[3]!)
+    await allOfIt(p)
     await sheet.getByRole('menuitem', { name: 'Select' }).tap()
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     const bar = p.locator('.bulk-bar')
@@ -447,6 +449,7 @@ for (const [device, size, gap] of [['a computer', 'desktop', 6], ['a phone', 'ph
     await pill.waitFor()
     if (size === 'phone') {
       await hold(p, await p.context().newCDPSession(p), ids[3]!)
+      await allOfIt(p)
       await p.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Select' }).tap()
     } else await row(p, ids[3]!).click({ modifiers: ['Control'] })
     const bar = p.locator('.bulk-bar')

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 import { fakeModel, fakeRelay, passFolders } from './pass-kit.ts'
+import { allOfIt } from './thread-menu.ts'
 
 const check = test.skipIf(!ready)
 const folders = passFolders()
@@ -144,6 +145,7 @@ for (const size of ['desktop', 'phone'] as const) check(`a talk he is not needed
 check('on a phone: Change moves its end', async () => {
   const p = await open('phone', '#/channels')
   await threadMenu(p, 'phone')
+  await allOfIt(p)
   await p.getByRole('menuitem', { name: 'Copy pass' }).click()
   await p.getByText('Pass copied. Only this thread.').waitFor()
   await f.go(p, `#/c/${f.demo.thread.id}`)

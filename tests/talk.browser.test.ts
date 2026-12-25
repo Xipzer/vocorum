@@ -24,6 +24,7 @@ import { LOGIN, pairedDevice, startTestHub, visit, waitFor } from './helpers.ts'
 import { signedContext, webkitRun } from './fold-kit.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
+import { allOfIt } from './thread-menu.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['TALK_SHOTS']
@@ -969,6 +970,7 @@ for (const view of ['desktop', 'phone'] as const) for (const [engine, how] of [[
     const refuse = async () => {
       said = Promise.withResolvers<void>()
       await page.locator('[data-thread-row][data-nav]').first().dispatchEvent('contextmenu', { clientX: 200, clientY: 300 })
+      await allOfIt(page)
       await page.getByRole('menuitem', { name: 'Add to Favorites' }).dispatchEvent('click')
       await page.locator('.sheet-layer').waitFor({ state: 'detached' })
     }

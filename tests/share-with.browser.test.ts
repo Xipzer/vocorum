@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../web/src/perms.ts'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 import { memberDevice, pairedDevice } from './helpers.ts'
+import { allOfIt } from './thread-menu.ts'
 
 const check = test.skipIf(!behaviour)
 let f: Fold
@@ -258,6 +259,7 @@ check('not shared: said in our words, and all he chose stays', async () => {
   const { p, say, of } = await open('phone', { people: [SAM], fails: true })
   await f.go(p, '')
   await row(p, f.demo.thread.id).dispatchEvent('contextmenu')
+  await allOfIt(p)
   await p.getByText('Share with…', { exact: true }).click()
   const d = dialog(p), send = d.locator('button[type="submit"]')
   await d.getByRole('switch', { name: 'Files and pictures' }).click()
@@ -351,7 +353,7 @@ test.skipIf(!stills)('pictures', async () => {
     await still(p, `share-face-${size}`)
     await p.keyboard.press('Escape')
     if (size === 'phone') await f.go(p, '')
-    if (size === 'phone') await row(p, f.demo.thread.id).dispatchEvent('contextmenu'); else await row(p, f.demo.thread.id).click({ button: 'right' })
+    if (size === 'phone') { await row(p, f.demo.thread.id).dispatchEvent('contextmenu'); await allOfIt(p) } else await row(p, f.demo.thread.id).click({ button: 'right' })
     await p.getByText('Share with…', { exact: true }).waitFor()
     await still(p, `share-menu-${size}`)
     await p.getByText('Share with…', { exact: true }).click()

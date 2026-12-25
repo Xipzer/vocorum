@@ -949,16 +949,20 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       title,
       subtitle: [session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? STATE_LABEL['background'] : state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
       badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
-      // A finger's sheet is held at half height: what he does most is in reach there, one card for each
-      // purpose, and Stop is with the agent, away from Delete. It has no Ctrl or Shift, so Select starts
+      // A finger's sheet has what is done most, all of it in reach without a scroll, and the rest under More. Stop is
+      // on top while there is something to stop, away from Delete. A finger has no Ctrl or Shift, so Select starts
       // picking, then taps add and remove.
-      groups: byFinger() ? [
-        [...give, readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), ...(guest ? [] : [{ label: 'Select', icon: 'todo' as const, run: () => selection.start('threads', thread.id) }])],
-        [...models, ...stop],
-        alerts ?? [],
-        [...rename, ...edit, link, ...view, ...ids],
-        [...close, ...(membership ?? []), ...remove],
-      ] : [
+      ...(byFinger() && { half: { shown: 0.8 } }),
+      groups: byFinger() ? firstThenMore(title, [
+        stop,
+        [...models, ...give.slice(0, 1)],
+        [...(alerts ?? []).slice(0, 1), ...close, ...rename],
+      ], [
+        [...give.slice(1), readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), ...(guest ? [] : [{ label: 'Select', icon: 'todo' as const, run: () => selection.start('threads', thread.id) }])],
+        (alerts ?? []).slice(1),
+        [...edit, link, ...view, ...ids],
+        [...(membership ?? []), ...remove],
+      ]) : [
         [readAction(thread.id)],
         favouriteActions(thread, pin),
         [...give, ...models],
@@ -991,6 +995,10 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     </button>
   )
 })
+
+/** What is done most, then More with the rest; all of it in one where so little is done that nothing needs putting away. */
+const firstThenMore = (title: string, first: SheetAction[][], rest: SheetAction[][]): SheetAction[][] =>
+  first.flat().length < 4 ? [...first, ...rest] : [...first, [{ label: 'More', icon: 'more', more: () => ({ title, groups: rest }), run: () => {} }]]
 
 const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
 const LINKED_ROWS = 4

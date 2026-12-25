@@ -7,6 +7,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { NO_CHAT } from './helpers.ts'
+import { allOfIt } from './thread-menu.ts'
 
 const check = test.skipIf(!behaviour)
 const REFUSED = 'Your list could not be changed just now.'
@@ -28,6 +29,7 @@ const seen = (bar: Locator) => bar.evaluate((el) => {
 })
 const favourite = async (p: Page) => {
   await p.locator('[data-thread-row][data-nav]').first().click({ button: 'right' })
+  await allOfIt(p)
   await p.getByRole('menuitem', { name: 'Add to Favorites' }).click()
 }
 
