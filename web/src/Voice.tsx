@@ -21,6 +21,7 @@ import { eachSecond } from './seconds.ts'
 import { isDm, usePresence, useStore } from './store.ts'
 import { call, callIn, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
 import { RingAgain } from './friends/RingAgain.tsx'
+import { SpeedButton } from './VoiceSpeed.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
 
@@ -182,6 +183,7 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
           <button className={`voice-button${voice.deaf ? ' off' : ''}`} onClick={() => setDeaf(!voice.deaf)} aria-pressed={voice.deaf} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'} title={voice.deaf ? 'Undeafen' : 'Deafen'}>
             <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={24} />
           </button>
+          <SpeedButton className="voice-button" />
           <button className="voice-button" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setSheet)} aria-label="Voice settings" title="Voice settings">
             <Icon name="gear" size={24} />
           </button>

@@ -4,10 +4,10 @@
 // in his room (only they act on it).
 //
 // On for talk rooms once the Talk bot has said that it can (POST /hub/talk/speed, each time it
-// connects), and for every agent's room with VOCORUM_VOICE_SPEED=1.
+// connects), and with VOCORUM_VOICE_SPEED=1 for every room with a bot that has its own user.
 //
 // Client to hub: {op:'speed', rate} (1 to 2, kept) and {op:'hold', on}. Hub to client: {op:'speed',
-// rate, hold_rate, hold, usual} on joining and after each change.
+// rate, hold_rate, hold} once the pace can change, and after each change.
 // Hub to bot: {guild_id, channel_id, user_id, rate, hold, hold_rate}, always the whole state, on a
 // change, when a bot is in his room that was not yet told, every 2 s while held (a bot drops a hold
 // 5 s after the last), after a bot identifies again, and hold:false when he leaves.
@@ -16,9 +16,7 @@ import type { WebSocket } from 'ws'
 import type { Hub } from './hub.ts'
 
 export const SPEED_EVENT = 'VOICE_LISTENER_SPEED'
-// Where someone starts who never chose: the voice's own pace, or with VOCORUM_VOICE_SPEED=1 1.5 times that.
-const PLAIN_RATE = 1
-export const USUAL_RATE = 1.5
+// The voice's own pace, where everybody starts.
 const MIN_RATE = 1
 // Beyond this words get lost.
 export const MAX_RATE = 2
@@ -27,7 +25,7 @@ export const holdRate = (rate: number) => Math.min(Math.round(rate * 1.5 * 100) 
 const TICK_MS = 2_000
 
 export type SpeedListener = { ws: WebSocket; userId: string; guildId: string | null; channelId: string; talk: boolean }
-type Told = { hold: boolean; sent: Map<string, string> }
+type Told = { hold: boolean; sent: Map<string, string>; /** A bot has been in his room. */ bot: boolean }
 
 export class VoiceSpeed {
   readonly enabled: boolean
@@ -73,9 +71,9 @@ export class VoiceSpeed {
     this.syncAll()
   }
 
-  // null: nobody in this room can change the pace.
-  private usual(c: SpeedListener): number | null {
-    return this.enabled ? USUAL_RATE : c.talk && this.talkCan ? PLAIN_RATE : null
+  /** Somebody in this room can change the pace. */
+  private can(c: SpeedListener): boolean {
+    return (c.talk && this.talkCan) || (this.listeners.get(c)?.bot ?? false)
   }
 
   private async load(userId: string) {
@@ -88,7 +86,7 @@ export class VoiceSpeed {
   async joined(c: SpeedListener) {
     // A call between two people has no agent in it.
     if (!c.guildId) return
-    this.listeners.set(c, { hold: false, sent: new Map() })
+    this.listeners.set(c, { hold: false, sent: new Map(), bot: false })
     await this.load(c.userId)
     if (!this.listeners.has(c)) return
     this.tellClient(c)
@@ -108,7 +106,7 @@ export class VoiceSpeed {
   message(c: SpeedListener, message: { op?: unknown; rate?: unknown; on?: unknown }): boolean {
     if (message.op !== 'speed' && message.op !== 'hold') return false
     const told = this.listeners.get(c)
-    if (!told || this.usual(c) === null) return true
+    if (!told || !this.can(c)) return true
     if (message.op === 'hold') {
       const on = message.on === true
       if (on === told.hold) return true
@@ -128,15 +126,14 @@ export class VoiceSpeed {
   }
 
   private state(c: SpeedListener, hold: boolean) {
-    const rate = this.rates.get(c.userId) ?? this.usual(c) ?? PLAIN_RATE
+    const rate = this.rates.get(c.userId) ?? MIN_RATE
     return { guild_id: c.guildId, channel_id: c.channelId, user_id: c.userId, rate, hold, hold_rate: holdRate(rate) }
   }
 
   private tellClient(c: SpeedListener) {
-    const usual = this.usual(c)
-    if (usual === null) return
+    if (!this.can(c)) return
     const s = this.state(c, this.listeners.get(c)?.hold ?? false)
-    if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ op: 'speed', rate: s.rate, hold_rate: s.hold_rate, hold: s.hold, usual }))
+    if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ op: 'speed', rate: s.rate, hold_rate: s.hold_rate, hold: s.hold }))
   }
 
   // The bots with their own user in his room now, by their gateway token.
@@ -152,10 +149,15 @@ export class VoiceSpeed {
   // Each bot in his room has his state as it is now; a held state is said again (`again`).
   private sync(c: SpeedListener, again = false) {
     const told = this.listeners.get(c)
-    if (!told || this.usual(c) === null) return
+    if (!told) return
+    const bots = this.botsIn(c)
+    if (this.enabled && !told.bot && bots.size) {
+      told.bot = true
+      this.tellClient(c)
+    }
+    if (!this.can(c)) return
     const state = this.state(c, told.hold)
     const text = JSON.stringify(state)
-    const bots = this.botsIn(c)
     for (const token of [...told.sent.keys()]) if (!bots.has(token)) told.sent.delete(token)
     for (const token of bots) {
       if (!again && told.sent.get(token) === text) continue
@@ -169,6 +171,6 @@ export class VoiceSpeed {
 }
 
 function clamp(rate: number): number {
-  if (!Number.isFinite(rate)) return PLAIN_RATE
+  if (!Number.isFinite(rate)) return MIN_RATE
   return Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round(rate * 100) / 100))
 }

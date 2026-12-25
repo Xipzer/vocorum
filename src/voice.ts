@@ -24,7 +24,7 @@
 // leaves.
 //
 // How fast an agent talks (voice-speed.ts): {op:'speed', rate} and {op:'hold', on} on the same socket;
-// the hub answers {op:'speed', rate, hold_rate, hold, usual} and tells the agent's bot.
+// the hub answers {op:'speed', rate, hold_rate, hold} and tells the agent's bot.
 
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'

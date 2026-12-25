@@ -38,9 +38,9 @@ export type VoiceUi = {
   talkEnded: string | null
   // What he has said that is not sent yet, as the agent hears it, and whether he holds it open. Null while there is nothing.
   open: { text: string; held: boolean } | null
-  // How fast the agent talks to him: his speed, the speed while he holds, whether he holds, and the usual
+  // How fast the agent talks to him: his speed, the speed while he holds, and whether he holds
   // one. Null until the hub says that this agent's can be changed, so no control shows before.
-  speed: { rate: number; holdRate: number; hold: boolean; usual: number } | null
+  speed: { rate: number; holdRate: number; hold: boolean } | null
 }
 
 // Read where there is a page (the store, which ends a call on an account change, is also loaded in Node).
@@ -267,9 +267,12 @@ function looked(e: Event) {
 }
 if (typeof document !== 'undefined') for (const on of ['pointerdown', 'touchmove', 'wheel']) document.addEventListener(on, looked, { capture: true, passive: true })
 
+// What he pressed last, until the hub says it back: its word on the press before is old.
+let pressed: number | null = null
 // His speed for the agent's voice, kept by the hub for every device of his.
 export function setSpeed(rate: number) {
   if (!ui.speed || session?.ws.readyState !== WebSocket.OPEN) return
+  pressed = rate
   session.ws.send(JSON.stringify({ op: 'speed', rate }))
   set({ speed: { ...ui.speed, rate } })
 }
@@ -604,6 +607,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       if (session !== s || s.ws !== ws) return
       // Whether he holds is this page's own word, and an answer on it can be older than his hand. A new line knows of no hold.
       if (ui.speed?.hold) set({ speed: { ...ui.speed, hold: false } })
+      pressed = null
       if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
       sendState()
     }
@@ -629,8 +633,11 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string; text?: string }
-        if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false, usual: msg.usual ?? 1 } })
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; voice?: string; text?: string }
+        if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') {
+          if (msg.rate === pressed) pressed = null
+          if (pressed === null) set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false } })
+        }
         if (msg.op === 'open') {
           // His turn ended as he pressed Hold: it is sent, nothing is held, and he is not left muted.
           if (!msg.text) setHold(false)

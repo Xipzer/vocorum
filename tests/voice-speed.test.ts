@@ -62,13 +62,16 @@ test('hold is 1.5 times his speed, up to 2', () => {
 
 test('the bot in his room is told his speed, his hold and its end; his speed is kept for his next call', async () => {
   const a = await open()
-  // He hears his speed as soon as he is in: the usual pace for someone who never chose.
-  await waitFor(() => a.text.find((m) => m.op === 'speed'))
-  expect(a.text.find((m) => m.op === 'speed')).toEqual({ op: 'speed', rate: 1.5, hold_rate: 2, hold: false, usual: 1.5 })
+  // Nobody there who can change it: nothing is said, and there is no button.
+  await new Promise((resolve) => setTimeout(resolve, 2_500))
+  expect(a.text.filter((m) => m.op === 'speed')).toEqual([])
   joinRoom()
+  // Once the bot is in his room: the voice's own pace for someone who never chose.
+  await waitFor(() => a.text.find((m) => m.op === 'speed'), { timeout: 6_000 })
+  expect(a.text.find((m) => m.op === 'speed')).toEqual({ op: 'speed', rate: 1, hold_rate: 1.5, hold: false })
   // The bot is told when it is in his room.
   const first = await waitFor(() => told.find((s) => s.channel_id === thread), { timeout: 6_000 })
-  expect(first).toEqual({ guild_id: t.config.guildId, channel_id: thread, user_id: t.config.ownerUserId, rate: 1.5, hold: false, hold_rate: 2, at: first.at })
+  expect(first).toEqual({ guild_id: t.config.guildId, channel_id: thread, user_id: t.config.ownerUserId, rate: 1, hold: false, hold_rate: 1.5, at: first.at })
 
   a.ws.send(JSON.stringify({ op: 'speed', rate: 1.25 }))
   await waitFor(() => told.find((s) => s.rate === 1.25))
@@ -98,7 +101,8 @@ test('the bot in his room is told his speed, his hold and its end; his speed is 
 
   // His next call starts at his own speed.
   const b = await open()
-  await waitFor(() => b.text.find((m) => m.op === 'speed'))
+  joinRoom()
+  await waitFor(() => b.text.find((m) => m.op === 'speed'), { timeout: 6_000 })
   expect(b.text.find((m) => m.op === 'speed')).toMatchObject({ rate: 1.25, hold_rate: 1.88 })
   b.ws.close()
   await b.closed
@@ -112,7 +116,7 @@ test('without the switch only a talk room has a speed, once the Talk bot has sai
   await plain.joined(listener(false))
   expect(heard).toEqual([])
   plain.offered()
-  expect(heard).toEqual([{ talk: true, op: 'speed', rate: 1, hold_rate: 1.5, hold: false, usual: 1 }])
+  expect(heard).toEqual([{ talk: true, op: 'speed', rate: 1, hold_rate: 1.5, hold: false }])
   plain.stop()
 
   const desk = await t.hub.store.addBot('desk-pc')
