@@ -56,9 +56,10 @@ if (-not (Test-Path $HomeDir)) {
   else { Write-Host "`nThis installs Vocorum for you alone, without an administrator:`n  - Vocorum in $HomeDir, with your messages in $Data`n  - Node.js and git, if this computer has none, in folders of their own$brings`nIt starts when you sign in to this computer, and only this computer can reach it." }
 }
 
-# A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script.
+# A Node.js that Vocorum was tried with, from 22.16 on: from the PATH or from an earlier run of this script. Always the
+# x64 one, which Windows 11 on ARM runs too: the database's own part does not exist for Windows on ARM.
 function NodeOk($exe) {
-  try { $v = [version](& $exe -p 'process.versions.node' 2>$null); return $v -ge [version]'22.16.0' -and $v.Major -le 26 } catch { return $false }
+  try { if ((& $exe -p 'process.arch' 2>$null) -ne 'x64') { return $false }; $v = [version](& $exe -p 'process.versions.node' 2>$null); return $v -ge [version]'22.16.0' -and $v.Major -le 26 } catch { return $false }
 }
 $Node = $null
 $found = Get-Command node -ErrorAction SilentlyContinue
@@ -66,12 +67,11 @@ if ($found -and (NodeOk $found.Source)) { $Node = $found.Source }
 elseif ((Test-Path "$NodeDir\node.exe") -and (NodeOk "$NodeDir\node.exe")) { $Node = "$NodeDir\node.exe" }
 
 if (-not $Node) {
-  $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
   Write-Host "`nGetting Node.js into $NodeDir."
   # This one and no other, as in install.sh: a new version goes in with its checksums, after an install with it.
   $version = 'v24.24.0'
-  $want = if ($arch -eq 'arm64') { 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f' } else { '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc' }
-  $file = "node-$version-win-$arch.zip"
+  $want = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
+  $file = "node-$version-win-x64.zip"
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid())
   New-Item -ItemType Directory $tmp | Out-Null
   try { Invoke-WebRequest "https://nodejs.org/dist/$version/$file" -OutFile "$tmp\$file" } catch { Broke 'Could not download Node.js. Check the internet connection, then run this again.' $tmp }
@@ -79,7 +79,7 @@ if (-not $Node) {
   if ($want -ne $got) { Remove-Item -Recurse -Force $tmp; Fail 'The download of Node.js did not match its checksum. It was not installed.' }
   try { Expand-Archive "$tmp\$file" $tmp } catch { Broke 'Node.js could not be unpacked. Run this again.' $tmp }
   if (Test-Path $NodeDir) { Remove-Item -Recurse -Force $NodeDir }
-  Move-Item "$tmp\node-$version-win-$arch" $NodeDir
+  Move-Item "$tmp\node-$version-win-x64" $NodeDir
   Remove-Item -Recurse -Force $tmp
   $Node = "$NodeDir\node.exe"
 }
