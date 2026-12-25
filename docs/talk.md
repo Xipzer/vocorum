@@ -92,7 +92,7 @@ says whether it is ready, and where its log is. The log holds no word that was s
 
 - **No headphones button:** Talk is off, or it is not in that server. Run `vocorum talk setup`.
 - **It stops again and again:** most often the memory of the computer runs out. `vocorum talk status` and the log then say so.
-- **Answers come late:** the voice runs on the processor in both strengths. The first sound takes a second or two on an ordinary one, longer when the computer is busy.
+- **Answers come late:** in Light, and in Best while the card has no room, the voice runs on the processor. The first sound then takes a second or two on an ordinary one, longer when the computer is busy.
 
 ## A voice of your own
 
