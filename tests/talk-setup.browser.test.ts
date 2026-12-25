@@ -2,11 +2,13 @@
 // voice that answers.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, still, type Fold } from './fold-kit.ts'
 import { initHub } from '../src/config.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
+// Playwright's WebKit ends at any sound on Linux.
+const sounds = engine !== 'webkit'
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(() => f?.stop())
 
@@ -26,8 +28,9 @@ async function health(p: Page, size: 'desktop' | 'phone') {
   await p.locator('.settings-nav-item', { hasText: /^Setup and health$/ }).click()
 }
 
-async function page(size: 'desktop' | 'phone', first: object) {
+async function page(size: 'desktop' | 'phone', first: object, before: (p: Page) => Promise<unknown> = async () => {}) {
   const p = await f.page(size)
+  await before(p)
   let now = { state: 'none', strength: null as string | null, options: [best, light], ...first } as Record<string, unknown>
   const chosen: string[] = []
   await p.route('**/client/talk/setup', (r) => {
@@ -70,6 +73,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, a
 
 const on = { state: 'on', strength: 'light', options: [{ ...best, download_gb: 0 }, { ...light, download_gb: 0 }], voice: 'af_heart' }
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`the voice: Wendy at first, each says which it is and is heard alone, and the choice is kept: ${size}`, async () => {
+  if (!sounds) return
   const { p, chosen, layer } = await page(size, on)
   const group = p.getByRole('radiogroup', { name: 'Talk voice' })
   if (!behaviour && !(await group.count())) return void (await still(p, `talk-voice-${size}`))
@@ -118,6 +122,33 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`the voice
   }
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!ready || !behaviour || !sounds)('a sample that does not come turns a ring until it sounds; one that cannot is said, and is heard at the next press', async () => {
+  let line: 'gone' | 'slow' | 'well' = 'gone'
+  const { p, layer } = await page('phone', on, (q) => q.route((u) => u.pathname.endsWith('.mp3'), async (r) => {
+    if (line === 'gone') return r.abort()
+    if (line === 'slow') await new Promise((go) => setTimeout(go, 1500))
+    await r.fallback()
+  }))
+  const group = p.getByRole('radiogroup', { name: 'Talk voice' }), hear = (name: string) => group.getByRole('button', { name: `Hear ${name}` })
+  await hear('Bella').click()
+  const said = layer.getByText('Bella could not be played. Try again.')
+  await said.waitFor()
+  await hear('Bella').waitFor()
+  line = 'slow'
+  await hear('Puck').click()
+  await group.locator('button[aria-busy="true"]').waitFor()
+  expect([await group.getByRole('button', { name: 'Stop Puck' }).count(), await said.count()]).toEqual([1, 0])
+  await group.locator('button[aria-busy="true"]').waitFor({ state: 'detached' })
+  await group.getByRole('button', { name: 'Stop Puck' }).click()
+  await hear('Puck').waitFor()
+  // Stopping it is no failure.
+  expect(await layer.getByText('could not be played').count()).toBe(0)
+  line = 'well'
+  await hear('Bella').click()
+  await group.getByRole('button', { name: 'Stop Bella' }).waitFor()
+  await p.context().close()
+}, 60_000)
 
 test.skipIf(!ready || !behaviour)('no voice to choose while Talk is off, or where the hub has none to offer', async () => {
   const { p } = await page('desktop', {})

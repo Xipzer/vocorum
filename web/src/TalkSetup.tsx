@@ -8,6 +8,8 @@ import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
 import { Icon } from './icons.tsx'
 import { Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
+import { SendMark } from './SendMark.tsx'
+import { useSoundWaits } from './sound-waits.ts'
 import { playingFile } from './VoiceMini.tsx'
 import { hubAway } from './writes.ts'
 
@@ -60,17 +62,27 @@ export function TalkSetup() {
   )
 }
 
+const sampleOf = (id: string) => new URL(`./talk-voices/${id}.mp3`, import.meta.url).href
+
 /** Whose voice answers him. Each says a sentence when asked to, one at a time. */
 function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Promise<void> }) {
   const feedback = useFeedback({ latestOnly: true, target: 'talk-voice' })
   const [saving, setSaving] = useState(false)
   const [says, setSays] = useState<string | null>(null)
+  const unheard = useFeedback({ latestOnly: true })
   const player = useRef<HTMLAudioElement>(null)
+  const waits = useSoundWaits(player, says !== null)
   // Here before he presses: Safari plays only what is there at the press, and nothing from a server that sends no ranges.
   const samples = useRef(new Map<string, string>())
+  const left = useRef<AbortController>(null)
+  const load = async (id: string) => {
+    const { signal } = left.current!
+    const sound = await fetch(sampleOf(id), { signal }).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+    if (sound && !signal.aborted && !samples.current.has(id)) samples.current.set(id, URL.createObjectURL(new Blob([sound], { type: 'audio/mpeg' })))
+  }
   useEffect(() => {
-    const kept = samples.current, el = player.current, stop = new AbortController()
-    for (const { id } of VOICES) void fetch(new URL(`./talk-voices/${id}.mp3`, import.meta.url), { signal: stop.signal }).then(async (r) => { if (r.ok) kept.set(id, URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' }))) }).catch(() => {})
+    const kept = samples.current, el = player.current, stop = (left.current = new AbortController())
+    for (const { id } of VOICES) void load(id)
     return () => {
       stop.abort()
       el?.pause()
@@ -78,13 +90,19 @@ function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Pro
       kept.clear()
     }
   }, [])
-  const hear = (id: string) => {
+  const hear = (id: string, name: string) => {
     const el = player.current!
     if (says === id) return el.pause()
-    el.src = samples.current.get(id) ?? new URL(`./talk-voices/${id}.mp3`, import.meta.url).href
+    el.src = samples.current.get(id) ?? sampleOf(id)
     playingFile(el)
     setSays(id)
-    void el.play().catch(() => setSays((was) => (was === id && el.paused ? null : was)))
+    void unheard.run(() => el.play().catch((e: unknown) => {
+      // Stopped, or another is heard instead.
+      if ((e as Error).name === 'AbortError') return
+      setSays((was) => (was === id ? null : was))
+      if (!samples.current.has(id)) void load(id)
+      throw new Error(`${name} could not be played. Try again.`)
+    }))
   }
   const pick = async (id: string) => {
     setSaving(true)
@@ -102,10 +120,11 @@ function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Pro
         options={VOICES.map(({ id, name, sex }) => ({
           id,
           label: `${name} (${sex})`,
-          action: <button type="button" className="icon-button settings-radio-action" aria-label={says === id ? `Stop ${name}` : `Hear ${name}`} onClick={() => hear(id)}><Icon name={says === id ? 'stop' : 'play'} size={20} /></button>,
+          action: <button type="button" className="icon-button settings-radio-action" aria-label={says === id ? `Stop ${name}` : `Hear ${name}`} aria-busy={(waits && says === id) || undefined} onClick={() => hear(id, name)}>{waits && says === id ? <SendMark size={18} done={false} /> : <Icon name={says === id ? 'stop' : 'play'} size={20} />}</button>,
         }))}
       />
       <audio ref={player} onPause={() => setSays(null)} onEnded={() => setSays(null)} />
+      <Feedback text={unheard.text} />
       <Feedback text={feedback.text} />
     </>
   )
