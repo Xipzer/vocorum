@@ -1,6 +1,7 @@
 // When he has finished, and the sums both listening models are fed with. The models themselves are
 // fetched by `vocorum talk setup` and are not here: small stand-ins take their place.
 
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,6 +22,11 @@ beforeAll(() => {
   loadFrom(dir)
 })
 afterAll(() => fs.rmSync(dir, { recursive: true }))
+
+test('ONNX Runtime is told to send nothing of its use before anything loads it', () => {
+  // As the library itself reads it: from the surroundings of the program, not from what a thread has of them.
+  expect(execFileSync(process.execPath, ['-p', 'process.env.ORT_DISABLE_TELEMETRY'], { encoding: 'utf8' }).trim()).toBe('1')
+})
 
 // Loud is speech.
 const models = (score: number): TurnModels => ({

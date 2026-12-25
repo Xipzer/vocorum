@@ -9,7 +9,12 @@ import { newOpus, type Opus, type OpusScript } from '../opus.ts'
 
 let load = createRequire(import.meta.url)
 
+/** ONNX Runtime tells Microsoft of its use and keeps an id of this computer in the home folder, unless this is set before
+ *  it is loaded. In a thread process.env is a copy it does not see, so the program sets it before it starts one. */
+export const NO_TELEMETRY = { ORT_DISABLE_TELEMETRY: '1' }
+
 export function loadFrom(dir: string) {
+  Object.assign(process.env, NO_TELEMETRY)
   load = createRequire(path.join(dir, 'package.json'))
 }
 

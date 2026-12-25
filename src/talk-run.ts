@@ -16,7 +16,7 @@ import { files, type Speed, strengthOf, talkKilled, talkPaths, talkReadiness, ta
 import { resample, VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
 import { openHearing } from './talk/hearing.ts'
-import { loadFrom, log } from './talk/libs.ts'
+import { loadFrom, log, NO_TELEMETRY } from './talk/libs.ts'
 import { lightVoice } from './talk/mouth.ts'
 import { ownVoice } from './talk/own-voice.ts'
 import { twoStrengths, type Strength } from './talk/strengths.ts'
@@ -65,7 +65,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     const key = crypto.randomBytes(24).toString('hex')
     const program = path.join(at.programs, 'voice.mjs')
     fs.copyFileSync(at.voiceSource, program)
-    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, files(at).style], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key } })
+    const voice = spawn(process.execPath, [program, files(at).voice, files(at).sounds, files(at).style], { cwd: at.root, stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env['PATH'] ?? '', HOME: at.root, TALK_KEY: key, ...NO_TELEMETRY } })
     voice.once('error', (error) => void end(1, `the voice could not be started: ${error.message}`))
     voice.once('exit', (code) => void end(1, `the voice ended by itself (${code})`))
     const voicePort = new Promise<number>((resolve) => {
