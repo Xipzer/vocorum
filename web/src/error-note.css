@@ -33,7 +33,6 @@
   gap: 8px;
   margin-left: auto;
 }
-.error-note-act { height: 28px; padding: 0 12px; font-size: 13px; }
 .error-note-acts { order: 2; }
 .error-note-close { order: 3; flex: none; width: 28px; height: 28px; color: var(--text-muted); }
 .error-note-act:not(.soft-danger) { background: var(--bg-4); }
@@ -42,7 +41,6 @@
     flex-basis: 100%;
     margin-left: 24px;
   }
-  .error-note-act { height: 32px; }
   .error-note-acts { order: 3; }
   .error-note-close { order: 2; }
 }

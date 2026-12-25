@@ -218,7 +218,7 @@ function AddsComputer() {
   const [open, setOpen] = useState(false)
   if (!on) return null
   return <>
-    <button type="button" className="button small db-add-computer" onClick={() => setOpen(true)}><Icon name="plus" size={16} />Add a computer</button>
+    <button type="button" className="button db-add-computer" onClick={() => setOpen(true)}><Icon name="plus" size={16} />Add a computer</button>
     {open && <AddComputer onClose={() => setOpen(false)} />}
   </>
 }

@@ -50,7 +50,9 @@ test.skipIf(!behaviour)('a phone: a thread\'s page opens on its agent, and what 
     await row(p, 'All 4').waitFor()
     expect((await shownTexts(cards(p).locator('.panel-section'))).map((s) => s.replace(/\s*\d+$/, ''))).toEqual(['Works with', 'Its pages', 'Members —'])
     // Nothing here is under a finger's size, runs out of its card, or is cut where there is room.
-    for (const el of await cards(p).locator('button.agent-row, .agent-card .button').all()) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    for (const el of await cards(p).locator('button.agent-row').all()) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    // A button is drawn 32 tall and taken over 44.
+    for (const el of await cards(p).locator('.agent-card .button').all()) expect(await el.evaluate((b) => [b.getBoundingClientRect().height, parseFloat(getComputedStyle(b, '::before').height)])).toEqual([32, 44])
     expect(await cards(p).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     expect(await cards(p).locator('.agent-value').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))).toEqual([])
     // Compact says first what it does.

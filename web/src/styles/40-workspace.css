@@ -655,14 +655,13 @@ html:not([data-desktop]) {
   border-top: 1px solid var(--line);
 }
 .wsm-buttons {
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  justify-content: flex-start;
+  padding: 0;
 }
 /* On a phone Send has a row of its own, clear of the other two. */
 .wsp-sheet .wsm-buttons > .button {
   flex: 1 1 40%;
-  height: 44px;
 }
 .wsp-sheet .wsm-buttons > .button.primary {
   flex-basis: 100%;
@@ -868,7 +867,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 }
 
 /* The card of something the agent published and asked him to look at: a file's row in the chat,
-   its name opening it, Open on the row's right edge at the app's control height. */
+   its name opening it, Open on the row's right edge. */
 .ws-card .file-link {
   padding: 0;
   text-align: left;
@@ -877,8 +876,6 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 }
 .ws-card-open {
   flex: none;
-  height: var(--control);
-  padding: 0 var(--control-pad);
   margin-left: 8px;
 }
 

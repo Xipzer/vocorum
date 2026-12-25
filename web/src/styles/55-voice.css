@@ -139,14 +139,6 @@
 }
 .voice-join {
   flex: 1;
-  height: 56px;
-  border-radius: 16px;
-  background: var(--ok);
-  color: var(--on-ok);
-  font: 600 16px/20px var(--font);
-}
-.voice-join:disabled {
-  opacity: var(--disabled-opacity);
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .voice-tile {

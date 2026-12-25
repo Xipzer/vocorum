@@ -280,7 +280,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
         return {
           order: title.bottom <= pic.top && pic.bottom <= rows.top && rows.bottom <= wide.top,
           picture: pic.height >= 120,
-          wide: [Math.round(wide.width) === Math.round(rows.width), wide.height >= 44, getComputedStyle(sheet.querySelector('.sheet-wide')!).backgroundColor === red],
+          wide: [Math.round(wide.width) === Math.round(rows.width), wide.height === 40, getComputedStyle(sheet.querySelector('.sheet-wide')!).backgroundColor === red],
           chevron: Boolean(sheet.querySelector('.sheet-item .sheet-more')),
           check: Boolean(sheet.querySelector('[role=menuitemcheckbox] .sheet-check')) && !sheet.querySelector('[role=menuitemcheckbox] .switch'),
         }

@@ -137,7 +137,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     } finally { setBusy(null) }
   }
   const off = busy !== null || settling
-  const button = (what: MailDecision, label: string, kind = '') => <button key={`${seen}:${what}`} type="button" className={`button medium ${kind}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}><Waits on={busy === what} failed={!!problem}>{label}</Waits></button>
+  const button = (what: MailDecision, label: string, kind = '') => <button key={`${seen}:${what}`} type="button" className={`button ${kind}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}><Waits on={busy === what} failed={!!problem}>{label}</Waits></button>
   const says = mail && standing(mail, mailbox || 'the mailbox', now)
   const files = mail?.files.map((x) => ({ id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.name, url: x.url, size: x.size, content_type: x.content_type }) as Attachment) ?? []
   const pictures = files.filter((a) => a.content_type?.startsWith('image/'))
@@ -157,7 +157,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
           <div className="wsp-older" role="status">
             <Icon name="clock" size={16} />
             <span>An earlier draft (v{version.v} of {item.v}). Only the newest can be sent.</span>
-            <VersionStep from={target(v)!} to={target(n - 1)} className="button small" onClick={() => onV(n - 1)}>Open the newest</VersionStep>
+            <VersionStep from={target(v)!} to={target(n - 1)} className="button" onClick={() => onV(n - 1)}>Open the newest</VersionStep>
           </div>
         )}
         {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.waits ? <WaitLine>{says.words}</WaitLine> : says.words}</p>}
@@ -196,16 +196,16 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                     if (e.key === 'Escape') (e.stopPropagation(), setAsking(false))
                     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && words.trim()) void decide('change', words.trim())
                   }} />
-                  <div className="wsm-buttons">
-                    <button type="submit" className="button medium primary" disabled={off || !words.trim()}><Waits on={busy === 'change'} failed={!!problem}>Ask the agent</Waits></button>
-                    <button type="button" className="button medium" onClick={() => setAsking(false)}>Back</button>
+                  <div className="modal-footer wsm-buttons">
+                    <button type="submit" className="button primary" disabled={off || !words.trim()}><Waits on={busy === 'change'} failed={!!problem}>Ask the agent</Waits></button>
+                    <button type="button" className="button" onClick={() => setAsking(false)}>Back</button>
                   </div>
                 </form>
               ) : (
-                <div className="wsm-buttons">
+                <div className="modal-footer wsm-buttons">
                   {mail.state === 'sending' || mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{(mail.state === 'unsure' || late(mail, now, OVER)) && button('not-sent', 'It was not sent')}</> : <>
                     {mail.state === 'waiting' && button('send', 'Send email', 'primary')}
-                    {mail.state === 'waiting' && <button key={`${seen}:change`} type="button" className="button medium" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
+                    {mail.state === 'waiting' && <button key={`${seen}:change`} type="button" className="button" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
                     {button('refuse', 'Do not send')}
                   </>}
                 </div>

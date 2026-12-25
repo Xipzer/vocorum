@@ -254,7 +254,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
                     <div className="settings-item-note">Deletes every count on the hub. Counting carries on from then if it is on.</div>
                   </div>
                   <div className="settings-item-control">
-                    <button className="button small soft-danger" disabled={busy || !report || report.total.rows === 0} onClick={() => setClearing(true)}>
+                    <button className="button soft-danger" disabled={busy || !report || report.total.rows === 0} onClick={() => setClearing(true)}>
                       Clear usage data
                     </button>
                   </div>
@@ -271,10 +271,10 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
           onSubmit={clear}
           footer={(close) => (
             <>
-              <button type="button" className="button medium" onClick={close}>
+              <button type="button" className="button" onClick={close}>
                 Cancel
               </button>
-              <button type="submit" className="button medium danger" disabled={busy}>
+              <button type="submit" className="button danger" disabled={busy}>
                 <Waits on={busy} failed={null}>Clear usage data</Waits>
               </button>
             </>

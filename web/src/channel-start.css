@@ -87,12 +87,8 @@
   }
   .channel-start .start-actions .button {
     flex: none;
-    height: 32px;
     margin: 0;
-    padding: 0 12px;
     gap: 4px;
-    border-radius: 8px;
-    font: var(--fw-medium) 14px/16px var(--font);
   }
   .channel-start .start-actions .button svg {
     width: 16px;

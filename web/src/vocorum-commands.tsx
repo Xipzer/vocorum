@@ -53,7 +53,7 @@ function Choices<T extends string>({ value, options, onPick, label }: { value: T
   return (
     <div className="vcard-choices" role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={`vcard-choice${value === o.id ? ' on' : ''}`} onClick={() => onPick(o.id)}>
+        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={`button vcard-choice${value === o.id ? ' on' : ''}`} onClick={() => onPick(o.id)}>
           {o.swatch && <i className="vcard-swatch" style={{ background: o.swatch }} />}
           {o.dot && <i className={`status-icon ${o.dot}`} />}
           {o.label}
@@ -199,7 +199,7 @@ function SettingsCard({ close }: Ctx) {
   return (
     <div className="vcard-choices">
       {SETTINGS.map((s) => (
-        <button key={s.id} type="button" className="vcard-choice" onClick={() => (close(), sessionActions.settings?.(s.id))}>
+        <button key={s.id} type="button" className="button vcard-choice" onClick={() => (close(), sessionActions.settings?.(s.id))}>
           {s.label}
         </button>
       ))}

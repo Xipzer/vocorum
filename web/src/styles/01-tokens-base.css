@@ -314,17 +314,13 @@
   --lh-small: 18px;
   --fs-meta: 12px;
   --lh-meta: 16px;
-  /* Buttons: small 32, medium 40, large 44, a 14/18 medium label, 16/18 on medium. On a phone
-     every one is Discord's: 40 tall with a 14 semibold label (--button-h-touch, the phone block
-     below). A finger takes it over 44 round its middle (04-chat-header.css, one rule for all). */
+  /* Buttons: two heights on every screen, Discord's own: 32 in a row, a card, a message, a bar or a
+     head, 40 for one that stands alone at a dialog's foot or over a form's whole width. A 14/18 medium
+     label, semibold on a phone (below). 07-buttons-containers.css gives them out, and nothing else does. */
   --fw-button: var(--fw-medium);
-  --button-h: var(--control);
   --button-h-inline: 32px;
-  --button-hit-inset: calc((var(--button-h-inline) - var(--hit)) / 2);
   --button-h-md: 40px;
-  --button-h-lg: 44px;
-  --button-h-touch: 40px;
-  --button-pad: var(--control-pad);
+  --button-pad: 12px;
   --button-pad-md: 16px;
   --button-font: var(--fw-button) var(--fs-small) / var(--lh-small) var(--font);
   /* How far the window is past 1920px, 0 up to there. A view that grows with a large window says
@@ -419,7 +415,7 @@
   /* The numbers of the Phone rules (below, in the phone block) that had no token yet, for what a
      phone and an iPad share with Discord's iOS app. The rest of the rules are tokens that were
      here already: corners --r-control 8, --r-group 12, --r-sheet-top and --list-panel-r 24; a
-     row --sheet-row-h 56; a button --button-h-touch 40. */
+     row --sheet-row-h 56; a button that stands alone --button-h-md 40. */
   --page-inset: 16px;
   --phone-tool: 32px;
   --phone-mark: 48px;
@@ -677,9 +673,6 @@ html:root[data-accent] {
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
-    --button-h: var(--button-h-touch);
-    --button-h-md: var(--button-h-touch);
-    --button-h-lg: var(--button-h-touch);
     /* Discord's iPhone list panel (1943/001): raised with a 24pt top-left corner. */
     --list-panel: var(--bg-2);
     --list-panel-r: 24px;
@@ -694,8 +687,8 @@ html:root[data-accent] {
        12 a card among others (a group of rows, a thread card: --r-group), 16 a bar that floats
        (the You bar, the message box: --float-r), 24 a surface that covers the page (a sheet's
        top, the list's panel: --r-sheet-top, --list-panel-r).
-       Sizes: 32 a small control beside a field (--phone-tool), 40 a button or a field alone
-       (--button-h-touch), 48 a round or square mark (a server, a reaction: --phone-mark), 56 a
+       Sizes: 32 a button and a small control beside a field (--button-h-inline, --phone-tool), 40 one that
+       stands alone (--button-h-md), 48 a round or square mark (a server, a reaction: --phone-mark), 56 a
        row of a list one acts on and a floating bar (--sheet-row-h, --panel-h).
        Gaps: 12 between controls side by side and from a picture to its words (--phone-gap), 24
        between groups (--phone-group-gap). A sheet's grabber is 36 by 4 (--grab-w, --grab-h). */

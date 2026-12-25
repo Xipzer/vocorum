@@ -703,7 +703,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           {cards && m.pinned && <Icon name="pin" size={14} />}
         </span>
         {excerpt}
-        {cards && <span className="search-jump">Jump</span>}
+        {cards && <span className="button search-jump">Jump</span>}
       </span>
     </button>
   }
@@ -723,8 +723,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       </div>
       {desktop && <div className="search-toolbar">
         <b className="num" role="status">{searching ? count : 'Search'}</b>
-        <button aria-haspopup="dialog" onClick={() => setFiltering(true)}><Icon name="filter" size={16} />Filters</button>
-        {searching && <button aria-haspopup="menu" title={`Sort: ${SORT[order]}`} onClick={e => sortMenu(below(e.currentTarget, 'end'))}>
+        <button className="button" aria-haspopup="dialog" onClick={() => setFiltering(true)}><Icon name="filter" size={16} />Filters</button>
+        {searching && <button className="button" aria-haspopup="menu" title={`Sort: ${SORT[order]}`} onClick={e => sortMenu(below(e.currentTarget, 'end'))}>
           <Icon name="arrowDown" size={16} className={order === 'oldest' ? 'reverse' : undefined} />{order === 'newest' ? 'Sort' : SORT[order]}
         </button>}
       </div>}

@@ -212,7 +212,7 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
               <Icon name="server" size={14} /><span>For agents on {form.machines.length > 1 ? `${form.machines.length} computers` : machineName(ask.machine)}</span><Icon name="chevron" size={12} />
             </button>
           ) : <span className="secret-ask-who"><Icon name="server" size={14} /><span>For agents on {machineName(ask.machine)}</span></span>}
-          <button type="submit" className="button small success secret-ask-save" disabled={!ready || Boolean(busy)}><Waits on={busy === 'save'} failed={!!error}>Save</Waits></button>
+          <button type="submit" className="button success secret-ask-save" disabled={!ready || Boolean(busy)}><Waits on={busy === 'save'} failed={!!error}>Save</Waits></button>
         </div>
         {who && (
           <div className="secret-ask-machines" role="group" aria-label="Whose agents may use them">

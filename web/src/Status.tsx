@@ -117,10 +117,10 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
       onSubmit={(close) => void save(close)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={() => { edits.current = 0; close() }}>
+          <button type="button" className="button" onClick={() => { edits.current = 0; close() }}>
             Cancel
           </button>
-          <button type="submit" className="button medium success" disabled={saving}>
+          <button type="submit" className="button success" disabled={saving}>
             <Waits on={saving} failed={!!error}>Save</Waits>
           </button>
         </>

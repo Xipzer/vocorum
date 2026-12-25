@@ -7,7 +7,7 @@
 .db-copy.bad, .db-copy.bad b { color: var(--danger-text); }
 .db-machines ~ .db-copy { margin-top: 8px; padding-inline: 12px; }
 .db-machines + .db-copy { margin-top: 12px; }
-.button.ask-agent { flex: none; background: var(--fill-control-hover); height: 28px; padding: 0 10px; gap: 6px; font: 500 13px/18px var(--font); }
+.button.ask-agent { flex: none; background: var(--fill-control-hover); }
 .button.ask-agent > svg { color: var(--accent-mark); }
 @media (hover: hover) { .button.ask-agent:hover { background: var(--fill-press); } }
 /* The card it opens (AskAgent.tsx): beside the button on a computer, a sheet on touch. */
@@ -28,7 +28,6 @@
 .ask-text:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .ask-read { display: flex; gap: 8px; margin: 0; padding-inline: 2px; font: 400 13px/18px var(--font); color: var(--text-muted); overflow-wrap: anywhere; }
 .ask-read > svg { flex: none; margin-top: 1px; }
-.ask-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.sheet-layer.phone .ask-acts > .button { flex: 1; }
+.ask-form > .modal-footer { padding: 8px 0 0; }
 .ask-sheet .forward-search { width: 100%; }
 .ask-list { margin: 8px -8px -8px; }

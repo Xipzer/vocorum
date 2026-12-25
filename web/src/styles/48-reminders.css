@@ -72,10 +72,6 @@
 :is(.reminder-row.due, .reminder-row.scheduled.failed) .reminder-actions {
   flex-basis: 100%;
 }
-.reminder-actions .button {
-  height: var(--button-h);
-  padding: 0 16px;
-}
 .scheduled-link {
   display: inline-flex;
   align-items: center;

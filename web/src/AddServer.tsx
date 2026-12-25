@@ -60,8 +60,8 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
       onSubmit={(close) => void create(close)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>Cancel</button>
-          <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Create</Waits></button>
+          <button type="button" className="button" onClick={close}>Cancel</button>
+          <button type="submit" className="button primary" disabled={!ready}><Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Create</Waits></button>
         </>
       )}
     >

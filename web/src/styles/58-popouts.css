@@ -72,7 +72,6 @@
   }
   .threads-panel.popout .thread-create {
     margin-left: auto;
-    font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
   }
   .popout .panel-section {
     padding: 0;

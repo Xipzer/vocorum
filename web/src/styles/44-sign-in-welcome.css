@@ -24,16 +24,6 @@
   color: var(--text-muted);
   text-wrap: balance;
 }
-.login-card .button.wide {
-  height: var(--button-h-md);
-  font: var(--fw-button) var(--fs-body) / var(--lh-small) var(--font);
-}
-/* Discord's phone buttons: 40 tall, a 14 semibold label. */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .login-card .button.wide {
-    font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
-  }
-}
 /* Something went wrong: what the app knows of it, to read or copy. */
 .login-why {
   margin-top: 12px;
@@ -245,7 +235,7 @@
 /* At the hub's computer a button comes beside it. */
 @media (hover: hover) and (pointer: fine) {
   .nobody-says {
-    min-height: var(--button-h);
+    min-height: var(--button-h-inline);
     align-content: center;
   }
 }

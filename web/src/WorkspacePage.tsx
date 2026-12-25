@@ -394,7 +394,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <span>
             An earlier version (v{version.v} of {item.v}). {NEWEST_ONLY}.
           </span>
-          <VersionStep from={from} to={target(n - 1)} className="button small" disabled={item.versions.at(-1)?.v !== item.v} onClick={() => onV(n - 1)}>
+          <VersionStep from={from} to={target(n - 1)} className="button" disabled={item.versions.at(-1)?.v !== item.v} onClick={() => onV(n - 1)}>
             Open the newest
           </VersionStep>
         </div>
@@ -414,7 +414,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <LitIcon icon="download" />
           <p>This version of the app cannot show pages.</p>
           <p className="ws-meta">Update the app to see it here, or download the page and open it in a browser.</p>
-          <WorkspaceLink file={from} className="button medium success wsp-download" href={version.url} download={version.filename}>
+          <WorkspaceLink file={from} className="button success wsp-download" href={version.url} download={version.filename}>
             Download {version.filename}
           </WorkspaceLink>
         </div>
@@ -441,10 +441,10 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           onSubmit={() => asked.settle(true)}
           footer={
             <>
-              <button type="button" className="button medium" onClick={() => asked.settle(false)}>
+              <button type="button" className="button" onClick={() => asked.settle(false)}>
                 Cancel
               </button>
-              <button type="submit" className="button medium success">
+              <button type="submit" className="button success">
                 Open link
               </button>
             </>

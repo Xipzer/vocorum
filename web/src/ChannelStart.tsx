@@ -15,7 +15,7 @@ import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { THREAD_TYPES, useStore } from './store.ts'
 import { displayName } from './text.ts'
-import { useMediaQuery } from './viewport.ts'
+import { PHONE, useMediaQuery } from './viewport.ts'
 
 export function ChannelStart({ channel, title, topic, startedBy, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; startedBy?: ReactNode; started?: string; parentName?: string; firstRun: boolean }) {
   const thread = THREAD_TYPES.has(channel.type)
@@ -30,6 +30,8 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   // The hub's first steps stay in Home #general after the first agent, until he has a second device.
   const steps = useStore((d) => firstRun || (machine !== null && d.state?.first_steps === true))
   const finger = useMediaQuery('(pointer: coarse)')
+  // A phone and an iPad, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css).
+  const link = useMediaQuery(`${PHONE}, (pointer: coarse)`)
   const viewer = useStore(d => machine ? navigationViewer(d.state) : '')
   return (
     <div className={`channel-start${thread ? ' thread-start' : locked ? ' private' : ''}`}>
@@ -44,12 +46,11 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {manage && (
         <div className="start-actions">
           {/* Discord's: who can see it is changed in its Permissions, where members and roles are added. */}
-          {can(P.MANAGE_ROLES, channel) && <button className="button small start-add" onClick={() => sessionActions.channelSettings?.(channel.id, 'permissions')}>
+          {can(P.MANAGE_ROLES, channel) && <button className="button start-add" onClick={() => sessionActions.channelSettings?.(channel.id, 'permissions')}>
             <Icon name="invite" size={16} /> <span>Add members or roles</span>
           </button>}
           {/* Discord's "Edit Channel". */}
-          <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
-            {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}
+          <button className={`${link ? '' : 'button '}start-edit`} onClick={() => sessionActions.channelSettings?.(channel.id)}>
             <Icon name="pencil" size={finger ? 18 : 14} full={finger} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
           </button>
         </div>
@@ -78,7 +79,7 @@ function GeneralProjects({ machine }: { machine: string }) {
         <div className="start-project">
           <p>Ask your agent here for one-off tasks. For lasting work, {available ? 'start a new project.' : 'ask your agent to help you set up a project.'}</p>
           {available && (
-            <button className="button small" onClick={() => setProject(true)}>
+            <button className="button" onClick={() => setProject(true)}>
               <Icon name="plus" size={16} /> <span>New project</span>
             </button>
           )}

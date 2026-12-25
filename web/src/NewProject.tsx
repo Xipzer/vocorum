@@ -221,12 +221,12 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
       onSubmit={create}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          {target && failed && <button type="button" className="button medium" disabled={!available} onClick={retry}>Check again</button>}
+          {target && failed && <button type="button" className="button" disabled={!available} onClick={retry}>Check again</button>}
           {target && !failed && (!pending || recoverable) && (
-            <button type="submit" className="button medium success" disabled={!ready}><Waits on={busy} failed={!visible}>{action}</Waits></button>
+            <button type="submit" className="button success" disabled={!ready}><Waits on={busy} failed={!visible}>{action}</Waits></button>
           )}
         </>
       )}
@@ -308,7 +308,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
   const folders = target && available ? list?.candidates ?? [] : []
   const connected = ({ channel, access: grant }: { channel: string; access: number | undefined }) => {
     if (grant !== access || !canOpen(store.data, channel, grant)) return <span>Check the project channels.</span>
-    return <button type="button" className="button small" onClick={() => {
+    return <button type="button" className="button" onClick={() => {
       if (!current() || !canOpen(store.data, channel, grant)) return
       onClose()
       goTo(`#/c/${channel}`)
@@ -317,8 +317,8 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
   return (
     <Dialog title="Add existing folders" sub={`on ${machineName(machine)}`} className="new-project" onClose={onClose} footer={(close) => (
       <>
-        {target && failed && <button type="button" className="button medium" disabled={!available} onClick={retry}>Check again</button>}
-        <button type="button" className="button medium" onClick={close}>Done</button>
+        {target && failed && <button type="button" className="button" disabled={!available} onClick={retry}>Check again</button>}
+        <button type="button" className="button" onClick={close}>Done</button>
       </>
     )}>
       {!target && <p className="new-project-where" role="alert">{changedComputer}</p>}
@@ -334,11 +334,11 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
           <div className="project-folder-actions">
             {done[folder.path] ? connected(done[folder.path]!) : (
               <>
-                <button type="button" className="button small success" disabled={busy !== null} onClick={() => connect(folder, false)}>
+                <button type="button" className="button success" disabled={busy !== null} onClick={() => connect(folder, false)}>
                   <Waits on={busy === folder.path && !moving} failed={!!error}>Connect</Waits>
                 </button>
                 {!folder.under_root && root && (
-                  <button type="button" className="button small" disabled={busy !== null} onClick={() => connect(folder, true)}>
+                  <button type="button" className="button" disabled={busy !== null} onClick={() => connect(folder, true)}>
                     <Waits on={busy === folder.path && moving} failed={!!error}>{`Move into ${root}`}</Waits>
                   </button>
                 )}
@@ -372,8 +372,8 @@ export function ProjectsRootDialog({ machine, path, onClose }: { machine: string
   return (
     <Dialog title="Projects folder" sub={`on ${name}`} onClose={onClose} onSubmit={save} footer={(close) => (
       <>
-        <button type="button" className="button medium" onClick={close}>Cancel</button>
-        <button type="submit" className="button medium success" disabled={busy || !folder.trim()}><Waits on={busy} failed={!!error}>Save</Waits></button>
+        <button type="button" className="button" onClick={close}>Cancel</button>
+        <button type="submit" className="button success" disabled={busy || !folder.trim()}><Waits on={busy} failed={!!error}>Save</Waits></button>
       </>
     )}>
       <label className="field">

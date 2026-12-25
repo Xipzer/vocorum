@@ -738,7 +738,7 @@ function AccountPage({ state }: { state: HubState }) {
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
-              <PressButton className="button medium soft-danger" onPress={() => setAvatar(null)}>Remove</PressButton>
+              <PressButton className="button soft-danger" onPress={() => setAvatar(null)}>Remove</PressButton>
             )}
             <ImagePicker label={me?.avatar ? 'Change avatar' : 'Upload avatar'} onPick={upload} />
           </div>
@@ -748,10 +748,10 @@ function AccountPage({ state }: { state: HubState }) {
           <div className="settings-actions">
             <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
             {color !== null && color !== current && (
-              <PressButton className="button medium success" onPress={() => setNameColour(color)}>Save colour</PressButton>
+              <PressButton className="button success" onPress={() => setNameColour(color)}>Save colour</PressButton>
             )}
             {current && (
-              <PressButton className="button medium" onPress={() => setNameColour(null)}>Reset</PressButton>
+              <PressButton className="button" onPress={() => setNameColour(null)}>Reset</PressButton>
             )}
           </div>
         </Item>
@@ -906,7 +906,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
             onSave={(v) => saveDeviceName(d.id, v, d.current)}
             onSaved={dismiss}
           />
-          <button className="button medium" onClick={() => setRenaming(null)}>
+          <button className="button" onClick={() => setRenaming(null)}>
             Cancel
           </button>
         </div>
@@ -926,10 +926,10 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           {/* Open access signs in again at once, and finds this row by its name. */}
           {!d.open && (
             <div className="settings-actions">
-              <button className="button small" disabled={busy} onClick={() => { dismiss(); setRenaming(d.id) }}>
+              <button className="button" disabled={busy} onClick={() => { dismiss(); setRenaming(d.id) }}>
                 Rename
               </button>
-              <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
+              <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
                 Sign out
               </button>
             </div>
@@ -958,7 +958,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
             <Confirm text={`Sign out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Sign out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
           ) : (
             <div className="settings-actions">
-              <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
+              <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
                 Sign out of all other devices
               </button>
             </div>
@@ -1016,7 +1016,7 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
                   <div className="settings-label">{scope.name}</div>
                   <div className="settings-item-note">{[scope.where, s.level ? LEVEL_TEXT[s.level] : null, mutedText(s.muted_until)].filter(Boolean).join(' · ')}</div>
                 </div>
-                <button className="button small" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
+                <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
                   Reset
                 </button>
               </div>
@@ -1051,7 +1051,7 @@ function PushGroup({ state }: { state: HubState }) {
       </Item>
       {on && (
         <Item label="Test">
-          <button className="button medium" onClick={() => void feedback.run(async () => {
+          <button className="button" onClick={() => void feedback.run(async () => {
             const r = await api.pushTest()
             if (!r.sent) throw new Error('The test could not be delivered.')
           }, 'Test sent to this device.')}>
@@ -1156,11 +1156,11 @@ function Wallpaper() {
         }} />
         <div className="settings-actions">
           {picture && (
-            <button className="button medium soft-danger" onClick={() => void feedback.run(removeWallpaper)}>
+            <button className="button soft-danger" onClick={() => void feedback.run(removeWallpaper)}>
               Remove
             </button>
           )}
-          <button className="button medium" onClick={() => file.current?.click()}>
+          <button className="button" onClick={() => file.current?.click()}>
             {picture ? 'Change picture' : 'Choose picture'}
           </button>
         </div>
@@ -1243,7 +1243,7 @@ function AppearancePage() {
             items={[{ id: '', label: 'None', fill: 'var(--bg-2)' }, ...colourThemes.map((g) => ({ id: g.id, label: g.label, fill: g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }))]} />
         )}
       </Group>
-      <Group title="Accent colour" note={accent === null ? 'Follows the theme.' : 'The same in every theme.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
+      <Group title="Accent colour" note={accent === null ? 'Follows the theme.' : 'The same in every theme.'} action={accent !== null ? <button className="button" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
         <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
           {ACCENT_SWATCHES.map(({ id, name, hex }) => (
             <button key={id} type="button" role="radio" aria-checked={ringed === id} aria-label={name} title={name} className={`accent-swatch${ringed === id ? ' on' : ''}`} style={{ '--swatch': hex } as CSSProperties} onClick={() => (pick(id), setCustomOpen(false))} />
@@ -1268,7 +1268,7 @@ function AppearancePage() {
       <Group title="Activity colours" note="An agent at work, and one that waits for you.">
         <div className="activity-sets" role="radiogroup" aria-label="Activity colours">
           {([null, ...Object.keys(ACTIVITY_PAIRS)] as Array<ActivityPair | null>).map((pair) => (
-            <button key={pair ?? ''} type="button" role="radio" aria-checked={activity === pair} className={`activity-set${activity === pair ? ' on' : ''}`} onClick={() => (setActivity(pair), saveActivityPair(pair))}>
+            <button key={pair ?? ''} type="button" role="radio" aria-checked={activity === pair} className={`button activity-set${activity === pair ? ' on' : ''}`} onClick={() => (setActivity(pair), saveActivityPair(pair))}>
               <span className="activity-pair" data-pair={pair ?? 'usual'} aria-hidden="true"><i /><i /></span>
               {pair ? ACTIVITY_PAIRS[pair] : 'Default'}
             </button>
@@ -1301,7 +1301,7 @@ function AppearancePage() {
       <Group title="Layout">
         {/* A phone has no columns to widen or fold. */}
         {!phone && <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}.`}>
-          <button className="button medium" onClick={resetColumns}>
+          <button className="button" onClick={resetColumns}>
             Reset
           </button>
         </Item>}
@@ -1479,7 +1479,7 @@ function UseRecording({ state, onLeave }: { state: HubState; onLeave: () => void
         }, 'What was recorded is erased.')} />
       ) : (
         <Item label="Erase what was recorded">
-          <button className="button small soft-danger" onClick={() => setErasing(true)}>
+          <button className="button soft-danger" onClick={() => setErasing(true)}>
             Erase
           </button>
         </Item>
@@ -1542,7 +1542,7 @@ function LinkPreviews({ state }: { state: HubState }) {
       )}
       {notesHidden && (
         <Item label="Notes on previews" note="The small i on previews is hidden on this device.">
-          <button className="button small" onClick={() => (showPreviewInfoAgain(), setNotesHidden(false))}>
+          <button className="button" onClick={() => (showPreviewInfoAgain(), setNotesHidden(false))}>
             Show again
           </button>
         </Item>
@@ -1607,9 +1607,9 @@ function ServerPage({ state }: { state: HubState }) {
           </div>
           <div className="settings-actions">
             {guild.icon && allowed && (
-              <PressButton className="button small soft-danger" onPress={() => setIcon(null)}>Remove</PressButton>
+              <PressButton className="button soft-danger" onPress={() => setIcon(null)}>Remove</PressButton>
             )}
-            <ImagePicker label={guild.icon ? 'Change icon' : 'Upload icon'} onPick={upload} disabled={!allowed} size="small" />
+            <ImagePicker label={guild.icon ? 'Change icon' : 'Upload icon'} onPick={upload} disabled={!allowed} />
           </div>
         </div>
         <Feedback text={icon.text} />
@@ -1685,10 +1685,10 @@ function ChannelsPage({ state }: { state: HubState }) {
         note={`Channels and categories in ${guild.name}.`}
         action={(
           <>
-            <button className="button small" onClick={() => setCreating('category')}>
+            <button className="button" onClick={() => setCreating('category')}>
               {W.createCategory}
             </button>
-            <button className="button small success" onClick={() => setCreating('channel')}>
+            <button className="button success" onClick={() => setCreating('channel')}>
               {W.createChannel}
             </button>
           </>
@@ -1732,7 +1732,7 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
     <>
       <Item label={muted ?? 'Not muted'}>
         {muted ? (
-          <button className="button medium" onClick={() => set(null)}>
+          <button className="button" onClick={() => set(null)}>
             Unmute
           </button>
         ) : (
@@ -2487,7 +2487,7 @@ function ArchivePage({ channel }: { channel: Channel }) {
     <Page title="Archive">
       <Group title="This thread" note="An archived thread comes back when someone posts.">
         <Item label={archived ? 'Archived' : 'Active'}>
-          <PressButton className="button medium" onPress={() => feedback.run(() => orNotDone(api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
+          <PressButton className="button" onPress={() => feedback.run(() => orNotDone(api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
             {archived ? 'Unarchive' : 'Archive now'}
           </PressButton>
         </Item>
@@ -2537,7 +2537,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
         </label>
         <Feedback text={feedback.text} />
         <div className="settings-actions">
-          <button className="button medium danger" disabled={typed !== name} aria-disabled={deleting.on || undefined} onClick={remove}>
+          <button className="button danger" disabled={typed !== name} aria-disabled={deleting.on || undefined} onClick={remove}>
             <Waits on={deleting.on} failed={deleting.failed}>{title}</Waits>
           </button>
         </div>

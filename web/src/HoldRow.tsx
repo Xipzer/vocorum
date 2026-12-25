@@ -169,8 +169,8 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
     {desktop && list.length > 0 && <div className="hold-row-inline" data-row-action="" role="group" aria-label={asking?.confirm?.title ?? label}>
       {asking?.confirm ? <>
         <span className="hold-row-question">{asking.confirm.title}</span>
-        <button type="button" className="button small" onClick={e => fresh(e) && setAskingId(undefined)}>Cancel</button>
-        <button type="button" className="button small danger" onClick={e => fresh(e) && choose(asking)}>{asking.confirm.label}</button>
+        <button type="button" className="button" onClick={e => fresh(e) && setAskingId(undefined)}>Cancel</button>
+        <button type="button" className="button danger" onClick={e => fresh(e) && choose(asking)}>{asking.confirm.label}</button>
       </> : list.map(a => (
         <button key={a.id} type="button" className={`icon-button${a.tone === 'destructive' ? ' danger' : ''}`} data-action={a.id} disabled={a.disabled}
           aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={() => choose(a)}>

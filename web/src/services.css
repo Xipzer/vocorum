@@ -54,15 +54,17 @@ span.service-filter { display: flex; align-items: center; }
 .service-row .result-where { display: block; padding-left: 16px; color: var(--text-faint); font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
 .db-card > .service-row + .service-row { box-shadow: inset 0 1px 0 var(--line-raised); }
 /* One that is broken. */
-.service-broken { display: flex; align-items: center; gap: 4px; padding-right: 10px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
+.service-broken { display: flex; align-items: center; gap: 4px; padding-right: 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
 .service-broken > .service-row { flex: 1; padding-block: 11px; }
 .service-broken .service-line > b { font-weight: 600; }
+/* When it failed gives way before its name, down to its first word. */
+.service-broken .service-meta { flex: 0 1000 auto; min-width: 5em; overflow: hidden; text-overflow: ellipsis; }
 /* A one-off is called by its whole command: two lines here, all of it on its page. */
 .service-why, .service-broken .service-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 0 16px; overflow-wrap: anywhere; }
 .service-why { color: var(--text); }
 .service-broken .service-about { white-space: normal; }
 .service-does { flex: none; display: flex; align-items: center; gap: 4px; }
-.service-does .button { flex: none; height: 28px; font: 500 13px/18px var(--font); padding: 0 10px; background: var(--fill-control-hover); }
+.service-does .button { flex: none; background: var(--fill-control-hover); }
 .service-does .service-do { width: 32px; padding: 0; background: none; color: var(--text-muted); }
 .service-does .service-do > span { display: none; }
 @media (hover: hover) { .service-does .service-do:hover { background: var(--fill-hover); color: var(--text-strong); } }
@@ -75,7 +77,6 @@ span.service-filter { display: flex; align-items: center; }
 .service-detail .status-rows { margin-top: 8px; }
 .service-detail .status-row > span { min-width: 0; overflow-wrap: anywhere; }
 .service-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.service-actions > .button { height: 32px; padding: 0 12px; font: 500 13px/18px var(--font); }
 .service-actions > .button:not(.success, .ask-agent) > svg { color: var(--text-muted); }
 .service-actions > .ask-agent { margin-left: auto; background: var(--fill-control-hover); }
 @media (hover: hover) { .service-actions > .button:not(.success):hover:not(:disabled) { background: var(--fill-press); } }
@@ -115,9 +116,8 @@ span.service-filter { display: flex; align-items: center; }
   .service-broken:not([data-only]) { flex-direction: column; align-items: stretch; gap: 0; padding: 0 12px 12px; }
   .service-broken:not([data-only]) > .service-row { padding: 11px 0 9px; }
   .service-broken:not([data-only]) .service-does { gap: 8px; flex-direction: row-reverse; }
-  .service-broken:not([data-only]) .service-does > .button { flex: 1 1 0; width: auto; height: 36px; padding: 0 10px; gap: 6px; background: var(--fill-control-hover); color: var(--text-strong); }
+  .service-broken:not([data-only]) .service-does > .button { flex: 1 1 0; width: auto; padding: 0 var(--button-pad); background: var(--fill-control-hover); color: var(--text-strong); }
   .service-does .service-do > span { display: inline; }
-  .service-broken[data-only] .service-does > .button { height: 36px; }
   .service-why, .service-broken .service-about { margin-left: 0; }
-  .service-actions > .button { flex: 1 1 0; height: 40px; margin: 0; padding: 0 8px; }
+  .service-actions > .button { flex: 1 1 0; margin: 0; padding: 0 8px; }
 }

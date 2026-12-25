@@ -62,11 +62,10 @@
 .agent-context:has(.button) { grid-template-columns: 1fr auto auto; }
 .agent-context .usage-bar { grid-column: 1 / -1; }
 .agent-context .agent-value { max-width: none; }
-.agent-card .button { flex: none; height: 28px; padding: 0 10px; font-size: var(--fs-small); }
+.agent-card .button { flex: none; }
 /* A finger has more room, and needs it. */
 @media (pointer: coarse) {
   .agent-now { margin-top: 14px; }
-  .agent-card .button { height: 44px; padding: 0 14px; }
 }
 @media (hover: hover) {
   button.agent-row:hover { background: var(--hover); }

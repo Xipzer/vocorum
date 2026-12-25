@@ -198,7 +198,7 @@ test.skipIf(!ready)('phone: a machine is told by its colour, a tap picks, and no
     expect(await chip(p, 'Laptop').locator('i').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(await colour(row(p, 'build finished')))
     await row(p, 'gave up').tap()
     const bar = panel(p).locator('.log-picked')
-    for (const b of await bar.locator('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    for (const b of await bar.locator('.button').all()) expect((await b.boundingBox())!.height).toBe(32)
     expect(await panel(p).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     expect(await panel(p).getByRole('log').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   } finally { await p.context().close() }

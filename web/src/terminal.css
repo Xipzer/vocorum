@@ -16,10 +16,8 @@
 .tm-bar.ended { background: var(--fill-control-hover); color: var(--text); }
 .tm-bar.ended > b { color: var(--text-strong); }
 :root { --shell-red: #d22d39; --shell-red-press: #96202a; }
-.tm-end { position: relative; flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-control); background: var(--shell-red-press); color: #fff; font: 600 13px/18px var(--font); }
-@media (hover: hover) { .tm-end:hover { background: color-mix(in srgb, var(--shell-red-press) 80%, #000); } }
+.tm-end { --button-fill: var(--shell-red-press); --button-fill-hover: color-mix(in srgb, var(--shell-red-press) 80%, #000); --button-fill-press: var(--button-fill-hover); flex: none; color: #fff; }
 .tm-end:focus-visible, .shell-mark-where:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-@media (pointer: coarse) { .tm-end::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; } }
 
 .tm-screen { flex: 1; min-height: 0; padding: 12px 4px 0 16px; background: var(--code-bg, var(--bg-3)); }
 .tm-host { width: 100%; height: 100%; }
@@ -76,13 +74,12 @@ html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h)
   html[data-side-collapsed='true'] .sidebar > .shell-mark { right: auto; width: 56px; height: auto; flex-direction: column; gap: 4px; padding: 6px 4px; }
   html[data-side-collapsed='true'] .sidebar > .shell-mark .shell-mark-where { align-self: stretch; justify-content: center; flex: none; height: 28px; }
   html[data-side-collapsed='true'] .sidebar > .shell-mark .shell-mark-where > span { display: none; }
-  html[data-side-collapsed='true'] .sidebar > .shell-mark .tm-end { padding: 0 6px; font-size: 12px; }
+  html[data-side-collapsed='true'] .sidebar > .shell-mark .tm-end { padding: 0 2px; }
 }
 
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .terminal-page.live > .chat-header { background: var(--shell-red); color: #fff; border-bottom-color: transparent; }
   .terminal-page.live > .chat-header :is(.chat-title, .chat-sub, .icon-button, .tm-left) { color: #fff; }
-  .terminal-page.live > .chat-header .tm-end { height: 34px; padding: 0 14px; font-size: 14px; }
   .tm-screen { padding: 8px 0 0 12px; }
   .tm-setup { padding: 16px 16px 32px; }
   .tm-machine { padding: 14px 12px; }

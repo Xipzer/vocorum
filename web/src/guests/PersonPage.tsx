@@ -90,7 +90,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   // It stays until he leaves it: closed, Undo would have no place.
   if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
   if (!person || person === 'gone') return (
-    <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <button type="button" className="button medium" onClick={close}>Close</button>}>
+    <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <button type="button" className="button" onClick={close}>Close</button>}>
       {person === null ? <LoadingMark /> : person === false ? <NotLoaded retry={again}>The hub did not answer.</NotLoaded> : <p>This person is no longer here.</p>}
     </Dialog>
   )
@@ -105,9 +105,9 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
       </span>
     }>
       <div className="person-does">
-        {guest && <button type="button" className="button medium primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {name}{talking && ' (ends your call)'}</button>}
-        {guest && <button type="button" className="button medium" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
-        <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
+        {guest && <button type="button" className="button primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {name}{talking && ' (ends your call)'}</button>}
+        {guest && <button type="button" className="button" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
+        <button type="button" className="button soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>
       {stillOn !== null && <Confirm text={`${name} is signed in on ${count(stillOn, 'device')}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onConfirm={() => void make(true)} onCancel={() => setStillOn(null)} />}
       {making === null && <FormError>There is no new code. Try again.</FormError>}
@@ -136,7 +136,7 @@ function New({ id, later, onDone }: { id: string; later: Later[]; onDone: () => 
     setAsked(null)
   }
   const press = (key: string, rows: Later[], yes: boolean, words: string, of?: string) => (
-    <button type="button" className="button small" aria-label={of && `${words}: ${of}`} disabled={asked !== null} onClick={() => void answer(key, rows, yes)}><Waits on={asked === key} failed={null}>{words}</Waits></button>
+    <button type="button" className="button" aria-label={of && `${words}: ${of}`} disabled={asked !== null} onClick={() => void answer(key, rows, yes)}><Waits on={asked === key} failed={null}>{words}</Waits></button>
   )
   return (
     <section className="person-new" aria-label="New since then" {...focusHome}>
@@ -220,7 +220,7 @@ function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: 
         <Icon name={KIND[s.kind]} size={18} />
         {kept ? <Stopped name={s.name} kept={kept} onOver={onOver} /> : <>
           {items ? <button type="button" className="person-more" aria-expanded={open} onClick={() => setOpen(!open)}><span>{said}</span><Icon name="chevron" size={16} /></button> : <span>{said}</span>}
-          <button type="button" className="button small" aria-label={`Stop sharing: ${s.name}`} disabled={busy} onClick={onStop}><Waits on={busy} failed={null}>Stop sharing</Waits></button>
+          <button type="button" className="button" aria-label={`Stop sharing: ${s.name}`} disabled={busy} onClick={onStop}><Waits on={busy} failed={null}>Stop sharing</Waits></button>
         </>}
       </div>
       {failed && <FormError>{s.name} is still shared. Try again.</FormError>}
@@ -241,7 +241,7 @@ function Items({ share, items, read, onLast }: { share: string; items: { id: str
             <div className="person-row">
               {k ? <Stopped name={i.name} kept={k} onOver={() => void over(i.id)} /> : <>
                 <span><b>{i.name}</b></span>
-                <button type="button" className="button small" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
+                <button type="button" className="button" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
               </>}
             </div>
             {failed.has(i.id) && <FormError>{i.name} is still shared. Try again.</FormError>}
@@ -260,6 +260,6 @@ function Stopped<T>({ name, kept, onOver }: { name: string; kept: Kept<T>; onOve
   useEffect(() => { if (undo === 'done' || (undo === null && !notBack)) onOver() }, [undo, notBack])
   return <>
     <span role="status"><b>{name}</b><small>{notBack ? (undo ? 'That was not undone. Try again.' : 'That could not be undone. Share it again.') : 'No longer shared'}</small></span>
-    {undo !== null && <button ref={button} type="button" className="button small" aria-label={`Undo: ${name}`} disabled={undo !== 'may'} onClick={() => void back()}>Undo</button>}
+    {undo !== null && <button ref={button} type="button" className="button" aria-label={`Undo: ${name}`} disabled={undo !== 'may'} onClick={() => void back()}>Undo</button>}
   </>
 }

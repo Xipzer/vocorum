@@ -368,7 +368,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
         >
           {emojiButton(emoji, null, 'Emoji for the new tag')}
           <input className="settings-input" aria-label="New tag name" placeholder="Tag name" maxLength={20} readOnly={adding} value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="button medium" disabled={!name.trim() || adding}>
+          <button type="submit" className="button" disabled={!name.trim() || adding}>
             Add tag
           </button>
         </form>

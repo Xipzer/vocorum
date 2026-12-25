@@ -39,7 +39,6 @@
 @container dm-head (max-width: 208px) {
   .dm-desktop-head .button {
     padding-inline: 4px;
-    font-size: 13px;
   }
 }
 /* A phone's Messages head, as Discord's iPhone one (2130/010): under the title a 32 square Search,

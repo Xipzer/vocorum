@@ -268,7 +268,7 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
       document.removeEventListener('visibilitychange', check)
     }
   }, [code, expires])
-  if (expired === expires || !(Date.now() < expires)) return <div className="settings-item-note" role="status">{onAnew ? <>The code expired. <button type="button" className="button small" onClick={onAnew}>New code</button></> : 'This code expired. Make a new one in Members.'}</div>
+  if (expired === expires || !(Date.now() < expires)) return <div className="settings-item-note" role="status">{onAnew ? <>The code expired. <button type="button" className="button" onClick={onAnew}>New code</button></> : 'This code expired. Make a new one in Members.'}</div>
   const begin = () => {
     const id = ++attempt.current
     return () => id === attempt.current && Date.now() < expires && !!card.current?.isConnected &&
@@ -288,13 +288,13 @@ export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: s
       {link && <QrCode text={link} />}
       <div className="settings-code-row">
         <code aria-label="Pairing code">{code}</code>
-        <button className="button small" onClick={() => void copy(code)}>
+        <button className="button" onClick={() => void copy(code)}>
           <Icon name="copy" size={16} /> Copy
         </button>
       </div>
       {link && <div className="action-row">
-        {typeof navigator.share === 'function' && <button className="button small" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
-        <button className="button small" onClick={() => void copy(link)}><Icon name="link" size={16} /> Copy link</button>
+        {typeof navigator.share === 'function' && <button className="button" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
+        <button className="button" onClick={() => void copy(link)}><Icon name="link" size={16} /> Copy link</button>
       </div>}
       <div className="settings-item-note">{link ? <>For {to}, until {fmtTime(expires)}.{ways && ` Hub: ${ways.hub.short}.`}</> : ONLY_HERE}</div>
     </div>
@@ -307,7 +307,7 @@ export function NewCode({ who }: { who: { id: string; name: string } }) {
   const feedback = useFeedback()
   const make = () => void feedback.run(async () => setCode(await api.welcome(who.id)))
   return code ? <CodeCard code={code.code} expires={code.expires_at} ways={code.ways} to={who.name} onAnew={make} />
-    : <><button type="button" className="button small" onClick={make}>New sign-in code</button><Feedback text={feedback.text} /></>
+    : <><button type="button" className="button" onClick={make}>New sign-in code</button><Feedback text={feedback.text} /></>
 }
 
 // --- roles
@@ -387,7 +387,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
                     <div className="settings-label">{nameOf(user(m.user_id))}</div>
                   </div>
                   {editable && ctx.reachable(m) && (
-                    <button className="button small soft-danger" disabled={ctx.sendingRoles(m)} onClick={() => setHolder(m, false)}>
+                    <button className="button soft-danger" disabled={ctx.sendingRoles(m)} onClick={() => setHolder(m, false)}>
                       Remove
                     </button>
                   )}
@@ -414,7 +414,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
             {deleting ? (
               <Confirm text={`Delete ${role.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
             ) : (
-              <button className="button medium soft-danger" onClick={() => setDeleting(role)}>
+              <button className="button soft-danger" onClick={() => setDeleting(role)}>
                 Delete role
               </button>
             )}
@@ -568,7 +568,7 @@ export function RolesPage({ state }: { state: HubState }) {
       <Group
         note="You can manage the roles below your own highest role."
         action={
-          <button className="button small success" disabled={!writable} onClick={() => create()}>
+          <button className="button success" disabled={!writable} onClick={() => create()}>
             Create role
           </button>
         }
@@ -795,7 +795,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
       title="Invite a person"
       note={`A new account on this hub, with a pairing code for their first device.`}
       action={!open && (
-        <button className="button small success" aria-label="Invite a person" disabled={busy || ctx.checking} onClick={() => {
+        <button className="button success" aria-label="Invite a person" disabled={busy || ctx.checking} onClick={() => {
           if (current()) openForm()
         }}>
           Invite
@@ -826,10 +826,10 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
           <Feedback text={feedback.text} />
           {known && <p className="settings-item-note" role="status">You invited {known.name} before.</p>}
           <div className="settings-actions">
-            <button type="button" className="button medium" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
+            <button type="button" className="button" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
               Cancel
             </button>
-            <button type="submit" className="button medium success" disabled={busy || ctx.checking || username.trim().length < 2}>
+            <button type="submit" className="button success" disabled={busy || ctx.checking || username.trim().length < 2}>
               <Waits on={busy} failed={feedback.text?.ok === false}>{known ? 'Invite again' : 'Create invite'}</Waits>
             </button>
           </div>
@@ -987,7 +987,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : user?.username}</div>
         </div>
         {canWelcome && !welcome && (
-          <button className="button small" disabled={welcoming} onClick={() => sendCode()}>
+          <button className="button" disabled={welcoming} onClick={() => sendCode()}>
             Welcome
           </button>
         )}
@@ -1188,7 +1188,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
         <ReadersRows id={channel.id} />
         <Group note={`Threads follow the permissions of ${parent ? `#${parent.name}` : 'their channel'}.`}>
           {parent && (
-            <button className="button medium" onClick={() => sessionActions.channelSettings?.(parent.id, 'permissions')}>
+            <button className="button" onClick={() => sessionActions.channelSettings?.(parent.id, 'permissions')}>
               Open #{parent.name} permissions
             </button>
           )}
@@ -1344,7 +1344,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
         {!matches && (review && review.current() && editable ? <>
           {changes()}
           <Confirm text={`Replace all overrides on #${channel.name}? Removing a denial can give people access to this channel and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
-        </> : <button className="button medium" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
+        </> : <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
       </Group>}
       <Group>
         <Item label="Private channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only the roles and members you pick can see this channel.'}>
@@ -1391,7 +1391,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
             <div className="settings-overwrite-head">
               <span className="settings-heading">{label(target)}</span>
               {scope.reachable(target) && target.id !== guildId && (
-                <button className="button small soft-danger" disabled={!scope.editable || !scope.grant(deny)} aria-disabled={!editable || undefined} onClick={() => run(async () => {
+                <button className="button soft-danger" disabled={!scope.editable || !scope.grant(deny)} aria-disabled={!editable || undefined} onClick={() => run(async () => {
                   await write(target, null)
                 })}>
                   Remove
@@ -1434,7 +1434,7 @@ function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: 
         <Item key={label} label={label} note={<code>{value}</code>} />
       ))}
       <Item label="Pairing link" note="For Advanced setup on the new device.">
-        <button className="button small" onClick={onCopy}>
+        <button className="button" onClick={onCopy}>
           <Icon name="copy" size={16} />
           {copied ? 'Copied' : 'Copy'}
         </button>
@@ -1448,7 +1448,7 @@ function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: 
           }}
         >
           <input className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-label="Device name" onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="button small" disabled={!name.trim()}>
+          <button type="submit" className="button" disabled={!name.trim()}>
             Use this name
           </button>
         </form>
@@ -1479,7 +1479,7 @@ function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
       <p>To use the app on this computer, download it, open it, then press Open in app.{system === 'darwin' ? `${mine.length > 1 ? ' Not sure which Mac? About This Mac says Chip for Apple Silicon, Processor for Intel.' : ''} If macOS says it cannot check the app: System Settings, Privacy and Security, Open Anyway.` : system === 'windows' ? ' If Windows says it protected your PC: More info, then Run anyway.' : ''}</p>
       <div className="settings-add-actions">
         {mine.map((i) => (
-          <a key={i.file} className="button small" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
+          <a key={i.file} className="button" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
             {downloadLabel(i.platform, i.file)}
           </a>
         ))}
@@ -1526,15 +1526,15 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
       </p>
       <div className="settings-add-actions">
         {at.network && native ? (
-          <a className="button small success" href={`${at.browser}/#/settings/add-device`} target="_blank" rel="noreferrer noopener">
+          <a className="button success" href={`${at.browser}/#/settings/add-device`} target="_blank" rel="noreferrer noopener">
             Open in browser <Icon name="external" size={16} />
           </a>
         ) : at.network ? (
-          <button className="button small success" disabled={opening} onClick={open}>
+          <button className="button success" disabled={opening} onClick={open}>
             <Waits on={opening} failed={!!wrong}>Let my devices connect</Waits>
           </button>
         ) : (
-          <a className="button small success" href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">
+          <a className="button success" href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">
             Get Tailscale <Icon name="external" size={16} />
           </a>
         )}
@@ -1556,7 +1556,7 @@ function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; do
         <>
           <ThisComputerApp downloads={downloads} />
           <div className="settings-add-actions">
-            <a className="button small" href={link}>
+            <a className="button" href={link}>
               Open in app
             </a>
           </div>
@@ -1654,7 +1654,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
             {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
             <div className="settings-add-actions">
               {!native && code.app_link && (
-                <a className="button small" href={code.app_link}>
+                <a className="button" href={code.app_link}>
                   Open in app
                 </a>
               )}
@@ -1674,11 +1674,11 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
         {!code && (added || made || feedback.text) && (
           <div className="settings-add-actions">
             {!added && (
-              <button className="button small success" disabled={making} onClick={() => start(name.trim())}>
+              <button className="button success" disabled={making} onClick={() => start(name.trim())}>
                 <Waits on={making} failed={!!feedback.text}>New code</Waits>
               </button>
             )}
-            <button className="button small" onClick={inline.onClose}>
+            <button className="button" onClick={inline.onClose}>
               Done
             </button>
           </div>
@@ -1691,7 +1691,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
       title="Add a device"
       note={code ? undefined : 'It is signed in as you.'}
       action={!code && (
-        <button className="button small success" aria-label="Add a device" disabled={making} onClick={() => start()}>
+        <button className="button success" aria-label="Add a device" disabled={making} onClick={() => start()}>
           <Waits on={making} failed={!!feedback.text}>Add</Waits>
         </button>
       )}
@@ -1713,7 +1713,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
             {!native && code.app_link && <ThisComputerApp downloads={code.downloads ?? []} />}
             <div className="settings-add-actions">
               {!native && code.app_link && (
-                <a className="button small" href={code.app_link}>
+                <a className="button" href={code.app_link}>
                   Open in app
                 </a>
               )}

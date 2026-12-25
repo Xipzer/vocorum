@@ -106,13 +106,13 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
         <span className="secret-title">{what}</span>
         {!form && (
           <span className="secret-actions">
-            <button type="button" className="button small success" disabled={busy} onClick={() => setForm(true)}>
+            <button type="button" className="button success" disabled={busy} onClick={() => setForm(true)}>
               Move to vault
             </button>
-            <button type="button" className="button small" disabled={busy} onClick={() => void run(() => onSend(text, true))}>
+            <button type="button" className="button" disabled={busy} onClick={() => void run(() => onSend(text, true))}>
               <Waits on={busy && !form} failed={!!error}>{editing ? 'Save anyway' : 'Send anyway'}</Waits>
             </button>
-            <button type="button" className="button small" disabled={busy} onClick={onCancel}>
+            <button type="button" className="button" disabled={busy} onClick={onCancel}>
               Cancel
             </button>
           </span>
@@ -145,10 +145,10 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
             </fieldset>
           )}
           <span className="secret-actions">
-            <button type="submit" className="button small success" disabled={busy || !chosen.length || names.some((n) => !snake(n))}>
+            <button type="submit" className="button success" disabled={busy || !chosen.length || names.some((n) => !snake(n))}>
               <Waits on={busy} failed={!!error}>{editing ? 'Save to vault and edit' : 'Save to vault and send'}</Waits>
             </button>
-            <button type="button" className="button small" disabled={busy} onClick={() => setForm(false)}>
+            <button type="button" className="button" disabled={busy} onClick={() => setForm(false)}>
               Back
             </button>
           </span>

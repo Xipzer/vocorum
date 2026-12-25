@@ -225,13 +225,7 @@ html:not([data-desktop]) {
      the words, 18pt tall as Discord's iPhone app (1943/005), a finger's height to touch. */
   .channel-start .start-edit {
     position: relative;
-    height: auto;
-    min-height: 0;
-    padding: 0;
     gap: 4px;
-    background: none;
-    box-shadow: none;
-    border: 0;
     color: var(--link);
     font: var(--fw-medium) var(--fs-small) / 18px var(--font);
   }

@@ -235,7 +235,8 @@ for (const [name, size] of [['phone', 'phone'], ['ipad', { width: 1024, height: 
   await p.waitForTimeout(500)
   expect(await words.evaluate((el) => el === document.activeElement)).toBe(false)
   for (const r of await rows.all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(name === 'phone' ? 40 : 32)
+  // Send is drawn 32 tall and taken over 44.
+  expect(await go.evaluate((b) => [b.getBoundingClientRect().height, parseFloat(getComputedStyle(b, '::before').height)])).toEqual([32, 44])
   await still(p, `give-card-${name}`)
   await words.tap()
   await p.waitForTimeout(200)

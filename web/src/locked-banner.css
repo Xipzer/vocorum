@@ -18,28 +18,14 @@
 }
 .locked-banner .locked-unlock {
   flex: none;
-  height: 28px;
-  padding: 0 14px;
   background: color-mix(in srgb, var(--backdrop, var(--bg-2)), #fff 8%);
-  color: var(--text-strong);
-  font: var(--fw-semibold) 14px/18px var(--font);
 }
-/* Phone: leave room between the notice and the action. Unlock's touch area
-   reaches beyond the visible button, within the banner. */
+/* Phone: leave room between the notice and the action. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .locked-banner {
     min-height: 70px;
     padding-right: 32px;
     color: var(--text);
     font-size: 15px;
-  }
-  .locked-banner .locked-unlock {
-    position: relative;
-    height: 32px;
-  }
-  .locked-banner .locked-unlock::after {
-    content: '';
-    position: absolute;
-    inset: -6px 0;
   }
 }

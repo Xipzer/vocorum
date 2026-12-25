@@ -114,7 +114,7 @@ export function VoiceNotesGroup() {
   const going = now.state === 'loading'
   const line = lost ? "The hub doesn't answer." : going ? getting(now) : now.state === 'failed' ? `Not working: ${now.why}` : "Those no AI plan listens to are turned into text on the hub's computer. Their recordings stay there."
   return (
-    <Group title="Voice notes" note={line} action={!asked && <button type="button" className="button small" onClick={() => setAsked(true)}>{going ? 'Cancel' : 'Remove'}</button>}>
+    <Group title="Voice notes" note={line} action={!asked && <button type="button" className="button" onClick={() => setAsked(true)}>{going ? 'Cancel' : 'Remove'}</button>}>
       {going && <Bar percent={now.percent} />}
       {asked && <Confirm text="Voice notes then need an AI plan that can listen." action={going ? 'Stop' : 'Remove'} onConfirm={async () => { await feedback.run(() => choose(false)); setAsked(false) }} onCancel={() => setAsked(false)} />}
       <Feedback text={feedback.text} />

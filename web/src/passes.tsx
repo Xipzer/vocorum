@@ -153,11 +153,11 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
       {q.state === 'waits' && q.reason && draft === null && <p className="pass-note">{q.reason === 'unsaid' ? 'This thread doesn’t say it.' : q.reason === 'away' ? 'No model could be reached to answer.' : 'Your agent did not answer. You can ask it again.'}</p>}
       <div className="pass-buttons">
         {draft !== null
-          ? <PressButton key="send" className="button small primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {who}</PressButton>
-          : q.state === 'waits' && <PressButton key="agent" className="button small primary" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
-        {draft === null && <button className="button small" disabled={busy !== null} onClick={() => setText('')}>Answer myself</button>}
-        {text !== null && q.state !== 'draft' && <button className="button small" disabled={busy !== null} onClick={() => setText(null)}>Back</button>}
-        <PressButton className="button small" disabled={beside('decline')} onPress={() => say({ act: 'decline' })}>Don’t answer</PressButton>
+          ? <PressButton key="send" className="button primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {who}</PressButton>
+          : q.state === 'waits' && <PressButton key="agent" className="button primary" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
+        {draft === null && <button className="button" disabled={busy !== null} onClick={() => setText('')}>Answer myself</button>}
+        {text !== null && q.state !== 'draft' && <button className="button" disabled={busy !== null} onClick={() => setText(null)}>Back</button>}
+        <PressButton className="button" disabled={beside('decline')} onPress={() => say({ act: 'decline' })}>Don’t answer</PressButton>
       </div>
     </section>
   )
@@ -219,10 +219,10 @@ export function PassesPage() {
   if (!all.able) return <Page title="Passes"><p className="settings-note">Passes can’t be used on this computer.{all.why && ` ${all.why.replace(/\.$/, '')}.`}</p></Page>
   const used = (p: Pass) => p.kind ? `Lent to ${p.calls}. Today ${Math.ceil((p.used_ms ?? 0) / 60_000)} of ${p.minutes} minutes` : `${p.calls}’s agent, until ${untilTime(p.ends_at)}`
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
-    {!p.ended_at && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
+    {!p.ended_at && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</PressButton>}
   </Item>
   const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${f.owner}’s ${f.name}` : `${f.name}${f.owner ? `, at ${f.owner}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use, whenever it is free. What they send it goes to ${f.owner || 'your friend'}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
-    {f.state !== 'ended' && <PressButton className="button small soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
+    {f.state !== 'ended' && <PressButton className="button soft-danger" onPress={() => feedback.run(() => end(f.id), 'Stopped.')}>Stop</PressButton>}
   </Item>
   return (
     <Page title="Passes">
@@ -231,7 +231,7 @@ export function PassesPage() {
           <Switch label="Passes" checked={all.on} onChange={(on) => feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
         </Item>
         {all.on && all.lends && <Item label={`Lend ${all.lends.name}`} note={`One friend per pass, ${all.lends.minutes} minutes a day, only while you don’t need it. You see how much, not what.`}>
-          <PressButton className="button small secondary" onPress={() => feedback.run(copyModelPass, 'Pass copied. Send it to one friend.')}>Copy pass</PressButton>
+          <PressButton className="button" onPress={() => feedback.run(copyModelPass, 'Pass copied. Send it to one friend.')}>Copy pass</PressButton>
         </Item>}
         <Feedback text={feedback.text} />
       </Group>

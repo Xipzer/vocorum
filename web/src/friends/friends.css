@@ -41,7 +41,6 @@ html[data-access='on'] { --above-self: 64px; }
 .dm-call .voice-tile-name .voice-flag { color: var(--danger-icon); }
 .dm-call .voice-controls { align-self: center; max-width: calc(100% - 32px); padding: 8px; gap: 8px; }
 .dm-call .voice-button { width: 48px; height: 48px; border-radius: 12px; }
-.dm-call .voice-join { height: 48px; padding: 0 24px; border-radius: 12px; }
 /* Not in it yet: his face waits, and breathes. */
 .voice-tile.ringing .avatar { opacity: 0.5; animation: call-rings 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
 @keyframes call-rings { 50% { opacity: 0.9; box-shadow: 0 0 0 6px rgb(var(--tint-rgb) / 0.12); } }

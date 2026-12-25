@@ -51,11 +51,6 @@
   .resume-error-text {
     -webkit-line-clamp: 2;
   }
-  /* The failure row's buttons, on their own row under the sentence, are drawn 36px with a 44pt
-     touch area. */
-  .resume-row:not(.resume-wait) .resume-buttons .button {
-    height: 36px;
-  }
 }
 
 /* A run waiting a minute or more to retry: it does no work until then, so it reads red as a
@@ -124,9 +119,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.resume-buttons .button {
-  padding: 0 14px;
 }
 .resume-select .select {
   margin: 0;

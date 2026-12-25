@@ -509,7 +509,7 @@
   background: currentColor;
 }
 
-/* ===== Buttons */
+/* ===== Buttons: 32 tall on every screen, as the app's. One that stands alone, at a form's foot or over the whole width, is 40. */
 .vk-btn {
   display: inline-flex;
   align-items: center;
@@ -544,8 +544,10 @@
 .vk-btn-go:active:not(:disabled) { background: color-mix(in srgb, var(--vk-success-button), #000 20%); }
 .vk-btn-ghost { background: transparent; color: var(--vk-text); }
 .vk-btn-ghost:hover:not(:disabled) { background: var(--vk-fill-hover); }
-.vk-btn-sm { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 16px; }
-.vk-btn-lg { height: 40px; min-width: 100px; padding: 0 16px; font-size: 16px; line-height: 20px; }
+.vk-btn-lg,
+.vk-btn-block,
+.vk-form > .vk-btn { height: 40px; padding: 0 16px; font-size: 16px; line-height: 20px; }
+.vk-btn-lg { min-width: 100px; }
 .vk-btn-block { display: flex; width: 100%; }
 
 /* ===== Forms */
@@ -789,13 +791,13 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-chart-tip-row { display: flex; align-items: center; gap: 8px; }
 .vk-chart-tip-row > b { margin-left: auto; padding-left: 12px; color: var(--vk-text-strong); font-weight: 600; }
 
-/* Touch screens: every control at least 44px tall, as the app's are on phones. */
+/* Touch screens: a field is 44px tall, as the app's are on phones. A button is drawn as it is and taken over 44 round its middle. */
 @media (pointer: coarse) {
-  /* Wrapping choices use the control size as a minimum instead of a fixed height. */
-  .vk-brief { --vk-control: 44px; }
-  .vk-btn,
-  .vk-btn-sm,
+  :where(.vk-btn) { position: relative; }
+  .vk-btn::after { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)); }
   .vk-btn-lg,
+  .vk-btn-block,
+  .vk-form > .vk-btn { font-size: 14px; line-height: 18px; }
   .vk-input,
   .vk-select,
   :where(.vk) :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], input[type='number'], input[type='password'], input[type='date'], input[type='time'], input[type='datetime-local'], select) {
@@ -864,7 +866,8 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-brief-portrait .vk-brief-shot-open img { width: auto; max-width: 100%; max-height: 480px; margin: 0 auto; border: 1px solid var(--vk-line); border-radius: var(--vk-r-control); }
 .vk-brief-shot figcaption { margin-top: 4px; color: var(--vk-text-muted); font-size: 12px; line-height: 16px; }
 .vk-brief-ask { display: flex; flex-direction: column; gap: 8px; }
-.vk-brief-choice { white-space: normal; text-align: center; min-height: var(--vk-control); height: auto; padding-block: 6px; }
+.vk-brief-choice { max-width: 100%; }
+.vk-brief-choice > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vk-brief-choice[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--vk-text-strong); }
 .vk-brief-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 12px; }
 .vk-brief-free { min-height: 56px; resize: vertical; }
@@ -872,10 +875,7 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
    Change's height once Change has gone (sent), so a Send moves nothing under it. */
 .vk-brief-chosen,
 .vk-brief-skipped { display: none; align-items: center; gap: 8px; flex-wrap: wrap; }
-.vk-brief-chosen { min-height: 24px; }
-@media (pointer: coarse) {
-  .vk-brief-chosen { min-height: 44px; }
-}
+.vk-brief-chosen { min-height: var(--vk-control); }
 .vk-brief-chosen b { color: var(--vk-text-strong); font-weight: 600; overflow-wrap: anywhere; }
 .vk-brief-tick { color: var(--vk-text-muted); font-weight: 700; }
 .vk-brief-item[data-tone='primary'] .vk-brief-tick { color: var(--vk-ok); }
@@ -903,15 +903,12 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-brief-status:empty { display: none; }
 .vk-brief[data-state='sent'] .vk-brief-status { color: var(--vk-ok-text); }
 /* A phone shows the list on request, so the bar does not cover the items. At rest (nothing
-   answered, Review closed) the bar is two short rows: its title, the count and Review, then Send.
-   Review is drawn short and still reached at a finger's height. */
+   answered, Review closed) the bar is two short rows: its title, the count and Review, then Send. */
 @media (max-width: 599px) {
   .vk-brief-bar { gap: 8px; padding: 8px 12px 6px; }
-  .vk-brief-bar .vk-card-head { min-height: 28px; }
+  .vk-brief-bar .vk-card-head { min-height: var(--vk-control); }
   .vk-brief-bar[data-open='false'] .vk-brief-summary { display: none; }
   .vk-brief-bar[data-open='false'][data-rest='true'] .vk-brief-hint { display: none; }
-  .vk-brief-review { position: relative; height: 28px; }
-  .vk-brief-review::after { content: ''; position: absolute; inset: -8px 0; }
   .vk-brief-bar-foot .vk-brief-send { flex: 1 1 100%; }
   .vk-brief-hero h1 { font-size: 22px; line-height: 28px; }
 }

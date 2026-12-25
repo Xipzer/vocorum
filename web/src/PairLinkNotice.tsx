@@ -62,11 +62,11 @@ export function PairLinkHost() {
       onClose={() => setTold(null)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Close
           </button>
           {told.there && told.page && (
-            <button type="button" className="button medium primary" onClick={() => { openOutside(told.page!); close() }}>
+            <button type="button" className="button primary" onClick={() => { openOutside(told.page!); close() }}>
               Open in browser
             </button>
           )}

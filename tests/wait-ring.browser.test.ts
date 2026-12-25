@@ -156,7 +156,7 @@ for (const size of ['desktop', 'phone'] as const)
         expect(Math.abs(on[i]!.ring - on[i - 1]!.ring)).toBeLessThanOrEqual(most)
         expect(Math.abs(on[i]!.words - on[i - 1]!.words)).toBeLessThanOrEqual(most)
         // The ring never runs into the words.
-        expect(on[i]!.words - on[i]!.ring - 18).toBeGreaterThan(3)
+        expect(on[i]!.words - on[i]!.ring - 16).toBeGreaterThan(3)
       }
       expect(seen.at(-1)!.words).toBe(seen[0]!.words)
     } finally { await p.context().close() }

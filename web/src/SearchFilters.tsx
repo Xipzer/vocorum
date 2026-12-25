@@ -70,8 +70,8 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
     if (!incomplete) { onApply(combined); close() }
   }} footer={close => <>
     <button type="button" className="link-button" onClick={() => setDraft({})}>Clear Filters</button>
-    <button type="button" className="button medium" onClick={close}>Cancel</button>
-    <button type="submit" className="button medium primary" disabled={incomplete}>Apply Filters</button>
+    <button type="button" className="button" onClick={close}>Cancel</button>
+    <button type="submit" className="button primary" disabled={incomplete}>Apply Filters</button>
   </>}>
     {field('from', 'From', 'Sent by any of these people', people, 'Select a person', true)}
     {field('in', 'In', 'Sent in any of these channels', channels, 'Select a channel', true)}
@@ -87,7 +87,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
         <input aria-label="Message date" type="date" value={draft[date]?.[0] ?? ''} onChange={e => update(date, [e.target.value])} />
         <button type="button" className="icon-button" aria-label="Remove date" onClick={() => update(date, [])}><Icon name="close" size={16} /></button>
       </div>)}
-      {!selected.includes('during') && selected.length < 2 && <button type="button" className="button medium" data-row-action="" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
+      {!selected.includes('during') && selected.length < 2 && <button type="button" className="button" data-row-action="" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
     </div>
     {advanced && field('author', 'Author Type', 'Who sent the message', [{ value: 'user', label: 'People' }, { value: 'bot', label: 'Bots' }], 'Anyone')}
     {combined.length > 500 && <span className="field-description" role="alert">Shorten the search to 500 characters.</span>}

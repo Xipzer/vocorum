@@ -243,14 +243,14 @@ export function MediaExport() {
   }, [])
   if (coming) {
     const { name, got, total, stop } = coming
-    return <Dialog layer="media-export" title={`Saving ${name}`} onClose={stop} footer={(close) => <button className="button medium" onClick={close}>Cancel</button>}>
+    return <Dialog layer="media-export" title={`Saving ${name}`} onClose={stop} footer={(close) => <button className="button" onClick={close}>Cancel</button>}>
       {total ? `${room(got)} of ${room(total)}` : 'Asking your hub for it'}
       <div className="job-track" role="progressbar" aria-label={`Saving ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={total ? Math.round(got / total * 100) : 0}><i style={{ width: `${total ? got / total * 100 : 0}%` }} /></div>
     </Dialog>
   }
   if (!ready?.valid()) return null
   return <Dialog layer="media-export" title={ready.copy ? 'Copy Image' : 'Save to device'} onClose={() => setReady(null)}
-    footer={<button className="button medium" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>
+    footer={<button className="button" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>
     {ready.copy ? 'Direct copy was unavailable. Choose Copy in the share sheet.' : 'Choose Save Image or Save to Files in the share sheet.'}
   </Dialog>
 }

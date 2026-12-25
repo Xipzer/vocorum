@@ -141,10 +141,10 @@ for (const [name, size] of PHONES) {
     expect(await bar(p).getByRole('button', { name: 'Review' }).isVisible()).toBe(true)
     expect(await bar(p).getByRole('button', { name: 'Send all answers' }).isVisible()).toBe(true)
     expect.soft(await bar(p).locator('.vk-brief-hint').isVisible(), 'the hint at rest').toBe(false)
-    // Review and Send keep a finger's height, though the row is short.
+    // Review and Send are in a finger's reach, though they are drawn short.
     for (const choice of await asking(p, 'accent')) await touchReach(choice)
     await touchReach(bar(p).getByRole('button', { name: 'Review' }))
-    expect((await box(bar(p).getByRole('button', { name: 'Send all answers' }))).height).toBeGreaterThanOrEqual(44)
+    expect((await box(bar(p).getByRole('button', { name: 'Send all answers' }))).height).toBe(40)
 
     // Answered from right above the bar: the hint comes, and the line that replaced the choice is not under it.
     const last = card(p, 'credit').locator('.vk-brief-choice').last()

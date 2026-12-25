@@ -184,7 +184,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       <Group
         note={health ? `${summary} Checked ${ago(health.checked_at)}.` : summary}
         action={
-          <button className="button small" disabled={checking} onClick={() => check(true)}>
+          <button className="button" disabled={checking} onClick={() => check(true)}>
             <Waits on={checking && !!health} failed={!!failed}>Check now</Waits>
           </button>
         }
@@ -212,25 +212,25 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                     </div>
                     {r === machine && mends && connect.button}
                     {r.open && (
-                      <button className="button small" onClick={() => onOpen(r.open!.section)}>
+                      <button className="button" onClick={() => onOpen(r.open!.section)}>
                         {r.open.label}
                       </button>
                     )}
                     {r.ignorable && (
-                      <button className="button small" onClick={() => ignore(r, !r.ignored)}>
+                      <button className="button" onClick={() => ignore(r, !r.ignored)}>
                         {r.ignored ? 'Show again' : 'Ignore'}
                       </button>
                     )}
                     {r.alt && (
-                      <button className="button small" onClick={servers}>
+                      <button className="button" onClick={servers}>
                         {r.alt.label}
                       </button>
                     )}
                     {r.root && !r.ignored && (
-                      <button className="button small" onClick={() => setRoot(r.root!)}>Change folder</button>
+                      <button className="button" onClick={() => setRoot(r.root!)}>Change folder</button>
                     )}
                     {r.run && offered(r.run) && !r.ignored && (
-                      <button className="button small" disabled={running === r.id} onClick={() => run(r)}>
+                      <button className="button" disabled={running === r.id} onClick={() => run(r)}>
                         <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
                       </button>
                     )}

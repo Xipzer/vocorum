@@ -17,7 +17,7 @@ export function FolderSettings({ folder, onClose }: { folder: ServerFolder; onCl
     close()
   }
   return (
-    <Dialog title="Folder Settings" className="folder-settings" onClose={onClose} onSubmit={save} footer={() => <button type="submit" className="button medium success">Done</button>}>
+    <Dialog title="Folder Settings" className="folder-settings" onClose={onClose} onSubmit={save} footer={() => <button type="submit" className="button success">Done</button>}>
       <label className="field">
         <span className="field-label">Folder Name</span>
         <input value={name} maxLength={FOLDER_NAME} autoFocus placeholder={names} onChange={(e) => setName(e.target.value)} />

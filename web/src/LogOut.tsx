@@ -29,10 +29,10 @@ export function LogOutHost() {
       onClose={() => setRequest(null)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button medium danger" onClick={confirm}>
+          <button type="button" className="button danger" onClick={confirm}>
             Log Out
           </button>
         </>

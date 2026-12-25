@@ -23,7 +23,6 @@ const ready = Boolean(executablePath) && fs.existsSync(path.join(webDir, 'index.
 // (size-desktop-captures.md: capture file, then its pixel box there).
 const DISCORD = {
   desktop: {
-    buttonSmall: { height: 32, size: 14, line: 18, weight: 500 }, // H9 / S26 .sizeSmall_9OQtot
     buttonMedium: { height: 40, size: 16, line: 18, weight: 500 }, // H10 / S27 .sizeMedium_9OQtot
     dialog: { width: 442, head: [16, 24, 0, 24], bodyTop: 8, bodySides: 24, foot: [16, 24, 16, 24] }, // H26, P10-P12
     tooltip: { height: 34, size: 14, line: 16, weight: 500 }, // H30, P22, S25 .tooltip_3_v8qp: 16 + 2x8 inside its 1px edge (captures e-04, h-04: 34)
@@ -196,15 +195,13 @@ test.skipIf(!ready)("a computer: buttons, dialogs, the tooltip, menus, the autoc
     atMost(off, 'dialog body left (P11)', body.pad[3]!, d.dialog.bodySides)
     const foot = await measure(p, '.modal .modal-footer')
     foot.pad.forEach((v, i) => atMost(off, `dialog footer padding ${i} (P12)`, v, d.dialog.foot[i]!))
-    const buttons = await p.locator('.modal .modal-footer .button').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { medium: el.classList.contains('medium'), height: r.height, size: parseFloat(s.fontSize), line: parseFloat(s.lineHeight), weight: Number(s.fontWeight) } }))
+    const buttons = await p.locator('.modal .modal-footer .button').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { height: r.height, size: parseFloat(s.fontSize), line: parseFloat(s.lineHeight), weight: Number(s.fontWeight) } }))
     expect(buttons.length).toBeGreaterThan(0)
     for (const b of buttons) {
-      const want = b.medium ? d.buttonMedium : d.buttonSmall
-      const id = b.medium ? 'H10/S27' : 'H9/S26'
-      atMost(off, `button height (${id})`, b.height, want.height)
-      atMost(off, `button size (${id})`, b.size, want.size)
-      atMost(off, `button line (${id})`, b.line, want.line)
-      atMost(off, `button weight (${id})`, b.weight, want.weight)
+      atMost(off, 'button height (H10/S27)', b.height, d.buttonMedium.height)
+      atMost(off, 'button size (H10/S27)', b.size, d.buttonMedium.size)
+      atMost(off, 'button line (H10/S27)', b.line, d.buttonMedium.line)
+      atMost(off, 'button weight (H10/S27)', b.weight, d.buttonMedium.weight)
     }
     await p.keyboard.press('Escape')
     await p.locator('.modal').waitFor({ state: 'detached' })

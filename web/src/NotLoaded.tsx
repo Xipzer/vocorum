@@ -26,7 +26,7 @@ export function NotLoaded({ children, line = false, reads, retry = reads, action
 }) {
   useWhenBack(Boolean(reads), () => reads?.())
   const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: () => retry() }] : []), ...actions]
-  const button = line ? 'link-button' : 'button medium'
+  const button = line ? 'link-button' : 'button'
   const press = (a: ErrorAction) => (e: MouseEvent<HTMLElement>) => a.run(e)
   return (
     <div className={`not-loaded ${line ? 'line' : 'empty'} ${className}`.trim()} role="alert" title={detail} ref={errorSeen} data-row-action="">

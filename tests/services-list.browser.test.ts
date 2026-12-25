@@ -305,7 +305,7 @@ test.skipIf(!ready || engine === 'webkit')('phone: what is broken has its action
   try {
     const does = broken(p, 'price-feed').locator('.service-does button')
     expect((await does.allInnerTexts()).map((t) => t.trim()).sort()).toEqual(['Ask agent', 'Restart'])
-    for (const b of await does.all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    for (const b of await does.all()) expect((await b.boundingBox())!.height).toBe(32)
     await panel(p).getByRole('button', { name: /^shop / }).tap()
     const it = row(p, 'shop-web')
     await it.scrollIntoViewIfNeeded()

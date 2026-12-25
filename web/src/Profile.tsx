@@ -148,7 +148,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   ]
   const buttons = <div className="profile-actions">
     {actions.map((a) => (
-      <button key={a.label} className={`button${desktop && a.go ? ' success' : ''}`} onClick={() => {
+      <button key={a.label} className={`button${!desktop ? ' wide' : a.go ? ' success' : ''}`} onClick={() => {
         const run = () => { if (allowed()) a.run() }
         if (self && !chrome) run()
         else finish(run)

@@ -114,10 +114,6 @@
   gap: 8px;
   margin-top: 16px;
 }
-.profile-actions .button {
-  width: 100%;
-  height: 32px;
-}
 /* A person's card on a computer ends in Discord's message field (capture 06m: 44 tall inside a
    1px edge, radius 8, a shade darker than the card, 16 above its foot). */
 .profile-message {
@@ -161,12 +157,6 @@
 }
 .sheet-layer.phone .profile-body {
   padding: 46px 16px 0;
-}
-.sheet-layer.phone .profile-actions .button {
-  height: var(--button-h);
-  background: var(--fill-control-hover);
-  color: var(--text-strong);
-  border-radius: var(--r-control);
 }
 .sheet-layer.phone .profile-body .panel-tabs {
   margin: 16px -16px 0;

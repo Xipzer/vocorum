@@ -78,11 +78,11 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
             <PasteField className="settings-input" type="password" autoComplete="off" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
             <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
             <div className="settings-actions">
-              <button className="button small" onClick={() => setEditing(false)}>
+              <button className="button" onClick={() => setEditing(false)}>
                 Cancel
               </button>
               <PressButton
-                className="button small success"
+                className="button success"
                 onPress={() =>
                   feedback.run(async () => {
                     onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
@@ -100,13 +100,13 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
       </div>
       {!editing && (
         <div className="settings-actions">
-          {here && <><PressButton className="button small" onPress={() => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value)))}>
+          {here && <><PressButton className="button" onPress={() => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value)))}>
             {shown !== null ? 'Hide' : 'Show'}
           </PressButton>
-          <button className="button small" onClick={() => (setAllowed(secret.machines), setEditing(true))}>
+          <button className="button" onClick={() => (setAllowed(secret.machines), setEditing(true))}>
             Change
           </button></>}
-          <button className="button small soft-danger" onClick={() => setRemoving(true)}>
+          <button className="button soft-danger" onClick={() => setRemoving(true)}>
             Remove
           </button>
         </div>
@@ -135,7 +135,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
         <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
-          <PressButton className="button small success" disabled={!NAME.test(clean) || !value} onPress={add}>
+          <PressButton className="button success" disabled={!NAME.test(clean) || !value} onPress={add}>
             Add
           </PressButton>
         </div>
@@ -169,7 +169,7 @@ export function SecretsPage() {
             <SecretRow key={s.name} secret={s} machines={machines} onChanged={(changed) => (changed ? setSecrets((list) => list?.map((x) => (x.name === changed.name ? changed : x)) ?? null) : load())} />
           ))}
         </div>
-        {!here && !!secrets?.length && <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/secrets" verb="Show or change" className="button small" /></div>}
+        {!here && !!secrets?.length && <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/secrets" verb="Show or change" className="button" /></div>}
       </Group>
       <AddSecret machines={machines} onAdded={load} />
     </Page>

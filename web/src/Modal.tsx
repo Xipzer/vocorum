@@ -181,10 +181,10 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
       onSubmit={() => void submit()}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium success" disabled={busy || invalid}>
+          <button type="submit" className="button success" disabled={busy || invalid}>
             <Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Submit</Waits>
           </button>
         </>

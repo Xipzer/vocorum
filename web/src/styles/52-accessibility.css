@@ -327,11 +327,11 @@ html[data-still],
    ::before is their mark's (the emoji picker's), so this is their ::after. A phone's emoji groups share one row's
    width (32-emoji-picker.css): only the wide layout's stand in a column with gaps. */
 @media (pointer: coarse) {
-  :where(.settings-subnav-item, .accent-swatch, .activity-set, .commands-tab, .vcard-choice) {
+  :where(.settings-subnav-item, .accent-swatch, .commands-tab) {
     position: relative;
     isolation: isolate;
   }
-  :where(.settings-subnav-item, .accent-swatch, .activity-set, .commands-tab, .vcard-choice)::after {
+  :where(.settings-subnav-item, .accent-swatch, .commands-tab)::after {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));

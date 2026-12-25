@@ -317,7 +317,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!e.repeat) go() } }} />
           {speaks && <button type="button" className="icon-button" aria-label="Record voice message" title="Record voice message" onClick={(e) => { wordsHigh.current = e.currentTarget.parentElement!.offsetHeight; setError(null); recorder.start() }}><Icon name="mic" size={20} /></button>}
         </div>}
-        <button type="submit" className="button primary medium" disabled={!to || !(recording || note || words.trim())}>Send</button>
+        <button type="submit" className="button primary" disabled={!to || !(recording || note || words.trim())}>Send</button>
       </div>
       {queue && <p className="give-waits"><Icon name="clock" size={16} />It is working. It gets this when it is done.</p>}
     </form>

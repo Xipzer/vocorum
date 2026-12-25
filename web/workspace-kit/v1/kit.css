@@ -350,7 +350,7 @@
   background: currentColor;
 }
 
-/* ===== Buttons */
+/* ===== Buttons: 32 tall on every screen, as the app's. One that stands alone, at a form's foot or over the whole width, is 40. */
 .vk-btn {
   display: inline-flex;
   align-items: center;
@@ -382,8 +382,10 @@
 .vk-btn-danger:active:not(:disabled) { background: color-mix(in srgb, var(--vk-danger) 76%, black); }
 .vk-btn-ghost { background: transparent; color: var(--vk-text); }
 .vk-btn-ghost:hover:not(:disabled) { background: var(--vk-fill-hover); }
-.vk-btn-sm { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 16px; }
-.vk-btn-lg { height: 40px; min-width: 100px; padding: 0 16px; font-size: 16px; line-height: 20px; }
+.vk-btn-lg,
+.vk-btn-block,
+.vk-form > .vk-btn { height: 40px; padding: 0 16px; font-size: 16px; line-height: 20px; }
+.vk-btn-lg { min-width: 100px; }
 .vk-btn-block { display: flex; width: 100%; }
 
 /* ===== Forms */
@@ -627,11 +629,13 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-chart-tip-row { display: flex; align-items: center; gap: 8px; }
 .vk-chart-tip-row > b { margin-left: auto; padding-left: 12px; color: var(--vk-text-strong); font-weight: 600; }
 
-/* Touch screens: every control at least 44px tall, as the app's are on phones. */
+/* Touch screens: a field is 44px tall, as the app's are on phones. A button is drawn as it is and taken over 44 round its middle. */
 @media (pointer: coarse) {
-  .vk-btn,
-  .vk-btn-sm,
+  :where(.vk-btn) { position: relative; }
+  .vk-btn::after { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)); }
   .vk-btn-lg,
+  .vk-btn-block,
+  .vk-form > .vk-btn { font-size: 14px; line-height: 18px; }
   .vk-input,
   .vk-select,
   :where(.vk) :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], input[type='number'], input[type='password'], input[type='date'], input[type='time'], input[type='datetime-local'], select) {

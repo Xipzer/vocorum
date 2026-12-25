@@ -146,7 +146,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
       />
       {again && (
         <Item label={now.state === 'failed' ? `${NAME[again]} is not working` : 'Its voice can run on the card too'} note={now.state === 'failed' ? undefined : 'It then answers sooner.'}>
-          <button className="button small" onClick={() => ask(again)}>{of(again).download_gb ? 'Download' : 'Try again'}</button>
+          <button className="button" onClick={() => ask(again)}>{of(again).download_gb ? 'Download' : 'Try again'}</button>
         </Item>
       )}
       {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" primary onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><small>By going on you accept the <a href="https://github.com/Xipzer/vocorum/blob/main/docs/talk.md#whose-work-it-runs-on" target="_blank" rel="noreferrer noopener">licences of its makers</a>.</small></Confirm>}

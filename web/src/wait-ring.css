@@ -8,9 +8,9 @@
 .button:is(.primary, .success, .danger) .waits .send-mark, .offline-act .waits > .waits-icon > .send-mark { color: inherit; }
 /* In the middle of the button, whatever else is in it; shove.ts brings it there and takes the words away. Both are cut off
    at the button's edge. */
-.waits-ring { --ring: 18px; position: absolute; inset: 0; width: var(--ring); height: var(--ring); margin: auto; }
+.waits-ring { --ring: 16px; position: absolute; inset: 0; width: var(--ring); height: var(--ring); margin: auto; }
 .waits-ring > .send-mark { display: block; width: var(--ring); height: var(--ring); }
-.button.small .waits-ring { --ring: 16px; }
+:is(.modal-footer > .button, .button.wide) .waits-ring { --ring: 18px; }
 button:has(> .waits[data-shoved]) { overflow: clip; }
 /* It did not work: the button flashes red, quick in and softer out, with the way back of the words. A layer under them,
    by its opacity alone; the button's own colour never changes. A glint at the moment it hits, and

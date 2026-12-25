@@ -230,11 +230,8 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
 .side-panel {
   --backdrop: var(--bg-2);
 }
-/* Buttons: one height (32), 12px sides, Discord's 14/18 medium label (semibold on a phone);
-   secondary is a translucent overlay (not a field); primary darkens. */
+/* A button's fill: secondary is a translucent overlay (not a field); primary darkens. */
 .button {
-  padding: 0 var(--button-pad);
-  font: var(--button-font);
   background: var(--button-fill, var(--fill-control-hover));
 }
 @media (hover: hover) {

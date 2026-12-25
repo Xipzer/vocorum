@@ -96,8 +96,8 @@ export function UpdateCheck() {
   }
   if (!open) return null
   return <Dialog title="Vocorum updates" className="update-check" onClose={() => setOpen(false)} footer={(close) => <>
-    {(!found || !installing) && <button type="button" className="button medium" onClick={close}>{found ? 'Later' : 'Done'}</button>}
-    {found && <button type="button" className="button medium success" autoFocus disabled={installing || checking || status === CHECKING || Boolean(interrupted) || Boolean(updating)} onClick={() => install(close)}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button>}
+    {(!found || !installing) && <button type="button" className="button" onClick={close}>{found ? 'Later' : 'Done'}</button>}
+    {found && <button type="button" className="button success" autoFocus disabled={installing || checking || status === CHECKING || Boolean(interrupted) || Boolean(updating)} onClick={() => install(close)}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button>}
   </>}>
     <div className="update-said">
       {installed && <p>Installed on this device: {installed}</p>}

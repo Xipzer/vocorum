@@ -35,8 +35,6 @@
 .db-spark-line { fill: none; stroke: var(--state); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .db-spark-fill { fill: none; stroke: none; }
 .db-machine-acts { display: flex; flex: none; gap: 4px; margin: 0 -4px 0 auto; }
-.button.db-small { height: 32px; min-height: 0; padding: 0 12px; font: 500 13px/18px var(--font); }
-.button.db-small[aria-pressed='true'] { color: var(--text-strong); }
 .db-quiet { margin: 0; font: 400 12px/16px var(--font); color: var(--text-faint); }
 
 .db-h { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; font: 600 14px/20px var(--font); color: var(--text-strong); }
@@ -102,7 +100,3 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .db-side-foot .link-button { position: relative; display: inline-flex; align-items: center; gap: 2px; padding: 0; }
 .db-side-foot .link-button::before { content: ''; position: absolute; inset: -14px -8px; }
-
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .button.db-small { height: 36px; }
-}

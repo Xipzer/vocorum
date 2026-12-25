@@ -98,8 +98,10 @@ cut-off words show in that strip. The Briefing's answers bar is one.
 `-warn`, `-bad` (`vk-badge-ok`, `vk-pill-warn`, …); add `vk-dot` for a status dot.
 
 **Buttons:** `vk-btn` plus `vk-btn-primary`, `vk-btn-secondary` (the default look),
-`vk-btn-go` (v2 on: green, for approve, confirm and go), `vk-btn-danger` or `vk-btn-ghost`; sizes `vk-btn-sm` (24px), default (32px), `vk-btn-lg` (40px);
-`vk-btn-block` for full width. On touch screens every button and field is at least 44px tall.
+`vk-btn-go` (v2 on: green, for approve, confirm and go), `vk-btn-danger` or `vk-btn-ghost`. Two heights, the
+app's own, on every screen: 32, and 40 for one that stands alone, at the foot of a form (`vk-btn-lg`) or over the
+full width (`vk-btn-block`, or directly in a `vk-form`). `vk-btn-sm` of older pages is 32 as well. Never set a height
+yourself: on touch screens a finger takes each over 44px, which is not drawn. Fields are 44px tall there.
 
 **Forms:** `vk-form` (column of fields), `vk-field` (a `<label>` wrapping `vk-label`, the control
 and an optional `vk-hint`; add `vk-field-error` to mark it wrong), `vk-input`, `vk-select`,

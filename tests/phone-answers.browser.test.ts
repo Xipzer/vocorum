@@ -28,10 +28,10 @@ async function questions(theme = 'vocorum') {
 test.skipIf(!behaviour)('short answers stand side by side, long ones each on a line', async () => {
   const { p, list } = await questions()
   try {
-    const boxes = await list.locator('.ov-choices').evaluateAll((all) => all.map((row) => [...row.querySelectorAll('.button')].map((el) => { const b = el.getBoundingClientRect(); return { top: Math.round(b.top), height: b.height, over: b.right > row.getBoundingClientRect().right + 0.5 || el.scrollWidth > el.clientWidth } })))
+    const boxes = await list.locator('.ov-choices').evaluateAll((all) => all.map((row) => [...row.querySelectorAll('.button')].map((el) => { const b = el.getBoundingClientRect(); return { top: Math.round(b.top), height: b.height, over: b.right > row.getBoundingClientRect().right + 0.5 || el.querySelector('.waits-words')!.getBoundingClientRect().right > b.right - 11.5 } })))
     expect(boxes.map((row) => new Set(row.map((b) => b.top)).size)).toEqual([1, 2, 1])
     expect(boxes.flat().some((b) => b.over)).toBe(false)
-    for (const b of boxes.flat()) expect(b.height).toBeGreaterThanOrEqual(32)
+    for (const b of boxes.flat()) expect(b.height).toBe(32)
   } finally { await p.context().close() }
 }, 60_000)
 for (const theme of ['vocorum', 'light']) test.skipIf(!stills)(`stills: ${theme}`, async () => {

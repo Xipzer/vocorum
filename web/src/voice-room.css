@@ -94,12 +94,8 @@
     padding: 16px;
     border-radius: 16px;
   }
-  .voice-view :is(.voice-button, .voice-join) {
+  .voice-view .voice-button {
     border-radius: 12px;
-  }
-  .voice-view .voice-join {
-    height: 48px;
-    font-size: 14px;
   }
   /* Its glyphs fill about 22pt of the button. */
   .voice-view .voice-button > svg {

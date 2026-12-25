@@ -221,12 +221,12 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
               open={opened.has(r.key) || Boolean(words && r.key === hit && !has(r.text, words))} onOpen={open} />
           ))}
         </div>
-        {away !== null && <button type="button" className="log-new" aria-label={fresh ? undefined : 'To the newest line'} onClick={toEnd}>{fresh > 0 && <span className="num">{fresh} new</span>}<Icon name="arrowDown" size={16} /></button>}
+        {away !== null && <button type="button" className="button primary log-new" aria-label={fresh ? undefined : 'To the newest line'} onClick={toEnd}>{fresh > 0 && <span className="num">{fresh} new</span>}<Icon name="arrowDown" size={16} /></button>}
       </div>}
       {chosen.length > 0 && (
         <div className="log-picked">
           <span className="log-picked-words"><b className="num">{chosen.reduce((n, r) => n + r.lines.length, 0)} {chosen.length === 1 && chosen[0]!.lines.length === 1 ? 'line' : 'lines'}</b><small className="num">{!of && `${where.join(', ')}, `}{clockSeconds(chosen.at(-1)!.at)}</small></span>
-          <button type="button" className="button small" onClick={() => void copyText(chosen.map(inWords).join('\n'))}><Icon name="copy" size={16} /> Copy</button>
+          <button type="button" className="button" onClick={() => void copyText(chosen.map(inWords).join('\n'))}><Icon name="copy" size={16} /> Copy</button>
           <AskButton onAsk={(from) => asking.ask(ask(), from)} />
           <button type="button" className="icon-button" aria-label="Let go of these lines" title="Let go of these lines" onClick={() => setPicked(new Set())}><Icon name="close" size={16} /></button>
         </div>

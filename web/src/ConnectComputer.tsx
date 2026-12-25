@@ -115,9 +115,9 @@ export function useConnectComputer(): Connecting | null {
     bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.saved ?? (local.gotMb ?? 0) / local.ofMb)}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
     button: working && local.here && local.stage === 'install' ? (
-      <PressButton className="button small" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
+      <PressButton className="button" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
     ) : working || !local.here || theirs ? null : (
-      <button type="button" className="button small primary" onClick={() => setAsking(true)}>
+      <button type="button" className="button primary" onClick={() => setAsking(true)}>
         {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
       </button>
     ),

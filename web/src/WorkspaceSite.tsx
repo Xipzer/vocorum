@@ -181,7 +181,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <LitIcon icon="stop" />
         <p>The site has stopped.</p>
         <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. {closed ? `${closed}.` : 'Ask the agent to start it again; the words go into your message box for you to send.'}</p>
-        {!closed && <button className="button medium wsp-download" onClick={ask}>
+        {!closed && <button className="button wsp-download" onClick={ask}>
           Ask to restart
         </button>}
       </div>
@@ -190,7 +190,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <LitIcon icon="external" />
         <p>This version of the app cannot show live sites.</p>
         <p className="ws-meta">Update the app to see it here, or open it in the browser.</p>
-        <WorkspaceLink file={endpoint} className="button medium success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
+        <WorkspaceLink file={endpoint} className="button success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
           Open in the browser
         </WorkspaceLink>
       </div>

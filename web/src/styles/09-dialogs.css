@@ -168,6 +168,11 @@
   gap: 8px;
   padding: var(--dialog-pad-foot);
 }
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .modal-footer > .button {
+    min-width: 100px;
+  }
+}
 .grab {
   display: none;
 }
@@ -220,9 +225,11 @@
 .forward-note:focus {
   box-shadow: inset 0 0 0 2px var(--accent-mark);
 }
+/* As tall as the button beside it. */
 .forward-note {
   flex: 1;
   min-width: 0;
+  height: auto;
 }
 .forward-list {
   display: flex;

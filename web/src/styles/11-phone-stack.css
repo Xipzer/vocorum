@@ -93,10 +93,6 @@
     margin-left: 16px;
     margin-right: 16px;
   }
-  .action-row:not(.message .action-row) {
-    flex-direction: column;
-    align-items: stretch;
-  }
   .select-trigger {
     height: var(--control);
     font-size: 16px;

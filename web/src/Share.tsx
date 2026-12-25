@@ -159,10 +159,10 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
       onClose={onClose}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button medium success" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
+          <button type="button" className="button success" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
             <Waits on={busy} failed={!!error}>Send</Waits>
           </button>
         </>

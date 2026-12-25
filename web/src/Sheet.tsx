@@ -785,7 +785,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
             </div>,
           ])}
         {!picker && spec.wide && (
-          <button className={`sheet-wide${spec.wide.red ? ' red' : spec.wide.green ? ' green' : ''}`} role="menuitem" onClick={() => finish(spec.wide!.run)}>
+          <button className={`button wide sheet-wide${spec.wide.red ? ' danger' : spec.wide.green ? ' success' : ''}`} role="menuitem" onClick={() => finish(spec.wide!.run)}>
             {spec.wide.icon && <Icon name={spec.wide.icon} size={20} />}
             {spec.wide.label}
           </button>

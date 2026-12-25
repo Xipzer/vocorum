@@ -149,7 +149,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
               {now.added.map((c) => (
                 <li key={c.name}>
                   <span><b>{c.name}</b><small>{[c.system, `added ${dateTime(c.at)}`].filter(Boolean).join(', ')}</small></span>
-                  <button type="button" className="button small" onClick={() => setRemoving(c.name)}>Remove</button>
+                  <button type="button" className="button" onClick={() => setRemoving(c.name)}>Remove</button>
                 </li>
               ))}
             </ul>
@@ -184,11 +184,11 @@ export function NewComputerLine() {
     <div role="status" className={there ? 'access-line' : undefined}>
       {there && news && <>
         <button type="button" className="access-line-who" title="New computer" onClick={() => setShown(news)}><Icon name="monitor" size={20} /><span><b>{news.name}</b> was added to your computers</span></button>
-        <button type="button" className="button small" onClick={() => setShown(news)}>Show</button>
+        <button type="button" className="button" onClick={() => setShown(news)}>Show</button>
       </>}
       {there && open && <>
         <span className="access-line-who" title="A computer can be added"><Icon name="monitor" size={20} /><span>A computer can be added until {clock(open.expires_at)}, from <b>{open.made_on}</b></span></span>
-        <button type="button" className="button small" disabled={busy} onClick={takeBack}><Waits on={busy} failed={failed}>{failed ? 'Try again' : 'Cancel'}</Waits></button>
+        <button type="button" className="button" disabled={busy} onClick={takeBack}><Waits on={busy} failed={failed}>{failed ? 'Try again' : 'Cancel'}</Waits></button>
       </>}
     </div>
     {shown && <News computer={shown} onClose={() => setShown(null)} />}

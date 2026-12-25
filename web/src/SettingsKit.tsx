@@ -579,7 +579,7 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
           <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}
         {(changed || pending !== null) && (
-          <button className="button medium success" data-save={id} disabled={!valid || disabled} onClick={() => void save()}>
+          <button className="button success" data-save={id} disabled={!valid || disabled} onClick={() => void save()}>
             <Waits on={pending !== null && !changed} failed={feedback.text?.ok === false}>Save</Waits>
           </button>
         )}
@@ -600,10 +600,10 @@ export function Confirm({ text, children, action, primary, onConfirm, onCancel }
       <span>{text}</span>
       {children}
       <div className="settings-actions">
-        <button ref={ref} className="button small" aria-disabled={on || undefined} onClick={() => !on && onCancel()}>
+        <button ref={ref} className="button" aria-disabled={on || undefined} onClick={() => !on && onCancel()}>
           Cancel
         </button>
-        <button className={`button small ${primary ? 'primary' : 'danger'}`} aria-disabled={on || undefined} onClick={() => void press(onConfirm)}>
+        <button className={`button ${primary ? 'primary' : 'danger'}`} aria-disabled={on || undefined} onClick={() => void press(onConfirm)}>
           <Waits on={on} failed={failed}>{action}</Waits>
         </button>
       </div>
@@ -613,12 +613,12 @@ export function Confirm({ text, children, action, primary, onConfirm, onCancel }
 
 export const IMAGE_LIMIT = 4 * 1024 * 1024
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
-export function ImagePicker({ label, onPick, disabled, size = 'medium' }: { label: string; onPick: (file: File) => unknown; disabled?: boolean; size?: 'small' | 'medium' }) {
+export function ImagePicker({ label, onPick, disabled }: { label: string; onPick: (file: File) => unknown; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const { on, failed, press } = usePressed()
   return (
     <>
-      <button className={`button ${size}`} disabled={disabled} aria-disabled={on || undefined} onClick={() => !on && input.current?.click()}>
+      <button className="button" disabled={disabled} aria-disabled={on || undefined} onClick={() => !on && input.current?.click()}>
         <Waits on={on} failed={failed}>{label}</Waits>
       </button>
       <input

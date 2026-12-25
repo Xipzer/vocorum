@@ -91,7 +91,7 @@ The skill's spec, field for field. Unknown fields are refused, so a typo shows.
 | `items[].id`, `title` | A stable id (answers are keyed by it); the title, numbered by the author in Needs you. | 32, 200 |
 | `items[].badge`, `tone` | Its state in two or three words; tone as a callout's (default `accent`). | 40 |
 | `items[].text`, `bullets` | Paragraphs and bullets. `<b>`, `<i>` and `<code>` are drawn; every other tag is text. | 12 of 2000, 20 of 600 |
-| `items[].choices` | `{label, primary?}`: one may be picked; `primary` is the go option, green. | 12 |
+| `items[].choices` | `{label, primary?}`: one may be picked; `primary` is the go option, green. A few words each: a choice is one line, which holds about 40 letters on a phone and ends in dots past that. | 12 |
 | `items[].multi` | Labels of boxes to tick, any number. | 24 |
 | `items[].free`, `free_hint` | A written answer, with its placeholder (default "Anything to add?"). | 120 |
 | `items[].pairs`, `pictures` | `[[before, after]]` and single pictures: `{src, caption?, width?}`, `src` a PNG, JPEG, GIF or WebP `data:` URL (pages have no network). `path` is for a producer to inline before publishing. | 4 pairs, 8 pictures, 8 MiB each |

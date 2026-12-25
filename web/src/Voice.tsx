@@ -197,7 +197,7 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
         </Fragment>
       ) : (
         <Fragment key="out">
-          <button className="voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={!mayJoin || voice.status === 'connecting'}>
+          <button className="button success wide voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={!mayJoin || voice.status === 'connecting'}>
           {!mayJoin ? 'You can’t join here' : voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join call' : 'Join voice'}
           </button>
           {chatButton}

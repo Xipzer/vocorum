@@ -290,8 +290,8 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       onSubmit={(close) => void apply(close)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close} disabled={busy}>Cancel</button>
-          <button type="submit" className="button medium success" disabled={!canApply}>
+          <button type="button" className="button" onClick={close} disabled={busy}>Cancel</button>
+          <button type="submit" className="button success" disabled={!canApply}>
             <Waits on={busy} failed={failures.length > 0} part={total > 1 ? (done ?? 0) / total : undefined}>{failures.length ? 'Try again' : ready.length === 1 ? 'Change' : `Change ${ready.length}`}</Waits>
           </button>
         </>
@@ -328,7 +328,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
         {pick && !pick.levels && !pick.error && <Outlines of="line" label="Loading reasoning levels" />}
         {pick?.error && <NotLoaded line retry={() => void choose(pick.model)}>{pick.error}</NotLoaded>}
         {pick?.levels?.map((l) => (
-          <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>
+          <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`button bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>
             {levelName(l.value)}
           </button>
         ))}

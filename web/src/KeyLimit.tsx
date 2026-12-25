@@ -54,9 +54,9 @@ export function KeyLimit({ account, name, limit, onClose }: { account: PlanAccou
       onSubmit={(close) => { if (amount !== null) void put(amount, close) }}
       footer={(close) => (
         <>
-          {limit !== undefined && <button type="button" className="button medium key-limit-off" disabled={!!saving} onClick={() => void put(null, close)}><Waits on={saving === 'remove'} failed={!!error}>Remove limit</Waits></button>}
-          <button type="button" className="button medium" onClick={close}>Cancel</button>
-          <button type="submit" className="button medium success" disabled={!!saving || amount === null}><Waits on={saving === 'save'} failed={!!error}>Save</Waits></button>
+          {limit !== undefined && <button type="button" className="button key-limit-off" disabled={!!saving} onClick={() => void put(null, close)}><Waits on={saving === 'remove'} failed={!!error}>Remove limit</Waits></button>}
+          <button type="button" className="button" onClick={close}>Cancel</button>
+          <button type="submit" className="button success" disabled={!!saving || amount === null}><Waits on={saving === 'save'} failed={!!error}>Save</Waits></button>
         </>
       )}
     >

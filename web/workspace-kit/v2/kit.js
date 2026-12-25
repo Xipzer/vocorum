@@ -588,17 +588,17 @@ function briefing(target, spec) {
     const choices = item.choices.map((c) => h('button', { type: 'button', class: `vk-btn ${c.primary ? 'vk-btn-go' : 'vk-btn-secondary'} vk-brief-choice`, 'data-choice': c.label, onclick: () => {
       editing.delete(item.id)
       update(item.id, { choice: c.label })
-    } }, c.label))
+    } }, h('span', {}, c.label)))
     const boxes = item.multi.map((label) => h('input', { type: 'checkbox', value: label, onchange: () => update(item.id, { ticked: boxes.filter((x) => x.checked).map((x) => x.value) }) }))
     const note = item.free ? h('textarea', { class: 'vk-textarea vk-brief-free', rows: 2, placeholder: item.free_hint ?? 'Anything to add?', 'aria-label': `${item.title}: ${item.free_hint ?? 'Anything to add?'}`, oninput: () => update(item.id, { text: note.value.trim() || undefined }) }) : null
     const chose = h('b')
-    const change = h('button', { type: 'button', class: 'vk-btn vk-btn-sm vk-btn-ghost vk-brief-change', onclick: () => {
+    const change = h('button', { type: 'button', class: 'vk-btn vk-btn-ghost vk-brief-change', onclick: () => {
       if (locked()) return
       editing.add(item.id)
       redraw()
       choices[0]?.focus()
     } }, 'Change')
-    const skip = h('button', { type: 'button', class: 'vk-btn vk-btn-sm vk-btn-ghost vk-brief-skip', onclick: () => {
+    const skip = h('button', { type: 'button', class: 'vk-btn vk-btn-ghost vk-brief-skip', onclick: () => {
       if (locked()) return
       editing.delete(item.id)
       if (picks[item.id] && 'skip' in picks[item.id]) delete picks[item.id]
@@ -623,11 +623,11 @@ function briefing(target, spec) {
   const count = h('span', { class: 'vk-badge vk-badge-accent vk-tabular vk-brief-count' })
   // Titles in Needs you carry their own numbers: the list adds none.
   const summary = h('ul', { class: 'vk-brief-summary' })
-  const sendButton = h('button', { type: 'button', class: 'vk-btn vk-btn-go vk-brief-send', onclick: () => void submit() }, b.send ?? 'Send all answers')
-  const newest = h('button', { type: 'button', class: 'vk-btn vk-btn-secondary vk-brief-newest', onclick: () => void openNewest() }, 'Open the newest')
+  const sendButton = h('button', { type: 'button', class: 'vk-btn vk-btn-go vk-btn-lg vk-brief-send', onclick: () => void submit() }, b.send ?? 'Send all answers')
+  const newest = h('button', { type: 'button', class: 'vk-btn vk-btn-secondary vk-btn-lg vk-brief-newest', onclick: () => void openNewest() }, 'Open the newest')
   const hint = h('span', { class: 'vk-small vk-muted vk-brief-hint' })
   const said = h('div', { class: 'vk-small vk-brief-status', role: 'status', 'aria-live': 'polite' })
-  const review = h('button', { type: 'button', class: 'vk-btn vk-btn-sm vk-btn-ghost vk-brief-review', 'aria-expanded': 'false', onclick: () => {
+  const review = h('button', { type: 'button', class: 'vk-btn vk-btn-ghost vk-brief-review', 'aria-expanded': 'false', onclick: () => {
     const open = bar.dataset.open !== 'true'
     bar.dataset.open = String(open)
     review.setAttribute('aria-expanded', String(open))

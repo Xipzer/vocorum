@@ -1,7 +1,6 @@
 /* The Mentions page: one reading column, a group per chat, one line per mention.
    What asks him something sits first, in a card with the accent edge. Read lines are faded. */
 .mentions-page {
-  --cm-jump: 60px;
   --cm-ground: var(--float-bg, var(--bg-3));
   /* One width, as one rule: 760px up to a 1920px window, then it grows with the window in a
      straight line until it is 48.26% of the lane it sits in (the chat container: 1080px in the
@@ -225,12 +224,6 @@
   justify-content: flex-end;
   gap: 4px;
 }
-.cm-jump {
-  width: var(--cm-jump);
-  height: 28px;
-  padding: 0;
-  font: 500 13px/16px var(--font);
-}
 @media (hover: hover) {
   .cm-row:not(:hover, :focus-within) .cm-actions {
     visibility: hidden;
@@ -343,10 +336,6 @@
     padding: 0;
     background: none;
   }
-  .cm-jump {
-    width: auto;
-    padding: 0 12px;
-  }
   .cm-act {
     display: none;
   }
@@ -395,28 +384,15 @@
 }
 .cm-clear {
   margin-left: auto;
-  height: 28px;
-  padding: 0 12px;
-  font: 500 13px/16px var(--font);
 }
 .cm-clear .num {
   color: var(--text-muted);
   font-weight: 400;
 }
-/* A phone: Mark all read in the page's head is a row button, 36px drawn with a 44pt touch area,
-   not a block the height of the head. */
+/* A phone: Mark all read stands in the middle of the page's head. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .cm-read-all {
-    position: relative;
     align-self: center;
-    height: 36px;
-    padding: 0 12px;
-    font: 500 14px/18px var(--font);
-  }
-  .cm-read-all::after {
-    content: '';
-    position: absolute;
-    inset: -4px 0;
   }
 }
 /* What was done to a row, with Undo (PanelNotice, notices.tsx): at the foot of the page or panel, in the middle of the lane, on room of its own: the list ends above it. */

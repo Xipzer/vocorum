@@ -51,11 +51,6 @@
   & .run-row { padding-bottom: 2px; }
   & .panel-body .empty { margin-block: 22dvh 0; }
 }
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  /* Keep the same 44px tap area as the phone controls, with the compact face of a chat action. */
-  .agents-panel .ov-choices.action-row { row-gap: 12px; min-width: 0; }
-  .agents-panel .ov-choices.action-row > .button { min-height: 32px; height: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-}
 .inbox-panel .compact-scope { justify-content: flex-start; padding: 8px 16px; }
 .inbox-panel .mentions-page { margin: 0; padding: 0; width: 100%; }
 

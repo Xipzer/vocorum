@@ -316,25 +316,22 @@
     font: var(--fw-semibold) var(--fs-body) / var(--lh-body) var(--font);
     color: var(--text-strong);
   }
-  .search-toolbar button,
-  .search-pages button,
-  .search-jump {
+  .search-pages button {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
     gap: var(--r-inline);
+    min-width: 32px;
     height: 32px;
-    padding: 0 10px;
-    border-radius: var(--r-control);
-    background: var(--bg-3);
-    border: 1px solid var(--line-card);
+    padding: 0 var(--r-control);
+    border-radius: 16px;
     color: var(--text-strong);
     font: var(--button-font);
     white-space: nowrap;
     cursor: pointer;
   }
-  .search-toolbar button:hover, .search-pages button:enabled:hover { background: var(--fill-control-hover); }
+  .search-pages button:enabled:hover { background: var(--fill-control-hover); }
   .search-toolbar .reverse { transform: rotate(180deg); }
   .search-panel .search-body { padding: var(--r-control) 16px 16px; }
   .search-panel .result {
@@ -392,8 +389,6 @@
     position: absolute;
     top: var(--r-control);
     right: var(--r-control);
-    height: 24px;
-    font-size: var(--fs-meta);
     background: var(--bg-0);
     opacity: 0;
   }
@@ -407,7 +402,6 @@
     padding: var(--r-control);
     border-top: 1px solid var(--line-strong);
   }
-  .search-pages button { min-width: 32px; padding-inline: var(--r-control); border-radius: 16px; border: none; background: none; }
   .search-pages button[aria-current] { background: var(--accent); color: var(--accent-ink); }
   .search-pages button:disabled { color: var(--text-quiet); cursor: default; }
 }

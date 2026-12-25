@@ -42,8 +42,9 @@
 .dock-told { margin: 0 16px 16px; padding: 16px; border: 1px solid var(--group-line); border-radius: var(--r-group); background: var(--group); }
 .dock-told > b { font: 600 15px/20px var(--font); color: var(--text-strong); }
 .dock-told > p { margin: 4px 0 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
-.dock-told > div { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
-.dock-told .field { flex: 1; min-width: 0; margin: 0; }
+.dock-told > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 12px; }
+.dock-told .field { display: contents; }
+.dock-told .field-label { grid-column: 1 / -1; }
 @media (pointer: coarse) { .dock-told .field input { height: 40px; } }
 
 /* His devices. */

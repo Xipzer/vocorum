@@ -152,8 +152,9 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
   ['a placeholder: its field clips it, and a pseudo-element takes no min-width', [
     'styles/08-composer.css: .composer textarea::placeholder',
   ]],
-  ['gives way down to a floor of its own (48px), not to nothing', [
-    'styles/19-header-crumbs-search.css: .crumb-parent',
+  ['gives way down to a floor of its own, not to nothing', [
+    'styles/19-header-crumbs-search.css: .crumb-parent', // 48
+    'logs.css: .log-picked-words > small', // 40, and under that it goes whole, to a second line nobody sees
   ]],
 ]
 

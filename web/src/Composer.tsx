@@ -418,14 +418,14 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
         <>
           {/* A desktop's way to the picture editor (a phone has its row in the file's sheet). */}
           {onEditImage && (
-            <button type="button" className="button medium upload-edit-image" onClick={() => { close(); onEditImage() }}>
+            <button type="button" className="button upload-edit-image" onClick={() => { close(); onEditImage() }}>
               <Icon name="crop" size={18} /> Edit image
             </button>
           )}
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium success" disabled={!valid}>
+          <button type="submit" className="button success" disabled={!valid}>
             Save
           </button>
         </>

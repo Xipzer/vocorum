@@ -84,9 +84,9 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
       {ask.read && <p className="ask-read"><Icon name="feed" size={16} />{ask.read}</p>}
       {queue && <p className="ask-read"><Icon name="clock" size={16} />It is running now, so this waits until it is done.</p>}
       <FormError key={error.time}>{error.words}</FormError>
-      <div className="ask-acts">
-        <button type="button" className="button medium" onClick={() => finish(() => {})}>Cancel</button>
-        <button type="submit" className="button primary medium" disabled={!text.trim()}>Send</button>
+      <div className="modal-footer">
+        <button type="button" className="button" onClick={() => finish(() => {})}>Cancel</button>
+        <button type="submit" className="button primary" disabled={!text.trim()}>Send</button>
       </div>
     </form>
   )
@@ -106,7 +106,7 @@ export function useAskAgent() {
 
 export function AskButton({ onAsk }: { onAsk: (from: Element) => void }) {
   return (
-    <button type="button" className="button small ask-agent" aria-haspopup="dialog" onClick={(e) => onAsk(e.currentTarget)}>
+    <button type="button" className="button ask-agent" aria-haspopup="dialog" onClick={(e) => onAsk(e.currentTarget)}>
       <Icon name="robot" size={16} /> Ask agent
     </button>
   )

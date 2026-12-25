@@ -132,14 +132,9 @@
   gap: 6px;
 }
 .bulk-level {
-  min-height: var(--control);
-  padding: 0 var(--control-pad);
   border: 1px solid var(--line-raised);
-  border-radius: var(--r-control);
   background: none;
   color: var(--text);
-  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
-  cursor: pointer;
 }
 .bulk-level.on {
   border-color: var(--accent-mark);
@@ -152,8 +147,7 @@
   padding-left: 18px;
 }
 @media (pointer: coarse) {
-  .bulk-model-row,
-  .bulk-level {
+  .bulk-model-row {
     min-height: 44px;
   }
 }

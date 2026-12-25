@@ -32,15 +32,15 @@
 .log-each { display: block; margin: 2px 0 6px; padding-left: 10px; border-left: 1px solid var(--line-raised); color: var(--text-muted); }
 .log-each > span { display: flex; gap: 12px; }
 .log-each > span > span:last-child { min-width: 0; }
-.log-new { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; height: 28px; min-width: 28px; justify-content: center; padding: 0 8px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font: 600 13px/18px var(--font); box-shadow: var(--shadow-menu, 0 2px 8px rgb(0 0 0 / 0.4)); }
-.log-new::before { content: ''; position: absolute; inset: -8px; }
+.button.log-new { position: absolute; right: 12px; bottom: 12px; gap: 8px; padding: 0 8px; border-radius: 16px; box-shadow: var(--shadow-menu, 0 2px 8px rgb(0 0 0 / 0.4)); }
 .log-new > span { padding-left: 4px; }
 .log-picked { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
-.log-picked-words { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font: 400 13px/18px var(--font); color: var(--text-muted); }
+/* Whose line and when goes whole where a few letters of it would be all that fits (it falls to the second line, unseen). */
+.log-picked-words { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; height: 18px; overflow: hidden; align-items: baseline; gap: 8px; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .log-picked-words > b { flex: none; font-weight: 600; color: var(--text-strong); }
-.log-picked-words > small { min-width: 0; font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.log-picked > .button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; background: var(--fill-control-hover); font: 500 13px/18px var(--font); padding: 0 10px; }
-.log-picked > .icon-button { flex: none; width: 28px; height: 28px; }
+.log-picked-words > small { flex: 1; min-width: 40px; font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-picked > .button { flex: none; }
+.log-picked > .icon-button { width: 32px; height: 32px; }
 /* The lines take the panel's height, and only they scroll. */
 .dashboard-panel .panel-body.logs-tab { --lane: 0px; display: flex; flex-direction: column; overflow: hidden; padding-top: 12px; }
 .dashboard-panel .logs-tab > .log { flex: 1; }
@@ -53,8 +53,6 @@
   .log-source-chip { height: 34px; }
   .log-source-chip::before { content: ''; position: absolute; inset: -5px -3px; }
   .log-row { padding-block: 2px; }
-  .log-picked > .button, .log-picked > .icon-button { height: 36px; }
-  .log-picked > .icon-button { width: 36px; }
 }
 /* A phone has no room for the machine's name on every line: its colour, named above, says it. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

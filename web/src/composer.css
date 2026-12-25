@@ -121,11 +121,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.upload-error .button {
-  height: 28px;
-  padding: 0 12px;
-  font-size: 13px;
-}
 /* Waiting for the connection: not a failure, so no red; it goes up by itself, Retry tries now. */
 .upload-waiting {
   display: flex;
@@ -147,11 +142,6 @@
   font-size: 11px;
   color: var(--text-strong);
   opacity: 0.8;
-}
-.upload-waiting .button {
-  height: 28px;
-  padding: 0 12px;
-  font-size: 13px;
 }
 /* Why it failed. */
 .upload-error > .upload-reason {
@@ -976,31 +966,7 @@
   letter-spacing: 0.04em;
 }
 .sheet-wide {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 48px;
   margin-top: 16px;
-  border-radius: 12px;
-  background: var(--fill-control-hover);
-  font: 600 16px/20px var(--font);
-  color: var(--text-strong);
-}
-.sheet-wide.red {
-  background: var(--danger);
-  color: #fff;
-}
-.sheet-wide.red:active {
-  background: color-mix(in srgb, var(--danger) 85%, #000);
-}
-.sheet-wide.green {
-  background: var(--success-button);
-  color: #fff;
-}
-.sheet-wide.green:active {
-  background: color-mix(in srgb, var(--success-button) 85%, #000);
 }
 
 /* The iPhone app's overlay keyboard (keyboard.ts): the window keeps the whole screen and the

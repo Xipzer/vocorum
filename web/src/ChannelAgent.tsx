@@ -81,8 +81,8 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
           <div className="channel-agent-taken">
             <span role="status">This folder is there already.</span>
             <span>
-              {look!.state === 'there' && <button type="button" className="button small" onClick={() => pick({ path: look!.directory })}>Use it</button>}
-              {look!.free && <button type="button" className="button small" onClick={() => pick({ new: look!.free! })}>Use {look!.free}</button>}
+              {look!.state === 'there' && <button type="button" className="button" onClick={() => pick({ path: look!.directory })}>Use it</button>}
+              {look!.free && <button type="button" className="button" onClick={() => pick({ new: look!.free! })}>Use {look!.free}</button>}
             </span>
           </div>
         )}

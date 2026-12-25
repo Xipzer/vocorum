@@ -59,7 +59,7 @@ function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: 
   const title = `Share ${target.kind === 'thread' && target.ids.length > 1 ? target.name : `“${target.name}”`}`
   if (look && look.items.length) return <Choices key={target.ids.join()} target={target} title={title} look={look} userId={userId} onClose={onClose} />
   return (
-    <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button medium" onClick={close}>Close</button>}>
+    <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button" onClick={close}>Close</button>}>
       {look === null ? <LoadingMark /> : look === false ? <NotLoaded retry={again}>The hub did not answer.</NotLoaded>
         : <p>{look.refused.length ? `${look.refused.length > 1 ? 'Private threads' : 'A private thread'} cannot be shared.` : 'There is nothing in it to share.'}</p>}
     </Dialog>
@@ -127,8 +127,8 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   return (
     <>
       <Dialog title={title} className="share-with" onClose={onClose} onSubmit={(close) => void share(close)} footer={(close) => <>
-        <button type="button" className="button medium" onClick={close}>Cancel</button>
-        <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
+        <button type="button" className="button" onClick={close}>Cancel</button>
+        <button type="submit" className="button primary" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
       </>}>
         <People people={people} who={who} onPick={setWho} />
         {look.refused.length > 0 && <p>{count(look.refused.length, 'private thread')} left out: {look.refused.length > 1 ? 'they cannot' : 'it cannot'} be shared.</p>}
@@ -212,7 +212,7 @@ function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null |
   return (
     <div className={`share-found${warns || found === false ? ' warns' : ''}`} role="status">
       <span>{found === false ? 'It could not be looked through.' : <>{who} gets {messages === 1 ? 'the one message' : `all ${count(messages, 'message')}`}{warns && `, with ${warns}`}.{covered}</>}</span>
-      {found === false ? <button type="button" className="button small" onClick={onAgain}>Try again</button> : (warns || covered) && <button type="button" className="button small" onClick={onLook}>Look</button>}
+      {found === false ? <button type="button" className="button" onClick={onAgain}>Try again</button> : (warns || covered) && <button type="button" className="button" onClick={onLook}>Look</button>}
     </div>
   )
 }
@@ -227,7 +227,7 @@ function Look({ name, who, found, messages, attached, files, onClose }: { name: 
     attached > 0 && ['Files and pictures', count(attached, 'file'), files ? seen : 'Hidden'],
   ]
   return (
-    <Dialog title={`What is in ${name}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button medium primary" onClick={close}>Done</button>}>
+    <Dialog title={`What is in ${name}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
       {rows.map((row) => row && <div key={row[0]} className="share-row"><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}
       <p>This finds the usual shapes, not everything. Files are not looked into.</p>
     </Dialog>

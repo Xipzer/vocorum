@@ -17,15 +17,48 @@
     box-shadow: var(--button-ring);
   }
 }
+/* A button is 32 tall on every screen, 12 beside its words, wherever it stands. The one that stands alone, at a dialog's
+   foot or over the whole width (`wide`), is 40. No other rule gives a button a height, room over or under its words or
+   their size (tests/stylesheets.test.ts): where it looks too low or too tall, it is what stands round it that changes.
+   A finger takes it over 44 round its middle, which is never drawn (04-chat-header.css). */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--button-h);
+  height: var(--button-h-inline);
+  max-width: 100%;
+  padding: 0 var(--button-pad);
   border-radius: var(--r-control);
+  font: var(--button-font);
   color: var(--text-strong);
   white-space: nowrap;
+}
+.modal-footer > .button,
+.button.wide {
+  height: var(--button-h-md);
+  padding: 0 var(--button-pad-md);
+}
+.button.wide {
+  width: 100%;
+}
+/* Discord's desktop has a larger label there, its apps the same 14. */
+@media (pointer: fine), (pointer: none) {
+  .modal-footer > .button,
+  .button.wide {
+    font-size: var(--fs-body);
+  }
+}
+/* Its words stay on one line: what stands beside it gets narrower, and what has no room at all ends in dots. */
+.button :is(.waits, .waits-words) {
+  min-width: 0;
+}
+.button-words,
+.button .waits-words:not(:has(> *)) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .button.primary {
   background: var(--accent);
@@ -40,26 +73,6 @@
 }
 .button:disabled {
   cursor: not-allowed;
-}
-.button.wide {
-  width: 100%;
-  height: var(--button-h-lg);
-}
-/* Discord's two button sizes. Small is for buttons inside cards, lists and tables; medium is for
-   a setting's own action, a page's main action and a dialog's footer. Phones keep one touch
-   size, so both apply from the desktop width up. */
-@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .button.small {
-    height: var(--button-h);
-    padding: 0 var(--button-pad);
-    font-size: var(--fs-small);
-  }
-  .button.medium {
-    height: var(--button-h-md);
-    min-width: 100px;
-    padding: 0 var(--button-pad-md);
-    font-size: var(--fs-body);
-  }
 }
 /* A destructive step that still asks first, or can be undone: neutral fill, red label.
    Filled red (.danger) is for the final confirmation. */
@@ -308,16 +321,6 @@
 .thinking .working-dots i { background: currentColor; }
 .thinking.failed { color: var(--danger-text); }
 
-
-/* Message buttons, as Discord's (measured on an iPhone 17 Pro Max: "Phone ready, go" 120 x 32pt,
-   13pt each side of the label, 8pt corners): sized to the label on every screen, in a row that
-   wraps. */
-.message .action-row .button {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--r-control);
-  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
-}
 /* No answer in time: Discord's red line under the buttons. */
 .interaction-failed {
   display: flex;

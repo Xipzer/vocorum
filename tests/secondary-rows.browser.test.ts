@@ -48,7 +48,8 @@ async function hit(button: Locator) {
     el.scrollIntoView({ block: 'center' })
   })
   expect(await button.evaluate(el => {
-    const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
+    // Whole px: WebKit rounds a point on a half one, and reads its neighbour's first.
+    const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = Math.floor(b.y + b.height / 2)
     return [0, -21, 21].every(d => el.contains(document.elementFromPoint(x + d, y)) && el.contains(document.elementFromPoint(x, y + d)))
   })).toBe(true)
 }

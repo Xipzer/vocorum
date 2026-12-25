@@ -7,6 +7,8 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
+import { preprocessCSS, resolveConfig, type CSSOptions } from 'vite'
 import { expect, test } from 'vitest'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
@@ -54,6 +56,28 @@ test('the base loads first in its numbered order, and the themes last', () => {
   expect(listed.slice(-themes.length)).toEqual(themes)
 })
 
+const split = (list: string) => {
+  const parts: string[] = []
+  let depth = 0, from = 0
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] === '(') depth++
+    else if (list[i] === ')') depth--
+    else if (list[i] === ',' && depth === 0) { parts.push(list.slice(from, i)); from = i + 1 }
+  }
+  return [...parts, list.slice(from)].map((x) => x.trim()).filter(Boolean)
+}
+// The compound a selector ends in: what follows its last combinator outside brackets.
+const subject = (selector: string) => {
+  let depth = 0, from = 0
+  for (let i = 0; i < selector.length; i++) {
+    const c = selector[i]!
+    if (c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth--
+    else if (depth === 0 && /[\s>~+]/.test(c)) from = i + 1
+  }
+  return selector.slice(from)
+}
+
 // Rules whose cost is the whole page, whatever they were written for:
 // - a selector that begins with ::highlight() gives every element a highlight style to work out,
 //   lit or not (settings search, Dec 2026: the main thread a sixth busier, the channel list losing
@@ -65,27 +89,6 @@ test('the base loads first in its numbered order, and the themes last', () => {
 //   a new message at phone width in Chromium from 0.1 to some 4 ms).
 // Name the place: `.settings-layer ::highlight(x)`, `.search-field .search-label`.
 test('no rule styles or restyles the whole page', () => {
-  const split = (list: string) => {
-    const parts: string[] = []
-    let depth = 0, from = 0
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] === '(') depth++
-      else if (list[i] === ')') depth--
-      else if (list[i] === ',' && depth === 0) { parts.push(list.slice(from, i)); from = i + 1 }
-    }
-    return [...parts, list.slice(from)].map((x) => x.trim()).filter(Boolean)
-  }
-  // The compound a selector ends in: what follows its last combinator outside brackets.
-  const subject = (selector: string) => {
-    let depth = 0, from = 0
-    for (let i = 0; i < selector.length; i++) {
-      const c = selector[i]!
-      if (c === '(' || c === '[') depth++
-      else if (c === ')' || c === ']') depth--
-      else if (depth === 0 && /[\s>~+]/.test(c)) from = i + 1
-    }
-    return selector.slice(from)
-  }
   const wide: string[] = []
   for (const file of files.filter((f) => f.endsWith('.css'))) {
     const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -281,6 +284,60 @@ test('a red button is one of two, soft-danger to offer and danger to confirm, dr
   const scoped = listed.flatMap((f) => [...read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
     .filter(([, rule, body]) => /[\w\]):]\s+\.button\.(?:soft-)?danger/.test(rule!) && /(?:^|[\s;])(?:background|color):/.test(body!)).map(([, rule]) => `${f}: ${rule!.trim()}`))
   expect(scoped).toEqual([])
+})
+
+// A button is 32 tall, and 40 where it stands alone, on every screen and every surface: the buttons' own sheet says so.
+// Sixty rules gave one a size of its own, most of them too tall, and every new part brought another.
+test('a button has one of two heights, and no part gives it a size of its own', async () => {
+  // What a className can come to, and the words that stand on a button wherever they stand.
+  const texts = (node: ts.Node): string[] => {
+    if (ts.isStringLiteralLike(node)) return [node.text]
+    if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return node.expression ? texts(node.expression) : ['']
+    if (ts.isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)]
+    if (ts.isTemplateExpression(node)) return node.templateSpans.reduce((all, span) => all.flatMap((a) => texts(span.expression).map((b) => a + b + span.literal.text)), [node.head.text])
+    return ['']
+  }
+  const words = new Map<string, boolean>()
+  const read = (node: ts.Node) => {
+    if (ts.isJsxAttribute(node) && node.initializer && node.name.getText() === 'className') for (const text of texts(node.initializer)) {
+      const all = text.split(/\s+/).filter(Boolean)
+      for (const word of all) words.set(word, (words.get(word) ?? true) && all.includes('button'))
+    }
+    ts.forEachChild(node, read)
+  }
+  for (const file of files.filter((f) => f.endsWith('.tsx'))) read(ts.createSourceFile(file, fs.readFileSync(path.join(dir, file), 'utf8'), ts.ScriptTarget.Latest, true))
+  const isButton = (selector: string): boolean => {
+    const last = subject(selector), brackets = /:([a-z-]+)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g
+    return !last.includes('::') && ([...last.replace(brackets, '').matchAll(/\.([\w-]+)/g)].some(([, word]) => words.get(word!))
+      || [...last.matchAll(brackets)].some(([, kind, list]) => /^(?:is|where)$/.test(kind!) && split(list!).some(isButton)))
+  }
+  // A height, room over or under the words, the words' size, and the tokens the buttons' sheet takes them from.
+  const isSize = (prop: string, value: string) => /^(?:min-|max-)?(?:height|block-size)$|^font(?:-size)?$|^--button-(?:h|pad|font)/.test(prop)
+    || /^padding(?:-top|-bottom|-block.*)?$/.test(prop) && value.match(/(?:[^\s()]|\((?:[^()]|\([^()]*\))*\))+/g)!.some((one, i) => (i % 2 === 0 || prop !== 'padding') && !/^0(?:px)?$/.test(one))
+  type Plugin = Extract<NonNullable<Exclude<NonNullable<CSSOptions['postcss']>, string>['plugins']>[number], { postcssPlugin: string; OnceExit?: unknown }>
+  type Node = { type: string; parent?: Node; selectors?: string[] }
+  const over = (node?: Node): Node | undefined => (!node || node.type === 'rule' ? node : over(node.parent))
+  const onButton = (rule?: Node): boolean => !!rule && rule.selectors!.some((one) => isButton(one) || (/^&(?!.*::)/.test(subject(one)) && onButton(over(rule.parent))))
+  const which = 'leave it out for 32; one that stands alone is 40 in a .modal-footer or with the word "wide"'
+  const own = async (css: string, file: string) => {
+    const found: string[] = []
+    const plugin: Plugin = {
+      postcssPlugin: 'button-sizes',
+      OnceExit(root) {
+        root.walkDecls((decl) => {
+          const rule = over(decl.parent as Node)
+          if (isSize(decl.prop, decl.value) && (decl.prop.startsWith('--') || onButton(rule))) found.push(`${file}:${decl.source!.start!.line} ${rule!.selectors!.join(', ')} { ${decl.prop}: ${decl.value} }: ${which}`)
+        })
+      },
+    }
+    await preprocessCSS(css, file, await resolveConfig({ configFile: false, css: { postcss: { plugins: [plugin] } } }, 'build'))
+    return found
+  }
+  expect(await own('.ws-card {\n  & .ws-card-open { color: red; height: 44px }\n}\n@media print { .row > :is(a, .button):hover { padding: 8px 12px } }', 'x.css'))
+    .toEqual([`x.css:2 & .ws-card-open { height: 44px }: ${which}`, `x.css:4 .row > :is(a, .button):hover { padding: 8px 12px }: ${which}`])
+  expect(await own('.button > svg, .button::before, .row:has(.button), .row:not(.button) { height: 44px } .button { padding: 0 8px; width: 90px }', 'x.css')).toEqual([])
+  const parts = listed.filter((f) => !['styles/01-tokens-base.css', 'styles/07-buttons-containers.css'].includes(f))
+  expect((await Promise.all(parts.map((f) => own(fs.readFileSync(path.join(dir, f), 'utf8'), f)))).flat()).toEqual([])
 })
 
 // Which surface lies over which is stated once, as the --z- tokens in the base sheet, lowest first.

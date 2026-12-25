@@ -70,7 +70,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
     else if (view === 'stopped') { if (reached.length) post(null) }
     else if (view !== 'all' && ids.length) { void closeThreads(ids); close() }
   }
-  const write = <button type="button" className={`button medium${view === 'all' ? ' success' : ''}`} disabled={!reached.length} onClick={() => setWriting(true)}>Message…</button>
+  const write = <button type="button" className={`button${view === 'all' ? ' success' : ''}`} disabled={!reached.length} onClick={() => setWriting(true)}>Message…</button>
   return (
     <Dialog
       title={writing ? `Message ${threadsOf(reached.length)}` : MANY}
@@ -79,15 +79,15 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
       onSubmit={submit}
       footer={(close) => writing ? (
         <>
-          <button type="button" className="button medium" onClick={() => setWriting(false)}>Back</button>
-          <button type="submit" className="button medium success" disabled={!text || !reached.length}>Send to {threadsOf(reached.length)}</button>
+          <button type="button" className="button" onClick={() => setWriting(false)}>Back</button>
+          <button type="submit" className="button success" disabled={!text || !reached.length}>Send to {threadsOf(reached.length)}</button>
         </>
       ) : (
         <>
-          {view === 'all' && <button type="button" className="button medium" onClick={close}>Cancel</button>}
+          {view === 'all' && <button type="button" className="button" onClick={close}>Cancel</button>}
           {write}
-          {view === 'stopped' && <button type="submit" className="button medium success" disabled={!reached.length}>Continue {threadsOf(reached.length)}</button>}
-          {view !== 'stopped' && view !== 'all' && <button type="submit" className="button medium success" disabled={!ids.length}>Close {threadsOf(ids.length)}</button>}
+          {view === 'stopped' && <button type="submit" className="button success" disabled={!reached.length}>Continue {threadsOf(reached.length)}</button>}
+          {view !== 'stopped' && view !== 'all' && <button type="submit" className="button success" disabled={!ids.length}>Close {threadsOf(ids.length)}</button>}
         </>
       )}
     >
@@ -130,7 +130,7 @@ function Sent({ name, title, onClose, sent }: Props & { sent: ReturnType<typeof 
   const left = count('sending')
   return (
     <Dialog title={sent.kind === 'continue' ? left ? `Continuing ${threadsOf(posts.length)}` : `Continued ${count('arrived', 'queued')} of ${threadsOf(posts.length)}` : left ? `Sending to ${threadsOf(posts.length)}` : `Sent to ${count('arrived', 'queued')} of ${threadsOf(posts.length)}`} sub={`in ${name}`} onClose={onClose}
-      footer={(close) => <button type="button" className="button medium success" onClick={close}>Done</button>}>
+      footer={(close) => <button type="button" className="button success" onClick={close}>Done</button>}>
       <ul className="many-posts" aria-label="Threads" aria-live="polite">
         {posts.map((p) => (
           <li key={p.id} data-state={p.state}>

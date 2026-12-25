@@ -73,8 +73,8 @@ function RemoveHub({ onClose }: { onClose: () => void }) {
   if (!here) return null
   return (
     <Dialog title={`Remove ${here.name}?`} className="hub-name" onClose={onClose} footer={(close) => <>
-      <button type="button" className="button medium" onClick={close}>Cancel</button>
-      <button type="button" className="button medium danger" disabled={busy} onClick={() => void run(signOut, () => {})}><Waits on={busy} failed={!!error}>Remove</Waits></button>
+      <button type="button" className="button" onClick={close}>Cancel</button>
+      <button type="button" className="button danger" disabled={busy} onClick={() => void run(signOut, () => {})}><Waits on={busy} failed={!!error}>Remove</Waits></button>
     </>}>
       <p>Only this app forgets it. Drafts you have not sent go with it.{here.own && ' This app also gets its updates from it.'}</p>
       <FormError>{error}</FormError>
@@ -125,8 +125,8 @@ export function OtherCallHost() {
   // The press itself joins: an iPhone plays sound only from a tap.
   return (
     <Dialog title={`Leave the call at ${at.name}?`} onClose={() => setAt(null)} footer={(close) => <>
-      <button type="button" className="button medium" onClick={close}>Cancel</button>
-      <button type="button" className="button medium primary" onClick={() => { at.join(); close() }}>Leave and join</button>
+      <button type="button" className="button" onClick={close}>Cancel</button>
+      <button type="button" className="button primary" onClick={() => { at.join(); close() }}>Leave and join</button>
     </>}>
       <p>You can be in one call at a time.</p>
     </Dialog>
@@ -142,8 +142,8 @@ export function NameHub({ was, onSaved, onClose }: { was: string; onSaved?: () =
   return (
     <Dialog title="Name this Vocorum" className="hub-name" onClose={onClose} onSubmit={(close) => ready && void run(() => nameHub(name.trim()), () => { onSaved?.(); close() })}
       footer={(close) => <>
-        <button type="button" className="button medium" onClick={close}>Cancel</button>
-        <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error}>Save</Waits></button>
+        <button type="button" className="button" onClick={close}>Cancel</button>
+        <button type="submit" className="button primary" disabled={!ready}><Waits on={busy} failed={!!error}>Save</Waits></button>
       </>}>
       <HubName value={name} onChange={setName} />
       <FormError>{error}</FormError>
@@ -174,8 +174,8 @@ export function HubLink({ link, beside: here, add, mine, onClose }: { link: stri
   if (known === undefined) return null
   if (known && !known.changed) return (
     <Dialog title="Already added" className="pair-link-notice" onClose={onClose} footer={(close) => <>
-      <button type="button" className="button medium" onClick={close}>Close</button>
-      <button type="button" className="button medium primary" onClick={() => { close(); goTo(known.id) }}>Go to {known.name}</button>
+      <button type="button" className="button" onClick={close}>Close</button>
+      <button type="button" className="button primary" onClick={() => { close(); goTo(known.id) }}>Go to {known.name}</button>
     </>}>
       <p>{known.name} is in this app already.</p>
     </Dialog>
@@ -184,8 +184,8 @@ export function HubLink({ link, beside: here, add, mine, onClose }: { link: stri
   return (
     <Dialog title={`Add ${called} beside ${here}?`} className="hub-name" onClose={onClose} onSubmit={(close) => ready && void run(() => add(name.trim()), close)}
       footer={(close) => <>
-        <button type="button" className="button medium" onClick={close}>Cancel</button>
-        <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error}>Add</Waits></button>
+        <button type="button" className="button" onClick={close}>Cancel</button>
+        <button type="submit" className="button primary" disabled={!ready}><Waits on={busy} failed={!!error}>Add</Waits></button>
       </>}>
       <p className="hub-address">{[there, part(link, 'a')].filter(Boolean).join(', ')}</p>
       {known && <p>{known.name} has this address too, but another certificate. If it was set up again, <button type="button" className="link-button" onClick={() => { onClose(); goTo(known.id) }}>go to {known.name}</button> and add this device again there.</p>}

@@ -215,17 +215,6 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 /* A phone: the link is drawn as it is, one 18px line, and is 44pt to touch: up over the question
    it answers (which opens nothing by itself) and a little under. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  /* As under a message: answers side by side while they fit, a long one on a line of its own. */
-  .ov-choices.action-row:not(.message .action-row) {
-    flex-direction: row;
-  }
-  .ov-choices.action-row > .button {
-    max-width: 100%;
-    height: auto;
-    min-height: var(--button-h);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
   .ov-open {
     position: relative;
   }

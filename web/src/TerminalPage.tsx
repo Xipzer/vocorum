@@ -102,8 +102,8 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
         <b>{name}</b>
         <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}><WaitsLink on={doing === 'off'} failed={!!problem}>Turn off</WaitsLink></button></>}</span>
       </span>
-      {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={doing === 'on'} failed={!!problem}>Open</Waits></button>}
-      {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={doing === 'on'} failed={!!problem}>Turn on</Waits></button>}
+      {ready && <button type="button" className="button primary" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act('Not opened.', () => openShell(machine).then(() => pickShell(machine)))}><Waits on={doing === 'on'} failed={!!problem}>Open</Waits></button>}
+      {online && off && <button type="button" className="button" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={doing === 'on'} failed={!!problem}>Turn on</Waits></button>}
       {waits && <CommandLine text="kimaki terminal on" />}
       {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()}>{problem.words}</NotLoaded> : <FormError>{problem?.words}</FormError>}
     </li>
@@ -164,7 +164,7 @@ function Left({ shell }: { shell: Shell }) {
 
 function End({ shell }: { shell: Shell }) {
   const name = useMachineName()(shell.machine)
-  return <button type="button" className="tm-end" aria-label={`End the shell on ${name}`} onClick={() => endShell(shell.machine)}>End</button>
+  return <button type="button" className="button tm-end" aria-label={`End the shell on ${name}`} onClick={() => endShell(shell.machine)}>End</button>
 }
 
 function Screen({ shell }: { shell: Shell }) {
@@ -243,7 +243,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
           {offered && !red && tool('clock', 'What ran', () => setRecord(!record), record)}
           {live && !phone && !record && tool('robot', 'Ask an agent about this', ask)}
           {red && <End shell={shell} />}
-          {phone && shell?.ended && !record && <button type="button" className="button medium" onClick={() => endShell(shell.machine)}>Close</button>}
+          {phone && shell?.ended && !record && <button type="button" className="button" onClick={() => endShell(shell.machine)}>Close</button>}
           {!phone && tool('close', 'Close', () => { if (history.state?.vocorumRoute > 1) history.back(); else goTo('#/') })}
         </span>
       </header>
@@ -252,7 +252,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
           <Icon name={live ? 'terminal' : 'stop'} size={18} />
           <b>{title}</b>
           {live ? <Left shell={shell} /> : <span className="tm-left">{shell.ended}</span>}
-          {live ? <End shell={shell} /> : <button type="button" className="button small" onClick={() => endShell(shell.machine)}>Close</button>}
+          {live ? <End shell={shell} /> : <button type="button" className="button" onClick={() => endShell(shell.machine)}>Close</button>}
         </div>
       )}
       {record ? <div className="tm-body"><Record machines={shell ? [shell.machine] : one} /></div>
@@ -264,7 +264,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
                   {!lacks ? <p className="tm-lead">Each machine is set up once.</p>
                     : <><p className="tm-lead">{REASON['level']}{lacks.length > 0 && ` On the hub's computer, run:`}</p>{lacks.map((text) => <CommandLine key={text} text={text} />)}</>}
                   <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLacks} />)}</ul>
-                  {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary medium" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
+                  {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
                   <p className="tm-rules"><Icon name="shield" size={18} />Your passkey opens each session. It ends after 15 minutes without a key, or 2 hours in all. Commands are recorded with secrets masked.</p>
                 </div>
               </div>
@@ -294,7 +294,7 @@ export function ShellMark({ place, current, onOpen }: { place: 'list' | 'page'; 
       <button type="button" className="shell-mark-where" title={words} onClick={() => { pickShell(last.machine); onOpen(TERMINAL_ROUTE) }}>
         <Icon name="terminal" size={18} /><span><b>{words}</b><Left shell={last} /></span>
       </button>
-      <button type="button" className="tm-end" aria-label={live.length === 1 ? `End the shell on ${machineName(last.machine)}` : 'End all shells'} onClick={() => { for (const s of live) endShell(s.machine) }}>{live.length === 1 ? 'End' : 'End all'}</button>
+      <button type="button" className="button tm-end" aria-label={live.length === 1 ? `End the shell on ${machineName(last.machine)}` : 'End all shells'} onClick={() => { for (const s of live) endShell(s.machine) }}>{live.length === 1 ? 'End' : 'End all'}</button>
     </div>
   )
 }

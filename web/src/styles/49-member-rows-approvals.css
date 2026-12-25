@@ -164,16 +164,13 @@ button.member {
   gap: 8px;
   margin-top: 12px;
 }
-.approval-actions .button {
-  height: 32px;
-  padding: 0 16px;
-}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .approval-head { flex-wrap: wrap; overflow-wrap: anywhere; }
   .approval-code { padding-block: 0; }
   .approval-code code { padding-block: 13px; }
   .approval-code .icon-button { width: 44px; height: 44px; }
-  .approval-actions .button { min-height: var(--button-h); height: auto; white-space: normal; overflow-wrap: anywhere; }
+  /* Where they take two rows, each keeps the whole reach of a finger. */
+  .approval-actions { row-gap: 12px; }
 }
 .approval-outcome {
   display: flex;

@@ -1594,20 +1594,21 @@ test.skipIf(!ready)('every control in the sheet, the thumbnails\' remove marks a
     // The row takes touches in its own space too: a finger there scrolls it.
     const row = await rect(page, '.upload-row')
     expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.upload-row') !== null, [row.right - 20, row.y + 30])).toBe(true)
-    // The file options are 44pt rows or taller.
+    // The file options are 44pt rows or taller; the button under them is drawn 40 and answers over 44.
     await plus(page).tap()
     await sheet(page).waitFor({ state: 'detached' })
     await page.locator('.composer textarea').blur()
     await page.locator('.upload-thumb-open').first().tap()
     const options = page.locator('.sheet-layer.phone .sheet')
     await options.waitFor()
-    expect(await options.locator('button').evaluateAll((all) => all.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)).every((d) => d >= 44))).toBe(true)
-    // The empty states' buttons too.
+    expect(await options.locator('.sheet-wide').evaluate((b: HTMLElement) => [b.offsetHeight, b.offsetHeight - 2 * parseFloat(getComputedStyle(b, '::before').top)])).toEqual([40, 44])
+    expect(await options.locator('button:not(.sheet-wide)').evaluateAll((all) => all.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)).every((d) => d >= 44))).toBe(true)
+    // The empty states' button is one as everywhere, 32 tall.
     await page.keyboard.press('Escape')
     await page.evaluate(() => { window.__shell.access = 'denied' })
     await plus(page).tap()
     await page.getByText('Vocorum cannot see your photos.').waitFor()
-    expect(await sheet(page).getByRole('button', { name: 'Settings' }).evaluate((b) => b.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    expect(await sheet(page).getByRole('button', { name: 'Settings' }).evaluate((b) => b.getBoundingClientRect().height)).toBe(32)
   } finally { await context.close() }
 }, 90_000)
 
@@ -1801,7 +1802,7 @@ test.skipIf(!ready)('the iPhone app: a photo held in the grid opens its sheet, a
     expect(await photos.first().getAttribute('aria-pressed')).toBe('false')
     expect(await held.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.trim()))).toEqual(['Image Description', 'Edit Image', 'Add file'])
     await held.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).waitFor()
-    expect(await held.locator('.sheet-wide').evaluate((el) => el.classList.contains('green'))).toBe(true)
+    expect(await held.locator('.sheet-wide').evaluate((el) => el.classList.contains('success'))).toBe(true)
     await still(page, 'sheet-390x844-held')
     await held.getByRole('menuitem', { name: 'Add file' }).tap()
     await expect.poll(() => photos.first().getAttribute('aria-pressed')).toBe('true')

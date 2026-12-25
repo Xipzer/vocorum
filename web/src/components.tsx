@@ -79,7 +79,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
     return (
       <a className="button" href={safeUrl(c['url'])} target="_blank" rel="noreferrer noopener">
         {emojiLabel(c['emoji'])}
-        {c['label']} <Icon name="external" size={14} />
+        <span className="button-words">{c['label']}</span> <Icon name="external" size={14} />
       </a>
     )
   void first
@@ -107,7 +107,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
     >
       <Waits on={busy} failed={failed} after={ANSWER_AFTER}>
         {emojiLabel(c['emoji'])}
-        {c['label']}
+        {c['emoji'] ? <span className="button-words">{c['label']}</span> : c['label']}
       </Waits>
     </button>
   )

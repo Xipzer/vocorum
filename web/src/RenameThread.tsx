@@ -172,10 +172,10 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
       onSubmit={(close) => void save(close)}
       footer={(close) => (
         <>
-          <button type="button" className="button medium" onClick={close}>
+          <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium success" disabled={busy || !name.trim()}>
+          <button type="submit" className="button success" disabled={busy || !name.trim()}>
             <Waits on={busy} failed={!!error}>Save</Waits>
           </button>
         </>
@@ -185,7 +185,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
         <span className="field-label">Thread name</span>
         <span className="rename-row">
           <input ref={field} value={name} maxLength={100} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
-          <button type="button" className="button medium" disabled={ask.state === 'thinking'} onClick={() => void suggest()}>
+          <button type="button" className="button" disabled={ask.state === 'thinking'} onClick={() => void suggest()}>
             Suggest
           </button>
         </span>

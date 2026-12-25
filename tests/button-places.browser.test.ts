@@ -165,7 +165,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
         await p.context().close()
         continue
       }
-      for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(size === 'phone' ? 36 : 32)
+      for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(32)
       if (s.text) {
         const text = await boxes(s.text(p))
         if (s.name === 'resume' || (size === 'phone' && (drawn.length > 1 || s.name === 'server-icon'))) {
@@ -186,9 +186,9 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
         for (const b of drawn) expect(Math.round(b.top), `${s.name} ${size}: one row`).toBe(Math.round(drawn[0]!.top))
       }
       if (size === 'phone') {
-        // 44pt to touch: 4pt over and under the drawn button still lands on it.
+        // 44pt to touch: 6pt over and under the drawn button still lands on it.
         const b = drawn[0]!
-        const hit = await buttons.first().evaluate((el, [x, y1, y2]) => [y1, y2].every((y) => el.contains(document.elementFromPoint(x!, y!))), [(b.left + b.right) / 2, b.top - 3.5, b.bottom + 3.5])
+        const hit = await buttons.first().evaluate((el, [x, y1, y2]) => [y1, y2].every((y) => el.contains(document.elementFromPoint(x!, y!))), [(b.left + b.right) / 2, b.top - 5.5, b.bottom + 5.5])
         expect(hit, `${s.name}: 44pt touch area`).toBe(true)
       }
       await p.context().close()
