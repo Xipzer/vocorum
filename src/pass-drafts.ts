@@ -26,8 +26,8 @@ export class PassDrafts {
     const was = this.open.get(thread)
     if (was) { was.rest = null; return }
     const since = Date.now()
-    this.open.set(thread, { since, rest: null })
     await this.db.execute({ sql: 'INSERT OR IGNORE INTO pass_drafts (thread, since) VALUES (?, ?)', args: [thread, since] })
+    this.open.set(thread, { since, rest: null })
   }
 
   async of(thread: string): Promise<Span[]> {
@@ -38,12 +38,14 @@ export class PassDrafts {
   /** `waits`: an answer of this thread is being written, or lies before its owner. */
   async sweep(waits: (thread: string) => boolean) {
     for (const [thread, o] of this.open) {
-      const now = Date.now(), s = this.hub.sessions.summaryOf(thread)
-      if (waits(thread) || s?.state === 'busy' || s?.activity?.working || s?.activity?.workers || s?.activity?.source === 'stale') { o.rest = null; continue }
+      const now = Date.now()
+      if (waits(thread) || !this.hub.sessions.atRest(thread)) { o.rest = null; continue }
       o.rest ??= now
       if (now - o.rest < this.quiet) continue
-      await this.db.execute({ sql: 'UPDATE pass_drafts SET until = ? WHERE thread = ? AND until IS NULL', args: [o.rest, thread] })
-      if (this.open.get(thread) === o) this.open.delete(thread)
+      // Out of the list first: a question laid meanwhile begins a stretch of its own. Up to now, not to where the rest began:
+      // what came in between are the last words it was waited for.
+      this.open.delete(thread)
+      await this.db.execute({ sql: 'UPDATE pass_drafts SET until = ? WHERE thread = ? AND since < ? AND until IS NULL', args: [now, thread, now] })
     }
   }
 

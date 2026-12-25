@@ -568,6 +568,12 @@ export class Sessions {
     return this.summaries.get(id)
   }
 
+  /** By its computer's own word: no run and no subagent of it goes on, and none waits for him. False while that computer is silent. */
+  atRest(id: string): boolean {
+    const machine = this.summaries.get(id)?.machine ?? null, now = this.activity.get(machine, id)
+    return !!now && !this.activity.isStale(machine) && !now.running && !now.workers && !now.waiting
+  }
+
   // A summary with the queue fields as the machine's bot last said them.
   private withQueue(summary: SessionSummary): SessionSummary {
     const { sendChoice: _, sendAdd: __, queued: ___, sleep: ____, ...rest } = summary

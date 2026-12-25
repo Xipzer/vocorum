@@ -260,6 +260,10 @@ test('what his agent writes for a friend is read by nobody with a pass: not befo
   // The agent is at rest for as long as it takes.
   const rests = async () => { await waitFor(async () => { await passes.sweep(); return !waits() }, { timeout: 20_000 }) }
   drafts.quiet = 300
+  const { activity } = sam.t.hub.sessions, epoch = activity.hello('desk')
+  let seq = 0
+  const runs = (workers: boolean) => activity.report('desk', { epoch, seq: seq++, threads: workers ? [{ id: p.thread, running: false, workers, waiting: false }] : [] })
+  const holds = async () => { await passes.sweep(); expect(waits()).toMatchObject({ rest: null }) }
 
   for (const act of ['decline', 'send']) {
     await ask(mia, p.chat, p.id, 'What do you pay for flour?')
@@ -269,13 +273,20 @@ test('what his agent writes for a friend is read by nobody with a pass: not befo
     await nothing()
     await call(sam, `/hub/questions/${question.id}/state`, { state: 'answered', text: 'We pay 38 cents a kilo.' })
     // However long he looks at it.
-    await passes.sweep(); await passes.sweep()
-    expect(waits()).toMatchObject({ rest: null })
+    await holds(); await holds()
     await nothing()
     await post(sam.owner, `/client/pass-questions/${question.id}`, { act, ...(act === 'send' && { text: 'That stays with us.' }) })
     await says('38 cents, as I said.')
     await nothing()
     if (act === 'send') { drafts.open.clear(); await drafts.start(); expect(waits()).toBeDefined() }
+    // Nothing is heard of its computer yet; then a helper of it goes on.
+    if (act === 'decline') await holds()
+    runs(true)
+    await holds()
+    runs(false)
+    // It rests, and a last word comes late.
+    await waitFor(async () => { await passes.sweep(); return waits()?.rest }, { timeout: 20_000 })
+    await says('So, 38 cents.')
     await rests()
     await new Promise((r) => setTimeout(r, 20))
     await says(`Now something else, after ${act}.`)
