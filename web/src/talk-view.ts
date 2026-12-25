@@ -8,7 +8,7 @@ import { isToolLine } from './steps.ts'
 import { plain } from './text.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 
-export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null; /** `sub` is a tip, not a state. */ teaches?: boolean }
+export type TalkView = { phase: FigurePhase; label: string; sub: string | null; heard: string | null; said: string | null; ended: boolean; steps: number; agentId: string | null; agentName: string | null; /** `sub` is a tip, not a state. */ teaches?: boolean; /** `heard` is not sent yet. */ open?: boolean }
 
 export type TalkInput = {
   messages: Message[]
@@ -20,6 +20,8 @@ export type TalkInput = {
   mute: boolean
   deaf: boolean
   listenOnly: boolean
+  /** What he has said that is not sent yet, and whether he holds it open. */
+  open?: { text: string; held: boolean } | null
   // The thread's newest message when this talk began: his turns before it were another talk's.
   after?: string | null
 }
@@ -78,6 +80,11 @@ export function talkView(i: TalkInput): TalkView {
   const base = { heard, said: said || null, ended, steps, agentId: agent?.id ?? null, agentName: agent ? (agent.global_name ?? agent.username) : null }
   const waiting = heard !== null && !ended
   if (i.connecting) return { ...base, phase: 'offline', label: 'Connecting', sub: null }
+  if (i.open) {
+    const his = { ...base, heard: i.open.text, said: null, ended: false, steps: 0, open: true }
+    if (i.open.held) return { ...his, phase: 'muted', label: 'On hold', sub: 'Nothing is sent until you go on' }
+    if (!i.botSpeaking) return { ...his, phase: i.meSpeaking ? 'listening' : 'ready', label: i.meSpeaking ? 'Hearing you' : 'Listening', sub: null }
+  }
   if (i.botSpeaking) return { ...base, phase: 'speaking', label: 'Speaking', sub: i.deaf ? 'Your speaker is off' : null }
   if (i.meSpeaking && !i.mute && !i.listenOnly) return { ...base, phase: 'listening', label: 'Hearing you', sub: null }
   // Also after "Let me look.": it is at work until its run ends.

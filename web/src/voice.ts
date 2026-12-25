@@ -35,6 +35,8 @@ export type VoiceUi = {
   // Why the last talk or call to a person ended, when the hub or the network ended it and not he (Talk.tsx shows it until
   // he dismisses it or starts another call).
   talkEnded: string | null
+  // What he has said that is not sent yet, as the agent hears it, and whether he holds it open. Null while there is nothing.
+  open: { text: string; held: boolean } | null
   // How fast the agent talks to him: his speed, the speed while he holds, whether he holds, and the usual
   // one. Null until the hub says that this agent's can be changed, so no control shows before.
   speed: { rate: number; holdRate: number; hold: boolean; usual: number } | null
@@ -61,6 +63,7 @@ let ui: VoiceUi = {
   talk: false,
   person: false,
   talkEnded: null,
+  open: null,
   speed: null,
 }
 const listeners = new Set<() => void>()
@@ -133,6 +136,13 @@ function callClosed(e: Closed, opened: boolean): string | null {
   if (e.code === 4000) return 'You joined a call on another device, so this one ended.'
   if (e.code === 4003) return 'You can no longer call this person.'
   return opened ? 'The connection to the hub was lost, so the call ended.' : 'The call could not start. Try again.'
+}
+
+// On hold the microphone is off and his sentence stays open: nothing is sent until he goes on and ends it.
+export function setHold(held: boolean) {
+  if (!ui.open || session?.ws.readyState !== WebSocket.OPEN) return
+  session.ws.send(JSON.stringify({ op: 'hold', on: held }))
+  set({ open: { ...ui.open, held }, mute: held })
 }
 
 function sendState() {
@@ -487,7 +497,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   if (!leaveOther && asksToLeaveCall(() => void join(channelId, meId, live, true))) return
   leave()
   // Talking is the point of a talk: it opens with the mic live, and so does a call to a person.
-  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, ...(live && { mute: false }) })
+  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, open: null, ...(live && { mute: false }) })
   if (live) background(live.title)
   // Must start inside the click: iPhone only plays audio started by a tap.
   const ctx = new AudioContext({ sampleRate: 48000 })
@@ -575,8 +585,9 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string }
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string; text?: string; held?: boolean }
         if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false, usual: msg.usual ?? 1 } })
+        if (msg.op === 'open') set({ open: msg.text ? { text: msg.text, held: msg.held === true } : null })
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {
           const { playout, out } = peerFor(s, msg.user_id)

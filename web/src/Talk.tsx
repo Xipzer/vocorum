@@ -20,7 +20,7 @@ import { usePicture } from './picture.ts'
 import { leave as leaveLayer } from './text.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
-import { endedTalk, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
+import { endedTalk, holdTalk, join, leave, retryMicrophone, setDeaf, setHold, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -92,6 +92,7 @@ function useTalkCall(state: HubState) {
     connecting: voice.status === 'connecting',
     meSpeaking: Boolean(voice.speaking[state.me.id]),
     botSpeaking: Boolean(botId && voice.speaking[botId]),
+    open: voice.open,
     mute: voice.mute,
     deaf: voice.deaf,
     listenOnly: voice.listenOnly,
@@ -269,7 +270,15 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         <Spoken view={view} agent={call.agentName} />
       </div>
       <div className="talk-screen-controls">
-        <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
+        <span className="talk-mic">
+          {voice.open && (
+            <button className="talk-hold" aria-pressed={voice.open.held} onClick={() => setHold(!voice.open!.held)}>
+              <Icon name={voice.open.held ? 'play' : 'pause'} size={20} />
+              {voice.open.held ? 'Go on' : 'Hold'}
+            </button>
+          )}
+          <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
+        </span>
         <HoldButton action={speaker} />
         <SpeedButton className="talk-screen-control" />
         <button className="talk-screen-stop" onClick={leave}>
@@ -285,7 +294,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
 // For a screen reader: the call's lasting states once each (not its every breath: Listening and
 // Hearing you come and go with each pause), and each turn once it is whole: what it heard, then the
 // reply when it has ended. The captions themselves are read in place, not spoken again as they grow.
-const STEADY = new Set(['Connecting', 'Muted', 'Speaker off', 'No microphone'])
+const STEADY = new Set(['Connecting', 'On hold', 'Muted', 'Speaker off', 'No microphone'])
 function Spoken({ view, agent }: { view: TalkView; agent: string }) {
   const turn = view.said && view.ended ? `${agent}: ${view.said}` : view.heard ? `You: ${view.heard}` : ''
   return (
@@ -303,8 +312,8 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
       <div className="figure-words">
         <b>You</b>
         <Tail>{view.heard ?? ''}</Tail>
-        <b>{agent}</b>
-        <Tail>{view.said ? <p className="talk-said">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>
+        {!view.open && <b>{agent}</b>}
+        {!view.open && <Tail>{view.said ? <p className="talk-said">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>}
       </div>
     </div>
   )
