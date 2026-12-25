@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api, type HubStateIn } from '../web/src/api.ts'
 import { StateReader } from '../web/src/state-reader.ts'
+import { afterThoseInLine } from '../web/src/in-line.ts'
 import { store } from '../web/src/store.ts'
 import { stateLine } from './state-line.ts'
 
@@ -173,11 +174,15 @@ test('a thread told again with nothing new in it draws nothing', async () => {
   vi.spyOn(api, 'state').mockImplementation(resume => reader.read(Boolean(resume), async since => hub.answer(given, since)))
   store.setOnline(true)
   await store.loadState()
+  const drawn = () => new Promise<void>(afterThoseInLine)
+  await drawn() // what the load asked for besides
   let told = 0
   const off = store.subscribe(() => void told++), row = store.data.state!.threads[0]!
   store.apply('THREAD_UPDATE', structuredClone(row))
+  await drawn()
   expect(told).toBe(0)
   store.apply('THREAD_UPDATE', { ...structuredClone(row), name: 'renamed' })
+  await drawn()
   expect(told).toBe(1)
   expect(store.data.state!.threads.find(t => t.id === row.id)!.name).toBe('renamed')
   off()

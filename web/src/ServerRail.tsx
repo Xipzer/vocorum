@@ -4,7 +4,7 @@
 import { Component, memo, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { isFolder, serversOf, type ServerFolder } from '../../src/server-order.ts'
-import type { Guild } from './api.ts'
+import type { Guild, HubState } from './api.ts'
 import { drawn } from './perf.ts'
 import { guildPicture } from './Avatar.tsx'
 import { useColumns } from './columns.ts'
@@ -19,7 +19,7 @@ import { usePicture } from './picture.ts'
 import { markOf, useRailDrag } from './rail-drag.ts'
 import { hex } from './SettingsKit.tsx'
 import { usePress } from './Sheet.tsx'
-import { callersIn, nameOfUser, snowflakeGt, store, useLasts, useStore } from './store.ts'
+import { callersIn, nameOfUser, sameButCounts, sameValues, snowflakeGt, store, useStore, useWithLasts } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { useCallChannel } from './voice.ts'
 
@@ -129,32 +129,40 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
   return createPortal(<div ref={self} className="rail-ghost" aria-hidden>{children}</div>, document.body)
 }
 
+/** What the servers show for their chats: whether one of them is unread, and the mentions in each. A hub keeps thousands
+ *  of chats and each message anywhere asks, so they are gone through only when something of that has moved. */
+type News = { unread: Record<string, true>; count: Record<string, number> }
+const sameNews = (a: News, b: News) => a === b || (sameValues(a.unread, b.unread) && sameValues(a.count, b.count))
+function useNews(clock: number): News {
+  const last = useRef<{ of: HubState; mentions: Record<string, number>; marks: number; clock: number; news: News } | null>(null)
+  return useWithLasts(({ state, seen, mentions }) => {
+    const { marks } = store, kept = last.current
+    if (kept?.marks === marks && kept.mentions === mentions && kept.clock === clock && sameButCounts(kept.of, state)) return kept.news
+    const news: News = { unread: {}, count: {} }
+    for (const list of [state!.channels, state!.threads]) for (const c of list) {
+      const id = c.guild_id ?? state!.guild.id
+      if (mentions[c.id]) news.count[id] = (news.count[id] ?? 0) + mentions[c.id]!
+      if (!news.unread[id] && snowflakeGt(store.last(c.id), seen[c.id]) && !effective(state!, c).mutedUntil) news.unread[id] = true
+    }
+    last.current = { of: state!, mentions, marks, clock, news }
+    return news
+  }, sameNews)
+}
+
 type Pressed = (el: HTMLElement, at: { x: number; y: number }) => void
 /** `open`: the server that shows as the open one, if any does. `clock`: another once a mute has run out. `onLift`: something is being moved, and its menu goes. */
-export const ServerRail = memo(function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, adds = ADD_SERVER, children }: {
+export const ServerRail = memo(function ServerRail({ current, open, clock, onGuild, onPress, onFolder, onLift, onAdd, adds = ADD_SERVER, children }: {
   /** What the plus is for. */ adds?: string; current: string; open: string | null; clock: number; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
 }) {
   drawn('server-rail')
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
-  const state = useStore((d) => d.state)!
+  const state = useStore((d) => d.state, sameButCounts)!
   const kept = useStore((d) => d.serverOrder)
-  const seen = useStore((d) => d.seen)
-  const lasts = useLasts()
-  const mentions = useStore((d) => d.mentions)
+  const heard = useNews(clock)
   const callId = useCallChannel()
   const call = callId && state.channels.find(c => c.id === callId)
   const callGuild = call && (call.guild_id ?? state.guild.id)
-  // Asked once of each chat, not once for each server: a hub has thousands, and every message draws the rail.
-  const waiting = new Map<string, { unread: boolean; count: number }>()
-  for (const list of [state.channels, state.threads]) for (const c of list) {
-    const count = mentions[c.id] ?? 0, unread = snowflakeGt(lasts[c.id], seen[c.id])
-    if (!count && !unread) continue
-    const id = c.guild_id ?? state.guild.id, told = waiting.get(id) ?? { unread: false, count: 0 }
-    told.count += count
-    if (unread && !told.unread && id !== current) told.unread = !effective(state, c).mutedUntil
-    waiting.set(id, told)
-  }
   const guilds = new Map(store.guilds().map((g) => [g.id, g])), admin = state.admin_guild_id === undefined ? undefined : guilds.get(state.admin_guild_id)
   // A hub that keeps no order sends its servers as they are.
   const items = kept ? store.serverItems() : [...guilds.keys()].filter((id) => id !== admin?.id)
@@ -177,7 +185,7 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => drag.onKeyDown(id, e),
     onBlur: () => drag.onBlur(id),
   })
-  const news = (g: Guild) => ({ unread: false, count: 0, ...waiting.get(g.id), inVoice: g.id === callGuild })
+  const news = (g: Guild) => ({ unread: g.id !== current && heard.unread[g.id] === true, count: heard.count[g.id] ?? 0, inVoice: g.id === callGuild })
   const marks = (count: number, inVoice: boolean) => (
     <>
       {inVoice && <span className="rail-speaker" aria-hidden><Icon name="speaker" size={14} /></span>}

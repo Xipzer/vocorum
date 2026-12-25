@@ -44,7 +44,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -1410,7 +1410,7 @@ const MessageItem = memo(function MessageItem({
   // Components V2 message shows files only through its components, as on Discord.
   // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
   const parts = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
-  const over = parts !== null && snowflakeGt(store.lasts[channelId], message.id) && waitOver(message.content, parts.controls)
+  const over = parts !== null && snowflakeGt(store.last(channelId), message.id) && waitOver(message.content, parts.controls)
   const resume = over ? null : parts
   const open = hasOpenComponents(over ? parts.rest : message.components)
   const plan = resume ? null : planCause(message)
@@ -2201,7 +2201,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
   const author = user && { ...user, writer: tip?.writer }
   const machine = writerMachine(author, machineOf(state, thread))
   const label = authorName(state?.machine_bots, author, machine)
-  const count = thread?.message_count
+  const count = useMessageCount(id)
   // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
   const content = (author && tip?.content) || session?.lastStep || ''
   // Use the same non-interactive, spoiler-safe text as the DM list.
@@ -3041,7 +3041,7 @@ export function Chat({
         store.release(channel.id)
       } else {
         // Shown again from the list is an entry too: what came meanwhile is new from where he had read to.
-        const read = store.data.seen[channel.id], last = store.lasts[channel.id]
+        const read = store.data.seen[channel.id], last = store.last(channel.id)
         if (follow.state === 'end' && snowflakeGt(last, read)) {
           entering.current = true
           alone.current = false

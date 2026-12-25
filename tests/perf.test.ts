@@ -1,7 +1,7 @@
 // The stall log times the script an event costs and keeps only names, durations and sizes.
 // A test clock stands in for the page's, so machine load cannot change the result.
 import { expect, test } from 'vitest'
-import { eventApplied, eventSettled, framesLost, handling, listen, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
+import { eventApplied, eventsTold, framesLost, handling, listen, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
 
 let now = 0
 useClock(() => now)
@@ -10,13 +10,13 @@ useClock(() => now)
 
 test('a slow event is logged under its type with its duration; quick ones are only counted', async () => {
   eventApplied('TYPING_START')
+  eventsTold()
   now += 4
   await measured()
   eventApplied('MESSAGE_CREATE')
-  now += 30 // the update and its render
-  eventSettled()
-  eventApplied('PRESENCE_UPDATE') // same task: timed together under the first
-  eventSettled()
+  eventApplied('PRESENCE_UPDATE') // told together: timed together under the first
+  now += 30 // both and their render
+  eventsTold()
   await Promise.resolve()
   now += 40 // then layout, paint or a delay before the next task
   await measured()

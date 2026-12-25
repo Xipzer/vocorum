@@ -37,7 +37,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
-import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
@@ -1694,8 +1694,8 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const [listedAtMore, setListedAtMore] = useState<{ alerts: string[]; chats: string[]; listed: ListedChats } | null>(null)
   const openMore = (at: SheetAt) => {
     // Only chats with a newest message then: one with none had nothing listed to read.
-    const chats = readAll.filter(id => store.lasts[id])
-    setListedAtMore(page ? { alerts: readAlerts, chats, listed: { upTo: Object.fromEntries(chats.map(id => [id, store.lasts[id]!])), mentions: Object.fromEntries(chats.map(id => [id, store.data.mentions[id] ?? 0])) } } : null)
+    const chats = readAll.filter(id => store.last(id))
+    setListedAtMore(page ? { alerts: readAlerts, chats, listed: { upTo: Object.fromEntries(chats.map(id => [id, store.last(id)!])), mentions: Object.fromEntries(chats.map(id => [id, store.data.mentions[id] ?? 0])) } } : null)
     setFilters(at)
   }
   const markListed = () => {
@@ -2610,7 +2610,7 @@ const RANK: Partial<Record<SessionSummary['state'], number>> = { waiting: 0, fai
 function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: { thread: Channel; session?: SessionSummary; unread: boolean; starter?: Message; from: string | null; names: (text: string) => string; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null)
   const first = useStarter(root, thread.id, starter, from)
-  const newest = useLast(thread.id)
+  const newest = useLast(thread.id), count = useMessageCount(thread.id)
   const state = session?.state
   const beside = shownState(session) === 'background'
   const edge = EDGES.find((e) => e === state) ?? (beside ? 'background' : unread ? 'unread' : undefined)
@@ -2633,7 +2633,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
       <span className="result-where">
         <span className="thread-count num">
           <Icon name="chat" size={14} />
-          {thread.message_count ?? 0}
+          {count ?? 0}
         </span>
         <span className="num">{run || age}</span>
       </span>

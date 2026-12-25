@@ -71,7 +71,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -129,7 +129,7 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from 
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { foldEnded, lineWords, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
-import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
+import { activeThreads, indexThreads, isActiveThread, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
 import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
@@ -1218,15 +1218,15 @@ function moveToActions(shown: Channel, at: SheetAt, show: (spec: SheetSpec) => v
 // A row's read item, as the Mentions page's: Mark As Read while it or a thread of it has something
 // new, else Mark Unread, from its newest message on, to come back to.
 function readAction(id: string, threads: Channel[] = []): SheetAction {
-  const ids = [id, ...threads.map((t) => t.id)], last = store.lasts[id]
-  if (!last || ids.some((x) => snowflakeGt(store.lasts[x], store.data.seen[x]))) return { label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(ids) }
-  return { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(id, store.lasts[id] ?? last) }
+  const ids = [id, ...threads.map((t) => t.id)], last = store.last(id)
+  if (!last || ids.some((x) => snowflakeGt(store.last(x), store.data.seen[x]))) return { label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(ids) }
+  return { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(id, store.last(id) ?? last) }
 }
 
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
 const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 18, 'threads-lock': 18, megaphone: 18, 'megaphone-lock': 18, speaker: 21, 'voice-lock': 21 }
 
-const newest = (list: Channel[]): Channel | undefined => [...list].sort((a, b) => (snowflakeGt(store.lasts[a.id] ?? a.id, store.lasts[b.id] ?? b.id) ? -1 : 1))[0]
+const newest = (list: Channel[]): Channel | undefined => [...list].sort((a, b) => (snowflakeGt(store.last(a.id) ?? a.id, store.last(b.id) ?? b.id) ? -1 : 1))[0]
 // What a server opens with: its first text channel, or for a guest who has threads alone the one written in last.
 const firstChat = (state: HubState, here: (c: Channel) => boolean) => state.channels.find((c) => c.type === 0 && here(c)) ?? (isGuest(state) ? newest(state.threads.filter(here)) : undefined)
 
@@ -1453,12 +1453,10 @@ function ThreadDivider() {
 // person's avatar with the count; a line parts them from the global entries.
 function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: string) => void }) {
   const { current: icon } = useHomeIcon()
-  const state = useStore((d) => d.state)!
-  const seen = useStore((d) => d.seen)
-  const lasts = useLasts()
+  const state = useStore((d) => d.state, sameButCounts)!
   const mentions = useStore((d) => d.mentions)
-  const dms = state.channels.filter(isDm)
-  const unread = dms.filter((c) => snowflakeGt(lasts[c.id], seen[c.id]))
+  useMarks()
+  const unread = state.channels.filter((c) => isDm(c) && snowflakeGt(store.last(c.id), store.data.seen[c.id]))
   const home = current === DM_GUILD
   return (
     <>
@@ -1795,37 +1793,16 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   )
 })
 
-// A message moves its channel's last message id (`lasts`) several times a minute. On its own
+// A message moves its channel's newest message id several times a minute. On its own
 // that changes nothing the sidebar shows unless a row turns unread or an expired thread comes
-// back into the list, so the sidebar skips the redraw otherwise. The same goes for a read mark
-// that moves without changing whether its row is unread (the open chat reading each new
-// message). Every other prop and part of the hub state must be the same object.
+// back into the list, so the sidebar skips the redraw otherwise (`marks`, store.ts). The same goes
+// for a read mark that moves without changing whether its row is unread (the open chat reading each
+// new message). Every other prop and part of the hub state must be the same object.
 type SidebarProps = Parameters<typeof SidebarView>[0]
 function sameSidebar(a: SidebarProps, b: SidebarProps) {
   if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.railPick !== b.railPick) return false
-  if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen && a.lasts === b.lasts // the direct messages are ordered by their last message
-  if ((a.seen !== b.seen || a.lasts !== b.lasts) && !sameMarks(a, b)) return false
+  if (a.marks !== b.marks) return false
   return sameButCounts(a.state, b.state)
-}
-// The marks a read position or a newest message decides: whether a row is unread, and whether a
-// thread is recent; both decide whether it is in the list. Only the ids that moved are asked about.
-function sameMarks(a: SidebarProps, b: SidebarProps) {
-  const unread = (p: SidebarProps, id: string) => snowflakeGt(p.lasts[id], p.seen[id])
-  if (a.seen !== b.seen) {
-    for (const id in b.seen) if (b.seen[id] !== a.seen[id] && unread(a, id) !== unread(b, id)) return false
-    for (const id in a.seen) if (!(id in b.seen)) return false
-  }
-  if (a.lasts !== b.lasts) {
-    const now = Date.now()
-    for (const id in b.lasts) {
-      if (b.lasts[id] === a.lasts[id]) continue
-      if (unread(a, id) !== unread(b, id)) return false
-      const thread = byId(b.state.threads, id)
-      if (thread && recentUntil(thread, a.lasts[id]) > now !== recentUntil(thread, b.lasts[id]) > now) return false
-    }
-    for (const id in a.lasts) if (!(id in b.lasts) && unread(a, id)) return false
-  }
-  return true
 }
 // The column's layout containment (18-columns.css) holds fixed layers to its box: what it opens is
 // a sheet of the screen (Sheet.tsx HoldsLayers).
@@ -1903,13 +1880,12 @@ function useListSearch(scope: string) {
   return { listRef, query, setQuery, q, composing, composition, rememberPlace }
 }
 
-function Sidebar(props: Omit<SidebarProps, 'seen' | 'lasts'>) {
-  const seen = useStore((d) => d.seen)
-  const lasts = useLasts()
-  return <SidebarMemo {...props} seen={seen} lasts={lasts} />
+function Sidebar(props: Omit<SidebarProps, 'marks'>) {
+  return <SidebarMemo {...props} marks={useMarks()} />
 }
 
-function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, onSwitch, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
+function SidebarView({ state, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, onSwitch, railPick = null }: { state: HubState; /** Another once a row turned unread or read, or a thread came back. */ marks: number; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
+  const { seen } = store.data, { lasts } = store
   // A phone and an iPad follow Discord's iOS list where it differs from its desktop one: the name's
   // chevron leads on, Invite stands beside Search, and a category has no "+" and no picture.
   const desktop = useDesktop()
@@ -2083,7 +2059,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [clock, tick] = useState(0)
   // The threads whose agent works or waits for him, as one string so the list redraws only when
   // that set changes, not for every step of a run.
-  const activeIds = useStore((d) => Object.keys(d.sessions).filter((id) => isActiveThread(d.sessions[id])).sort().join(' '))
+  const activeIds = useStore((d) => activeThreads(d.sessions))
   // Under a channel, as Discord: the threads that are recent (read or not), active or unread (or
   // mention him), and the open one. The rest are behind "N older".
   const listedNow = useMemo(() => {

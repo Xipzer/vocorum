@@ -169,7 +169,7 @@ function Agent({ channel, about, on, pick, tab }: { channel: Channel; about: str
   const twin = thread && state!.threads.some((t) => t !== channel && t.name === channel.name && t.parent_id === channel.parent_id)
   const name = machine && machineName(machine), there = reads(about, channel)
   const words = there
-    ? [thread ? parent && `#${parent}` : `#${channel.name}`, name, thread && (STATE[session?.state ?? ''] ?? 'idle'), twin && headTime(new Date(snowflakeTime(store.lasts[channel.id] ?? channel.id)).toISOString())]
+    ? [thread ? parent && `#${parent}` : `#${channel.name}`, name, thread && (STATE[session?.state ?? ''] ?? 'idle'), twin && headTime(new Date(snowflakeTime(store.last(channel.id) ?? channel.id)).toISOString())]
     : [`${name} can’t read this thread yet`]
   return (
     <button type="button" role="option" className={`give-row${on ? ' on' : ''}`} aria-selected={on} aria-disabled={!there || undefined} tabIndex={tab ? 0 : -1} onClick={() => there && pick()}>
@@ -254,7 +254,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
 
   const agents = (ids: Array<Channel | undefined>) => ids.filter((c) => takes(c, about))
   const shown = query ? agents(found.map((d) => d.channel))
-    : at.channel ? agents([channel, ...(state?.threads ?? []).filter((t) => t.parent_id === at.channel).sort((a, b) => snowflakeTime(store.lasts[b.id] ?? b.id) - snowflakeTime(store.lasts[a.id] ?? a.id))])
+    : at.channel ? agents([channel, ...(state?.threads ?? []).filter((t) => t.parent_id === at.channel).sort((a, b) => snowflakeTime(store.last(b.id) ?? b.id) - snowflakeTime(store.last(a.id) ?? a.id))])
       : back ? [] : agents(first.map(placeOf))
   const ways = query || at.channel ? [] : guild ? channels.filter((c) => c.guild_id === guild) : guilds
   const tab = Math.max(0, shown.findIndex((c) => c.id === to))

@@ -69,7 +69,7 @@ function usePostAccess(forum: Channel) {
   return pending || !forum.permissions ? null : can(P.SEND_MESSAGES, forum)
 }
 
-const PostCount = ({ id }: { id: string }) => useMessageCount(id)
+const PostCount = ({ id }: { id: string }) => useMessageCount(id) ?? 0
 
 export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: Channel; state: HubState; onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const seen = useStore((d) => d.seen)

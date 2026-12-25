@@ -101,7 +101,7 @@ async function gapped(more = false) {
   // The signed endpoint treats any full 50-row response as having more.
   x.get.mockResolvedValueOnce(page(range(more ? 51 : 52, 100), more))
   await x.s.loadMessages(chat)
-  x.s.lasts[chat] = '200'
+  x.s['newest'].set(chat, '200')
   x.get.mockResolvedValueOnce(page(newest()))
   await x.reconnect()
   expect(x.entry().gaps).toEqual([{ after: '100', before: '151' }])
@@ -144,7 +144,7 @@ test.each(['jump', 'bottom trim'])('%s: a long stored tail can be three content 
   const x = setup()
   const all = range(1, 450, 251)
   x.s.data.messages[chat] = { list: all, hasMore: false, loading: false }
-  x.s.lasts[chat] = '450'
+  x.s['newest'].set(chat, '450')
   expect(visible(all)).toBe(253)
   x.snap('before')
   if (mode === 'jump') x.cut()

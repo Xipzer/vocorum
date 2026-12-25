@@ -125,21 +125,23 @@ export function drawn(part: string) {
 }
 
 /**
- * Called when an event's store update is done. React renders it in a microtask queued during
- * that update, so a microtask queued now runs once the render is committed: the gap is the
- * script time alone. The task-to-task time above also counts layout and paint, and any
- * delay the browser adds to a hidden window's tasks, which is not work at all.
+ * Called when the parts have been told of the events that came together (store.ts, a burst). React
+ * renders in a microtask queued by that, so a microtask queued now runs once the render is
+ * committed: the gap is the script time alone, of all of them. The time to the task after it also
+ * counts layout and paint, and any delay the browser adds to a hidden window's tasks, which is
+ * not work at all.
  */
-export function eventSettled() {
+export function eventsTold() {
   const timing = first
   if (!timing || timing.script !== undefined) return
   timing.script = -1
+  port?.port2.postMessage(0)
   queueMicrotask(() => {
     timing.script = clock() - timing.start
   })
 }
 
-/** Called as each hub event is applied. Events applied in one task are timed together under the first. */
+/** Called as each hub event is applied. Those that are told together are timed together, under the first. */
 export function eventApplied(type: string) {
   heard[type] = (heard[type] ?? 0) + 1
   if (moving) {
@@ -151,7 +153,6 @@ export function eventApplied(type: string) {
   batch++
   if (first) return
   first = { type, start: clock() }
-  port.port2.postMessage(0)
 }
 
 // Runs of the agents, by their own clock (run-watch.ts): how many were seen, how often one that went on did not show as going

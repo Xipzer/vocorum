@@ -22,7 +22,7 @@ const cards = known<UnreadLines>()
 /** What the card showed last, while nothing was said or read there since. */
 const cardOf = (channelId: string, seen: string | undefined) => {
   const kept = cards.get(`${channelId}:${seen}`)
-  return kept?.lines[0]?.id === store.lasts[channelId] ? kept : undefined
+  return kept?.lines[0]?.id === store.last(channelId) ? kept : undefined
 }
 store.onEvent((type, d) => {
   if (type === 'MESSAGE_UPDATE' || type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') cards.revise((kept, key) => key.startsWith(`${d.channel_id}:`) ? undefined : kept)
@@ -128,7 +128,7 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     })
     // The chat moved past what was heard, as after a reconnect or a read that failed.
     check.current = () => {
-      const newest = store.lasts[channelId]
+      const newest = store.last(channelId)
       if (!heard && newest && (!ids || snowflakeGt(newest, lines[0]?.id ?? seen))) void read()
     }
     void read()
