@@ -15,15 +15,21 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 // The message across the line, and how far into it the line falls (a share of its height).
+// (The line between two rows is the end of the one and the start of the next: `next`.)
 const reading = (p: Page, foot: boolean) => p.evaluate((foot) => {
   const list = document.querySelector<HTMLElement>('.chat-history')!
   const box = list.getBoundingClientRect(), line = foot ? box.bottom - 1 : box.top + 1
-  const row = [...list.querySelectorAll<HTMLElement>('.message[id^="m-"]')].find((m) => m.getBoundingClientRect().bottom > line)
-  if (!row) return { id: 'nothing: at the newest', share: 0, end: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) }
+  const rows = [...list.querySelectorAll<HTMLElement>('.message[id^="m-"]')], at = rows.findIndex((m) => m.getBoundingClientRect().bottom > line), row = rows[at]
+  if (!row) return { id: 'nothing: at the newest', next: '', share: 0, end: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) }
   const r = row.getBoundingClientRect()
-  return { id: row.id, share: Math.round(((line - r.top) / r.height) * 100) / 100, end: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) }
+  return { id: row.id, next: rows[at + 1]?.id ?? '', share: Math.round(((line - r.top) / r.height) * 100) / 100, end: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) }
 }, foot)
-const same = (a: { id: string; share: number }, b: { id: string; share: number }) => ({ id: b.id, near: Math.abs(a.share - b.share) <= 0.08 || `${a.share} then ${b.share}` })
+type Reading = { id: string; next: string; share: number }
+const same = (a: Reading, b: Reading) => {
+  const from = a.next === b.id ? a.share - 1 : b.next === a.id ? a.share + 1 : a.share
+  const near = Math.abs(from - b.share) <= 0.08
+  return { id: near ? a.id : b.id, near: near || `${a.share} then ${b.share}` }
+}
 const settled = (p: Page) => p.waitForTimeout(800)
 
 async function middle(p: Page) {
