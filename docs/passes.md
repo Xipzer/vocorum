@@ -53,14 +53,31 @@ A question to the owner is no message. It waits in `passes.db`, where no agent, 
 thread's end in the app, whole and as plain text. The owner lets an agent answer, answers in person, or does not. The agent gets
 the words only then, quoted, and its answer is a draft until the owner sends it. One question at a time, 50 a day, 2,000 characters.
 
+### Answers by itself
+
+With a model in the config the owner can let a pass answer by itself (Change, off at first):
+
+```json
+{ "passes": { "relays": ["https://relay.example.com"], "answers": { "url": "http://127.0.0.1:8080/v1", "model": "local", "keyFile": "/path/to/model-key" } } }
+```
+
+`src/pass-answers.ts` sends one request for each question: the thread as the friend may read it himself, the last six answers of
+this pass, and the question. It describes no tool, and nothing in the reply is done: it is text that is covered as everything else and sent.
+So no trick in a question can get at more than the friend has already. No working agent hears of it and nobody is called. What
+was said stands in one line in the thread. What the thread does not say, and anything somebody wants done or promised, waits for the
+owner as above; so does a question when the model cannot be reached. One at a time for the whole hub.
+
+The model can still say something wrong. A model of one's own is meant: whether an account with a provider may answer
+somebody else is that provider's to say. After six questions of one chat without a person there, its agent is asked to wait.
+
 ## Routes
 
 For the hub's owner, `404` for everybody else:
 
 - `POST /client/channels/{thread}/passes` `{sure?, from?: "now"}`: `{pass, link}`, or `{found}` when addresses, phone numbers or
   names stand in the thread and `sure` is missing. The link is in this answer only.
-- `GET /client/passes`: `{on, able, why, passes, friends}`. `PUT /client/passes` `{on}`.
-- `PATCH /client/passes/{id}` `{unused_until?, ends_at?}`, `DELETE /client/passes/{id}`: ends his own, stops a friend's.
+- `GET /client/passes`: `{on, able, why, answers, passes, friends}`; `answers`: a model is set. `PUT /client/passes` `{on}`.
+- `PATCH /client/passes/{id}` `{unused_until?, ends_at?, by_itself?}`, `DELETE /client/passes/{id}`: ends his own, stops a friend's.
 - `POST /client/pass-questions/{id}` `{act: "agent" | "send" | "decline", text?}`.
 - `PASSES_CHANGED` says that something of it changed. `passes-v1` in `features`: they can be used now; `passes-off`: switched
   off by the owner; `passes-refused`: this computer cannot lock the small program in, and `why` says it.
