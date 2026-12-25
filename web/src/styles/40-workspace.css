@@ -211,6 +211,48 @@ svg.flip {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What a table shows of itself: a field over it, and how many rows are left. */
+.look-filter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font: 400 12px/16px var(--font);
+}
+.look-filter > label {
+  flex: 0 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  color: var(--text-muted);
+}
+.look-filter > label > svg {
+  flex: none;
+}
+.look-filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 14px/20px var(--font);
+  color: var(--text);
+}
+.look-filter > .ws-meta {
+  flex: none;
+}
+@media (pointer: coarse) {
+  .look-filter > label { min-height: 44px; }
+  .look-filter input { height: 44px; font-size: 16px; }
+  .ws-table th button { min-height: 44px; }
+}
 .ws-table-wrap {
   overflow: auto;
   max-height: 100%;
