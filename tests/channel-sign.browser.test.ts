@@ -62,7 +62,7 @@ test.skipIf(!ready)('a channel has the sign of its row in the list wherever it i
     const kinds = p.getByRole('radiogroup', { name: 'Channel Type' }).locator('.settings-radio-text > span')
     await kinds.first().waitFor()
     expect(await Promise.all([0, 1, 2, 3].map((i) => sign(kinds.nth(i))))).toEqual(['sign-open', 'sign-voice', 'sign-forum', 'sign-news'].map((name) => listed[name]))
-    expect(await kinds.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))).toEqual([20, 20, 20, 20])
+    expect(await kinds.evaluateAll((all) => all.map((el) => (el as HTMLElement).offsetHeight))).toEqual([20, 20, 20, 20])
     if (process.env['SIGN_SHOTS']) await p.getByRole('dialog').screenshot({ path: `${process.env['SIGN_SHOTS']}/create.png` })
     await p.keyboard.press('Escape')
     await p.getByRole('dialog').waitFor({ state: 'detached' })
