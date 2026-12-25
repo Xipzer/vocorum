@@ -1298,6 +1298,57 @@ fn go_hash(home: &Home, hash: &str) {
   home.eval(format!("((to) => {{ if (window.vocorumView) location.replace('/' + to); else location.hash = to }})({})", serde_json::to_string(hash).unwrap_or_default()));
 }
 
+/// What a further start of the app asks of this one.
+#[cfg(desktop)]
+#[derive(Clone, Debug, PartialEq)]
+struct Again {
+  links: Vec<Url>,
+  window: bool,
+}
+
+#[cfg(desktop)]
+impl Again {
+  /// `told`: the links reach `take_link` by the deep-link plugin, which has them before this. Followed here as well, a
+  /// pairing link's code, good for one time, was spent twice.
+  fn of(args: &[String], told: bool) -> Again {
+    let links = if told { Vec::new() } else { args.iter().filter_map(|a| Url::parse(a).ok()).collect() };
+    // The start with the computer asks for no window, also when the app is there already.
+    Again { links, window: !args.iter().any(|a| a == HIDDEN) }
+  }
+
+  fn follow(self, app: &AppHandle) {
+    take_link(app, self.links);
+    if self.window {
+      show_main(app);
+    }
+  }
+}
+
+/// Further starts that came before this one had all it takes to follow them: each waits for that.
+#[cfg(desktop)]
+struct Early(std::sync::Mutex<Option<Vec<Again>>>);
+#[cfg(desktop)]
+static EARLY: Early = Early(std::sync::Mutex::new(Some(Vec::new())));
+
+#[cfg(desktop)]
+impl Early {
+  /// One that can be followed now; else it is kept.
+  fn now(&self, again: Again) -> Option<Again> {
+    match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+      Some(kept) => {
+        kept.push(again);
+        None
+      }
+      None => Some(again),
+    }
+  }
+
+  /// This one is ready: what was kept, and nothing is from now on.
+  fn ready(&self) -> Vec<Again> {
+    self.0.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default()
+  }
+}
+
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
   let home = homes::own(app);
   for url in urls {
@@ -1412,14 +1463,10 @@ pub fn run() {
     // A test profile (see data_dir) runs beside the person's own app, not into it.
     if data_dir().is_none() {
       builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
-        // On a Mac and Linux this can come before `setup`: the app that is just starting shows itself anyway.
-        if app.try_state::<Shell>().is_none() {
-          return;
-        }
-        take_link(app, args.iter().filter_map(|a| Url::parse(a).ok()));
-        // The start with the computer asks for no window, also when the app is there already.
-        if !args.iter().any(|a| a == HIDDEN) {
-          show_main(app);
+        let told = app.try_state::<tauri_plugin_deep_link::DeepLink<tauri::Wry>>().is_some();
+        if let Some(again) = EARLY.now(Again::of(&args, told)) {
+          let on = app.clone();
+          let _ = app.run_on_main_thread(move || again.follow(&on));
         }
       }));
     }
@@ -1650,6 +1697,8 @@ pub fn run() {
       }
       // After his own: it waits for no other.
       hubs::start(&handle);
+      #[cfg(desktop)]
+      EARLY.ready().into_iter().for_each(|again| again.follow(&handle));
       #[cfg(any(all(target_os = "ios", target_abi = "sim"), debug_assertions))]
       e2e::start(&handle);
       Ok(())
@@ -1727,6 +1776,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  #[cfg(desktop)]
+  fn a_further_start_is_followed_once_also_when_it_comes_too_early() {
+    let args = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    let link = args(&["vocorum-app", "vocorum://open/c/1234567890"]);
+    assert_eq!(Again::of(&link, true), Again { links: vec![], window: true });
+    assert_eq!(Again::of(&link, false), Again { links: vec![Url::parse(&link[1]).unwrap()], window: true });
+    assert_eq!(Again::of(&args(&["vocorum-app", HIDDEN]), true), Again { links: vec![], window: false });
+    let (early, plain) = (Early(std::sync::Mutex::new(Some(Vec::new()))), Again::of(&args(&["vocorum-app"]), true));
+    assert_eq!(early.now(plain.clone()), None);
+    assert_eq!(early.ready(), [plain.clone()]);
+    assert_eq!(early.now(plain.clone()), Some(plain));
+    assert!(early.ready().is_empty());
+  }
 
   // Such a name ends the app where the icon asks for it (libappindicator-sys).
   #[cfg(target_os = "linux")]

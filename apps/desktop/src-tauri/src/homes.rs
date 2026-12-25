@@ -490,7 +490,7 @@ mod tests {
   /// on Windows that way: one place still asked for `State`, which is one hub's and in no app any more.
   #[test]
   fn nobody_asks_the_app_for_what_it_was_never_given() {
-    const GIVEN: [&str; 7] = ["Shell", "Lock", "Docks", "Badge", "UpdateMenu", "Photos", "Screen"];
+    const GIVEN: [&str; 8] = ["Shell", "Lock", "Docks", "Badge", "UpdateMenu", "Photos", "Screen", "DeepLink"];
     fn asked(dir: &std::path::Path) -> Vec<(String, String)> {
       std::fs::read_dir(dir).unwrap().flat_map(|e| {
         let path = e.unwrap().path();
