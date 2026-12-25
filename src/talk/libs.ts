@@ -17,7 +17,8 @@ export const voiceLib = () => load('@discordjs/voice') as typeof Voice
 export const discordLib = () => load('discord.js') as typeof Discord
 
 export type OpusDecoder = Omit<Opus, 'encode'>
-export const opusDecoder = (rate: 16000 | 48000): OpusDecoder => newOpus(load('opusscript') as OpusScript, rate)
+/** At 48,000 a packet of 60 ms would not fit its place. */
+export const opusDecoder = (rate: 16000): OpusDecoder => newOpus(load('opusscript') as OpusScript, rate)
 export type OpusEncoder = Omit<Opus, 'decode'>
 export const opusEncoder = (rate: 24000): OpusEncoder => newOpus(load('opusscript') as OpusScript, rate, 2049 /* AUDIO */)
 
