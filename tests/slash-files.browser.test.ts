@@ -327,7 +327,9 @@ for (const theme of ['vocorum', 'dark']) {
       const search = p.locator('.switcher input')
       await search.fill('Different field')
       gate.resolve()
-      await p.locator('.slash-send:disabled').waitFor({ state: 'detached' })
+      // The answer is here once the run is no longer kept; a computer has no Send that would show it.
+      await expect.poll(() => p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('outbox:command:')).length)).toBe(0)
+      await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
       await shot(p, 'answer-under-switcher')
       expect(await search.inputValue()).toBe('Different field')
       expect(await search.evaluate(el => el === document.activeElement)).toBe(true)
