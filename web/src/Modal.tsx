@@ -3,6 +3,7 @@
 // interaction.
 
 import { useRef, useState } from 'react'
+import { displayText } from '../../src/secret-patterns.ts'
 import { api, pressOn, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Dialog } from './Dialog.tsx'
@@ -90,11 +91,22 @@ export function ModalDialog(props: Props) {
 function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   const [list] = useState(() => fields(numbered(modal.data.components)))
   // The same form on the same message: a bot may give each opening its own id, and one that asks something else gets a fresh form.
-  const { value: { values, picks, checks }, change, send, cancel, waiting } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components])}`, () => ({
+  // What the bot had filled in is told by its length: this name is written on the device too.
+  const { value: { values, picks, checks }, change, send, cancel, waiting } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components], (k, v) => (k === 'value' && typeof v === 'string' ? v.length : v))}`, () => ({
     values: Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))) as Record<string, string>,
     picks: Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))) as Record<string, string[]>,
     checks: Object.fromEntries(list.flatMap((f) => (f.kind === 'checkbox' ? [[f.customId, f.checked]] : []))) as Record<string, boolean>,
-  }), pressOn(modal))
+  }), pressOn(modal), (form) => {
+    // On the device only what was written at length: a key or a password is asked for in a field of one line. Nor what
+    // the chat would hide: a private key or a list of secrets takes several.
+    const long = list.flatMap((f) => {
+      const said = f.kind === 'text' && f.style === 2 ? form.values[f.customId] : undefined
+      if (f.kind !== 'text' || !said?.trim() || said === f.value) return []
+      const asked = `${f.label}:\n${said}`
+      return displayText(asked) === asked ? [[f.customId, said]] : []
+    })
+    return long.length ? { ...form, values: Object.fromEntries(long) } : null
+  })
   const [files, setFiles] = useState<Record<string, File[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

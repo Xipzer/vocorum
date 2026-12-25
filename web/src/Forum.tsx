@@ -182,7 +182,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
 
 // Discord's "New post": a title, tags and a first message; posting opens the new post.
 function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void }) {
-  const { value: { name, content, tags }, change, send, cancel, waiting } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }), newPostsIn(forum.id))
+  const { value: { name, content, tags }, change, send, cancel, waiting } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }), newPostsIn(forum.id), (post) => (post.name.trim() || post.content.trim() ? post : null))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Still on the forum when the hub answers: only then does the new post open. A reader who
