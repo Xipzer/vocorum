@@ -72,7 +72,7 @@ import { passAction } from './passes.tsx'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
+import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, placeName, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -1289,7 +1289,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
     onSheet({
       at,
       of: channel.id,
-      title: `#${channel.name}`,
+      title: placeName(channel, store.data.state?.me.id ?? ''),
       subtitle: topicText(channel.topic) || undefined,
       badge: <GuildBadge channel={channel} />,
       // Discord's own rows in its order, its iPad's for a finger and its computer's for a mouse;

@@ -29,7 +29,7 @@ import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
-import { displayName, machineLabel, nameWith } from './text.ts'
+import { displayName, machineLabel, nameWith, plain } from './text.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'
 import { TIP_TIMES, TIPS_OFF, tipDue, type Tip, type TipCounts } from '../../src/tips.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
@@ -227,6 +227,12 @@ export function dmName(c: Channel, me: string) {
   if (c.machine) return agentName(store.data.state?.machine_bots, c.machine)
   const u = dmUser(c, me)
   return u ? displayName(u) : 'Direct message'
+}
+
+/** A chat as a line of words names it: a person with @, a text channel with #, and what has its own picture
+ *  in the list (a thread, a voice channel, a forum, announcements) by its name alone. */
+export function placeName(c: Channel, me: string) {
+  return isDm(c) ? `@${dmName(c, me)}` : `${c.type === 0 ? '#' : ''}${plain(c.name ?? '')}`
 }
 
 // What the person did here, or was heard live, to something the hub keeps a copy of (read

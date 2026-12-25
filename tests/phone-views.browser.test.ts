@@ -125,3 +125,22 @@ test.skipIf(!behaviour)('the mark of a page that loads stands in the middle of i
     expect(Math.abs((m.top + m.bottom) / 2 - (head.bottom + page.bottom) / 2)).toBeLessThanOrEqual(24)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('only a text channel is named with #: a voice channel\'s sheet and a thread with a message to come are not', async () => {
+  const guild = await f.demo.bot.guilds.fetch(f.hub.options.config.guildId)
+  await guild.channels.create({ name: 'Standup', type: ChannelType.GuildVoice, parent: f.demo.kimaki.parentId! })
+  const p = await phone(), thread = f.demo.thread
+  try {
+    await p.route('**/client/schedules', (r) => r.fulfill({ json: { schedules: [thread.id, f.demo.website.id].map((channel_id, i) => ({ id: String(i), kind: 'message', status: 'pending', channel_id, content: 'Good morning', created_at: Date.now(), next_at: Date.now() + 3_600_000, last_run_at: null, last_result: null, cron: null, message_id: null })) } }))
+    await f.go(p, '#/channels')
+    await hold(p.locator('.channel', { hasText: 'Standup' }).first())
+    expect(await p.locator('.sheet-head, .sheet').first().innerText()).toMatch(/^\W*(H\s+)?Standup/)
+    await p.touchscreen.tap(200, 70)
+    await p.locator('.sheet').waitFor({ state: 'detached' })
+    await p.locator('.user-panel .agents-button').tap()
+    await p.getByRole('tab', { name: 'Scheduled' }).tap()
+    const where = p.locator('.reminder-where')
+    await where.nth(1).waitFor()
+    expect((await where.allInnerTexts()).map((t) => t.trim()).sort()).toEqual([`#${f.demo.website.name}`, thread.name].sort())
+  } finally { await p.context().close() }
+}, 60_000)

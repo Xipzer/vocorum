@@ -38,7 +38,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
-import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
@@ -2026,7 +2026,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   const note = useStore(d => d.reminderNotes?.[r.id]?.row === r ? d.reminderNotes[r.id]! : null)
   const channel = useStore(() => store.channel(r.channel_id))
   useStore(d => nameVersion(d.state)); useStore(d => d.state?.users) // The names in its words.
-  const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
+  const where = channel ? placeName(channel, store.data.state?.me.id ?? '') : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
   const message = r.message ?? (loaded ? { content: runWords(loaded.components, loaded.content), author: loaded.author } : null)
   const text = r.note != null ? displayText(r.note) : message ? plain(message.content) : ''
@@ -2122,7 +2122,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const first = never && !cached && status !== 'ready' && status !== 'failed'
   const where = (id: string) => {
     const c = store.channel(id)
-    return c ? (isDm(c) ? `@${dmName(c, store.data.state?.me.id ?? '')}` : `#${plain(c.name ?? '')}`) : 'a channel you can no longer see'
+    return c ? placeName(c, store.data.state?.me.id ?? '') : 'a channel you can no longer see'
   }
   return (
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
