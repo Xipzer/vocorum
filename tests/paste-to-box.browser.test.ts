@@ -95,6 +95,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a paste
     await p.evaluate(() => document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: (() => { const d = new DataTransfer(); d.setData('text/plain', 'nor this'); return d })(), bubbles: true, cancelable: true })))
     await p.keyboard.press('Escape')
     await p.getByRole('dialog', { name: 'User settings' }).waitFor({ state: 'detached' })
+    // While it fades, a press where it is still drawn is nobody's (gesture.ts, holdTaps).
+    await p.locator('.settings-scrim').waitFor({ state: 'detached' })
     expect(await box.inputValue()).toBe('pasted in words')
     expect(await p.locator('.composer-box .upload-tile').count()).toBe(1)
 
