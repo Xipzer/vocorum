@@ -2972,11 +2972,11 @@ function Main() {
       document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
     }
   })
-  // On phones, arriving at a channel from outside the list (a notification, a link, Back)
-  // shows that channel rather than leaving the list over it.
+  // On phones, arriving at a channel or a page from outside the list (a notification, a link, Settings, Back)
+  // shows it rather than leaving the list over it.
   useEffect(() => {
     const onHash = () => {
-      if (isPhone() && /^#\/(c\/|inbox$)/.test(location.hash)) {
+      if (isPhone() && /^#\/([cx]\/|inbox$)/.test(location.hash)) {
         // A link to a message in the current chat skips beforeRoute.
         opening.current++
         navTurn(0)

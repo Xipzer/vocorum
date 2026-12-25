@@ -2,6 +2,7 @@
 // 7, 14 or 30 days, the switch that starts and stops the counting, and the button that clears it.
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { useStore } from '../store.ts'
 import { call } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
@@ -17,12 +18,13 @@ import { RANGES, type UsageReport } from '../../../src/usage/allow.ts'
 import { actionName, MINUTES_NOTE, minutes, perDay, share, startedText, surfaceName } from '../../../src/usage/report.ts'
 import { addedSurfaces, flushNow } from './observer.ts'
 import { Plans } from './plans-view.tsx'
-import { setCounting, useUsageState } from './state.ts'
+import { onUsageView, setCounting, takeUsageView, useUsageState } from './state.ts'
+import { hasTimeline, Timeline } from './timeline.tsx'
 
 type Range = (typeof RANGES)[number]
 
 // Limits first: what the page is for. What the owner uses of the app itself is its second view.
-const VIEWS = [['plans', 'Limits'], ['activity', 'Activity']] as const
+const VIEWS = [['plans', 'Limits'], ['activity', 'Activity'], ['timeline', 'Timeline']] as const
 type View = (typeof VIEWS)[number][0]
 
 const kept = known<UsageReport>()
@@ -141,7 +143,10 @@ function Tables({ report }: { report: UsageReport }) {
 
 export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id: string) => void }) {
   const state = useUsageState()
-  const [view, setView] = useState<View>('plans')
+  const timeline = useStore(hasTimeline)
+  const [asked, setView] = useState<View>(() => takeUsageView() ?? 'plans')
+  useEffect(() => onUsageView(() => setView(takeUsageView() ?? 'plans')), [])
+  const view = asked === 'timeline' && !timeline ? 'plans' : asked
   const [days, setDays] = useState<Range>(7)
   const [report, setReport] = useState<UsageReport | null>(() => kept.get('7') ?? null)
   const [error, setError] = useState<string | null>(null)
@@ -193,13 +198,13 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             <Icon name="poll" size={20} className="title-icon" />
             Usage
           </span>
-          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : 'Counted on this hub, for you alone'}</span>
+          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : view === 'timeline' ? 'What your devices recorded, for you alone' : 'Counted on this hub, for you alone'}</span>
         </div>
       </header>
       <div className="messages">
-        <div className={`ov us${view === 'plans' ? ' plans' : ''}`}>
+        <div className={`ov us${view === 'activity' ? '' : ` ${view}`}`}>
           <div className="us-views segmented" role="tablist" aria-label="Usage">
-            {VIEWS.map(([id, label]) => (
+            {VIEWS.filter(([id]) => id !== 'timeline' || timeline).map(([id, label]) => (
               <button key={id} role="tab" aria-selected={view === id} className="segment" onClick={() => setView(id)}>
                 {label}
               </button>
@@ -207,6 +212,8 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
           </div>
           {view === 'plans' ? (
             <Plans onOpen={onOpen} />
+          ) : view === 'timeline' ? (
+            <Timeline />
           ) : (
             <>
               <div className="us-range panel-tabs" role="group" aria-label="Range">

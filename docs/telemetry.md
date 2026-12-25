@@ -117,6 +117,22 @@ and is never sent anywhere else.
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
 - **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (on; a stored choice wins).
 
+## The timeline
+
+The Usage page has a third view, Timeline, for the owner, on a hub with the feature `telemetry-timeline`: a bar a day for
+the last thirty days, and for the day he picks a lane for each device with the stretches it was in use. Settings,
+Privacy, "See the timeline" leads there.
+
+- **In use:** the app was in front and he did something at least every five minutes. What the app tells by itself (the
+  network, a wait) is no use. Minutes away are not counted; a stretch goes on over an absence of less than five.
+- **Marks:** red where he said it felt wrong; amber where a frame came more than 100 ms late or a gesture was answered
+  after more than 200 ms (the half second of a long press taken off); grey from `offline` until the network was back.
+- **Pressed twice, nothing happened:** the same control tapped again on the same spot within 0.25 to 2 s, with nothing opened,
+  typed or focused between.
+- **Words:** the hub answers in plain words ("Tapped Send"). One table, `src/telemetry-words.ts`, has them for the common
+  controls; the rest are called by what they are and where ("a button in Settings"). A path of class names is never sent.
+- **Devices** are told apart by their names on the hub; those it does not know any more are one lane, "Removed device".
+
 ## Show touches
 
 While recording is on, the owner can turn on **Show touches** in Privacy for a screen recording.
@@ -139,6 +155,10 @@ time nibbles. The time marks the page receiving the press, not the display prese
   `hub` of connections kept for that device and day.
 - `GET /client/telemetry/felt`: `{marks}`, the latest 20 "felt wrong" batches with `device` and `name`.
 - `GET /client/telemetry?device=<id>&day=<YYYY-MM-DD>`: `{batches}`.
+- `GET /client/telemetry/timeline?days=<ms>,<ms>...`: `{days: [{since, devices: [{name, minutes}]}]}`. The times are where each
+  day begins in the reader's zone, and the end of the last; 31 days at most.
+- `GET /client/telemetry/timeline/day?since=<ms>&until=<ms>`: `{since, lanes: [{id, name, minutes, used, offline, slow, wrong}], most, again}`.
+- `GET /client/telemetry/timeline/lines?device=<id>&since=<ms>&until=<ms>&skip=<n>`: `{lines: [{at, text, tone?}], total}`, 60 at a time.
 - `DELETE /client/telemetry`: erases everything recorded, and answers `{erased, gen}`.
 
 **An erase draws a line.** The hub keeps a generation number (`telemetry_gen` in the owner's

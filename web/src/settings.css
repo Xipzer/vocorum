@@ -575,6 +575,18 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-item-control {
   flex: none;
 }
+/* A row that leads to another page. */
+.settings-leads {
+  width: 100%;
+  text-align: left;
+}
+.settings-leads > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+@media (hover: hover) {
+  .settings-leads:hover .settings-label { color: var(--text-strong); }
+}
 /* A switch on a line of text would stand above its row's middle. */
 .settings-item-control > .settings-switch {
   display: block;

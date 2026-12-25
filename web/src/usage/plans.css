@@ -246,7 +246,7 @@ button.pl-uses:hover {
   color: var(--text-faint);
 }
 
-/* Limits · Activity: the page's two views, a segmented control at its top. */
+/* Limits · Activity · Timeline: the page's views, a segmented control at its top. */
 .us-views {
   display: inline-flex;
   margin: 12px 0 0;
@@ -266,6 +266,10 @@ button.pl-uses:hover {
   .us-views .segment:hover {
     color: var(--text-strong);
   }
+}
+@media (pointer: coarse) {
+  .us-views .segment { position: relative; }
+  .us-views .segment::after { content: ''; position: absolute; inset: -9px 0; }
 }
 .us-views .segment[aria-selected='true'] {
   background: var(--fill-control-press);

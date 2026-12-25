@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { call } from '../api.ts'
+import { goTo } from '../layers.ts'
 import { store } from '../store.ts'
 import type { UsageState } from '../../../src/usage/allow.ts'
 import { start, stop } from './observer.ts'
@@ -71,4 +72,15 @@ export async function setCounting(on: boolean) {
 
 export function refresh() {
   if (owner) ask()
+}
+
+// The view the page is asked to open on from elsewhere (Settings, "See the timeline"), also while it stands open.
+let wanted: 'timeline' | undefined
+const wants = new Set<() => void>()
+export const takeUsageView = () => { const view = wanted; wanted = undefined; return view }
+export const onUsageView = (hear: () => void) => (wants.add(hear), () => void wants.delete(hear))
+export function openTimeline() {
+  wanted = 'timeline'
+  goTo('#/x/usage')
+  for (const hear of wants) hear()
 }

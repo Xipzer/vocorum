@@ -1,0 +1,72 @@
+/* Timeline on the Usage page (timeline.tsx): thirty days as a strip, one day as a lane for each device, and what he did. */
+.usage .us.timeline { max-width: 1200px; }
+.tl { container: timeline / inline-size; margin-top: 20px; }
+.tl .tl-off { margin: 0 0 12px; }
+.tl-strip { display: flex; height: 72px; border-bottom: 1px solid var(--line-strong); }
+/* The whole column takes the press; the bar in it keeps the gap. */
+.tl-strip > button { flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: 0 1px; border-radius: var(--r-inline) var(--r-inline) 0 0; }
+.tl-strip i { flex: 1; max-width: 24px; margin: 0 auto; border-radius: 3px 3px 0 0; background: rgb(var(--accent-rgb) / 0.32); }
+.tl-strip > [aria-checked='true'] { background: var(--fill-selected); }
+.tl-strip > [aria-checked='true'] i { background: var(--accent-mark); }
+.tl-ends { display: flex; justify-content: space-between; margin-top: 4px; font: 400 12px/16px var(--font); color: var(--text-faint); }
+.tl-head { display: flex; align-items: center; margin: 16px 0 8px -7px; }
+.tl-head > .icon-button { flex: none; width: 32px; height: 32px; }
+.tl-head > h3 { min-width: 0; margin: 0 0 0 8px; font: 600 16px/20px var(--font); color: var(--text-strong); }
+.tl h3 > .num { margin-left: 6px; font-weight: 400; color: var(--text-muted); }
+.tl-lane { display: grid; grid-template-columns: 184px minmax(0, 1fr); column-gap: 16px; align-items: center; }
+.tl-name { min-width: 0; font: 500 14px/18px var(--font); color: var(--text); }
+.tl-name > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-name > small { display: block; font: 400 12px/16px var(--font); color: var(--text-muted); }
+.tl-track { position: relative; height: 52px; cursor: pointer; }
+.tl-track > * { position: absolute; }
+.tl-hour { top: 0; bottom: 0; width: 1px; background: var(--line-strong); }
+.tl-used { top: 14px; height: 24px; min-width: 4px; border-radius: 5px; background: color-mix(in srgb, var(--accent-mark) 42%, var(--bg-2)); }
+.tl-used[aria-pressed='true'] { background: var(--accent-mark); }
+.tl-offline { top: 14px; height: 24px; min-width: 4px; border-radius: 5px; background: var(--text-faint); pointer-events: none; }
+/* Along the foot of the stretch it is in: it can be many times a day. */
+.tl-slow { top: 40px; height: 3px; min-width: 4px; border-radius: 2px; background: var(--warn); pointer-events: none; }
+.tl-wrong { top: 4px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--danger); }
+.tl-wrong[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--danger); }
+.tl-hours { position: relative; height: 16px; margin: 2px 0 0 200px; font: 400 12px/16px var(--font); color: var(--text-faint); }
+.tl-hours > span { position: absolute; flex: none; white-space: nowrap; translate: -50%; }
+.tl-hours > [data-end='first'] { translate: 0; }
+.tl-hours > [data-end='last'] { translate: -100%; }
+.tl-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; font: 400 12px/16px var(--font); color: var(--text-muted); }
+.tl-key > span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--danger); }
+.tl-key > .slow::before { height: 3px; border-radius: 2px; vertical-align: 3px; background: var(--warn); }
+.tl-key > .offline::before { border-radius: 2px; background: var(--text-faint); }
+.tl-lines, .tl-counts { margin: 0; padding: 0; list-style: none; font: 400 14px/20px var(--font); color: var(--text); }
+.tl-lines > li { display: flex; gap: 16px; padding: 4px 0; }
+.tl-lines time { flex: none; min-width: 40px; color: var(--text-faint); }
+/* The time once, where a minute begins. */
+.tl-lines time[data-same] { visibility: hidden; }
+.tl-lines > li > span { min-width: 0; overflow-wrap: anywhere; }
+.tl-lines > [data-tone='wrong'] > span { color: var(--danger-text); }
+.tl-lines > [data-tone='slow'] > span { color: var(--warn-text); }
+.tl-lines > [data-tone='offline'] > span { color: var(--text-muted); }
+.tl-more { margin-top: 8px; }
+.tl-counts { max-width: var(--measure-wide); }
+.tl-counts > li { display: grid; grid-template-columns: 260px 48px minmax(0, 1fr); gap: 16px; align-items: center; padding: 6px 0; }
+.tl-counts > li + li { border-top: 1px solid var(--line); }
+.tl-counts > li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-counts b { font-weight: 400; text-align: right; color: var(--text-muted); }
+.tl :is(.tl-strip > button, .tl-used, .tl-wrong):focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
+.tl .outlines[data-of='line'] { gap: 16px; margin-top: 12px; }
+@media (hover: hover) {
+  .tl-strip > button:not([aria-checked='true']):hover { background: var(--fill-hover); }
+  .tl-used:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--accent-mark) 62%, var(--bg-2)); }
+}
+@media (pointer: coarse) {
+  .tl-head { margin-left: -13px; }
+  .tl-head > .icon-button { width: 44px; height: 44px; }
+  .tl .link-button { min-height: 44px; }
+}
+/* A phone's width: the name over its lane. */
+@container timeline (max-width: 560px) {
+  .tl-lane { grid-template-columns: minmax(0, 1fr); padding-top: 8px; }
+  .tl-name { display: flex; align-items: baseline; gap: 8px; }
+  .tl-name > small { flex: none; }
+  .tl-hours { margin-left: 0; }
+  .tl-head > h3 > .num { display: block; margin: 0; font-size: 14px; line-height: 18px; }
+  .tl-counts > li { grid-template-columns: minmax(0, 1fr) 40px 72px; gap: 12px; }
+}

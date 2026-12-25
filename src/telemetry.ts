@@ -36,6 +36,7 @@ import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
+import { Timeline } from './telemetry-timeline.ts'
 
 export const TELEMETRY_FEATURE = 'telemetry'
 const FLAG = 'telemetry'
@@ -330,6 +331,9 @@ export class Telemetry {
   /** On or off before the owner has chosen (RECORDING_DEFAULT); a test sets it to try the other. */
   byDefault = RECORDING_DEFAULT
 
+  /** When and how each device was used, for the Usage page. */
+  private readonly timeline = new Timeline(() => this.files().filter((f) => f.of === 'batches'), () => this.deviceNames())
+
   constructor(private readonly hub: Hub) {}
 
   get dir() {
@@ -402,9 +406,13 @@ export class Telemetry {
     if (this.pruned !== dayOf(at)) this.prune()
   }
 
+  private async deviceNames() {
+    return new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
+  }
+
   // Every kept file: a day's batches (of: 'batches'), or what the hub saw of the device ('hub').
-  private files(): { device: string; day: string; file: string; bytes: number; of: 'batches' | 'hub' }[] {
-    const out: { device: string; day: string; file: string; bytes: number; of: 'batches' | 'hub' }[] = []
+  private files(): { device: string; day: string; file: string; bytes: number; at: number; of: 'batches' | 'hub' }[] {
+    const out: ReturnType<Telemetry['files']> = []
     let devices: string[] = []
     try {
       devices = fs.readdirSync(this.dir)
@@ -421,7 +429,8 @@ export class Telemetry {
         const day = name.replace(/(\.hub)?\.jsonl$/, '')
         if (!name.endsWith('.jsonl') || !DAY.test(day)) continue
         const file = path.join(this.dir, device, name)
-        out.push({ device, day, file, bytes: fs.statSync(file).size, of })
+        const { size: bytes, mtimeMs: at } = fs.statSync(file)
+        out.push({ device, day, file, bytes, at, of })
       }
     }
     return out
@@ -485,7 +494,7 @@ export class Telemetry {
       return { on: this.on, gen: this.gen }
     }
     if (method === 'GET' && pathname === '/client/telemetry/days') {
-      const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
+      const names = await this.deviceNames()
       // A day of one device: its batches' bytes, and those of what the hub saw of it (hub), so a day
       // with only connections kept is listed too.
       const days = new Map<string, { device: string; name: string | null; day: string; bytes: number; hub: number }>()
@@ -499,7 +508,7 @@ export class Telemetry {
     }
     // His "felt wrong" marks, the latest first, from every device: for the page that shows them.
     if (method === 'GET' && pathname === '/client/telemetry/felt') {
-      const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
+      const names = await this.deviceNames()
       const marks: Array<TelemetryBatch & { device: string; name: string | null }> = []
       for (const f of this.files().filter((f) => f.of === 'batches').sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))) {
         if (marks.length >= FELT_SHOWN) break
@@ -521,6 +530,10 @@ export class Telemetry {
         throw new HttpError(404, 'Nothing was recorded on that device that day')
       }
       return { batches: text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as TelemetryBatch) }
+    }
+    if (method === 'GET' && pathname.startsWith('/client/telemetry/timeline')) {
+      const told = await this.timeline.handle(pathname, query)
+      if (told !== undefined) return told
     }
     if (method === 'DELETE' && pathname === '/client/telemetry') {
       return this.erase()

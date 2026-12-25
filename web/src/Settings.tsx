@@ -52,6 +52,8 @@ import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
+import { openTimeline } from './usage/state.ts'
+import { hasTimeline } from './usage/timeline.tsx'
 import { couldNotRead } from './failure.ts'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
@@ -1413,7 +1415,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
   )
 }
 
-function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
+function PrivacyPage({ state, server, onLeave }: { state: HubState; server?: string; onLeave: () => void }) {
   const draft = useStore(d => d.privacyDraft)
   const privacy = { show_presence: true, show_activity: true, ...state.privacy, ...draft }
   const feedback = useFeedback()
@@ -1430,7 +1432,7 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
       </Group>
       {!server && canLock() && <AppLock />}
       {!server && <LinkPreviews state={state} />}
-      {!server && <UseRecording state={state} />}
+      {!server && <UseRecording state={state} onLeave={onLeave} />}
       {!server && recordsUse(state) && state.telemetry === true && <FeltWrong />}
     </Page>
   )
@@ -1452,7 +1454,7 @@ function TouchDisplay() {
   )
 }
 
-function UseRecording({ state }: { state: HubState }) {
+function UseRecording({ state, onLeave }: { state: HubState; onLeave: () => void }) {
   const feedback = useFeedback()
   const [erasing, setErasing] = useState(false)
   if (!recordsUse(state)) return null
@@ -1461,6 +1463,12 @@ function UseRecording({ state }: { state: HubState }) {
       <Item label="Record how I use the app" note="Taps, clicks, scrolls, screens and when your devices connect. Kept on your hub only; never typed text, messages or which thread.">
         <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
+      {hasTimeline() && (
+        <button type="button" className="settings-item settings-leads" onClick={() => { onLeave(); openTimeline() }}>
+          <span className="settings-item-text"><span className="settings-label">See the timeline</span></span>
+          <Icon name="chevron" size={18} />
+        </button>
+      )}
       {state.telemetry === true && <TouchDisplay />}
       {erasing ? (
         <Confirm text="Erase everything recorded so far? This can’t be undone." action="Erase" onCancel={() => setErasing(false)} onConfirm={() => feedback.run(async () => {
@@ -1931,7 +1939,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const user: NavGroup[] = [
     // Link previews and the owner's recording switch are not on everyone's Privacy: search knows their words only where they are.
     // Setup and health: the hub owner's alone, on a hub that has it.
-    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
+    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
@@ -1952,7 +1960,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'voice' ? <VoiceSettingsPage />
     : section === 'keybinds' ? <KeybindsPage />
     : section === 'updates' ? <UpdatesPage />
-    : section === 'privacy' ? <PrivacyPage state={state} />
+    : section === 'privacy' ? <PrivacyPage state={state} onLeave={onClose} />
     : section === 'secrets' ? <SecretsPage />
     : section === 'passes' ? <PassesPage />
     : section === 'health' ? <SetupHealthPage onOpen={setPicked} />
@@ -1960,7 +1968,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'server' ? <ServerPage key={guild.id} state={state} />
     : section === 'channels' ? <ChannelsPage key={guild.id} state={state} />
     : section === 'server-notifications' ? <ServerNotificationsPage state={state} />
-    : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} />
+    : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} onLeave={onClose} />
     : section === 'roles' ? <RolesPage state={state} />
     : section === 'members' ? <MembersPage key={guild.id} state={state} invite={invite} />
     : section === 'permissions' ? <ServerPermissionsPage key={guild.id} state={state} />
