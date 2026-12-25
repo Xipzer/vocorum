@@ -55,6 +55,10 @@ beforeAll(async () => {
   const alone = await channel.threads.create({ name: NAME, type: ChannelType.PublicThread })
   // The line Discord writes for it, as the import brings it.
   line = (await channel.send(NAME)).id
+  // It is one of these from its first moment there: here its words go into the index first, and out again.
+  const indexed = { sql: 'SELECT 1 FROM message_fts WHERE rowid = CAST(? AS INTEGER)', args: [line] }
+  await waitFor(async () => (await t.hub.store.db.execute(indexed)).rows.length > 0)
+  await t.hub.store.db.execute({ ...indexed, sql: indexed.sql.replace('SELECT 1', 'DELETE') })
   await t.hub.twin.prisma.message.update({ where: { id: line }, data: { type: 18, messageReference: JSON.stringify({ type: 0, channel_id: alone.id, guild_id: t.config.guildId }) } })
   for (const id of [started, alone.id]) await makePrivate(id)
   expect([await sees(started), await sees(alone.id)]).toEqual([false, false])
