@@ -38,13 +38,12 @@ afterAll(async () => { await f?.stop() })
 const row = (p: Page, id: string) => p.locator(`.chat-history #m-${id}`)
 const jump = (p: Page, id: string) => p.evaluate(hash => { location.hash = hash }, `#/c/${channel}/${id}`)
 const history = () => `**/channels/${channel}/messages?*`
-const reads = (p: Page) => {
-  const calls: string[] = []
+/** What is asked for around these messages. The chat keeps pages ready above him meanwhile, on its own: those are not counted. */
+const reads = (p: Page, ...ids: string[]) => {
+  const calls: string[] = [], near = ids.flatMap((id) => [-1n, 0n, 1n].map((n) => String(BigInt(id) + n)))
   p.on('request', r => {
     const u = new URL(r.url())
-    if (u.pathname.endsWith(`/channels/${channel}/messages`)) {
-      calls.push(u.searchParams.has('before') ? 'before' : u.searchParams.has('after') ? 'after' : 'tail')
-    }
+    if (u.pathname.endsWith(`/channels/${channel}/messages`) && [...u.searchParams.values()].some((v) => near.includes(v))) calls.push(u.search)
   })
   return calls
 }
@@ -60,7 +59,7 @@ for (const feed of [false, true]) check(`an explicit jump reveals the exact load
     expect(await row(p, id).count()).toBe(0)
     // Folded rows leave the pane short: it fills itself first.
     await expect.poll(() => p.locator('.chat-history .history-skeleton').count()).toBe(0)
-    const calls = reads(p)
+    const calls = reads(p, id)
     await jump(p, id)
     await expect.poll(() => row(p, id).locator('.job-card').count(), { timeout: 2000 }).toBe(1)
     await expect.poll(() => row(p, id).evaluate(el => el.classList.contains('highlight'))).toBe(true)
@@ -95,7 +94,7 @@ check('an older job is reached in a bounded history window with the original dra
     await row(p, newest).waitFor()
     const draft = p.locator('.composer textarea').first()
     await draft.fill('Notes for later')
-    const calls = reads(p)
+    const calls = reads(p, old, middle)
     await jump(p, old)
     await p.locator(`#m-${old}.highlight .job-card`).waitFor({ timeout: 3500 })
     expect(calls.length).toBeLessThanOrEqual(2)
@@ -118,14 +117,14 @@ check('a genuinely deleted target leaves the channel and reading anchor alone', 
   try {
     await f.go(p, `#/c/${channel}`)
     await row(p, newest).waitFor()
-    const calls = reads(p)
+    const calls = reads(p, deleted)
     // The notice stands on room the chat gives it over the box (notices.tsx): at its end, he stays at that end, above it.
     const fromFoot = () => row(p, newest).evaluate(el => el.closest('.chat-history')!.getBoundingClientRect().bottom - el.getBoundingClientRect().top)
     const at = await fromFoot()
     await jump(p, deleted)
     await p.getByText('That message is no longer here', { exact: true }).waitFor({ timeout: 3000 })
     // Asked for around its place, and once more by its successor, never page by page.
-    expect(calls.length).toBeLessThanOrEqual(4)
+    expect(calls.length).toBe(3)
     expect(await row(p, old).count()).toBe(0)
     expect(await p.locator('.chat-history .highlight').count()).toBe(0)
     expect(await fromFoot()).toBeCloseTo(at, 0)
@@ -192,7 +191,7 @@ check('Page Up supersedes a pending explicit jump without stealing the new readi
       await hold.promise
       await route.fulfill({ response: res }).catch(() => {})
     }, { times: 1 })
-    const calls = reads(p)
+    const calls = reads(p, old, middle)
     await jump(p, old)
     await expect.poll(() => waiting).toBe(true)
     await p.locator('.composer textarea').first().press('PageUp')
