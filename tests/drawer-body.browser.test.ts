@@ -16,7 +16,7 @@ afterAll(async () => { if (f) await f.stop() })
 const surfaces = [
   // A phone's Inbox is Discord's Notifications page: its rows are `.notif-open`, with no swipe.
   ['Notifications', 'inbox', '.notif-open'],
-  ['Agents', 'agents', '.ov-main'],
+  ['Agents', 'agents', '.today-main'],
   ['Machines', 'machines', '.db-machine-words'],
 ] as const
 const proof = process.env['DRAWER_PROOF']

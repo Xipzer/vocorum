@@ -20,7 +20,9 @@ beforeAll(async () => {
   await say(search, '-# ┣ bash _Run the tests_')
   await fetch(`${f.origin}/hub/jobs/${search.id}/tests`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Filter stays after Back', value: 41, max: 60, unit: 'tests' }) })
   await say(await make('Letter layout'), '-# ┣ edit _letter.css_')
-  f.hub.extensions.push({ id: 'yard', outcomes: async () => [{ thread: checkout.id, at: Date.now() - 1000, text: 'The total no longer jumps when a coupon is added', state: 'live' }] })
+  // One moment, after all that was said: counted back from each reading, a quick one put it below what was done before.
+  const at = Date.now()
+  f.hub.extensions.push({ id: 'yard', outcomes: async () => [{ thread: checkout.id, at, text: 'The total no longer jumps when a coupon is added', state: 'live' }] })
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
