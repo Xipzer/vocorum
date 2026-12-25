@@ -50,7 +50,8 @@ that a stop of the hub cut off is written into S within a minute of its next sta
    who may not has written there since. The same for a message without an answer.
 3. L shows the question. When somebody reads L who may not read S, the first try is refused (409) before a word is there: the agent
    hears who they are, leaves out what is private, and sends again. Said once a day for two threads, again when somebody is added, and
-   not when somebody who may give orders there named L in S.
+   not when somebody who may give orders there named L in S. `itself: true` in the call: the bot sends it by itself, so its agent hears no
+   refusal, and it does not count as told.
 4. Who wrote in S counts in L as having written when the question is laid down there, and the other way round with the answer
    (`thread_behind`). Else somebody in S could have L's agent read a third thread for him.
 

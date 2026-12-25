@@ -182,10 +182,12 @@ test('others who read the asked thread see the question: its agent hears who bef
   t.hub.access.invalidate()
   // The agent reads there and hears why it cannot ask, also before it tries.
   const found = async () => (await call(desk, `/hub/threads/find?q=login%20seen&from=${from}`)).body.threads[0]
-  const friendly = (await t.hub.twin.prisma.user.findUniqueOrThrow({ where: { id: friendId } })), name = friendly.globalName ?? friendly.username
+  const friendly = (await t.hub.twin.prisma.user.findUniqueOrThrow({ where: { id: friendId } })), name = `"${friendly.globalName ?? friendly.username}"`
   expect(await found()).toMatchObject({ id: to, read_by: [name] })
   expect((await found()).unasked).toBeUndefined()
   const before = await t.hub.twin.prisma.message.count({ where: { channelId: to } })
+  // What a bot sends by itself is refused, and its agent has not heard why.
+  expect((await ask(desk, from, to, 'done', { answer: false, itself: true })).status).toBe(409)
   const first = await ask(desk, from, to)
   expect(first).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^Not sent yet: .*Leave out what is private/) } })
   expect(first.body.error).toContain(name)
@@ -193,9 +195,18 @@ test('others who read the asked thread see the question: its agent hears who bef
   expect((await ask(desk, from, to)).status).toBe(200)
   // Said once a day for two threads, and not when the user names it himself: he knows who reads there.
   expect((await ask(desk, from, to, 'and now?', { answer: false })).status).toBe(200)
+  // One more of the same name is somebody else.
+  const { userId: second } = await memberDevice(t.hub, `friend${++count}`)
+  await t.hub.twin.prisma.user.update({ where: { id: second }, data: { globalName: friendly.globalName ?? friendly.username } })
+  await t.hub.twin.prisma.guildMember.deleteMany({ where: { userId: second } })
+  await t.hub.twin.prisma.guildMember.create({ data: { guildId: laptop.guild, userId: second, roles: '[]' } })
+  t.hub.access.invalidate()
+  expect([(await ask(desk, from, to)).status, (await ask(desk, from, to)).status]).toEqual([409, 200])
   const [third, fourth] = await pair('seen too')
   await write(owner, third, `ask <#${fourth}>`)
   expect((await ask(desk, third, fourth)).status).toBe(200)
+  await t.hub.twin.prisma.guildMember.deleteMany({ where: { userId: second } })
+  t.hub.access.invalidate()
 })
 
 test('who wrote in the asking thread stands behind the question, and behind the answer', async () => {

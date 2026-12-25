@@ -153,7 +153,7 @@ export class Questions {
     if (this.hub.passes.carries(to) && body['fyi'] === true) throw new Declined('A friend’s thread takes only questions, and this needs no answer. Nothing was sent', 'pass')
     if (this.hub.passes.carries(to)) return this.askFriend(machine, { key, from, to, text })
     // First of all, and one no for all: anything else said would say that the thread is there.
-    const answers = wantsAnswer ? null : await this.hub.threadReading.mayAnswer(machine, from, to), threads = answers ?? (await this.hub.threadReading.mayAsk(machine, from, to))
+    const answers = wantsAnswer ? null : await this.hub.threadReading.mayAnswer(machine, from, to), threads = answers ?? (await this.hub.threadReading.mayAsk(machine, from, to, body['itself'] === true))
     if (threads.from.id === threads.to.id) throw new Declined('This is your own thread', 'own-thread')
     const { machine: other } = await this.hub.inbox.machineIn(threads.to.id)
     if (!other) throw new Declined('No agent works in that thread', 'no-agent')
@@ -381,7 +381,7 @@ export class Questions {
     if (pathname === '/hub/questions/may' && req.method === 'POST') {
       const body = await readJson(req)
       const [from, to] = [body['from'], body['to']].map((id) => (typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id) ? id : bad('from and to must be threads')))
-      await this.hub.threadReading.mayWrite(machine, from!, to!)
+      await this.hub.threadReading.mayWrite(machine, from!, to!, body['itself'] === true)
       return {}
     }
     if (pathname === '/hub/questions' && req.method === 'GET') {
