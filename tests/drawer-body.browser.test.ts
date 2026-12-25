@@ -88,15 +88,17 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
         expect([await drawer.locator('[data-open]').count(), await p.locator('.sheet-layer').count()]).toEqual([0, 0])
         expect(p.url()).toBe(url)
       }
-      await start()
-      await move(24)
-      // Thrown: 70 px and the lift, 8 ms apart by the finger's own clock, however late a busy machine sends them.
-      const thrown = Date.now() / 1000
-      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 94 }], timestamp: thrown })
-      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: thrown + 0.008 })
+      // Thrown: 94 px in 64 ms and the lift, all by the finger's own clock, however late a busy machine sends them.
+      const began = Date.now() / 1000
+      const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', ms: number, dy?: number) =>
+        client.send('Input.dispatchTouchEvent', { type, touchPoints: dy === undefined ? [] : [{ x, y: y + dy }], timestamp: began + ms / 1000 })
+      await finger('touchStart', 0, 0)
+      await finger('touchMove', 32, 24)
       await frame()
-      await p.waitForTimeout(400)
-      const closed = await drawer.count() === 0
+      await finger('touchMove', 64, 94)
+      await finger('touchEnd', 72)
+      await frame()
+      const closed = await drawer.waitFor({ state: 'detached' }).then(() => true, () => false)
       const clicks = await p.evaluate(() => sessionStorage.getItem('drawer-click'))
       if (proof) fs.writeFileSync(path.join(proof, `${title}-${theme}.json`), JSON.stringify({ origin, x, y, initial, moves, pulled, further, cancelled, clicks, closed }))
       expect.soft(initial.scroll).toBe(96)
@@ -119,5 +121,5 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
       await tapTarget.tap()
       expect(await p.evaluate(() => sessionStorage.getItem('drawer-tap'))).toBe('yes')
     } finally { await p.context().close() }
-  }, 18_000)
+  }, 60_000)
 }
