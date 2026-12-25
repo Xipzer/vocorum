@@ -111,6 +111,41 @@ test('after a word that asks for more he may think for 3 s, each time anew; afte
   expect(turns[2]).toBe('Put it on the')
 }, 30_000)
 
+test('"yeah", "mhm, okay" and the like do not stop the reply, or for a moment only; what is more than that does', async () => {
+  const told: string[] = [], turns: string[] = []
+  let cutIns = 0
+  let ears: EarsEvents
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn: () => void cutIns++, onVoice: (v) => void told.push(v) }, { ...parts, hearing: (on) => ((ears = on), { push() {}, finish() {}, goOn() {}, close() {} }) })
+  loop.start()
+  const heard = loop as unknown as { loudest: number }
+  // His voice for so long, a word at a time of it, and silence.
+  const speaks = async (ms: number, words: Record<number, string> = {}, silence = 800) => {
+    for (let at = 80; at <= ms + silence; at += 80) {
+      await wait(80)
+      if (at <= ms) heard.loudest = 5000
+      ears.speaking(at <= ms ? at : 0)
+      const word = words[at]
+      if (word) ears.word(word)
+      if (at > ms) ears.finished(1)
+      else ears.finished(0)
+    }
+  }
+  for (let i = 0; i < 12; i++) loop.say(`Thing ${i} is done.`)
+  await waitFor(() => (loop as unknown as { sounds: boolean }).sounds, { timeout: 10_000 })
+  ears!.finished(0)
+  await speaks(480, { 480: 'Yeah' })
+  expect(told).toEqual(['low', 'full'])
+  // The second word comes when it is long over the first.
+  told.length = 0
+  await speaks(1200, { 560: 'Mm-hmm,', 1040: 'okay.' })
+  expect(told).toEqual(['low', 'cut', 'full'])
+  await speaks(640, { 640: 'Alright', 960: 'yeah.' })
+  expect([cutIns, turns]).toEqual([0, []])
+  await speaks(400, { 240: 'But', 320: 'wait' }, 0)
+  expect(cutIns).toBe(1)
+  loop.stop()
+}, 30_000)
+
 test('the full stop of the turn before, heard as he speaks again, does not begin his next one', async () => {
   const turns: string[] = []
   let ears: EarsEvents

@@ -14,8 +14,8 @@ import { voiceLib } from './libs.ts'
 import { Mouth, type Voice } from './mouth.ts'
 
 // Said along with the reply, not over it. "No" is not among them: it is meant to stop the agent.
-// A hum is spelled in many ways: "mhm", "MM hum", "MMH UM".
-const ALONG = /^(yeah|yep|yes|ok(ay)?|(?=.*m)[mhu\s-]+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!?,\s]*$/i
+// A hum is spelled in many ways: "mhm", "MM hum", "MMH UM". Often there are two: "yeah, okay".
+const ALONG = /^((yeah|yep|yup|yes|ok(ay)?|al(l ?)?right|oh|ah|uh[\s-]?huh|uh|(?=[hu-]*m)[mhu-]+|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)(?![\w'-])[.!?,\s]*)+$/i
 // Of these, what is no answer either. "Yes" and "yeah" are one to a question, and where the reply was at its end.
 const NOTHING_SAID = /^((?=.*m)[mhu\s-]+|uh-?huh|right|lol|haha+|nice|cool|i see|wow)[.!,\s]*$/i
 // Ends on a word or a comma that asks for more: the sentence is not finished. Not "that", "this", "on", "to", "then", "maybe":
@@ -33,11 +33,14 @@ const BACK_IN_MS = 15_000
 const LAST_SOUND_MS = 60
 /** A hearing that is not through by then is not waited for: what it has is his turn. */
 const SPELLS_MS = 2500
-/** His voice over the reply silences it after this long, sooner than the words come. A cough is no voice, and
+/** His voice over the reply silences it after this long, sooner than the words come. Of 254 times that people in meetings
+ *  said "yeah" or "mhm" to one who spoke, one in five lasted so long, and three in four 320 ms. A cough is no voice, and
  *  one in the background is not this loud (rms of 16 bit samples). */
-const CUT_IN_MS = 320
-/** So long is no "mhm", "yes" or cough: it ends the reply, whatever the words. */
-const TALKS_MS = 720
+const CUT_IN_MS = 560
+/** So long is no "mhm", "yes" or cough: it ends the reply, unless all his words so far are of that kind. */
+const TALKS_MS = 960
+/** So long after an "okay" it is over: nothing follows it, and a reply it had silenced goes on. */
+const ALONG_OVER_MS = 300
 const LOUD = 600
 /** Before that it gets quieter, so that he hears at once that he is heard. */
 const LOW_MS = 160
@@ -128,6 +131,7 @@ export class TalkLoop {
     if (!this.words.length && !/[\p{L}\p{N}]/u.test(word)) return
     this.words.push(word)
     this.backIn = false
+    this.voiceFrom = performance.now()
     // "Mm hum" comes as two.
     if ((this.sounds || this.silenced) && (this.words.length >= 2 || word.length > 3) && !ALONG.test(this.words.join(' '))) this.cutIn()
     this.endIn(this.ending ? SURE_MS : NO_END_MS)
@@ -215,13 +219,8 @@ export class TalkLoop {
     if (!this.words.length || this.stopped || this.held) return
     const text = this.sentence
     // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent.
-    const over = this.sounds || this.silenced !== null
-    const answer = this.asked || (this.silenced?.left ?? Infinity) < AT_ITS_END_S
-    if (over && !answer ? ALONG.test(text) : (over || this.waiting) && NOTHING_SAID.test(text)) {
-      this.words = []
-      this.hooks.onOpen?.('')
-      return this.goOn()
-    }
+    const over = this.replies
+    if (over && !this.answers ? ALONG.test(text) : (over || this.waiting) && NOTHING_SAID.test(text)) return this.saidAlong()
     // "Put it on the ..." and a pause to think.
     const silent = performance.now() - this.voiceAt
     if (!sure && silent < UNFINISHED_MS && UNFINISHED.test(text)) return this.endIn(UNFINISHED_MS - silent)
@@ -246,9 +245,23 @@ export class TalkLoop {
     if (low !== this.low && (low || !ms)) this.hooks.onVoice?.((this.low = low) ? 'low' : 'full')
     if (!ms) this.loudest = 0
     else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.sounds) this.silence()
-    if (this.silenced && ms >= TALKS_MS) this.cutIn()
+    const along = !this.held && !this.backIn && this.replies && !this.answers && ALONG.test(this.words.join(' '))
+    if (along && now - this.voiceAt >= ALONG_OVER_MS) this.saidAlong()
+    if (!this.silenced) return
+    if (ms >= TALKS_MS && !along) this.cutIn()
     // A cough.
-    else if (this.silenced && !this.goesOn) this.goOn()
+    else if (!this.goesOn) this.goOn()
+  }
+
+  /** A reply is going on, heard or silenced. */
+  private get replies() {
+    return this.sounds || this.silenced !== null
+  }
+
+  /** What he says now answers the reply, however short: it has asked, or is at its end. */
+  private get answers() {
+    const left = this.silenced ? this.silenced.left : this.mouth ? Infinity : (this.out?.seconds ?? Infinity)
+    return this.asked || left < AT_ITS_END_S
   }
 
   private silence() {
@@ -260,6 +273,15 @@ export class TalkLoop {
     out!.cutOff()
     this.low = false
     this.hooks.onVoice?.('cut')
+  }
+
+  /** What he said is not a turn. */
+  private saidAlong() {
+    if (this.endTimer) clearTimeout(this.endTimer)
+    this.words = []
+    this.ending = false
+    this.hooks.onOpen?.('')
+    this.goOn()
   }
 
   private goOn() {

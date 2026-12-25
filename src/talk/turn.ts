@@ -17,7 +17,7 @@ const SOUNDS_FINISHED = 0.7
 /** Silence after which the last word cannot grow any more. */
 export const LAST_WORD_S = 0.24
 const RAMP_S = [1, 2.5] as const
-// Of real people in meetings who stopped in the middle of a thought, three in four score below this, of those who had finished one in twelve.
+// Of people in meetings who stopped in the middle of a thought, two in three score below this; of those who had finished, one in fourteen.
 const SOUNDS_OPEN = 0.1
 const THINKS_RAMP_S = [2.5, 3.9] as const
 /** Well after a pause has raised the score by itself: forgotten sooner, the turn would never end. */

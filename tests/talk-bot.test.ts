@@ -62,11 +62,14 @@ async function talk() {
     const frame = Buffer.alloc(1921)
     frame[0] = 1
     for (let i = 0; i < 960; i++) frame.writeInt16LE(Math.round(12_000 * Math.sin(i / 6)), 1 + i * 2)
-    const until = Date.now() + ms
+    const began = Date.now()
+    let sent = 0
     clearInterval(mic)
     return new Promise<void>((resolve) => {
+      // All of it, also on a busy computer.
       const shout = setInterval(() => {
-        if (Date.now() < until) return ws.send(frame)
+        for (; sent < ms && sent <= Date.now() - began; sent += 20) ws.send(frame)
+        if (sent < ms) return
         clearInterval(shout)
         resolve()
       }, 20)
@@ -196,7 +199,7 @@ test('speaking over the answer ends it, and the rest of it is not said', async (
   await waitFor(async () => (await messages()).some((m) => m.content === 'Tell me everything.'))
   await answers('The first part.')
   await waitFor(() => room.heard.frames > 25)
-  await room.loud(900)
+  await room.loud(1440)
   await waitFor(() => Date.now() - room.heard.last > 400)
   // His device: quieter as he begins, and then it lets go of what it holds.
   expect(room.heard.voice).toEqual(['low', 'cut'])
@@ -225,7 +228,7 @@ test('"mhm" along with the answer neither ends it nor is posted', async () => {
   await room.leave()
 }, 60_000)
 
-test('a loud "mhm", "yes" or cough silences the answer, and it goes on; a "yes" to a question is posted', async () => {
+test('a long "mhm", "yes" or cough silences the answer, and it goes on; a "yes" to a question is posted', async () => {
   const room = await talk()
   says('What else did you change?')
   await posted('What else did you change?')
@@ -233,7 +236,7 @@ test('a loud "mhm", "yes" or cough silences the answer, and it goes on; a "yes" 
   await waitFor(() => room.heard.frames > 25)
   for (const word of ['MMH UM', 'Right?', '']) {
     const { frames } = room.heard
-    await room.loud(450)
+    await room.loud(760)
     await waitFor(() => Date.now() - room.heard.last > 300)
     if (word) says(word)
     await waitFor(() => room.heard.frames > frames + 60)
@@ -247,7 +250,7 @@ test('a loud "mhm", "yes" or cough silences the answer, and it goes on; a "yes" 
   const before = room.heard.frames
   await answers('Shall I delete the old ones? They are of no use. Nobody reads them.', HIS_FOOTER)
   await waitFor(() => room.heard.frames > before + 90)
-  await room.loud(450)
+  await room.loud(760)
   says('Yeah.')
   await posted('Yeah.')
   await room.leave()
@@ -259,7 +262,7 @@ test('"no" while the agent works or speaks reaches it', async () => {
   await waitFor(async () => (await messages()).some((m) => m.content === 'Tidy up the folder'))
   await answers('I will delete the old files now.')
   await waitFor(() => room.heard.frames > 25)
-  await room.loud(450)
+  await room.loud(760)
   says('No.')
   await waitFor(async () => (await messages()).some((m) => m.content === 'No.'))
   await room.leave()
@@ -542,7 +545,7 @@ test('cut off from the voice and in again: his speed stays, and what he cut off 
   await waitFor(() => room.heard.frames > 25)
   room.send({ op: 'speed', rate: 1.5 })
   await waitFor(() => room.heard.speed!.rate === 1.5)
-  await room.loud(900)
+  await room.loud(1440)
   type Inside = { rooms: Map<string, unknown>; close(room: unknown): void; joinOpenRooms(before: unknown): Promise<void>; paceIn(thread: string): number }
   const inside = bot as unknown as Inside
   const before = inside.rooms.get(thread)
@@ -611,7 +614,7 @@ test('with his next turn the agent learns what he has not heard, from where the 
     await waitFor(() => said.length === 3)
     await waitFor(() => room.heard.frames > 130 && Date.now() - room.heard.last < 100)
     await wait(2300)
-    await room.loud(900)
+    await room.loud(1440)
     await answers('-# ┣ shell _Run the tests_', 'The shop is down since noon.', FOOTER)
     await wait(300)
     says('And what about the lamps?')
@@ -774,7 +777,7 @@ test('written on after his turn stopped it: not said; and the agent learns what 
     await known('Tell me about the garden.')
     await writes('g1', 'a', 0, 'The roses are cut. The hedge and the lawn come next week, and after that the pond and the old shed by the wall are to be done.')
     await waitFor(() => room.heard.frames > 130 && Date.now() - room.heard.last < 100)
-    await room.loud(900)
+    await room.loud(1440)
     await answers('The roses are cut. The hedge and the lawn come next week, and after that the pond and the old shed by the wall are to be done.')
     await waitFor(async () => (await messages()).some((m) => m.content.startsWith('The roses')))
     await wait(200)
