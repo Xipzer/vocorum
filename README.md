@@ -187,7 +187,7 @@ Compared with Discord's desktop app on the same machines:
 | | Vocorum app | Discord |
 |---|---|---|
 | Windows 11: installed | 16.5 MB | 549 MB |
-| Windows 11: idle, window open | 87 MB, 0.3% CPU | 698 MB, 1.5% CPU |
+| Windows 11: at rest, window open | 246 to 299 MB, 2.5 to 4.6% of one core | 446 to 452 MB, 0.6 to 0.8% of one core |
 | Windows 11: minimised | about 36 MB | |
 | macOS: installed | 31.2 MB | 481 MB |
 | macOS (Apple silicon): idle, window open | 77 to 131 MB, 0.5% CPU | 869 MB, 1.3% CPU |
@@ -195,11 +195,14 @@ Compared with Discord's desktop app on the same machines:
 | Linux (Ubuntu 24.04): idle, window open | 309 to 334 MB, 2.3% CPU | 630 MB, 0.3% CPU (login screen only) |
 | Window closed, tray only | 5 to 44 MB, 0% CPU | no equivalent |
 
-Vocorum's installed sizes are of version 0.2.97, 23 December 2026. Memory, CPU and
-Discord's sizes were measured in November 2026 with an early version of the app: memory
-as the system reports it, CPU averaged over two minutes idle. The Windows run used a small
-test hub. The Mac screen was locked, so neither app was drawing. On Linux, Discord
-was never logged in, and the numbers come from WSL2, where WebKitGTK has no GPU.
+Vocorum's installed sizes are of version 0.2.97, 23 December 2026. The Windows memory and CPU
+were measured on 25 December 2026, version 0.2.107 and Discord side by side on one PC, twice two
+minutes each: the memory only that app uses, all its processes together. Vocorum was signed in to
+a large hub with many agents at work, which sent it changes several times a second; little went on
+in Discord, so Vocorum had more to do. The other memory and CPU figures and Discord's sizes are
+from November 2026 with an early version of the app and a small test hub. The Mac screen was
+locked, so neither app was drawing. On Linux, Discord was never logged in, and the numbers come
+from WSL2, where WebKitGTK has no GPU.
 
 ## Privacy and security
 
