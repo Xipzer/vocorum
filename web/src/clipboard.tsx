@@ -39,6 +39,28 @@ export async function copyText(text: string, label = 'Copied', current?: () => b
   return true
 }
 
+// A link copied from a share sheet is an address and no text: iPhone and iPad read '' as the text of it, and only its items
+// say more. They are asked at once then, as a second question in one press is refused.
+async function clipboardText() {
+  if (!window.ClipboardItem?.supports?.('text/uri-list')) return navigator.clipboard.readText()
+  for (const item of await navigator.clipboard.read()) for (const type of ['text/plain', 'text/uri-list']) {
+    const text = item.types.includes(type) && await (await item.getType(type)).text()
+    if (text) return text
+  }
+  return ''
+}
+
+/** The text on the clipboard, asked for in the press itself: only there do iPhone and iPad offer their own Paste. Null where it
+ *  was refused, where another press came after it, and where there is none, which is said. */
+export async function copiedText() {
+  const valid = beginCopy()
+  const text = await clipboardText().catch(() => null)
+  if (text === null || !valid()) return null
+  if (text.trim()) return text
+  dismiss = store.notice('Nothing to paste', undefined, { pill: true, plain: true })
+  return null
+}
+
 // Buttons that stay on screen have their own success mark. A second press
 // clears that mark immediately, even when the next write fails.
 export function useCopyMark() {

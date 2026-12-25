@@ -78,6 +78,7 @@ import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable, keyLockedWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
+import { PasteField } from './PasteField.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
 import { accountRefused, deviceName, loginError } from './login.ts'
 import { explain, Tooltips } from './Tooltip.tsx'
@@ -224,7 +225,7 @@ function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void
             Pairing code
             {pairError && <span role="alert"> · {pairError}</span>}
           </label>
-          <input id="pairing-code" className="code-input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
+          <PasteField id="pairing-code" className="code-input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
           {named !== null && (
             <>
               <label className="login-label" htmlFor="device-name">
@@ -4305,7 +4306,7 @@ export function App() {
     )
   return (
     <>
-      {phase === 'login' ? <Login again={newCert} onBack={newCert ? () => location.reload() : undefined} onDone={() => (newCert ? void forgetMessages().finally(() => location.reload()) : void check())} /> : <Navigation />}
+      {phase === 'login' ? <><Notices /><Login again={newCert} onBack={newCert ? () => location.reload() : undefined} onDone={() => (newCert ? void forgetMessages().finally(() => location.reload()) : void check())} /></> : <Navigation />}
       {card}
     </>
   )

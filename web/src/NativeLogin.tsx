@@ -12,6 +12,7 @@ import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { pairLinkOf } from './pair-link.ts'
+import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
 
@@ -190,13 +191,13 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
             <label className="login-label" htmlFor="pairing-code">
               Code
             </label>
-            <input id="pairing-code" className="code-input" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} autoFocus />
+            <PasteField id="pairing-code" className="code-input" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} autoFocus />
             {hub !== null && (
               <>
                 <label className="login-label" htmlFor="pairing-hub">
                   Hub
                 </label>
-                <input id="pairing-hub" className="code-input link" value={hub} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                <PasteField id="pairing-hub" className="code-input link" value={hub} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" spellCheck={false} />
               </>
             )}
             <button className="button success wide" disabled={busy !== null || (!link && typed.length < 6) || (hub !== null && !hub.trim())}>
@@ -215,13 +216,13 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
             <label className="login-label" htmlFor="adv-code">
               Code or pairing link
             </label>
-            <input id="adv-code" className="code-input link" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123, or vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+            <PasteField id="adv-code" className="code-input link" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123, or vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
             {!link && (
               <>
                 <label className="login-label" htmlFor="adv-hub">
                   Hub address
                 </label>
-                <input id="adv-hub" className="code-input link" value={hub ?? ''} onChange={(e) => setHub(e.target.value)} placeholder="Its name or IP address, as on the other device" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                <PasteField id="adv-hub" className="code-input link" value={hub ?? ''} onChange={(e) => setHub(e.target.value)} placeholder="Its name or IP address, as on the other device" autoComplete="off" autoCapitalize="none" spellCheck={false} />
                 <div className="login-row">
                   <div>
                     <label className="login-label" htmlFor="adv-port">
@@ -239,7 +240,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
                 <label className="login-label" htmlFor="adv-fp">
                   Certificate fingerprint
                 </label>
-                <input id="adv-fp" className="code-input link" value={fingerprint} onChange={(e) => setFingerprint(e.target.value)} placeholder="Optional: shown on the hub's setup page" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                <PasteField id="adv-fp" className="code-input link" value={fingerprint} onChange={(e) => setFingerprint(e.target.value)} placeholder="Optional: shown on the hub's setup page" autoComplete="off" autoCapitalize="none" spellCheck={false} />
               </>
             )}
             <label className="login-label" htmlFor="adv-name">

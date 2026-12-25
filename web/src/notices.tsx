@@ -117,7 +117,7 @@ export function Notices() {
   const { notice: shown, gone } = said
   return createPortal(isPill(shown) ? (
     <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad || shown.going ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
-      {shown.going ? <WaitLine>{shown.text}</WaitLine> : <><Icon name={shown.bad ? 'error' : 'check'} size={16} />{shown.text}</>}
+      {shown.going ? <WaitLine>{shown.text}</WaitLine> : <>{!shown.plain && <Icon name={shown.bad ? 'error' : 'check'} size={16} />}{shown.text}</>}
     </div>
   ) : <Snackbar bar={el} notice={shown} gone={gone} head />, document.body)
 }
@@ -170,7 +170,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
     <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
-      {!notice.going && <Icon name={notice.bad ? 'error' : 'check'} size={18} />}
+      {!notice.going && !notice.plain && <Icon name={notice.bad ? 'error' : 'check'} size={18} />}
       <span>{notice.going ? <WaitLine>{notice.text}</WaitLine> : notice.text}</span>
       {[notice.action, notice.also].map((a) => a && <button key={a.label} className="link-button snackbar-action" onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
       {notice.bad && (

@@ -74,6 +74,12 @@
   text-align: left;
   font: 500 16px/20px var(--mono);
 }
+.login .paste-field {
+  margin-bottom: 20px;
+}
+.login .paste-field > .code-input {
+  margin-bottom: 0;
+}
 .login-error {
   margin: 8px 0 0;
 }

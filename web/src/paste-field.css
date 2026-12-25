@@ -1,0 +1,8 @@
+/* A field of one line with Paste at its right end (PasteField.tsx). It lies over the field, so nothing moves as it comes and
+   goes; the field's own words keep clear of it for as long. The wrapper sits in a line of text as the field alone did. */
+.paste-field { position: relative; display: inline-flex; width: 100%; min-width: 0; vertical-align: top; }
+.paste-field > input { flex: 1; min-width: 0; }
+.paste-field.pastes > input { padding-right: 44px; text-overflow: ellipsis; }
+/* Drawn as a square inside the field's line; a finger has 44px round its middle, the field's whole height with it. */
+.paste-field.pastes > .icon-button { position: absolute; inset: 2px 2px 2px auto; width: auto; height: auto; aspect-ratio: 1; }
+.paste-field.pastes > .icon-button::before { content: ''; position: absolute; inset: min(-2px, calc((100% - 44px) / 2)); }

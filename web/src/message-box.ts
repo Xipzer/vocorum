@@ -79,6 +79,13 @@ export function editBox(box: HTMLTextAreaElement, start: number, end: number, te
   }
 }
 
+/** Text at the caret of the focused field, as if typed: the browser's own edit, else the value and the event that goes with it. */
+export function typeAtCaret(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
+  if (document.execCommand('insertText', false, text)) return
+  field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, 'end')
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
 /** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
 export function typeIntoBox(words: string, box = messageBox()): boolean {
   if (!box || box.disabled || box.readOnly) return false
@@ -87,10 +94,7 @@ export function typeIntoBox(words: string, box = messageBox()): boolean {
   const text = 'guild' in dataset ? boxWords(words, dataset['guild'], value.slice(0, start).slice(-2), value.slice(end, end + 2)) : words
   inserting.add(box)
   try {
-    if (!document.execCommand('insertText', false, text)) {
-      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
-      box.dispatchEvent(new Event('input', { bubbles: true }))
-    }
+    typeAtCaret(box, text)
   } finally {
     inserting.delete(box)
   }
@@ -111,10 +115,7 @@ if (typeof document !== 'undefined') {
     const again = new ClipboardEvent('paste', { clipboardData: e.clipboardData, bubbles: true, cancelable: true })
     if (!box.dispatchEvent(again)) return
     const text = e.clipboardData.getData('text/plain')
-    if (text && !document.execCommand('insertText', false, text)) {
-      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
-      box.dispatchEvent(new Event('input', { bubbles: true }))
-    }
+    if (text) typeAtCaret(box, text)
   })
 }
 

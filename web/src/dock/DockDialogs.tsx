@@ -1,11 +1,12 @@
 // What stands over the docked chats: a link to invite, a link that was sent, who can read, and the questions before
 // something that cannot be taken back. One host in the app shell.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useCopyMark } from '../clipboard.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { PasteField } from '../PasteField.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { Icon, type IconName } from '../icons.tsx'
@@ -117,6 +118,7 @@ function InviteDialog({ onOpen }: { onOpen: (route: string) => void }) {
 }
 
 function AcceptDialog({ onOpen }: { onOpen: (route: string) => void }) {
+  const id = useId()
   const [link, setLink] = useState('')
   const { busy, error } = useDock((d) => d)
   const hub = linkHub(link)
@@ -128,9 +130,9 @@ function AcceptDialog({ onOpen }: { onOpen: (route: string) => void }) {
         <button type="button" className="button" onClick={leave}>Cancel</button>
         <button className="button primary" disabled={!hub} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Dock</Waits></button>
       </>}>
-      <label className="field"><span className="field-label">The link you were sent</span>
-        <input value={link} autoFocus autoComplete="off" spellCheck={false} placeholder="vocorum-dock://" onChange={(e) => setLink(e.target.value)} />
-      </label>
+      <div className="field"><label className="field-label" htmlFor={id}>The link you were sent</label>
+        <PasteField id={id} value={link} autoFocus autoComplete="off" spellCheck={false} placeholder="vocorum-dock://" onChange={(e) => setLink(e.target.value)} />
+      </div>
       {hub && <Facts />}
       <FormError>{wrong ? said({ code: 'hub-400' }) : error}</FormError>
     </Dialog>

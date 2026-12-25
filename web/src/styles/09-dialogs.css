@@ -108,6 +108,10 @@
   flex-direction: column;
   gap: 8px;
 }
+/* A field's words where they do not hold the field itself: laid out as if they stood in it. */
+.field-head {
+  display: contents;
+}
 .field-label {
   font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   color: var(--text);

@@ -2,7 +2,7 @@
 // text displays, selects, radio groups and checkboxes, submitted back as a modal
 // interaction.
 
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { displayText } from '../../src/secret-patterns.ts'
 import { api, pressOn, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -10,6 +10,7 @@ import { Dialog } from './Dialog.tsx'
 import { useKept } from './kept.ts'
 import { Tick } from './icons.tsx'
 import { SelectMenu, type Option } from './components.tsx'
+import { PasteField } from './PasteField.tsx'
 import { Radios } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
@@ -111,6 +112,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const firstText = list.find((f) => f.kind === 'text')
+  const formId = useId()
   const pick = (customId: string, next: string[]) => change({ picks: { ...picks, [customId]: next } })
 
   const submit = async () => {
@@ -233,15 +235,16 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
               <Check label={field.label} note={field.description} checked={Boolean(checks[field.customId])} onChange={() => change({ checks: { ...checks, [field.customId]: !checks[field.customId] } })} />
             </div>
           )
+        const id = `${formId}-${index}`
         return (
-          <label key={field.customId} className="field">
-            {head(field)}
+          <div key={field.customId} className="field">
+            <label className="field-head" htmlFor={id}>{head(field)}</label>
             {field.style === 2 ? (
-              <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
+              <textarea id={id} rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             ) : (
-              <input value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
+              <PasteField id={id} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             )}
-          </label>
+          </div>
         )
       })}
       <FormError>{error}</FormError>

@@ -11,6 +11,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
+import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
 import { Switch } from './Switch.tsx'
 import { machineName, store, useStore } from './store.ts'
@@ -74,7 +75,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
         )}
         {editing && (
           <div className="settings-secret-edit">
-            <input className="settings-input" type="password" autoComplete="off" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
+            <PasteField className="settings-input" type="password" autoComplete="off" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
             <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
             <div className="settings-actions">
               <button className="button small" onClick={() => setEditing(false)}>
@@ -131,7 +132,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
     <Group title="Add a secret" note="Use the name your tools expect, like GITHUB_TOKEN.">
       <div className="settings-secret-edit">
         <input className="settings-input" autoComplete="off" spellCheck={false} placeholder="NAME" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
+        <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
           <PressButton className="button small success" disabled={!NAME.test(clean) || !value} onPress={add}>

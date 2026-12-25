@@ -1401,7 +1401,7 @@ select.settings-input {
   background: var(--group-line);
 }
 /* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
-.settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input) + .settings-item,
+.settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field) + .settings-item,
 .settings-layer.phone .settings-item + :is(.settings-field, .settings-radios, .settings-list, .settings-actions) {
   margin-top: 16px;
 }

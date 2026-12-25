@@ -153,6 +153,17 @@ test.skipIf(!ready)('inviting: the facts first, then the link; when they opened 
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('on an iPad one press puts in the link that was copied', async () => {
+  const page = await open(fake(), { shape: { ...DESK, hasTouch: true, isMobile: true }, platform: 'ios' })
+  await page.evaluate((link) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [{ types: ['text/plain'], getType: async () => new Blob([link]) }], readText: async () => link } }), `${LINK}\n`)
+  await page.locator('.dock-step').getByRole('button', { name: 'Open a link' }).tap()
+  await page.getByRole('dialog').getByRole('button', { name: 'Paste' }).tap()
+  await page.getByRole('heading', { name: 'Dock with hub.sam.example:47200?' }).waitFor()
+  expect(await page.getByLabel('The link you were sent').inputValue()).toBe(LINK)
+  await shot(page, '09-accept-ipad')
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('accepting names the other hub before anything is opened, and says so of a link that is none', async () => {
   const page = await open(fake())
   await page.locator('.dock-step').getByRole('button', { name: 'Open a link' }).click()

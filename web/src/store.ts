@@ -112,8 +112,9 @@ export type NoticeAction = { label: string; run: () => void }
 /** Where only a fresh page helps: an app has no reload of its own. */
 export const RELOAD: NoticeAction = { label: 'Reload', run: () => location.reload() }
 /** `chat`: whose box it stands over, when that chat is on screen. `here`: it goes when he leaves that chat.
- *  `pill`: a word at the head of the window (Copied), with nothing to press. `going`: it is under way, so it has the ring. */
-type NoticeMore = { chat?: string; here?: boolean; pill?: boolean; going?: boolean; /** A second thing to press. */ also?: NoticeAction }
+ *  `pill`: a word at the head of the window (Copied), with nothing to press. `going`: it is under way, so it has the ring.
+ *  `plain`: nothing was done and nothing failed, so it has no mark. */
+type NoticeMore = { chat?: string; here?: boolean; pill?: boolean; going?: boolean; plain?: boolean; /** A second thing to press. */ also?: NoticeAction }
 export type Notice = NoticeMore & { text: string; bad?: boolean; action?: NoticeAction }
 
 type InboxList = 'bookmarks' | 'reminders' | 'requests'
