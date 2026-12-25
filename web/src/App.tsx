@@ -3226,13 +3226,12 @@ function Main() {
       for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
     }, page)
   }, [current, drawer])
-  // Phones: a finger down on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
-  // message) asks for its messages, so the chat is ready to slide in
-  // when the tap ends, not loading as it slides (item 40: prepared before the slide starts).
+  // A press on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
+  // message) asks for its messages, so the chat is ready to be shown or to slide in when the press ends (item 40).
   // A chat already loaded asks for nothing (store.loadMessages).
   useEffect(() => {
     const down = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || !isPhone()) return
+      if (e.button) return
       const row = (e.target as Element | null)?.closest?.<HTMLElement>('[data-nav]:not([data-voice-channel]), [data-opens], a[href*="#/c/"]')
       const id = row?.dataset['nav'] ?? row?.dataset['opens'] ?? (row instanceof HTMLAnchorElement && row.origin === location.origin ? /^#\/c\/(\d+)/.exec(row.hash)?.[1] : undefined)
       if (id && /^\d+$/.test(id) && store.channel(id)) void store.loadMessages(id).catch(() => {})

@@ -44,6 +44,23 @@ for (const [what, name, before, selector] of ways)
     } finally { await p.context().close() }
   }, 60_000)
 
+for (const [screen, size, touch] of [['an iPad', { width: 1376, height: 1032 }, true], ['a computer', 'desktop', false]] as const)
+  test.skipIf(!behaviour)(`${screen}: a press on a row of the list asks for its chat's messages, the other mouse button for none`, async () => {
+    const p = await f.page(size, {}, { touch })
+    try {
+      const asked: string[] = []
+      p.on('request', (r) => { const id = /channels\/(\d+)\/messages/.exec(r.url())?.[1]; if (id) asked.push(id) })
+      await f.go(p, `#/c/${home}`)
+      await p.locator('.chat-history .thread-card').first().waitFor()
+      const row = p.locator(`.sidebar [data-nav="${threads['Listed']}"]`)
+      await row.dispatchEvent('pointerdown', { pointerType: 'mouse', button: 2, bubbles: true })
+      await p.waitForTimeout(300)
+      expect(asked).not.toContain(threads['Listed'])
+      await row.dispatchEvent('pointerdown', { pointerType: touch ? 'touch' : 'mouse', bubbles: true })
+      await expect.poll(() => asked).toContain(threads['Listed'])
+    } finally { await p.context().close() }
+  }, 60_000)
+
 test.skipIf(!behaviour)('a phone: a thread opened from its card slides in with its messages when they come soon', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   try {
