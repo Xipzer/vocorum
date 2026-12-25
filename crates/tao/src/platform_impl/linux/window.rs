@@ -115,6 +115,10 @@ impl Window {
       window.maximize();
     }
 
+    if let Some(color) = attributes.background_color.filter(|_| is_x11) {
+      window.connect_realize(move |window| util::set_ground(window, color));
+    }
+
     // Trying to prevent Wayland Protocol Error about mismatched xdg_surface_buffer sizes
     let maximized = attributes.maximized && !is_x11;
     let resizable = attributes.resizable;

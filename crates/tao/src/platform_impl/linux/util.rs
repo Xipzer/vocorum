@@ -1,7 +1,7 @@
 use crate::{
   dpi::{LogicalPosition, LogicalSize, PhysicalPosition},
   error::ExternalError,
-  window::WindowSizeConstraints,
+  window::{WindowSizeConstraints, RGBA},
 };
 use gtk::{
   gdk::{
@@ -9,7 +9,7 @@ use gtk::{
     prelude::{DeviceExt, SeatExt},
     Display,
   },
-  glib::{self},
+  glib::{self, object::IsA, translate::ToGlibPtr},
   traits::{GtkWindowExt, WidgetExt},
 };
 use std::{cell::RefCell, rc::Rc};
@@ -107,5 +107,15 @@ impl<W: GtkWindowExt + WidgetExt> WindowMaximizeProcess<W> {
       }
       _ => glib::ControlFlow::Break,
     }
+  }
+}
+
+/// What the X server itself fills the window with, from the moment it is seen until GTK first draws.
+pub fn set_ground(window: &impl IsA<gtk::Widget>, color: RGBA) {
+  let part = |c: u8| f64::from(c) / 255.0;
+  let color = gdk::RGBA::new(part(color.0), part(color.1), part(color.2), part(color.3));
+  if let Some(window) = window.window() {
+    let (window, color) = (window.to_glib_none(), color.to_glib_none());
+    unsafe { gdk::ffi::gdk_window_set_background_rgba(window.0, color.0) };
   }
 }

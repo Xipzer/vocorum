@@ -406,6 +406,9 @@ impl<T: 'static> EventLoop<T> {
             style_context.remove_provider(&css_provider);
 
             if let Some(color) = color {
+              if window.display().backend().is_x11() {
+                util::set_ground(&window, color);
+              }
               let theme = format!(
                 r#"
                   window {{
