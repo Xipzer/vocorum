@@ -96,6 +96,16 @@ test('asked, taken, answered: once, and the answer stands in the thread that ask
   expect((await t.hub.store.db.execute({ sql: 'SELECT answer FROM questions WHERE id = ?', args: [id] })).rows[0]!['answer']).toBeNull()
 })
 
+test('a closed chat keeps its computer: it is asked as an open one is, and is open again', async () => {
+  const [from, to] = await pair('closed')
+  await owner.json(`/client/channels/${to}`, { method: 'PATCH', json: { archived: true } })
+  await waitFor(async () => !t.hub.sessions.summaryOf(to))
+  const { status, body } = await ask(desk, from, to)
+  expect([status, body.state, body.computer]).toEqual([200, 'waits', 'laptop'])
+  expect((await t.hub.twin.obligations.ofMessages([body.message])).get(body.message)).toMatchObject({ machine: 'laptop', state: 'committed' })
+  await waitFor(async () => !(await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: to } })).archived)
+})
+
 test('question and answer show who wrote them, and are contacts of both threads', async () => {
   const [from, to] = await pair('faces')
   const writer = async (channel: string) => (await owner.json(`/client/channels/${channel}/messages`)).messages.at(-1).author.writer

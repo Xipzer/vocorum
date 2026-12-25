@@ -712,6 +712,23 @@ export class Sessions {
     return askWords({ text: clip(line(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), before: choices && before(turn, open, choices), choices }) ?? ''
   }
 
+  // Its agent's posts, its category, the credential that posted here, or a queue report.
+  private behind(thread: { id: string; guildId: string | null }, messages: LiteMessage[], category: string | null | undefined): string | null {
+    const source = this.registered(this.hub.agentChats.machineOf(thread.id)) ?? this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category, thread.guildId) : null) ?? this.registered(this.postedBy.get(thread.id)) ?? this.registered(this.hub.queues.reporter(thread.id))
+    return source && this.routesTo(source, thread.guildId) ? source : null
+  }
+
+  /** The computer whose agent works in a chat, also in a closed one, which has no summary. */
+  async machineAt(channelId: string): Promise<string | null> {
+    const summary = this.summaryOf(channelId)
+    if (summary) return summary.machine
+    const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
+    if (!thread || !this.hub.agentChats.has(thread) || !this.hub.guildIds.has(thread.guildId ?? '')) return null
+    const parent = !THREAD_TYPES.has(thread.type) ? thread : thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
+    const category = parent?.parentId ? await this.prisma.channel.findUnique({ where: { id: parent.parentId } }) : null
+    return this.behind(thread, await this.recent(channelId), category?.name)
+  }
+
   private async compute(channelId: string, quiet: boolean) {
     const { config } = this.hub.options
     const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
@@ -733,9 +750,7 @@ export class Sessions {
     const typingLeft = (this.typing.get(channelId) ?? 0) - performance.now()
     const derived = deriveState(messages, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
     const model = this.modelOf(channelId, messages)
-    // Its agent's posts, its category, the credential that posted here, or a queue report.
-    const source = this.registered(this.hub.agentChats.machineOf(channelId)) ?? this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '', thread.guildId) : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))
-    const machine = source && this.routesTo(source, thread.guildId) ? source : null
+    const machine = this.behind(thread, messages, category?.name)
     // Opening a thread, editing a tool line and reconnecting can all change `since`.
     // None can create a clock. A bound source can also report a run before any text arrives.
     const readClock = (quiet || derived.state === 'busy' || this.journal.cached(channelId)) && this.usesJournal(machine, channelId)

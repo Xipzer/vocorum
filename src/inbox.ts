@@ -103,10 +103,7 @@ export class Inbox {
     const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { id: true, type: true, parentId: true, guildId: true } })
     if (!channel?.guildId) return { machine: null, guildId: null }
     const { guildId } = channel
-    if (this.hub.agentChats.has(channel)) {
-      if (!this.hub.sessions.summaryOf(channelId)) await this.hub.sessions.recompute(channelId)
-      return { machine: this.hub.sessions.summaryOf(channelId)?.machine ?? null, guildId }
-    }
+    if (this.hub.agentChats.has(channel)) return { machine: await this.hub.sessions.machineAt(channelId), guildId }
     const category = channel.parentId ? await prisma.channel.findUnique({ where: { id: channel.parentId }, select: { name: true, type: true } }) : null
     return { machine: category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '', guildId) : null, guildId }
   }
