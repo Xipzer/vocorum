@@ -618,9 +618,9 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     if (live) set({ talkEnded: (person ? callClosed : talkClosed)(e, opened) })
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
-  let unheard = 0
+  let unheard: ReturnType<typeof setTimeout> | undefined
   const listen = (ws: WebSocket) => {
-    window.clearTimeout(unheard)
+    clearTimeout(unheard)
     // A line that swallows everything opens nothing and says nothing: a browser waits minutes for it.
     const late = setTimeout(() => { if (session !== s || s.ws !== ws) return; const opened = ui.status === 'connected'; leave(); ended({ code: 1006, reason: '' }, opened) }, OPEN_MS)
     ws.onopen = () => {
@@ -679,11 +679,11 @@ export async function join(channelId: string, meId: string, live?: { title: stri
         }
         if (msg.op === 'hears' && msg.hears) {
           const hears = msg.hears
-          window.clearTimeout(unheard)
+          clearTimeout(unheard)
           // It mostly hears him before he has begun.
           const early = hears === 'yes' ? 0 : HEARS_WITHIN_MS - (performance.now() - ui.elapsedSince)
           if (early <= 0) set({ hears })
-          else unheard = window.setTimeout(() => { if (session === s && s.ws === ws) set({ hears }) }, early)
+          else unheard = setTimeout(() => { if (session === s && s.ws === ws) set({ hears }) }, early)
         }
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {
