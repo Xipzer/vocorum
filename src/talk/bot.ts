@@ -97,6 +97,9 @@ export class TalkBot {
   private stopped = false
   // By thread; one that comes before its room is open waits here.
   private paces = new Map<string, Pace>()
+  // By thread, until he leaves it, also while its connection is broken: who holds his sentence, and what was open.
+  private holds = new Map<string, string>()
+  private broken = new Map<string, { userId: string; words: string[] }>()
   private options: TalkOptions
 
   constructor(options: TalkOptions) {
@@ -113,8 +116,11 @@ export class TalkBot {
     this.client.on('raw', (p: { t?: string; d?: unknown }) => {
       if (p.t === 'VOICE_LISTENER_SPEED' && p.d) this.onSpeed(p.d as Record<string, unknown>)
       if (p.t === 'TALK_HOLD' && p.d) {
-        const { channel_id, on } = p.d as { channel_id: string; on: boolean }
-        this.rooms.get(channel_id)?.loop.hold(on)
+        const { channel_id, user_id, on } = p.d as { channel_id: string; user_id: string; on: boolean }
+        if (on) this.holds.set(channel_id, user_id)
+        else this.holds.delete(channel_id)
+        const room = this.rooms.get(channel_id)
+        if (room?.userId === user_id) room.loop.hold(on)
       }
       if (p.t === 'THREAD_ANSWER' && p.d) this.onAnswer(p.d as Answer)
     })
@@ -174,6 +180,8 @@ export class TalkBot {
   private async onVoice(before: VoiceState, now: VoiceState) {
     if (now.id === this.client.user?.id || now.member?.user.bot) return
     if (before.channelId && before.channelId !== now.channelId) {
+      if (this.holds.get(before.channelId) === now.id) this.holds.delete(before.channelId)
+      if (this.broken.get(before.channelId)?.userId === now.id) this.broken.delete(before.channelId)
       const room = this.rooms.get(before.channelId)
       if (room?.userId === now.id) this.close(room)
     }
@@ -257,7 +265,6 @@ export class TalkBot {
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
     const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, live: null, lived: [], posted: false, run: null, stopped: null, words: before?.threadId === threadId ? before.words : new Map() }
-    if (before?.threadId === threadId) loop.takeOver(before.loop)
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {
@@ -265,6 +272,7 @@ export class TalkBot {
       // Cut off from the hub's voice while he is still there: a new connection, if this one does not come back.
       if (s.status === VoiceConnectionStatus.Disconnected) void entersState(connection, VoiceConnectionStatus.Ready, 5000).catch(() => {
         if (this.rooms.get(threadId) !== room) return
+        if (loop.words.length) this.broken.set(threadId, { userId, words: loop.words })
         this.close(room)
         return this.joinOpenRooms(room)
       })
@@ -273,6 +281,10 @@ export class TalkBot {
     try {
       await entersState(connection, VoiceConnectionStatus.Ready, AbortSignal.any([room.over.signal, AbortSignal.timeout(10_000)]))
       room.running = (await atWork) || room.running
+      const open = this.broken.get(threadId)
+      this.broken.delete(threadId)
+      const held = this.holds.get(threadId) === userId
+      if (held || open?.userId === userId) loop.goOnWith(open?.userId === userId ? open.words : [], held)
       loop.start()
       log(`talk: talking in thread ${threadId}`)
     } catch (error) {

@@ -366,7 +366,7 @@ export class VoiceRooms {
     }
     // Hold: the Talk bot keeps his sentence open (src/talk/loop.ts). Not `hold`, which is the speed's.
     if (message.op === 'keep') {
-      if (c.talk && this.byUser.get(c.userId) === c) for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, on: message.on === true })
+      if (c.talk && this.byUser.get(c.userId) === c) for (const [token, machine] of this.hub.botTokens) if (machine.toLowerCase() === TALK_MACHINE) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, user_id: c.userId, on: message.on === true })
       return
     }
     if (message.op !== 'state') return

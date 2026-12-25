@@ -63,7 +63,7 @@ export class TalkLoop {
   private stopped = false
   private liveAt = 0
 
-  private words: string[] = []
+  words: string[] = []
   private finished = 0
   private ending = false
   private endTimer: NodeJS.Timeout | null = null
@@ -170,11 +170,11 @@ export class TalkLoop {
     if (this.words.length) this.endIn(BACK_IN_MS)
   }
 
-  /** Its connection broke and this is the new one: what he holds is held on. */
-  takeOver(before: TalkLoop) {
-    if (!before.held) return
-    this.held = true
-    this.words = before.words
+  /** The connection broke in his sentence, and this is the new one. */
+  goOnWith(words: string[], held: boolean) {
+    this.words = words
+    this.held = held
+    this.endIn(BACK_IN_MS)
   }
 
   /** Muted, or his microphone let go: that is the end of what he said, and nothing has to be guessed from a pause.

@@ -900,3 +900,63 @@ test('on hold his sentence stays open, muted and past every wait; he sees it, go
   await wait(500)
   expect((await messages()).some((m) => m.content === 'Then')).toBe(false)
 }, 60_000)
+
+test('the bot\'s connection breaks while he holds: Resume in the break counts, and his sentence is sent once and whole; who comes after him gets nothing of it', async () => {
+  const inside = bot as unknown as { rooms: Map<string, { userId: string; connection: { disconnect(): void } }>; holds: Map<string, string>; broken: Map<string, { userId: string; words: string[] }> }
+  const broken = async () => {
+    const was = inside.rooms.get(thread)!
+    was.connection.disconnect()
+    while (inside.rooms.get(thread) === was) await wait(2)
+  }
+  const back = () => waitFor(() => bot.openRooms.includes(thread) && !inside.broken.has(thread))
+  const mine = async () => (await messages()).filter((m) => /^(Glue|Sand)/.test(m.content)).map((m) => m.content)
+  const room = await talk()
+  try {
+    for (const word of ['Glue', 'the']) ears!.word(word)
+    room.send({ op: 'keep', on: true })
+    await waitFor(() => inside.holds.has(thread))
+    await broken()
+    room.send({ op: 'keep', on: false })
+    await back()
+    await wait(300)
+    expect(await mine()).toEqual([])
+    says('chair.')
+    await posted('Glue the chair.')
+    expect(await mine()).toEqual(['Glue the chair.'])
+    // Held through the break: still held after it.
+    ears!.word('Sand')
+    room.send({ op: 'keep', on: true })
+    await waitFor(() => inside.holds.has(thread))
+    await broken()
+    await back()
+    ears!.word('it')
+    await wait(5500)
+    expect(await mine()).toEqual(['Glue the chair.'])
+    // What another left open here is not his.
+    await broken()
+    inside.broken.set(thread, { userId: '1', words: ['Another', 'person'] })
+    inside.holds.set(thread, '1')
+    await back()
+    says('Sand the table.')
+    await posted('Sand the table.')
+  } finally {
+    await room.leave()
+    await answers(FOOTER)
+  }
+  expect([inside.holds.get(thread), inside.broken.size]).toEqual(['1', 0])
+  inside.holds.clear()
+}, 60_000)
+
+test('he leaves while the connection is broken: nothing of his sentence is kept', async () => {
+  const inside = bot as unknown as { rooms: Map<string, { connection: { disconnect(): void } }>; holds: Map<string, string>; broken: Map<string, unknown> }
+  const room = await talk()
+  ears!.word('Forget')
+  room.send({ op: 'keep', on: true })
+  await waitFor(() => inside.holds.has(thread))
+  const was = inside.rooms.get(thread)!
+  was.connection.disconnect()
+  while (inside.rooms.get(thread) === was) await wait(2)
+  await room.leave()
+  await waitFor(() => !inside.holds.has(thread) && !inside.broken.has(thread))
+  await answers(FOOTER)
+}, 60_000)

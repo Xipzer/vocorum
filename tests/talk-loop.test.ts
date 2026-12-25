@@ -226,24 +226,3 @@ test('muted after a cough or in silence it is through as well, without a word, a
   expect([isOver(), heard]).toEqual([1, []])
   ears.close()
 })
-
-test('what he holds is still held on a new connection, and goes on there', async () => {
-  const turns: string[] = []
-  const heard: EarsEvents[] = []
-  const talk = () => new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onSound() {}, onCutIn() {} }, { ...parts, hearing: (on) => (heard.push(on), { push() {}, finish() {}, goOn() {}, close() {} }) })
-  const first = talk(), next = talk()
-  first.start()
-  for (const word of ['Paint', 'the']) heard[0]!.word(word)
-  first.hold(true)
-  first.stop()
-  next.takeOver(first)
-  next.start()
-  await wait(700)
-  expect(turns).toEqual([])
-  next.hold(false)
-  heard[1]!.word('door.')
-  for (let i = 0; i < 5; i++) heard[1]!.finished(1)
-  await wait(900)
-  next.stop()
-  expect(turns).toEqual(['Paint the door.'])
-})
