@@ -11,13 +11,13 @@ const DAY = 86_400_000
 
 // A process, so that a later one with the same number is not taken for it, and where its number counts: a sandbox
 // that shares this folder has numbers of its own.
-const startOf = (pid: number | string) => {
+export const startOf = (pid: number | string) => {
   try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop()!.split(' ')[19]! } catch { return '0' }
 }
-const space = () => {
+export const space = () => {
   try { return /\d+/.exec(fs.readlinkSync('/proc/self/ns/pid'))![0] } catch { return '0' }
 }
-const alive = (pid: number, start: string) => {
+export const alive = (pid: number, start: string) => {
   try { process.kill(pid, 0) } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' }
   return startOf(pid) === start
 }
