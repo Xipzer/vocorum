@@ -640,7 +640,8 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Res
   const button = await box(hold), tail = page.locator('.figure-tail').first(), at = await box(tail)
   says(`${'Then all the pages with a picture get a new one, and '.repeat(8)}last of all the footer`)
   await expect.poll(() => tail.textContent()).toContain('footer')
-  expect(await tail.evaluate((el) => [el.clientHeight, el.scrollHeight - el.scrollTop - el.clientHeight < 1])).toEqual([40, true])
+  // The box follows its words before the frame is drawn, not in the moment they are put in.
+  await expect.poll(() => tail.evaluate((el) => [el.clientHeight, el.scrollHeight - el.scrollTop - el.clientHeight < 1])).toEqual([40, true])
   expect([await box(hold), await box(tail)]).toEqual([button, at])
   says('Move the hours up')
   await expect.poll(() => tail.textContent()).toBe('Move the hours up')
@@ -825,7 +826,8 @@ for (const [view, engine] of engines) {
     expect(goes).toEqual({ both: [], end: 200, moves: 7 })
     // Its last frame lies on the circle that then stands there: nothing jumps.
     for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(last[k] - at[k]), k).toBeLessThan(0.6)
-    for (const i of [0, 1] as const) expect(Math.abs(lastRing[i] - ring[i]), `ring ${lastRing} on ${ring}`).toBeLessThan(1)
+    // Each is read in whole pixels of its own canvas: one of the circle's, and a part of one of the figure's, shrunk.
+    for (const i of [0, 1] as const) expect(Math.abs(lastRing[i] - ring[i]), `ring ${lastRing} on ${ring}`).toBeLessThan(1.5)
     await hold.evaluate((s: HTMLElement) => s.remove())
     await face.waitFor()
     // Pressed twice at once, the second press is not the app's behind it (Home, or the list, is under Minimise).
