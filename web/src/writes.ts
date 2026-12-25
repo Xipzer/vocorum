@@ -43,7 +43,8 @@ export const orNotDone = <T>(action: Promise<T>, notDone: string): Promise<T> =>
 export const UNSURE = 'The hub did not answer. The change may have been made: check it before you try again.'
 
 type Init = RequestInit & { json?: unknown }
-type Again = boolean | 'attempt'
+// A word: under an attempt id, which a hub that says it (features) knows again. From another one it is sent once.
+type Again = boolean | string
 type Asked = {
   /** What it is about: writes on one thing keep their order. */
   thing: string
@@ -57,6 +58,10 @@ type Asked = {
   gone?: () => string | undefined
   /** Sent along by one that waited: what he saw as he pressed, for the hub to compare. */
   late?: () => object
+  /** The hub's word for knowing this one by its attempt id. */
+  known?: string
+  /** The one status that says it was done. */
+  status?: number
   /** Told the id it goes under. */
   begun?: ((attempt: string) => void) | undefined
 }
@@ -96,7 +101,7 @@ export function callOff(thing?: string) {
 }
 
 const lines = new Map<string, Array<Press & { done?: Promise<void> }>>()
-function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, wait = WAIT_MS, gone, late }: Asked): Promise<T> {
+function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, wait = WAIT_MS, gone, late, status }: Asked): Promise<T> {
   const owner = writer(), until = Date.now() + wait
   const press: Press & { done?: Promise<void> } = new Press(thing, sets, owner)
   const order = apart === undefined ? thing : `${thing}\0${apart}`
@@ -116,7 +121,7 @@ function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, 
     if (why !== undefined) throw calledOff(why)
     press.sending = true
     try {
-      return await within(ANSWER_MS, (signal) => call<T>(path, { ...init, ...(waited && late && { json: { ...(init.json as object), ...late() } }), signal }))
+      return await within(ANSWER_MS, (signal) => call<T>(path, { ...init, ...(waited && late && { json: { ...(init.json as object), ...late() } }), signal }, status))
     } catch (error) {
       // Gone already, after a try whose answer was lost: that try removed it.
       if (lost && init.method === 'DELETE' && error instanceof ApiError && error.status === 404) return undefined as T
@@ -167,7 +172,7 @@ export async function attempted<T>(path: string, json: object, asked: Partial<As
   unanswered.set(what, { id, until: Infinity })
   asked.begun?.(id)
   try {
-    const answer = await write<T>('attempt', path, { method: 'POST', json: { ...json, attempt: id } }, { thing: path, ...asked })
+    const answer = await write<T>(asked.known ?? 'attempts', path, { method: 'POST', json: { ...json, attempt: id } }, { thing: path, ...asked })
     unanswered.delete(what)
     return answer
   } catch (error) {

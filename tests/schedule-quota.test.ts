@@ -5,6 +5,7 @@ import { setImmediate } from 'node:timers/promises'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import type { Hub } from '../src/hub.ts'
 import { nextCron, Schedules, type Schedule } from '../src/schedules.ts'
+import { Attempts } from '../src/attempts.ts'
 import { HubStore } from '../src/store.ts'
 
 const content = '  Keep this line.\nAnd this one.  '
@@ -14,7 +15,7 @@ async function fixture() {
   const store = new HubStore(':memory:')
   const send = vi.fn()
   const postMessage = vi.fn(async () => ({ id: '301' }))
-  const schedules = new Schedules({
+  const schedules = new Schedules({ attempts: new Attempts(() => store),
     store, events: { send },
     api: { postMessage }, userOf: (device: { userId: string }) => device.userId,
     access: { viewable: async () => ({ type: 11 }), can: async () => true },

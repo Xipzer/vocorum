@@ -62,3 +62,26 @@ for (const mode of ['once', '201', '202', '206', 'time', 'flags', 'viewer', 'don
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+test.skipIf(!behaviour)('a schedule whose answer was lost goes again by itself and is made once', async () => {
+  const p = await f.page('desktop')
+  const id = f.demo.kimaki.id, words = 'Sample lost'
+  const attempts: string[] = []
+  try {
+    await p.route('**/client/schedules', async r => {
+      if (r.request().method() !== 'POST') return r.fallback()
+      attempts.push(r.request().postDataJSON().attempt)
+      if (attempts.length > 1) return r.continue()
+      await r.fetch()
+      await r.abort()
+    })
+    await f.go(p, `#/c/${id}`)
+    await p.locator('.composer textarea').first().fill(words)
+    await p.getByRole('button', { name: 'Add to message' }).click()
+    await p.getByRole('menuitem', { name: 'Schedule message' }).click()
+    await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+    await p.getByText(/^Message scheduled for /).first().waitFor({ timeout: 40_000 })
+    expect(attempts).toEqual([expect.any(String), attempts[0]])
+    expect((await owner.json('/client/schedules')).schedules.filter((s: { content: string }) => s.content === words)).toHaveLength(1)
+  } finally { await p.context().close() }
+}, 60_000)

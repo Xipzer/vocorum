@@ -9,6 +9,7 @@
 import crypto from 'node:crypto'
 import type http from 'node:http'
 import { MessageFlags } from 'discord-api-types/v10'
+import { attemptOf } from './attempts.ts'
 import { HttpError } from './auth.ts'
 import type { InStatement, ResultSet } from './sqlite.ts'
 import { JSON_LIMIT, match, readBody, readJson, TEXT_LIMIT } from './http.ts'
@@ -68,6 +69,8 @@ export class ScheduleChanged extends Error {
 }
 // In /client/state features: PATCH /client/schedules/:id takes new words for a scheduled message (edit).
 export const SCHEDULE_EDIT_FEATURE = 'schedule-edit'
+// In /client/state features: a new schedule or reminder takes an attempt (attempts.ts).
+export const SCHEDULE_ATTEMPTS_FEATURE = 'schedule-attempts'
 // A failed message with no receipt kept either way: only its person can say it may go again.
 export class MayHaveSent extends Error {
   constructor() { super('This message may have been sent.') }
@@ -492,16 +495,21 @@ export class Schedules {
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       next = at
     }
-    const id = crypto.randomUUID()
-    const revision = await this.writePending(v.userId, { insert: {
-      sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, ping, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-      args: [id, v.userId, kind, channelId, messageId, messageId && body['ping'] === false ? 0 : null, content, flags, delivery, cron, zone, next, Date.now()],
-    } })
-    this.arm()
-    this.changed(v.userId, id)
-    // The row with the person's revision as of this write, never from a later read.
-    const [row] = await this.rows('id = ?', [id])
-    return { ...row!, ...revision }
+    const ping = messageId && body['ping'] === false ? 0 : null
+    // Asked again after an answer that was lost, it is the one already made, whatever became of it since.
+    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['schedule', kind, channelId, messageId, ping, content, flags, delivery, cron, zone, cron ? null : at], crypto.randomUUID(), async (id) => {
+      const { rows: [made], revision: asOf } = await this.listed(v.userId, 'id = ?', [id])
+      if (made) return { ...made, ...asOf }
+      const revision = await this.writePending(v.userId, { insert: {
+        sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, ping, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+        args: [id, v.userId, kind, channelId, messageId, ping, content, flags, delivery, cron, zone, next, Date.now()],
+      } })
+      this.arm()
+      this.changed(v.userId, id)
+      // The row with the person's revision as of this write, never from a later read.
+      const [row] = await this.rows('id = ?', [id])
+      return { ...row!, ...revision }
+    })
   }
 
   // /client/reminders: the reminder view of the same rows. A fired reminder

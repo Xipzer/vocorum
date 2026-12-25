@@ -886,8 +886,8 @@ export const api = {
   markRead: (read: Record<string, string>, keepalive = false, viewer?: string) => call('/client/read', { method: 'PUT', json: { read, viewer }, keepalive }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
-  schedule: (body: ScheduleRequest) => call<ScheduleReceipt>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body } }, 200),
-  remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => sentOnce<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
+  schedule: (body: ScheduleRequest) => attempted<ScheduleReceipt>('/client/schedules', { kind: 'message', ...body }, { known: 'schedule-attempts', status: 200 }),
+  remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => attempted<Schedule>('/client/schedules', { kind: 'reminder', ...body }, { known: 'schedule-attempts' }),
   forget: (id: string, expectedStatus?: number, expect?: ScheduleOccurrence) => call('/client/schedules/' + id, { method: 'DELETE', ...(expect && { json: { expect } }) }, expectedStatus),
   // New words for a scheduled message; was: the ones he edited, so another device's change is not lost.
   editScheduled: (id: string, content: string, was: string) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { content, was } }),

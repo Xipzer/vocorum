@@ -4,6 +4,34 @@ import { pairedDevice, startTestHub } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { nextCron, type Schedule } from '../src/schedules.ts'
 
+test('a schedule asked for again after a lost answer is the one already made, also while the first is on its way and once it was sent', async () => {
+  const t = await startTestHub()
+  const demo = await startDemoBot(t.hub)
+  const send = vi.spyOn(t.hub.api, 'postMessage').mockResolvedValue({ id: '90001' } as never)
+  try {
+    const owner = await pairedDevice(t.hub, 'schedule attempt')
+    expect((await owner.json('/client/state')).features).toContain('schedule-attempts')
+    const at = Date.now() + 120_000
+    const create = (body: object) => owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: demo.thread.id, content: 'Once', at, ...body } })
+    const all = async () => (await owner.json('/client/schedules')).schedules
+    const [one, two] = await Promise.all([create({ attempt: 'a' }), create({ attempt: 'a' })])
+    expect([two.id, (await create({ attempt: 'a' })).id]).toEqual([one.id, one.id])
+    expect(await all()).toHaveLength(1)
+    // Something else under the same id is refused; the same words under another id are a second message.
+    expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: demo.thread.id, content: 'Other', at, attempt: 'a' } })).status).toBe(409)
+    expect((await create({ attempt: 'b' })).id).not.toBe(one.id)
+    const [first, again] = [await create({ kind: 'reminder', attempt: 'c' }), await create({ kind: 'reminder', attempt: 'c' })]
+    expect(again.id).toBe(first.id)
+    await t.hub.schedules.runDue(at + 11)
+    expect(await create({ attempt: 'a' })).toMatchObject({ id: one.id, status: 'done' })
+    expect(send).toHaveBeenCalledTimes(2)
+  } finally {
+    await demo.stop()
+    await t.cleanup()
+    send.mockRestore()
+  }
+}, 60_000)
+
 test('the local Hub returns the stored schedule, including defaults, time zone and delivery', async () => {
   const t = await startTestHub()
   const demo = await startDemoBot(t.hub)

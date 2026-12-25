@@ -49,6 +49,7 @@ import * as outbox from './outbox.ts'
 import { draftFiles, sendFiles } from './uploads.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
+import { isCalledOff, UNSURE } from './writes.ts'
 import { deliveryFields, joiningOffered, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
 import { keepCaret, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
@@ -1745,7 +1746,7 @@ export function Composer({
         s = await api.schedule(request)
       } catch (error) {
         if (!owned()) return
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500) throw error
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500 || isCalledOff(error) && (error as Error).message !== UNSURE) throw error
         return uncertain()
       }
       if (!owned()) return
