@@ -3,19 +3,21 @@
 Say it instead of typing it: your words are posted to the thread as your own message, and the
 agent's answer is read to you as it comes.
 
-**This is a preview: Linux, English.** The computer that runs your hub needs Linux. You can talk from any
+**This is a preview: Linux and Mac, English.** The computer that runs your hub needs Linux, or is a Mac with Apple's own
+chip. You can talk from any
 device that is signed in to it, a phone too. It has not been tried on a small computer
 itself, only with its processor and memory held down: with the power of two processor cores the answers began after
 about 4 seconds, with that of one core after 8 to 10, and they came in pieces.
 
-Hearing and voice run on your hub's computer. No sound and no word goes to a speech service. The
+Hearing and voice run on your hub's computer. No sound and no word goes to a speech service, and the reports of its use
+that ONNX Runtime would send to Microsoft are off. The
 agent gets your message as it gets a typed one, so its AI provider sees the text.
 
 ## What it needs
 
 | | |
 |---|---|
-| Computer | Linux on a 64-bit Intel or AMD processor with AVX2 (from about 2013), glibc 2.28 or later. Not Alpine, not ARM |
+| Computer | Linux on a 64-bit Intel or AMD processor with AVX2 (from about 2013), glibc 2.28 or later. Not Alpine, not ARM. Or a Mac with Apple's own chip (M1 or later) and macOS 14 or later |
 | Node.js | 22.19 or later, or 24.5 or later. The rest of Vocorum also runs on 22.16 |
 | Download and disk | About 1.1 GB |
 | Memory | About 2.5 GB, all the time it is on |
@@ -34,7 +36,7 @@ graphics card:
 
 Everything else is the same in both, but for the sound of the voice. Light is always set up beside Best. If the card or
 its program fails, Light goes on in its place, in the middle of a talk too, and Setup and health says so. AMD and Intel
-cards are not used yet.
+cards are not used yet, and there is no Best on a Mac yet.
 
 ## Turn it on
 

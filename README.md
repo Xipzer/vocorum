@@ -25,7 +25,7 @@ runs programs on your computer. Vocorum is where you run many of them at once.
 
 Press one button and speak. The agent answers out loud while it works, and you can cut in at
 any moment. On your phone the conversation comes along in a bubble as you move to other chats.
-([Preview](docs/talk.md): Linux, English.)
+([Preview](docs/talk.md): Linux and Mac, English.)
 
 ## Your agents are a team
 
