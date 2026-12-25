@@ -1,5 +1,6 @@
 // What a walk through every view of the app on a phone found plainly wrong, each held by where things are.
 
+import { ChannelType } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -91,5 +92,23 @@ test.skipIf(!behaviour)('a permission\'s three answers are each a finger wide an
     }
     const row = p.locator('.settings-item', { has: p.locator('.settings-tri') }).first(), room = await box(row)
     expect((await box(answers.last())).right).toBeLessThanOrEqual(room.right)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a row with a list to choose from: the list never lies over the row\'s name', async () => {
+  const guild = await f.demo.bot.guilds.fetch(f.hub.options.config.guildId)
+  const parent = await guild.channels.create({ name: 'Home automation and other small things about the house', type: ChannelType.GuildCategory })
+  const channel = await guild.channels.create({ name: 'lights', type: ChannelType.GuildText, parent: parent.id })
+  const p = await phone()
+  try {
+    await channelPage(p, channel.id, 'Overview')
+    const list = p.getByLabel('Category', { exact: true }), row = p.locator('.settings-item', { has: list })
+    await list.waitFor()
+    await p.waitForTimeout(500)
+    const words = await row.locator('.settings-label').evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().right })
+    const [choice, room] = [await box(list), await box(row)]
+    expect(words, 'the name ends before the list').toBeLessThanOrEqual(choice.left - 8)
+    expect(choice.right).toBeLessThanOrEqual(room.right)
+    expect(choice.width, 'and the list is still wide enough to read').toBeGreaterThanOrEqual(160)
   } finally { await p.context().close() }
 }, 60_000)

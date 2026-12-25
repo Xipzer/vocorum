@@ -1704,6 +1704,17 @@ select.settings-input {
   min-width: 0;
   width: 100%;
 }
+/* The row's words keep their width: a long choice is what is cut, never its label. */
+.settings-layer.phone .settings-item:has(> .settings-item-control > .settings-select) {
+  flex-wrap: nowrap;
+}
+.settings-layer.phone .settings-item:has(> .settings-item-control > .settings-select) > .settings-item-text {
+  min-width: min-content;
+}
+.settings-layer.phone .settings-item-control:has(> .settings-select) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .settings-layer.phone .settings-two {
   grid-template-columns: 1fr;
 }
