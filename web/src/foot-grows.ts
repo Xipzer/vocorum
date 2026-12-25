@@ -23,7 +23,7 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
     return a
   }
   // The height of all but the words he writes: the box grows with those at once, as he types.
-  const bars = () => foot.offsetHeight - (foot.querySelector<HTMLElement>('.composer textarea')?.offsetHeight ?? 0)
+  const bars = () => [...foot.querySelectorAll<HTMLElement>('.composer textarea')].reduce((left, el) => left - el.offsetHeight, foot.offsetHeight)
   const counts = (n: Node): n is HTMLElement => n instanceof HTMLElement && !n.matches(APART)
   // As last drawn: all of it, and each bar by itself.
   let stood = 0, tall = new Map<Element, number>()

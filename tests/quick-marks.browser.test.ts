@@ -179,7 +179,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       await p.locator('.sheet-layer').waitFor({ state: 'detached' })
       // Edit opens the message it stands for.
       await tapQuick(own, 'edit')
-      const editor = p.locator(`#m-${mine} .edit-box textarea`)
+      const editor = p.locator(`.composer[data-edit] textarea, #m-${mine} .edit-box textarea`)
       await editor.waitFor()
       expect(await editor.inputValue()).toBe('Check the numbers for section one before the review')
     } finally { await p.context().close() }

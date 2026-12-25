@@ -68,7 +68,7 @@ async function client(ctx: BrowserContext, theme: string) {
   })
   await p.goto(`${origin}/#/c/${thread.id}`)
   const count = p.locator('.strip-count'), msg = p.locator(`#m-${target}`), field = p.locator('.composer textarea').first()
-  const edit = msg.locator('.edit-box textarea'), review = p.getByRole('button', { name: 'Review edit' })
+  const edit = msg.locator('.edit-box textarea').or(p.locator('.composer[data-edit] textarea')), review = p.getByRole('button', { name: 'Review edit' })
   const frames = () => p.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   const raw = () => p.evaluate(({ channel, id }) => localStorage.getItem(`outbox:edit:${localStorage.getItem('input:active')}:${channel}:${id}`), { channel: thread.id, id: target })
   const checkCount = async () => {
@@ -129,7 +129,8 @@ for (const theme of ['vocorum', 'dark']) {
       await a.begin(correction)
       const lost = kind === 'lost response'
       if (lost) await a.lose()
-      const geometry = () => a.p.evaluate(() => ['.footer', '.composer', '.strip-count'].map(selector => {
+      // A phone edits in the message box, and why it cannot be saved comes in over the words: those stay where they are.
+      const geometry = () => a.p.evaluate(() => (document.querySelector('.composer[data-edit]') ? ['.composer[data-edit]'] : ['.footer', '.composer', '.strip-count']).map(selector => {
         const { right, top, height } = document.querySelector(selector)!.getBoundingClientRect()
         return [right, top, height]
       }))
@@ -149,8 +150,9 @@ for (const theme of ['vocorum', 'dark']) {
       expect(await a.edit.inputValue()).toBe(correction)
       expect(await a.msg.innerText()).toContain('original.bin')
       expect(await a.field.inputValue()).toBe(independent)
-      await tile.waitFor()
-      expect(await tile.innerText()).toContain('independent.bin')
+      // On a phone it waits out of sight while the box is the edit's.
+      await tile.waitFor({ state: 'attached' })
+      expect(await tile.textContent()).toContain('independent.bin')
       // Draft files are staged afresh on reload, never included in an edit.
       await expect.poll(() => a.uploads.length).toBe(2)
       expect(a.uploads).toEqual([bytes, bytes])

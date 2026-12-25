@@ -148,6 +148,8 @@ import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
+/** Takes the message out of the box that is edited there (a phone): one at a time. What was typed is kept, and offered again. */
+let leaveBox: (() => void) | null = null
 /** Its words can be changed; files that came without any can be given some, as on Discord. A voice note's sound cannot. */
 const editsWords = (m: Message) => Boolean(m.content || (m.attachments?.length && !isVoiceNote(m)))
 
@@ -1103,6 +1105,26 @@ const MessageItem = memo(function MessageItem({
   // event cost a search of hundreds of threads for each row in the open chat.
   const inThread = useStore((d) => Boolean(d.state && byId(d.state.threads, message.channel_id)))
   const [editing, setEditing] = useState<string | null>(null)
+  // A phone edits in the message box's place, as Discord's app does; the row stays as it is. This is that box.
+  const [editIn, setEditIn] = useState<HTMLElement | null>(null)
+  const inBox = editing !== null && editIn?.isConnected ? editIn : null
+  const gone = useRef(false)
+  useLayoutEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
+  useLayoutEffect(() => {
+    if (!inBox) return
+    const leave = leaveBox = () => setEditing(null)
+    inBox.dataset['editing'] = ''
+    return () => {
+      if (leaveBox === leave) leaveBox = null
+      delete inBox.dataset['editing']
+    }
+  }, [inBox])
+  // The keyboard stays for the draft that comes back, unless the chat itself goes.
+  const leavesBox = () => {
+    if (!inBox || gone.current || !document.activeElement?.closest('[data-edit]')) return
+    delete inBox.dataset['editing']
+    inBox.querySelector<HTMLTextAreaElement>(':scope > .composer:not([data-edit]) textarea')?.focus({ preventScroll: true })
+  }
   const draft = useMemo(() => message.author.id === me && !message.local ? editDraft(channelId, message.id) : null, [channelId, message.id, message.author.id, me, message.local])
   const [savedEdit, setSavedEdit] = useState(() => {
     try { return draft?.read() ?? null } catch { return null }
@@ -1286,18 +1308,23 @@ const MessageItem = memo(function MessageItem({
   useLayoutEffect(() => {
     if (!mine || (!editable && !unfinished && !savedEdit)) return
     editors.set(message.id, () => {
+      const row = document.getElementById(`m-${message.id}`)
       if (editing === null) {
+        const box = isPhone() ? row?.closest('.chat')?.querySelector<HTMLElement>('.footer > .composer-box') ?? null : null
+        if (box) leaveBox?.()
+        setEditIn(box)
         const review = unfinished ?? savedEdit
         setEditBase(review ? review.stamp : revision)
         setQueueItem(review ? review.queueItem : queueEditKey(channelId, message.id))
       }
       setEditing(current => current ?? unfinished?.text ?? savedEdit?.text ?? message.content)
-      const row = document.getElementById(`m-${message.id}`)
+      if (inBox) return inBox.querySelector<HTMLTextAreaElement>('[data-edit] textarea')?.focus({ preventScroll: true })
+      if (isPhone()) return
       row?.querySelector<HTMLTextAreaElement>('.edit-box textarea')?.focus({ preventScroll: true })
       row?.scrollIntoView({ block: 'nearest' })
     })
     return () => void editors.delete(message.id)
-  }, [channelId, message.id, message.content, revision, draft, editing, savedEdit, unfinished, mine, editable])
+  }, [channelId, message.id, message.content, revision, draft, editing, inBox, savedEdit, unfinished, mine, editable])
   const { hot, warm } = useMessageToolbar()
   const shiftBar = useShiftHeld(hot && isDesktop())
   const deleting = useDeleteState(message.id)
@@ -1733,13 +1760,26 @@ const MessageItem = memo(function MessageItem({
       {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
     </SystemLine>
   )
+  const editBox = editing !== null && (
+    <EditBox text={editing} busy={saving} foot={inBox ? leavesBox : undefined} canSave={!changedEdit && writable} onCompose={invalidateApproval}
+      onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
+      onSave={() => void saveEdit(editing)} onCancel={() => void cancelEdit()} before={<>
+      {changedEdit && <div className="send-waiting" role="status">
+        <span>Message changed. Current text: {displayText(message.content)}</span>
+        <button type="button" className="link-button" disabled={saving || !writable} onClick={() => { setEditBase(revision); invalidateApproval() }}>Keep my correction</button>
+      </div>}
+      {!writable && <div className="subtext" role="status">{unseen ? 'Another correction is saved. Copy your words before cancelling to review it.' : replaced ? 'This queue item is no longer available to edit. Your words are kept here.' : 'You can’t save this edit here right now.'}</div>}
+      {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
+    </>} />
+  )
   // Beside the row, not in it: the row's press and key handlers must not hear the dialog.
   return (
     // Media in the row are kept through an access check while this chat stays listed (useAccessScope).
     <ScopeChannel.Provider value={channelId}><MessagePlace.Provider value={{ channelId, messageId: message.id }}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    {inBox && createPortal(editBox, inBox)}
+    <div id={`m-${message.id}`} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -1776,23 +1816,12 @@ const MessageItem = memo(function MessageItem({
         {!compact && !said && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
-        {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
-          <EditBox text={editing} busy={saving} canSave={!changedEdit && writable} onCompose={invalidateApproval}
-            onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
-            onSave={() => void saveEdit(editing)} onCancel={() => void cancelEdit()} before={<>
-            {changedEdit && <div className="send-waiting" role="status">
-              <span>Message changed. Current text: {displayText(message.content)}</span>
-              <button type="button" className="link-button" disabled={saving || !writable} onClick={() => { setEditBase(revision); invalidateApproval() }}>Keep my correction</button>
-            </div>}
-            {!writable && <div className="subtext" role="status">{unseen ? 'Another correction is saved. Copy your words before cancelling to review it.' : replaced ? 'This queue item is no longer available to edit. Your words are kept here.' : 'You can’t save this edit here right now.'}</div>}
-            {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
-          </>} />
-        ) : (
+        {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : said ? <Markdown text={said.words} ctx={ctx} /> : message.author.writer ? <AgentWords text={message.content} ctx={ctx} /> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
-        {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
+        {(editing === null || inBox) && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
           <EditedMark at={message.edited_timestamp} />
         )}
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}

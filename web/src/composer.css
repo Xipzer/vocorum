@@ -1170,3 +1170,24 @@ html[data-kb-overlay] .sidebar.open.with-rail > .side-main::before { pointer-eve
   .new-thread-model { padding: 4px 12px 0 12px; }
   .new-thread-model .model-bubble { width: 24px; height: 24px; }
 }
+
+/* A phone's message box while a sent message is edited in it (Chat.tsx): the draft and its files wait behind. */
+.composer-box[data-editing] > :not([data-edit]),
+.footer:has(> .composer-box[data-editing]) > .upload-row {
+  display: none;
+}
+.composer-box > .composer[data-edit] {
+  padding-left: 16px;
+}
+.composer-box > .composer[data-edit] textarea {
+  max-height: 33dvh;
+  overflow-y: auto;
+}
+.edit-notes {
+  display: grid;
+  gap: 6px;
+  padding: 4px 12px 4px 16px;
+}
+.edit-notes:empty {
+  display: none;
+}

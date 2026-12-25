@@ -103,6 +103,12 @@
 .footer-line .reply-ping + .icon-button {
   margin-left: 0;
 }
+/* The bar over the words (a reply, an edit): what a finger presses in it is 44px and looks the same. */
+@media (hover: none) {
+  .reply-bar > :is(.reply-ping, .icon-button) { position: relative; z-index: 1; }
+  .reply-bar > :is(.reply-ping, .icon-button)::after { content: ''; position: absolute; inset: -10px -14px -10px -6px; }
+  .reply-bar > .reply-ping::after { inset: -14px -2px -14px -10px; }
+}
 .busy-dot {
   width: 7px;
   height: 7px;

@@ -130,7 +130,7 @@ test.skipIf(!behaviour)('phone app: editing a message, software Return is a new 
   try {
     const { box } = await open(p)
     const { id } = await p.evaluate((channel) => fetch(`/client/channels/${channel}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'First line' }) }).then(r => r.json() as Promise<{ id: string }>), topic)
-    const row = p.locator(`#m-${id}`), edit = row.locator('.edit-box textarea')
+    const row = p.locator(`#m-${id}`), edit = p.locator('.composer[data-edit] textarea')
     await row.waitFor()
     await box.fill('')
     await box.press('ArrowUp')

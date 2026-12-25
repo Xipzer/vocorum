@@ -10,13 +10,15 @@ const LONG = Array.from({ length: 8 }, (_, i) => `line ${i + 1} of a longer mess
 const post = (p: Page, channel: string, contents: string[]) => p.evaluate(async ([id, all]) => {
   for (const content of all) await fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content }) })
 }, [channel, contents] as const)
+// A phone edits in the message box's place, everything else in the message's row.
+const FIELD = '.edit-box textarea, .composer[data-edit] textarea'
 const row = (p: Page, text: string) => p.locator('.messages .message').filter({ hasText: text }).last()
 const top = (p: Page, text: string) => row(p, text).evaluate((e) => Math.round(e.getBoundingClientRect().top))
 const edit = async (p: Page, text: string) => {
   await row(p, text).dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 400 })
   await p.getByRole('menuitem', { name: /^Edit/ }).or(p.getByRole('button', { name: /^Edit/ })).last().click()
   await p.locator('.sheet-layer').waitFor({ state: 'detached' })
-  return p.locator('.edit-box textarea')
+  return p.locator(FIELD)
 }
 
 for (const [name, size, how] of [['a computer', 'desktop', {}], ['a phone', 'phone', { touch: true, ios: true }], ['an iPad', { width: 1366, height: 1024 }, { touch: true, ios: true }]] as const)
@@ -34,7 +36,9 @@ for (const [name, size, how] of [['a computer', 'desktop', {}], ['a phone', 'pho
       const now = await at()
       expect(now.caret, 'the caret').toBe(LONG.length)
       expect(now.hidden, 'words out of view').toBeLessThanOrEqual(0)
-      expect([now.size, now.line]).toEqual([said.size, said.line])
+      // In a phone's message box the words have the box's own text.
+      const own = size === 'phone' ? await p.locator('.composer:not([data-edit]) textarea').evaluate((e) => ({ size: getComputedStyle(e).fontSize, line: getComputedStyle(e).lineHeight })) : said
+      expect([now.size, now.line]).toEqual([own.size, own.line])
       expect(now.height).toBeGreaterThanOrEqual(said.height)
       await p.keyboard.press('Shift+Enter')
       await p.keyboard.type('and one more')
@@ -60,7 +64,9 @@ for (const [name, size, keyboard] of [['a phone', 'phone', 336], ['an iPad', { w
       await appKeyboard(p, keyboard)
       await p.waitForTimeout(300)
       const inView = () => field.evaluate((e) => {
-        const box = e.closest('.edit-box')!.getBoundingClientRect(), view = e.closest('.messages')!.getBoundingClientRect(), foot = document.querySelector('.composer')!.getBoundingClientRect()
+        const row = e.closest('.edit-box')
+        if (!row) return e.closest('.composer-box')!.getBoundingClientRect().bottom <= innerHeight - 336 + 1
+        const box = row.getBoundingClientRect(), view = e.closest('.messages')!.getBoundingClientRect(), foot = document.querySelector('.composer')!.getBoundingClientRect()
         return box.top >= view.top && box.bottom <= foot.top
       })
       await expect.poll(inView, { message: 'the field between the header and the message box' }).toBe(true)
@@ -87,12 +93,12 @@ for (const [name, size, how] of [['a computer', 'desktop', {}], ['a phone', 'pho
       await expect.poll(sent).toEqual([['', 1]])
       const file = p.locator(`#m-${(await f.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: id } })).id}`)
       await file.waitFor()
-      let field = p.locator('.edit-box textarea')
+      let field = p.locator(FIELD)
       if (size === 'phone') field = await edit(p, 'plan.txt')
       else { await p.locator('.composer textarea').press('ArrowUp'); await field.waitFor() }
       expect(await field.inputValue()).toBe('')
       await field.pressSequentially('This is the plan')
-      if (size === 'phone') await p.locator('.edit-box').getByRole('button', { name: /^save/i }).tap()
+      if (size === 'phone') await p.locator('.composer[data-edit]').getByRole('button', { name: 'Save', exact: true }).tap()
       else await field.press('Enter')
       await expect.poll(sent).toEqual([['This is the plan', 1]])
       await field.waitFor({ state: 'detached' })
