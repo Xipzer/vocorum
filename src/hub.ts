@@ -102,6 +102,7 @@ import { ThreadStepsReader } from './thread-steps.ts'
 import { WorkspaceItems } from './workspace-items.ts'
 import { PlanUsage } from './plan-usage.ts'
 import { Today } from './today.ts'
+import { Asks } from './asks.ts'
 import { postSpoken, TALK_MACHINE } from './talk-post.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 import { usage } from './usage/server.ts'
@@ -277,6 +278,7 @@ export class Hub {
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
   readonly today: Today
+  readonly asks: Asks
   readonly api: ClientApi
   readonly attempts = new Attempts(() => this.store)
   private readonly adminToken: string
@@ -506,6 +508,7 @@ export class Hub {
     this.workspace.sites.relay = this.siteRelay
     this.planUsage = new PlanUsage(this)
     this.today = new Today(this)
+    this.asks = new Asks(this)
     this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
@@ -1215,6 +1218,7 @@ export class Hub {
         if (pathname.startsWith('/hub/live/')) return sendUnkept(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/computer') return sendJson(res, 200, await this.addComputer.handleBot(req, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/asks/')) return sendJson(res, 200, await this.asks.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/background/')) return sendJson(res, 200, await this.threadBackground.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/steps/')) return sendJson(res, 200, await this.threadSteps.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/machines/')) return sendJson(res, 200, await this.machineLive.handleBot(req, pathname, machine))

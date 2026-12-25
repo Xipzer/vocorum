@@ -90,6 +90,16 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .today-earlier { padding: 0 0 6px 20px; }
 .today-earlier > .today-main { width: 100%; min-height: 32px; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'text time'; padding-block: 4px; font-size: 13px; border-radius: var(--r-control); }
 .today-none { margin: 0; padding: 4px 12px 8px; font: 400 13px/18px var(--font); color: var(--text-faint); }
+/* Asked (Asked.tsx): his words first, what became of them under it, then where. */
+.asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text text' '. from from'; gap: 2px 12px; padding: 8px 48px 8px 12px; }
+.asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; }
+.asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; }
+.asked-from { grid-area: from; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-faint); }
+.asked-settle { position: absolute; right: 6px; top: 4px; width: 32px; height: 32px; color: var(--text-faint); }
+.asked-find { position: relative; display: block; margin-bottom: 16px; }
+.asked-find > svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--text-faint); pointer-events: none; }
+.asked-find > .settings-input { width: 100%; padding-left: 34px; }
+@media (pointer: coarse) { .asked-settle::after { content: ''; position: absolute; inset: -4px -6px -8px; } }
 /* What is from before today keeps its own rows (Overview.tsx), in this list's sizes and columns. */
 .agents-panel .today > .ov:not(:empty) { margin-top: 20px; }
 .today .ov-section > h3 { margin: 0 0 8px; font: 600 13px/18px var(--font); color: var(--text-muted); }

@@ -26,6 +26,7 @@ import { maskSecrets } from './mask-secrets.ts'
 import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { SECRET_ASK_FEATURE } from './secret-asks.ts'
+import { ASKS_FEATURE } from './asks.ts'
 import { BACKGROUND_FEATURE } from './thread-background.ts'
 import { STEPS_FEATURE } from './thread-steps.ts'
 import { PLAN_ACCOUNT_FEATURE } from './plan-usage.ts'
@@ -246,6 +247,11 @@ export class AgentQueues {
   hasFeature(machine: string | null | undefined, feature: string, key?: string) {
     const hello = machine ? this.hellos.get(machine.toLowerCase()) : undefined
     return Boolean(hello?.features.has(feature) && (key === undefined || hello.key === key))
+  }
+
+  /** The machines whose bots said this feature on their current connections. */
+  saying(feature: string) {
+    return [...this.hellos].flatMap(([machine, hello]) => (hello.features.has(feature) ? [machine] : []))
   }
 
   /** The bot of this machine is connected (said hello on its current connection). */
@@ -494,7 +500,7 @@ export class AgentQueues {
     this.hub.carried.spoke(machine)
     this.hub.sessions.checkMachines()
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, SECRET_ASK_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, QUESTIONS_FEATURE, MAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, ASKS_FEATURE, SECRET_ASK_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, QUESTIONS_FEATURE, MAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.

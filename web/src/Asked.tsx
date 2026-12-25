@@ -1,0 +1,128 @@
+// Asked, a list of Agents: what he asked of the agents and what became of each, so that none of it is kept in his head.
+// The machines hold it (src/asks.ts); it is read as the list opens and while it is looked at.
+
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import type { Ask, AsksReply, AskState } from '../../src/asks-types.ts'
+import { ApiError, call } from './api.ts'
+import { Empty } from './Empty.tsx'
+import { useAwaySaid } from './hub-away.ts'
+import { Icon } from './icons.tsx'
+import { lastRead } from './last-read.ts'
+import { Outlines } from './LoadingRows.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
+import { useMessageAge } from './message-age.ts'
+import type { Jump } from './Panels.tsx'
+import { drawn } from './perf.ts'
+import { useStable } from './stable.ts'
+import { machineName, nameVersion, store, useStore } from './store.ts'
+import { plain } from './text.ts'
+import { age } from './Today.tsx'
+import { whileSeen } from './while-seen.ts'
+
+export const hasAsked = () => store.data.state?.features?.includes('asks') === true
+const EVERY = 30_000, DAYS = 14
+const SHOWN = 6
+
+const kept = lastRead<AsksReply>('asks', undefined, true)
+const idOf = (a: Ask) => `${a.machine} ${a.id}`
+const over = (a: Ask) => a.state === 'done' || a.state === 'not-doing'
+// A short word the run that read it answered is no request he would look for.
+const trivial = (a: Ask) => a.state === 'done' && (!a.note || a.note === 'answered')
+const GROUPS: Array<{ title: string; dot: string; of: AskState[] }> = [
+  { title: 'Waits for you', dot: 'waiting', of: ['waiting-you'] },
+  { title: 'Not started', dot: 'idle', of: ['open', 'queued'] },
+  { title: 'Being worked on', dot: 'busy', of: ['doing', 'waiting-agent'] },
+  { title: 'Done', dot: 'done', of: ['done', 'not-doing'] },
+]
+
+function useAsks() {
+  const [reply, setReply] = useState<AsksReply | null>(null), [failed, setFailed] = useState(false)
+  const [asked, again] = useState(0)
+  const viewer = useStore((d) => d.viewerVersion)
+  useEffect(() => {
+    let out: AbortController | null = null
+    setReply(null)
+    const read = async () => {
+      out?.abort()
+      const mine = (out = new AbortController())
+      try {
+        const got = await call<AsksReply>(`/client/asks?since=${Date.now() - DAYS * 86_400_000}`, { signal: mine.signal })
+        if (mine.signal.aborted) return
+        setReply(got)
+        setFailed(false)
+        kept.set(got)
+      } catch (e) {
+        if (mine.signal.aborted) return
+        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) kept.drop()
+        setFailed(true)
+      }
+    }
+    const off = whileSeen(() => void read(), EVERY)
+    return () => { off(); out?.abort() }
+  }, [viewer, asked])
+  const earlier = reply ? null : kept.get()?.value ?? null
+  return { reply: reply ?? earlier, earlier: !reply && !!earlier, failed, again: useCallback(() => again((n) => n + 1), []) }
+}
+
+type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a: Ask, state: 'done' | 'open') => void }
+const AskRow = memo(function AskRow({ a, dot, busy, go }: { a: Ask; dot: string; busy: boolean; go: Go }) {
+  drawn('ask-row')
+  const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => age(Date.now() - t))
+  const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
+  return (
+    <div className="today-row asked-row" data-row-action="">
+      <button className="today-main" onClick={() => go.jump(a)}>
+        <i className={`st ${dot}`} aria-hidden="true" />
+        <span className="asked-words">{words}</span>
+        <span className="today-time num">{time}</span>
+        {a.note && <span className="asked-note">{go.names(a.note)}</span>}
+        <span className="asked-from">{a.state === 'not-doing' && 'Not done. '}{go.names(a.title)}</span>
+      </button>
+      <button className="icon-button asked-settle" disabled={busy} aria-label={`${what}: ${words}`} title={what} onClick={() => go.settle(a, closed ? 'open' : 'done')}><Icon name={closed ? 'undo' : 'tick'} size={18} /></button>
+    </div>
+  )
+})
+
+export function AskedBody({ onOpen, onJump }: { onOpen: (id: string) => void; onJump: Jump }) {
+  drawn('asked')
+  const { reply, earlier, failed, again } = useAsks(), away = useAwaySaid()
+  const users = useStore((d) => d.state?.users), named = useStore((d) => nameVersion(d.state))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const names = useCallback((text: string) => plain(text), [users, named])
+  const [query, setQuery] = useState(''), [all, setAll] = useState<Record<string, boolean>>({})
+  // His own word on one: it stays where it stands until the list is opened again, so that nothing moves under his finger.
+  const [settled, setSettled] = useState<Record<string, Ask>>({}), [busy, setBusy] = useState<string | null>(null)
+  const settle = useCallback(async (a: Ask, state: 'done' | 'open') => {
+    setBusy(idOf(a))
+    try {
+      const { ask } = await call<{ ask: Ask }>(`/client/asks/${encodeURIComponent(a.machine)}/${encodeURIComponent(a.id)}`, { method: 'POST', json: { state } })
+      setSettled((was) => ({ ...was, [idOf(a)]: ask }))
+    } catch (e) { store.fail(e) } finally { setBusy(null) }
+  }, [])
+  const stable = useStable({ jump: (a: Ask) => (a.message_id ? onJump(a.thread, a.message_id) : onOpen(a.thread)), settle: (a: Ask, state: 'done' | 'open') => void settle(a, state) })
+  const go = useMemo<Go>(() => ({ ...stable, names }), [stable, names])
+
+  if (!reply) return failed ? <NotLoaded reads={again}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><div className="db-card"><Outlines of="entry" label="Loading what you asked" rows={6} /></div></div>
+  const want = query.trim().toLowerCase()
+  const list = reply.asks.filter((a) => !trivial(a) && (!want || `${names(a.words)} ${a.note ?? ''} ${names(a.title)}`.toLowerCase().includes(want)))
+  return (
+    <div className="today asked">
+      {failed && <NotLoaded line reads={again}>Couldn&apos;t load what you asked.</NotLoaded>}
+      {reply.asks.length > SHOWN && <label className="asked-find"><Icon name="search" size={16} /><input type="search" className="settings-input" placeholder="Find what you asked" aria-label="Find what you asked" value={query} onChange={(e) => setQuery(e.target.value)} /></label>}
+      <div className={earlier || away ? 'earlier' : undefined} inert={earlier}>
+        {GROUPS.map(({ title, dot, of }) => {
+          const rows = list.filter((a) => of.includes(a.state)).sort((a, b) => (of.includes('done') ? b.changed - a.changed : b.at - a.at))
+          const open = all[title] || !!want
+          return rows.length > 0 && <section key={title} aria-label={title}>
+            <h3 className="db-list-head">{title} <span className="num">{rows.length}</span></h3>
+            <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} dot={over(now) ? 'done' : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
+            {!want && rows.length > SHOWN && <button className="link-button today-all" onClick={() => setAll({ ...all, [title]: !open })}>{open ? 'Show fewer' : `Show ${rows.length - SHOWN} more`}</button>}
+          </section>
+        })}
+      </div>
+      {!list.length && <Empty done={!want} icon={want ? 'search' : 'check'} title={want ? 'Nothing like that' : 'Nothing open'} />}
+      {reply.missing.length > 0 && <p className="today-none">Something is missing: {reply.missing.map(machineName).join(', ')} did not answer in full.</p>}
+      {reply.more && <p className="today-none">There are more than fit here. The newest are shown.</p>}
+    </div>
+  )
+}

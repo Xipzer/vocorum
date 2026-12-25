@@ -114,7 +114,7 @@ const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOp
   )
 })
 
-const age = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d` }
+export const age = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d` }
 
 type Go = { open: (id: string) => void; jump: Jump; form: (form: OpenForm) => void; names: (text: string) => string }
 const WaitRow = memo(function WaitRow({ id, at, title, text, form, go }: { id: string; at: string; title: string; text: string; form?: OpenForm; go: Go }) {
