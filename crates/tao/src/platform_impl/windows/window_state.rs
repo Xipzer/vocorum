@@ -411,8 +411,9 @@ impl WindowFlags {
 
     if diff != WindowFlags::empty() {
       let (mut style, style_ex) = new.to_window_styles();
-      // Remove `WS_VISIBLE` if we were hidden, this is required for the `ShowWindow` below to work
-      if !old.contains(WindowFlags::VISIBLE) {
+      // Remove `WS_VISIBLE` if we were hidden, this is required for the `ShowWindow` below to work.
+      // One shown maximized is on screen by now (`SW_MAXIMIZE` above): hidden and shown again it blinks.
+      if !old.contains(WindowFlags::VISIBLE) && !new.contains(WindowFlags::VISIBLE | WindowFlags::MAXIMIZED) {
         style &= !WS_VISIBLE;
       }
 
