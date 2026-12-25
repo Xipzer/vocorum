@@ -79,6 +79,8 @@ use hub::{Hub, HubConfig};
 
 pub const SCHEME: &str = "hub";
 pub(crate) const MAIN: &str = "main";
+/// How the computer starts the app when he logs in: no window, only the tray.
+const HIDDEN: &str = "--hidden";
 // A preview build (VOCORUM_PREVIEW at build time) is installed beside the real app under
 // its own name and identifier: its own pairing, storage and windows. It stays quiet (no
 // system notifications, the real app shows those) and says when it was built.
@@ -1403,11 +1405,14 @@ pub fn run() {
           return;
         }
         take_link(app, args.iter().filter_map(|a| Url::parse(a).ok()));
-        show_main(app);
+        // The start with the computer asks for no window, also when the app is there already.
+        if !args.iter().any(|a| a == HIDDEN) {
+          show_main(app);
+        }
       }));
     }
     builder = builder
-      .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
+      .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN]).build())
       .plugin(tauri_plugin_updater::Builder::new().build())
       .plugin(tauri_plugin_clipboard_manager::init());
   }
@@ -1620,7 +1625,7 @@ pub fn run() {
       photos::alert_taps(&handle);
       // After an update the app comes back as it was (see updates::Resume): the update
       // restarts it with the arguments of its first start, which may no longer hold.
-      let hidden = std::env::args().any(|a| a == "--hidden");
+      let hidden = std::env::args().any(|a| a == HIDDEN);
       #[cfg(desktop)]
       let hidden = match homes::shell(&handle).resume.lock() {
         // Back in the tray: the window the person opens later is an ordinary one.
