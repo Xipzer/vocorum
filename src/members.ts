@@ -94,7 +94,7 @@ export class Members {
   private async pairOwnDevice(v: Viewer, body: Record<string, unknown>) {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
-    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId })
+    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id })
     // An open hub's loopback listener reaches only the app on this computer (where its browser is):
     // its app link, but no QR or hub name for another device.
     const own = this.hub.privateListener

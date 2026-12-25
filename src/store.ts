@@ -504,6 +504,8 @@ export class HubStore {
     // Add a device: a 6-character code to type beside the full code, which the QR and app link carry.
     await this.addColumn('pairings', 'short_hash', 'TEXT')
     await this.addColumn('pairings', 'created_at', 'INTEGER')
+    // The device a code was asked for on (Add a device): signed out, its open codes go with it.
+    await this.addColumn('pairings', 'made_by', 'TEXT')
     await this.addColumn('profiles', 'show_presence', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'show_activity', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'tailscale_login', 'TEXT')
@@ -1328,13 +1330,13 @@ export class HubStore {
   // Add a device: the full code (QR, app link) and a 6-character one (~29 bits) a person types from
   // another screen, both for the same single use. Only typed codes come under the hub-wide guess cap,
   // so many peers guessing can never stop a QR or a link from working.
-  async createDevicePairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000 }: { userId?: string | null; ttlMs?: number } = {}): Promise<{ code: string; short: string }> {
+  async createDevicePairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000, madeBy = null }: { userId?: string | null; ttlMs?: number; madeBy?: string | null } = {}): Promise<{ code: string; short: string }> {
     const code = await this.createPairing(deviceName, { userId, ttlMs })
     for (;;) {
       const short = randomCode(SHORT_CODE_LENGTH)
       const taken = await this.rows('SELECT 1 FROM pairings WHERE short_hash = ? AND used_at IS NULL AND expires_at > ?', [sha256(short), Date.now()])
       if (taken.length) continue
-      await this.db.execute({ sql: 'UPDATE pairings SET short_hash = ? WHERE code_hash = ?', args: [sha256(short), sha256(code)] })
+      await this.db.execute({ sql: 'UPDATE pairings SET short_hash = ?, made_by = ? WHERE code_hash = ?', args: [sha256(short), madeBy, sha256(code)] })
       return { code, short }
     }
   }
@@ -1367,6 +1369,11 @@ export class HubStore {
     if (!row) return 'unknown'
     if (row['used_at'] != null) return 'used'
     return Number(row['expires_at']) > Date.now() ? 'ready' : 'expired'
+  }
+
+  /** Which device each one was added on, for those whose code came from another device. */
+  async addedOn(): Promise<Map<string, string>> {
+    return new Map((await this.rows('SELECT device_id, made_by FROM pairings WHERE device_id IS NOT NULL AND made_by IS NOT NULL')).map((r) => [String(r['device_id']), String(r['made_by'])]))
   }
 
   async consumePairing(codeHash: string): Promise<boolean> {
@@ -1458,6 +1465,7 @@ export class HubStore {
       await this.db.execute({ sql: 'DELETE FROM sessions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
+      await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE made_by = ? AND used_at IS NULL', args: [device.id] })
     }
     this.onDevices()
     return devices.map((device) => device.id)

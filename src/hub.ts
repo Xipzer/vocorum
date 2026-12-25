@@ -1551,6 +1551,7 @@ export class Hub {
   disconnectDevice(deviceId: string) {
     this.events.disconnectDevice(deviceId)
     this.voice.disconnectDevice(deviceId)
+    void this.terminal.disconnectDevice(deviceId)
   }
 
   // CLI: the same as End access in the owner's app.

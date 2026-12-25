@@ -344,3 +344,24 @@ test("the machine's own switch turns with the hub's, after the same confirm; one
   } finally { answers = true; told.mockRestore() }
   expect((await priv(url)).json()).toMatchObject({ machine_on: false })
 }, 30_000)
+
+test('a device signed out from another one leaves nothing open: its shell ends at once, and its code for a new device is no code any more', async () => {
+  const url = `/client/machines/${MACHINE}/terminal`, laptop = (await app('laptop')).token
+  await botCall('/hub/hello', 'POST', { features: ['terminal-switch', 'terminal'] })
+  if (!(await priv(url)).json().hub_on) await priv(url, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })
+  await waitFor(async () => (await priv(url)).json().machine_on)
+  const opened = (await priv(`${url}/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).json(), s = stream(opened.session, opened.token)
+  await once(s.ws, 'open')
+  const code = async () => (await priv('/client/devices/pair', { method: 'POST', json: { name: 'made on it' } })).json().code as string
+  const enrol = (c: string) => fetch(`${hub.localUrl}/client/auth/app/register`, { method: 'POST', headers: { 'tailscale-user-login': LOGIN, 'content-type': 'application/json' }, body: JSON.stringify({ code: c, publicKey: crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x }) })
+  expect((await enrol(await code())).status).toBeLessThan(300)
+  const open = await code(), list = async () => (await priv('/client/devices', { bearer: laptop })).json().devices as Array<{ id: string; name: string; added_on?: string }>
+  const lost = (await list()).find((d) => d.name === 'desktop app')!
+  // The one it let in says so.
+  expect((await list()).find((d) => d.name === 'made on it')!.added_on).toBe(lost.id)
+  expect((await priv(`/client/devices/${lost.id}`, { method: 'DELETE', bearer: laptop })).status).toBe(200)
+  // Without a sweep.
+  await waitFor(() => s.got.some((g) => typeof g === 'string' && g.includes('The device was removed')), { timeout: 2_000 })
+  expect((await enrol(open)).status).toBeGreaterThanOrEqual(400)
+  expect((await priv(url)).status).toBe(401)
+})

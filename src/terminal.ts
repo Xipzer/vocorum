@@ -246,6 +246,11 @@ export class Terminal {
     this.hub.events.send('TERMINAL_UPDATE', { machine: s.machine }, { hubOwner: true })
   }
 
+  /** Signed out: at once, not at the next look. */
+  async disconnectDevice(id: string) {
+    for (const s of [...this.sessions.values()]) if (s.deviceId === id) await this.end(s, 'The device was removed')
+  }
+
   // Idle, too long, a device no longer paired, the level dropped, a switch went off.
   async sweep(now = performance.now()) {
     for (const s of [...this.sessions.values()]) {

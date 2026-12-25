@@ -884,6 +884,9 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
   // Nothing of his is left then to make a code with.
   const only = devices?.length === 1, owner = store.data.state?.hub_owner !== false
+  const from = (d: DeviceInfo) => { const by = devices?.find((x) => x.id === d.added_on); return by ? ` on ${by.name}` : '' }
+  // Whoever held a lost device could have let another one in.
+  const letIn = (d: DeviceInfo) => { const names = devices?.filter((x) => x.added_on === d.id && !x.current).map((x) => x.name) ?? []; return names.length ? ` ${new Intl.ListFormat('en').format(names)} ${names.length === 1 ? 'was' : 'were'} added on it: sign ${names.length === 1 ? 'that' : 'those'} out too if ${d.name} is lost.` : '' }
   const row = (d: NonNullable<typeof devices>[number]) => (
     <div key={d.id} className="settings-list-row">
       {renaming === d.id ? (
@@ -904,7 +907,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           </button>
         </div>
       ) : revoking === d.id ? (
-        <Confirm text={d.current ? only ? `Sign out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.`)} >
+        <Confirm text={d.current ? only ? `Sign out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.${letIn(d)}`)} >
           {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
         </Confirm>
       ) : (
@@ -913,7 +916,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           <div className="settings-item-text">
             <div className="settings-label">{d.name}</div>
             <div className="settings-item-note">
-              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${ago(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}`}
+              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${ago(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}${from(d)}`}
             </div>
           </div>
           {/* Open access signs in again at once, and finds this row by its name. */}
