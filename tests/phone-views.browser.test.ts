@@ -3,7 +3,7 @@
 import { ChannelType } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { forumWith } from './gone-focus-kit.ts'
 
 let f: Fold
@@ -190,5 +190,24 @@ test.skipIf(!behaviour)('how many results there are starts where the results do'
     await first.waitFor()
     const inner = await first.evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft))
     expect(Math.abs((await box(p.locator('.search-body .panel-meta > .num'))).left - inner)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// The test machine's WebKit closes a page as soon as a player is drawn: Chromium only.
+test.skipIf(!behaviour || engine === 'webkit')('a sound\'s play, speed and volume each take a finger 44 tall, and none takes the one beside it', async () => {
+  const wav = Buffer.alloc(44 + 16_000)
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16_000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(16_000, 40)
+  const thread = await f.demo.kimaki.threads.create({ name: 'Sound' })
+  await thread.send({ content: 'A song:', files: [{ attachment: wav, name: 'song.wav' }] })
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    const part = (c: string) => p.locator(`.message ${c}`).first(), speed = part('.voice-speed'), volume = part('.voice-volume')
+    await speed.waitFor()
+    for (const c of ['.voice-play', '.voice-speed', '.voice-volume']) expect(await tall(part(c)), c).toBeGreaterThanOrEqual(43)
+    const own = (l: Locator, side: 'left' | 'right') => l.evaluate((el, side) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(side === 'left' ? r.left + 1 : r.right - 1, (r.top + r.bottom) / 2)) }, side)
+    expect(await own(speed, 'right')).toBe(true)
+    expect(await own(volume, 'left')).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
