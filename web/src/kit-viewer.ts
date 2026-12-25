@@ -10,6 +10,7 @@
 // log, so its listeners are added plainly (pinch.ts plainListen).
 
 import { installPinch, plainListen as listen } from './pinch.ts'
+import { fits } from './window-fits.ts'
 
 export type ViewerPicture = { src: string; caption?: string }
 
@@ -65,7 +66,7 @@ export function openViewer(pictures: ViewerPicture[], index = 0) {
   stage.append(img)
   const caption = el('div', 'vk-viewer-caption')
   const tip = openViewer.tip
-  const hint = tip?.due ? [el('div', 'vk-viewer-hint', window.matchMedia('(pointer: coarse)').matches ? 'Pinch to zoom, double tap for full size' : 'Scroll to zoom, double click for full size, drag to move')] : []
+  const hint = tip?.due ? [el('div', 'vk-viewer-hint', fits('(pointer: coarse)') ? 'Pinch to zoom, double tap for full size' : 'Scroll to zoom, double click for full size, drag to move')] : []
   const foot = el('div', 'vk-viewer-foot')
   foot.append(caption, ...hint)
   const button = (cls: string, label: string, glyph: string, act: () => void) => {
@@ -93,7 +94,7 @@ export function openViewer(pictures: ViewerPicture[], index = 0) {
   const prev = button('vk-viewer-prev', 'Previous picture', '‹', () => step(-1))
   const next = button('vk-viewer-next', 'Next picture', '›', () => step(1))
   layer.append(stage, foot, shut, prev, next)
-  const pinch = installPinch(layer, () => img, () => false, listen, { max: (p) => Math.max(4, (img.naturalWidth / (p.offsetWidth || 1)) * 2), wheel: true, mouse: true, doubleTap: true, still: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches })
+  const pinch = installPinch(layer, () => img, () => false, listen, { max: (p) => Math.max(4, (img.naturalWidth / (p.offsetWidth || 1)) * 2), wheel: true, mouse: true, doubleTap: true, still: () => fits('(prefers-reduced-motion: reduce)') })
   function show() {
     pinch.reset()
     const p = pictures[at]!

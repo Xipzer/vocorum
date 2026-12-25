@@ -10,6 +10,7 @@ import { passDown } from './pass-down.ts'
 import { listen, setOff } from './perf.ts'
 import { reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, moveList, movesAgain, outOfView, readingList, staysLifted } from './follow.ts'
+import { fits } from './window-fits.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -80,7 +81,7 @@ export const keyboardUp = () => (keyboardShell() ? document.documentElement.data
 export const keyboardOverlay = () => 'kbOverlay' in document.documentElement.dataset
 // An app can report the on-screen keyboard even with a fine pointer. Its
 // Return edits the draft or takes a choice. A hardware bar alone does not.
-export const softwareReturn = () => (keyboardOverlay() || window.matchMedia('(pointer: coarse)').matches) && softKeyboardUp()
+export const softwareReturn = () => (keyboardOverlay() || fits('(pointer: coarse)')) && softKeyboardUp()
 // What the app wrote on the root, read from the root's own style where it is (it always writes
 // there): reading the computed style would first style the page again for the app's change,
 // before the box can set off. The duration may come in seconds.
@@ -565,7 +566,7 @@ export function installKeyboardOverlay() {
 
 export function installKeyboardDock() {
   const vv = window.visualViewport
-  if (!vv || !window.matchMedia('(pointer: coarse)').matches) return () => {}
+  if (!vv || !fits('(pointer: coarse)')) return () => {}
   const root = document.documentElement
   let baseline = vv.height
   let innerBaseline = window.innerHeight

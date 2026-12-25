@@ -149,6 +149,7 @@ import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { pressable } from './pressable.ts'
 import { MessagePlace } from './video-copy.ts'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
+import { fits } from './window-fits.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -3584,7 +3585,7 @@ export function Chat({
   const reader = useRef<{ id: string; at: number; share: number | null; width: number } | null>(null)
   const readingLine = (el: HTMLElement) => {
     const top = listTop(el)
-    return window.matchMedia('(pointer: coarse)').matches ? top + el.offsetHeight - 1 : top + 1
+    return fits('(pointer: coarse)') ? top + el.offsetHeight - 1 : top + 1
   }
   const noteReader = (el: HTMLElement) => {
     const rows = el.getElementsByClassName('message')
@@ -3662,7 +3663,7 @@ export function Chat({
     // (a trackpad sends a scroll every frame) a change can land in the same frame as his scroll: what
     // moved beyond his scroll is the change's (reviewer 1d, M1).
     const scrolled = el.scrollTop - was.scroll
-    if ((scrolled && !follow.handOn()) || (CSS.supports('overflow-anchor', 'auto') && !window.matchMedia('(pointer: coarse)').matches)) return false
+    if ((scrolled && !follow.handOn()) || (CSS.supports('overflow-anchor', 'auto') && !fits('(pointer: coarse)'))) return false
     // At the very top (he went there, or the status bar's tap took him) the top is what he keeps, as
     // anywhere else a list is at its start: what grows in view runs on below it (reviewer, batch552 R1, R2).
     if (was.scroll <= 0) return false
@@ -3785,7 +3786,7 @@ export function Chat({
     if (follow.state === 'end' || follow.atEnd(was.fromEnd)) {
       follow.scroll(el, el.scrollHeight)
       follow.settle(el, 'end')
-    } else if (window.matchMedia('(pointer: coarse)').matches) {
+    } else if (fits('(pointer: coarse)')) {
       // By the message he reads, not by what is under it: an answer can land there in the same frame.
       const held = note?.width === el.clientWidth && note.height === was.height ? note.rows.find(({ id }) => el.querySelector(`#${CSS.escape(id)}`)) : undefined
       const row = held && el.querySelector(`#${CSS.escape(held.id)}`)
@@ -4009,7 +4010,7 @@ export function Chat({
   // The oldest loaded message is already new and older history is not loaded, or new messages
   // run into a gap that is not loaded: there are more.
   const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => m.channel_id === channel.id && !m.private_reply)?.id) || entry?.gaps?.some((g) => !snowflakeGt(firstNew, g.before))))
-  lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && window.matchMedia('(pointer: coarse)').matches ? firstNew : undefined
+  lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
   const markRead = () => {
     setCaughtUp(true)
     store.markSeen(channel.id)

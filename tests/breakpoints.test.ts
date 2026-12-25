@@ -27,3 +27,8 @@ test("a query with one of a layout's alternatives has all of them, so a phone on
   }
   expect(bad).toEqual([])
 })
+
+test('what the window is like is asked through fits() (web/src/window-fits.ts), not of a new list each time', () => {
+  const code = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && f !== 'window-fits.ts')
+  expect(code.filter((f) => /matchMedia\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\.matches/.test(fs.readFileSync(path.join(src, f), 'utf8')))).toEqual([])
+})

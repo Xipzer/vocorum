@@ -24,6 +24,7 @@ import { cardMove, pullsAway } from './sheet-move.ts'
 import { motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
+import { fits } from './window-fits.ts'
 export { sessionActions } from './session-actions.ts'
 
 /** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
@@ -456,7 +457,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
     if (!picker && (spec.card || !byKey())) {
       // Opened by a finger, a text field is left for the finger: focused, it raises the keyboard over the card.
       const start = panel.current?.querySelector<HTMLElement>('[data-autofocus]')
-      const typed = start?.matches('input, textarea') && !byKey() && window.matchMedia(TOUCH).matches
+      const typed = start?.matches('input, textarea') && !byKey() && fits(TOUCH)
       if (spec.card) onceLetGo(() => (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true }))
       return
     }

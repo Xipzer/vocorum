@@ -10,6 +10,7 @@
 // choice in a group, a mark of a slider and an emoji 'selection', a reaction, a copy and a profile that opens 'light'.
 
 import { appCan, invoke } from './native.ts'
+import { fits } from './window-fits.ts'
 
 export type HapticKind = 'selection' | 'light' | 'medium' | 'heavy' | 'soft' | 'rigid' | 'success' | 'warning' | 'error'
 
@@ -23,7 +24,7 @@ export function setHaptics(on: boolean) {
   else localStorage.setItem(KEY, 'off')
 }
 /** Whether this device can be felt at all: the iPhone app, or a browser that can vibrate a phone. */
-export const canFeel = () => appCan('haptics') || (typeof navigator.vibrate === 'function' && window.matchMedia('(pointer: coarse)').matches)
+export const canFeel = () => appCan('haptics') || (typeof navigator.vibrate === 'function' && fits('(pointer: coarse)'))
 
 /** One tap the page asked the app for. `at`: when (performance.now). `ms`: until the app had played it; none where it did not say so in a second. */
 export type Tap = { s: HapticKind; at: number; ms?: number }

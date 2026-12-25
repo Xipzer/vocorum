@@ -25,6 +25,7 @@ export type AttachAction = { key: string; label: string; icon: IconName; run: ()
 import { Fetching } from './LoadingRows.tsx'
 import { dateTime } from './text.ts'
 import { media } from './breakpoints.ts'
+import { fits } from './window-fits.ts'
 
 const PAGE = 60
 const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs) % 60).padStart(2, '0')}`
@@ -403,7 +404,7 @@ export function AttachSheet({
   // drawer's own terms (without the transform a drag or a slide puts on it).
   useLayoutEffect(() => {
     const el = panel.current
-    if (!el || window.matchMedia(media('(--phone)')).matches) return
+    if (!el || fits(media('(--phone)'))) return
     const fit = () => {
       // Out to the window's edges from the box's room in the footer, whatever its insets there.
       const room = el.parentElement

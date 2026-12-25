@@ -16,6 +16,7 @@ import { machineName, useMachineName, useStore } from './store.ts'
 import { explain } from './Tooltip.tsx'
 import { UsageBar } from './UsageBar.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
+import { fits } from './window-fits.ts'
 
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
 /** An amount that was typed: cents only where there are some. */
@@ -76,7 +77,7 @@ export function MachineFace({ machine, taps }: { machine: string; taps?: boolean
   const name = useMachineName()(machine)
   const bot = state && machineBotId(state, machine), picture = machinePicture(state, machine)
   return (
-    <span className="db-face" role="img" aria-label={name} title={name} data-tip-wide="" onClick={taps ? (e) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } : undefined}>
+    <span className="db-face" role="img" aria-label={name} title={name} data-tip-wide="" onClick={taps ? (e) => { if (fits('(hover: none)')) explain(e.currentTarget) } : undefined}>
       {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
     </span>
   )

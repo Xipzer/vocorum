@@ -72,6 +72,7 @@ import { liveRows } from './live-rows.ts'
 import { emojiData } from './emoji-data.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { Tip } from './tips.tsx'
+import { fits } from './window-fits.ts'
 
 const NO_FILES = 'You can’t attach files here'
 
@@ -1674,7 +1675,7 @@ export function Composer({
   // a modal may have taken the bar away while leaving the selection in place.
   useLayoutEffect(() => {
     const el = textarea.current
-    if (!el || el.dataset.composing !== undefined || caret.start === caret.end || document.activeElement !== el || window.matchMedia('(pointer: coarse)').matches) return setBar(null)
+    if (!el || el.dataset.composing !== undefined || caret.start === caret.end || document.activeElement !== el || fits('(pointer: coarse)')) return setBar(null)
     const at = caretPoint(el, caret.start)
     const end = caretPoint(el, caret.end)
     setBar({ x: at.y === end.y ? (at.x + end.x) / 2 : at.x + 60, y: at.y })

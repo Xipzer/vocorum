@@ -9,6 +9,7 @@ import type { Clock } from './motion.ts'
 import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
+import { fits } from './window-fits.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** Opened by a pointer that rests, not by him (a hover card). */ hover?: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
@@ -338,7 +339,7 @@ export function holdAround(el: HTMLElement, keep?: (beside: Element) => boolean)
   return holdAll(all)
 }
 
-const coarse = () => window.matchMedia('(pointer: coarse)').matches
+const coarse = () => fits('(pointer: coarse)')
 
 // What opened a layer is what has focus as it opens. A control that is disabled while it
 // works (a bot's button, until the modal it asked for arrives) loses focus for that alone:

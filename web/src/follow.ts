@@ -8,6 +8,7 @@ import { reducedMotion } from './motion.ts'
 import { unfolding } from './unfold.ts'
 import { travelOver } from './scroll-anchor.ts'
 import { glide, TAP_GLIDE, type Glide } from './text.ts'
+import { fits } from './window-fits.ts'
 
 // `waits`: a glide to the end that starts in the render that draws the newest messages (arrive).
 export type Follow = 'end' | 'free' | { glide: 'end' | 'place'; waits?: true }
@@ -36,7 +37,7 @@ const TAKEN_MOST = 3000
 // the pane to any other.
 const NEAR = 2.4
 const LAST = 62
-const touch = () => window.matchMedia('(pointer: coarse)').matches
+const touch = () => fits('(pointer: coarse)')
 
 // The keyboard trades list translation for scroll outside React. It must ask the
 // same reader as the chat's layout and ResizeObserver paths before doing so.

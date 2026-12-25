@@ -6,6 +6,7 @@
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { motionAt } from './motion.ts'
+import { fits } from './window-fits.ts'
 
 type Way = { up: Element[]; down: Element[] }
 /** Placed against a frame further up (the face, the toolbar, a thread's spine), not in line with what stands beside it. */
@@ -125,7 +126,7 @@ export function unfold(head: HTMLElement, change: () => void) {
  *  words are for reading. No layer over the words: a hold on them is still the message's. */
 export function byWords(e: ReactMouseEvent<HTMLElement>) {
   const own = e.currentTarget.querySelector<HTMLElement>(':scope > button[aria-expanded="false"], :scope > .step-toggle')
-  if (!own || !window.matchMedia('(pointer: coarse)').matches || (e.target as Element).closest('a, button, [role=button], .spoiler, .hidden-value')) return
+  if (!own || !fits('(pointer: coarse)') || (e.target as Element).closest('a, button, [role=button], .spoiler, .hidden-value')) return
   e.stopPropagation()
   own.click()
 }

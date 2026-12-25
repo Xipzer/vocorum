@@ -1,3 +1,4 @@
+import { fits } from './window-fits.ts'
 // Reduced motion is asked for by the system's setting or by the switch in Accessibility (kept on
 // this device), and is one answer for the whole app: reducedMotion() for code, and
 // html[data-motion='reduce'] for the stylesheets, set here and before the first paint by
@@ -8,7 +9,7 @@ const QUERY = '(prefers-reduced-motion: reduce)'
 const listeners = new Set<() => void>()
 
 export const reduceMotionChosen = () => localStorage.getItem(KEY) === 'on'
-export const reducedMotion = () => reduceMotionChosen() || window.matchMedia(QUERY).matches
+export const reducedMotion = () => reduceMotionChosen() || fits(QUERY)
 
 export function setReduceMotion(on: boolean) {
   if (on) localStorage.setItem(KEY, 'on')

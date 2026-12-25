@@ -15,6 +15,7 @@ import { store } from './store.ts'
 import { FormError, reasonFor } from './ErrorNote.tsx'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 import { Waits } from './WaitRing.tsx'
+import { fits } from './window-fits.ts'
 
 const SHARE_CACHE = 'vocorum-share'
 
@@ -203,7 +204,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         )}
         <textarea value={text} readOnly={frozen} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
           // The composer's rule: on a touch keyboard Enter is a new line and the button sends.
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !fits('(pointer: coarse)')) {
             e.preventDefault()
             void send()
           }

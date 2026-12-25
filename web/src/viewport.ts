@@ -4,23 +4,24 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { FIELD, FOOT, keyboardLeads, keyboardLeft, softKeyboardUp } from './keyboard.ts'
 import { onReducedMotion, reducedMotion } from './motion.ts'
 import { media } from './breakpoints.ts'
+import { fits } from './window-fits.ts'
 
 /** The phone layout: a narrow window, or a phone's touch screen either way up (breakpoints.ts). */
 export const PHONE = media('(--phone)')
 /** The wide layout: everything that is not a phone. */
 export const WIDE = media('(--wide)')
-export const isPhone = () => window.matchMedia(PHONE).matches
+export const isPhone = () => fits(PHONE)
 /** A desktop, as Discord's desktop app is one: the wide layout and not a touch-first device. An
  *  iPad is wide but touch-first, so it is not (Discord's iPad app keeps its Send button). The same
  *  rule for CSS is `html[data-desktop]` (markDesktop, from main.tsx). */
 export const DESKTOP = media('(--wide) and (pointer: fine)')
-export const isDesktop = () => window.matchMedia(DESKTOP).matches
+export const isDesktop = () => fits(DESKTOP)
 export const useDesktop = () => useMediaQuery(DESKTOP)
 /** An iPad: the wide layout on a touch-first screen. Its panels are popovers or form sheets (Panels.tsx
  *  panelForm). The same rule in CSS is `media('(--wide) and (pointer: coarse)')` written out. */
 export const TABLET = media('(--wide) and (pointer: coarse)')
 export const useTablet = () => useMediaQuery(TABLET)
-export const isTablet = () => window.matchMedia(TABLET).matches
+export const isTablet = () => fits(TABLET)
 /** A phone or an iPad: Discord has one app for both, and so do the parts that ask this. */
 export const isMobile = () => isPhone() || isTablet()
 /** Keeps `html[data-desktop]` in step with DESKTOP, for stylesheets. */
@@ -49,7 +50,7 @@ export function markLane() {
 export const useReducedMotion = () => useSyncExternalStore(onReducedMotion, reducedMotion)
 
 export function useMediaQuery(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  const [matches, setMatches] = useState(() => fits(query))
   useEffect(() => {
     const media = window.matchMedia(query)
     const change = () => setMatches(media.matches)
@@ -77,7 +78,7 @@ let dropping: HTMLElement | null = null
 // (focused as it mounts, perhaps while it is still sliding in) keeps the focus. 'settled': once the
 // move is over, only a field it left off screen lets go (the box he has tapped since stays).
 const letsGo = (el: Element | null, when: 'change' | 'settled'): el is HTMLElement =>
-  isPhone() && window.matchMedia('(pointer: coarse)').matches && el instanceof HTMLElement && el.matches(FIELD)
+  isPhone() && fits('(pointer: coarse)') && el instanceof HTMLElement && el.matches(FIELD)
   && (when === 'change' ? Boolean(el.closest('.composer, .sidebar')) : offScreen(el))
 export function dropKeyboard(when: 'change' | 'settled' = 'change') {
   const el = document.activeElement

@@ -83,6 +83,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
+import { fits } from './window-fits.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -2709,7 +2710,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
     <div className="thread-search-tools">
       <label className="search">
         <Icon name="search" size={18} />
-        <input ref={threadField} autoFocus={!window.matchMedia('(pointer: coarse)').matches} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
+        <input ref={threadField} autoFocus={!fits('(pointer: coarse)')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
       </label>
       <ThreadFilter mask={mask} change={setMask} />
     </div>

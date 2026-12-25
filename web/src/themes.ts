@@ -8,6 +8,7 @@
 // Dark was once called OG: a stored 'og' is read as 'dark' and rewritten.
 
 import { useSyncExternalStore } from 'react'
+import { fits } from './window-fits.ts'
 
 export type Theme = string
 export type ThemeInfo = { id: Theme; label: string; chat: string; light: boolean }
@@ -101,7 +102,7 @@ export function savedGradient(): string | null {
   return saved && scan().gradients.has(saved) ? saved : null
 }
 
-const lightDevice = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches
+const lightDevice = () => typeof matchMedia === 'function' && fits('(prefers-color-scheme: light)')
 /** The theme on screen now. */
 export const shownTheme = (): Theme => (sameAsDevice() && lightDevice() ? 'light' : savedTheme())
 

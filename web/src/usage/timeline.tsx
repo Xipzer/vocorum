@@ -16,6 +16,7 @@ import { store, useStore } from '../store.ts'
 import { motion } from '../text.ts'
 import { clock, clockSeconds, hourCycle, useTimeFormat } from '../time-format.ts'
 import { whileSeen } from '../while-seen.ts'
+import { fits } from '../window-fits.ts'
 
 export const hasTimeline = () => store.data.state?.hub_owner === true && store.data.state.features?.includes('telemetry-timeline') === true
 
@@ -82,7 +83,7 @@ function Lane({ lane, from, to, ticks, open, onOpen }: { lane: TimelineLane; fro
     const far = (s: (typeof all)[number]) => (s.wrong !== undefined ? Math.abs(here - px(s.wrong)) : Math.max(0, px(s.from) - here, here - px(s.to)))
     const near = (wrong: boolean, most: number) => all.filter((s) => (s.wrong !== undefined) === wrong && far(s) <= most).sort((a, b) => far(a) - far(b))[0]
     // A mark stands over the stretch it is of: the upper half of the lane is its own first, the lower half the stretch's.
-    const mark = near(true, matchMedia('(pointer: coarse)').matches ? 16 : 8), used = near(false, 22)
+    const mark = near(true, fits('(pointer: coarse)') ? 16 : 8), used = near(false, 22)
     const found = e.clientY - box.top < box.height * 0.4 ? mark ?? used : used ?? mark
     if (found) show(found)
   }

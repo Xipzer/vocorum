@@ -14,6 +14,7 @@ import { isDesktop } from './viewport.ts'
 import { untilTime } from './text.ts'
 import { W } from './menu-words.ts'
 import { orNotDone } from './writes.ts'
+import { fits } from './window-fits.ts'
 
 // A permission prompt can outlive its viewer. Don't subscribe, unsubscribe or
 // publish its answer against the account that happens to be active later.
@@ -39,7 +40,7 @@ async function nativeAlerts(on: boolean): Promise<string> {
 
 const IDLE_MS = 5 * 60_000
 // One app fills such a screen, and its page may say it has no focus until something in it is tapped.
-const touch = () => window.matchMedia('(pointer: coarse)').matches
+const touch = () => fits('(pointer: coarse)')
 
 // Tells the hub which channel this window shows and whether anyone is looking:
 // hidden, or 5 minutes without input, counts as away (Discord's idle). Beside another program it can

@@ -16,6 +16,7 @@ import { store } from './store.ts'
 import { isCalledOff } from './writes.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
+import { fits } from './window-fits.ts'
 
 // How long a suggestion may take before the dialog says there is none.
 export const SUGGEST_MS = 50_000
@@ -138,7 +139,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
         setName(suggested.slice(0, 100))
         setAsk({ state: 'suggested' })
         // On a touch screen the keyboard is his to call: it would come up seconds after his press, under the finger on Save.
-        if (!window.matchMedia('(pointer: coarse)').matches) field.current?.focus()
+        if (!fits('(pointer: coarse)')) field.current?.focus()
       } else setAsk({ state: 'none', note: answer?.note?.trim() || 'No suggestion' })
     } catch (e) {
       if (pending.current !== controller) return

@@ -7,6 +7,7 @@
 // its own scroll events, so no layout is forced while it moves.
 
 import { listen, type MoveEvents } from './perf.ts'
+import { fits } from './window-fits.ts'
 
 /** What happened to a list while it moved: its place written by the app (`write`), its content or itself another height
  *  (`height`, `pane`), rows put in or taken out (`rows`), what lay under the pointer taken out (`under`), one of its own
@@ -75,7 +76,7 @@ export function watchStrokes(tell: (s: Stroke) => void) {
       k: r.k, at: r.at, list: r.list, c: r.c, ask: Math.round(r.ask), dx: Math.round(r.dx), dy: Math.round((last?.top ?? r.from) - r.from),
       ...(r.places[0] && { wait: Math.round(r.places[0].t - r.at) }), ms: Math.round(rest - r.at), tail: Math.round(rest - r.hand),
       sp: last && before && last.t > before.t ? (last.top - before.top) / (last.t - before.t) : 0,
-      moves: r.places.length, up: Math.round(scrollTop), down: Math.round(scrollHeight - clientHeight - scrollTop), fine: matchMedia('(pointer: fine)').matches ? 1 : 0, by,
+      moves: r.places.length, up: Math.round(scrollTop), down: Math.round(scrollHeight - clientHeight - scrollTop), fine: fits('(pointer: fine)') ? 1 : 0, by,
     })
   }
   const later = () => {

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { raises, ringed } from './last-input.ts'
 import { editable } from './message-box.ts'
 import { listen } from './perf.ts'
+import { fits } from './window-fits.ts'
 
 type Source = 'pointer' | 'keyboard'
 type Owner = { set: (on: boolean) => void; source: Source }
@@ -31,7 +32,7 @@ function give(set: Owner['set'], source: Source) {
   owner = { set, source }
 }
 // An iPad's trackpad raises nothing in a message (last-input.ts): its list is left alone while it moves.
-if (typeof document !== 'undefined' && matchMedia('(hover: hover)').matches) {
+if (typeof document !== 'undefined' && fits('(hover: hover)')) {
   const heard = { capture: true, passive: true }
   listen(document, 'wheel', (e) => {
     if (!e.ctrlKey && e.deltaY) wheeled = { list: e.target instanceof Element ? e.target.closest('.chat-history') : null, at: performance.now() }

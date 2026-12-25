@@ -38,6 +38,7 @@ import { isWorking } from './activity.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { WaitSection } from './WaitSection.tsx'
 import { pressable } from './pressable.ts'
+import { fits } from './window-fits.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -124,7 +125,7 @@ export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sle
   // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
   // (Tooltips; a tap asks for it where there is no hover).
   const whole = sleep.reason
-    ? { title: `Asleep until ${untilTime(sleep.until)} · ${sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } }
+    ? { title: `Asleep until ${untilTime(sleep.until)} · ${sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (fits('(hover: none)')) explain(e.currentTarget) } }
     : {}
   return <>
     <Icon name="moon" size={14} className="strip-moon" />

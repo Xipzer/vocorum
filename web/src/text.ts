@@ -15,6 +15,7 @@ import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
 import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
+import { fits } from './window-fits.ts'
 import { reducedMotion } from './motion.ts'
 import { wholeAddress } from '../../src/whole-address.ts'
 import { timestampDate } from '../../src/relative-time.ts'
@@ -238,7 +239,7 @@ export const foldEnded = ({ target, currentTarget }: { target: EventTarget; curr
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).
 export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false) {
-  if (!el || document.hidden || motion() === 'auto' || (!phones && !window.matchMedia(media('(--wide)')).matches)) return done()
+  if (!el || document.hidden || motion() === 'auto' || (!phones && !fits(media('(--wide)')))) return done()
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
   // slides down by a transition.

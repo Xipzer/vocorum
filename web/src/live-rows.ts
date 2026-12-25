@@ -1,6 +1,7 @@
 import type { FocusEvent, TouchEvent } from 'react'
 import { handling, listen } from './perf.ts'
 import { afterPress, FIELD } from './own-press.ts'
+import { fits } from './window-fits.ts'
 
 // A row's control in this list: liveRows owns its focus when it goes. In a hold row, or a desktop
 // row's own button, which is no hold row and says so with data-row-action (on itself or its group):
@@ -39,7 +40,7 @@ export function handBack(to: HTMLElement) {
   if (document.activeElement === to && was) pointerFocus = mouseFocus = true
 }
 // What a touch screen opens a keyboard for: never given the focus there.
-const typing = (el: Element) => el.matches(FIELD) && matchMedia('(hover: none)').matches
+const typing = (el: Element) => el.matches(FIELD) && fits('(hover: none)')
 
 // Focus a row's action held, gone with it: the list takes it, unless something else already did.
 export function parkOnList(list: HTMLElement) {

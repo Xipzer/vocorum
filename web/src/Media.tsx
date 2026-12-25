@@ -48,6 +48,7 @@ import { readyPictures, type ReadyPictures } from './ready-pictures.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { useGuest } from './guests/frames.ts'
+import { fits } from './window-fits.ts'
 
 const IS_VOICE = 1 << 13
 const SUPPRESS_EMBEDS = 1 << 2
@@ -355,7 +356,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   const [pinchZoomed, setPinchZoomed] = useState(false)
   useEffect(() => {
     const box = layer.current
-    if (!box || !window.matchMedia('(pointer: coarse)').matches) return
+    if (!box || !fits('(pointer: coarse)')) return
     const p = installPinch(box, () => picture.current, () => zoomed.current, listen, { doubleTap: 'touch', full: () => 2, onRest: setPinchScale, still: reducedMotion })
     pinched.current = p
     // Only update the toolbar on crossing the fit boundary, not on every move.

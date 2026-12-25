@@ -16,6 +16,7 @@ import { pressOnce } from './own-press.ts'
 import { pullsAway } from './sheet-move.ts'
 import { leave } from './text.ts'
 import { isPhone } from './viewport.ts'
+import { fits } from './window-fits.ts'
 
 const contain = (e: SyntheticEvent) => e.stopPropagation()
 // The app's own chords (Ctrl+K, Ctrl+/) still pass: they open and close dialogs. A held Enter sends no
@@ -88,7 +89,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
     const el = card.current
     if (!el || el.contains(document.activeElement)) return
     const first = tabbable(el).find((c) => !c.closest('.modal-header'))
-    const typing = first?.matches('input, textarea, select') && window.matchMedia('(pointer: coarse)').matches
+    const typing = first?.matches('input, textarea, select') && fits('(pointer: coarse)')
     ;(first && !typing ? first : el).focus({ preventScroll: true })
   }, [])
   const Card = onSubmit ? 'form' : 'div'

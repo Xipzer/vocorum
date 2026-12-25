@@ -16,6 +16,7 @@ import { extensions } from '../extensions.tsx'
 import { store, THREAD_TYPES } from '../store.ts'
 import { PHONE } from '../viewport.ts'
 import { allowed, DEVICES, PANELS, type Device, type PanelKind, type Posted, type SettingsSection, type Viewport } from '../../../src/usage/allow.ts'
+import { fits } from '../window-fits.ts'
 
 const SAMPLE = 30_000
 const POST_EVERY = 60_000
@@ -82,7 +83,7 @@ const viewport = (): Viewport => widths.find(([, query]) => query.matches)?.[0] 
 let kind: Device | null = null
 function device(): Device {
   if (kind) return kind
-  const touch = matchMedia('(pointer: coarse)').matches
+  const touch = fits('(pointer: coarse)')
   kind = !touch ? DEVICES[2] : Math.min(screen.width, screen.height) < 600 ? DEVICES[0] : DEVICES[1]
   return kind
 }
@@ -284,7 +285,7 @@ function onKeyDown(e: KeyboardEvent) {
   const box = e.target
   // With a list of commands or names open, Enter picks from it.
   if (!(box instanceof HTMLTextAreaElement) || !box.closest('.composer') || !filled(box) || box.closest('.footer')?.querySelector('.palette')) return
-  sentFrom(box, now, !matchMedia('(pointer: coarse)').matches)
+  sentFrom(box, now, !fits('(pointer: coarse)'))
 }
 
 function onClick(e: MouseEvent) {
