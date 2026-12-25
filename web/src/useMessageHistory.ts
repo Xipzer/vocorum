@@ -41,6 +41,12 @@ const inView = (a: Anchor, el: HTMLElement) => {
 const REACH = SYSTEM_GLIDE ? 3 : 2
 const reach = (el: HTMLElement) => Math.max(96, el.clientHeight * REACH)
 const nearTop = (el: HTMLElement) => el.scrollTop <= reach(el)
+/** At the newest message: the oldest row that has to stay, so that no page above is wanted at once again. Undefined
+ *  while all of them have to: in a chat of folded steps four hundred messages are less than a tall window asks for. */
+export const oldestNeeded = (el: HTMLElement) => {
+  const foot = el.getBoundingClientRect().top - el.scrollTop + el.scrollHeight - el.clientHeight - reach(el)
+  return [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].findLast((row) => row.getBoundingClientRect().top < foot)?.id.slice(2)
+}
 // Filling the pane on opening: the list is to be this much of a pane taller than the pane, in at
 // most this many pages (2 * KEEP_AT_BOTTOM messages, which reaching the end does not trim).
 const FILL_MARGIN = 0.5

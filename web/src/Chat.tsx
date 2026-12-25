@@ -80,7 +80,7 @@ import { shareOrigin } from './native.ts'
 import { remindSaid, remindSheet, remindTime } from './remind.ts'
 import { levelSheet, modelSheet } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
-import { useMessageHistory } from './useMessageHistory.ts'
+import { oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
 import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
 import { PickRow, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
@@ -3406,7 +3406,11 @@ export function Chat({
     trimming.current = 0
     if (!scroller.current || follow.state !== 'end' || selection.picked) return
     if (follow.handOn()) trimming.current = window.setTimeout(() => letGo.current(), 300)
-    else if (list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
+    else if (list.length > 2 * KEEP_AT_BOTTOM) {
+      // As many as its window wants above him stay: let go, they were asked for again, and let go again, without end.
+      const oldest = oldestNeeded(scroller.current), at = oldest ? list.findIndex((m) => m.id === oldest) : -1
+      if (at > 0) store.trimMessages(channel.id, Math.max(KEEP_AT_BOTTOM, list.length - at))
+    }
   }
   useEffect(() => () => { window.clearTimeout(trimming.current); trimming.current = 0 }, [channel.id])
   const whole = useRef(late.whole)

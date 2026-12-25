@@ -135,3 +135,26 @@ test.skipIf(!behaviour)('iPad: a trackpad\'s strokes up through folded steps do 
     for (const s of strokes) if (s.rows < ids.length) expect(s.ready, 'screens ready above him').toBeGreaterThan(s.screens)
   } finally { await p.context().close() }
 }, 60_000)
+
+// The newest message in a tall window: what is let go there was asked for again at once, and let go again, several
+// times a second, for as long as the chat was open.
+test.skipIf(!behaviour)('a tall window at the newest message: older pages come once, and none is let go and asked for again', async () => {
+  const p = await f.page({ width: 1918, height: 2110 })
+  try {
+    const asked: string[] = []
+    await p.route((u) => u.pathname === `/client/channels/${room}/messages` && u.searchParams.has('before'), async (r) => { asked.push(new URL(r.request().url()).searchParams.get('before')!); await r.fallback() })
+    await f.go(p, `#/c/${room}`)
+    await pane(p).locator(`#m-${ids.at(-1)}`).waitFor()
+    await p.waitForTimeout(8000)
+    const opened = asked.length, stands = () => pane(p).evaluate((el) => ({ rows: el.querySelectorAll('[id^="m-"]').length, screens: Math.round((el.scrollHeight - el.clientHeight) / el.clientHeight * 10) / 10, end: el.scrollHeight - el.clientHeight - el.scrollTop < 2 }))
+    const before = await stands()
+    // One more step of the agent's, for which the list goes on to its end.
+    await (await f.demo.bot.channels.fetch(room) as { send(text: string): Promise<unknown> }).send('One more line at the end')
+    await p.waitForTimeout(4000)
+    const after = await stands()
+    console.log('STANDS', JSON.stringify({ engine, asked: asked.length, opened, before, after }))
+    expect(new Set(asked).size, 'no page asked for twice').toBe(asked.length)
+    expect(before.end && after.end, 'at the newest message').toBe(true)
+    expect(after.screens, 'screens ready above him').toBeGreaterThanOrEqual(before.screens)
+  } finally { await p.context().close() }
+}, 60_000)
