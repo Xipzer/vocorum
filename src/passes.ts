@@ -677,7 +677,10 @@ export class Passes {
   nameOf(id: string) {
     const c = this.carried.get(id) ?? this.former.get(id)
     if (c && 'kind' in c && c.kind) return c.owner ? `${c.owner}’s ${c.name}` : c.name
-    return c ? `${c.name}${c.owner ? `, at ${c.owner}’s` : ''}` : ''
+    if (!c) return ''
+    // Whose it is comes first: a thread is often called by its first order, which an agent took for its own user's.
+    const signs = [...c.name], name = signs.length > 60 ? `${signs.slice(0, 60).join('').trimEnd()}…` : c.name
+    return `${c.owner ? `${c.owner}’s` : 'A friend’s'} thread “${name}”`
   }
 
   private over(id: string) { return this.carried.get(id)?.state === 'ended' || (!this.carried.has(id) && this.former.has(id)) }
