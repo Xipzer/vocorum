@@ -41,3 +41,17 @@ test('what only speaks of a secret stays', () => {
   expect(maskSecrets('password: must be at least 8 characters')).toBe('password: [redacted] be at least 8 characters')
   expect(maskSecrets('- password: hunter2x works now')).toBe('- password: [redacted] works now')
 })
+
+test('the name of a package is no name of a secret, where a version or its record stands behind it', () => {
+  for (const text of [
+    '{\n  "dependencies": {\n    "@acme/token-providers": "3.1190.0",\n    "path-key": "^4.0.0",\n    "@acme/secret-store": "npm:@acme/other@~1.2.3-beta.1"\n  }\n}\n',
+    '{\n  "node_modules/@acme/token-providers": {\n    "version": "3.1190.0",\n    "resolved": "https://registry.example/a.tgz",\n    "license": "Apache-2.0",\n    "dependencies": {\n      "@acme/core": "^3.982.0"\n    }\n  },\n  "node_modules/a/node_modules/js-token": {\n    "resolved": "x/y",\n    "link": true\n  }\n}\n',
+    "      '@acme/nested-clients': 3.997.48\n      '@acme/token-providers': 3.1190.0\n      other: 1.0.0\n",
+  ]) { expect(maskSecrets(text)).toBe(text); expect(written(text)).toBe(text) }
+  // A store of secrets writes paths as well, and a package's record may hold one.
+  for (const text of [
+    `{"prod/db/password": "${S}"}`, `{"@acme/password": "${S}"}`, `{"@acme/secret": {"version": 3, "value": "${S}"}}`, `{"@acme/password": {"name": "a", "value": "${S}"}}`,
+    `{"node_modules/@acme/token-providers": {"version": "3.1190.0", "password": "${S}"}}`, `{"password": "^4.0.0${S}"}`, `'@acme/password': 1.2.3${S}\n`,
+  ]) { expect(maskSecrets(text), text).not.toContain(S); expect(written(text), text).toBe(maskSecrets(text)) }
+  expect(maskSecrets('password: 12.04.1987\n')).toBe('password: [redacted]\n')
+})

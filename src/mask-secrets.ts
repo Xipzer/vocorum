@@ -585,6 +585,18 @@ function stillOpen(text: string, read: Span[]) {
   return -1
 }
 
+// In a lock file or package.json the name of a package is no name of a secret ("@aws-sdk/token-providers": "3.1190.0"), but only
+// where a version or a package's own record stands behind it: "prod/db/password": "..." is how a store of secrets writes one.
+// A name without its scope ("path-key") needs the mark of a range, as three numbers alone can be a date somebody signs in with.
+const PACKAGE = /["'](?:(?:[\w.@-]{1,80}\/){0,20}node_modules\/(?:@[\w.-]{1,80}\/)?|@[\w.-]{1,80}\/)[\w.-]{0,80}$/
+const VERSION = String.raw`\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[a-z]{1,10}[.\d]{0,12})?`
+const PACKAGED = new RegExp(String.raw`^(?:["'](?:npm:[\w.@/-]{1,120}@)?(?:[\^~]|[<>]=?)?[ \t]?${VERSION}["']|${VERSION}[ \t]*(?=\r?\n|$)|\{\s{0,40}["'](?:version["'][ \t]*:[ \t]*["']${VERSION}|resolved["'][ \t]*:|link["'][ \t]*:[ \t]*true))`)
+const RANGE = new RegExp(String.raw`^["'][\^~]${VERSION}["']`)
+const inPackages = (text: string, name: number, at: number) => {
+  const value = text.slice(at, at + 200)
+  return RANGE.test(value) || (PACKAGED.test(value) && PACKAGE.test(text.slice(Math.max(0, name - 400), name)))
+}
+
 // name=value, name: value and "name": "value": the name stays, a value that could be a secret
 // goes. The scan moves on from the end of each value it has judged, so nothing is read twice.
 function assigned(text: string, page: boolean, reads: Reads): Span[] {
@@ -603,7 +615,7 @@ function assigned(text: string, page: boolean, reads: Reads): Span[] {
     let at = ASSIGNED.lastIndex, sep = m[2] ?? m[3]!
     const two = sep === ':' && PAIR_NAME.test(m[1]!) ? pair(text, at) : null
     if (two) { spans.push(...two.hide); reads(m.index, two.end) }
-    if (!strength) continue
+    if (!strength || (sep === ':' && inPackages(text, m.index, at))) continue
     if (sep === ':') {
       CSS_VALUE.lastIndex = at
       if (text.startsWith('--', lead) && cssValue(CSS_VALUE.exec(text)?.[0] ?? '')) continue
