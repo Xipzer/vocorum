@@ -36,12 +36,13 @@ beforeAll(async () => {
       const box = voiceKey(inputHub(state), me.id, '71'), text = (b) => b.text()
       store.data.messages = { '71': { list: [], loading: false, hasMore: false } }
       // The hub: away, or it takes what comes and says how much that was.
-      let away = true, took = [], posts = [], slow
+      let away = true, took = [], posts = [], slow, unreadable = 0
       const upload = api.upload
       api.upload = async (file, name, ...more) => {
         if (away) return upload(file, name, ...more) // The real one: nothing answers here.
         took.push(name + ' ' + (await file.arrayBuffer()).byteLength)
         await slow // The hub has it, and its answer comes later.
+        if (unreadable > 0) { unreadable--; throw new DOMException('The I/O read operation failed.', 'NotReadableError') }
         return { id: String(1000000000000000000n + BigInt(took.length)), filename: name, size: file.size, url: '/x' }
       }
       api.send = async (id, body) => (posts.push(body.nonce), { id: '91', author: me, channel_id: '71', nonce: body.nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] })
@@ -106,6 +107,9 @@ beforeAll(async () => {
           return (async () => { while (!took.length) await new Promise((done) => setTimeout(done, 20)); return 'begun' })()
         },
         finish: () => window.finish(),
+        // Its bytes cannot be read on the way up, this often.
+        kept: async () => (await listVoice()).map((d) => Boolean(d.final)),
+        unreadable: (times) => { unreadable = times },
         // A recording under way: a microphone that gives a piece at each call.
         async record() {
           away = false
@@ -191,7 +195,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { heard?: boolean; phone: { hearing: () => Promise<void>; blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; stored: () => Promise<number>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { heard?: boolean; phone: { hearing: () => Promise<void>; blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; stored: () => Promise<number>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; hold: () => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; unreadable: (times: number) => void; kept: () => Promise<boolean[]>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -315,6 +319,28 @@ test.skipIf(!ready)('a note that is going up when the storage process is ended g
     await end()
     expect(await run('finish')).toEqual({ end: 'sent', failed: null })
     expect((await run('read')).notes).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a note whose bytes could not be read once on their way up goes on from the device’s own', async () => {
+  const { context, run } = await start()
+  try {
+    expect(await run('begin')).toBe('begun')
+    await run('unreadable', 1)
+    expect(await run('finish')).toEqual({ end: 'sent', failed: null })
+    expect((await run('read')).notes).toEqual([])
+    expect([await run('uploads'), await run('posts')]).toEqual([2, ['901']])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('one that cannot be read at all is kept, and is his to send again', async () => {
+  const { context, run } = await start()
+  try {
+    expect(await run('begin')).toBe('begun')
+    await run('unreadable', 2)
+    expect(await run('finish')).toEqual({ end: 'unsent', failed: 'This device could not read it just now.' })
+    expect((await run('read')).notes.map((words) => words.length)).toEqual([70_000])
+    expect(await run('kept')).toEqual([false])
   } finally { await context.close() }
 }, 60_000)
 

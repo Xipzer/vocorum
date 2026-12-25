@@ -1,8 +1,13 @@
 /** A note or file that cannot be sent however often it is tried: its bytes are not to be had any more. */
-export class UnreadableFile extends Error {}
+export class UnreadableFile extends Error {
+  /** What there is of it is not all of it. Otherwise it only could not be read just then. */
+  damaged = false
+}
 
 const gone = () => new UnreadableFile('The file has changed or is gone. Add it again.')
-export const damagedHere = (what: 'voice note' | 'file') => new UnreadableFile(`This ${what} was damaged on this device and can’t be sent.`)
+export const damagedHere = (what: 'voice note' | 'file') => Object.assign(new UnreadableFile(`This ${what} was damaged on this device and can’t be sent.`), { damaged: true })
+/** Bytes refused, not a hub or a line: they may be had again from the device. */
+export const unread = (e: unknown) => e instanceof UnreadableFile || (e instanceof DOMException && ['NotReadableError', 'NotFoundError'].includes(e.name))
 
 /**
  * Whether storage lost these bytes. An older build could leave one byte, a "?", in a kept file's place

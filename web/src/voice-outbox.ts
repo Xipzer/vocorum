@@ -35,7 +35,7 @@ import { DROPPED } from './upload-stop.ts'
 import { letGo as hubLetGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
 import { hubTook, onTurns, placeAtHub, takesTurns, turnsMoved, UNREAD, waitsTurn } from './turns.ts'
-import { damagedHere, UnreadableFile } from './unreadable-file.ts'
+import { damagedHere, UnreadableFile, unread } from './unreadable-file.ts'
 import { onBytesLost } from './device-db.ts'
 import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, wholeTake, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { exportOwn } from './media-export.tsx'
@@ -517,9 +517,18 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         d = await readable(d)
         const had = unkept.get(key)
         unkept.delete(key)
-        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController(), inParts ? partsKey(`note-${nonce}`, d.name) : undefined, (upload, have, attachment) => {
+        const goesUp = () => api.upload(d.blob, d.name, meta, undefined, uploading = new AbortController(), inParts ? partsKey(`note-${nonce}`, d.name) : undefined, (upload, have, attachment) => {
           hubReached(upload, have)
           return attachment && (telling = early(upload, attachment))
+        })
+        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await goesUp().catch(async (e: unknown) => {
+          // Storage can end between the look above and any read on the way up: the device's own bytes go on where these stopped.
+          if (!unread(e) || seen.has(key)) throw e
+          d = await readable(d)
+          if (seen.has(key)) throw new Accepted()
+          checkDestination()
+          checkTaken()
+          return goesUp()
         })).id
         if (d.handed) void letGoAside(d.handed).catch(() => {})
         if (seen.has(key)) throw new Accepted()
@@ -618,8 +627,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // not sent again until he says so.
       const waiting = bySelf && !blocked && (unreached(e) || (unwritten !== undefined && e === unwritten))
       pressed.delete(key)
-      const final = e instanceof UnreadableFile
-      d = { ...d, wanted: waiting, ...(!waiting && !how.via && { failed: (e instanceof Error && e.message) || 'Message failed to send' }), ...(final && { final, ...(how.via && { reason: e.message }) }) }
+      const final = e instanceof UnreadableFile && e.damaged
+      const why = unread(e) && !final ? 'This device could not read it just now.' : (e instanceof Error && e.message) || 'Message failed to send'
+      d = { ...d, wanted: waiting, ...(!waiting && !how.via && { failed: why }), ...(final && { final, ...(how.via && { reason: e.message }) }) }
       const kept = await persist().catch(() => undefined)
       if (seen.has(key)) return done()
       if (kept === false) return superseded()
