@@ -788,7 +788,12 @@ test.skipIf(!fingers)('phone, as the app: a sent note is in the chat at once, se
   const { p, touch, notes } = await phone()
   try {
     const sends: Array<{ nonce?: string }> = []
-    p.on('request', (r) => { if (r.method() === 'POST' && /\/client\/channels\/[^/]+\/messages$/.test(new URL(r.url()).pathname)) sends.push(r.postDataJSON() as { nonce?: string }) })
+    // Sent by the page, or told to the hub as the note goes up; the same one may go both ways.
+    p.on('request', (r) => {
+      if (r.method() !== 'POST' || !/\/client\/channels\/[^/]+\/messages(\/when-uploaded)?$/.test(new URL(r.url()).pathname)) return
+      const said = r.postDataJSON() as { nonce?: string }
+      if (!sends.some((s) => s.nonce === said.nonce)) sends.push(said)
+    })
     const before = await notes()
     const rows = () => p.evaluate(() => [...document.querySelectorAll('.chat-history .message')].filter((m) => m.querySelector('.voice-message')).map((m) => ({ sending: m.classList.contains('sending'), playable: !(m.querySelector('.voice-play') as HTMLButtonElement | null)?.disabled, src: Boolean(m.querySelector('audio')?.getAttribute('src')) })))
     // The most rows of voice notes in any frame, and whether a row ever played from this device.
