@@ -1,0 +1,266 @@
+// The one connection the app's requests to the hub share, and what comes over it. A weak line stands behind a long
+// answer for seconds: a line that is only full must not be taken for a dead one, and nothing may be asked over a new
+// connection while the one there is still brings bytes. The new one gets no further than its first packets on such a
+// line, and a question that waited for it was never put to the hub at all.
+
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+/// A connection nothing was asked over for this long, and nothing came over, is let go: the network may have changed under
+/// it with nothing to say so. (Not the client's own limit, which counts from the last question also while its answer comes.)
+const KEPT: Duration = Duration::from_secs(30);
+
+/// What was on its way when somebody looked is no word of the line as it is now: a device that slept finds what had
+/// arrived before.
+const OLD_NEWS: Duration = Duration::from_secs(1);
+
+/// When something last came.
+#[derive(Clone)]
+pub struct Heard(Arc<Mutex<Instant>>);
+
+impl Heard {
+  pub fn new() -> Heard {
+    Heard(Arc::new(Mutex::new(Instant::now())))
+  }
+  pub fn now(&self) {
+    *lock(&self.0) = Instant::now();
+  }
+  pub fn silent(&self) -> Duration {
+    lock(&self.0).elapsed()
+  }
+  /// Whether the line has brought something since `look`, and not only what was there already.
+  pub fn since(&self, look: Instant) -> bool {
+    *lock(&self.0) > look + OLD_NEWS
+  }
+  /// What `of` gives, for as long as anything comes; None once nothing did for `silence`.
+  pub async fn unless_silent<T>(&self, silence: Duration, of: impl std::future::Future<Output = T>) -> Option<T> {
+    let began = Instant::now();
+    tokio::pin!(of);
+    loop {
+      let left = silence.saturating_sub(self.silent().min(began.elapsed()));
+      if left.is_zero() {
+        return None;
+      }
+      if let Ok(done) = tokio::time::timeout(left, &mut of).await {
+        return Some(done);
+      }
+    }
+  }
+}
+
+struct Shared {
+  client: Option<reqwest::Client>,
+  /// Questions whose answer is not here to its last byte.
+  open: usize,
+  used: Instant,
+  watched: bool,
+}
+
+type Make = dyn Fn() -> Result<reqwest::Client, String> + Send + Sync;
+
+pub struct Line {
+  make: Box<Make>,
+  shared: Arc<Mutex<Shared>>,
+  pub heard: Heard,
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+  of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Line {
+  pub fn new(make: impl Fn() -> Result<reqwest::Client, String> + Send + Sync + 'static) -> Result<Line, String> {
+    let client = Some(make()?);
+    let shared = Shared { client, open: 0, used: Instant::now(), watched: false };
+    Ok(Line { make: Box::new(make), shared: Arc::new(Mutex::new(shared)), heard: Heard::new() })
+  }
+
+  /// The client to ask with. Its connection stays for as long as what comes with it is held.
+  pub fn take(&self) -> Result<(reqwest::Client, Over), String> {
+    let mut shared = lock(&self.shared);
+    let client = match &shared.client {
+      Some(client) => client.clone(),
+      None => shared.client.insert((self.make)()?).clone(),
+    };
+    shared.open += 1;
+    Ok((client, Over { shared: self.shared.clone(), heard: self.heard.clone() }))
+  }
+
+  /// Whether an answer is on its way.
+  pub fn in_use(&self) -> bool {
+    lock(&self.shared).open > 0
+  }
+}
+
+/// One question on its way, to the last byte of its answer.
+pub struct Over {
+  shared: Arc<Mutex<Shared>>,
+  heard: Heard,
+}
+
+impl Over {
+  pub fn carries(self, response: reqwest::Response) -> Carried {
+    self.heard.now();
+    Carried { response, over: self }
+  }
+}
+
+impl Drop for Over {
+  fn drop(&mut self) {
+    let mut shared = lock(&self.shared);
+    shared.open -= 1;
+    shared.used = Instant::now();
+    if shared.open == 0 && !std::mem::replace(&mut shared.watched, true) {
+      tauri::async_runtime::spawn(let_go(Arc::downgrade(&self.shared), KEPT));
+    }
+  }
+}
+
+async fn let_go(shared: Weak<Mutex<Shared>>, kept: Duration) {
+  let mut left = kept;
+  loop {
+    tokio::time::sleep(left).await;
+    let Some(shared) = shared.upgrade() else { return };
+    let mut shared = lock(&shared);
+    left = kept.saturating_sub(shared.used.elapsed());
+    if shared.open > 0 || left.is_zero() {
+      if shared.open == 0 {
+        shared.client = None;
+      }
+      shared.watched = false;
+      return;
+    }
+  }
+}
+
+/// An answer of the hub as it comes in.
+pub struct Carried {
+  response: reqwest::Response,
+  over: Over,
+}
+
+impl Deref for Carried {
+  type Target = reqwest::Response;
+  fn deref(&self) -> &reqwest::Response {
+    &self.response
+  }
+}
+
+impl Carried {
+  pub async fn chunk(&mut self) -> reqwest::Result<Option<bytes::Bytes>> {
+    let part = self.response.chunk().await?;
+    self.over.heard.now();
+    Ok(part)
+  }
+
+  /// To its last byte. No size limit: the web view takes an answer whole, so a large file asked for without a range is held
+  /// once in memory while it passes. `each` is told of every part.
+  pub async fn whole(mut self, each: impl Fn()) -> reqwest::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(self.content_length().unwrap_or(0).min(64 << 20) as usize);
+    while let Some(part) = self.chunk().await? {
+      each();
+      bytes.extend_from_slice(&part);
+    }
+    Ok(bytes)
+  }
+
+  pub async fn bytes(self) -> reqwest::Result<bytes::Bytes> {
+    self.whole(|| ()).await.map(Into::into)
+  }
+
+  pub async fn json<T: serde::de::DeserializeOwned>(self) -> reqwest::Result<T> {
+    let Carried { response, over: _over } = self;
+    response.json().await
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+  fn client() -> Result<reqwest::Client, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder().no_proxy().build().map_err(|e| e.to_string())
+  }
+
+  /// A hub that answers in ten parts, `step` apart.
+  async fn hub(step: Duration) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}/", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+      while let Ok((mut socket, _)) = listener.accept().await {
+        tokio::spawn(async move {
+          let _ = socket.read(&mut [0; 4096]).await;
+          let _ = socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\n").await;
+          for _ in 0..10 {
+            tokio::time::sleep(step).await;
+            let _ = socket.write_all(&[7; 100]).await;
+          }
+          std::future::pending::<()>().await;
+        });
+      }
+    });
+    at
+  }
+
+  #[tokio::test]
+  async fn a_connection_is_let_go_when_nothing_uses_it_and_never_under_an_answer() {
+    let line = Line::new(client).unwrap();
+    let has = || lock(&line.shared).client.is_some();
+    let (_, over) = line.take().unwrap();
+    assert!(line.in_use());
+    let watch = || tokio::time::timeout(Duration::from_secs(5), let_go(Arc::downgrade(&line.shared), Duration::from_millis(50)));
+    // However long the answer takes: the watch ends, and the next answer's end begins a new one.
+    watch().await.unwrap();
+    assert!(has() && !lock(&line.shared).watched);
+    drop(over);
+    assert!(!line.in_use() && lock(&line.shared).watched);
+    watch().await.unwrap();
+    assert!(!has());
+    line.take().unwrap();
+    assert!(has());
+  }
+
+  #[tokio::test]
+  async fn an_answer_holds_its_line_to_the_last_byte_and_says_that_it_comes() {
+    let line = Line::new(client).unwrap();
+    let (http, over) = line.take().unwrap();
+    let answer = over.carries(http.get(hub(Duration::from_millis(30)).await).send().await.unwrap());
+    let parts = std::cell::Cell::new(0);
+    let began = Instant::now();
+    let whole = answer.whole(|| parts.set(parts.get() + 1));
+    tokio::pin!(whole);
+    assert!(tokio::time::timeout(Duration::from_millis(100), &mut whole).await.is_err());
+    assert!(line.in_use() && line.heard.silent() < began.elapsed());
+    assert_eq!(whole.await.unwrap(), [7; 1000]);
+    assert!(parts.get() > 1 && !line.in_use());
+  }
+
+  #[tokio::test]
+  async fn a_slow_line_is_waited_for_and_a_silent_one_is_not() {
+    let heard = Heard::new();
+    let (bytes, silence) = (heard.clone(), Duration::from_millis(200));
+    let comes = async move {
+      for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        bytes.now();
+      }
+      "there"
+    };
+    assert_eq!(heard.unless_silent(silence, comes).await, Some("there"));
+    let began = Instant::now();
+    assert_eq!(heard.unless_silent(silence, std::future::pending::<()>()).await, None);
+    assert!(began.elapsed() < Duration::from_secs(2));
+  }
+
+  #[test]
+  fn what_was_there_before_somebody_looked_says_nothing_of_the_line() {
+    let heard = Heard::new();
+    let look = Instant::now();
+    heard.now();
+    assert!(!heard.since(look));
+    assert!(heard.since(look - OLD_NEWS - Duration::from_millis(1)));
+  }
+}

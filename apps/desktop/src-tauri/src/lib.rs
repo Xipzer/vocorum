@@ -22,6 +22,7 @@ mod closing;
 #[cfg(desktop)]
 mod frame;
 mod ground;
+mod line;
 mod lock;
 mod homes;
 mod hubs;
@@ -271,7 +272,7 @@ fn take_name(part: &std::path::Path, dir: &std::path::Path, name: &str) -> std::
   std::fs::rename(part, &target).map(|()| target)
 }
 
-pub(crate) async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io::Result<()> {
+pub(crate) async fn save(mut response: line::Carried, to: &std::path::Path) -> std::io::Result<()> {
   use std::io::Write;
   let mut file = std::io::BufWriter::new(std::fs::File::create(to)?);
   while let Some(chunk) = response.chunk().await.map_err(std::io::Error::other)? {

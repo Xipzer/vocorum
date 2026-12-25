@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::homes::Home;
+use crate::line::{Carried, Line};
 use crate::secrets::{self, Unreadable};
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -121,7 +122,7 @@ pub struct Hub {
   /// For the sockets and the proxy: HTTP/1.1 only (tls_config).
   pub tls: Arc<rustls::ClientConfig>,
   /// The app's requests to the hub.
-  pub http: reqwest::Client,
+  pub line: Line,
   /// Files on their way to the hub (uploads.rs, photos.rs), on connections of their own, HTTP/1.1.
   /// On the one HTTP/2 connection a long upload would share a TCP stream with everything the page
   /// asks: on a slow link the upload's bytes already handed to the system go first, and one lost
@@ -210,6 +211,9 @@ pub enum HubError {
 }
 
 const NOT_A_MEMBER: &str = "not-a-member";
+/// The app did not reach the hub. Said by itself, never by the hub: also as the header APP_SAYS on such an answer.
+pub const NO_CONNECTION: &str = "no-connection";
+pub const APP_SAYS: &str = "x-vocorum-app";
 /// Which key this app holds, said with every request (`nobodys` in src/auth.ts).
 pub const KEY_HEADER: &str = "x-vocorum-key";
 
@@ -226,6 +230,7 @@ impl HubError {
       HubError::KeyLocked(_) => Some("key-locked"),
       HubError::NotAMember(_) => Some(NOT_A_MEMBER),
       HubError::Certificate(_) => Some("certificate"),
+      HubError::Unreachable(_) => Some(NO_CONNECTION),
       _ => None,
     }
   }
@@ -283,9 +288,16 @@ impl Hub {
   pub fn new(config: HubConfig, dir: &Path) -> Result<Hub, String> {
     let ca = STD64.decode(&config.ca_der).map_err(|_| "Bad saved CA".to_string())?;
     let tls = Arc::new(tls_config(&ca)?);
-    let http = Self::client(&config, tls_config_for_requests(&ca)?)?.build().map_err(|e| e.to_string())?;
+    let (named, trusted) = (config.clone(), tls_config_for_requests(&ca)?);
+    let line = Line::new(move || {
+      Self::client(&named, trusted.clone())?
+        // Line lets it go, and never while an answer is still coming.
+        .pool_idle_timeout(None)
+        .build()
+        .map_err(|e| e.to_string())
+    })?;
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, http, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0 })
+    Ok(Hub { config, tls, line, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), key_refusal: std::sync::Mutex::new(None), dead: tokio::sync::watch::channel(false).0 })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -319,7 +331,9 @@ impl Hub {
   /// The same hub with a new connection pool (and the token it holds): the kept connections of the
   /// old one may be dead after a network change and would take ~25 s to say so.
   pub async fn fresh(&self) -> Result<Hub, String> {
-    let hub = Hub::new(self.config.clone(), &self.dir)?;
+    let mut hub = Hub::new(self.config.clone(), &self.dir)?;
+    // What still comes over the old connections comes over the same line.
+    hub.line.heard = self.line.heard.clone();
     *hub.token.lock().await = self.token.lock().await.clone();
     *hub.key_refusal.lock().unwrap_or_else(|e| e.into_inner()) = self.key_refusal.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(hub)
@@ -434,7 +448,7 @@ impl Hub {
   /// that route never gives, so an upload or an update check right after a session's end failed.)
   pub async fn proved_token(&self) -> Result<String, HubError> {
     let token = self.token().await?;
-    let response = self.http.get(self.url("/client/auth/status")).bearer_auth(&token).send().await.map_err(unreachable)?;
+    let response = self.asked(|http| http.get(self.url("/client/auth/status")).bearer_auth(&token)).await?;
     let status = response.status();
     let body = response.bytes().await.map_err(unreachable)?;
     if !session_ended(status, &body) {
@@ -463,7 +477,7 @@ impl Hub {
       headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
       (headers, v.to_string().into_bytes())
     };
-    let read = |response: reqwest::Response| async move {
+    let read = |response: Carried| async move {
       let status = response.status();
       let body: serde_json::Value = response.json().await.map_err(unreachable)?;
       if status.is_success() {
@@ -525,7 +539,7 @@ impl Hub {
       headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
       (headers, v.to_string().into_bytes())
     };
-    let read = |response: reqwest::Response| async move {
+    let read = |response: Carried| async move {
       let status = response.status();
       let body: serde_json::Value = response.json().await.map_err(unreachable)?;
       if status.is_success() {
@@ -600,8 +614,7 @@ impl Hub {
   async fn post_json<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T, HubError> {
     // Signing in stands before everything else, so it never waits without an end.
     // It has no session yet, so it says which key it holds: only of a key the hub no longer knows does it hear `not-enrolled`.
-    let request = self.http.post(self.url(path)).header(KEY_HEADER, &self.config.key_id).timeout(Duration::from_secs(20));
-    let response = request.json(body).send().await.map_err(unreachable)?;
+    let response = self.asked(|http| http.post(self.url(path)).header(KEY_HEADER, &self.config.key_id).timeout(Duration::from_secs(20)).json(body)).await?;
     let status = response.status();
     let bytes = response.bytes().await.map_err(unreachable)?;
     if status.is_success() {
@@ -610,25 +623,35 @@ impl Hub {
     Err(refusal(status, &bytes))
   }
 
+  /// One question over the shared connection. While another answer still comes in, a new connection that got no further in
+  /// its time is tried again: the line is full, not gone, and what was asked over it never left this device.
+  pub async fn asked(&self, ask: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<Carried, HubError> {
+    loop {
+      let (http, over) = self.line.take().map_err(HubError::Other)?;
+      let began = std::time::Instant::now();
+      match ask(&http).send().await {
+        Ok(response) => return Ok(over.carries(response)),
+        Err(error) if error.is_connect() && error.is_timeout() && self.line.heard.since(began) => continue,
+        Err(error) => return Err(unreachable(error)),
+      }
+    }
+  }
+
   // One request with the bearer token; on 401 sign in once more and retry.
   // The body is shared, not copied, when a refused token makes it go again (an upload can be large).
-  pub async fn send(&self, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: impl Into<bytes::Bytes>) -> Result<reqwest::Response, HubError> {
+  pub async fn send(&self, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: impl Into<bytes::Bytes>) -> Result<Carried, HubError> {
     let body: bytes::Bytes = body.into();
     let mut retried = false;
     loop {
       let token = self.token().await?;
-      let asked = self
-        .http
-        .request(method.clone(), self.url(path_and_query))
-        .headers(headers.clone())
-        .bearer_auth(&token)
+      let asked = self.asked(|http| {
+        let request = http.request(method.clone(), self.url(path_and_query)).headers(headers.clone()).bearer_auth(&token);
         // A session that ran out while he is on another account is no removal: the hub looks at the key.
-        .header(KEY_HEADER, &self.config.key_id)
-        .body(body.clone())
-        .send();
+        request.header(KEY_HEADER, &self.config.key_id).body(body.clone())
+      });
       let mut dead = self.dead.subscribe();
       let response = tokio::select! {
-        response = asked => response.map_err(unreachable)?,
+        response = asked => response?,
         _ = dead.wait_for(|dead| *dead) => return Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())),
       };
       if response.status() == reqwest::StatusCode::UNAUTHORIZED && !retried {
@@ -1202,7 +1225,7 @@ mod tests {
     };
     let hub = Hub::new(config, std::path::Path::new("/nonexistent")).unwrap();
     assert_eq!(hub.tls.alpn_protocols, [b"http/1.1".to_vec()]);
-    let _ = (&hub.http, &hub.transfers);
+    let _ = (hub.line.take().unwrap(), &hub.transfers);
   }
 
   #[test]

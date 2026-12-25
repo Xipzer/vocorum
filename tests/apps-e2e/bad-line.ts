@@ -1,6 +1,7 @@
 // A line to the hub that opens and then carries nothing (a train in a tunnel, behind a VPN): the app keeps trying, comes
 // back by itself once the line is good, and says afterwards how it went. And a line that works stays as it is when the
-// device says its network changed. A picture that was under way as the network changed comes over the new line. The app meets its hub through a relay here that can be told to go silent: on the
+// device says its network changed. A picture that was under way as the network changed comes over the new line. A line that
+// is only full, so that everything on it comes seconds late, is not taken for a dead one. The app meets its hub through a relay here that can be told to go silent: on the
 // hub's own ports of another address, since the hub answers only to its own port.
 //
 //   node --import tsx tests/apps-e2e/bad-line.ts <the app's program>       (Linux; part of run.ts as well)
@@ -20,13 +21,20 @@ async function relay(port: number) {
   // Connections that carry nothing any more, while new ones do: the network they were made on is gone.
   const gone = new Set<net.Socket>()
   let silent = false, came = 0, left = Infinity
+  // What comes from the hub stands in one queue for all connections, `late` ms at least, and leaves it at `rate` bytes a ms.
+  let late = 0, rate = Infinity, free = 0
+  const queue: Array<{ due: number; to: net.Socket; bytes: Buffer }> = []
+  const drain = setInterval(() => { while (queue.length && queue[0]!.due <= Date.now()) { const { to, bytes } = queue.shift()!; to.write(bytes) } }, 5)
   const server = net.createServer((app) => {
     came++
     const hub = net.connect(port, '127.0.0.1')
     for (const [from, to] of [[app, hub], [hub, app]] as const) {
       from.on('data', (bytes) => {
         if (silent || gone.has(app)) return
-        to.write(bytes)
+        if (from === hub && (late || queue.length)) {
+          free = Math.max(free, Date.now()) + bytes.length / rate
+          queue.push({ due: free + late, to, bytes })
+        } else to.write(bytes)
         if (from === hub && (left -= bytes.length) <= 0) {
           left = Infinity
           for (const s of open) gone.add(s)
@@ -44,9 +52,11 @@ async function relay(port: number) {
     /** After so many more bytes from the hub, the connections there are now go silent for good. */
     leaveAfter(bytes: number) { left = bytes },
     left: () => gone.size > 0,
+    /** Everything from the hub comes this late, and this many bytes a ms; with nothing said, at once. */
+    full(ms = 0, bytes = Infinity) { [late, rate] = [ms, bytes] },
     // What is lost in the meantime stays lost: a connection from before does not come back.
     go(quiet: boolean) { if (silent && !quiet) for (const s of open) s.destroy(); silent = quiet },
-    stop() { for (const s of open) s.destroy(); server.close() },
+    stop() { clearInterval(drain); for (const s of open) s.destroy(); server.close() },
   }
 }
 
@@ -97,6 +107,26 @@ export async function badLine(hub: ThrowawayHub, app: string): Promise<string> {
     if (picture.status !== 200 || picture.size !== noise.length) throw new Error(`a picture cut by a change of network came as ${JSON.stringify(picture)}, not ${noise.length} bytes`)
     await heard()
 
+    // 45 s for the picture: longer than a connection nobody asks over is kept.
+    const seen = line.came()
+    line.full(4_000, noise.length / 45_000)
+    const ask = (name: string, url: string) => run.eval(`(window[${JSON.stringify(name)}] = {}, fetch(${JSON.stringify(url)}, { cache: 'no-store' }).then(async (r) => { window[${JSON.stringify(name)}] = { status: r.status, size: (await r.arrayBuffer()).byteLength } }), 0)`)
+    const answer = async (name: string, ms: number) => {
+      await wait(name, ms, () => run.eval<boolean>(`'status' in window[${JSON.stringify(name)}]`))
+      return run.eval<{ status: number; size: number }>(`window[${JSON.stringify(name)}]`)
+    }
+    await ask('long', `${at.pathname}${at.search}`)
+    await sleep(3_000)
+    await fresh()
+    await ask('early', `/client/channels/${hub.demo.kimaki.id}/messages?limit=5`)
+    const early = await answer('early', 30_000)
+    await sleep(33_000)
+    await ask('later', `/client/channels/${hub.demo.kimaki.id}/messages?limit=5`)
+    const [later, long] = [await answer('later', 30_000), await answer('long', 60_000)]
+    if (early.status !== 200 || later.status !== 200 || long.size !== noise.length) throw new Error(`on a full line: ${JSON.stringify({ early, later, long })}`)
+    if (line.came() !== seen) throw new Error(`${line.came() - seen} new connections beside a long answer that was still coming`)
+    line.full()
+
     line.go(true)
     const [came, began] = [line.came(), Date.now()]
     await fresh()
@@ -113,7 +143,7 @@ export async function badLine(hub: ThrowawayHub, app: string): Promise<string> {
       }
       throw new Error('the hub did not hear of the outage')
     })()
-    return `a picture cut by a change of network there after ${(picture.ms / 1000).toFixed(1)} s; silent for ${Math.round((Date.now() - began - back) / 1000)} s, ${tries} connections tried, a message there ${(back / 1000).toFixed(1)} s after the line was good; told: ${told}`
+    return `a long answer and two short ones over one connection that was 4 s late; a picture cut by a change of network there after ${(picture.ms / 1000).toFixed(1)} s; silent for ${Math.round((Date.now() - began - back) / 1000)} s, ${tries} connections tried, a message there ${(back / 1000).toFixed(1)} s after the line was good; told: ${told}`
   } finally {
     await run.stop()
     line.stop()

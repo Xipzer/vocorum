@@ -22,6 +22,7 @@ use std::borrow::Cow;
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::AppHandle;
 
+use crate::hub::HubError;
 use crate::homes::{shell, Home};
 use crate::protocol::Answer;
 
@@ -143,14 +144,17 @@ async fn fetch(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
     None => hub.config.origin(),
   };
   let path_and_query = request.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/");
-  let mut call = hub.http.request(method, format!("{origin}{path_and_query}"));
-  for name in FORWARD {
-    if let Some(value) = request.headers().get(name) {
-      call = call.header(name, value.as_bytes());
-    }
-  }
-  let response = match call.send().await {
+  let asked = hub.asked(|http| {
+    FORWARD.iter().filter_map(|name| Some((*name, request.headers().get(*name)?))).fold(http.request(method.clone(), format!("{origin}{path_and_query}")), |call, (name, value)| call.header(name, value.as_bytes()))
+  });
+  let away = |words| {
+    let mut answer = refuse(StatusCode::BAD_GATEWAY, words);
+    crate::protocol::not_the_hubs(&mut answer);
+    answer
+  };
+  let response = match asked.await {
     Ok(response) => response,
+    Err(HubError::Unreachable(_)) => return away("Can't reach the hub."),
     Err(_) => return refuse(StatusCode::BAD_GATEWAY, "Can't reach the hub."),
   };
   let mut out = Response::builder().status(response.status().as_u16());
@@ -173,7 +177,7 @@ async fn fetch(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   }
   match response.bytes().await {
     Ok(bytes) => out.body(Cow::Owned(Vec::from(bytes))).unwrap(),
-    Err(_) => refuse(StatusCode::BAD_GATEWAY, "The hub closed the connection."),
+    Err(_) => away("The hub closed the connection."),
   }
 }
 

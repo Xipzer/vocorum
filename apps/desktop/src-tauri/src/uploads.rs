@@ -20,6 +20,7 @@ use bytes::Bytes;
 use tauri::http::{header, Request, Response, StatusCode};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::hub::HubError;
 use crate::homes::Home;
 
 const IDLE: Duration = Duration::from_secs(600);
@@ -48,6 +49,13 @@ fn error(status: StatusCode, message: &str) -> Reply {
   json(status, serde_json::json!({ "error": message }))
 }
 
+// The hub was not reached, or the line broke.
+fn lost(message: &str) -> Reply {
+  let mut answer = json(StatusCode::BAD_GATEWAY, serde_json::json!({ "error": message, "reason": crate::hub::NO_CONNECTION }));
+  crate::protocol::not_the_hubs(&mut answer);
+  answer
+}
+
 fn empty() -> Reply {
   Response::builder().status(StatusCode::NO_CONTENT).body(Cow::Borrowed(&b""[..])).unwrap()
 }
@@ -61,7 +69,7 @@ fn relay(outcome: Result<Outcome, oneshot::error::RecvError>) -> Reply {
       .header(header::CACHE_CONTROL, "no-store")
       .body(Cow::Owned(body))
       .unwrap(),
-    Ok(Err(message)) => error(StatusCode::BAD_GATEWAY, &message),
+    Ok(Err(message)) => lost(&message),
     Err(_) => error(StatusCode::BAD_GATEWAY, "The upload stopped."),
   }
 }
@@ -80,6 +88,7 @@ pub async fn handle(home: &Home, request: Request<Vec<u8>>) -> Reply {
     // A body that arrives in pieces cannot be sent a second time, so the token is checked first.
     let token = match hub.proved_token().await {
       Ok(token) => token,
+      Err(HubError::Unreachable(message)) => return lost(&message),
       Err(e) => return error(StatusCode::BAD_GATEWAY, &e.message()),
     };
     let header_of = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);

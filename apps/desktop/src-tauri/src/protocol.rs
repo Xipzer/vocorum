@@ -4,14 +4,15 @@
 // never holds a credential. Nothing else is reachable.
 
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use tauri::http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode};
 use tauri::{AppHandle, UriSchemeResponder};
 
-use crate::hub::{Hub, HubError};
+use crate::hub::{Hub, HubError, APP_SAYS, NO_CONNECTION};
 use crate::homes::{shell, Home};
+use crate::line::Heard;
 
 /// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
 /// this file sends the same with a page from a UI bundle. (They were two texts before, and the
@@ -70,6 +71,12 @@ fn reply(status: StatusCode, content_type: &str, body: impl Into<Cow<'static, [u
 
 fn json_error(status: StatusCode, message: &str) -> Response<Cow<'static, [u8]>> {
   reply(status, "application/json", serde_json::json!({ "error": message }).to_string().into_bytes())
+}
+
+/// Marks an answer the app gives by itself because it did not reach the hub: a hub can answer 502 too, of a machine or a
+/// site behind it, and that one was asked and has answered.
+pub fn not_the_hubs(answer: &mut Response<Cow<'static, [u8]>>) {
+  answer.headers_mut().insert(APP_SAYS, HeaderValue::from_static(NO_CONNECTION));
 }
 
 /// What a page's request is answered through.
@@ -453,22 +460,6 @@ async fn until_there<T, A: std::future::Future<Output = Response<T>>>(waits: Dur
 /// How long an answer may stand still before it is asked for again over a line that is new since.
 const STOOD: Duration = Duration::from_secs(5);
 
-/// When something last came of an answer.
-#[derive(Clone)]
-struct Heard(Arc<Mutex<Instant>>);
-
-impl Heard {
-  fn new() -> Heard {
-    Heard(Arc::new(Mutex::new(Instant::now())))
-  }
-  fn now(&self) {
-    *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-  }
-  fn silent(&self) -> Duration {
-    self.0.lock().unwrap_or_else(|e| e.into_inner()).elapsed()
-  }
-}
-
 /// A read, to its last byte. After a change of network the line is a new one, and what still came over the old one may stand
 /// for minutes, or end as a picture that the page takes for lost: such a read is asked for again over the new line. `newer`: the
 /// line that took this one's place, if one did. A line that is only slow stays, for as long as it is the one in use.
@@ -496,17 +487,6 @@ async fn got<L, T, E, A: std::future::Future<Output = Result<T, E>>>(
       }
     };
   }
-}
-
-/// The answer's body. No size limit (his rule): the web view takes a response whole, so a large file asked for
-/// without a range is held once in memory while it passes. Media asks in ranges, capped above.
-async fn whole(mut response: reqwest::Response, heard: &Heard) -> Result<Vec<u8>, reqwest::Error> {
-  let mut bytes = Vec::with_capacity(response.content_length().unwrap_or(0).min(64 << 20) as usize);
-  while let Some(part) = response.chunk().await? {
-    heard.now();
-    bytes.extend_from_slice(&part);
-  }
-  Ok(bytes)
 }
 
 async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
@@ -574,13 +554,13 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       Ok(Ok(response)) => Ok((hub.clone(), Some(response))),
       // New connections change nothing about these two.
       Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
-      Err(_) if matches!(home.refresh().await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())).map(|response| (hub.clone(), Some(response))),
+      Err(_) if matches!(home.refresh().await, Ok(false)) => hub.line.heard.unless_silent(Duration::from_secs(20), first).await.unwrap_or_else(|| Err(late())).map(|response| (hub.clone(), Some(response))),
       waited => {
         if waited.is_ok() {
           let _ = home.refresh().await;
         }
         let hub = home.hub().unwrap_or(hub.clone());
-        let sent = tokio::time::timeout(Duration::from_secs(10), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await.unwrap_or_else(|_| Err(late()));
+        let sent = hub.line.heard.unless_silent(Duration::from_secs(10), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await.unwrap_or_else(|| Err(late()));
         sent.map(|response| (hub, Some(response)))
       }
     }
@@ -601,7 +581,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
           };
           heard.now();
           let (status, said) = (response.status(), response.headers().clone());
-          Ok((status, said, whole(response, &heard).await.map_err(closed)?))
+          Ok((status, said, response.whole(|| heard.now()).await.map_err(closed)?))
         }
       })
       .await
@@ -617,7 +597,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       match sent {
         Ok(response) => {
           let (status, said) = (response.status(), response.headers().clone());
-          whole(response, &Heard::new()).await.map(|bytes| (status, said, bytes)).map_err(closed)
+          response.whole(|| ()).await.map(|bytes| (status, said, bytes)).map_err(closed)
         }
         Err(error) => Err(error),
       }
@@ -635,7 +615,11 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       }
       let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
       let status = if matches!(error, HubError::NotAMember(_)) { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
-      return reply(status, "application/json", body.to_string().into_bytes());
+      let mut answer = reply(status, "application/json", body.to_string().into_bytes());
+      if matches!(error, HubError::Unreachable(_)) {
+        not_the_hubs(&mut answer);
+      }
+      return answer;
     }
   };
   // Also what a hub says that is not in charge any more, on a line that holds.
@@ -648,7 +632,7 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
 #[cfg(test)]
 mod tests {
   use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
-  use super::{got, whole, Heard, STOOD};
+  use super::{got, Heard, STOOD};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
 
@@ -786,8 +770,12 @@ mod tests {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let asked = reqwest::Client::builder().no_proxy().build().unwrap().get(line);
     async move {
-      let response = asked.send().await?;
-      whole(response, &heard).await.map(|bytes| bytes.len())
+      let (mut response, mut size) = (asked.send().await?, 0);
+      while let Some(part) = response.chunk().await? {
+        heard.now();
+        size += part.len();
+      }
+      Ok(size)
     }
   }
 

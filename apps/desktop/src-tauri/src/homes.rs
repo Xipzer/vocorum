@@ -270,14 +270,22 @@ impl Home {
   }
 
   /// After a network change (iOS path monitor, the page's online and return-to-front signals), a launch request
-  /// that did not answer in time, or a press of Retry: a line to the hub that still answers stays as it is. Any other
+  /// that did not answer in time, or a press of Retry: a line to the hub that still answers, or still brings something, stays as it is. Any other
   /// is dropped, with every kept connection, and the event stream starts again at once; a request already on its way
   /// finishes on the old ones. True: what is asked from now on goes over new connections.
   pub async fn refresh(&self) -> Result<bool, String> {
     // Over Tailscale most connections outlive a change of Wi-Fi and mobile data. On a phone that moves, each change
     // used to end them all, and what was loading began again (seven streams in 34 s on an iPhone).
-    if self.events.answers(std::time::Duration::from_secs(3)).await {
+    let (look, limit) = (std::time::Instant::now(), std::time::Duration::from_secs(3));
+    if self.events.answers(limit).await {
       return Ok(false);
+    }
+    // Behind a long answer on a weak line the hub's word needs longer than that. A line that brings something is not dead.
+    if let Some(hub) = self.hub().filter(|hub| hub.line.in_use()) {
+      tokio::time::sleep(limit.saturating_sub(look.elapsed())).await;
+      if hub.line.heard.since(look) {
+        return Ok(false);
+      }
     }
     self.renew().await
   }

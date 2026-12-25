@@ -382,8 +382,11 @@ impl Events {
       // The line under it died, and what the page asks went over the same one: those connections go too. Kept, they took each
       // new request and never answered, while the stream was long there again and said that all is well. This ends
       // this task with a new one; where nothing is to be renewed the tries go on here.
-      if connected && !restarting && ended.is_err() {
-        home.clone().renew_soon(hub.clone(), ended.as_ref().is_err_and(|why| why == QUIET));
+      let quiet = ended.as_ref().is_err_and(|why| why == QUIET);
+      // Nothing came of the stream for all that time, but an answer still comes in: the line is full, and what is on its way stays.
+      let full = quiet && hub.line.in_use() && hub.line.heard.silent() < Duration::from_secs(5);
+      if connected && !restarting && ended.is_err() && !full {
+        home.clone().renew_soon(hub.clone(), quiet);
       }
       let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, connected || ended.is_ok()) };
       tokio::time::sleep(if refused { Duration::from_secs(600) } else { wait }).await;
