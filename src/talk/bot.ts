@@ -257,6 +257,7 @@ export class TalkBot {
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
     const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, live: null, lived: [], posted: false, run: null, stopped: null, words: before?.threadId === threadId ? before.words : new Map() }
+    if (before?.threadId === threadId) loop.takeOver(before.loop)
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (_, s) => {

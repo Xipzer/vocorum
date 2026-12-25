@@ -149,20 +149,40 @@ export function setHold(on: boolean) {
   session.ws.send(JSON.stringify({ op: 'keep', on }))
   tellMute()
 }
+// Every window reads the same storage: the page of the hold keeps a lock for as long as it runs, which the browser lets
+// go of when the page is gone, and the others touch the words only behind it.
 const heldKey = () => `held:${writer()}`
+let letGo: (() => void) | null = null
 function keepHeld() {
+  const key = heldKey()
+  if (ui.open?.held && !letGo) {
+    const over = new Promise<void>((resolve) => (letGo = resolve))
+    void navigator.locks?.request(key, () => over).catch(() => {})
+  }
   try {
-    if (ui.open?.held) localStorage.setItem(heldKey(), JSON.stringify({ channelId: ui.channelId, text: ui.open.text }))
-    else localStorage.removeItem(heldKey())
+    if (ui.open?.held) localStorage.setItem(key, JSON.stringify({ channelId: ui.channelId, text: ui.open.text }))
+    else localStorage.removeItem(key)
   } catch { /* no room: this page has it */ }
+  if (!ui.open?.held) release()
 }
-/** The words of a hold that is over without him going on. Given once. */
-export function heldWords(): { channelId: string; text: string } | null {
-  try {
-    const kept = localStorage.getItem(heldKey())
-    localStorage.removeItem(heldKey())
-    return kept && JSON.parse(kept)
-  } catch { return null }
+function release() {
+  letGo?.()
+  letGo = null
+}
+/** The words of a hold that is over without him going on. Given once, and not while another window holds them. */
+export async function heldWords(): Promise<{ channelId: string; text: string } | null> {
+  const key = heldKey()
+  const take = () => {
+    try {
+      const kept = key === heldKey() && !ui.open?.held ? localStorage.getItem(key) : null
+      if (kept) localStorage.removeItem(key)
+      return kept && JSON.parse(kept)
+    } catch { return null }
+  }
+  if (!letGo && navigator.locks) return navigator.locks.request(key, take)
+  const words = take()
+  release()
+  return words
 }
 
 function sendState() {
@@ -612,6 +632,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
         const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number; voice?: string; text?: string }
         if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: ui.speed?.hold ?? false, usual: msg.usual ?? 1 } })
         if (msg.op === 'open') {
+          // His turn ended as he pressed Hold: it is sent, nothing is held, and he is not left muted.
+          if (!msg.text) setHold(false)
           set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null })
           if (ui.open?.held) keepHeld()
         }

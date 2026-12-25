@@ -133,8 +133,7 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
   if (call) last.current = call
   const held = useVoice().open?.held ?? false
   useEffect(() => {
-    const left = held ? null : heldWords()
-    if (left) wordsInto(left.channelId, left.text)
+    if (!held) void heldWords().then((left) => { if (left) wordsInto(left.channelId, left.text) }).catch(() => {})
   }, [held])
   // Where the circle stood: the screen comes out of it and goes back into it.
   const circle = useRef<DOMRect | null>(null)

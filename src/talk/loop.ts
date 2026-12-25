@@ -170,6 +170,13 @@ export class TalkLoop {
     if (this.words.length) this.endIn(BACK_IN_MS)
   }
 
+  /** Its connection broke and this is the new one: what he holds is held on. */
+  takeOver(before: TalkLoop) {
+    if (!before.held) return
+    this.held = true
+    this.words = before.words
+  }
+
   /** Muted, or his microphone let go: that is the end of what he said, and nothing has to be guessed from a pause.
    *  On again before it is sent, he goes on in the same sentence. */
   mute(muted: boolean) {
