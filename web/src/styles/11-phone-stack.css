@@ -184,8 +184,9 @@
   .modal-footer .button {
     flex: 1;
   }
-  /* In landscape the visible sheet can be only one field taller than its
-     controls. The keyboard already covers the home indicator. */
+  /* The keyboard already covers the home indicator. */
+  .overlay[data-kb-room] > .modal { padding-bottom: 0; }
+  /* In landscape the visible sheet can be only one field taller than its controls. */
   @media (orientation: landscape) {
     .overlay[data-kb-room] > .modal {
       padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);

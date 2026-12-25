@@ -68,12 +68,13 @@
 }
 /* The app's overlay ends at the keyboard; dvh still includes the keyboard.
    Give the card a definite grid track so its body scrolls in the space left
-   between the title and the actions, instead of pushing the field offscreen. */
+   between the title and the actions, instead of pushing the field offscreen. Its title stays under the status bar's foot. */
 .overlay[data-kb-room]:has(> .modal) {
   grid-template-rows: minmax(0, 1fr);
 }
 .overlay[data-kb-room] > .modal {
-  max-height: min(90dvh, 100%);
+  max-height: min(90dvh, 100% - var(--screen-top));
+  margin-top: var(--screen-top);
   min-height: 0;
 }
 .modal-header {
