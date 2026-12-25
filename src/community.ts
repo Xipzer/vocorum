@@ -238,6 +238,7 @@ export class Community {
       }
     }
     await this.mark('overwrites', channels.filter((c) => inGuild.has(c.id) && !overwritesDone.has(c.id)).map((c) => c.id))
+    if (out.roles_added || out.members_added || out.overwrites_set) this.hub.events.importedServer(guildId)
     this.hub.access.invalidate()
     return out
   }
@@ -254,6 +255,7 @@ export class Community {
         if (!(await this.prisma.user.findUnique({ where: { id: userId } }))) continue
         await this.prisma.threadMember.upsert({ where: { channelId_userId: { channelId: thread_id, userId } }, create: { channelId: thread_id, userId }, update: {} })
         await this.hub.api.threadRejoined(userId, thread)
+        if (thread.guildId) this.hub.events.importedServer(thread.guildId)
         added++
       }
     }
@@ -266,11 +268,13 @@ export class Community {
     let added = 0
     for (const { message_id, emoji, user_ids } of list ?? []) {
       if (!ID.test(message_id) || typeof emoji !== 'string' || !emoji || emoji.length > 100) continue
-      if (!(await this.prisma.message.findUnique({ where: { id: message_id }, select: { id: true } }))) continue
+      const message = await this.prisma.message.findUnique({ where: { id: message_id }, select: { channelId: true } })
+      if (!message) continue
       for (const raw of user_ids ?? []) {
         if (!ID.test(raw)) continue
         const userId = this.userId(raw)
         await this.prisma.reaction.upsert({ where: { messageId_userId_emoji: { messageId: message_id, userId, emoji } }, create: { messageId: message_id, userId, emoji }, update: {} })
+        this.hub.events.importedHistory(message.channelId)
         added++
       }
     }
@@ -288,6 +292,7 @@ export class Community {
     if (!imageType(data)) throw new HttpError(400, 'Send a PNG, GIF or WebP image')
     writeImage(this.emojiFile(id), data)
     await this.db.execute({ sql: 'INSERT INTO guild_emoji (id, guild_id, name, animated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, animated = excluded.animated', args: [id, guildId, name, animated ? 1 : 0] })
+    this.hub.events.importedServer(guildId)
     return { id, name }
   }
 

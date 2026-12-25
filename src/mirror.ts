@@ -880,14 +880,13 @@ export class Mirror {
         const owner = this.hub.options.config.ownerUserId
         const seen = await this.hub.store.readState(owner)
         const came = new Set((await this.hub.store.db.execute('SELECT channel_id FROM mirrored_channels')).rows.map((r) => String(r['channel_id'])))
-        await this.hub.store.markRead(owner, channels.flatMap((c): Array<[string, string]> => (came.has(c.id) && !seen[c.id] ? [[c.id, c.lastMessageId!]] : [])))
+        const read = channels.flatMap((c): Array<[string, string]> => (came.has(c.id) && !seen[c.id] ? [[c.id, c.lastMessageId!]] : []))
+        await this.hub.store.markRead(owner, read)
+        this.hub.events.importedChats(read.map(([id]) => id))
       }
       await this.hub.search.flush()
       this.hub.access.invalidate()
-      // What came was written without a word to anyone: the windows read this server again, and no other. An import
-      // ends once for each server, and each end made every window read all of them.
-      const ended = typeof body['guild_id'] === 'string' ? body['guild_id'] : null
-      for (const { id } of this.hub.guilds) if (!ended || id === ended) this.hub.events.send('ACCESS_CHANGED', { guild_id: id }, { guildId: id })
+      await this.hub.events.importEnded(typeof body['guild_id'] === 'string' ? body['guild_id'] : null)
       return { ok: true }
     }
     throw new HttpError(404, 'Not found')

@@ -1104,18 +1104,7 @@ class Store {
     })
     if (pending && !this.data.pendingAccess) {
       retryForbiddenPictures()
-      // A later live arrival can hide a suppressed message behind a current
-      // tail. Reconcile only changed, still-readable histories on screen.
-      if (previous && !handoff && !resume) for (const id of this.shown.keys()) {
-        const page = this.data.messages[id]
-        const version = historyVersion(state, id)
-        if (!this.channel(id) || !page) continue
-        // The change can also have overtaken a saved page's catch-up, which would stay behind. One
-        // still on its way is followed by another. A chat refused while access was away may open now.
-        const behind = !!(page.staleFrom || page.initialFailed) && !this.catchUps.get(id)?.retry
-        if (!behind && (page.loading || !version || version === historyVersion(previous, id) || page.readAt === version)) continue
-        void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
-      }
+      if (previous && !handoff && !resume) this.readChanged(previous, state)
     }
     // The offline copy, with what landed during the load applied on top.
     clearTimeout(this.seenTimer ?? undefined)
@@ -3636,6 +3625,10 @@ class Store {
       case 'GUILD_CREATE':
         void this.loadState()
         break
+      // Nobody's rights changed, so nothing of the page is given up for it, as it is for ACCESS_CHANGED.
+      case 'HISTORY_IMPORTED':
+        void this.readImported()
+        break
       // A bot registered its commands after this page loaded: '/' offers the new list at once.
       case 'GUILD_APPLICATION_COMMANDS_UPDATE': {
         const { guild_id, commands } = d as { guild_id: string; commands: Command[] }
@@ -4298,6 +4291,33 @@ class Store {
 
 
   private stateRetry: number | undefined
+  // A later live arrival can hide a suppressed message behind a current
+  // tail. Reconcile only changed, still-readable histories on screen.
+  private readChanged(previous: HubState, state: HubState) {
+    for (const id of this.shown.keys()) {
+      const page = this.data.messages[id]
+      const version = historyVersion(state, id)
+      if (!this.channel(id) || !page) continue
+      // The change can also have overtaken a saved page's catch-up, which would stay behind. One
+      // still on its way is followed by another. A chat refused while access was away may open now.
+      const behind = !!(page.staleFrom || page.initialFailed) && !this.catchUps.get(id)?.retry
+      if (!behind && (page.loading || !version || version === historyVersion(previous, id) || page.readAt === version)) continue
+      void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
+    }
+  }
+
+  // An import put messages in without an event for each: the state names the chats. Without the hub it is read again
+  // with everything else, once the hub is back.
+  private async readImported(before = this.data.state, delay: number = RETRY_MS[0]): Promise<void> {
+    try {
+      await this.loadState()
+    } catch {
+      window.setTimeout(() => { if (this.data.online) void this.readImported(before, Math.min(delay * 2, RETRY_MS[1])) }, delay)
+      return
+    }
+    if (before && this.data.state) this.readChanged(before, this.data.state)
+  }
+
   private retryState(delay = 2000) {
     window.clearTimeout(this.stateRetry)
     this.stateRetry = window.setTimeout(() => {

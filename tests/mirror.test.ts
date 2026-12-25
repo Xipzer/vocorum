@@ -303,6 +303,8 @@ test('import: attachments are copied to the hub, and imported history is read fo
   await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'history' })
   const admin = (path: string, body: string | Buffer, type = 'application/json') =>
     fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': type }, body })
+  // What the tests above brought in is told and done.
+  await t.hub.events.importEnded(null)
   const old = { id: '980000000000000001', channel_id: CH, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: `<@${OWNER_DISCORD}> look at this`, timestamp: '2026-11-01T10:00:00.000Z', attachments: [{ id: '990000000000000001', filename: 'shot.png', content_type: 'image/png', url: 'https://cdn.discordapp.com/attachments/1/2/shot.png?ex=0' }] }
   const version = async () => (await phone.json('/client/state')).history.versions[CH] ?? 0
   const beforeImport = await version()
@@ -320,12 +322,20 @@ test('import: attachments are copied to the hub, and imported history is read fo
   expect(imported).toBeGreaterThan(beforeImport)
   expect(await version()).toBeGreaterThan(imported)
   // Finishing the import marks it read: no badge, and the inbox agrees with the badge.
-  // The windows read the server that came again, and not every other one with it.
+  // The windows read the server that came again, and not every other one with it. Nobody's rights changed.
   await t.hub.store.addGuild('Another server')
   await t.hub.reload()
   const told = vi.spyOn(t.hub.events, 'send')
   expect((await admin('finish', JSON.stringify({ guild_id: GUILD, threads: [] }))).status).toBe(200)
-  expect(told.mock.calls.filter(([event]) => event === 'ACCESS_CHANGED').map(([, d]) => (d as { guild_id: string }).guild_id)).toEqual([GUILD])
+  const ends = () => told.mock.calls.splice(0).flatMap(([event, d]) => (/^(ACCESS_CHANGED|HISTORY_IMPORTED)$/.test(event) ? [[event, (d as { guild_id: string }).guild_id]] : []))
+  expect(ends()).toEqual([['HISTORY_IMPORTED', GUILD]])
+  // One that brings nothing new tells nobody, whichever server it names. A role does concern rights.
+  expect((await admin('messages', JSON.stringify([old]))).status).toBe(200)
+  for (const body of [{ threads: [] }, { guild_id: GUILD, threads: [] }]) expect((await admin('finish', JSON.stringify(body))).status).toBe(200)
+  expect(ends()).toEqual([])
+  expect((await admin(`guilds/${GUILD}/structure`, JSON.stringify({ roles: [{ id: '970000000000000077', name: 'Crew' }] }))).status).toBe(200)
+  expect((await admin('finish', JSON.stringify({ threads: [] }))).status).toBe(200)
+  expect(ends()).toEqual([['ACCESS_CHANGED', GUILD]])
   told.mockRestore()
   expect((await phone.json('/client/state')).mentions[CH]).toBeUndefined()
   const inbox = await phone.json('/client/inbox')

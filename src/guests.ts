@@ -584,6 +584,8 @@ export const GUEST_EVENTS: Readonly<Record<string, Said>> = {
   HUB_RESTARTING: (_, d) => pick(d, ['update']),
   // What was shared changed: his app reads its state again.
   ACCESS_CHANGED: (_, d) => pick(d, ['guild_id']),
+  // As above, for what an import put into it.
+  HISTORY_IMPORTED: (_, d) => pick(d, ['guild_id']),
   MESSAGE_ACK: (_, d) => pick(d, ['channel_id', 'message_id', 'manual']),
   NOTIFICATION_SETTINGS_UPDATE: (_, d) => pick(d, ['scope_id', 'level', 'muted_until']),
   NOTIFY(_, d) { return this.alert(d as PushPayload) },
