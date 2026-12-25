@@ -304,6 +304,25 @@ test.skipIf(!ready)('a job whose pace is known says when it is through', async (
   } finally { await p.context().close() }
 })
 
+test.skipIf(!ready)('the count over the message box answers a finger over 40pt on an iPad as on a phone', async () => {
+  items = fresh()
+  at = f.demo.thread.id
+  await report()
+  for (const size of [{ width: 402, height: 874 }, { width: 1180, height: 820 }]) {
+    const p = await f.page(size, {}, { touch: true, ios: true })
+    try {
+      await f.go(p, `#/c/${at}`)
+      const count = p.locator('.strip-count')
+      await count.waitFor()
+      await p.waitForTimeout(500)
+      expect(await count.evaluate((el) => {
+        const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+        return [-20, -12, 0, 12].map((dy) => el.contains(document.elementFromPoint(x, y + dy)))
+      }), `${size.width}`).toEqual([true, true, true, true])
+    } finally { await p.context().close() }
+  }
+})
+
 test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at work says that', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Trip to the coast' })
   await thread.send('The first photos are on the map.\n-# *reports ⋅ main ⋅ 6m 12s ⋅ 11% ⋅ 4 bg shells ⋅ claude-opus-5-5*')
