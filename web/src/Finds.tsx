@@ -3,7 +3,7 @@
 // two show them the same way. The hub finds them (search.ts, has:media, has:link, has:file); each
 // row opens its message in the chat.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBackEntry, useModal } from './layers.ts'
 import { fromHub } from './preview-info.tsx'
@@ -295,12 +295,15 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   const author = useResultAuthor()
   const media = useMediaSearch()
   const found = useFinds(`${hasOf(kind, media)} in:${channelId}`, 'newest', 0, undefined, false, channelId)
-  const { results, total, busy, error } = found
+  const { total, busy, error } = found
+  // A message sent since the first page moves the last row of that page onto the next: it is one row here.
+  const results = useMemo(() => [...new Map(found.results.map((r) => [r.message.id, r])).values()], [found.results])
+  const all = total !== null && found.results.length >= total
   const empty = EMPTY[kind]
   // Nothing to list once every result is in: also when what the hub counted holds none (an
   // address written as code counts as a link there, and is no row here).
   const shown = kind === 'media' ? tilesOf(results).length : kind === 'links' ? results.reduce((n, r) => n + linksOf(r.message).length, 0) : filesOf(results).length
-  const none = total !== null && results.length >= total && shown === 0
+  const none = all && shown === 0
   const body = useRef<HTMLDivElement>(null), list = `${kind}:${channelId}`
   usePlaceBack(list, body, shown > 0)
   const open: Open = (r) => {
@@ -311,7 +314,7 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   return (
     <div ref={body} className="panel-body finds">
       {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} rows={kind === 'media' ? 12 : 8} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
-      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={total !== null && results.length >= total && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
+      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={all && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
       <SearchPaging found={found} />
       {none && !error && (
         <Empty icon={empty.icon} title={empty.title}>
