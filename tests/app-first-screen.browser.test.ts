@@ -31,8 +31,8 @@ afterAll(async () => {
 })
 
 // The words the app rejects pair_by_code with, as a Tauri command does: a plain string.
-async function typeCode(said: string, by: 'code' | 'advanced' = 'code') {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+async function typeCode(said: string, by: 'code' | 'advanced' = 'code', size = { width: 390, height: 844 }) {
+  const ctx = await browser.newContext({ viewport: size, reducedMotion: 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
   await ctx.addInitScript(`window.__TAURI_INTERNALS__ = { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async (cmd) => { if (cmd === 'pair_by_code' || cmd === 'pair_advanced') throw ${JSON.stringify(said)}; return null } }`)
   await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.66', platform: 'ios', paired: false, signedOut: false, origin: null, device: null, pendingLink: null, features: ['scan', 'pair-code', 'pair-advanced'] } }))
   await ctx.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
@@ -46,15 +46,21 @@ async function typeCode(said: string, by: 'code' | 'advanced' = 'code') {
   const alert = p.getByRole('alert')
   await alert.waitFor()
   await p.locator('.error-pill').waitFor()
-  const out = { text: await alert.innerText(), advanced: await p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' }).count() }
+  const drawn = await p.locator('.error-pill').evaluate((el) => {
+    const box = (e: Element) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom } }
+    const words = el.querySelector('[data-words]')!, act = el.querySelector('button')
+    return { pill: box(el), words: box(words), lines: Math.round(words.getBoundingClientRect().height / parseFloat(getComputedStyle(words).lineHeight)), act: act && box(act), go: box(document.querySelector('.button.success')!) }
+  })
+  if (process.env['PILL_SHOTS']) await p.screenshot({ path: `${process.env['PILL_SHOTS']}/${said.split(':')[0]}-${size.width}.png` })
+  const out = { text: await alert.innerText(), advanced: await p.locator('.error-pill').getByRole('button', { name: 'Open Advanced setup' }).count(), drawn }
   await ctx.close()
   return out
 }
 
 check('a code problem says which, with its own fix and no Advanced setup', async () => {
   for (const [said, sentence] of [
-    ['BAD_CODE: Pairing code expired', 'This code has expired. Ask who invited you'],
-    ['BAD_CODE: Pairing code already used', 'This code was already used. Ask who invited you'],
+    ['BAD_CODE: Pairing code expired', 'This code has expired. Ask for a new one.'],
+    ['BAD_CODE: Pairing code already used', 'This code was already used. Ask for a new one.'],
     ['BAD_CODE: Unknown pairing code', 'That code is not right. Check it against the other screen.'],
   ]) {
     const { text, advanced } = await typeCode(said!)
@@ -64,6 +70,19 @@ check('a code problem says which, with its own fix and no Advanced setup', async
   }
 })
 
+// What the pill has room for on the narrowest phone.
+for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }])
+  check(`${size.width} wide: every reason is read on two lines, its button beside or under them, and the green button stays free`, async () => {
+    for (const word of ['CERT_MISMATCH', 'HUB_UNREACHABLE', 'NOT_ON_TAILNET', 'NO_HUB', 'HUB_TOO_OLD']) {
+      const { drawn: { pill, words, lines, act, go } } = await typeCode(`${word}: x`, 'code', size)
+      expect(lines, word).toBeLessThanOrEqual(2)
+      expect(pill.left >= 0 && pill.right <= size.width && pill.top >= 0 && pill.bottom <= size.height, word).toBe(true)
+      expect(pill.bottom <= go.top || pill.top >= go.bottom, word).toBe(true)
+      if (act) expect(act.top >= words.bottom ? act.left - words.left : 0, word).toBeLessThanOrEqual(1)
+      if (act) expect(act.top >= words.bottom || act.left >= words.right, word).toBe(true)
+    }
+  }, 90_000)
+
 check('a hub that does not answer offers Advanced setup', async () => {
   const { text, advanced } = await typeCode('HUB_UNREACHABLE: the hub did not answer. Check the hub computer is on.')
   expect(text).toContain('Your hub did not answer.')
@@ -72,7 +91,7 @@ check('a hub that does not answer offers Advanced setup', async () => {
 
 check('an address where something else answers is said to be no hub, and nothing in Advanced setup points to itself', async () => {
   const other = await typeCode('NOT_A_HUB: something answers at that address, but it is not a Vocorum hub. Check the address.')
-  expect(other.text).toContain('it is not a Vocorum hub. Check the hub name')
+  expect(other.text).toContain('That is not a Vocorum hub. Check the hub name')
   for (const said of ['HUB_UNREACHABLE: nothing answered at 192.0.2.7:47080.', 'NOT_A_HUB: something answers at that address.']) {
     const { text, advanced } = await typeCode(said, 'advanced')
     expect(text).toMatch(/Check .*the address and the setup port/)
@@ -140,7 +159,7 @@ check('a web address pasted as the code goes to the address, and a text that is 
   await s.p.locator('#adv-code').fill('')
   await s.paste('#adv-code', 'See you at ten, Sam')
   expect(await of('#adv-code')).toBe('')
-  expect(await s.p.getByRole('alert').innerText()).toContain('That is neither a code nor a pairing link.')
+  expect(await s.p.getByRole('alert').innerText()).toContain('That is no code.')
   await s.p.locator('#adv-code').pressSequentially('A')
   await s.p.getByRole('alert').waitFor({ state: 'detached' })
   await s.p.locator('#adv-code').fill('')

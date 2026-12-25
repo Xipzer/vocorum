@@ -16,10 +16,10 @@ export function loginError(e: unknown) {
   if (name === 'InvalidStateError') return 'This device already has a passkey for the hub. Sign in instead.'
   if (/failed to fetch|networkerror|load failed/i.test(message)) return "Can't reach the hub. Check this device is on your network."
   // Each with its one fix (the hub says which; an older hub only says "unknown or expired").
-  if (/pairing code expired/i.test(message)) return 'This code has expired. Ask who invited you for a new one, or use Add a device on your other device.'
-  if (/pairing code already used/i.test(message)) return 'This code was already used. Ask who invited you for a new one, or use Add a device on your other device.'
+  if (/pairing code expired/i.test(message)) return 'This code has expired. Ask for a new one.'
+  if (/pairing code already used/i.test(message)) return 'This code was already used. Ask for a new one.'
   if (/unknown pairing code/i.test(message)) return 'That code is not right. Check it against the other screen.'
-  if (/(unknown or expired|already used or expired) pairing code/i.test(message)) return 'Expired, used or not found. Ask who invited you for a new one, or use Add a device on your other device.'
+  if (/(unknown or expired|already used or expired) pairing code/i.test(message)) return 'Expired, used or not found. Ask for a new code.'
   if (/too many wrong pairing codes/i.test(message)) return 'Too many wrong codes. Wait 10 minutes, then try again.'
   const refused = accountRefused(message)
   if (refused) return refused.note

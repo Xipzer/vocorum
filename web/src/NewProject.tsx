@@ -25,8 +25,8 @@ function why(error: unknown, on: string, name: string) {
   if (/^Kimaki /.test(said)) return `${machine} could not add it. ${said}`
   if (status === 400) return name ? 'Use letters, numbers and dashes for the name.' : `That folder is not on ${machine} any more.`
   if (status === 409 && name) return `There is already a project called ${name} on ${machine}.`
-  if (/ is inside another /.test(said)) return 'That folder is inside another project, so it can only be connected where it is.'
-  if (/^A folder named /.test(said)) return 'A folder with that name is in the projects folder already. Connect this one where it is.'
+  if (/ is inside another /.test(said)) return 'That folder is inside another project. Connect it where it is.'
+  if (/^A folder named /.test(said)) return 'That name is taken in the projects folder. Connect it where it is.'
   if (status === 409) return `${machine} could not add that folder.`
   if (status === 503) return `${machine} is offline. Start it, then try again.`
   if (status === 504) return `${machine} did not answer. Try again.`

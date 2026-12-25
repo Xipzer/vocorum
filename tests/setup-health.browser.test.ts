@@ -273,7 +273,7 @@ test.skipIf(!behaviour)('in the app, a sign-in that comes back with nothing says
     expect(await error.count()).toBe(0)
     await p.clock.runFor(10_100)
     await settle()
-    await expect.poll(() => error.textContent()).toBe("Discord's sign-in didn't come back to the hub. Open it from a browser that trusts your hub.")
+    await expect.poll(() => error.textContent()).toBe("Discord didn't come back. Try from a browser that trusts your hub.")
     await p.locator('.error-pill').getByRole('button', { name: 'Retry' }).click()
     await expect.poll(opened).toBe(3)
   } finally {

@@ -1,7 +1,8 @@
 // What went wrong outside the text chat (a page, Settings, a dialog): one small red pill, the connection's own look
 // (styles/53-offline-skeleton-gaps.css), a round Retry in it where it can be tried again. Nothing moves as it comes or goes.
 // Over a dialog's or a sheet's card it stands just above that card, on the dim; where there is no room, over the card's title
-// row, between its buttons. On a page and in Settings it floats at the foot, clear of the field he types in. An error in the text chat is ErrorNote.tsx; what could not be loaded is NotLoaded.tsx.
+// row, between its buttons. On a page and in Settings it floats at the foot; where the field he types in or the page's own
+// button is there, at its head. An error in the text chat is ErrorNote.tsx; what could not be loaded is NotLoaded.tsx.
 // What lasts (an update that is held back, a folder that is gone) is no pill: grey words say it where it stands.
 //
 // One at a time, the newest. While the app says that the hub is away there is none: that pill says it. With something to
@@ -61,8 +62,8 @@ const putAway = (one: Said) => { said = said.filter((s) => s !== one); tell(); o
 const PAGES = '.settings-main, .side-panel, .chat'
 /** What stands at the foot of one and is pressed or written in there. */
 const BARS = '.modal-footer, .chat .footer, .chat .archived-bar, .talk-screen-controls, .voice-controls'
-/** The title row of a card. */
-const HEAD = '.modal-header, .sheet-head, .panel-head'
+/** The title row of a card or a page. */
+const HEAD = '.modal-header, .sheet-head, .panel-head, .chat-header, .settings-head'
 
 /** The card it belongs to (a dialog, a sheet, Settings; else the window), and what it is drawn in: the card, or the layer
  *  that dims the app behind a card. */
@@ -95,28 +96,40 @@ export function ErrorPills() {
     const say = (name: string, px: number) => el.style.setProperty(name, `${px}px`)
     const place = () => {
       const whole = restsAt(layer ?? card), over = restsAt(page), middle = (over.left + over.right) / 2
-      const most = over.right - over.left - 24
+      const most = (px: number) => {
+        say('--pill-most', px)
+        // More than two lines beside its button: the button goes under the words.
+        el.removeAttribute('data-under')
+        const words = el.querySelector<HTMLElement>('[data-words]')!
+        el.toggleAttribute('data-under', words.offsetHeight > 2.5 * parseFloat(getComputedStyle(words).lineHeight) && Boolean(el.querySelector('button')))
+      }
       el.style.left = `${middle - whole.left}px`
-      say('--pill-most', most)
+      most(over.right - over.left - 24)
+      el.toggleAttribute('data-head', Boolean(layer))
       if (!layer) {
-        // At the foot, clear of the bar that the page keeps there and of the field that has his words.
+        // At the foot, clear of the bar that the page keeps there.
         const found = [...page.querySelectorAll<HTMLElement>(BARS)]
         for (const bar of found) sizes.observe(bar)
         const bars = found.filter((bar) => bar.offsetHeight).map(restsAt).filter((bar) => Math.abs((bar.left + bar.right) / 2 - middle) < (bar.right - bar.left + el.offsetWidth) / 2)
-        const foot = Math.min(over.bottom - 16, ...bars.map((bar) => bar.top - 8)), high = el.offsetHeight + 8
-        const field = document.activeElement?.matches('input, textarea, [contenteditable]') && page.contains(document.activeElement) ? document.activeElement.getBoundingClientRect() : null
-        const covers = field && field.top < foot && field.bottom > foot - high && field.top - 8 - high > over.top
-        return say('--pill-foot', whole.bottom - (covers ? field.top - 8 : foot))
+        say('--pill-foot', whole.bottom - Math.min(over.bottom - 16, ...bars.map((bar) => bar.top - 8)))
+        // Over the field that has his words, or the button the page is about: then at the page's head.
+        const spot = restsAt(el), typing = document.activeElement?.matches('input, textarea, [contenteditable]') ? [document.activeElement] : []
+        const covers = [...typing, ...page.querySelectorAll('.button:is(.primary, .success, .danger), button[type=submit]')].some((it) => {
+          const r = it.getBoundingClientRect()
+          return page.contains(it) && r.width && r.top < spot.bottom && r.bottom > spot.top && r.left < middle + el.offsetWidth / 2 && r.right > middle - el.offsetWidth / 2
+        })
+        if (!covers) return
+        el.toggleAttribute('data-head', true)
       }
       // A phone's sheet rises with the keyboard, its layer with it: the top of the screen is that much lower in there.
-      say('--pill-lift', layer.matches('.sheet-layer.phone') ? parseFloat(getComputedStyle(layer).getPropertyValue('--kb-up')) || 0 : 0)
+      say('--pill-lift', layer?.matches('.sheet-layer.phone') ? parseFloat(getComputedStyle(layer).getPropertyValue('--kb-up')) || 0 : 0)
       say('--pill-top', -9999)
       const highest = el.offsetTop, above = over.top - whole.top - 12 - el.offsetHeight
-      if (above >= highest) return say('--pill-top', above)
-      const head = card.querySelector<HTMLElement>(HEAD)
-      if (!head) return
+      if (layer && above >= highest) return say('--pill-top', above)
+      const head = page.querySelector<HTMLElement>(HEAD)
+      if (!head?.offsetHeight) return say('--pill-top', over.top - whole.top + 8)
       const row = restsAt(head), sides = [...head.querySelectorAll('button')].filter((b) => b.offsetHeight).map(restsAt)
-      say('--pill-most', Math.min(most, ...sides.map((b) => 2 * Math.max(b.left - middle, middle - b.right) - 16)))
+      most(Math.min(over.right - over.left - 24, ...sides.map((b) => 2 * Math.max(b.left - middle, middle - b.right) - 16)))
       say('--pill-top', (row.top + row.bottom - el.offsetHeight) / 2 - whole.top)
     }
     place()

@@ -131,7 +131,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         return
       }
       away.current = null
-      setFailed({ text: "Discord's sign-in didn't come back to the hub. Open it from a browser that trusts your hub.", retry: servers })
+      setFailed({ text: "Discord didn't come back. Try from a browser that trusts your hub.", retry: servers })
     }, () => setFailed({ text: "Couldn't check the hub.", retry: () => check(true), unread: true })).finally(() => setChecking(false))
   }, [servers])
   useWhenBack(!!failed?.unread && !health, () => check(false))

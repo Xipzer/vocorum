@@ -146,7 +146,10 @@ body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
   cursor: default;
 }
 .error-pill > [data-words]::before { content: attr(data-words); }
-:is(.overlay, .sheet-layer) > .error-pill {
+.error-pill[data-under] { flex-wrap: wrap; row-gap: 4px; padding-block: 8px; }
+.error-pill[data-under] > [data-words] { flex: 1 1 calc(100% - 24px); min-width: 0; }
+.error-pill[data-under] > button { margin-inline: 24px 0; }
+.error-pill[data-head] {
   --said-from: calc(-100% - 8px);
   top: max(var(--pill-top, 0px), var(--screen-top) + 8px + var(--pill-lift, 0px));
   bottom: auto;

@@ -38,18 +38,18 @@ const hubOf = (link: string) => {
 // the screen offers next: the hub name field, or Advanced setup with everything kept.
 // `advanced`: the words in Advanced setup itself, where that is no way on.
 export const FAILURES: Record<string, { text: string; advanced?: string; then?: 'hub' | 'advanced' | 'code' }> = {
-  NO_HUB: { text: 'This app did not find your hub by itself. Type the hub name shown under the code.', then: 'hub' },
-  NOT_ON_TAILNET: { text: 'This device is not on your Tailscale network. Open Tailscale, sign in with the account your hub uses, then try again.' },
-  HUB_UNREACHABLE: { text: 'Your hub did not answer. Check the hub computer is on and online, or enter its address in Advanced setup.', advanced: 'Nothing answered there. Check the hub computer is on and online, and that the address and the setup port are right.', then: 'advanced' },
-  NOT_A_HUB: { text: 'Something answers there, but it is not a Vocorum hub. Check the hub name: it is shown under the code.', advanced: 'Something answers there, but it is not a Vocorum hub. Check the address and the setup port.', then: 'hub' },
-  NO_NETWORK: { text: 'This device is offline. Connect to Wi-Fi or mobile data, then try again.' },
+  NO_HUB: { text: 'Your hub was not found. Type the hub name shown under the code.', then: 'hub' },
+  NOT_ON_TAILNET: { text: 'Open Tailscale, sign in with your hub’s account, then try again.' },
+  HUB_UNREACHABLE: { text: 'Your hub did not answer. Check that its computer is on and online.', advanced: 'Nothing answered there. Check the address and the setup port.', then: 'advanced' },
+  NOT_A_HUB: { text: 'That is not a Vocorum hub. Check the hub name under the code.', advanced: 'That is not a Vocorum hub. Check the address and the setup port.', then: 'hub' },
+  NO_NETWORK: { text: 'This device is offline. Connect it, then try again.' },
   NO_CAMERA: { text: 'This device has no camera here. Enter the code instead.', then: 'code' },
-  CAMERA_DENIED: { text: 'Vocorum may not use the camera. Allow it in Settings, Vocorum, Camera, or enter the code instead.', then: 'code' },
-  NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one you were sent, or the one under Settings, Devices, Add a device.' },
-  CERT_MISMATCH: { text: "The hub's certificate does not match, so nothing was sent. Someone may be in between: scan the QR code instead, which checks it, or compare the fingerprint in Advanced setup.", then: 'advanced' },
-  NO_CODE: { text: 'That is neither a code nor a pairing link. The code is the 6 characters shown under the QR code.' },
-  NOT_AN_ADDRESS: { text: 'That is not a hub name. It is shown under the code.', advanced: "That is not an address. It is the hub's name or its IP address, as on the other device." },
-  HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code instead, or update the hub first.' },
+  CAMERA_DENIED: { text: 'Allow the camera in Settings, Vocorum, or enter the code instead.', then: 'code' },
+  NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one you were sent.' },
+  CERT_MISMATCH: { text: "The hub's certificate doesn't match. Nothing was sent.", then: 'advanced' },
+  NO_CODE: { text: 'That is no code. It is the 6 characters under the QR code.' },
+  NOT_AN_ADDRESS: { text: 'That is not a hub name. It is shown under the code.', advanced: "That is not an address. Enter the hub's name or its IP address." },
+  HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code, or update it.' },
 }
 
 /** `again`: the hub it was paired with holds another certificate now, so signing in there is not offered. `onBack`: the way back to the card that said so. */
@@ -66,6 +66,8 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code' } | null>(null)
+  // He came to Advanced setup because the hub's certificate was not the one it should be.
+  const [doubted, setDoubted] = useState(false)
   // What the app did with a paste, until he goes on.
   const [moved, setMoved] = useState<string | null>(null)
   const handed = useRef<string | null>(null)
@@ -245,11 +247,11 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? doubted ? 'Someone may be in between. Compare the fingerprint with the one on the hub’s setup page, or scan the QR code, which checks it.' : 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {moved && <p className="settings-note" role="status">{moved}</p>}
         {error && (
-          <FormError act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => go('advanced') } : undefined}>{error.text}</FormError>
+          <FormError act={error.then === 'advanced' && step !== 'advanced' ? { label: 'Open Advanced setup', run: () => (go('advanced'), setDoubted(true)) } : undefined}>{error.text}</FormError>
         )}
         {paired !== null && step === 'start' && (
           <>

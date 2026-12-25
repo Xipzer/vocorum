@@ -147,7 +147,7 @@ test.skipIf(!behaviour)('a folder that is refused says why; one that was connect
     await press(409, 'Kimaki could not add it: no space left')
     await expect.poll(alert).toBe('Workstation could not add it. Kimaki could not add it: no space left')
     await press(409, 'A folder named site is in ~/Projects already', 'Move into ~/Projects')
-    await expect.poll(alert).toBe('A folder with that name is in the projects folder already. Connect this one where it is.')
+    await expect.poll(alert).toBe('That name is taken in the projects folder. Connect it where it is.')
     await press(409, '~/code/site is inside another git repository (~/code); move that one instead', 'Move into ~/Projects')
     await expect.poll(alert).toContain('inside another project')
     await press(400, '~/code/site is not a folder on this computer')
