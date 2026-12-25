@@ -25,7 +25,10 @@ const ANSWER_MS = 90_000
 const KEPT_MS = 60 * 60_000
 /** Read by the page (web/src/resume.ts noteRetry), which offers to do it here. */
 const NO_PLAN = "No AI plan can listen to voice notes yet. Sign in to one that can, or have it done on the hub's computer, in the app."
-const LONG = 'This is a long note, and its text is not ready yet. Press Retry in a few minutes.'
+/** Read by the page too: it stands there calm. */
+const LONG = 'This is a long note. Its text comes here by itself in a few minutes.'
+/** How long an agent takes, at most, to put that under the note. */
+const SAID_MS = 60_000
 
 export type VoiceNotesHere = {
   state: 'none' | 'loading' | 'on' | 'failed'
@@ -37,6 +40,7 @@ export type VoiceNotesHere = {
   /** Asked about one note: it is among those done once it is on. */
   asked?: boolean
 }
+type Told = { bot: string; since: Date }
 type Answer = { text: string } | { error: string }
 
 const cli = path.resolve(import.meta.dirname, '../bin/vocorum.js')
@@ -46,6 +50,8 @@ export class VoiceNotes {
   private readonly waiting = new Map<number, (answer: Answer) => void>()
   /** By their recording: one asked for again meanwhile, or after its agent gave up, is not done twice. */
   private readonly notes = new Map<string, Promise<Answer>>()
+  /** By their recording too: whose agent was told that a long one comes by itself. */
+  private readonly told = new Map<string, Told>()
   private next = 1
   private timer: NodeJS.Timeout | null = null
   private ticking = false
@@ -82,7 +88,8 @@ export class VoiceNotes {
 
   /** As kimaki.dev answers it: the recording is the body, the bot's login the key. */
   async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    if (!this.hub.botMachine((req.headers.authorization ?? '').replace(/^Bearer\s+/i, 'Bot '))) throw new HttpError(401, 'Bot token required')
+    const bot = this.hub.botMachine((req.headers.authorization ?? '').replace(/^Bearer\s+/i, 'Bot '))
+    if (!bot) throw new HttpError(401, 'Bot token required')
     // Plain words, and a code that Kimaki does not ask again after at once: they stand under his note, with its Retry.
     const cannot = (why: string) => void res.writeHead(422, { 'content-type': 'text/plain; charset=utf-8' }).end(why)
     if (!hasRecogniser(this.paths)) return cannot(NO_PLAN)
@@ -96,8 +103,12 @@ export class VoiceNotes {
       this.notes.set(id, note)
       void note.then((answer) => {
         const forget = () => this.notes.delete(id)
-        if ('error' in answer) forget()
-        else setTimeout(forget, KEPT_MS).unref()
+        const told = this.told.get(id)
+        this.told.delete(id)
+        // One who was told to wait asks once more, and hears at once how it ended.
+        if (told) void this.askAgain(told)
+        if ('error' in answer && !told) forget()
+        else setTimeout(forget, 'error' in answer ? 2 * SAID_MS : KEPT_MS).unref()
       })
     }
     let late: NodeJS.Timeout | undefined
@@ -105,7 +116,10 @@ export class VoiceNotes {
     clearTimeout(late)
     if (res.destroyed) return
     if ('text' in answer) sendJson(res, 200, answer)
-    else cannot(answer.error)
+    else {
+      if (answer.error === LONG && !this.told.has(id)) this.told.set(id, { bot, since: new Date() })
+      cannot(answer.error)
+    }
   }
   private answerMs = ANSWER_MS
 
@@ -190,6 +204,26 @@ export class VoiceNotes {
     void this.tick()
   }
 
+  /** Presses Retry under what that agent said of long notes since; one whose text is not there yet says so again. */
+  private async askAgain({ bot, since }: Told): Promise<void> {
+    try {
+      const authorId = (await this.hub.store.botUsers()).get(bot)?.userId ?? this.hub.options.config.botUserId
+      for (const end = Date.now() + SAID_MS; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 1000).unref())) {
+        const rows = await this.hub.twin.prisma.message.findMany({ where: { authorId, timestamp: { gte: since }, content: { contains: LONG } }, select: { id: true, channelId: true } })
+        if (!rows.length) continue
+        for (const row of rows) await this.press({ channel: row.channelId, message: row.id })
+        return
+      }
+    } catch (error) {
+      console.error('[voice notes]', (error as Error).message)
+    }
+  }
+
+  private async press(note: Note): Promise<void> {
+    const customId = await this.retryOf(note)
+    if (customId) await this.hub.api.interaction(this.hub.byHand, { type: 'button', channelId: note.channel, messageId: note.message, customId })
+  }
+
   async tick(): Promise<void> {
     if (this.ticking) return
     this.ticking = true
@@ -204,8 +238,7 @@ export class VoiceNotes {
       for (const note of state.notes ?? []) {
         // One that cannot be pressed keeps its Retry, and the others are still done.
         try {
-          const customId = await this.retryOf(note)
-          if (customId) await this.hub.api.interaction(this.hub.byHand, { type: 'button', channelId: note.channel, messageId: note.message, customId })
+          await this.press(note)
         } catch (error) {
           console.error('[voice notes]', (error as Error).message)
         }

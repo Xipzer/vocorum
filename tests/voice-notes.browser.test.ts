@@ -108,14 +108,17 @@ test.skipIf(!ready || !behaviour)('three buttons turn into one bar in one move, 
 test.skipIf(!ready || !behaviour)('one the hub was not asked, one that cannot, one after it is on, one that failed otherwise: only what helps there', async () => {
   for (const [first, buttons, said] of [
     [{}, ['Sign in to your AI plan', 'Retry'], '✗ Voice transcription needs ChatGPT signed in to OpenCode, or an OpenAI or Gemini API key.'],
-    [{ state: 'on' }, ['Retry'], '✗ Transcription API returned 422: This is a long note, and its text is not ready yet. Press Retry in a few minutes.'],
+    [{ state: 'on' }, ['Retry'], '✗ Transcription API returned 422: This is a long note. Its text comes here by itself in a few minutes.'],
     [{ off: 'It needs a computer with 4 GB of memory.' }, ['Sign in to your AI plan', 'Retry']],
     [{ state: 'on', download_gb: 0 }, ['Retry']],
     [{ state: 'failed', why: 'The connection broke.', asked: true }, ['Try again', 'Sign in to your AI plan', 'Retry']],
   ] as Array<[Partial<Now>, string[], string?]>) {
     const { p, row } = await page('desktop', first, said)
     await expect.poll(() => row.getByRole('button').allTextContents(), { timeout: 10_000 }).toEqual(buttons)
-    if (said?.includes('long note')) expect(await row.innerText()).toContain('its text is not ready yet')
+    if (said?.includes('long note')) {
+      expect(await row.innerText()).toContain('This is a long note. Its text comes here by itself in a few minutes.')
+      expect(await p.locator('.message.failed, .message.needs').count()).toBe(0)
+    }
     if (buttons.length === 1) {
       await row.getByRole('button').click()
       await expect.poll(() => retries.length).toBeGreaterThan(0)

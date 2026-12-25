@@ -127,7 +127,7 @@ export function planCause(m: Message): PlanCause | null {
   return PLAN.find(([, words]) => words.test(error))?.[0] ?? null
 }
 
-export type Unheard = { retry: Component; /** The hub was asked too: it can be done on its computer (src/voice-notes.ts). */ offer: boolean; /** What went wrong, where it was not for want of a plan. */ why: string | null }
+export type Unheard = { retry: Component; /** The hub was asked too: it can be done on its computer (src/voice-notes.ts). */ offer: boolean; /** What went wrong, where it was not for want of a plan. */ why: string | null; /** A long one: its text comes by itself. */ comes: boolean }
 /** A voice note that did not become text, with the agent's Retry under it; null under any other message. */
 export const unheard = perMessage((m): Unheard | null => {
   if (!isFailure(m)) return null
@@ -137,7 +137,7 @@ export const unheard = perMessage((m): Unheard | null => {
   const offer = !!hub?.startsWith('No AI plan can listen')
   // Without a plan the agent asks kimaki.dev, which no hub lets it reach.
   if (!retry || !(hub || /^Voice transcription needs |kimaki\.dev transcription not reachable/.test(error))) return null
-  return { retry, offer, why: offer || !hub ? null : hub }
+  return { retry, offer, why: offer || !hub ? null : hub, comes: !!hub?.startsWith('This is a long note') }
 })
 
 /** "retrying in 4s (attempt 11): ECONNREFUSED: …" says ECONNREFUSED: …; the old form says what is before " - retrying". */

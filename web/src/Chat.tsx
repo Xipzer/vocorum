@@ -1445,7 +1445,8 @@ const MessageItem = memo(function MessageItem({
   // leave them in full, even for a long transcript.
   const foldTranscript = player && message.voice_note && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
   // A voice note under which he pressed: being done, it neither failed nor waits for him.
-  const [curing, setCuring] = useState(false)
+  const [chosen, setCuring] = useState(false)
+  const curing = chosen || !!note?.comes
   const needs = !(note && curing) && !reads && !ask && !used && !privateReply && current && message.author.bot && (open || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or

@@ -55,7 +55,7 @@ const curing = (now: VoiceNotesHere | null) => !!now?.asked && (now.state === 'l
 const canHere = (now: VoiceNotesHere | null) => !!now && now.off === null && now.state !== 'on'
 
 /** `onCuring`: while it is being done, nothing about its message is red or waits for him. */
-export function VoiceNoteRow({ note, said, retry, offer, why, interact, onCuring }: { note: Note; said: string; interact: Interact; onCuring: (on: boolean) => void } & Unheard) {
+export function VoiceNoteRow({ note, said, retry, offer, why, comes, interact, onCuring }: { note: Note; said: string; interact: Interact; onCuring: (on: boolean) => void } & Unheard) {
   const login = useContext(LoginContext)
   const row = useRef<HTMLDivElement>(null)
   const { now, choose, refused: never } = useVoiceNotes(note, !offer, (next, set) => {
@@ -80,6 +80,11 @@ export function VoiceNoteRow({ note, said, retry, offer, why, interact, onCuring
           <Icon name="mic" size={16} />
           <span>Writing this one out as soon as it is ready<Bar percent={on ? 100 : doing.percent} /></span>
         </div>
+      ) : comes ? (
+        <>
+          <div className="voice-note-curing" role="status"><Icon name="mic" size={16} /><span>{why}</span></div>
+          <div className="resume-actions"><div className="resume-buttons"><Button c={{ ...retry, style: 2 }} interact={interact} disabled={false} first={false} /></div></div>
+        </>
       ) : (
         <>
           <div className="resume-error">

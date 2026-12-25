@@ -40,7 +40,8 @@ process.on('message', ({ id, file }) => {
   const said = Buffer.from(file).toString()
   if (said === 'die') process.kill(process.pid, 'SIGKILL')
   else if (said === 'fail') process.send({ id, error: 'It needs more memory.' })
-  else setTimeout(() => process.send({ id, text: [said, ++done, ...process.argv.slice(2), process.env.SECRET_THING ?? ''].join(' ').trim() }), said === 'long' ? 600 : 0)
+  else if (said === 'long fail') setTimeout(() => process.send({ id, error: 'It needs more memory.' }), 600)
+  else setTimeout(() => process.send({ id, text: [said, ++done, ...process.argv.slice(2), process.env.SECRET_THING ?? ''].join(' ').trim() }), said.startsWith('long') ? 600 : 0)
 })
 process.once('disconnect', () => process.exit(0))`)
   process.env['SECRET_THING'] = 'not for it'
@@ -98,11 +99,31 @@ test('ended hard under a note: the hub goes on, says why, and the next note star
   expect((await listen('again')).status).toBe(200)
 })
 
+// As Kimaki puts the answer under the note.
+const answered = async (text: string) => t.hub.twin.prisma.message.create({ data: { id: String(BigInt(Date.now()) << 22n | BigInt(Math.floor(Math.random() * 4e6))), channelId: channel, authorId: (await t.hub.store.botUsers()).get('desk')?.userId ?? t.hub.options.config.botUserId, content: `-# ✗ Transcription API returned 422: ${text}`, components: '[{"type":1,"components":[{"type":2,"custom_id":"voice_retry:78","label":"Retry"}]}]' } })
+
+test('a long note is asked for again by the hub as soon as its text is there, and one that failed after all says why at once', async () => {
+  here()
+  Object.assign(notes, { answerMs: 200 })
+  const before = await answered('This is a long note. Its text comes here by itself in a few minutes.')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  for (const said of ['long talk', 'long fail']) {
+    presses.length = 0
+    const row = await answered(await (await listen(said)).text())
+    await expect.poll(() => presses, { timeout: 5000 }).toEqual([{ type: 'button', channelId: channel, messageId: row.id, customId: 'voice_retry:78' }])
+    const again = await listen(said)
+    expect([again.status, await again.text()]).toEqual(said === 'long talk' ? [200, expect.stringContaining('long talk')] : [422, 'It needs more memory.'])
+    await t.hub.twin.prisma.message.delete({ where: { id: row.id } })
+  }
+  await t.hub.twin.prisma.message.delete({ where: { id: before.id } })
+  Object.assign(notes, { answerMs: 90_000 })
+})
+
 test('a long note says so in time, and its Retry gets the words that came meanwhile, not a second go', async () => {
   here()
   Object.assign(notes, { answerMs: 200 })
   const early = await listen('long')
-  expect([early.status, await early.text()]).toEqual([422, expect.stringContaining('Press Retry in a few minutes')])
+  expect([early.status, await early.text()]).toEqual([422, expect.stringContaining('Its text comes here by itself')])
   Object.assign(notes, { answerMs: 90_000 })
   const { text } = await (await listen('long')).json() as { text: string }
   expect(await (await listen('long')).json()).toEqual({ text })
