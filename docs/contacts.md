@@ -50,7 +50,7 @@ It cannot read what passes.
 | The install script | `raw.githubusercontent.com` |
 | Node.js and git, where they are missing | `nodejs.org`, and for git `github.com` and `release-assets.githubusercontent.com` |
 | Vocorum | `github.com` |
-| Its packages, and the agent (Kimaki and OpenCode) | `registry.npmjs.org` |
+| Its packages, and the agent (Kimaki and OpenCode) | `registry.npmjs.org`. Kimaki itself also `github.com` and `release-assets.githubusercontent.com` |
 | [Talk](talk.md), when you press Download | `registry.npmjs.org`, `huggingface.co` and the servers it names. The stronger voice also `github.com` (from the source) |
 | The desktop app on Windows, where Microsoft's WebView2 is missing | `microsoft.com` (from the source) |
 | Voice messages on your hub's computer, when you set them up | `github.com`, `huggingface.co` (from the source) |

@@ -15,17 +15,21 @@ import { startTestHub } from './helpers.ts'
 const dir = path.resolve(import.meta.dirname, '../src/agent-programs')
 const read = (file: string) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
 
-test('fixed versions from npm, each file with its checksum, none that runs a script to install', () => {
+// Kimaki comes from the releases of its Vocorum version (docs/install.md), everything else from npm.
+const KIMAKI = /^https:\/\/github\.com\/Xipzer\/vocorum-kimaki\/releases\/download\/v(\d+\.\d+\.\d+-vocorum\.\d+)\/kimaki-vocorum-\1\.tgz$/
+
+test('fixed versions, each file with its checksum, none that runs a script to install', () => {
   const { dependencies, optionalDependencies } = read('package.json')
   const { packages } = read('package-lock.json') as { packages: Record<string, { version?: string; resolved?: string; integrity?: string; hasInstallScript?: boolean }> }
   for (const [name, version] of Object.entries({ ...dependencies, ...optionalDependencies })) {
-    expect(version).toMatch(/^\d+\.\d+\.\d+$/)
-    expect(packages[`node_modules/${name}`]?.version).toBe(version)
+    if (name !== 'kimaki') expect(version).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(packages[`node_modules/${name}`]?.version).toBe(name === 'kimaki' ? KIMAKI.exec(String(version))?.[1] : version)
   }
   for (const [name, p] of Object.entries(packages)) {
     if (!name) continue
     expect(p.integrity, name).toMatch(/^sha512-/)
-    expect(p.resolved, name).toMatch(/^https:\/\/registry\.npmjs\.org\//)
+    if (name === 'node_modules/kimaki') expect(p.resolved).toBe(dependencies['kimaki'])
+    else expect(p.resolved, name).toMatch(/^https:\/\/registry\.npmjs\.org\//)
     expect(p.hasInstallScript, name).toBeUndefined()
   }
   // Tried for real, the way back too: node scripts/try-agent-programs.mjs --from <the last release>

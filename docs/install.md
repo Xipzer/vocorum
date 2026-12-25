@@ -131,8 +131,9 @@ On the hub's computer, open Vocorum and choose **Connect this computer** in
 #general, or in **Settings, Setup and health**. It asks first, then:
 
 1. downloads [Kimaki](https://kimaki.dev), the program that runs your agent, and OpenCode, which
-   Kimaki uses, if this computer lacks either: about 190 MB, 600 MB on disk. They come from npm in
-   fixed versions, each file is checked against a list that ships with Vocorum
+   Kimaki uses, if this computer lacks either: about 190 MB, 600 MB on disk. Kimaki comes
+   [with changes for Vocorum](https://github.com/Xipzer/vocorum-kimaki) from GitHub, the rest from npm, in
+   fixed versions. Each file is checked against a list that ships with Vocorum
    (`src/agent-programs`), and they go in the hub's own folder (`~/.vocorum/kimaki`),
 2. gives it its own bot and starts it as a service, so it comes back after a reboot,
 3. makes it answer in #general, also what you asked there before. The first start can take a few
