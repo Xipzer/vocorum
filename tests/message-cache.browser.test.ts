@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import type { ThreadChannel } from 'discord.js'
+import { ChannelType, type TextChannel, type ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -33,6 +33,50 @@ const keptDb = (p: Page) => p.evaluate(() => new Promise<number>((resolve) => {
   }
   r.onerror = () => resolve(-1)
 }))
+
+test.skipIf(!behaviour)('a short chat this device kept from its first message on opens with its start above it, and no grey rows for what is not there', async () => {
+  const short = (await f.demo.website.guild.channels.create({ name: 'short-notes', type: ChannelType.GuildText })) as TextChannel
+  const first = await short.send('The first line.'), gone = await short.send('A line that goes.')
+  await short.send('The second line.')
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${short.id}`)
+  await rows(p).filter({ hasText: 'The second line.' }).waitFor()
+  await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await p.route(`**/client/channels/${short.id}/messages*`, async (r) => { await held; await r.continue() })
+  await p.addInitScript(() => {
+    const grey: string[] = []
+    Object.assign(window, { grey })
+    const look = () => {
+      if (document.querySelector('.chat .messages .message') && document.querySelector('.chat .history-skeleton')) grey.push('rows')
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  const start = p.getByRole('heading', { name: 'Welcome to #short-notes!' })
+  try {
+    await p.reload()
+    await rows(p).filter({ hasText: 'The second line.' }).waitFor()
+    await start.waitFor({ timeout: 2000 })
+    expect(await p.evaluate(() => (window as unknown as { grey: string[] }).grey.length)).toBe(0)
+    // Long gone on from there: the hub's newest page does not reach it, and what is between is asked for.
+    for (let i = 0; i < 60; i++) await short.send(`Later line ${i}`)
+    // What it kept of before that page is asked for again: it was edited and deleted while the app was closed.
+    await first.edit('The first line, edited.')
+    await gone.delete()
+    release()
+    await rows(p).filter({ hasText: 'Later line 59' }).waitFor()
+    await p.unroute(`**/client/channels/${short.id}/messages*`)
+    await expect.poll(async () => {
+      await p.locator('.chat .messages').evaluate((el) => { el.scrollTop = 0 })
+      return start.isVisible()
+    }, { timeout: 15_000, interval: 300 }).toBe(true)
+    await rows(p).getByText('The first line, edited.').waitFor()
+    expect(await rows(p).filter({ hasText: 'A line that goes.' }).count()).toBe(0)
+    for (const text of ['The second line.', 'Later line 0', 'Later line 30']) expect(await rows(p).getByText(text, { exact: true }).count()).toBe(1)
+  } finally { release(); await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 90_000)
 
 test.skipIf(!behaviour)('a chat this device opened before shows from its first frame, then what the hub has, and nothing is kept after sign-out', async () => {
   // A device of its own: this test signs it out at the end.

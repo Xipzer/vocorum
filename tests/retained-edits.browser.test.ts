@@ -153,3 +153,35 @@ test.each(['edited', 'deleted', 'unseen deletion'] as const)('late gap page: %s'
   expect(s.data.messages['8']!.list.map(m => m.content)).toEqual(kind === 'edited' ? ['First', 'Changed', 'Last'] : ['First', 'Last'])
   expect(read).toHaveBeenCalledTimes(1)
 })
+
+test.each(['edited and deleted', 'one deleted live meanwhile', 'no answer', 'all on the newest page'] as const)('rows from this device older than the newest page are asked for again: %s', async kind => {
+  const s = thread(), whole = kind === 'all on the newest page'
+  s.data.messages['8'] = { list: [row('11', 'Asks'), row('12', 'Gone'), row('13', 'Stays')], loading: false, hasMore: true, staleFrom: '13', kept: true }
+  vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: whole ? [row('11', 'Answered', 50), row('13', 'Stays')] : [row('40', 'New')], hasMore: true })
+  const gate = Promise.withResolvers<Awaited<ReturnType<typeof api.messagesAfter>>>()
+  const after = vi.spyOn(api, 'messagesAfter').mockReturnValueOnce(gate.promise)
+  await s.loadMessages('8', { refresh: true, inPlace: true })
+  if (whole) {
+    expect(after).not.toHaveBeenCalled()
+    return expect(s.data.messages['8']!.list.map(m => m.content)).toEqual(['Answered', 'Stays'])
+  }
+  expect(after).toHaveBeenCalledExactlyOnceWith('8', '10', 3)
+  if (kind === 'one deleted live meanwhile') s.apply('MESSAGE_DELETE', { channel_id: '8', id: '13' })
+  if (kind === 'no answer') gate.reject(new Error('offline'))
+  else gate.resolve({ messages: [row('11', 'Answered', 50), row('13', 'Stays'), row('20', 'In the hole')], hasMore: true })
+  await vi.waitFor(() => expect(s.data.messages['8']!.list.map(m => m.content)).toEqual(kind === 'no answer' ? ['Asks', 'Gone', 'Stays', 'New'] : kind === 'edited and deleted' ? ['Answered', 'Stays', 'New'] : ['Answered', 'New']))
+  // What lies in the hole is still to be loaded.
+  if (kind !== 'one deleted live meanwhile') expect(s.data.messages['8']!.gaps).toEqual([{ after: '13', before: '40' }])
+})
+
+test.each(['some of them', 'all of them', 'none'] as const)('older messages came into a chat this device kept whole: the newest page has %s', async kind => {
+  const s = thread(), old = Array.from({ length: 60 }, (_, i) => row(String(100 + i), `Old ${i}`)), short = [row('200', 'One'), row('201', 'Two')]
+  s.data.messages['8'] = { list: short, loading: false, hasMore: false, staleFrom: '201', kept: true }
+  const all = kind === 'none' ? short : kind === 'all of them' ? [...old.slice(-10), ...short] : [...old, ...short]
+  vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: all.slice(-50), hasMore: all.length > 50 })
+  const after = vi.spyOn(api, 'messagesAfter')
+  await s.loadMessages('8', { refresh: true, inPlace: true })
+  expect(s.data.messages['8']!.hasMore).toBe(kind === 'some of them')
+  expect(s.data.messages['8']!.list.map(m => m.id)).toEqual(all.slice(-50).map(m => m.id))
+  expect(after).not.toHaveBeenCalled()
+})

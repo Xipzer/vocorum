@@ -1992,7 +1992,10 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt, through }, save)
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (!kept.length || (now?.hasMore ?? true)), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt, through }, save)
+        // What this device kept of before that page may have been edited or deleted while the app was closed.
+        const old = now?.kept ? kept.filter((m) => m.channel_id === channelId) : []
+        if (old.length) void this.readKeptAgain(channelId, old, epoch).catch(() => {})
       }
       this.catchUpOver(channelId)
       this.showWaiting(channelId)
@@ -2030,6 +2033,22 @@ class Store {
       if (asking && !over) this.catchUpReads.delete(channelId)
       if (epoch === this.accountEpoch && !over) this.refreshQueued(channelId)
     }
+  }
+
+  private async readKeptAgain(channelId: string, old: Message[], epoch: number) {
+    const history = this.beginHistory(channelId)
+    try {
+      const page = await api.messagesAfter(channelId, String(BigInt(old[0]!.id) - 1n), old.length)
+      const now = this.data.messages[channelId]
+      if (epoch !== this.accountEpoch || !now || !history.valid()) return
+      const last = old.at(-1)!.id, end = page.hasMore ? page.messages.at(-1)?.id : last
+      if (!end) return
+      const { rows, latest } = this.acceptHistory(channelId, page.messages.filter((m) => !snowflakeGt(m.id, last)), now, history.changed)
+      // The hub's word on all of them: what it has no more goes, and one deleted here meanwhile does not come back.
+      const told = new Set([...rows, ...old.filter((m) => !snowflakeGt(m.id, end))].map((m) => m.id))
+      const list = mergeById(latest.filter((m) => !told.has(m.id)), rows)
+      this.setMessages(channelId, { ...now, list: reuseHistory(now.list, list), gaps: openGaps(list, now.gaps ?? []) })
+    } finally { history.finish() }
   }
 
   /** Settles once a chat has messages to show (asking the hub for them if none are here), or
