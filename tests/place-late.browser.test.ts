@@ -9,13 +9,15 @@ import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 let n = 0
+// Due by its number, not by how fast this computer adds: a new one stands over all others, never between two he sees.
+const due = Date.now() + 3_600_000
 const words = (i: number) => `Entry ${i} for the list, with https://example.com/page-${i}`
 async function add() {
   const i = n++
   const m = await f.demo.kimaki.send(`<@${f.owner}> ${words(i)}`)
   await m.pin()
   await owner.json(`/client/bookmarks/${m.channelId}/${m.id}`, { method: 'PUT' })
-  await owner.json('/client/schedules', { method: 'POST', json: { kind: 'reminder', channel_id: m.channelId, message_id: m.id, at: Date.now() + 3_600_000 - i * 1000 } })
+  await owner.json('/client/schedules', { method: 'POST', json: { kind: 'reminder', channel_id: m.channelId, message_id: m.id, at: due - i * 1000 } })
   await f.demo.kimaki.threads.create({ name: `Thread ${i} of the list` }).then((t) => t.send(`<@${f.owner}> inside ${i}`))
 }
 let owner: Awaited<ReturnType<typeof pairedDevice>>
