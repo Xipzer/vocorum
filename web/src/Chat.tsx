@@ -31,7 +31,7 @@ import { duration } from '../../src/duration.ts'
 import { shownState, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cardFiles } from './card-files.ts'
-import { cameUp, goingUp, upSince } from './sent-files.ts'
+import { cameUp, goingUp, sentPicture, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useGoingUp, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
@@ -119,7 +119,8 @@ import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, SPEEDS, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { letGo } from './let-go.ts'
-import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
+import { closeNote, noteIsIn, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
+import { rowKey } from './row-key.ts'
 import { EditBox } from './EditBox.tsx'
 import { SecretAskCard } from './SecretAsk.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
@@ -220,6 +221,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
     if (url && !el.hasAttribute('src')) el.src = url
     return () => { closeNote(el); letGo(el) }
   }, [failed])
+  useLayoutEffect(() => { if (audio.current) noteIsIn(audio.current, messageId) }, [messageId])
   // The file's length once the browser knows it: a row's stated length can be an estimate that is
   // wrong. But a file that agrees with the stated length to within the clock's second keeps the
   // stated one (duration_secs, as Discord and the one-line preview show it): a converted file
@@ -1820,7 +1822,7 @@ const MessageItem = memo(function MessageItem({
       {(compact || said) && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
         {!compact && !said && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
-        {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
+        {spoken && <div className="voice-note-label"><VoiceMark key={message.id} message={message} />Voice note</div>}
         <Folded said={said} message={message} ctx={ctx} open={whole} onOpen={setWhole}><NoAnswerScope value={away !== null}><Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null && !inBox ? editBox : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : message.secret_ask ? <SecretAskCard threadId={channelId} ask={message.secret_ask} /> : spoken ? (!player && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : note ? <VoiceNoteRow note={{ channel: message.channel_id, message: message.id }} said={errorText(message.content).error} {...note} interact={interact} onCuring={setCuring} /> : plan ? <PlanRow cause={plan} said={errorText(message.content).error} machine={writerMachine(message.author, botName)} /> : clicked !== null ? (
@@ -1834,7 +1836,7 @@ const MessageItem = memo(function MessageItem({
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
         {/* Written beside it by who sent it: no transcript, whose note says so (voice_note). */}
         {player && !message.voice_note && message.content && <Markdown text={message.content} ctx={ctx} />}
-        {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
+        {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, rowKey(message.id), message.author.id, sentPicture(player.url) ?? player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {/* Under the note, so the words that come later do not move it. */}
         {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>}
         {foldTranscript && <VoiceWords words={message.content} />}
@@ -4067,8 +4069,9 @@ export function Chat({
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
     const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
-    const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, writerMachine(m.author, botName))} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
-    return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
+    const key = rowKey(m.id)
+    const row = <Failsafe key={key} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, writerMachine(m.author, botName))} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
+    return selection.picked ? <PickRow key={key} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
   return (

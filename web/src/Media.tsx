@@ -596,7 +596,13 @@ type Lack = 'file' | 'picture'
 /** A video this device has just sent, from its own file until that cannot be read or shown: the hub's still and the film
  *  were on their way again for what had only now gone up, and its picture went out for as long as they took. */
 function useOwnFilm(url: string) {
-  const own = useMemo(() => sentFilm(url), [url]), [lost, setLost] = useState<string>()
+  const [lost, setLost] = useState<string>(), last = useRef<{ url: string; own: ReturnType<typeof sentFilm> }>(null)
+  if (last.current?.url !== url) {
+    // The same film at the hub's address by now: another still would have its player begin anew.
+    const was = last.current?.own, now = sentFilm(url)
+    last.current = { url, own: now?.film && now.film === was?.film ? was : now }
+  }
+  const { own } = last.current
   return { ...(lost !== url && own), shown: (e: React.SyntheticEvent<HTMLVideoElement>) => { if (own?.film) keepFrame(own.film, e.currentTarget) }, lose: () => { pictureLost(url); setLost(url) } }
 }
 /** What plays at `url`: the film, or once this app turned out to lack something for it, the hub's copy (`making`: how
@@ -1387,10 +1393,6 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
 }
 
 function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
-  return <VideoPlayer key={`${a.id}:${a.url}:${isSpoiler(a)}`} a={a} onOpen={onOpen} />
-}
-
-function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
   const tile = useRef<HTMLDivElement>(null)
   const { src, still: ownStill, lack, hear, making } = useFilm(a.url, a.width, () => tile.current?.querySelector('video') ?? null)
@@ -1469,15 +1471,25 @@ export function Attachments(props: AttachmentProps) {
   return <AttachmentScope {...props} attachments={attachments} missing={missing} />
 }
 
+/** Another key with each change of the files. A file he sent stays the same one as the hub gets it and gives it an id and
+ *  an address: it is drawn from this device's own all along (sent-files.ts). */
+function useFilesKey(attachments: Attachment[]) {
+  const last = useRef<{ key: number; files: { is: string; drawn: string; spoiler: boolean }[] }>({ key: 0, files: [] })
+  const files = attachments.map((a) => ({ is: JSON.stringify([a.id, a.url, a.filename]), drawn: sentPicture(a.url) ?? a.url, spoiler: isSpoiler(a) }))
+  const was = last.current
+  const same = files.length === was.files.length && files.every((f, i) => f.spoiler === was.files[i]!.spoiler && (f.is === was.files[i]!.is || (f.drawn !== '' && f.drawn === was.files[i]!.drawn)))
+  last.current = { key: same ? was.key : was.key + 1, files }
+  return last.current.key
+}
+
 // An open viewer holds a snapshot of the original gallery. Retire that
 // snapshot and its players on replacement or access change, not text edits.
 function AttachmentScope(props: AttachmentProps & { missing: ReactNode }) {
   // A permission refresh keeps what is shown until it settles, and a settled loss of its chat
   // retires it; another account mounts afresh, so no preview fetched under other permissions is reused.
-  const scope = useAccessScope()
+  const scope = useAccessScope(), files = useFilesKey(props.attachments)
   if (scope === null) return null
-  const key = JSON.stringify([scope, props.attachments.map(a => [a.id, a.url, a.filename, isSpoiler(a)])])
-  return <AttachmentSet key={key} {...props} />
+  return <AttachmentSet key={`${scope} ${files}`} {...props} />
 }
 
 const PICTURED = new Set<string>(['image', 'video'])

@@ -41,6 +41,11 @@ export function pausedNote(audio: HTMLAudioElement) {
   if (active?.audio === audio && audio.paused) publish({ ...active, paused: true })
 }
 
+/** The hub's message took the place of the row it plays in. */
+export function noteIsIn(audio: HTMLAudioElement, messageId: string) {
+  if (active?.audio === audio && active.messageId !== messageId) publish({ ...active, messageId })
+}
+
 export function closeNote(audio: HTMLAudioElement) {
   if (active?.audio !== audio) return
   publish(null)

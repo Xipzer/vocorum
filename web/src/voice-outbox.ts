@@ -27,7 +27,7 @@ import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contr
 import { drain, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
-import { keepPicture } from './sent-files.ts'
+import { keepPicture, keptPicture } from './sent-files.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { partsKey } from './upload-parts.ts'
@@ -104,8 +104,14 @@ function confirmVoice(id: string) {
   confirmed.add(id)
   window.setTimeout(() => confirmed.delete(id), 700)
 }
-/** The hub's row of a note plays from the recording too: its copy had to come back first (sent-files.ts). */
-const stays = (d: VoiceDraft, message: Message) => { const file = message.attachments?.[0]; if (file) keepPicture(file.id, d.blob) }
+/** The hub's row of a note plays from the recording too: its copy had to come back first (sent-files.ts). And from the
+ *  same address, or what he plays of it by then would begin anew. */
+function stays(d: VoiceDraft, message: Message) {
+  const file = message.attachments?.[0], url = urls.get(d.key)
+  if (!file) return
+  keepPicture(file.id, url ?? d.blob)
+  if (url && keptPicture(file.id) === url) handedOn.add(url)
+}
 export const voiceJustSent = (id: string) => confirmed.has(id)
 
 /** The note shown sending had no sound after all (recorder.ts onEmpty): its row goes. */
@@ -137,6 +143,8 @@ const notDeleted = () => store.fail('Could not delete this voice note. Try again
 
 // The recording as its row plays it, for as long as the note is kept.
 const urls = new Map<string, string>()
+// Those the hub's row has now.
+const handedOn = new Set<string>()
 const urlOf = (d: VoiceDraft) => urls.get(d.key) ?? (urls.set(d.key, URL.createObjectURL(d.blob)), urls.get(d.key)!)
 /** The note is the hub's now, or gone: its row and its recording here go. */
 const letGo = (d: VoiceDraft) => {
@@ -146,7 +154,7 @@ const letGo = (d: VoiceDraft) => {
   // owner's take under the same channel and nonce. Only this owner's row
   // goes, and only the one playing this take.
   if (d.key.startsWith(`${writer()}:`)) store.dropNonce(voiceChannel(d.key), d.nonce, r => (r.local_voice?.url ?? '') === (url ?? ''))
-  if (url) URL.revokeObjectURL(url)
+  if (url && !handedOn.delete(url)) URL.revokeObjectURL(url)
   urls.delete(d.key)
   seen.delete(d.key)
   replaced.delete(d.key)

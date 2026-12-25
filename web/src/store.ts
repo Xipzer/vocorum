@@ -12,6 +12,7 @@ import { afterThoseInLine } from './in-line.ts'
 import { recentUntil } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, keptWhole, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { takesPlace } from './row-key.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
@@ -1721,6 +1722,7 @@ class Store {
         if (row && !confirmed.has(pending.nonce) && Boolean((row.flags ?? 0) & IS_VOICE) === Boolean(pending.voice)) sender.arrived(pending.nonce, row)
       }
     }
+    for (const m of latest) if (m.local && m.nonce && confirmed.has(m.nonce)) takesPlace(m.id, received.get(m.nonce)!.id)
     return { rows, latest: confirmed.size ? latest.filter(m => !m.local || !m.nonce || !confirmed.has(m.nonce)) : latest }
   }
 
@@ -2452,7 +2454,10 @@ class Store {
   // The POST and gateway acknowledge the same row in either order. A late
   // HTTP receipt must never overwrite a newer edit or create a second row.
   confirmSent(m: Message, local?: string) {
-    if (local) this.dropLocal(m.channel_id, local)
+    if (local) {
+      takesPlace(local, m.id)
+      this.dropLocal(m.channel_id, local)
+    }
     const page = this.data.messages[m.channel_id]
     if (page && !page.list.some(row => row.id === m.id)) this.receiveMessage(m, true)
     else if (m.inbox && m.author.id === this.data.state?.me.id) this.delivery(m)
@@ -2493,6 +2498,7 @@ class Store {
       const nonce = local.nonce
       if (this.senders.map(sender => sender.arrived(nonce, m)).includes(false)) local = undefined
     }
+    if (local) takesPlace(local.id, m.id)
     // In one step with the row it replaces: that one grows, it does not go and come back.
     const old = m.replaces && page.list.some((row) => row.id === m.replaces && row.author.id === m.author.id)
     const merged = append && !local && !old ? [...page.list, m] : mergeById(local || old ? page.list.filter((row) => row !== local && row.id !== m.replaces) : page.list, [m])
