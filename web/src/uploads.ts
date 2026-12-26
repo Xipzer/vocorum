@@ -21,8 +21,33 @@ import type { Delivery } from './busy-contract.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { onTurns } from './turns.ts'
 import { PARTS, partsKey, type Spoken } from './upload-parts.ts'
+import { onWaitedFor, waitedFor } from './waited-for.ts'
 import { heldKey, loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone, type VoiceDraft } from './voiceDraft.ts'
 import { freed, letGo as hubLetGo, letGoAgain, lettingGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
+
+// The hub deletes a file that is taken out of the box again.
+const LET_GO = 'upload-let-go'
+const letsGo = () => Boolean(store.data.state?.features?.includes(LET_GO) && store.data.state.features.includes(PARTS))
+// Bytes in a second. Below it, or not known yet, a photo that lies in the box goes only while he waits for nothing else.
+const WEAK = 1_000_000
+let line: number | undefined
+let readies = false
+let keeps = false
+const AGAIN_AFTER = 400
+const SETTLED_AFTER = 250
+// The hub keeps such a photo for a day (src/upload-parts.ts KEPT_MS).
+const STALE_AFTER = 20 * 3600_000
+/** How fast the line is, by what the app says of each part. */
+const measured = (progress: (part: number) => void) => {
+  let at = performance.now(), had = 0
+  return (part: number, bytes: number) => {
+    const now = performance.now(), more = part * bytes - had
+    if (had && more > 0) line = more / Math.max(1, now - at) * 1000
+    at = now
+    had = part * bytes
+    progress(part)
+  }
+}
 
 const inParts = (key: string, name: string) => (store.data.state?.features?.includes(PARTS) ? partsKey(key, name) : undefined)
 
@@ -56,6 +81,12 @@ export const draftFiles = createDraftFiles({
     move: moveFiles,
   },
   gone: tellFilesGone,
+  rests: () => keeps,
+  // The app hears first what lies in the boxes, and prepares it (`tellReady`).
+  later: (run) => void window.setTimeout(run, SETTLED_AFTER),
+  ahead: () => readies && letsGo() && store.data.online && !(waitedFor() && (line ?? 0) < WEAK),
+  letGo: (what) => { if (letsGo()) void api.letGo(what).catch(() => {}) },
+  stale: (a) => Date.now() - snowflakeTime(a.id) > STALE_AFTER,
   // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
   room: async () => {
     const e = await navigator.storage?.estimate?.()
@@ -69,7 +100,7 @@ export const draftFiles = createDraftFiles({
   unreached: outbox.unreached,
   library: async () => {
     const library = await photoLibrary()
-    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key, begun) => library.upload(id, filename, progress, inParts(key, filename), begun) }
+    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key, begun) => library.upload(id, filename, measured(progress), inParts(key, filename), begun) }
   },
 })
 
@@ -82,6 +113,11 @@ function tellReady() {
   telling = true
   void photoLibrary().then((library) => {
     telling = false
+    if (!readies && library?.ready) {
+      readies = true
+      keeps = Boolean(library.keeps)
+      draftFiles.ahead()
+    }
     const ids = draftFiles.libraryIds(), is = JSON.stringify(ids)
     if (!library?.ready || is === ready) return
     ready = is
@@ -91,6 +127,12 @@ function tellReady() {
 draftFiles.subscribe(tellReady)
 tellReady()
 
+let again: number | undefined
+onWaitedFor(() => {
+  window.clearTimeout(again)
+  if (!waitedFor()) again = window.setTimeout(draftFiles.ahead, AGAIN_AFTER)
+  else if ((line ?? 0) < WEAK) draftFiles.rest()
+})
 onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
 store.onViewerChange(forgetSent)
 outbox.onRelease((key) => {
@@ -137,6 +179,8 @@ export function showNote(o: { nonce: string; channelId: string; reply?: { id: st
 }
 
 function sendAll(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, replyTo?: Message, note?: SpokenNote, stored?: (is: boolean) => void) {
+  draftFiles.renewStale(draft)
+  files = files.map((u) => draftFiles.list(draft).find((x) => x.key === u.key) ?? u)
   const owner = outbox.sender(), nonce = note?.nonce ?? outbox.nonceNow(), fileKey = `send:${owner}:${nonce}`
   const all = note ? [noteFile(note), ...files] : files
   all.forEach(picture)
@@ -239,6 +283,7 @@ async function adopt(nonce: string) {
     return
   }
   leftMoved()
+  if (!o.handed) draftFiles.renewStale(c.fileKey)
   draftFiles.begin(c.fileKey)
   outbox.redrawFiles(nonce)
   look(nonce)

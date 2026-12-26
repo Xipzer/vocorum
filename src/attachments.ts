@@ -124,6 +124,9 @@ export function imageSize(data: Buffer): { width: number | null; height: number 
 export const URL_TTL_MS = 30 * 24 * 3600_000
 
 export class AttachmentStore {
+  // Whether a message has this file (hub.ts).
+  carried: (id: string) => Promise<boolean> = async () => false
+
   constructor(
     readonly dir: string,
     private readonly signingKey: string,

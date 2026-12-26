@@ -207,6 +207,74 @@ test('what was left behind goes at a start of the hub, with nothing more sent', 
   } finally { next.stop() }
 })
 
+// A photo goes up while it lies in the message box (web/src/draft.ts).
+async function lying(key: string, named = true, who = device) {
+  const { id } = await of(who.fetch('/client/uploads/parts', { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-filename': 'a.jpg', 'x-size': '1000', 'x-upload-key': key, ...(named && { 'x-upload-named': `${key}-named` }) } }))
+  await put(id, 0, file.subarray(0, 1000), who)
+  const attachment = (await (await done(id, who)).json() as { id: string }).id
+  return { id, attachment, there: async () => ({ row: Boolean(await t.hub.store.getAttachment(attachment)), file: fs.existsSync(path.join(t.paths.attachments, attachment)), note: fs.existsSync(path.join(parts(), `${id}.json`)) }) }
+}
+const NOTHING = { row: false, file: false, note: false }
+const letGo = (attachment: string, who = device) => who.fetch(`/client/uploads/${attachment}`, { method: 'DELETE' }).then((res) => res.status)
+const general = async () => (await device.json<{ channels: Array<{ id: string; name: string }> }>('/client/state')).channels.find((c) => c.name === 'general')!.id
+const sendWith = async (attachment: string) => (await device.fetch(`/client/channels/${await general()}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'here', attachmentIds: [attachment] }) })).status
+const dayLater = async (...ids: string[]) => {
+  const past = new Date(Date.now() - 25 * 3600_000)
+  for (const id of ids) fs.utimesSync(path.join(parts(), `${id}.json`), past, past)
+  const next = new UploadParts(parts(), t.hub.attachments)
+  await next.sweep()
+}
+
+test('taken out of the message box again, a photo is gone from the hub at once, by the device that brought it alone', async () => {
+  const photo = await lying('box:photo-1')
+  expect(await letGo(photo.attachment, other)).toBe(404)
+  expect(await photo.there()).toEqual({ row: true, file: true, note: true })
+  expect(await letGo(photo.attachment)).toBe(204)
+  expect(await photo.there()).toEqual(NOTHING)
+  expect(await letGo(photo.attachment)).toBe(404)
+  // The app's own way to say it, by the upload.
+  const next = await lying('box:photo-2')
+  expect((await device.fetch(`/client/uploads/parts/${next.id}`, { method: 'DELETE' })).status).toBe(204)
+  expect(await next.there()).toEqual(NOTHING)
+})
+
+test('a photo that a message has is not let go of, neither when it is said late nor a day later', async () => {
+  const photo = await lying('box:photo-3')
+  expect(await sendWith(photo.attachment)).toBe(200)
+  expect(await letGo(photo.attachment)).toBe(404)
+  await device.fetch(`/client/uploads/parts/${photo.id}`, { method: 'DELETE' })
+  expect(await photo.there()).toMatchObject({ row: true, file: true })
+  const kept = await lying('box:photo-4')
+  expect(await sendWith(kept.attachment)).toBe(200)
+  await dayLater(kept.id)
+  expect(await kept.there()).toEqual({ row: true, file: true, note: false })
+})
+
+test('a photo a message has stays, whatever a note of it says that a power cut left behind', async () => {
+  const photo = await lying('box:photo-8'), note = path.join(parts(), `${photo.id}.json`), before = fs.readFileSync(note)
+  expect(await sendWith(photo.attachment)).toBe(200)
+  fs.writeFileSync(note, before)
+  await dayLater(photo.id)
+  expect(await photo.there()).toEqual({ row: true, file: true, note: false })
+})
+
+test('left lying in the box for a day it goes, over a restart of the hub too; a file that may be nowhere else stays', async () => {
+  const photo = await lying('box:photo-5'), picked = await lying('box:picked-6', false)
+  await dayLater(photo.id, picked.id)
+  expect(await photo.there()).toEqual(NOTHING)
+  expect(await picked.there()).toEqual({ row: true, file: true, note: false })
+})
+
+test('asked for once more while it lies in the box it is the same one; after it was sent it is another', async () => {
+  const photo = await lying('box:photo-7')
+  expect((await lying('box:photo-7')).attachment).toBe(photo.attachment)
+  expect(await sendWith(photo.attachment)).toBe(200)
+  const again = await lying('box:photo-7')
+  expect(again.attachment).not.toBe(photo.attachment)
+  expect(await letGo(again.attachment)).toBe(204)
+  expect(await photo.there()).toMatchObject({ row: true, file: true })
+})
+
 test('one device cannot take the room for unfinished uploads from the others', async () => {
   const full = await pairedDevice(t.hub)
   const answers = await Promise.all(Array.from({ length: 60 }, async (_, i) => (await begin(`draft:many-${i}`, 1000, full)).status))

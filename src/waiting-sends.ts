@@ -139,6 +139,7 @@ export class WaitingSends {
       for (const id of uploadsOf(body)) await this.parts.state(id, v.device.id)
       if (namesOf(body).some((name) => !isKey(name.slice(NAMED.length)))) throw new HttpError(400, 'A file has no such name')
       if ((await this.rows('device_id = ? AND error IS NOT ?', [v.device.id, TAKEN_BACK])).length >= MOST) throw new HttpError(429, 'Too many messages wait for their files')
+      await this.parts.taken(idsOf(body).filter((id) => /^\d+$/.test(id)))
       await this.keep(key, v.device.id, body)
     })
     const message = await this.send(key)

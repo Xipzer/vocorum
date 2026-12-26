@@ -160,6 +160,8 @@ const SOUND_WAVES_FEATURE = 'sound-waves'
 const VIDEO_COPIES_FEATURE = 'video-copies'
 // /client/uploads/parts: an upload goes on where it stopped (upload-parts.ts).
 const UPLOAD_PARTS_FEATURE = 'upload-parts'
+// DELETE /client/uploads/:id: a file that went up while it lay in the message box, and is taken out again.
+const UPLOAD_LET_GO_FEATURE = 'upload-let-go'
 // A message can come before its files, and the hub sends it when they are here (waiting-sends.ts).
 const SEND_WHEN_UPLOADED_FEATURE = 'send-when-uploaded'
 const SEND_IN_ORDER_FEATURE = 'send-in-order'
@@ -1009,6 +1011,10 @@ export class ClientApi {
       await this.hub.attachments.parts.drop(params['id']!, device.id)
       return send(204, undefined)
     }
+    if ((params = match('/client/uploads/:id', pathname)) && method === 'DELETE') {
+      await this.hub.attachments.parts.letGo(params['id']!, device.id)
+      return send(204, undefined)
+    }
     if ((params = match('/client/uploads/parts/:id/done', pathname)) && method === 'POST') {
       const { saved, have } = await this.hub.attachments.parts.done(params['id']!, device.id)
       return saved ? send(200, uploaded(saved)) : send(409, { have })
@@ -1217,7 +1223,7 @@ export class ClientApi {
       ...(this.hub.access.isHubOwner(userId) && this.hub.planUsage.logins.current().length > 0 && { login_news: this.hub.planUsage.logins.current() }),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, LEFT_BEHIND_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, ...(this.hub.queues.saying(OWN_LIMIT_FEATURE).length ? [OWN_LIMIT_FEATURE] : []), TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, UPLOAD_LET_GO_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, LEFT_BEHIND_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, ...(this.hub.queues.saying(OWN_LIMIT_FEATURE).length ? [OWN_LIMIT_FEATURE] : []), TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       ...(this.hub.passes.on && this.hub.access.isHubOwner(userId) && { passes: this.hub.passes.names(userId) }),
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
@@ -2002,6 +2008,7 @@ export class ClientApi {
     const ids = Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : []
     const alt = descriptions && typeof descriptions === 'object' ? (descriptions as Record<string, unknown>) : {}
     const attachments: APIAttachment[] = []
+    await this.hub.attachments.parts.taken(ids)
     for (const id of ids) {
       const row = await this.hub.store.getAttachment(id)
       if (!row || (await this.hub.uploaderOf(row)) !== v.userId) throw new FileGone(400, 'Unknown attachment')

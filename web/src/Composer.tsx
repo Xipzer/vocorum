@@ -970,7 +970,7 @@ export function Composer({
     // Editing an image in place keeps its tile key. Only remove the exact
     // uploads sent, never a replacement or an attachment being edited.
     const sent = draftFiles.list(draftKey).filter(u => u.key !== reviewing.current && d.files.some(f => sameUpload(f, u)))
-    if (sent.length) draftFiles.remove(draftKey, sent.map(u => u.key))
+    if (sent.length) draftFiles.spent(draftKey, sent.map(u => u.key))
   }
   const goTarget = async (d: TargetDraft, revision: number, first: boolean) => {
     setTargetSending(voiceKey, { id: d.id, first, going: true, failed: first ? undefined : targetFailed })
@@ -1417,7 +1417,7 @@ export function Composer({
             if (result.error === outbox.attachmentChanged) setGuard(null)
             return onError(result.error)
           }
-          if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
+          if (files.length) draftFiles.spent(draftKey, files.map((u) => u.key))
           if (textRevision.current === revision) setText(t => t === content ? '' : t.startsWith(`${content}\n`) ? t.slice(content.length + 1) : t)
           if (sent.reply && replyIn(channelId)?.id === sent.reply.id) setReply(channelId, null)
           setGuard(null)
@@ -1940,7 +1940,7 @@ export function Composer({
         clearLeftDraft(draftKey, content)
       }
       // What was changed or added since stays for the next message.
-      if (attached.length && !attachmentsChanged(draftKey, files, attached, reviewing.current)) draftFiles.remove(draftKey, files.map((u) => u.key))
+      if (attached.length && !attachmentsChanged(draftKey, files, attached, reviewing.current)) draftFiles.spent(draftKey, files.map((u) => u.key))
       if (answers && replyRevision.current === answered) onCancelReply()
       store.upsertScheduled(s)
       store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindSaid(when.at)}.`)
@@ -2409,7 +2409,7 @@ export function Composer({
         clear()
         handing.current = undefined
         if (readDraft(draftKey) === content) writeDraft(draftKey, '')
-        if (files.length) draftFiles.remove(draftKey, files.map(u => u.key))
+        if (files.length) draftFiles.spent(draftKey, files.map(u => u.key))
         ok = await goTarget(d, -1, true)
         if (ok || !targetCurrent()) return
         if (textarea.current?.value || readDraft(draftKey) || draftFiles.list(draftKey).length) return

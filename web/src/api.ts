@@ -6,6 +6,7 @@ import type { ScheduleRequest } from './schedule-receipt.ts'
 import { appCan, connectNativeEvents, freshHub, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
 import type { SecretAsk } from '../../src/secret-ask-types.ts'
 import { view } from './guests/view.ts'
+import { waits } from './waited-for.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import type { Release } from '../../src/release-types.ts'
@@ -863,16 +864,16 @@ export const api = {
   /** `read`: how far he has read, 0 for what the hub knows. Where that lies above the newest page, the stretch round it
    *  comes with it. */
   messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string) =>
-    call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> } }>(
+    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> } }>(
       `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}`,
-      { signal, ...(threadCard && { cache: 'no-store' }) }, 200),
+      { signal, ...(threadCard && { cache: 'no-store' }) }, 200)),
   newest: (channelId: string, limit: number) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),
   messagesAfter: (channelId: string, after: string, limit = 100, signal?: AbortSignal) =>
-    call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal }),
+    waits(call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal })),
   dismissReply: (channelId: string, id: string) => repeated(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
   send: (channelId: string, body: SendBody, signal?: AbortSignal) =>
-    call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal }),
+    waits(call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal })),
   /** The hub sends it by itself once its files are whole (when-uploaded.ts), and once the one `after` names is out. The
    *  message, where it is sent already. */
   sendWhenUploaded: (channelId: string, body: SendBody & { after?: string }, signal?: AbortSignal) =>
@@ -911,6 +912,8 @@ export const api = {
    *  ends by itself, as a hub not reached: never two uploads of one file at once. `parts`: the name this upload goes
    *  on under where it stopped (upload-parts.ts), for a hub that can; `hub`: told its name
    *  there then, how much of it is there and, as it begins, the attachment it will be. */
+  /** A file that went up while it lay in the message box, or an upload that was not finished: he took it out again. */
+  letGo: (what: { attachment: string } | { upload: string }) => call<void>('attachment' in what ? `/client/uploads/${what.attachment}` : `/client/uploads/parts/${what.upload}`, { method: 'DELETE' }),
   upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController, parts?: string, hub?: (upload: string, have: number, attachment?: string) => unknown) => within(unseen(file.size), async (signal, wait) => {
     await whole(file, voice ? 'voice note' : 'file')
     const moved = (part: number) => { wait(movedWait(part)); progress?.(part) }

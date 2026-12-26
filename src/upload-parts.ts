@@ -10,7 +10,7 @@ import type http from 'node:http'
 import type { Readable } from 'node:stream'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
-import { oggOpusAhead, toOggOpus, type Ahead, type AttachmentStore } from './attachments.ts'
+import { oggOpusAhead, syncToDisk, toOggOpus, type Ahead, type AttachmentStore } from './attachments.ts'
 
 const KEPT_MS = 24 * 3600_000
 const SWEEP_MS = 3600_000
@@ -29,8 +29,9 @@ export const spokenAs = (secs: unknown, wave: unknown): Spoken => ({
   durationSecs: Number.isFinite(Number(secs)) && Number(secs) > 0 ? Number(secs) : null,
   waveform: typeof wave === 'string' && /^[A-Za-z0-9+/=]{0,400}$/.test(wave) ? wave : null,
 })
-// `made`: the file it became, beside the bytes that came (`<id>.made`), until it is in its place.
-type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string; named?: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
+// `made`: the file it became, beside the bytes that came (`<id>.made`), until it is in its place. `loose`: it is whole, and
+// nothing has it yet: a photo goes up while it still lies in the message box.
+type About = { loose?: true; device: string; key: string; size: number; filename: string; type: string; attachment: string; named?: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
 
 type Being = { fed: number; into: Ahead; made?: Promise<Buffer | null> }
 
@@ -49,6 +50,8 @@ export class UploadParts {
   private readonly ahead = new Map<string, Being>()
   // Whose the uploads are that were begun and not finished, read from the disk once.
   private begun: Promise<Map<string, string>> | null = null
+  // The whole ones nothing has yet, by their attachment, read from the disk once.
+  private untaken: Promise<Map<string, string>> | null = null
   private swept = 0
   private timer: NodeJS.Timeout | null = null
 
@@ -90,10 +93,12 @@ export class UploadParts {
     return about
   }
 
-  private async note(id: string, about: About) {
+  private async note(id: string, about: About, forced = false) {
     const temp = `${this.file(id)}.json.new`
     await fs.promises.writeFile(temp, JSON.stringify(about), { mode: 0o600 })
+    if (forced) await syncToDisk(temp)
     await fs.promises.rename(temp, `${this.file(id)}.json`)
+    if (forced) await syncToDisk(this.dir, true)
   }
 
   // A finished upload is noted for a day too, takes no room and is not among these.
@@ -109,6 +114,42 @@ export class UploadParts {
       this.begun = null
       throw error
     })
+  }
+
+  private loose() {
+    return this.untaken ??= (async () => {
+      const found = new Map<string, string>()
+      for (const name of await fs.promises.readdir(this.dir).catch(() => [] as string[])) {
+        const about = name.endsWith('.json') ? await this.noted(name.slice(0, -'.json'.length)) : null
+        if (about?.loose) found.set(about.attachment, name.slice(0, -'.json'.length))
+      }
+      return found
+    })().catch((error) => {
+      this.untaken = null
+      throw error
+    })
+  }
+
+  // A message, a form or something scheduled has these from now on: they stay for as long as that does. On the disk before
+  // anything says it has them: after a power cut they would be loose again, and go.
+  async taken(attachments: string[]) {
+    const loose = await this.loose()
+    for (const attachment of attachments) {
+      const id = loose.get(attachment)
+      if (!id) continue
+      await this.alone(id, async () => {
+        const about = await this.noted(id)
+        if (about?.attachment === attachment) await this.note(id, { ...about, loose: undefined }, true)
+        loose.delete(attachment)
+      })
+    }
+  }
+
+  // Taken out of the message box again, or thrown away with it. One that something has stays.
+  async letGo(attachment: string, device: string) {
+    const id = (await this.loose()).get(attachment)
+    if (!id) throw new HttpError(404, 'No such file waits in a message box')
+    await this.drop(id, device)
   }
 
   // One step at a time for each upload.
@@ -168,6 +209,8 @@ export class UploadParts {
       // The same file once more, after it was finished: a second attachment, so that a message that is deleted does not
       // take the other one's file along. The bytes are here already.
       const finished = await this.attachments.known(before.attachment)
+      // The app asks once more for a photo that still lies in the box: that one it is.
+      if (finished && before.loose && before.named) return { id, have: input.size }
       if (finished) {
         attachment = generateSnowflake()
         await fs.promises.rm(this.file(id), { force: true })
@@ -293,6 +336,10 @@ export class UploadParts {
     if (have !== about.size) return { saved: null, have }
     if (saved) return this.settled(id, saved, have)
     if (!have) await fs.promises.writeFile(this.file(id), '', { mode: 0o600 })
+    // Before it has its row, so that none is whole and unknown here.
+    about.loose = true
+    await this.note(id, about)
+    ;(await this.loose()).set(about.attachment, id)
     const made = about.voice && await this.made(id, about)
     return this.settled(id, await this.attachments.install(this.file(id) + (made ? '.made' : ''), as({ ...about, made }), made?.size ?? have), have)
   }
@@ -321,13 +368,19 @@ export class UploadParts {
     await this.alone(id, () => this.remove(id))
   }
 
-  private async remove(id: string) {
+  private async remove(id: string, all = true) {
     void this.madeAhead(id, -1)
+    const about = await this.noted(id), loose = await this.loose()
+    if (about && loose.get(about.attachment) === id) {
+      if (all && !await this.attachments.carried(about.attachment)) await this.attachments.forget(about.attachment)
+      loose.delete(about.attachment)
+    }
     for (const rest of ['', '.made', '.json']) await fs.promises.rm(this.file(id) + rest, { force: true })
     ;(await this.unfinished()).delete(id)
   }
 
-  // Those without a part for a day are gone; a finished one is known as long.
+  // Those without a part for a day are gone; a finished one is known as long. A photo of the phone's library that nothing has
+  // by then goes too: the phone has it, and sends it again. Another file may be nowhere else by now.
   async sweep(now = Date.now()) {
     if (now - this.swept < SWEEP_MS) return
     this.swept = now
@@ -336,7 +389,7 @@ export class UploadParts {
       const id = name.split('.')[0]!
       if (awaited.has(id)) continue
       const times = await Promise.all([this.file(id), `${this.file(id)}.json`].map((file) => fs.promises.stat(file).then((stat) => stat.mtimeMs, () => 0)))
-      if (Math.max(...times) < now - KEPT_MS && !this.writing.has(id)) await this.alone(id, () => this.remove(id))
+      if (Math.max(...times) < now - KEPT_MS && !this.writing.has(id)) await this.alone(id, async () => this.remove(id, Boolean((await this.noted(id))?.named)))
     }
   }
 }

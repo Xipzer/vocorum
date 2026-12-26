@@ -8,12 +8,12 @@ import type { Attachment } from '../web/src/api.ts'
 
 const photo = (id: string, name = `${id}.jpg`) => ({ id, kind: 'image' as const, width: 3024, height: 4032, name })
 
-function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean } = {}) {
+function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; library?: Set<string> | null; offline?: boolean; ahead?: { may: boolean; rests?: boolean } } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
   const hub = opts.hub ?? new Set<string>()
   const there = opts.library === undefined ? new Set(['a', 'b', 'c']) : opts.library
-  const going: Array<{ id: string; filename: string; progress: (part: number) => void; finish: () => void; fail: (reason: string) => void; cancelled: boolean }> = []
-  const lost: string[] = []
+  const going: Array<{ id: string; filename: string; progress: (part: number) => void; finish: () => void; fail: (reason: string) => void; cancelled: boolean; kept?: boolean; end: () => void }> = [], slow = { on: false }
+  const lost: string[] = [], letGo: unknown[] = [], stale = new Set<string>()
   let n = 0
   const files = createDraftFiles({
     upload: async () => { throw new Error('no file is uploaded from the page here') },
@@ -21,23 +21,27 @@ function setup(opts: { disk?: Map<string, KeptFile[]>; hub?: Set<string>; librar
     keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
     onLost: (_d, name) => lost.push(name),
     unreached: () => Boolean(opts.offline),
+    ...(opts.ahead && { ahead: () => opts.ahead!.may, rests: () => opts.ahead!.rests !== false, letGo: (what: unknown) => void letGo.push(what), stale: (a: Attachment) => stale.has(a.id) }),
     library: async () => there && {
       thumb: (id) => `/app/photos/thumb/${id}?w=256`,
       still: async (ids) => ids.filter((id) => there.has(id)),
-      upload: (id, filename, progress) => {
+      upload: (id, filename, progress, _key, begun) => {
         let finish = () => {}, fail = (_reason: string) => {}
         const done = new Promise<Attachment>((resolve, reject) => {
           finish = () => { const at = String(++n); hub.add(at); resolve({ id: at, filename, size: 1, url: `/attachments/${at}/${filename}` }) }
           fail = (reason) => reject(new Error(reason))
         })
-        const entry = { id, filename, progress, finish, fail, cancelled: false }
+        let end = () => {}
+        const ended = slow.on ? new Promise<void>((resolve) => { end = resolve }) : undefined
+        const entry: (typeof going)[number] = { id, filename, progress, finish, fail, cancelled: false, end }
         going.push(entry)
-        return { done, cancel: () => { entry.cancelled = true; fail('cancelled') } }
+        begun(`up-${id}`)
+        return { done, ...(ended && { ended }), cancel: (keep) => { Object.assign(entry, { cancelled: true, kept: Boolean(keep) }); fail('cancelled') } }
       },
     },
   })
   const settle = () => new Promise((r) => setTimeout(r, 0))
-  return { files, disk, hub, going, lost, settle }
+  return { files, disk, hub, going, lost, letGo, stale, slow, settle }
 }
 
 test('progress belongs only to the live upload, never a failed, retried or completed attempt', async () => {
@@ -251,4 +255,222 @@ test('the photos the app gets ready: all not at the hub yet, in a box or in a me
   s.going[0]!.finish()
   await s.settle()
   expect(s.files.libraryIds()).toEqual(['b', 'c'])
+})
+
+// He picks, and it goes up while it lies in the box, where the hub can let go of it again.
+const BOX = 'draft:a'
+const lying = (opts: Parameters<typeof setup>[0] = {}) => {
+  const s = setup({ ahead: { may: true }, ...opts })
+  const quiet = () => s.files.list(BOX).every((u) => !uploading(u) && u.progress === undefined && !u.error && !u.waiting)
+  return { ...s, quiet, ids: () => s.going.map((g) => g.id) }
+}
+
+test('in the box they go up one at a time, a photo before a film and the newest first, and the box says nothing of it', async () => {
+  const s = lying()
+  s.files.addLibraries(BOX, [{ item: photo('c'), preview: 'x' }, { item: photo('b'), preview: 'x' }, { item: { ...photo('a', 'a.mov'), kind: 'video' }, preview: 'x' }])
+  await s.settle()
+  expect(s.ids()).toEqual(['b'])
+  s.going[0]!.progress(0.5)
+  expect(s.quiet()).toBe(true)
+  s.going[0]!.finish()
+  await s.settle()
+  expect(s.ids()).toEqual(['b', 'c'])
+  s.going[1]!.finish()
+  await s.settle()
+  expect(s.ids()).toEqual(['b', 'c', 'a'])
+  expect(s.quiet()).toBe(true)
+  // Kept with the draft: after a relaunch it does not go twice.
+  expect(s.disk.get(BOX)!.map((k) => Boolean(k.attachment))).toEqual([true, true, false])
+})
+
+test('sent while one is on its way: that one goes on from where it is and is said from then on, the rest begin beside it', async () => {
+  const s = lying()
+  s.files.addLibraries(BOX, [{ item: photo('b'), preview: 'x' }, { item: photo('a'), preview: 'x' }])
+  await s.settle()
+  s.going[0]!.progress(0.6)
+  const files = s.files.list(BOX)
+  void s.files.move(BOX, 'send:1', files)
+  s.files.begin('send:1')
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'b'])
+  expect(s.going[0]!.cancelled).toBe(false)
+  expect(s.files.list('send:1').map((u) => u.progress)).toEqual([0, 0.6])
+  s.going[0]!.progress(0.8)
+  expect(s.files.list('send:1')[1]!.progress).toBe(0.8)
+  s.going[0]!.finish()
+  s.going[1]!.finish()
+  expect((await Promise.all(files.map((u) => s.files.settled(u.key)))).map((a) => a?.filename)).toEqual(['b.jpg', 'a.jpg'])
+})
+
+test('taken out again, the hub deletes it: on its way, there already, and where it stopped to make room', async () => {
+  const s = lying()
+  const add = async (id: string) => { s.files.addLibrary(BOX, photo(id), 'x'); await s.settle(); return s.files.list(BOX)[0]!.key }
+  let key = await add('a')
+  s.files.remove(BOX, [key])
+  expect(s.going[0]).toMatchObject({ cancelled: true, kept: false })
+  await s.settle()
+  expect(s.letGo.splice(0)).toEqual([{ upload: 'up-a' }])
+  key = await add('b')
+  s.going[1]!.finish()
+  await s.settle()
+  s.files.remove(BOX, [key])
+  await s.settle()
+  expect(s.letGo).toEqual([{ attachment: '1' }])
+  key = await add('c')
+  s.files.rest()
+  expect(s.going[2]).toMatchObject({ cancelled: true, kept: true })
+  s.files.remove(BOX, [key])
+  await s.settle()
+  expect(s.letGo).toEqual([{ attachment: '1' }, { upload: 'up-c' }])
+  // Another window has taken it out, and said so.
+  key = await add('a')
+  s.going[3]!.finish()
+  await s.settle()
+  s.files.remove(BOX, [key], true)
+  await s.settle()
+  expect(s.letGo).toHaveLength(2)
+})
+
+test('it makes room and goes on later; what he sends elsewhere has the line for itself', async () => {
+  const may = { may: true }, s = lying({ ahead: may })
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  may.may = false
+  s.files.rest()
+  await s.settle()
+  expect(s.ids()).toEqual(['a'])
+  expect(s.quiet()).toBe(true)
+  may.may = true
+  s.files.ahead()
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'a'])
+  s.files.addLibrary('draft:other', photo('b'), 'x')
+  void s.files.move('draft:other', 'send:2', s.files.list('draft:other'))
+  s.files.begin('send:2')
+  await s.settle()
+  expect(s.going[1]).toMatchObject({ cancelled: true, kept: true })
+  expect(s.ids()).toEqual(['a', 'a', 'b'])
+  s.going[2]!.finish()
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'a', 'b', 'a'])
+})
+
+test('a new name, a spoiler mark or an edit: what the hub has under the old one goes, and it goes up anew', async () => {
+  const s = lying()
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.going[0]!.finish()
+  await s.settle()
+  const key = s.files.list(BOX)[0]!.key
+  s.files.change(BOX, key, { description: 'A bay' })
+  await s.settle()
+  expect(s.going).toHaveLength(1)
+  s.files.change(BOX, key, { spoiler: true })
+  await s.settle()
+  expect(s.letGo).toEqual([{ attachment: '1' }])
+  expect(s.going.map((g) => g.filename)).toEqual(['a.jpg', 'SPOILER_a.jpg'])
+})
+
+test('turned away while it lies there, nothing is said before Send, which tries again and says why', async () => {
+  const s = lying()
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.going[0]!.fail('Too large')
+  await s.settle()
+  await s.settle()
+  expect(s.quiet()).toBe(true)
+  expect(s.going).toHaveLength(1)
+  s.files.begin(BOX)
+  await s.settle()
+  s.going[1]!.fail('Too large')
+  await s.settle()
+  expect(s.files.list(BOX)[0]!.error).toBe('Too large')
+})
+
+test('without a line it lies there quietly, and goes once there is one', async () => {
+  const s = lying({ offline: true })
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.going[0]!.fail('no line')
+  await s.settle()
+  expect(s.quiet()).toBe(true)
+  s.files.resume()
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'a'])
+})
+
+test('one that lay there so long that the hub may have let go of it goes up again at Send', async () => {
+  const s = lying()
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.going[0]!.finish()
+  await s.settle()
+  s.stale.add('1')
+  s.files.begin(BOX)
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'a'])
+  expect(uploading(s.files.list(BOX)[0]!)).toBe(true)
+})
+
+test('taken back into the box while it goes up: the hub lets go of that, and it goes up quietly again', async () => {
+  const s = lying()
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  const files = s.files.list(BOX)
+  void s.files.move(BOX, 'send:1', files)
+  s.files.begin('send:1')
+  s.files.unbegin('send:1', files.map((u) => u.key))
+  void s.files.move('send:1', BOX, s.files.list('send:1'))
+  await s.settle()
+  expect(s.going[0]).toMatchObject({ cancelled: true, kept: false })
+  expect(s.ids()).toEqual(['a', 'a'])
+  expect(s.quiet()).toBe(true)
+})
+
+test('a film makes room once, and is not begun again before Send, which goes on from there', async () => {
+  const s = lying()
+  s.files.addLibrary(BOX, { ...photo('f', 'f.mov'), kind: 'video' }, 'x')
+  await s.settle()
+  s.files.rest()
+  s.files.ahead()
+  await s.settle()
+  expect(s.ids()).toEqual(['f'])
+  s.files.begin(BOX)
+  await s.settle()
+  expect(s.ids()).toEqual(['f', 'f'])
+})
+
+test('an app that cannot go on later: it is never stopped to make room, and only what he takes out is cancelled', async () => {
+  const s = lying({ ahead: { may: true, rests: false } })
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.files.rest()
+  s.files.addLibrary('draft:other', photo('b'), 'x')
+  void s.files.move('draft:other', 'send:2', s.files.list('draft:other'))
+  s.files.begin('send:2')
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'b'])
+  expect(s.going[0]!.cancelled).toBe(false)
+  s.files.remove(BOX, s.files.list(BOX).map((u) => u.key))
+  expect(s.going[0]).toMatchObject({ cancelled: true, kept: false })
+})
+
+test('while the app is not through with a try, neither the next one of that file begins nor does the hub let go of it', async () => {
+  const s = lying()
+  s.slow.on = true
+  s.files.addLibrary(BOX, photo('a'), 'x')
+  await s.settle()
+  s.files.rest()
+  s.files.begin(BOX)
+  await s.settle()
+  expect(s.ids()).toEqual(['a'])
+  s.going[0]!.end()
+  await s.settle()
+  expect(s.ids()).toEqual(['a', 'a'])
+  s.files.remove(BOX, s.files.list(BOX).map((u) => u.key))
+  await s.settle()
+  expect(s.letGo).toEqual([])
+  s.going[1]!.end()
+  await s.settle()
+  expect(s.letGo).toEqual([{ upload: 'up-a' }])
 })

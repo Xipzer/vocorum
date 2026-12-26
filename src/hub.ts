@@ -342,6 +342,7 @@ export class Hub {
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)
+    this.attachments.carried = async (id) => (await this.files.naming(id)).length > 0
     this.auth = new HubAuth(this.store, {
       tailscaleLogins: () => this.logins,
       allowedOrigins: () => this.allowedOrigins,

@@ -15,7 +15,7 @@ export type PhotoAccess = 'undetermined' | 'granted' | 'limited' | 'denied'
 /** One picture or video in the library. `id` is the library's own and opaque here, and stays the
  *  same across relaunches. `created`: ms since 1970. `name`: what it uploads as by default. */
 export type Photo = { id: string; kind: 'image' | 'video'; width: number; height: number; durationSecs?: number; created: number; name: string }
-export type PhotoUpload = { done: Promise<Attachment>; /** Stops it; `done` then rejects as cancelled. */ cancel: () => void }
+export type PhotoUpload = { done: Promise<Attachment>; /** When the app is through with it, which can be after `done`: the page gives up one that stands still. */ ended: Promise<void>; /** Stops it; `done` then rejects as cancelled. `keep`: it goes on later, and the hub keeps what it has. */ cancel: (keep?: boolean) => void }
 
 export type PhotoLibrary = {
   status(): Promise<PhotoAccess>
@@ -36,12 +36,14 @@ export type PhotoLibrary = {
   /** A photo at a size to edit (up to 4096 on its long side), as a file the page holds: only in
    *  an app that lists `photos-edit`. */
   edit?: (id: string, name: string) => Promise<File>
-  /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. `parts`: as in api.ts `upload`; an app
+  /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1, and of how many bytes. `parts`: as in api.ts `upload`; an app
    *  that cannot go on with one sends it whole. */
-  upload(id: string, filename: string, progress?: (part: number) => void, parts?: string, begun?: (upload: string) => void): PhotoUpload
+  upload(id: string, filename: string, progress?: (part: number, bytes: number) => void, parts?: string, begun?: (upload: string) => void): PhotoUpload
   /** Told which of them he may send next, the newest last, each time that changes: all, so one not named any more is let
    *  go of. A film is copied and read before its first byte goes, which takes too long for one who leaves as he sends. */
   ready?: (ids: string[]) => Promise<void>
+  /** An upload stopped to go on later can be begun again at once, and cancelled for good in between. */
+  keeps?: true
   /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
    *  cancelled), nothing read yet. Absent in an app without it: then the file input. */
   pick?: () => Promise<Photo[]>
@@ -117,6 +119,7 @@ function library(features?: string[]): PhotoLibrary {
     get: async (ids) => (ids.length ? photos(await invoke(COMMANDS.get, { ids })) : []),
     ...(features?.includes('photos-pick') && { pick: async () => photos(await invoke(COMMANDS.pick)) }),
     ...(features?.includes('photos-ready') && { ready: (ids: string[]) => invoke<void>(COMMANDS.ready, { ids }) }),
+    ...(features?.includes('photos-keep') && { keeps: true }),
     thumb: thumbUrl,
     ...(features?.includes('photos-video') && { video: (id: string) => `/app/photos/video/${encodeURIComponent(id)}` }),
     ...(appCan('photos-edit') && {
@@ -128,31 +131,45 @@ function library(features?: string[]): PhotoLibrary {
     }),
     upload(id, filename, progress, parts, begun) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
-      let stopped = false, still = false
+      let stopped = false, still = false, again: boolean | undefined
       // `keep`: it goes again, on from what the hub has of it. Not so when he takes it back.
       const end = (keep: boolean) => void invoke(COMMANDS.cancel, { token, keep }).catch(() => {})
       // No limit until the shell says it is sending: others may go first, and an original kept in iCloud is fetched.
+      let over = () => {}, asked = false
+      const ended = new Promise<void>((resolve) => { over = resolve })
       const done = within(null, async (signal, wait) => {
         signal.addEventListener('abort', () => { still = true; end(true) }, { once: true })
         const { Channel, invoke } = await core()
         const channel = new Channel<{ sent: number; total: number; upload?: string }>()
         channel.onmessage = ({ sent, total, upload }) => {
+          // The cancel came before the upload it was for.
+          if (again !== undefined) {
+            end(again)
+            again = undefined
+          }
           if (typeof upload === 'string' && upload) begun?.(upload)
           if (!(total > 0)) return
           const part = Math.min(1, Math.max(0, sent / total))
           wait(movedWait(part))
-          progress?.(part)
+          progress?.(part, total)
         }
         if (stopped) throw new Error(CANCELLED)
-        return invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, ...(parts && { parts }) })
+        asked = true
+        const answer = invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, ...(parts && { parts }) })
+        void answer.then(over, over)
+        return answer
       }).catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
+      // Never asked for: nothing to wait for.
+      done.catch(() => { if (!asked) over() })
       return {
-        done,
-        cancel: () => {
+        done, ended,
+        cancel: (keep = false) => {
           if (stopped) return
           stopped = true
           // One that stood still has ended already, and the next try has its name at the hub.
-          if (!still) end(false)
+          if (still) return
+          end(keep)
+          again = keep
         },
       }
     },
