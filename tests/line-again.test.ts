@@ -45,3 +45,41 @@ test.each(['in another window', 'in this one'])('not asked again once somebody e
   expect(await answer).toBe(0)
   expect(asked).toHaveLength(1)
 })
+
+test('a read that nothing comes back to is asked once more, and then says that it did not load', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.stubGlobal('fetch', (path: string, { method = 'GET', signal }: RequestInit) => {
+      asked.push(`${method} ${path}`)
+      return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('ended'))))
+    })
+    const { awayBy, call } = await page()
+    awayBy(() => false)
+    let said: unknown = null
+    void call('/client/search?q=heron').catch((e) => { said = e })
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect([asked.length, said]).toEqual([1, null])
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(asked).toHaveLength(2)
+    expect(said).toBeInstanceOf(Error)
+  } finally { vi.useRealTimers() }
+})
+
+test('one that has begun to come takes as long as it needs', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.stubGlobal('fetch', (path: string, { signal }: RequestInit) => {
+      asked.push(path)
+      const body = new ReadableStream<Uint8Array>({ start(to) {
+        signal?.addEventListener('abort', () => to.error(new Error('ended')))
+        setTimeout(() => { to.enqueue(new TextEncoder().encode('{"found":1}')); to.close() }, 200_000)
+      } })
+      return Promise.resolve(new Response(body))
+    })
+    const { call } = await page()
+    const answer = call('/client/search?q=heron')
+    await vi.advanceTimersByTimeAsync(210_000)
+    expect(await answer).toEqual({ found: 1 })
+    expect(asked).toHaveLength(1)
+  } finally { vi.useRealTimers() }
+})

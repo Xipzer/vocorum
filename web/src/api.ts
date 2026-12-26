@@ -504,6 +504,11 @@ export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks
   })
 }
 
+// A question that nothing at all has come back to for this long, though the hub is in reach: it, or its answer, is lost.
+// `patiently` asks once more, and then says so with its Retry. What had begun to come may take as long as it needs; an app
+// hands on an answer only once it is whole, so there it is given longer.
+const NO_WORD_MS = native ? 90_000 : 45_000
+
 // A question on its way as the line is lost (Wi-Fi to 5G) may never be answered, nor fail. Reads that still stand once
 // the hub is back in reach are asked again there, for the same caller and account. Never a change: it can have been done.
 type Standing = { old: boolean; line: AbortController }
@@ -581,16 +586,18 @@ async function standingRead<T>(path: string, { signal, ...init }: Omit<Asks, 'li
   const asker = writer()
   for (;;) {
     const one: Standing = { old: false, line: new AbortController() }, end = () => one.line.abort()
+    let silent = false
+    const late = setTimeout(() => { silent = true; end() }, NO_WORD_MS)
     if (signal?.aborted) end()
     signal?.addEventListener('abort', end, { once: true })
     standing.add(one)
-    try { return await ask<T>(path, { ...init, signal: one.line.signal }, expectedStatus) }
+    try { return await ask<T>(path, { ...init, signal: one.line.signal, began: () => { clearTimeout(late); init.began?.() } }, expectedStatus) }
     catch (error) {
-      if (signal?.aborted || !one.line.signal.aborted) throw error
+      if (silent || signal?.aborted || !one.line.signal.aborted) throw error
       // Somebody else signed in meanwhile, here or in another window: their answer is not for this page.
       if (writer() !== asker || (asker && !currentInput())) throw error
     }
-    finally { standing.delete(one); signal?.removeEventListener('abort', end) }
+    finally { clearTimeout(late); standing.delete(one); signal?.removeEventListener('abort', end) }
   }
 }
 
@@ -694,9 +701,9 @@ export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (m
       window.clearTimeout(look)
       look = window.setTimeout(() => { if (moved === at) stop.abort() }, Math.max(0, stuck! - since(at)))
     }
-    const end = () => { over = true; window.clearTimeout(late); window.clearTimeout(look); onTheirWay.delete(back) }
+    const end = () => { over = true; clearTimeout(late); window.clearTimeout(look); onTheirWay.delete(back) }
     const wait = (ms: number, slept = false) => {
-      window.clearTimeout(late)
+      clearTimeout(late)
       if (over) return
       const due = Date.now() + ms
       // A phone that slept through the limit wakes with it past: what was moving gets it once more.
