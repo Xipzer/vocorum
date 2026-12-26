@@ -268,6 +268,19 @@ export function readJobsAhead(thread: string) {
   read(thread, true, true)
 }
 
+/** As the app starts, the chat it opens on: its jobs are asked for with its messages (store.askFirst), or their cards came
+ *  after them and moved what stands above. Who may see them is known only with the state, and what changed meanwhile is told
+ *  to nobody: the open chat reads them again (failed). */
+export function askJobsFirst(thread: string) {
+  if (store.data.state) return
+  void call<{ jobs: Job[] }>(`/client/threads/${thread}/jobs`).then(({ jobs }) => {
+    if (lists.has(thread) || (store.data.state && !available(thread))) return
+    recent.add(thread)
+    failed.add(thread)
+    replace(thread, order(jobs.filter((job) => job.thread_id === thread)))
+  }, () => {})
+}
+
 /** One feature subscription per chat, even when the footer is hidden. */
 export function useReadJobs(thread: string) {
   // Permission refresh retires the old view before the new channel list is

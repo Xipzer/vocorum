@@ -74,3 +74,18 @@ test.skipIf(!ready)('a card whose picture is refused: its mark stays where it is
     expect(steps(frames).filter((step) => !step.includes(': 0,'))).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// Asked for only once the chat stood there, the jobs came after the messages, and their cards took the place of the words.
+test.skipIf(!ready)('a page that loads with a chat with jobs: what is above a card stays', async () => {
+  const p = await f.page('desktop', {}, { motion: true })
+  try {
+    // Any line: each answer takes as long.
+    await p.route(/\/client\//, async (r) => { await new Promise((done) => setTimeout(done, 200)); await r.continue() })
+    await f.go(p, `#/c/${s.jobs.id}`)
+    await p.locator('.chat-history .message').first().waitFor()
+    await film(p, '.chat-history .message')
+    await p.locator('.job-card').first().waitFor()
+    await p.waitForTimeout(900)
+    expect(steps(await cut(p))).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
