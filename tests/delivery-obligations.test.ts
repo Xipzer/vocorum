@@ -517,6 +517,54 @@ test('the hub restarts between the commit and the ack: the obligation survives a
   bot.ws.terminate()
 })
 
+test('a question in a channel under no category waits for the machine with a project there, over a restart of the hub', async () => {
+  const say = (projects?: unknown, machine = V1) => hub('/hub/hello', 'POST', { features: ['delivery-v1'], projects }, machine)
+  const made = await fetch(`${t.hub.localUrl}/api/v10/guilds/${t.config.guildId}/channels`, { method: 'POST', headers: { authorization: `Bot ${credentials[V1]}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'lobby', type: ChannelType.GuildText }) })
+  const general = (await made.json()) as { id: string }
+  channels['lobby'] = general.id
+  const again = async () => {
+    await t.hub.stop()
+    t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: path.join(t.paths.root, 'web'), extensions: [] })
+    await t.hub.start()
+    owner = Object.assign(new TestDevice(t.hub), { cookie: owner.cookie })
+    reader = Object.assign(new TestDevice(t.hub, { 'tailscale-user-login': 'reader@example.test' }), { cookie: reader.cookie })
+  }
+  // Nobody has a project there: people talk with each other.
+  expect((await send('lobby', 'anyone here?')).inbox).toBeUndefined()
+  const first = await connect(V1)
+  expect((await say([general.id, 'no id', 7])).status).toBe(200)
+  first.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+  await again()
+  const question = await send('lobby', 'asked while it is off')
+  expect(question.inbox).toMatchObject({ state: 'committed', machine: V1 })
+  await again()
+  const bot = await connect(V1, null)
+  await waitFor(async () => (await say([general.id])).status === 200)
+  const obligation = obligationOf(await waitFor(() => bot.owed(question.id)[0]))!
+  expect((await ack(obligation.id, accepted(question, obligation))).status).toBe(200)
+  expect((await history('lobby')).find((m) => m.id === question.id)?.inbox).toMatchObject({ state: 'accepted' })
+  // One who may not see the computer talks with the people there: no line about it under his words.
+  await t.hub.twin.prisma.channel.updateMany({ where: { type: 4, name: `Kimaki ${V1}` }, data: { name: 'Elsewhere' } })
+  t.hub.access.invalidate()
+  const chat = await send('lobby', 'only to you all', reader)
+  expect(chat.inbox).toBeUndefined()
+  expect(bot.owed(chat.id)).toEqual([])
+  await t.hub.twin.prisma.channel.updateMany({ where: { type: 4, name: 'Elsewhere' }, data: { name: `Kimaki ${V1}` } })
+  t.hub.access.invalidate()
+  // A second machine with a project there: both take it as it comes, as before.
+  const other = await connect(OTHER, null)
+  await waitFor(async () => (await say([general.id], OTHER)).status === 200)
+  expect((await send('lobby', 'to both')).inbox).toBeUndefined()
+  // Its project is gone from there, or an older bot that says nothing of it.
+  expect((await say([], OTHER)).status).toBe(200)
+  expect((await send('lobby', 'to the one')).inbox).toMatchObject({ machine: V1 })
+  expect((await say(undefined)).status).toBe(200)
+  expect((await send('lobby', 'to none')).inbox).toBeUndefined()
+  bot.ws.terminate(); other.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
 // What Kimaki's `send` posts for an agent of another machine (its src/remote-send.ts), by any of the owner's machines.
 const relay = async (to: string, content: string, from = OTHER) => {
   const res = await fetch(`${t.hub.localUrl}/api/v10/channels/${channels[to]}/messages`, {

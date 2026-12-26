@@ -38,6 +38,7 @@ export const RELAY_FEATURE = 'relay-v1'
 export const RELAY_WAITS_MS = 24 * 60 * 60_000
 // Told to the app in /client/state.
 export const DELIVERY_STATE_FEATURE = 'delivery-state'
+const MOST_PROJECTS = 5_000
 export const OUTCOMES = ['accepted', 'undelivered'] as const
 export const INBOX_CAPS = { reason: 200, reasonIn: 4096, sessionId: 128 } as const
 
@@ -56,6 +57,9 @@ export class Inbox {
   private machines = new Set<string>()
   // Those that said relay-v1 beside it.
   private relayed = new Set<string>()
+  // Channel -> the machines whose bot said in its last hello that a project of theirs is connected to it. Kept too. A
+  // channel under no machine's category (a server's first one) is known by nothing else to have an agent.
+  private projects = new Map<string, Set<string>>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -66,13 +70,16 @@ export class Inbox {
   async init() {
     await this.db.execute('CREATE TABLE IF NOT EXISTS delivery_machines(machine TEXT PRIMARY KEY, said_at INTEGER NOT NULL)')
     await this.db.execute('CREATE TABLE IF NOT EXISTS relay_machines(machine TEXT PRIMARY KEY)')
+    await this.db.execute('CREATE TABLE IF NOT EXISTS project_channels(channel TEXT NOT NULL, machine TEXT NOT NULL, PRIMARY KEY (channel, machine))')
+    this.projects.clear()
+    for (const r of (await this.db.execute('SELECT channel, machine FROM project_channels')).rows) this.addProject(String(r['channel']), String(r['machine']))
     this.machines = new Set((await this.db.execute('SELECT machine FROM delivery_machines')).rows.map((r) => String(r['machine'])))
     this.relayed = new Set((await this.db.execute('SELECT machine FROM relay_machines')).rows.map((r) => String(r['machine'])))
   }
 
   // --- the twin's part (obligations.ts)
 
-  /** The machine that owes this message an answer: a person's message, in a channel or thread of a machine whose bot speaks delivery-v1; or another machine's, for one that takes those too. */
+  /** The machine that owes this message an answer: a person's message, in a channel or thread of a machine whose bot speaks delivery-v1, or in a channel with a project of its; or another machine's, for one that takes those too. */
   async owner(message: { channelId: string; authorId: string; type: number; embeds: string }): Promise<string | null> {
     // A prompt is a person's ordinary message or reply; system messages are never prompts.
     if (!this.machines.size || (message.type !== 0 && message.type !== 19)) return null
@@ -82,7 +89,8 @@ export class Inbox {
     // The machines of the owner share the hub's bot; one with an identity of its own sends and gets none.
     const relay = author.bot && message.authorId === this.hub.options.config.botUserId && envelopeSource(message.embeds) !== null
     if (author.bot && !relay) return null
-    const { machine, guildId } = await this.machineIn(message.channelId)
+    const { machine: named, guildId } = await this.machineIn(message.channelId)
+    const machine = named ?? await this.projectOf(message.channelId, relay ? null : message.authorId)
     if (!machine || !guildId || !this.machines.has(machine.toLowerCase()) || !(await this.hub.machineInGuild(machine, guildId))) return null
     return !relay || (this.relayed.has(machine.toLowerCase()) && this.full(machine)) ? machine : null
   }
@@ -106,6 +114,35 @@ export class Inbox {
     if (this.hub.agentChats.has(channel)) return { machine: await this.hub.sessions.machineAt(channelId), guildId }
     const category = channel.parentId ? await prisma.channel.findUnique({ where: { id: channel.parentId }, select: { name: true, type: true } }) : null
     return { machine: category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '', guildId) : null, guildId }
+  }
+
+  // Two machines with a project in one channel both take what is written there: neither owes it. And who may not see a
+  // machine talks with the others in that channel, not with its agent.
+  private async projectOf(channelId: string, author: string | null): Promise<string | null> {
+    const known = new Map([...this.hub.botTokens.values()].map((m) => [m.toLowerCase(), m]))
+    const [machine, other] = [...(this.projects.get(channelId) ?? [])].filter((m) => known.has(m))
+    if (!machine || other || (author && !(await this.hub.visibleMachines(author)).has(machine))) return null
+    return known.get(machine)!
+  }
+
+  private addProject(channel: string, machine: string) {
+    const there = this.projects.get(channel)
+    if (there) there.add(machine)
+    else this.projects.set(channel, new Set([machine]))
+  }
+
+  // A bot from before this says none, and has none.
+  private async helloProjects(m: string, said: unknown) {
+    const now = new Set((Array.isArray(said) ? said : []).filter((id): id is string => typeof id === 'string' && SNOWFLAKE.test(id)).slice(0, MOST_PROJECTS))
+    const gone = [...this.projects].filter(([id, there]) => there.has(m) && !now.has(id)).map(([id]) => id)
+    const come = [...now].filter((id) => !this.projects.get(id)?.has(m))
+    if (!gone.length && !come.length) return
+    await this.db.batch([
+      ...gone.map((id) => ({ sql: 'DELETE FROM project_channels WHERE channel = ? AND machine = ?', args: [id, m] })),
+      ...come.map((id) => ({ sql: 'INSERT OR IGNORE INTO project_channels(channel, machine) VALUES (?, ?)', args: [id, m] })),
+    ], 'write')
+    for (const id of gone) if (this.projects.get(id)!.delete(m) && !this.projects.get(id)!.size) this.projects.delete(id)
+    for (const id of come) this.addProject(id, m)
   }
 
   private full(machine: string) {
@@ -138,8 +175,9 @@ export class Inbox {
   // --- the bot's side
 
   /** A hello on a live connection: remember whether the machine speaks delivery-v1, and give its bot what it still owes. */
-  async hello(machine: string, clientKey: string, features: readonly string[]) {
+  async hello(machine: string, clientKey: string, features: readonly string[], projects?: unknown) {
     const m = machine.toLowerCase()
+    await this.helloProjects(m, projects)
     const relays = features.includes(DELIVERY_FEATURE) && features.includes(RELAY_FEATURE)
     if (relays !== this.relayed.has(m)) {
       await this.db.execute({ sql: relays ? 'INSERT OR IGNORE INTO relay_machines(machine) VALUES (?)' : 'DELETE FROM relay_machines WHERE machine = ?', args: [m] })

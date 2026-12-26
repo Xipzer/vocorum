@@ -28,6 +28,9 @@ in the same transaction as the message: a stop of the hub never leaves one witho
 
 - Hello: `POST /hub/hello {features: [..., "delivery-v1"]}` (machine credential). The answer's
   `features` includes `delivery-v1` when the hub has it.
+- `projects: [channel ids]` in the hello (at most 5000, again at each change): the channels with a project of that machine.
+  A channel under no machine's category, as the first one of a server, has an agent for the hub by that alone. Two machines
+  that name the same channel owe nothing for it, and neither does one whose name the author may not see.
 - The owing bot's `MESSAGE_CREATE` carries `obligation: {id, revision}` beside the message (the
   choice of queue or fork stays in `delivery`). Other bots in the server get the same message
   without it. `id` is opaque text (a UUID today), the same for the life of the message.

@@ -490,7 +490,7 @@ export class AgentQueues {
     this.hub.machineLive.helloed(machine)
     this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
     // What the machine's bot still owes an answer for is given to this connection now.
-    await this.hub.inbox.hello(machine, key, features)
+    await this.hub.inbox.hello(machine, key, features, body['projects'])
     await this.hub.questions.hello(machine, features)
     await this.hub.channelAgents.hello(key, features)
     await this.hub.agentChats.hello(machine, body['chats'])
