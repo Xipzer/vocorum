@@ -30,6 +30,9 @@ signature is not offered yet. Without the setting, no bundle is offered.
 `files/` is optional and holds what changed from one bundle to the next: a handful of files out of thousands,
 a fifth of the archive. An app that runs an earlier bundle takes every file it has as the new manifest names it
 from there and fetches only the others; when one of them is not in `files/`, it fetches the archive.
+Keep the files of earlier bundles there for some days, up to a size you choose, and their manifests too: of a file
+that an app has in an earlier form the hub then sends only what differs (below). It makes that itself, when the first
+app asks for it, and keeps it in its own folder (`ui-differences`, at most 32 MB, in no backup).
 
 The manifest's fields are the app's business (sequence number, commit, shell range, hub API version,
 the bundle's hash and each file's). The hub reads which commit it is, and the hash of its `index.html`:
@@ -54,9 +57,16 @@ process cannot read it: a hub that can sign can push code to every device.
   `hubApi` (`HUB_API` in `src/ui-bundles.ts`) is raised whenever a client route changes in a way that
   would break a UI built before; the app takes a bundle only if its `hub_api` equals it.
   With `?above=<seq>` the answer is 204 when no higher one is signed: the app names the one it has.
+  With `&from=<seq>`, a bundle whose manifest the app holds, the answer can have `difference` (base64) in place of
+  `manifest`: what makes the new one from that one. The signature is the new manifest's, and the app checks it on what
+  comes out.
 - `GET /client/ui/bundle/:sha256`: the archive, immutable.
 - `GET /client/ui/file/:sha256`: one file by the hash the manifest gives it, immutable, or 404. The app checks it
-  against that hash, as it checks the archive's.
+  against that hash, as it checks the archive's. With `?from=<sha256>`, the file the app has at the same place (the same
+  path but for the build's hash in the name), the answer can have the status 226 and be what makes the new file from
+  that one. The app checks what comes out against the same hash, and asks for the whole file when it does not match.
+  The hub answers with the whole file, status 200, when it does not have the other one, when what differs is not
+  clearly smaller, or when it takes longer than two seconds to make; a hub of before `from` always does.
 - `POST /client/ui/report {seq, commit?, status: loaded | refused | fell-back, reason?}`: what the device
   runs, a bundle it refused, or one that did not draw in time, and why. The hub keeps each device's last
   `loaded` (its seq, commit and when) and lists it with the device (`loaded` in `GET /client/devices`). The
@@ -80,3 +90,19 @@ process cannot read it: a hub that can sign can push code to every device.
 
 A new signed manifest is announced to every device as the `UI_BUNDLE` event `{seq}` within 15 seconds,
 and within a second while the screens of the hub's version are `coming`.
+
+## What differs
+
+Between two builds a page's program differs in a few lines and in thousands of its short names, which the build gives
+out anew. So the old file is copied in long parts, and in these some names become others (`src/ui-difference.mjs`
+writes it, `apps/desktop/src-tauri/src/difference.rs` reads it). A number is written in seven bits a byte, the lowest first;
+the top bit says that another byte follows. First come three numbers, the sizes of the first three parts, then the parts:
+
+1. The steps, three numbers each: how many new bytes come first; where the copy begins in the old file, counted from the
+   end of the last copy plus those new bytes (0, -1, 1, -2 ... are written 0, 1, 2, 3 ...); how many bytes are copied.
+2. For each name that changes: how many names before it, since the last one that did, do not.
+3. What these names become, a space between two.
+4. The new bytes. What is left of them after the last step ends the file.
+
+A name is a whole word of at most three letters, digits, `_` and `$` in a copied part. It becomes what the same name became the
+last time, and itself until then; the second and third part say where it becomes something else from there on.

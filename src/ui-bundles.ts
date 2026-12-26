@@ -7,21 +7,27 @@
 //   manifests/<seq>.sig    the detached ed25519 signature, base64
 //   bundles/<sha256>       the bundle archive the manifest names by its sha256
 //   files/<sha256>.br      a file of the bundle that the one before did not have, packed: an app that runs
-//                          an earlier bundle fetches those, not the archive
+//                          an earlier bundle fetches those, not the archive. Those of the bundles before stay
+//                          for some days: an app that has one is sent only what differs (ui-differences.ts)
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
+import { promisify } from 'node:util'
+import zlib from 'node:zlib'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
+import { UiDifferences } from './ui-differences.ts'
 
 // The client routes a UI can count on, as one number: raised whenever a change to them would break
 // a UI built before it. A bundle names the one it needs (hub_api) and the app compares it with this.
 export const HUB_API = 1
 const MANIFEST_MAX = 1 << 20
+// A file so small comes whole: what differs would take as long.
+const SMALL = 4096
 const SHA256 = /^[0-9a-f]{64}$/
 const SEQ = /^([1-9][0-9]{0,15})\.json$/
 // What a device says about a UI bundle (the app's bundles.rs) ...
@@ -51,7 +57,7 @@ export function cleanReason(reason: unknown): string | null {
   return clean || null
 }
 
-const sum = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex')
+const sum = (bytes: Buffer | string) => crypto.createHash('sha256').update(bytes).digest('hex')
 
 export class UiBundles {
   private newest = 0
@@ -78,11 +84,15 @@ export class UiBundles {
   private timer: NodeJS.Timeout | null = null
   // By device, oldest first, the last KEPT of each.
   private readonly reports = new Map<string, UiReport[]>()
+  private readonly differences: UiDifferences
 
   constructor(
     private readonly hub: Hub,
     readonly dir: string | null,
-  ) {}
+  ) {
+    // In the hub's own folder: the signer's is not the hub's to write in.
+    this.differences = new UiDifferences(path.join(hub.options.paths.root, 'ui-differences'))
+  }
 
   start() {
     if (!this.dir) return
@@ -117,6 +127,10 @@ export class UiBundles {
   stop() {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+  }
+  close() {
+    this.stop()
+    this.differences.stop()
   }
 
   /** Every kept report: device by device, each device's oldest first (its last one is what it runs now). */
@@ -163,33 +177,57 @@ export class UiBundles {
   }
 
   // Named by its hash, so it never changes.
-  private stored(res: http.ServerResponse, sha: string, folder: string, ending = '', headers: Record<string, string> = {}) {
+  private stored(sha: string, folder: string, ending = '') {
     const file = this.dir && SHA256.test(sha) ? path.join(this.dir, folder, sha + ending) : null
     const size = file ? fs.statSync(file, { throwIfNoEntry: false })?.size : undefined
-    if (!file || size === undefined) throw new HttpError(404, 'No such file')
-    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'private, max-age=31536000, immutable', ...headers })
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    return file && size !== undefined ? { file, size, sum: sha } : null
+  }
+  private send(res: http.ServerResponse, status: number, of: { file: string; size: number } | null, headers: Record<string, string> = {}) {
+    if (!of) throw new HttpError(404, 'No such file')
+    res.writeHead(status, { 'content-type': 'application/octet-stream', 'content-length': of.size, 'cache-control': 'private, max-age=31536000, immutable', ...headers })
+    fs.createReadStream(of.file).on('error', () => res.destroy()).pipe(res)
     return null
+  }
+
+  /** What makes the newest manifest from the one numbered `seq`, in base64, for an app that has that one. */
+  private async fromManifest(seq: string | null, newest: { seq: number; manifest: string }) {
+    if (!this.dir || !seq || !SEQ.test(`${seq}.json`)) return null
+    const at = (n: string | number) => path.join(this.dir!, 'manifests', `${n}.json`)
+    const old = await fs.promises.readFile(at(seq)).catch(() => null)
+    if (!old || old.length > MANIFEST_MAX) return null
+    // Whole it goes out packed, at two fifths of its size.
+    const made = await this.differences.between({ file: at(seq), sum: sum(old) }, { file: at(newest.seq), sum: sum(newest.manifest) }, newest.manifest.length / 4)
+    const packed = made && await fs.promises.readFile(made.file).catch(() => null)
+    return packed ? (await promisify(zlib.brotliDecompress)(packed)).toString('base64') : null
   }
 
   async handle(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, v: Viewer): Promise<unknown | null | undefined> {
     if (!pathname.startsWith('/client/ui/')) return undefined
     const method = req.method ?? 'GET'
+    const asked = new URL(req.url ?? '', 'http://localhost').searchParams
     if (pathname === '/client/ui/manifest' && method === 'GET') {
       const found = this.latest()
       if (!found) throw new HttpError(404, 'No UI bundle')
       // The number the app has already: it asks each time it connects, and the list is hundreds of KB.
-      const above = new URL(req.url ?? '', 'http://localhost').searchParams.get('above')
+      const above = asked.get('above')
       if (above && found.seq <= Number(above)) {
         res.writeHead(204, { 'cache-control': 'no-store' }).end()
         return null
       }
-      return { ...found, hubApi: HUB_API }
+      const { manifest, ...signed } = found, difference = await this.fromManifest(asked.get('from'), found)
+      return { ...signed, ...(difference === null ? { manifest } : { difference }), hubApi: HUB_API }
     }
     const bundle = method === 'GET' && match('/client/ui/bundle/:sha', pathname)
-    if (bundle) return this.stored(res, bundle['sha']!, 'bundles')
+    if (bundle) return this.send(res, 200, this.stored(bundle['sha']!, 'bundles'))
     const file = method === 'GET' && match('/client/ui/file/:sha', pathname)
-    if (file) return this.stored(res, file['sha']!, 'files', '.br', { 'content-encoding': 'br' })
+    if (file) {
+      const packed = { 'content-encoding': 'br' }, whole = this.stored(file['sha']!, 'files', '.br')
+      // The app names the file it has at this one's place. 226 (RFC 3229): what comes is not the file but makes it.
+      const has = whole && whole.size >= SMALL ? this.stored(asked.get('from') ?? '', 'files', '.br') : null
+      const made = has && await this.differences.between(has, whole!, whole!.size * 0.75)
+      if (made) return this.send(res, 226, made, packed)
+      return this.send(res, 200, whole, packed)
+    }
     if (pathname === '/client/ui/report' && method === 'POST') {
       const body = await readJson(req)
       const status = body['status']

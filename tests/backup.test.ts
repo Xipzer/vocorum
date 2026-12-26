@@ -546,7 +546,7 @@ test('a file someone stored is in the backup whatever it is called; logs, locks 
     put('kimaki-data/worktrees/abc/updates/notes.md', 'a folder of a project')
     put('kimaki-data/worktrees/abc/telemetry/lock-token', 'a file of a project')
     // What is the hub's own, and its Kimaki's own: a backup does not carry it.
-    const own = ['hub.log', 'update.log', 'hub.pid', 'lingers', 'restore-on-start.json', 'telemetry/2026-12-01.jsonl', 'updates/build/readme', 'kimaki-data/kimaki.log', 'kimaki-data/lock-port', 'kimaki-data/lock-token']
+    const own = ['hub.log', 'update.log', 'hub.pid', 'lingers', 'restore-on-start.json', 'telemetry/2026-12-01.jsonl', 'updates/build/readme', 'ui-differences/a-b.br', 'kimaki-data/kimaki.log', 'kimaki-data/lock-port', 'kimaki-data/lock-token']
     for (const file of own) put(file, 'own')
     const to = path.join(work, 'names')
     await backup(h.paths, to)

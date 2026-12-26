@@ -783,7 +783,7 @@ export class Hub {
     this.carried.stop()
     this.schedules.stop()
     this.waitingSends.stop()
-    this.uiBundles.stop()
+    this.uiBundles.close()
     this.liveRuns.stop()
     this.jobs.stop()
     this.questions.stop()

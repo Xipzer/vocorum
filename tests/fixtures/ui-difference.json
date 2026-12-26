@@ -1,0 +1,38 @@
+[
+  {
+    "what": "its names given anew",
+    "old": "function open(e,t){const n=document.querySelector(\"#panel\");return e.width>t?n.append(e):n.remove()}\nexport const rows=(e,t)=>e.filter(t=>t.shown&&!t.muted).map(t=>[t.id,t.name]);\nconst said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\n",
+    "now": "function open(t,n){const Xe=document.querySelector(\"#panel\");return t.width>n?Xe.append(t):Xe.remove()}\nexport const rows=(n,r)=>n.filter(r=>r.shown&&!r.muted).map(r=>[r.id,r.name]);\nconst said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\n",
+    "difference": "BAUKAACQAgAAAAUAdCBuIFhlIG4gcg=="
+  },
+  {
+    "what": "something put in, taken out and moved",
+    "old": "const said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\nfunction open(e,t){const n=document.querySelector(\"#panel\");return e.width>t?n.append(e):n.remove()}\nexport const rows=(e,t)=>e.filter(t=>t.shown&&!t.muted).map(t=>[t.id,t.name]);\n",
+    "now": "\"use strict\";export const rows=(e,t)=>e.filter(t=>t.shown&&!t.muted).map(t=>[t.id,t.name]);\nconst added=\"ça alors\";function open(e,t){const n=document.querySelector(\"#panel\");return e.width>t?n.append(e):n.remove()}\nfunction open(e,t){const n=document.querySelector(\"#panel\");return e.width>t?n.append(e):n.remove()}\n",
+    "difference": "DAAADegCTxiXA2UAyQFlInVzZSBzdHJpY3QiO2NvbnN0IGFkZGVkPSLDp2EgYWxvcnMiOw=="
+  },
+  {
+    "what": "nothing before",
+    "old": "",
+    "now": "const said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\n",
+    "difference": "AAAAY29uc3Qgc2FpZD17bm9uZToiTm90aGluZyBoZXJlIHlldCDigJMgw6ljcmlzIGxlIHByZW1pZXIgbWVzc2FnZSIsZnVsbDoiVGhlIGRpc2sgaXMgZnVsbCJ9Owo="
+  },
+  {
+    "what": "nothing after",
+    "old": "const said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\n",
+    "now": "",
+    "difference": "AAAA"
+  },
+  {
+    "what": "the same",
+    "old": "const said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\n",
+    "now": "const said={none:\"Nothing here yet – écris le premier message\",full:\"The disk is full\"};\n",
+    "difference": "AwAAAABc"
+  },
+  {
+    "what": "nothing alike",
+    "old": "a b c",
+    "now": "ö!",
+    "difference": "AAAAw7Yh"
+  }
+]

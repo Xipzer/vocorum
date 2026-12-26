@@ -7,6 +7,8 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { cleanReason } from '../src/ui-bundles.ts'
+import { rebuild } from '../src/ui-difference.mjs'
+import { UiDifferences } from '../src/ui-differences.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ui-'))
@@ -148,6 +150,124 @@ test('a file that changed is served by itself, packed, by the hash of what is in
   expect(file.headers.get('cache-control')).toContain('immutable')
   expect(Buffer.from(await file.arrayBuffer()).equals(body)).toBe(true)
   expect((await fetch(`${t.hub.localUrl}/client/ui/file/${sha}`)).status).toBe(403)
+})
+
+// A program of some 60 KB as a build leaves it; `turn` gives its short names anew, `more` stands in the middle of it.
+function program(turn: number, more = '') {
+  const name = (n: number) => 'abcdefghijklmnopqrstuvwxyz'[(n + turn) % 26]! + (n % 7 ? '' : 'x')
+  const line = (n: number) => `function open${n * 7919}(${name(n)},${name(n + 1)}){return ${name(n)}.width>${n}?${name(n + 1)}(${name(n)}):"panel ${(n * 48271) % 65537}"}`
+  return Buffer.from([...Array.from({ length: 300 }, (_, n) => line(n)), more, ...Array.from({ length: 300 }, (_, n) => line(n + 300))].join('\n'))
+}
+function file(body: Buffer) {
+  const sum = crypto.createHash('sha256').update(body).digest('hex'), at = path.join(dir, 'files', `${sum}.br`)
+  fs.mkdirSync(path.join(dir, 'files'), { recursive: true })
+  fs.writeFileSync(at, zlib.brotliCompressSync(body))
+  return { body, sum, file: at, size: fs.statSync(at).size }
+}
+const kept = (from: { sum: string }, to: { sum: string }) => path.join(t.paths.root, 'ui-differences', `${from.sum}-${to.sum}.br`)
+const get = async (pathname: string) => {
+  const answer = await owner.fetch(pathname)
+  return { status: answer.status, size: Number(answer.headers.get('content-length')), body: Buffer.from(await answer.arrayBuffer()) }
+}
+
+test('an app that names the file it has is sent what differs, one that names none the whole file', async () => {
+  const old = file(program(0)), now = file(program(3, 'function added(){return "something new"}'))
+  const differs = `/client/ui/file/${now.sum}?from=${old.sum}`, at = kept(old, now)
+  // Two at once. On a computer that has much to do, each may get the whole file before it is made.
+  await Promise.all([get(differs), get(differs)])
+  await waitFor(() => fs.existsSync(at))
+  const { ino } = fs.statSync(at), made = await get(differs)
+  expect(made.status).toBe(226)
+  expect(made.size).toBeLessThan(now.size / 3)
+  expect(rebuild(old.body, made.body).equals(now.body)).toBe(true)
+  // An app of before names none. One that has another build, or nothing the hub knows, gets the whole file too.
+  for (const from of ['', `?from=${'0'.repeat(64)}`, '?from=../../config.json', '?from=']) {
+    const whole = await get(`/client/ui/file/${now.sum}${from}`)
+    expect([whole.status, whole.size, whole.body.equals(now.body)], from).toEqual([200, now.size, true])
+  }
+  expect((await owner.fetch(`/client/ui/file/${'0'.repeat(64)}?from=${old.sum}`)).status).toBe(404)
+  expect((await fetch(`${t.hub.localUrl}/client/ui/file/${now.sum}?from=${old.sum}`)).status).toBe(403)
+
+  // It is made once: also after the old file is gone from the signer's folder, and by a hub that has started since.
+  fs.rmSync(old.file)
+  expect(await new UiDifferences(path.dirname(at)).between(old, now, now.size)).toEqual({ file: at, size: made.size })
+  expect(fs.statSync(at).ino).toBe(ino)
+})
+
+test('where nothing is alike, and where the file is small, it is sent whole, and that is not tried again', async () => {
+  const old = file(crypto.randomBytes(20_000)), now = file(crypto.randomBytes(20_000)), small = file(Buffer.from('a short one')), before = file(Buffer.from('a short 1'))
+  for (const [from, to] of [[old, now], [before, small]] as const) {
+    const whole = await get(`/client/ui/file/${to.sum}?from=${from.sum}`)
+    expect([whole.status, whole.body.equals(to.body)]).toEqual([200, true])
+  }
+  const at = kept(old, now)
+  await waitFor(() => fs.existsSync(at))
+  const first = fs.statSync(at)
+  expect(first.size).toBe(0)
+  expect((await get(`/client/ui/file/${now.sum}?from=${old.sum}`)).status).toBe(200)
+  expect(fs.statSync(at).ino).toBe(first.ino)
+  expect(fs.existsSync(kept(before, small))).toBe(false)
+})
+
+test('an app waits a moment for what is just being made; what is damaged is not made; the oldest go', async () => {
+  const folder = path.join(t.paths.root, 'ui-differences-tried'), side = (n: number) => { const { file: at, sum, size } = file(program(n)); return { file: at, sum, size } }
+  const old = side(1), now = side(2)
+  const hurried = new UiDifferences(folder, 0)
+  expect(await hurried.between(old, now, now.size)).toBeNull()
+  await waitFor(() => fs.existsSync(path.join(folder, `${old.sum}-${now.sum}.br`)))
+  expect((await hurried.between(old, now, now.size))!.size).toBeLessThan(now.size / 3)
+
+  // Two old ones of 20 MB, with nothing in them: together with this one more than there is room for.
+  for (const [name, age] of [['older', 2000], ['old', 1000]] as const) {
+    fs.writeFileSync(path.join(folder, name), '')
+    fs.truncateSync(path.join(folder, name), 20e6)
+    fs.utimesSync(path.join(folder, name), Date.now() / 1000 - age, Date.now() / 1000 - age)
+  }
+  const spoilt = side(4)
+  fs.writeFileSync(spoilt.file, zlib.brotliCompressSync(program(5)))
+  // Why stands in the hub's log.
+  expect(await new UiDifferences(folder, 60_000).between(spoilt, now, now.size)).toBeNull()
+  expect(fs.readdirSync(folder).sort()).toEqual([`${old.sum}-${now.sum}.br`, `${spoilt.sum}-${now.sum}.br`, 'old'].sort())
+
+  // The hub stops while two are wanted: neither comes, and nothing is put into the folder after that.
+  const gone = path.join(t.paths.root, 'ui-differences-stopped'), stopped = new UiDifferences(gone, 60_000)
+  const both = [stopped.between(old, now, now.size), stopped.between(now, old, old.size)]
+  await waitFor(() => (stopped as unknown as { running?: unknown }).running !== undefined)
+  stopped.stop()
+  expect(await Promise.all(both)).toEqual([null, null])
+  expect(fs.existsSync(gone)).toBe(false)
+
+  // Nowhere to keep it: the whole file is sent, and the hub goes on.
+  fs.writeFileSync(path.join(t.paths.root, 'taken'), '')
+  expect(await new UiDifferences(path.join(t.paths.root, 'taken'), 60_000).between(old, now, now.size)).toBeNull()
+})
+
+test('an app that names the manifest it has is sent what differs from that', async () => {
+  // As long as a real one, whose files stay the same but for a few.
+  const list = (n: number) => Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`fonts/${i}.woff2`, crypto.createHash('sha256').update(i === 7 ? `${n}` : `font ${i}`).digest('hex')]))
+  const write = (seq: number, files: Record<string, string>) => {
+    const manifest = JSON.stringify({ seq, commit: 'c'.repeat(40), shell: { min: '0.3.0', max: '0.3.99' }, hub_api: 1, bundle_sha256: '0'.repeat(64), files })
+    fs.writeFileSync(path.join(dir, 'manifests', `${seq}.json`), manifest)
+    fs.writeFileSync(path.join(dir, 'manifests', `${seq}.sig`), crypto.sign(null, Buffer.from(manifest), privateKey).toString('base64'))
+    return Buffer.from(manifest)
+  }
+  try {
+    const old = write(6, list(6)), now = write(7, list(7)), whole = await owner.json('/client/ui/manifest?above=6')
+    expect(whole).toEqual({ seq: 7, manifest: now.toString(), signature: whole.signature, hubApi: 1 })
+    let offered: { difference: string; signature: string } | undefined
+    await waitFor(async () => (offered = await owner.json('/client/ui/manifest?above=6&from=6'))!.difference !== undefined)
+    if (!offered) return
+    expect(offered).toEqual({ seq: 7, difference: expect.any(String), signature: whole.signature, hubApi: 1 })
+    expect(offered.difference.length).toBeLessThan(500)
+    const again = rebuild(old, Buffer.from(offered.difference, 'base64'))
+    expect(crypto.verify(null, again, publicKey, Buffer.from(offered.signature, 'base64'))).toBe(true)
+    expect(again.equals(now)).toBe(true)
+    // One the hub has no more, and what is no number.
+    for (const from of [5, 0, 'x', '../../config', '']) expect(await owner.json(`/client/ui/manifest?above=6&from=${from}`), `${from}`).toEqual(whole)
+    expect((await owner.fetch('/client/ui/manifest?above=7&from=6')).status).toBe(204)
+  } finally {
+    for (const seq of [6, 7]) for (const kind of ['json', 'sig']) fs.rmSync(path.join(dir, 'manifests', `${seq}.${kind}`), { force: true })
+  }
 })
 
 test('only bundles and files named by their hash are served', async () => {
