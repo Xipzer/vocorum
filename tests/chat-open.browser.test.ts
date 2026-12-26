@@ -101,6 +101,25 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a cha
   await p.context().close()
 }, 120_000)
 
+test.skipIf(!behaviour)('a chat he has just written in has the newest message, his own', async () => {
+  const { p } = await open('desktop', f.demo.thread.id)
+  await press(p, f.demo.website.id, 'desktop')
+  await line(p).waitFor()
+  await next(p, 'chat-newest', 1)
+  // A device whose clock is ahead: the row he sees at once has a later id than the hub's copy, which takes its place.
+  await p.evaluate(() => { const now = Date.now; Date.now = () => now() + 5000 })
+  await p.locator('.composer textarea').fill('A line of his own')
+  await p.keyboard.press('Enter')
+  await line(p, 'A line of his own').waitFor()
+  await p.waitForTimeout(1500)
+  await press(p, f.demo.thread.id, 'desktop')
+  await next(p, 'chat-newest', 2)
+  await press(p, f.demo.website.id, 'desktop')
+  const opened = await next(p, 'chat-open', 3)
+  expect(await next(p, 'chat-newest', 3)).toMatchObject({ s: opened.s, ms: opened.ms })
+  await p.context().close()
+}, 90_000)
+
 test.skipIf(!behaviour)('messages this device kept stand before a slow hub has answered, and are told once', async () => {
   const { p } = await open('desktop', f.demo.website.id)
   await line(p).waitFor()

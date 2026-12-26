@@ -3429,7 +3429,7 @@ export function Chat({
     const shows = entry && !placeholder && !entry.initialPending && !entry.initialFailed
     chatDrawn(scroller, channel.id, !shows || opensAt.current === 'hub' ? undefined : hasDestination || opensAt.current ? null : entry.kept ? 'kept' : 'hub',
       store.data.keptAt === undefined ? 'hub' : 'kept', () => scroller.current?.getElementsByClassName('message').length ?? 0,
-      Boolean(entry && !entry.kept && !entry.staleFrom && !snowflakeGt(store.last(channel.id), entry.through ?? entry.list.at(-1)?.id)))
+      Boolean(entry && !entry.kept && !entry.staleFrom && ![entry.through, entry.list.at(-1)?.id].every((id) => snowflakeGt(store.last(channel.id), id))))
   }
   opens.current = () => { opensAt.current = null; setBound(undefined); stands() }
   useLayoutEffect(stands)
