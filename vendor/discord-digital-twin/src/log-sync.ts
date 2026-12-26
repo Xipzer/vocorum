@@ -51,6 +51,14 @@ export function onRefused(listener: (error: Error) => void) {
   return () => void listeners.delete(listener)
 }
 
+const flushes = new Set<(file: string, ms: number) => void>()
+
+// Told of each flush of a log, and how long it took: that long everybody waited for what was written.
+export function onFlushed(listener: (file: string, ms: number) => void) {
+  flushes.add(listener)
+  return () => void flushes.delete(listener)
+}
+
 // Resolves when every commit made before the call is on the disk; rejects when the disk refused.
 export async function settled(): Promise<void> {
   await Promise.all([...logs].map((log) => log.settled()))
@@ -201,7 +209,9 @@ export class LogSync {
       await datasync(this.fd)
       // close() may have covered more meanwhile: an older count would start one more flush, on a file that is closed.
       this.kept = Math.max(this.kept, upTo)
-      this.clean(performance.now() - began < QUICK_MS)
+      const took = performance.now() - began
+      this.clean(took < QUICK_MS)
+      for (const told of flushes) told(path.basename(this.file), took)
     } catch (error) {
       this.refuse(error as Error)
     } finally {
