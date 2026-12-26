@@ -81,10 +81,13 @@ const NEXT_LEVEL: Record<string, Pick<HealthRow, 'open' | 'commands'>> = {
   '1': { open: { section: 'devices', label: 'Add a device' } },
   '2': { commands: ['vocorum config set localAccess off', 'vocorum restart'] },
 }
+const STOPPED = 'An import stopped part way.'
+/** Doctor sees that an import has not ended; whether one runs, this computer knows. */
+export const importNow = (rows: HealthRow[], importing: boolean) => rows.map((r): HealthRow => (importing && r.id === 'discord-import' && r.line === STOPPED ? { ...r, state: 'done', line: 'An import is running.' } : r))
 // Doctor's import line, by its numbers only.
 function importLine(c: Check) {
   if (c.status === 'ok') return 'Complete.'
-  if (/running or stopped/.test(c.detail)) return 'An import is running, or stopped part way.'
+  if (/running or stopped/.test(c.detail)) return STOPPED
   const n = (re: RegExp) => Number(re.exec(c.detail)?.[1] ?? 0)
   const gaps = n(/(\d+) channels? with missing/), files = n(/(\d+) files? not copied/)
   return [gaps && `${gaps} ${gaps === 1 ? 'channel' : 'channels'} missing messages`, files && `${files} ${files === 1 ? 'file' : 'files'} not copied yet`].filter(Boolean).join(', ') || 'Not complete.'
@@ -182,12 +185,17 @@ export type TailnetPeer = { host_name: string; dns_name: string; os: string; onl
 export type MachineNode = { machine: string; hostname: string | null; tailnet_host: string | null; tailnet_dns: string | null; last_seen: string | null }
 const COMPUTERS = new Set(['linux', 'macos', 'windows', 'freebsd'])
 const bare = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/\.$/, '').replace(/\.local$/, '')
+// Two computers can have one name of their own; on the network each has another (desk, desk-1).
+const nameOf = (p: TailnetPeer) => {
+  const own = plain(p.host_name).replace(/\s+/g, '-'), there = bare(p.dns_name).split('.')[0]!
+  return new RegExp(`^${RegExp.escape(own.toLowerCase())}-\\d+$`).test(there) ? there : own
+}
 export function tailnetRows(peers: TailnetPeer[], nodes: MachineNode[]): HealthRow[] {
   if (!nodes.length) return []
   const known = new Set(nodes.flatMap((n) => [n.tailnet_host, n.tailnet_dns, n.hostname].map(bare).filter(Boolean)))
   return peers
     .filter((p) => COMPUTERS.has(p.os.toLowerCase()) && !known.has(bare(p.host_name)) && !known.has(bare(p.dns_name)))
-    .map((p) => ({ id: `tailnet ${plain(p.host_name).replace(/\s+/g, '-')}`, group: 'machines', state: 'todo', title: plain(p.host_name), line: 'On your network, not connected to Vocorum.', ignorable: true }))
+    .map((p) => ({ id: `tailnet ${nameOf(p)}`, group: 'machines', state: 'todo', title: plain(p.host_name), line: 'On your network, not connected to Vocorum.', ignorable: true }))
 }
 
 // Alerts to an iPhone or iPad whose app is asleep: only once such an app has asked for them.
@@ -306,7 +314,7 @@ export class SetupHealth {
   async read(fresh = false): Promise<Health> {
     const [apple, checks, inventory, bot, importing, peers, nodes, projects, ignored] = await Promise.all([this.apple(), this.checks(fresh), this.inventory(), this.local.bot(), this.local.importing(), this.local.tailnet(), this.local.nodes(), this.local.projects(), this.ignoredIds()])
     const hidden = new Set(ignored)
-    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...appleRows(apple), ...checks.rows]
+    const rows = [...discordServerRows(inventory, { bot, importing }), ...tailnetRows(peers, nodes), ...projectRows(projects), ...appleRows(apple), ...importNow(checks.rows, importing)]
     return { checked_at: checks.checked_at, servers_checked_at: inventory.checked_at, rows: rows.map((r) => (r.ignorable && hidden.has(r.id) ? { ...r, ignored: true } : r)) }
   }
 

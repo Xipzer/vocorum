@@ -82,6 +82,16 @@ test('a computer\'s name becomes a machine name', () => {
   for (const taken of ['admin', 'talk', '...']) expect(machineName(taken)).toBe('my-computer')
 })
 
+test('a try that failed is over once that agent is connected after all', async () => {
+  const file = path.join(t.paths.root, 'connect.json')
+  fs.writeFileSync(file, JSON.stringify({ machine: machineName(), at: new Date().toISOString(), stage: 'failed', failed: 'start' }))
+  try {
+    const now = (state: 'away' | 'connected') => localMachine(t.paths, true, { states: { [machineName()]: state } })
+    expect(await now('away')).toMatchObject({ stage: 'failed', failed: 'start' })
+    expect(await now('connected')).toMatchObject({ stage: null, failed: null })
+  } finally { fs.rmSync(file) }
+})
+
 // As on a hub whose first agent was added with `vocorum bots add` and is started his own way.
 test('a Kimaki set up by hand is connected already: no second one is started with its login', async () => {
   for (const name of [machineName(), 'studio']) {

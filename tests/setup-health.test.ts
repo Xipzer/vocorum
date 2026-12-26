@@ -10,7 +10,7 @@ import type { Check } from '../src/doctor.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ServerInventory, ServerRow } from '../src/discord-servers.ts'
-import { discordServerRows, healthRows, projectRows, tailnetRows, type Health } from '../src/setup-health.ts'
+import { discordServerRows, healthRows, importNow, projectRows, tailnetRows, type Health } from '../src/setup-health.ts'
 import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 const COMMAND = /\bvocorum\b|\bsystemctl\b|\bchmod\b|\bpnpm\b|\bjournalctl\b|\btailscale (serve|funnel|status)\b|\bcd \/|\bkimaki project\b|--[a-z]/
@@ -180,6 +180,17 @@ test('computers on his network that are no Vocorum machine, matched by the name 
   const rows = tailnetRows(PEERS, [NODE, { ...NODE, machine: 'desk', hostname: 'DESK', tailnet_host: null, tailnet_dns: null }])
   // Phones are devices, not machines; the laptop matched by its Tailscale name, the desk by its own name.
   expect(rows).toEqual([{ id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum.', ignorable: true }])
+})
+
+test('two computers of one name are two rows, so one put away does not hide the other', () => {
+  const twins = [PEERS[0]!, { ...PEERS[0]!, dns_name: 'workshop-1.example.ts.net' }]
+  expect(tailnetRows(twins, [NODE]).map((r) => [r.id, r.title])).toEqual([['tailnet workshop', 'workshop'], ['tailnet workshop-1', 'workshop']])
+})
+
+test('an import that runs is no warning, one that stopped says so', () => {
+  const rows = healthRows([{ id: 'discord-import', status: 'warn', detail: 'running or stopped early', fix: 'vocorum discord import <guild id>' }] as Parameters<typeof healthRows>[0])
+  expect(importNow(rows, false)).toMatchObject([{ state: 'todo', line: 'An import stopped part way.' }])
+  expect(importNow(rows, true)).toMatchObject([{ state: 'done', line: 'An import is running.' }])
 })
 
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice

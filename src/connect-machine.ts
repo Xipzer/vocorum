@@ -207,7 +207,9 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
 export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>, general: string | null = null): Promise<LocalMachine> {
   const { hasPrograms, keptKimaki, PROGRAMS_SIZE, tooLittleRoom } = await import('./kimaki-setup.ts')
   const { readJson } = await import('./discord/local.ts')
-  const progress = readJson<Progress | null>(progressFile(paths), null)
+  const said = readJson<Progress | null>(progressFile(paths), null)
+  // Its agent came after all: that a try had failed is over.
+  const progress = said && states[said.machine] === 'connected' && !going(said) && said.stage !== 'ready' ? null : said
   const stopped = progress !== null && busy(progress.stage) && !going(progress)
   const { here: already, byHand } = await known(paths)
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
