@@ -24,7 +24,7 @@ import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
-import { backstage, CommandError, git, history, run, type Release } from './git.ts'
+import { backstage, CommandError, fetchFor, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { PutOff } from './put-off.ts'
@@ -181,7 +181,7 @@ async function publishedVersion(repo: string, from: { remote: string; branch: st
   const tip = listed.get(heads[0]!) ?? ''
   if (!/^[0-9a-f]{40,64}$/.test(tip)) throw new Error(`${from.remote} has no branch ${from.branch}`)
   if (!trust.keys) return { commit: tip }
-  const signed = await signedVersion(repo, from.remote, listed.has(heads[1]!), trust.keys)
+  const signed = await signedVersion(repo, from.remote, listed.get(heads[1]!), trust.keys)
   if (signed === 'wrong') return { blocked: `The signature on what ${from.remote} publishes is not from Vocorum, so nothing is installed. The hub looks again by itself.` }
   if (signed !== 'missing') return { commit: signed.commit, signed: signed.at }
   return trust.required ? { blocked: `What ${from.remote} publishes is not signed, so nothing is installed. The hub looks again by itself.` } : { commit: tip }
@@ -189,9 +189,9 @@ async function publishedVersion(repo: string, from: { remote: string; branch: st
 
 async function fetchVersion(repo: string, from: { remote: string; branch: string }, commit: string) {
   const here = () => git(repo, ['cat-file', '-e', `${commit}^{commit}`]).then(() => true, () => false)
-  if (!(await here())) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, from.branch], 300_000)
+  if (!(await here())) await fetchFor(here, repo, [from.remote, from.branch], 300_000)
   // Signed or named, and no longer in the branch: asked for by its id.
-  if (!(await here())) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, commit], 300_000)
+  if (!(await here())) await fetchFor(here, repo, [from.remote, commit], 300_000)
 }
 
 const madeAt = async (repo: string, commit: string) => Number(await git(repo, ['log', '-1', '--format=%ct', commit]))

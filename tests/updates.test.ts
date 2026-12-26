@@ -860,6 +860,40 @@ test('a failed install keeps everything the hub took in: the previous version co
   }
 })
 
+for (const signed of [false, true]) test(`the hub and its updater look at one moment, and both find the new version${signed ? ', signed' : ''}`, async () => {
+  const [source, published, repo, state] = ['source', 'published.git', 'hub', 'state'].map((name) => path.join(work, `looks-${signed}-${name}`)) as [string, string, string, string]
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const keys = trust.keys
+  const release = (title: string) => {
+    fs.writeFileSync(path.join(source, 'notes.txt'), title)
+    git(source, 'add', '-A')
+    git(source, 'commit', '-q', '-m', title)
+    const commit = git(source, 'rev-parse', 'HEAD')
+    const { text, signature } = signText(UPDATE, { commit, at: new Date().toISOString() }, privateKey)
+    const files = ['update.txt', 'update.sig'].map((name, i) => `100644 blob ${execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: source, input: [text, signature][i], encoding: 'utf8' }).trim()}\t${name}`).join('\n')
+    const tree = execFileSync('git', ['mktree'], { cwd: source, input: files, encoding: 'utf8' }).trim()
+    if (signed) git(source, 'branch', '-f', 'signed', git(source, 'commit-tree', tree, '-m', 'Signed'))
+    return commit
+  }
+  try {
+    trust.keys = signed ? { pair: 0, key: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64'), spare: null } : null
+    for (const dir of [source, state]) fs.mkdirSync(dir)
+    git(source, 'init', '-q', '-b', 'main')
+    release('First')
+    execFileSync('git', ['clone', '-q', '--bare', source, published])
+    execFileSync('git', ['clone', '-q', published, repo])
+    const look = () => check(hubPaths(state), repo)
+    expect(await look()).toMatchObject({ target: null })
+    const newest = release('Second')
+    git(source, 'push', '-q', '--force', published, '--all')
+    // Whichever is first to move a branch it fetched takes half a second over it.
+    fs.writeFileSync(path.join(repo, '.git/hooks/reference-transaction'), '#!/bin/sh\n[ "$1" = prepared ] && grep -q "origin/main\\|signed" && sleep 0.5\nexit 0\n', { mode: 0o755 })
+    expect(await Promise.all([look(), look()])).toMatchObject([{ target: newest }, { target: newest }])
+  } finally {
+    trust.keys = keys
+  }
+})
+
 test('a hub installed with git takes a version in which only the app is new and runs on; one in which the hub is new restarts it', async () => {
   const { initHub } = await import('../src/config.ts')
   const t = await startTestHub()

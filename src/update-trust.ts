@@ -13,7 +13,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { git } from './git.ts'
+import { fetchFor, git } from './git.ts'
 
 // Public halves, base64 of the 32 bytes. spare: null until it is made.
 export type Pair = { pair: number; key: string; spare: string | null }
@@ -85,10 +85,11 @@ const fetched = (repo: string, ref = SIGNED): Files => async (name) => {
   return size > TEXT_MAX ? '' : `${await git(repo, ['cat-file', 'blob', `${ref}:${name}`])}\n`
 }
 
-/** Fetches the signatures the remote has. `there`: whether it has their branch. Throws when it cannot be asked now. */
-export async function signedVersion(repo: string, remote: string, there: boolean, built: Pair): Promise<Signed | 'missing' | 'wrong'> {
-  if (!there) return 'missing'
-  await git(repo, ['fetch', '--quiet', '--no-tags', remote, `+refs/heads/${SIGNED_BRANCH}:${SIGNED}`], 60_000)
+/** Fetches the signatures the remote has. `at`: where their branch stands there, if it has one. Throws when it cannot be asked now. */
+export async function signedVersion(repo: string, remote: string, at: string | undefined, built: Pair): Promise<Signed | 'missing' | 'wrong'> {
+  if (!at) return 'missing'
+  const here = async () => (await git(repo, ['rev-parse', '--verify', '--quiet', SIGNED]).catch(() => '')) === at
+  await fetchFor(here, repo, [remote, `+refs/heads/${SIGNED_BRANCH}:${SIGNED}`], 60_000)
   return readVersion(fetched(repo), built)
 }
 

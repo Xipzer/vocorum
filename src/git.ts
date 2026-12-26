@@ -39,6 +39,20 @@ export function withOwnGit(PATH: string, home = os.homedir()): string {
 }
 export const git = (repo: string, args: string[], timeout = 60_000) => run('git', args, repo, timeout).then((out) => out.trim())
 
+/** Fetches what `here` asks for. The hub and its updater, a process of its own, can look for a new version at one moment: git
+ *  lets one of them move the branch and fails the other, for which it is there a moment later. */
+export async function fetchFor(here: () => Promise<boolean>, repo: string, args: string[], timeout: number) {
+  try {
+    await git(repo, ['fetch', '--quiet', '--no-tags', ...args], timeout)
+  } catch (error) {
+    const until = performance.now() + 2000
+    while (!(await here())) {
+      if (performance.now() > until) throw error
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+}
+
 // Commits as releases, newest first: git log's own arguments say which.
 export async function history(repo: string, ...range: string[]): Promise<Release[]> {
   // Both update sources ask for a two-dot range. Notes and tests can travel
