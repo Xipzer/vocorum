@@ -112,7 +112,8 @@ const watch = (slow: number) => {
       if (judged && Math.abs(is - was) > 0.6 && !(waited.has(name) && is > 0)) line.snaps.push(`${name} ${was.toFixed(2)} to ${is.toFixed(2)}`)
     }
     // From a tenth of its way to nine tenths, coming or going: shorter than this the eye sees no move, only that it is there.
-    const t = performance.now()
+    // By the page's own time, which its moves go by: a frame held back a little makes a whole move look short by the clock.
+    const t = drawn() / slow
     for (const name of MOVES) {
       const v = Math.max(0, ...PARTS[name]!().map(along)), w = way[name] ??= { up: v > 0.5, out: t }
       const rest = w.up ? v >= 0.9 : v <= 0.1, there = w.up ? v <= 0.1 : v >= 0.9
