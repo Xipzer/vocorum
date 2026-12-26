@@ -159,9 +159,11 @@ function useRowBusy(id: string, watched: boolean) {
 
 // A row never needs the contents of tools or reasoning. Only fall back to
 // those subscriptions on hubs that don't publish the compact activity fact.
+// No summary at all is not such a hub: there is none before the overview is in,
+// nor of a thread long at rest, and the hub publishes one as its agent starts.
 export function useRowState(id: string, session: SessionSummary | undefined, state = session?.state): SessionState {
   const active = session?.activity
-  const fallback = useRowBusy(active?.source === 'agent' ? '' : id, !active)
+  const fallback = useRowBusy(active?.source === 'agent' ? '' : id, Boolean(session) && !active)
   const form = useFormWaits(id)
   const now = activityState(state, active?.source === 'agent' ? active.working : fallback)
   // A form its agent left beside it waits for him as a question does; a run and a failure say more.

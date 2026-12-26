@@ -24,7 +24,8 @@ const kindOf = (path: string) =>
             : /^\/client\/threads\/\d+\/jobs/.test(path) ? 'jobs'
               : path.startsWith('/client/') ? path.replace(/\d{6,}/g, ':id') : null
 
-async function device(p: Page) {
+/** `from`: what the page gets in place of a frame of the hub. */
+async function device(p: Page, from?: (raw: string) => string) {
   const calls: Call[] = []
   const open = new Map<Request, Call>()
   const t0 = Date.now()
@@ -45,13 +46,20 @@ async function device(p: Page) {
   p.on('requestfinished', r => void done(r))
   p.on('requestfailed', r => void done(r))
   let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, hellos = 0, helloAt = 0
+  // The threads whose run the page says it shows, each time it says so.
+  const watched: string[][] = []
   await p.routeWebSocket('**/client/events', async client => {
     await gate
     const server = client.connectToServer()
     cut = async () => { await Promise.all([client.close({ code: 1000 }), server.close({ code: 1000 })]) }
+    client.onMessage(raw => {
+      const said = JSON.parse(String(raw)) as { op?: string; d?: { live?: string[] } }
+      if (said.op === 'focus' && said.d?.live) watched.push(said.d.live)
+      server.send(raw)
+    })
     server.onMessage(raw => {
       if (String(raw).startsWith('{"t":"HELLO"')) { hellos++; helloAt = Date.now() }
-      client.send(raw)
+      client.send(from ? from(String(raw)) : raw)
     })
   })
   const now = () => Date.now() - t0
@@ -65,7 +73,7 @@ async function device(p: Page) {
     }
   }
   return {
-    calls, now, quiet, hellos: () => hellos, helloAt: () => helloAt,
+    calls, now, quiet, watched, hellos: () => hellos, helloAt: () => helloAt,
     sleep: async () => { gate = new Promise<void>(r => { resume = r }); await cut() },
     wake: () => resume(),
   }
@@ -297,3 +305,98 @@ test.skipIf(!ready)('a live run that changed in the gap is shown from the focus 
   console.log('LIVE', JSON.stringify(steps))
   expect(steps.map(s => s.liveReads)).toEqual([0, 0, 0, 0])
 }, 120_000)
+
+const working = (p: Page, id: string) => p.locator(`.sidebar [data-nav="${id}"]`).evaluate((el) => /working/i.test(el.getAttribute('aria-description') ?? ''))
+let runs = 0
+/** An agent's run in a thread, as its machine's bot reports it. */
+function runIn(id: string) {
+  const run = `row-run-${++runs}`
+  let seq = runs * 1000
+  const put = async (body: Record<string, unknown>) => {
+    const r = await fetch(`${f.hub.localUrl}/hub/live/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ seq: ++seq, run, ...body }) })
+    expect(r.status).toBe(200)
+  }
+  return { start: () => put({ reasoning: { block: 'b1', offset: 0, text: 'A thought' }, tools: [] }), end: () => put({ reasoning: null, tools: [] }) }
+}
+
+// The hub answers for the runs of 20 threads at the most, and a page reads the others it watches one by one. A list
+// holds many more, long at rest, of which the hub has no summary: a row of one watched its run all the same.
+test.skipIf(!ready)('a long list watches no run and reads none, at the start or after a reconnect, and shows at once who starts', async () => {
+  const listed: string[] = []
+  for (let i = 0; i < 70; i++) {
+    const th = await f.demo.kimaki.threads.create({ name: `Long list ${String(i).padStart(2, '0')}` })
+    await th.send(`Long list ${i}`)
+    listed.push(th.id)
+  }
+  // As after a start of the hub, which works out no summary of a thread this old.
+  await waitFor(() => listed.every(id => f.hub.sessions.summaryOf(id)))
+  await f.hub.events.flush()
+  const sessions = f.hub.sessions as unknown as Record<'summaries' | 'published', Map<string, unknown>>
+  for (const id of listed) for (const kept of [sessions.summaries, sessions.published]) kept.delete(id)
+  // A chat of its own: a page closed before this one may still stand on the hub, in WebKit, at the chat it showed.
+  const beside = await f.demo.kimaki.threads.create({ name: 'Beside the long list' })
+  await beside.send('Open here')
+  const open = beside.id, [first, second] = [listed.at(-1)!, listed.at(-2)!], one = runIn(first), two = runIn(second)
+  const p = await f.page('desktop')
+  const d = await device(p)
+  const reads = () => d.calls.filter(c => c.kind === 'live').map(c => /\/(\d+)\/live$/.exec(c.path)![1]!).filter(id => id !== open)
+  const others = () => [...new Set(d.watched.flat())].filter(id => id !== open)
+  try {
+    await f.go(p, `#/c/${open}`)
+    await p.locator('.messages .message').first().waitFor()
+    expect(await p.locator('.sidebar [data-nav]').evaluateAll((rows, ids) => rows.filter(r => ids.includes((r as HTMLElement).dataset.nav!)).length, listed)).toBe(70)
+    // Past the two seconds a page waits for what the hub's answer leaves out.
+    await p.waitForTimeout(3000)
+    expect([others(), reads()]).toEqual([[], []])
+    expect(d.watched.at(-1)).toEqual([open])
+    expect(await working(p, first)).toBe(false)
+    await one.start()
+    await expect.poll(() => working(p, first)).toBe(true)
+    await d.sleep()
+    await waitFor(() => !f.hub.events.connections().some(c => c.userId === f.owner && c.channelId === open))
+    await one.end()
+    await two.start()
+    const hellos = d.hellos()
+    d.wake()
+    await waitFor(() => d.hellos() > hellos)
+    await expect.poll(() => working(p, second)).toBe(true)
+    await expect.poll(() => working(p, first)).toBe(false)
+    await p.waitForTimeout(3000)
+    expect([others(), reads()]).toEqual([[], []])
+    await two.end()
+    await expect.poll(() => working(p, second)).toBe(false)
+  } finally {
+    await p.context().close()
+  }
+}, 120_000)
+
+test.skipIf(!ready)('with a hub of before, whose summaries say nothing of activity, a row still shows a run it watches', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Older hub' })
+  await th.send('An older hub')
+  await waitFor(() => Boolean(f.hub.sessions.summaryOf(th.id)))
+  const p = await f.page('desktop'), run = runIn(th.id)
+  // The summary carries no activity: what says that the agent works is the run itself. This thread's alone, for the hub
+  // answers for 20 of those a page watches, and there are more here by now.
+  const d = await device(p, raw => {
+    const frame = JSON.parse(raw) as { t: string; d?: { id?: string; activity?: unknown } }
+    if (frame.t !== 'SESSION_STATE' || frame.d?.id !== th.id) return raw
+    delete frame.d.activity
+    return JSON.stringify(frame)
+  })
+  await p.route('**/client/overview', async route => {
+    const response = await route.fetch(), body = await response.json() as { sessions: { id: string; activity?: unknown }[] }
+    for (const s of body.sessions) if (s.id === th.id) delete s.activity
+    await route.fulfill({ response, json: body })
+  })
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await expect.poll(() => d.watched.at(-1) ?? []).toContain(th.id)
+    expect(await working(p, th.id)).toBe(false)
+    await run.start()
+    await expect.poll(() => working(p, th.id)).toBe(true)
+    await run.end()
+    await expect.poll(() => working(p, th.id)).toBe(false)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
