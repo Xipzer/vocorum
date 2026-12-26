@@ -42,6 +42,8 @@ for (const [name, size] of [['an iPad', { width: 1376, height: 1032 }], ['a phon
         const tile = p.locator(`#m-${rows[what]} .video-attachment`)
         await tile.locator('.video-expand').waitFor()
         await tile.scrollIntoViewIfNeeded()
+        // The Workspace's mark for the same, not the one that leaves for the browser.
+        expect(await tile.locator('.video-expand path').first().getAttribute('d')).toMatch(/^M4\.5 9\.5v-5h5/)
         const look = () => tile.evaluate((el) => {
           const t = el.getBoundingClientRect(), b = el.querySelector('.video-expand')!.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
           const button = (x: number, y: number) => Boolean(document.elementFromPoint(x, y)?.closest('.video-expand'))

@@ -1578,8 +1578,8 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
       {shown ? <InlineVideo src={src} poster={ownStill ?? (src === a.url || src.startsWith('blob:') ? undefined : posterOf(a.url))} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
       {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} making={making} />}
       {shown ? (
-        <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
-          <Icon name="external" />
+        <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open full screen">
+          <Icon name="expand" />
         </button>
       ) : (
         <button className="spoiler-cover" onClick={() => setShown(true)} aria-label="Show spoiler">
