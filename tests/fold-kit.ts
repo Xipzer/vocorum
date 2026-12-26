@@ -268,6 +268,20 @@ export async function signedContext(context: BrowserContext, cookie: string, ori
   await context.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
 }
 
+// A run that a test says over a socket of its own is not on the hub, and an overview the page asks for after it (it reads
+// everything again once it is greeted) would take the run back. The overview says it too then, as a real hub's does.
+export async function saidRuns(page: Page) {
+  const runs = new Map<string, { id: string }>()
+  await page.route('**/client/overview*', async (route) => {
+    // A page closed meanwhile has nothing left to answer.
+    const response = await route.fetch().catch(() => null)
+    const body: { sessions: Array<{ id: string }> } | null = await response?.json().catch(() => null)
+    if (!response || !body) return route.abort().catch(() => {})
+    await route.fulfill({ response, json: { ...body, sessions: [...body.sessions.filter((s) => !runs.has(s.id)), ...runs.values()] } }).catch(() => {})
+  })
+  return <T extends { id: string }>(run: T) => { runs.set(run.id, run); return run }
+}
+
 // With motion reduced a jump or a glide is one cut, and what goes wrong on the way is never seen: a finger that
 // ended the glide of Jump to present for good stayed hidden in every test of it. A page that is jumped,
 // glided or drawn by a finger without motion on tells of it, and the file fails as it ends (stop).

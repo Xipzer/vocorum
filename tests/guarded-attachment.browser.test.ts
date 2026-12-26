@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, saidRuns, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -24,9 +24,10 @@ for (const change of [
       const posts: Post[] = []
       await rewriteState(p, s => ({ ...s, features: ['delivery', 'message-nonce'] }))
       let busy!: () => void
+      const saysRun = await saidRuns(p)
       await p.routeWebSocket('**/client/events', ws => {
         ws.send(JSON.stringify({ t: 'HELLO', s: 0, d: {} }))
-        busy = () => ws.send(JSON.stringify({ t: 'SESSION_STATE', s: 1, d: { id, state: 'busy', sendChoice: true, runStartedAt: Date.now() } }))
+        busy = () => ws.send(JSON.stringify({ t: 'SESSION_STATE', s: 1, d: saysRun({ id, state: 'busy', sendChoice: true, runStartedAt: Date.now() }) }))
       })
       await p.route(`**/client/channels/${id}/messages`, async route => {
         if (route.request().method() !== 'POST') return route.fallback()

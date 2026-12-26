@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, engine, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, IOS_APP_FEATURES, saidRuns, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let alex: string
@@ -137,8 +137,9 @@ async function lineOf(p: Page) {
   const id = f.demo.website.id
   let now: Says = {}, run = 0
   let seq = 0, emit!: (t: string, d: object) => void
+  const saysRun = await saidRuns(p)
   await p.routeWebSocket('**/client/events', (ws) => {
-    emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+    emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d: t === 'SESSION_STATE' ? saysRun(d as { id: string }) : d }))
     emit('HELLO', {})
   })
   await p.route('**/client/threads/*/queue', (route) => route.fulfill({ json: list(now.queued ?? 0) }))

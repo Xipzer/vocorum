@@ -2,7 +2,7 @@
 // while the old channel's exit is still on screen.
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, saidRuns, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 const people: string[] = []
@@ -26,8 +26,9 @@ for (const mode of ['desktop', 'phone app', 'reduced', 'app setting'] as const) 
       await p.emulateMedia({ reducedMotion: mode === 'reduced' ? 'reduce' : 'no-preference' })
       const id = f.demo.website.id
       let seq = 0, emit!: (t: string, d: object) => void
+      const saysRun = await saidRuns(p)
       await p.routeWebSocket('**/client/events', ws => {
-        emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+        emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d: t === 'SESSION_STATE' ? saysRun(d as { id: string }) : d }))
         emit('HELLO', {})
       })
       await f.go(p, `#/c/${id}`)
@@ -116,8 +117,9 @@ test.skipIf(!behaviour)('who types and who works are said apart, and he is never
     try {
       const id = f.demo.website.id
       let seq = 0, emit!: (t: string, d: object) => void
+      const saysRun = await saidRuns(p)
       await p.routeWebSocket('**/client/events', ws => {
-        emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+        emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d: t === 'SESSION_STATE' ? saysRun(d as { id: string }) : d }))
         emit('HELLO', {})
       })
       await f.go(p, `#/c/${id}`)
