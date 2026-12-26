@@ -17,6 +17,7 @@ import type { SessionState, SessionSummary } from './api.ts'
 import { useFormWaits } from './open-forms.ts'
 import { lastRun } from './run-clock.ts'
 import { authorName, machineOf, store, useAgentName, userById, useStore } from './store.ts'
+import { every } from './seconds.ts'
 
 // After a bot's typing lapses, how long it still counts, for a signal that comes late.
 export const TYPING_GRACE_MS = 8000
@@ -43,15 +44,15 @@ function useTypers(channelId: string) {
   // Typing has its own listeners in the store, by channel, not the store's own.
   const subscribe = useCallback((listener: () => void) => {
     if (!channelId) return () => {}
-    let timer = 0
+    let stop: (() => void) | undefined
     const look = () => {
-      window.clearTimeout(timer)
-      if (typersNow(channelId)) timer = window.setTimeout(look, LOOK_MS)
+      if (typersNow(channelId)) stop ??= every(LOOK_MS, look)
+      else { stop?.(); stop = undefined }
       listener()
     }
     const off = store.onTyping(channelId, look)
     look()
-    return () => { window.clearTimeout(timer); off() }
+    return () => { stop?.(); off() }
   }, [channelId])
   const ids = useSyncExternalStore(subscribe, () => (channelId ? typersNow(channelId) : ''))
   const users = useStore((d) => d.state?.users)
@@ -142,17 +143,20 @@ function rowWork(id: string) {
 function useRowBusy(id: string, watched: boolean) {
   const subscribe = useCallback((listener: () => void) => {
     if (!id) return () => {}
-    let timer = 0
+    let timer = 0, stop: (() => void) | undefined
     const look = () => {
       window.clearTimeout(timer)
       const { busy, left } = rowWork(id)
       sawRun(id, busy, isClocked(store.data.sessions[id]))
-      if (left) timer = window.setTimeout(look, Math.min(LOOK_MS, left + 20))
+      if (left) stop ??= every(LOOK_MS, look)
+      else { stop?.(); stop = undefined }
+      // Its end comes before the clock's next step.
+      if (left && left < LOOK_MS) timer = window.setTimeout(look, left + 20)
       listener()
     }
     const off = [store.onSession(id, look), store.onTyping(id, look), ...(watched ? [watchLive(id, look)] : [])]
     look()
-    return () => { window.clearTimeout(timer); for (const end of off) end() }
+    return () => { window.clearTimeout(timer); stop?.(); for (const end of off) end() }
   }, [id, watched])
   return useSyncExternalStore(subscribe, () => id !== '' && rowWork(id).busy)
 }
