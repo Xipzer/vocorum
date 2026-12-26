@@ -14,19 +14,19 @@ export type Theme = string
 export type ThemeInfo = { id: Theme; label: string; chat: string; light: boolean }
 export type GradientInfo = { id: string; label: string; swatch: string; base: Theme | null }
 
-// Discord's row order, ours first. A label is the theme's own word.
-const ORDER: Array<{ id: Theme; label: string; light?: boolean }> = [
-  { id: 'vocorum', label: 'Vocorum' },
-  { id: 'light', label: 'Light', light: true },
-  { id: 'ash', label: 'Ash' },
-  { id: 'dark', label: 'Dark' },
-  { id: 'onyx', label: 'Onyx' },
+// Discord's row order, ours first. A label is the theme's own word. The browser's bar takes the theme's frame, its sheet's
+// --theme-color, named here too: a start then knows its theme without a walk through the thousands of rules of the sheets.
+const ORDER: Array<{ id: Theme; label: string; bar: string; light?: boolean }> = [
+  { id: 'vocorum', label: 'Vocorum', bar: '#060608' },
+  { id: 'light', label: 'Light', bar: '#f3f3f4', light: true },
+  { id: 'ash', label: 'Ash', bar: '#2c2d32' },
+  { id: 'dark', label: 'Dark', bar: '#121214' },
+  { id: 'onyx', label: 'Onyx', bar: '#000000' },
 ]
-// Ours is the base sheet, not a data-theme rule: its swatch and its browser-bar colour are named here.
+// Ours is the base sheet, not a data-theme rule: its swatch is named here.
 const BUILT_IN: Record<string, Omit<ThemeInfo, 'id' | 'label' | 'light'>> = {
   vocorum: { chat: '#0d0d10' },
 }
-const BAR: Record<string, string> = { vocorum: '#060608' }
 /** What a device with no saved theme shows: Discord's own default on its desktop and phone apps. */
 export const DEFAULT_THEME: Theme = 'dark'
 /** Names a theme had before: what was stored or typed under them is the theme they became. */
@@ -88,15 +88,15 @@ export function gradients(): GradientInfo[] {
   }))
 }
 
-const has = (id: string | null): id is string => Boolean(id) && themes().some((t) => t.id === id)
+const has = (id: string | null): id is string => ORDER.some((t) => t.id === id)
 /** The theme he chose (a dark one while "Same as device" is on and the device is light). */
 export function savedTheme(): Theme {
   const stored = localStorage.getItem('theme')
   const saved = themeId(stored)
   if (saved !== stored && saved) localStorage.setItem('theme', saved)
-  return has(saved) ? saved : has(DEFAULT_THEME) ? DEFAULT_THEME : 'vocorum'
+  return has(saved) ? saved : DEFAULT_THEME
 }
-export const sameAsDevice = () => localStorage.getItem('themeAuto') === 'on' && has('light')
+export const sameAsDevice = () => localStorage.getItem('themeAuto') === 'on'
 export function savedGradient(): string | null {
   const saved = localStorage.getItem('themeGradient')
   return saved && scan().gradients.has(saved) ? saved : null
@@ -134,9 +134,7 @@ function show() {
   const gradient = savedGradient()
   if (gradient) root.dataset['themeGradient'] = gradient
   else delete root.dataset['themeGradient']
-  // The browser's bar takes the theme's frame: its own --theme-color where the sheet names one.
-  const bar = BAR[theme] ?? (scan().themes.get(theme)?.getPropertyValue('--theme-color').trim() || scan().themes.get(theme)?.getPropertyValue('--bg-1').trim())
-  if (bar) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', ORDER.find((t) => t.id === theme)!.bar)
   for (const notify of listeners) notify()
 }
 
