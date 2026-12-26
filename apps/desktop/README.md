@@ -40,6 +40,9 @@ hub serves, so every screen looks the same as in the browser.
   frees it entirely; only the tray icon and that connection stay (a few MB).
   The hub sends `NOTIFY` events under the same rules as Web Push, and the app
   shows them as system notifications.
+  An alert that names the picture of who wrote it (`picture`, a path of the hub
+  under `/client/`) shows it round beside the words. It waits at most 1.5 seconds
+  for it (`src-tauri/src/alert_picture.rs`).
 - **Native bits:** system notifications, the microphone for voice notes (asked
   for only while recording), the system file picker, a tray icon, and an
   optional "Open at login" in the tray menu.

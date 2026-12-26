@@ -2,6 +2,7 @@
 // after the program's file, "vocorum-app", and never says which app of the desktop they belong to, so its icon was missing.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -21,6 +22,8 @@ pub struct Alert {
   pub place: (String, String),
   /// The hub, the chat and the message a press opens.
   pub opens: Option<(String, String, Option<String>)>,
+  /// A file with the picture of who wrote (alert_picture.rs).
+  pub picture: Option<PathBuf>,
 }
 
 enum Ask {
@@ -121,11 +124,11 @@ fn words(app_name: &str, before: u32, alert: &Alert, markup: bool, loose: bool) 
   let hints = VariantDict::new(None);
   hints.insert("desktop-entry", app_name);
   hints.insert("category", "im.received");
-  if loose {
-    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")) {
-      let (width, height) = (icon.width() as i32, icon.height() as i32);
-      hints.insert("image-data", (width, height, width * 4, true, 8i32, 4i32, icon.rgba().to_vec()));
-    }
+  let picture = alert.picture.as_ref().and_then(|file| tauri::image::Image::from_path(file).ok());
+  let icon = || tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")).ok().filter(|_| loose);
+  if let Some(image) = picture.or_else(icon) {
+    let (width, height) = (image.width() as i32, image.height() as i32);
+    hints.insert("image-data", (width, height, width * 4, true, 8i32, 4i32, image.rgba().to_vec()));
   }
   // Only a desktop that reads markup there takes a "<" for one.
   let body = if markup { alert.body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") } else { alert.body.clone() };
@@ -155,5 +158,24 @@ mod tests {
     let hints = VariantDict::new(Some(&words("Vocorum", 0, &Alert::default(), false, true).child_value(6)));
     let icon = hints.lookup_value("image-data", None).unwrap();
     assert_eq!((icon.type_().as_str(), icon.child_value(6).n_children()), ("(iiibiiay)", 128 * 128 * 4));
+  }
+
+  #[test]
+  fn the_picture_of_who_wrote_goes_with_the_alert_and_the_icon_without_one() {
+    let folder = crate::kept::tests::Folder::new("desk-picture");
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let file = folder.0.join("a.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 128])).save(&file).unwrap();
+    let image = |picture: &std::path::Path, loose| {
+      let alert = Alert { picture: Some(picture.into()), ..Default::default() };
+      VariantDict::new(Some(&words("Vocorum", 0, &alert, false, loose).child_value(6))).lookup_value("image-data", None)
+    };
+    for loose in [false, true] {
+      let said = image(&file, loose).unwrap();
+      assert_eq!(said.get::<(i32, i32, i32, bool, i32, i32, Vec<u8>)>(), Some((2, 2, 8, true, 8, 4, [1, 2, 3, 128].repeat(4))));
+    }
+    // Gone meanwhile.
+    let gone = folder.0.join("b.png");
+    assert!(image(&gone, false).is_none() && image(&gone, true).is_some());
   }
 }

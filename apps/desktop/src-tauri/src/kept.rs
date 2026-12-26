@@ -51,8 +51,13 @@ fn sum(parts: &[&[u8]]) -> [u8; SUM] {
   sum.finalize().into()
 }
 
+/// Says neither the pairing nor the address.
+pub fn key(pairing: &str, address: &str) -> String {
+  sum(&[pairing.as_bytes(), address.as_bytes()]).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn name(pairing: &str, address: &str) -> String {
-  let sum: String = sum(&[pairing.as_bytes(), address.as_bytes()]).iter().map(|b| format!("{b:02x}")).collect();
+  let sum = key(pairing, address);
   page_of(address).map_or(format!("kit-{sum}"), |id| format!("w-{id}-{sum}"))
 }
 
@@ -112,16 +117,28 @@ impl Kept {
   }
 
   pub fn keep(&self, pairing: &str, address: &str, copy: &Copy) {
-    let Some(dir) = self.dir.as_ref().filter(|_| !copy.body.is_empty() && copy.body.len() <= ONE) else { return };
     let name = name(pairing, address);
-    let Some(file) = pack(&name, copy) else { return };
+    if let Some(file) = Some(copy).filter(|copy| !copy.body.is_empty() && copy.body.len() <= ONE).and_then(|copy| pack(&name, copy)) {
+      self.write(pairing, &name, &file);
+    }
+  }
+
+  /// A file that is here under this name (`write`).
+  #[cfg(desktop)]
+  pub fn file(&self, name: &str) -> Option<PathBuf> {
+    self.dir.as_ref().map(|dir| dir.join(name)).filter(|file| file.is_file())
+  }
+
+  /// `file` as it is, under a name made with `key`.
+  pub fn write(&self, pairing: &str, name: &str, file: &[u8]) {
+    let Some(dir) = &self.dir else { return };
     let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
     if left.iter().any(|one| one == pairing) {
       return;
     }
-    let written = own_folder(dir).map_err(|e| e.to_string()).and_then(|()| crate::secrets::write_private(&dir.join(&name), &file));
+    let written = own_folder(dir).map_err(|e| e.to_string()).and_then(|()| crate::secrets::write_private(&dir.join(name), file));
     if let Err(error) = written {
-      eprintln!("[vocorum] a part of a page was not kept: {error}");
+      eprintln!("[vocorum] a file of the hub was not kept: {error}");
     }
     self.sweep();
   }

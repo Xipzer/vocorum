@@ -44,6 +44,8 @@ struct Inner {
   pieces: bool,
   piece_id: u64,
   shown: Shown,
+  #[cfg(desktop)]
+  turns: Turns,
   outage: Outage,
   /// Told when a connection ends, or the hub takes nothing.
   lost: Arc<Notify>,
@@ -57,6 +59,23 @@ impl Inner {
     let made = self.outbox.take().is_some();
     self.asks = None;
     (std::mem::take(&mut self.connected), made)
+  }
+
+  /// Where he is, as the hub hears it.
+  fn focus(&self) -> Value {
+    let mut focus = self.focus.clone().unwrap_or_else(|| json!({ "channel_id": null, "visible": true }));
+    if self.hidden || self.away || self.page.is_none() {
+      focus["visible"] = json!(false);
+    }
+    focus
+  }
+
+  /// He has the chat of this alert before him.
+  #[cfg(desktop)]
+  fn reads(&self, alert: &Value) -> bool {
+    let focus = self.focus();
+    let chat = |of: &Value| of.get("channel_id").and_then(Value::as_str).map(str::to_string);
+    reads(&focus) && chat(alert).is_some_and(|here| chat(&focus) == Some(here))
   }
 }
 
@@ -89,6 +108,35 @@ impl Shown {
     ids.retain(|id| !self.0.contains(id));
     ids.extend(self.0.iter().cloned());
     ids.split_off(ids.len().saturating_sub(Self::MOST))
+  }
+}
+
+/// Alerts are shown in the order they came, also when one waits for its picture: "Missed call" takes the place of the call.
+#[cfg(desktop)]
+#[derive(Default)]
+struct Turns(Option<oneshot::Receiver<()>>);
+
+/// Over when it is dropped.
+#[cfg(desktop)]
+struct Turn {
+  before: Option<oneshot::Receiver<()>>,
+  _over: oneshot::Sender<()>,
+}
+
+#[cfg(desktop)]
+impl Turns {
+  fn next(&mut self) -> Turn {
+    let (over, after) = oneshot::channel();
+    Turn { before: self.0.replace(after), _over: over }
+  }
+}
+
+#[cfg(desktop)]
+impl Turn {
+  async fn comes(&mut self) {
+    if let Some(before) = self.before.take() {
+      let _ = before.await;
+    }
   }
 }
 
@@ -216,6 +264,11 @@ impl Events {
   pub async fn set_focus(&self, home: &Home, focus: Value) {
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = home;
+    // First: an alert that still waits for its picture then sees that its chat is read.
+    let mut inner = self.0.lock().await;
+    inner.focus = Some(focus.clone());
+    send_focus(&inner);
+    drop(inner);
     #[cfg(any(windows, target_os = "linux"))]
     if reads(&focus) {
       if let Some(channel) = focus.get("channel_id").and_then(Value::as_str) {
@@ -225,9 +278,22 @@ impl Events {
         crate::desk_alerts::clear(toast_group(home.id(), channel));
       }
     }
-    let mut inner = self.0.lock().await;
-    inner.focus = Some(focus);
-    send_focus(&inner);
+  }
+
+  /// Shows an alert with its picture, if that comes in time. None in its turn, if he has opened its chat meanwhile, turned
+  /// alerts off here, or this device has left the hub.
+  #[cfg(desktop)]
+  async fn alert(self, home: Home, d: Value, mut turn: Turn, read: bool) {
+    let pairing = || home.signed_in().map(|hub| hub.config.pairing());
+    let was = pairing();
+    let picture = crate::alert_picture::of(&home, &d).await;
+    turn.comes().await;
+    // Held until it is shown: what opening the chat takes away comes after it.
+    let inner = self.0.lock().await;
+    if (inner.reads(&d) && !read) || !alerts(&home.dir) || pairing() != was {
+      return;
+    }
+    notify(&home, d, picture);
   }
 
   /// The chat this focus brings into view, if it was not in view before.
@@ -459,6 +525,8 @@ impl Events {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);
       let id = d.get("alert_id").and_then(Value::as_str).filter(|id| !id.is_empty());
       let new = alerts(&home.dir) && id.is_none_or(|id| inner.shown.add(id));
+      #[cfg(desktop)]
+      let (turn, read) = (new.then(|| inner.turns.next()), inner.reads(&d));
       drop(inner);
       #[cfg(target_os = "ios")]
       let new = new && match id {
@@ -467,7 +535,13 @@ impl Events {
       };
       if new {
         crate::hubs::alerted(home);
+        #[cfg(not(desktop))]
         notify(home, d);
+      }
+      // Beside the stream, which goes on meanwhile.
+      #[cfg(desktop)]
+      if let Some(turn) = turn {
+        tauri::async_runtime::spawn(self.clone().alert(home.clone(), d, turn, read));
       }
       return;
     }
@@ -625,7 +699,7 @@ fn record_frame(path: &std::path::Path, kind: &str, size: usize, pieces: usize, 
 
 /// He has the chat before him, so its alerts have done their work. Seen beside another program, or behind a locked screen,
 /// it has not been read. An older page says only whether it is visible.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(desktop)]
 fn reads(focus: &Value) -> bool {
   let says = |key: &str| focus.get(key).and_then(Value::as_bool);
   says("visible") == Some(true) && says("front") != Some(false) && focus.get("away").is_none_or(Value::is_null)
@@ -633,14 +707,11 @@ fn reads(focus: &Value) -> bool {
 
 fn send_focus(inner: &Inner) {
   let Some(outbox) = &inner.outbox else { return };
-  let mut focus = inner.focus.clone().unwrap_or_else(|| json!({ "channel_id": null, "visible": true }));
-  if inner.hidden || inner.away || inner.page.is_none() {
-    focus["visible"] = json!(false);
-  }
-  let _ = outbox.send(json!({ "op": "focus", "d": focus }).to_string());
+  let _ = outbox.send(json!({ "op": "focus", "d": inner.focus() }).to_string());
 }
 
-fn notify(home: &Home, d: Value) {
+/// `picture`: a file with that of who wrote.
+fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::PathBuf>) {
   let app = &home.app;
   // A preview runs beside the real app, which already shows this alert.
   if crate::PREVIEW {
@@ -654,15 +725,18 @@ fn notify(home: &Home, d: Value) {
   #[cfg(windows)]
   let shown = {
     let (group, tag) = toast_place(home.id(), &d);
-    toast::show(&app.config().identifier, &title, &text("body"), &group, &tag, &press_link(home, &d).unwrap_or_default()).is_some()
+    let link = press_link(home, &d).unwrap_or_default();
+    toast::show(&app.config().identifier, &toast_xml(&title, &text("body"), &link, picture.as_deref()), &group, &tag).is_some()
   };
   #[cfg(target_os = "linux")]
   let shown = {
     let id = |key: &str| d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
-    crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.clone(), body: text("body"), place: toast_place(home.id(), &d), opens: id("channel_id").map(|chat| (home.id().to_string(), chat, id("message_id"))) });
+    crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.clone(), body: text("body"), place: toast_place(home.id(), &d), opens: id("channel_id").map(|chat| (home.id().to_string(), chat, id("message_id"))), picture });
     true
   };
-  #[cfg(not(any(windows, target_os = "linux")))]
+  #[cfg(target_os = "macos")]
+  let shown = picture.is_some_and(|picture| pictured(app, &title, &text("body"), &picture));
+  #[cfg(not(desktop))]
   let shown = false;
   if !shown {
     use tauri_plugin_notification::NotificationExt;
@@ -694,6 +768,22 @@ fn notify(home: &Home, d: Value) {
   }
 }
 
+/// The plugin takes no picture, so an alert with one goes to the library under it, as the plugin itself does it.
+#[cfg(target_os = "macos")]
+fn pictured(app: &tauri::AppHandle, title: &str, body: &str, picture: &std::path::Path) -> bool {
+  let Some(picture) = picture.to_str() else { return false };
+  let mut alert = notify_rust::Notification::new();
+  alert.summary(title).body(body).auto_icon().image_path(picture);
+  let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &app.config().identifier });
+  // It waits until macOS has it.
+  tauri::async_runtime::spawn_blocking(move || {
+    if let Err(error) = alert.show() {
+      eprintln!("[vocorum] an alert was not shown: {error}");
+    }
+  });
+  true
+}
+
 /// Pressed, an alert opens its chat at its message, however old it is and whether the app still runs. Windows opens this
 /// link (`vocorum://open/...`, lib.rs), as nothing there tells a running app which alert it was.
 #[cfg(windows)]
@@ -714,7 +804,7 @@ fn link_of(hub: Option<&str>, d: &Value) -> Option<String> {
 #[cfg(desktop)]
 pub fn say(app: &tauri::AppHandle, title: &str, body: String) {
   #[cfg(target_os = "linux")]
-  crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.into(), body, place: ("app".into(), title.into()), opens: None });
+  crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.into(), body, place: ("app".into(), title.into()), ..Default::default() });
   #[cfg(not(target_os = "linux"))]
   {
     use tauri_plugin_notification::NotificationExt;
@@ -772,6 +862,15 @@ fn toast_group(hub: &str, chat: &str) -> String {
   if hub == "own" { chat.into() } else { format!("{}-{chat}", &hub[..8]).chars().take(64).collect() }
 }
 
+/// Windows draws the picture in the place of the app's own, which stands above it by the app's name.
+#[cfg(any(windows, test))]
+fn toast_xml(title: &str, body: &str, link: &str, picture: Option<&std::path::Path>) -> String {
+  let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+  let press = if link.is_empty() { String::new() } else { format!(" activationType=\"protocol\" launch=\"{}\"", escape(link)) };
+  let picture = picture.and_then(|file| url::Url::from_file_path(file).ok()).map(|file| format!("<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>", escape(file.as_str()))).unwrap_or_default();
+  format!("<toast{press}><visual><binding template=\"ToastGeneric\">{picture}<text>{}</text><text>{}</text></binding></visual></toast>", escape(title), escape(body))
+}
+
 // Only the installed app has the app id Windows needs; the plugin covers the rest.
 #[cfg(windows)]
 mod toast {
@@ -789,20 +888,10 @@ mod toast {
     (!dev).then(|| HSTRING::from(APP_ID))
   }
 
-  fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-  }
-
-  pub fn show(identifier: &str, title: &str, body: &str, group: &str, tag: &str, link: &str) -> Option<()> {
+  pub fn show(identifier: &str, words: &str, group: &str, tag: &str) -> Option<()> {
     let id = app_id().filter(|id| *id == HSTRING::from(identifier))?;
     let xml = XmlDocument::new().ok()?;
-    xml.LoadXml(&HSTRING::from(format!(
-      "<toast{}><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
-      if link.is_empty() { String::new() } else { format!(" activationType=\"protocol\" launch=\"{}\"", escape(link)) },
-      escape(title),
-      escape(body)
-    )))
-    .ok()?;
+    xml.LoadXml(&HSTRING::from(words)).ok()?;
     let toast = ToastNotification::CreateToastNotification(&xml).ok()?;
     toast.SetGroup(&HSTRING::from(group)).ok()?;
     toast.SetTag(&HSTRING::from(tag)).ok()?;
@@ -820,7 +909,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
+  use super::{alerts, carry, link_of, oneshot, pause, pieces, place_of, rest, retry, set_alerts, still_restarting, toast_place, toast_xml, Events, Inner, Message, Notify, Outage, Shown, Turns, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY, reads};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -1019,6 +1108,47 @@ mod tests {
     for other in [json!({ "kind": "message", "channel_id": "1", "tag": "more-1", "message_id": "77" }), json!({ "kind": "needs_you", "channel_id": "1", "tag": "1", "message_id": "77" }), json!({ "kind": "call" })] {
       assert_eq!(place_of("own", &other), None);
     }
+  }
+
+  #[tokio::test]
+  async fn an_alert_with_a_picture_on_its_way_is_not_overtaken_by_the_next() {
+    let mut turns = Turns::default();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let alerts: Vec<_> = [60u64, 0, 30, 0].into_iter().enumerate().map(|(n, wait)| {
+      let (mut turn, seen) = (turns.next(), seen.clone());
+      tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        turn.comes().await;
+        seen.lock().unwrap().push(n);
+      })
+    }).collect();
+    for alert in alerts {
+      tokio::time::timeout(Duration::from_secs(5), alert).await.unwrap().unwrap();
+    }
+    assert_eq!(*seen.lock().unwrap(), [0, 1, 2, 3]);
+  }
+
+  #[test]
+  fn an_alert_is_of_the_chat_he_reads_only_while_the_window_shows_it() {
+    let alert = json!({ "channel_id": "123" });
+    let mut inner = Inner { focus: Some(json!({ "channel_id": "123", "visible": true })), page: Some(tauri::ipc::Channel::new(|_| Ok(()))), ..Default::default() };
+    assert!(inner.reads(&alert) && !inner.reads(&json!({ "channel_id": "124" })) && !inner.reads(&json!({})));
+    inner.hidden = true;
+    assert!(!inner.reads(&alert));
+    (inner.hidden, inner.away) = (false, true);
+    assert!(!inner.reads(&alert));
+    (inner.away, inner.page) = (false, None);
+    assert!(!inner.reads(&alert));
+  }
+
+  #[test]
+  fn a_toast_has_the_picture_round_beside_its_words_and_none_without_one() {
+    let bare = toast_xml("Sam & Co in #kitchen", "1 < 2", "vocorum://open/c/1", None);
+    assert_eq!(bare, "<toast activationType=\"protocol\" launch=\"vocorum://open/c/1\"><visual><binding template=\"ToastGeneric\"><text>Sam &amp; Co in #kitchen</text><text>1 &lt; 2</text></binding></visual></toast>");
+    let file = std::env::temp_dir().join("Sam & Co").join("a.png");
+    let pictured = toast_xml("Sam", "hello", "", Some(&file));
+    assert!(pictured.starts_with("<toast><visual><binding template=\"ToastGeneric\"><image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"file:///"), "{pictured}");
+    assert!(pictured.contains("/Sam%20&amp;%20Co/a.png\"/><text>Sam</text>"), "{pictured}");
   }
 
   #[test]

@@ -101,8 +101,9 @@ pub fn own(app: &AppHandle) -> Home {
 
 pub const FILMS: &str = "films";
 const PAGES: &str = "pages";
+const FACES: &str = "faces";
 /// What the app keeps of a hub's files in its cache.
-pub const CACHES: [&str; 2] = [FILMS, PAGES];
+pub const CACHES: [&str; 3] = [FILMS, PAGES, FACES];
 
 /// Each hub's lie by themselves: two hubs may have the same id for two.
 pub fn cache_folder(app: &AppHandle, what: &str, page: &str) -> Option<PathBuf> {
@@ -145,6 +146,8 @@ impl Home {
       uploads: Default::default(),
       pieces: Default::default(),
       kept: crate::kept::Kept::new(cache_folder(app, PAGES, label)),
+      #[cfg(desktop)]
+      pictures: crate::alert_picture::Pictures::new(cache_folder(app, FACES, label)),
       voice: Default::default(),
       sockets: Default::default(),
       workspace: Default::default(),
@@ -414,13 +417,18 @@ impl Home {
     }
     drop_keys(&self.dir, &hub.config);
     self.kept.leave(&hub.config.pairing());
+    #[cfg(desktop)]
+    self.pictures.leave(&hub.config.pairing());
     self.empty();
   }
 
   /// What the hub's files left in this app goes.
   pub fn empty(&self) {
     #[cfg(desktop)]
-    crate::films::forget(self);
+    {
+      crate::films::forget(self);
+      self.pictures.empty();
+    }
     crate::away::empty(self);
     #[cfg(target_os = "ios")]
     crate::photos::ready(self, Vec::new());

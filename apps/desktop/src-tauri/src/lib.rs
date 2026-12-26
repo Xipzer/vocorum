@@ -1,5 +1,7 @@
 // Vocorum's app: the web UI built into a small native shell. See README.md.
 
+#[cfg(desktop)]
+mod alert_picture;
 mod app_icons;
 mod app_icons_list;
 #[cfg(desktop)]
@@ -116,6 +118,8 @@ pub struct State {
   uploads: uploads::Uploads,
   pieces: pieces::Pieces,
   kept: Arc<kept::Kept>,
+  #[cfg(desktop)]
+  pictures: Arc<alert_picture::Pictures>,
   voice: voice::Voice,
   sockets: sockets::Sockets,
   // The hub's workspace port, when it is not the hub's own (workspace.rs); the page passes it on.
