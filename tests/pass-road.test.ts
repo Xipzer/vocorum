@@ -240,6 +240,22 @@ test.skipIf(!linux)('a line whose other end is gone is noticed in seconds, and a
   } finally { on() }
 })
 
+// His hub answers what one pass asks one after the other: what is slow there is not a line that is gone, nor for what else is asked.
+test.skipIf(!linux)('a hub that takes long is waited for: the line answers for itself, and nothing is asked twice', { timeout: 90_000 }, async () => {
+  const heard: string[] = []
+  let before: Promise<unknown> = Promise.resolve()
+  const sam = road({ ask: (_by, q) => {
+    if (q['text']) heard.push(String(q['text']))
+    const now = before.then(async () => { if (String(q['text']).startsWith('slow')) await new Promise((r) => setTimeout(r, 9_000)); return { ok: true, said: q['text'] ?? null } })
+    before = now
+    return now
+  } }), mia = road({ to: { id: await up(sam), secret: SECRET, calls: 'Mia' } })
+  await up(mia)
+  const all = await Promise.all([mia.ask({ op: 'read', text: 'slow one' }), ...[0, 1, 2, 3].map((n) => mia.ask({ op: 'give', text: `piece ${n}` }))].map((a) => a.then((x) => x['said'], (e: Error) => e.message)))
+  expect(all).toEqual(['slow one', 'piece 0', 'piece 1', 'piece 2', 'piece 3'])
+  expect(heard).toHaveLength(5)
+})
+
 test('the relay goes and comes back', { timeout: 90_000 }, async () => {
   const sam = owner(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
   await mia.ask({ op: 'read' })

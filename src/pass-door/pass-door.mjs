@@ -106,7 +106,8 @@ if (begins.role === 'owner') {
       running++
       void (async () => {
         const { op, before, text: words, id } = JSON.parse(text(await within(PATIENCE, q.read(ONE), 'too slow')))
-        const a = await hub(line.peer, { op, before, text: words, id })
+        // Whether the line stands is answered here: his hub may be busy with another question of this pass.
+        const a = op === 'there' ? { ok: true } : await hub(line.peer, { op, before, text: words, id })
         const out = bytes(a)
         await within(60_000, q.answer(out.length > ANSWER ? bytes({ ok: false, why: 'too long' }) : out), 'too slow')
         if (a?.over) setTimeout(() => line.close('over'), 200)
@@ -117,21 +118,30 @@ if (begins.role === 'owner') {
   const TWICE = new Set(['look', 'read', 'ask', 'news', 'stop'])
   let line = null, coming = null
   // The line itself notices only after most of a minute that nobody is there any more: his computer is off, or began anew. So while
-  // an answer is out, it is asked something small every few seconds.
-  const ask = async (l, q, max) => {
-    let over = false
-    const dead = (async () => {
-      for (;;) {
-        await new Promise((r) => setTimeout(r, SILENT).unref())
-        if (over) return new Promise(() => {})
-        await within(SILENT, l.ask(bytes({ op: 'look' }), ANSWER), 'dead')
-      }
-    })()
-    dead.catch(() => {})
-    try { return JSON.parse(text(await within(30_000, Promise.race([l.ask(bytes(q), max), dead]), 'away'))) } finally { over = true }
+  // answers are out, it is asked every few seconds whether it stands: once for all of them, since his side takes only so many together.
+  const watched = new WeakMap()
+  const watch = (l) => {
+    const w = watched.get(l) ?? { out: 0, dead: null }
+    watched.set(l, w)
+    w.out++
+    if (!w.dead) {
+      w.dead = (async () => {
+        for (;;) {
+          await new Promise((r) => setTimeout(r, SILENT).unref())
+          if (!w.out) { w.dead = null; return new Promise(() => {}) }
+          await within(SILENT, l.ask(bytes({ op: 'there' }), FIRST), 'dead')
+        }
+      })()
+      w.dead.catch(() => {})
+    }
+    return w
+  }
+  const ask = async (l, q, max, w) => {
+    try { return JSON.parse(text(await within(30_000, Promise.race([l.ask(bytes(q), max), ...(w ? [w.dead] : [])]), 'away'))) } finally { if (w) w.out-- }
   }
   const reach = async () => {
     const l = await within(REACHED, road.dial(begins.to), 'away')
+    // Nothing else is heard over there before this is answered, so the line is not asked meanwhile.
     const a = await ask(l, { secret: begins.secret ?? null, calls: begins.calls ?? '' }, FIRST)
     if (a?.ok !== true) { l.close('no'); throw Object.assign(new Error('refused'), { a }) }
     // From here on the other hub knows this one by its key.
@@ -143,7 +153,7 @@ if (begins.role === 'owner') {
   heard.ask = async ({ n, q }) => {
     const now = async () => {
       const l = line ?? (await (coming ??= reach().finally(() => (coming = null))))
-      try { return await ask(l, q, ANSWER) } catch (e) { l.close('no'); if (line === l) line = null; throw e }
+      try { return await ask(l, q, ANSWER, watch(l)) } catch (e) { l.close('no'); if (line === l) line = null; throw e }
     }
     // Over a dead line it was perhaps never heard. These may be asked twice, and are, once, over a new one.
     try { tell({ t: 'say', n, a: await now().catch((e) => { if (e.message !== 'dead' || !TWICE.has(q.op)) throw e; return now() }) }) }
