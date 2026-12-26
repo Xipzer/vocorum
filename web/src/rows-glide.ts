@@ -12,6 +12,9 @@ const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
 const DEEP = 5
 
 const gliding = new Set<Element>()
+/** The lists there are. One that stands in another moves its own rows: with two moving the same row, a second press on the
+ *  way had it start from where it stood before the first. */
+const lists = new Set<Element>()
 /** Where its top stands in the layout: what is on its way there, or stands in a row that is, is drawn off that place. */
 export function restTop(el: Element): number {
   let top = el.getBoundingClientRect().top
@@ -19,8 +22,10 @@ export function restTop(el: Element): number {
   return top
 }
 const drawnOff = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m42
+const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !el.matches('button, a, svg')
 
 export function rowsGlide(list: HTMLElement): () => void {
+  lists.add(list)
   // Where each stood in the list, and how far the list was scrolled.
   let stood = new Map<Element, number>(), scrolled = list.scrollTop
   // A sheet, a menu or a dialog of a row is drawn beside it in the page and lies over all of it: none of the rows. It comes and
@@ -40,7 +45,7 @@ export function rowsGlide(list: HTMLElement): () => void {
         // turned keeps its turn, which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
         if (icon || (el as HTMLElement).offsetHeight) now.set(el, el.getBoundingClientRect().top - from - by)
-        if (deep < DEEP && !el.matches('button, a, svg')) each(el, deep + 1, by)
+        if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }
     each(list, 1, 0)
@@ -87,7 +92,7 @@ export function rowsGlide(list: HTMLElement): () => void {
         if (over.has(el)) continue
         const old = was.get(el), now = stood.get(el)
         if (now === undefined) {
-          if (!el.matches('button, a, svg') && deep < DEEP) go(el, deep + 1, led, drawn)
+          if (goesIn(el, deep)) go(el, deep + 1, led, drawn)
           continue
         }
         if (old === undefined) {
@@ -97,7 +102,7 @@ export function rowsGlide(list: HTMLElement): () => void {
         const off_ = drawn + (off.get(el) ?? 0), shift = old - before + off_ - (now - scrolled), own = shift - led, moved = Math.abs(own) >= 1
         const goes = moved && Math.min(old - before, now - scrolled) < high && !holds(el)
         if (goes) run(el, [{ transform: `translateY(${own}px)` }, { transform: 'none' }])
-        if (deep < DEEP && !el.matches('button, a, svg')) go(el, deep + 1, moved && !goes ? led : shift, off_)
+        if (goesIn(el, deep)) go(el, deep + 1, moved && !goes ? led : shift, off_)
       }
     }
     go(list, 1, 0, 0)
@@ -108,6 +113,7 @@ export function rowsGlide(list: HTMLElement): () => void {
   changes.observe(list, { childList: true, characterData: true, subtree: true })
   return () => {
     away = true
+    lists.delete(list)
     changes.disconnect()
     sizes.disconnect()
     offScroll()
