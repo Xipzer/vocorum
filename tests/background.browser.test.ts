@@ -503,7 +503,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
         expect(kept(now), `${tab} ${began}`).toEqual(kept(before))
       }
       // In Today a time ends at the row's edge, as every age there: its own clock alone goes along with figures that grow.
-      expect((await leaps(p)).found.filter(({ what }) => tab !== 'Today' || /[^svg" |]/.test(what)), tab).toEqual([])
+      expect((await leaps(p)).found.filter(({ what }) => tab !== 'Today' || what.split(' | ').some((one) => one !== 'svg "" in span.tally')), tab).toEqual([])
     }
   } finally { await p.context().close() }
 }, 90_000)
