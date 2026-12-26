@@ -35,6 +35,8 @@ import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust
 import { HubStore, outsideStore } from './store.ts'
 
 process.env['PATH'] = withOwnGit(process.env['PATH'] ?? '')
+// Where this program's own code is kept once read (Node has taken it by now). What it starts would write there too.
+delete process.env['NODE_COMPILE_CACHE']
 const paths = hubPaths()
 const args = process.argv.slice(2)
 

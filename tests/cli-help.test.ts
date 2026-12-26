@@ -58,3 +58,15 @@ test('doctor output: plain names in a column, fixes underneath, a summary with r
   expect(text).toContain('1 problem to fix, 2 warnings.')
   expect(text).not.toContain('(s)')
 })
+
+test.skipIf(process.platform === 'win32')('what it starts is not told where its own code is kept once read, or every program an agent runs would write there', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-kept-code-')), said = path.join(dir, 'said'), kept = path.join(dir, 'kept')
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\necho "folder: $NODE_COMPILE_CACHE" >> '${said}'\nexit 1\n`, { mode: 0o755 })
+  try {
+    spawnSync(process.execPath, [bin, 'doctor'], { env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env['PATH']}`, VOCORUM_DIR: path.join(dir, 'state'), NODE_COMPILE_CACHE: kept } })
+    expect(new Set(fs.readFileSync(said, 'utf8').trim().split('\n'))).toEqual(new Set(['folder:']))
+    expect(fs.readdirSync(kept)).not.toHaveLength(0)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
