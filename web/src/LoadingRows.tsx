@@ -26,48 +26,6 @@ export function LoadingRows({ rows, label, className = '' }: { rows: readonly Ou
   )
 }
 
-/** The rows a list will have, by their shape; the sizes are in outlines.css.
- *  person: a picture and a name. find: a square and two lines. card: a name with lines under it.
- *  notice: a phone's notification, a face and what it says. head: a section's title.
- *  choice: a menu's row, an icon and a name. emoji: the picker's grid. tile: a grid of pictures. setting: two lines. page: a document. line: one line.
- *  entry: a dot, a name and what it did.
- *  agent: a card of the Agents menu, its dot, name, place and words. */
-export type OutlineShape = 'person' | 'find' | 'card' | 'tile' | 'setting' | 'page' | 'line' | 'choice' | 'emoji' | 'notice' | 'head' | 'entry' | 'agent'
-/** Each row's lines, as a share of its room; the first is the brighter one, a name. */
-const LINES: Record<OutlineShape, readonly (readonly number[])[]> = {
-  person: [[46], [34], [58], [40]],
-  find: [[62, 40], [44, 56], [70, 34], [52, 48]],
-  card: [[38, 88, 61], [52, 74], [44, 92, 47]],
-  tile: Array.from({ length: 9 }, () => []),
-  setting: [[36, 58], [28, 46], [42, 52]],
-  page: [[56], [94, 88, 97, 62], [36], [90, 95, 71]],
-  line: [[72]],
-  choice: [[46], [62], [38], [54]],
-  emoji: Array.from({ length: 63 }, () => []),
-  notice: [[88, 46, 72], [80, 58], [92, 34, 81], [74, 66]],
-  head: [[30]],
-  entry: [[78, 84], [56, 62], [90, 74], [64, 90]],
-  agent: [[52, 34, 88], [68, 28, 64], [44, 38, 76]],
-}
-const MARKED: readonly OutlineShape[] = ['person', 'find', 'tile', 'choice', 'emoji', 'notice', 'entry', 'agent']
-
-/** What stands in a list's place while it is read: nothing for a moment, then the outline of its rows, so
- *  that what comes takes its place and nothing moves. An empty list says so only once it was read.
- *  Without a `label` it is part of one that has it. */
-export function Outlines({ of, label, rows = LINES[of].length }: { of: OutlineShape; label?: string; rows?: number }) {
-  return (
-    <div className="loading-rows outlines" data-of={of} {...(label ? { role: 'status', 'aria-label': label } : { 'aria-hidden': true })}>
-      {label && <span className="visually-hidden">{label}</span>}
-      {Array.from({ length: rows }, (_, i) => LINES[of][i % LINES[of].length]!).map((lines, i) => (
-        <div key={i} className="outline" aria-hidden="true">
-          {MARKED.includes(of) && <i className="outline-mark" />}
-          {lines.length > 0 && <span>{lines.map((w, j) => <i key={j} className={`skeleton-bar${j ? '' : ' name'}`} style={{ width: `${w}%` }} />)}</span>}
-        </div>
-      ))}
-    </div>
-  )
-}
-
 /** The outline of a part on its way, drawn with Unread; `label` is only heard. */
 export const Outline = ({ label, className, children }: { label: string; className?: string; children: ReactNode }) => (
   <div className={className} role="status" aria-label={label}><span className="visually-hidden">{label}</span>{children}</div>

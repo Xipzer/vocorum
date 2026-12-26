@@ -165,7 +165,7 @@ for (const who of ['owner', 'device'] as const) for (const slide of [false, true
           const data = document.body.dataset
           data.started = String(document.documentElement.hasAttribute('data-stack'))
           const observe = () => {
-            const old = Array.from(document.querySelectorAll('.log-row')).filter(el => !el.textContent?.includes('Fresh '))
+            const old = Array.from(document.querySelectorAll('.log-row[data-key]')).filter(el => !el.textContent?.includes('Fresh '))
             if (!data.frames) data.first = String(old.length)
             if (old.length) data.stale = String(1 + Number(data.stale ?? 0))
             data.frames = String(Number(data.frames ?? 0) + 1)

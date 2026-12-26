@@ -10,7 +10,7 @@ import { noAgentYet } from './ConnectComputer.tsx'
 import { Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { store, THREAD_TYPES, useStore } from './store.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { refused } from './known.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { hubAway } from './writes.ts'
@@ -133,7 +133,7 @@ type Choice = 'follow' | 'on' | 'off'
 export function ChannelDiscordCopy({ state, channel }: { state: HubState; channel: Channel }) {
   const { copy, asked, lost, saving, choose, result } = useCopy(state.hub_owner === true, channel.id)
   if (!copy && lost) return <Group><Item stack label="Copy conversations to Discord" note={NOTE}>{lost}</Item></Group>
-  if (!copy) return asked ? <Group><Outlines of="setting" label="Loading this setting" /></Group> : null
+  if (!copy) return asked ? <Group><Item stack label="Copy conversations to Discord" note={NOTE}><Outlines of="way" label="Loading this setting" /></Item></Group> : null
   const thread = THREAD_TYPES.has(channel.type)
   const parent = channel.parent_id ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   // Match DiscordCopy.copies: only the direct parent can override the hub.

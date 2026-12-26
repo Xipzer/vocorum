@@ -365,7 +365,7 @@
     padding-inline: calc(var(--emoji-grid-bleed) + 1px);
     color: var(--text-muted);
   }
-  .emoji-picker .emoji-scroll > section:first-child > h4 {
+  .emoji-picker .emoji-scroll section:first-child > h4 {
     margin-top: 1px;
   }
   .emoji-picker .search {

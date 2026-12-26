@@ -38,7 +38,7 @@ test.skipIf(!behaviour)(`no short form of a message says a model's id (${engine}
   await read('the question before a delete', p.locator('.sheet-layer'))
   await p.keyboard.press('Escape')
   await p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' }).click()
-  await read('the pins', p.locator('.pin-text'))
+  await read('the pins', p.locator('.pin-text:not(.outlines *)'))
   await p.keyboard.press('Escape')
   await f.go(p, '#/inbox')
   await read('the Inbox', p.locator('.inbox-words, .cm-text, .ov-line').filter({ hasText: 'Shall I go on?' }))
@@ -46,7 +46,7 @@ test.skipIf(!behaviour)(`no short form of a message says a model's id (${engine}
   await p.keyboard.press('Control+Shift+f')
   await p.getByPlaceholder('Search messages').fill('go on')
   await p.keyboard.press('Enter')
-  await read('a hit of the search', p.locator('.snippet'))
+  await read('a hit of the search', p.locator('.snippet:not(.outlines *)'))
   // The Mentions page shows the first line alone.
   for (const [name, words] of Object.entries(seen)) {
     if (name !== 'the Inbox') expect.soft(words, name).toContain('Claude Opus 5.6 high')

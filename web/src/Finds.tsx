@@ -18,7 +18,7 @@ import { when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
-import { Outlines, type OutlineShape } from './LoadingRows.tsx'
+import { Outlines, type OutlineOf } from './Outlines.tsx'
 import { keepFrom, scrollerOf, usePlaceBack } from './list-place.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
 
@@ -158,7 +158,7 @@ export function ResultPages({ found }: { found: ReturnType<typeof useFinds> }) {
 
 // The next page is asked for a pane before the list's end comes into view, and the outlines of its rows stand there
 // meanwhile: he reads on, and presses nothing.
-export function SearchPaging({ found, of }: { found: ReturnType<typeof useFinds>; of: OutlineShape }) {
+export function SearchPaging({ found, of }: { found: ReturnType<typeof useFinds>; of: OutlineOf }) {
   const { results, total, busy, error, more, offset } = found
   const edge = useRef<HTMLDivElement>(null), next = useRef(more)
   useLayoutEffect(() => { next.current = more })
@@ -338,7 +338,7 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   }
   return (
     <div ref={body} className="panel-body finds">
-      {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} rows={kind === 'media' ? 12 : 8} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
+      {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
       {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={all && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
       <SearchPaging found={found} of={kind === 'media' ? 'tile' : 'find'} />
       {none && !error && (

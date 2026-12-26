@@ -19,7 +19,7 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
-const ROWS = '.inbox-panel .panel-body :is(.notif, .thread-row, .mention-row)'
+const ROWS = '.inbox-panel .panel-body :is(.notif, .thread-row, .mention-row):not(.outlines *)'
 const still = (p: Page) => p.evaluate(rows => {
   const first = new Map<string, number>(), moved: string[] = []
   Object.assign(window, { moved })

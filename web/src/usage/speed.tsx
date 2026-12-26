@@ -8,7 +8,7 @@ import { call } from '../api.ts'
 import { couldNotRead } from '../failure.ts'
 import { refused, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
-import { Outlines } from '../LoadingRows.tsx'
+import { Outlines } from '../Outlines.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { store } from '../store.ts'
 import { whileSeen } from '../while-seen.ts'
@@ -102,7 +102,7 @@ export function Speed() {
   return (
     <div className="sp">
       {error && <NotLoaded line={Boolean(reply)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded>}
-      {!reply ? !error && <Outlines of="line" rows={8} label="Loading the speed" /> : <>
+      {!reply ? !error && <Outlines of="quick" label="Loading the speed" /> : <>
         <p className="us-note">The last {reply.days} days</p>
         {told.map((d) => <Device key={d.name} device={d} />)}
         {!reply.devices.length && <p className="ov-empty" role="status">Nothing recorded</p>}

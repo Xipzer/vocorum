@@ -4,7 +4,7 @@
 
 import { because, couldNotRead } from './failure.ts'
 import { useEffect, useMemo, useState } from 'react'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { api, botAnswered, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
@@ -309,7 +309,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
         {categories.map(c => <option key={c.label}>{c.label}</option>)}
       </select>}
       <div className="bulk-model-list" role="radiogroup" aria-labelledby="bulk-model-list">
-        {!list && !error && <Outlines of="choice" label="Loading models" />}
+        {!list && !error && <Outlines of="model" label="Loading models" />}
         {list?.length === 0 && <div className="bulk-model-loading">No matching models</div>}
         {shown?.map((m) => (
           <button key={m.value} type="button" role="radio" aria-checked={pick?.model === m.value} className={`bulk-model-row${pick?.model === m.value ? ' on' : ''}`} onClick={() => { if (pick?.model !== m.value) void choose(m.value) }} disabled={locked}>
@@ -325,7 +325,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       <div className="field-label" id="bulk-model-level">Reasoning</div>
       <div className="bulk-levels" role="radiogroup" aria-labelledby="bulk-model-level">
         {!pick && <span className="field-description">Pick a model first.</span>}
-        {pick && !pick.levels && !pick.error && <Outlines of="line" label="Loading reasoning levels" />}
+        {pick && !pick.levels && !pick.error && <Outlines of="level" label="Loading reasoning levels" />}
         {pick?.error && <NotLoaded line retry={() => void choose(pick.model)}>{pick.error}</NotLoaded>}
         {pick?.levels?.map((l) => (
           <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`button bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>

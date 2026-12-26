@@ -171,10 +171,10 @@ export function AccountsUnread() {
       <h3 className="db-list-head" aria-hidden="true"><Unread of="Accounts 12" /></h3>
       <div className="db-card" aria-hidden="true">
         {[['Claude Max', 'ChatGPT Pro'], ['Claude Max 20x', 'API key']].map((names) => (
-          <div key={names[0]} className="db-runs"><span className="db-face"><Unread of="M" /></span><ul>
+          <div key={names[0]} className="db-runs"><span className="db-face"><span className="avatar inline shape-to-come" /></span><ul>
             {names.map((name) => (
               <li key={name} className="db-account-row"><div className="db-account">
-                <span className="db-account-mark"><Unread of="M" /></span>
+                <span className="db-account-mark"><i className="shape-to-come" style={{ width: 16, height: 16 }} /></span>
                 <span className="db-account-name"><Unread of={name} /></span>
                 <UsageBar value={null} tone="ok" className="db-account-track" />
                 <span className="db-account-num num"><Unread of="62%" /></span>

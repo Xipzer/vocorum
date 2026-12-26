@@ -120,8 +120,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await p.locator('.chat-header [aria-label="Search messages"]:visible, .search-bar:visible').first().click()
     await p.locator('.search-tab', { hasText: 'Media' }).click()
     const top = (first: string) => p.locator(first).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
-    const outline = await top('.search-panel .outlines .outline-mark')
+    const outline = await top('.search-panel .outlines .search-media-tile')
     release()
-    expect(await top('.search-media-tile')).toBe(outline)
+    expect(await top('.search-media-tile:not(.shape-to-come)')).toBe(outline)
   } finally { release(); await p.context().close() }
 }, 60_000)

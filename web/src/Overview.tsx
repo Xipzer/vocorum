@@ -24,7 +24,7 @@ import { formAsks, useOpenForms } from './open-forms.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { readFleetAgain, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { dismissForm } from './workspace-items.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { ageIn, useMessageAge } from './message-age.ts'
@@ -317,7 +317,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
       {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain}>Couldn't load the agents.</NotLoaded>}
-      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of="agent" label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
+      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of="session" label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>

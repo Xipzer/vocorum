@@ -98,7 +98,7 @@ test.skipIf(!ready)('overlapping pages consume the wire offset once and phone Ba
     const field = p.locator('.search-page-field input')
     await field.fill('Alpine')
     await p.locator('.search-panel .result', { hasText: 'Alpine 2' }).waitFor()
-    expect.soft(await p.locator('.search-panel .result').count()).toBe(3)
+    expect.soft(await p.locator('.search-panel .result:not(.outlines *)').count()).toBe(3)
     await expect.poll(() => offsets).toEqual([0, 2, 4])
     await p.locator('.search-panel .panel-back').tap()
     await field.waitFor({ state: 'detached' })

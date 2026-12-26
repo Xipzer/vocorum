@@ -22,7 +22,8 @@ import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { UnderHeader } from './panes.tsx'
-import { Outlines, Unread } from './LoadingRows.tsx'
+import { Unread } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 import { every } from './seconds.ts'
@@ -138,7 +139,7 @@ function Record({ machines }: { machines: string[] }) {
     return () => { live = false; void off() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, again])
-  if (!entries) return <div className="tm-record"><Outlines of="line" rows={6} label="Loading what ran" /></div>
+  if (!entries) return <Outlines of="ran" label="Loading what ran" />
   const failed = silent.length > 0 && <div className="tm-unread"><NotLoaded line={entries.length > 0} reads={() => setAgain((n) => n + 1)}>{silent.length === machines.length ? "Couldn't load what ran." : `Couldn't load what ran on ${silent.map(machineName).join(', ')}.`}</NotLoaded></div>
   if (failed && !entries.length) return failed
   if (!entries.length) return <Empty icon="clock" title="Nothing has run yet">Commands from the terminal are kept here, with secrets masked.</Empty>

@@ -16,7 +16,7 @@ import { useBoxRoom } from './box-room.ts'
 import { Icon, VocorumGlyph } from './icons.tsx'
 import { highlight } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { byId, RELOAD, store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
@@ -800,7 +800,7 @@ export function useSlashCommand({
         ) : focused && asking && closed !== focused.name ? (
           <div className="palette slash-choices" data-asking={asking} onMouseDown={(e) => e.preventDefault()}>
             {asking === 'waiting'
-              ? <Outlines of="choice" rows={3} label="Loading options" />
+              ? <Outlines of="option" label="Loading options" />
               : <NotLoaded line reads={askAgain}>Couldn’t load the options.</NotLoaded>}
           </div>
         ) : null

@@ -1,5 +1,5 @@
 /* Member rows are buttons: Discord's 42px rows with 4px corners, 8px in from the panel's edges. */
-button.member {
+.member {
   width: 100%;
   min-height: 42px;
   margin: 1px 8px;
@@ -20,7 +20,7 @@ button.member {
   --avatar-bg: var(--avatar-raised);
   overflow: hidden;
 }
-.member-card > button.member {
+.member-card .member {
   position: relative;
   min-height: var(--sheet-row-h);
   margin: 0;
@@ -41,7 +41,7 @@ button.member {
   min-height: var(--sheet-row-h);
   padding: 0 12px;
 }
-.member-card > button.member + button.member::before {
+.member-card .member + .member::before {
   content: '';
   position: absolute;
   left: 56px;

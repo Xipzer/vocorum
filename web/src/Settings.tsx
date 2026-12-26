@@ -15,7 +15,7 @@ import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { knownDevices, useKnown } from './known.ts'
 import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
@@ -284,7 +284,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const timer = setTimeout(() => { firstSection.current = null }, 100)
     return () => clearTimeout(timer)
   }, [])
-  const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content h3.settings-heading') ?? [])]
+  const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content h3.settings-heading:not(.outlines *)') ?? [])]
   // What scrolls the page: the dialog's body, or the full-screen layer's main column.
   const scroller = () => {
     const page = layer.current?.querySelector<HTMLElement>('.settings-content')
@@ -976,7 +976,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     <Page title="Devices">
       <Group note="A device you sign out needs a new pairing code to come back.">
         {unread && <NotLoaded line reads={reload}>{unread}</NotLoaded>}
-        {!devices && !unread && <Outlines of="setting" label="Loading your devices" />}
+        {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
         {/* As Discord: the one in his hand first, then the rest. */}
         {([['Current device', true], ['Other devices', false]] as const).map(([title, current]) => {
           const list = devices?.filter((d) => d.current === current)

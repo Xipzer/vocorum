@@ -1,7 +1,7 @@
 // Action sheet: a bottom sheet on phones (long press), a menu at the pointer on
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'

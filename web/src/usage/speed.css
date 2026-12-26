@@ -10,7 +10,6 @@
 .sp-word[data-tone='some'] { color: var(--warn-text); }
 .sp-word[data-tone='slow'] { color: var(--danger-text); }
 .sp-time { min-width: 0; font-size: 13px; color: var(--text-muted); }
-.sp .outlines[data-of='line'] { gap: 16px; margin-top: 12px; }
 /* A phone's width: the times under what they are of. */
 @container speed (max-width: 720px) {
   .sp-rows > li { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; }

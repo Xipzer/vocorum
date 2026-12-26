@@ -109,7 +109,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
     if (!el) return
     end.current = el.scrollHeight - el.scrollTop - el.clientHeight < AWAY
     const top = el.getBoundingClientRect().top, seen = []
-    for (const row of el.querySelectorAll<HTMLElement>('.log-row')) {
+    for (const row of el.querySelectorAll<HTMLElement>('.log-row[data-key]')) {
       const box = row.getBoundingClientRect()
       if (box.bottom <= top) continue
       if (box.top >= top + el.clientHeight) break
@@ -122,7 +122,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
     if (!el) return
     if (end.current) el.scrollTop = el.scrollHeight
     else {
-      const now = new Map([...el.querySelectorAll<HTMLElement>('.log-row')].map((row) => [row.dataset.key!, row]))
+      const now = new Map([...el.querySelectorAll<HTMLElement>('.log-row[data-key]')].map((row) => [row.dataset.key!, row]))
       const same = held.current.find((h) => now.get(h.key)?.dataset.at === h.at)
       if (same) el.scrollTop += now.get(same.key)!.getBoundingClientRect().top - same.top
     }
@@ -225,7 +225,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
       {failed && <NotLoaded reads={() => { for (const l of logs) l.retry?.() }}>Couldn't load the log.</NotLoaded>}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
-          {waiting && <Outline label="Loading the log" className="log-unread">{UNREAD.map((of, i) => <span key={i}><Unread of={of} /></span>)}</Outline>}
+          {waiting && <Outline label="Loading the log">{UNREAD.map((of, i) => <div key={i} className="log-row"><span className="log-at num"><Unread of="12:41:07" /></span>{several && <span className="log-source"><Unread of="Studio" /></span>}<span className="log-text"><Unread of={of} /></span></div>)}</Outline>}
           {!waiting && !rows.length && <div className="db-quiet">{problems ? 'No problems in these lines.' : 'No lines.'}</div>}
           {rows.map((r) => (
             // With another machine in it, it is another list: its lines have a name in front of them, or none.

@@ -13,7 +13,7 @@ import { UsageLimit } from '../KeyLimit.tsx'
 import { signInAt } from '../login.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
-import { Outlines } from '../LoadingRows.tsx'
+import { Outlines } from '../Outlines.tsx'
 import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
@@ -221,7 +221,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
   // What was read stays while a later look fails: only the line above it says so.
   const failed = error && <NotLoaded line={Boolean(accounts)} retry={() => setAgain((n) => n + 1)}>{error}</NotLoaded>
-  if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
+  if (!accounts) return error ? failed : <Outlines of="plan" label="Loading the limits" />
   if (accounts.length === 0)
     return <NoPlan />
   const all = placed(accounts, fleet), ordered = inOrder(all), past = pastOwnLimits(all, nameOf)

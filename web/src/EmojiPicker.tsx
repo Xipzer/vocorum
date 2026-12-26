@@ -8,7 +8,7 @@
 import { createContext, memo, type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { emojiData } from './emoji-data.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import type { Guild } from './api.ts'

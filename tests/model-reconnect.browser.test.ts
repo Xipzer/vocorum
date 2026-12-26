@@ -54,7 +54,7 @@ test.skipIf(!behaviour)('phone: a list on its way as the connection went says it
     await p.route('**/client/autocomplete', async (r) => { if (!hold) await r.fallback() })
     await f.go(p, `#/c/${ids[2]!}`)
     await chip(p).tap()
-    await sheet(p).locator('.loading-rows').waitFor()
+    await sheet(p).locator('.outlines').waitFor()
     await hub.away()
     const note = sheet(p).locator('.not-loaded')
     await note.waitFor()

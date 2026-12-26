@@ -164,6 +164,8 @@ svg.flip {
   cursor: zoom-in;
   overflow: hidden;
 }
+/* As most are, until it is read. */
+.pdf-page.coming { aspect-ratio: 595 / 842; background: none; cursor: default; }
 .pdf-page img {
   display: block;
   width: 100%;
@@ -516,7 +518,7 @@ html:not([data-desktop]) {
 .wsp-arriving[data-waiting] > .wsp-frame {
   opacity: 0;
 }
-.wsp-arriving > .outlines {
+.wsp-arriving > .page-outline {
   position: absolute;
   inset: 0;
 }

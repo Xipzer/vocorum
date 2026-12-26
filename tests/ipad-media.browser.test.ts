@@ -36,9 +36,9 @@ test.skipIf(!behaviour)('an iPad, held either way: three pictures across the pag
     await p.locator('.chat-header .chat-title:visible').first().tap()
     await p.getByRole('tab', { name: 'Media', exact: true }).tap()
     await p.locator('.outlines[data-of="tile"]').waitFor()
-    const outlines = (await boxes(p, '.outlines .outline-mark')).slice(0, 4)
+    const outlines = (await boxes(p, '.outlines .search-media-tile')).slice(0, 4)
     go()
-    await expect.poll(async () => (await boxes(p, '.search-media-tile')).length).toBe(4)
+    await expect.poll(async () => (await boxes(p, '.search-media-tile:not(.shape-to-come)')).length).toBe(4)
     expect(await boxes(p, '.search-media-tile')).toEqual(outlines)
     for (const [width, height] of [[1032, 1376], [1376, 1032]] as const) {
       await p.setViewportSize({ width, height })

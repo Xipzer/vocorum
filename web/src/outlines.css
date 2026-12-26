@@ -1,60 +1,32 @@
-/* The outlines of rows on their way (LoadingRows.tsx Outlines): each shape as high as the row that takes its
-   place. Tones and breathing are the chat's (53-offline-skeleton-gaps.css). */
-.outlines { display: flex; flex-direction: column; }
-.outline { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.outline > span { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.outline .skeleton-bar { display: block; height: 10px; margin: 0; border-radius: 5px; }
-.outline .skeleton-bar.name { height: 12px; border-radius: 6px; }
-.outline-mark { flex: none; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 2.4%); }
+/* The place of a value on its way (LoadingRows.tsx Unread): its own size, as clear as a name on its way. What is there
+   within a moment never shows it; its room is kept from the start. */
+.to-come { display: inline-block; flex: none; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); font-style: normal; line-height: inherit; vertical-align: top; white-space: nowrap; clip-path: inset(2px 0 round 4px); animation: loading-wait 1ms 200ms step-end backwards; }
+.to-come::before { content: attr(data-of); visibility: hidden; }
+:where(html:not([data-motion='reduce'])) .to-come, html:not([data-motion='reduce']) [aria-hidden] .shape-to-come { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
+/* The place of a picture. */
+[aria-hidden] .shape-to-come { flex: none; border-radius: var(--r-inline); background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 2.4%); animation: loading-wait 1ms 200ms step-end backwards; }
+[aria-hidden] .avatar.shape-to-come { border-radius: 50%; }
 
-.outlines[data-of='person'] .outline { height: 42px; margin: 1px 8px; padding: 0 8px; }
-.reactions-loading .outlines[data-of='person'] .outline { height: 40px; margin: 0; gap: 8px; border-bottom: 1px solid transparent; }
-.reactions-loading .outline-mark { width: 24px; height: 24px; }
-.member-card > .outlines[data-of='person'] .outline { height: var(--sheet-row-h); margin: 0; padding: 0 12px; }
-.outlines[data-of='find'] .outline { min-height: 52px; padding: 6px var(--r-control); }
-.outlines[data-of='find'] .outline-mark { width: 40px; height: 40px; border-radius: var(--r-control); }
-.outlines[data-of='card'] { gap: 8px; }
-.outlines[data-of='card'] .outline { padding: 12px; }
-.outlines[data-of='tile'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(104px, 30%), 1fr)); gap: var(--r-inline); padding: var(--r-inline) var(--r-control); }
-.outlines[data-of='tile'] .outline-mark { width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--r-inline); }
-.whole-page .outlines[data-of='tile'] { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--phone-gap) 8px; }
-.whole-page .outlines[data-of='tile'] .outline-mark { border-radius: 16px; }
-.outlines[data-of='setting'] .outline { min-height: 56px; padding: 8px 0; }
-.outlines[data-of='page'] { flex: 1; gap: 20px; padding: 24px 20px; }
-.outlines[data-of='page'] .outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
-.outlines[data-of='line'] .outline { height: 20px; }
-.outlines[data-of='head'] { flex: 1; }
-.outlines[data-of='head'] .outline { height: 1lh; }
-.outlines[data-of='notice'] .outline { align-items: flex-start; gap: 17px; min-height: 98px; padding: 15px 17px 15px 24px; }
-.outlines[data-of='notice'] .outline-mark { width: 48px; height: 48px; }
-.outlines[data-of='notice'] .outline > span { padding-top: 4px; }
-.outlines[data-of='choice'] .outline { min-height: 36px; padding: 0 8px; }
-.outlines[data-of='choice'] .outline-mark { width: 18px; height: 18px; border-radius: var(--r-inline); }
-.sheet-layer.phone .outlines[data-of='choice'] .outline { min-height: var(--sheet-row-h); padding: 0 16px; gap: 15px; }
-.outlines[data-of='emoji'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); padding-top: 38px; }
-.outlines[data-of='emoji'] .outline { height: 48px; justify-content: center; }
-/* Today's line (14-overview.css): name and words beside each other, on a phone's width one over the other. */
-.outlines[data-of='entry'] .outline { min-height: 40px; padding: 0 12px; }
-.outlines[data-of='entry'] .outline + .outline { box-shadow: inset 0 1px 0 var(--line-raised); }
-.outlines[data-of='entry'] .outline-mark { width: 8px; height: 8px; }
-.outlines[data-of='entry'] .outline > span { display: grid; grid-template-columns: 30cqi minmax(0, 1fr); align-items: center; gap: 12px; }
-@container today (max-width: 480px) {
-  .outlines[data-of='entry'] .outline { min-height: 52px; align-items: flex-start; padding: 11px 12px; }
-  .outlines[data-of='entry'] .outline-mark { margin-top: 2px; }
-  .outlines[data-of='entry'] .outline > span { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .outlines[data-of='entry'] .skeleton-bar.name { max-width: 42%; }
-  .outlines[data-of='entry'] .outline:nth-child(even) .skeleton-bar.name { max-width: 30%; }
-}
-/* A card of the Agents menu (dashboard-panels.css .ov-item), under the room of its list's heading. */
-.outlines[data-of='agent'] { gap: 8px; padding-top: 28px; }
-.outlines[data-of='agent'] .outline { align-items: flex-start; min-height: 88px; padding: 15px 13px; gap: 14px; border: 1px solid var(--line-raised); border-radius: var(--r-group); }
-.outlines[data-of='agent'] .outline-mark { width: 8px; height: 8px; margin-top: 2px; }
-
+/* The rows of a list on their way (Outlines.tsx) stand in the boxes of the rows that come, laid out as those would be: what
+   holds them only hands on how the list itself lays out its rows. Here is what is drawn in those boxes. */
+.outlines, .outline-rows { display: inherit; grid-column: 1 / -1; flex-flow: inherit; flex: 1 0 auto; align-items: inherit; gap: inherit; grid-template-columns: inherit; min-width: 0; }
+.outline-rows { pointer-events: none; }
+/* The words in them breathe with their list, not each for itself. */
+.outlines.outlines :is(.to-come, .shape-to-come) { animation: none; }
+.outlines .to-come { max-width: 100%; background: var(--skeleton); clip-path: inset(max(2px, 50% - 6px) 0 round 6px); }
+.outlines .to-come.name { background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); }
+/* Words that may wrap: a bar for each line they take, however many those are on this width. */
+.outlines .to-come.said { display: inline; font-size: 0.72em; line-height: 0; white-space: normal; clip-path: none; vertical-align: baseline; border-radius: 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
-.panel-body > .outlines:is([data-of='agent'], [data-of='find'], [data-of='card'], [data-of='tile'], [data-of='notice']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
+.outlines[data-long] { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
+
+.page-outline { flex: 1; display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 24px 20px; }
+.page-outline > div { display: flex; flex-direction: column; gap: 8px; }
+.page-outline .skeleton-bar { height: 10px; margin: 0; border-radius: 5px; }
+.page-outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
 
 /* What is there within a moment shows no sign that it was waited for; its room is kept from the start.
    A screen has the sign for itself, so a whole page's mark (LoadingMark) does not wait. */
-.outlines, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
-:where(html:not([data-motion='reduce'])) .outlines { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
+.outlines, .page-outline, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
+:where(html:not([data-motion='reduce'])) :is(.outlines, .page-outline) { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
 @keyframes loading-wait { from { visibility: hidden; } }

@@ -9,7 +9,7 @@ import { couldNotRead } from '../failure.ts'
 import { Icon } from '../icons.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
-import { Outlines } from '../LoadingRows.tsx'
+import { Outlines } from '../Outlines.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { sessionActions } from '../session-actions.ts'
 import { store, useStore } from '../store.ts'
@@ -139,7 +139,7 @@ function Did({ open }: { open: Open }) {
     <section ref={box} className="ov-section tl-did" aria-label="What happened">
       <h3>{open.wrong === undefined ? `${clock(open.from)} to ${clock(open.to)}` : `Felt wrong at ${clock(open.wrong)}`} <span className="num">{open.name}</span></h3>
       {open.wrong !== undefined && <p className="us-note">{alone ? 'Nothing was recorded in the 12 seconds before.' : 'The 12 seconds before.'}</p>}
-      {!told && !error && <Outlines of="line" rows={6} label="Loading what happened" />}
+      {!told && !error && <Outlines of="moment" label="Loading what happened" />}
       {told && !alone && <ol className="tl-lines">{told.lines.map((l, i) => <li key={i} data-tone={l.tone}><time className="num" data-same={(i > 0 && time(told.lines[i - 1]!.at) === time(l.at)) || undefined}>{time(l.at)}</time><span>{l.text}</span></li>)}</ol>}
       {told?.total === 0 && <p className="us-note">Nothing to tell of it.</p>}
       {error ? <NotLoaded line retry={() => more(told?.lines.length ?? 0)}>{error}</NotLoaded>
@@ -212,7 +212,7 @@ export function Timeline() {
     <div className="tl">
       {!recording && <p className="us-note tl-off">Recording is off. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('privacy')}>Open Settings</button></p>}
       {failed}
-      {!shown ? !error && <Outlines of="line" rows={6} label="Loading the timeline" /> : (
+      {!shown ? !error && <Outlines of="days" label="Loading the timeline" /> : (
         <>
           <Strip days={shown} picked={since} onPick={pick} />
           <div className="tl-head">
@@ -220,7 +220,7 @@ export function Timeline() {
             <button type="button" className="icon-button" aria-label="Day after" disabled={at === DAYS - 1} onClick={() => pick(all[at + 1]!)}><Icon name="chevron" /></button>
             <h3 aria-live="polite">{since === today ? 'Today' : dayName(since)} {shown[at]!.devices.length > 0 && <span key={since} className="num">{long(sum!)}</span>}</h3>
           </div>
-          {day ? <Day key={since} day={day} until={until} /> : !error && <Outlines of="line" rows={4} label="Loading the day" />}
+          {day ? <Day key={since} day={day} until={until} /> : !error && <Outlines of="lane" label="Loading the day" />}
         </>
       )}
     </div>

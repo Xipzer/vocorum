@@ -28,9 +28,9 @@ for (const kind of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${kin
     const gone = async () => { if (!phone) { await p.keyboard.press('Escape'); await p.locator('.pins-panel').waitFor({ state: 'detached' }) } }
     if (phone) await head.locator('.chat-title').tap()
     await show('Pins')
-    await p.locator('.pin').waitFor()
+    await p.locator('.pin:not(.outlines *)').waitFor()
     await gone()
-    if (phone) { await show('Links'); await p.locator('.find-row').waitFor() }
+    if (phone) { await show('Links'); await p.locator('.find-row:not(.outlines *)').waitFor() }
     await show('Members')
     const member = p.locator('button.member').first()
     await member.waitFor()
@@ -38,20 +38,20 @@ for (const kind of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${kin
     await hub.away()
     await p.locator('.offline-notice').waitFor()
     await show('Pins')
-    await p.locator('.pin').waitFor()
+    await p.locator('.pin:not(.outlines *)').waitFor()
     expect(await p.locator('.side-panel .not-loaded').count()).toBe(0)
     const later = await thread.send('And the wind: https://example.com/wind')
     await later.pin()
     if (phone) {
       await show('Links')
-      await p.locator('.find-row').waitFor()
+      await p.locator('.find-row:not(.outlines *)').waitFor()
       await show('Members')
       await member.waitFor()
       expect(await p.locator('.channel-panel .not-loaded').count()).toBe(0)
       await show('Pins')
     }
     await hub.back()
-    await expect.poll(() => p.locator('.pin').count(), { timeout: 10_000 }).toBe(2)
+    await expect.poll(() => p.locator('.pin:not(.outlines *)').count(), { timeout: 10_000 }).toBe(2)
   } finally { await p.context().close() }
 }, 90_000)
 
@@ -64,7 +64,7 @@ test.skipIf(!behaviour)('desktop: pins kept from before are not shown once his r
     await f.go(p, `#/c/${thread.id}`)
     const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' })
     await button.click()
-    await p.locator('.pin').waitFor()
+    await p.locator('.pin:not(.outlines *)').waitFor()
     await p.keyboard.press('Escape')
     await p.locator('.pins-panel').waitFor({ state: 'detached' })
     await hub.away()
@@ -80,7 +80,7 @@ test.skipIf(!behaviour)('desktop: pins kept from before are not shown once his r
     await p.route(/\/pins/, () => {})
     await expect.poll(async () => {
       if (!await p.locator('.pins-panel').count()) await button.click()
-      return [await p.locator('.pin').count(), await p.locator('.pins-panel .outlines').count()]
+      return [await p.locator('.pin:not(.outlines *)').count(), await p.locator('.pins-panel .outlines').count()]
     }, { timeout: 10_000 }).toEqual([0, 1])
   } finally { await p.context().close() }
 }, 60_000)

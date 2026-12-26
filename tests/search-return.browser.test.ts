@@ -76,7 +76,7 @@ test.skipIf(!ready)('removing a suggested channel cannot leave an invisible scop
     await p.locator('.search-place', { hasText: 'orchard' }).first().click()
     const field = p.locator('.search-page-field input')
     await field.fill('Clover')
-    const result = p.locator('.search-panel .result')
+    const result = p.locator('.search-panel .result:not(.outlines *)')
     await result.filter({ hasText: 'inside' }).waitFor()
     await p.getByRole('button', { name: 'Filters', exact: true }).click()
     const dialog = p.getByRole('dialog', { name: 'Filters' })

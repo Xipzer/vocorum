@@ -19,7 +19,8 @@ import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
 import { lasted, room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
-import { Outline, Outlines, Unread } from './LoadingRows.tsx'
+import { Outline, Unread } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
@@ -658,7 +659,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
         )}
         <h3 className="db-list-head service-head">History</h3>
         {events?.length === 0 && <p className="panel-note">Nothing recorded yet.</p>}
-        {!events && !error && <Outlines of="line" label="Loading what it did" rows={3} />}
+        {!events && !error && <Outlines of="history" label="Loading what it did" />}
         {events && events.length > 0 && <ol className="history">
           {historyRows(events).map((e, i) => (
             <li key={i} className={e.kind === 'failed' || e.kind === 'crashed' ? 'bad' : ''}>

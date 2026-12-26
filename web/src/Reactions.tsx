@@ -1,7 +1,8 @@
 // Who reacted, as Discord shows it: a reaction's tooltip names the first few people, and the
 // Reactions list (a dialog on desktop, a sheet on phones) lists everyone under each emoji.
 
-import { Fetching, Outlines } from './LoadingRows.tsx'
+import { Fetching } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { emojiData } from './emoji-data.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -165,7 +166,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           <li><NotLoaded line reads={() => current && load(current.emoji)}>{failed}</NotLoaded></li>
         ) : (
           current && !list && (
-            <li className="reactions-loading"><Outlines of="person" rows={Math.min(current.count, 8)} label="Loading reactions" /></li>
+            <Outlines of="reactor" rows={Math.min(current.count, 8)} label="Loading reactions" />
           )
         )}
         {!failed && current && list && further && <li key={list.length} className="fetching-room"><Fetching /></li>}

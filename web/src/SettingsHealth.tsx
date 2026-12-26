@@ -11,7 +11,7 @@ import { CommandLine } from './CommandLine.tsx'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
@@ -193,7 +193,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       {failed && (failed.unread && !health
         ? <NotLoaded line retry={failed.retry}>{failed.text}</NotLoaded>
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
-      {!health && checking && <Group><Outlines of="setting" rows={5} label="Checking setup and health" /></Group>}
+      {!health && checking && <Outlines of="health" label="Checking setup and health" />}
       {health &&
         GROUPS.map((g) => {
           // Rows that need him first; the Discord comparison stays above the servers it found.

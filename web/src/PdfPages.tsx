@@ -8,7 +8,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { NotLoaded } from './NotLoaded.tsx'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
-import { Coming, Outlines } from './LoadingRows.tsx'
+import { Coming } from './LoadingRows.tsx'
+import { PageOutline } from './Outlines.tsx'
 import { useWhenBack } from './hub-away.ts'
 import { drawnPages, openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
@@ -139,7 +140,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   if (!doc || !large)
     return (
       <div className="look-pdf">
-        <Outlines of="page" label="Opening the PDF" />
+        <div className="pdf-pages"><div className="pdf-page coming"><PageOutline label="Opening the PDF" /></div></div>
         {away && <Coming what="PDF" share={0} away />}
       </div>
     )

@@ -16,7 +16,7 @@ import { drawerPull } from './gesture.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { LitIcon } from './Empty.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { Outlines } from './LoadingRows.tsx'
+import { PageOutline } from './Outlines.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
@@ -644,7 +644,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ) : (
         <>
           {head(null)}
-          {itemsRead.retry ? <NotLoaded reads={itemsRead.retry}>Couldn't load the Workspace.</NotLoaded> : !itemsRead.known || !read ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
+          {itemsRead.retry ? <NotLoaded reads={itemsRead.retry}>Couldn't load the Workspace.</NotLoaded> : !itemsRead.known || !read ? <PageOutline label="Loading the Workspace" /> : <div className="wsp-empty">
             <LitIcon icon="file" />
             <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? <WaitLine>Looking for that file in older messages</WaitLine> : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages and files from this chat open here.</p>

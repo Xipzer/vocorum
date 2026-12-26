@@ -10,7 +10,7 @@ import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
 import { Switch } from './Switch.tsx'
@@ -162,7 +162,7 @@ export function SecretsPage() {
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
         {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
-        {!secrets && !unread && <Outlines of="setting" rows={1} label="Loading your secrets" />}
+        {!secrets && !unread && <Outlines of="secret" label="Loading your secrets" />}
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">
           {secrets?.map((s) => (

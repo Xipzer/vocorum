@@ -69,7 +69,7 @@ test.skipIf(!ready)('the copy of a page going off its chat is the page itself, a
     await p.reload()
     await p.locator('.app > .chat .chat-header button.chat-title').first().tap()
     await p.locator('.channel-panel').getByRole('tab', { name: 'Pins' }).tap()
-    const pin = p.locator('.pin-text')
+    const pin = p.locator('.pin-text:not(.outlines *)')
     await pin.waitFor()
     await p.waitForTimeout(500)
     await p.evaluate(() => {

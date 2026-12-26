@@ -77,7 +77,7 @@ test.skipIf(!ready)('an older search response shows the new title, and a newer q
     await p.getByLabel('Search sessions').fill('lantern')
     await p.locator(`.sidebar [data-nav="${thread.id}"]`).waitFor()
     release()
-    const label = p.locator('.result-where b')
+    const label = p.locator('.result-where b:not(.outlines *)')
     await label.waitFor()
     expect.soft(await label.innerText()).toBe(middle)
     await thread.setName(current)

@@ -8,7 +8,7 @@ import { Empty } from './Empty.tsx'
 import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { ageIn, useMessageAge } from './message-age.ts'
 import { Panel, type Jump } from './Panels.tsx'
@@ -112,7 +112,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
   const stable = useStable({ jump: (a: Ask) => (a.message_id ? onJump(a.thread, a.message_id) : onOpen(a.thread)), settle: (a: Ask, state: 'done' | 'open') => void settle(a, state) })
   const go = useMemo<Go>(() => ({ ...stable, names }), [stable, names])
 
-  if (!reply) return failed ? <NotLoaded reads={again}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><div className="db-card"><Outlines of="entry" label="Loading what you asked" rows={6} /></div></div>
+  if (!reply) return failed ? <NotLoaded reads={again}>Couldn&apos;t load what you asked.</NotLoaded> : <div className="today"><Outlines of="ask" label="Loading what you asked" /></div>
   const want = query.trim().toLowerCase()
   const list = reply.asks.filter((a) => !trivial(a) && (!want || `${names(a.words)} ${a.note ?? ''} ${names(a.title)}`.toLowerCase().includes(want)))
   return (

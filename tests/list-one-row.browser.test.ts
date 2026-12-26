@@ -22,7 +22,7 @@ test.skipIf(!behaviour)('a new link between two pages: each row is there once, a
       await r.continue()
     })
     await p.getByRole('tab', { name: 'Links' }).tap()
-    const rows = p.locator('.channel-panel .find-row')
+    const rows = p.locator('.channel-panel .find-row:not(.outlines *)')
     await expect.poll(() => rows.count()).toBe(25)
     await rows.last().evaluate((el) => el.scrollIntoView())
     await expect.poll(() => asked).toEqual(['0', '25'])

@@ -10,7 +10,8 @@ import { deviceIcon } from './device-icon.ts'
 import { couldNotRead } from './failure.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
-import { Outlines, Unread } from './LoadingRows.tsx'
+import { Unread } from './LoadingRows.tsx'
+import { Outlines } from './Outlines.tsx'
 import { motionAt } from './motion.ts'
 import { changesOf, topLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows, lastOpen, type DeviceState } from './device-ui.ts'
@@ -277,7 +278,7 @@ function Devices({ status }: { status: Updates }) {
     return () => { live = false }
   }, [hub?.checked, latest?.seq, retry])
   const apps = devices?.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current))
-  if (!error && !apps) return <Group title="Devices"><Outlines of="setting" label="Loading your devices" /></Group>
+  if (!error && !apps) return <Group title="Devices"><Outlines of="updated" label="Loading your devices" /></Group>
   if (!error && !apps?.length) return null
   return <Group title="Devices">
     {error && <NotLoaded line reads={() => setRetry(n => n + 1)}>{error}</NotLoaded>}

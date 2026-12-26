@@ -4,7 +4,7 @@
 .tl .tl-off { margin: 0 0 12px; }
 .tl-strip { display: flex; height: 72px; border-bottom: 1px solid var(--line-strong); }
 /* The whole column takes the press; the bar in it keeps the gap. */
-.tl-strip > button { flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: 0 1px; border-radius: var(--r-inline) var(--r-inline) 0 0; }
+.tl-strip > * { flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: 0 1px; border-radius: var(--r-inline) var(--r-inline) 0 0; }
 .tl-strip i { flex: 1; max-width: 24px; margin: 0 auto; border-radius: 3px 3px 0 0; background: rgb(var(--accent-rgb) / 0.32); }
 .tl-strip > [aria-checked='true'] { background: var(--fill-selected); }
 .tl-strip > [aria-checked='true'] i { background: var(--accent-mark); }
@@ -50,7 +50,6 @@
 .tl-counts > li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-counts b { font-weight: 400; text-align: right; color: var(--text-muted); }
 .tl :is(.tl-strip > button, .tl-used, .tl-wrong):focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
-.tl .outlines[data-of='line'] { gap: 16px; margin-top: 12px; }
 @media (hover: hover) {
   .tl-strip > button:not([aria-checked='true']):hover { background: var(--fill-hover); }
   .tl-used:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--accent-mark) 62%, var(--bg-2)); }
