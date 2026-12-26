@@ -302,9 +302,11 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   expect(fs.existsSync(path.join(poor.root, 'passes.db'))).toBe(true)
   // Passes and their keys stay in neither: not where the hub comes back, nor in what is moved aside.
   for (const side of ['', '-wal']) fs.writeFileSync(path.join(busy.root, `passes.db${side}`), 'x')
+  fs.writeFileSync(path.join(busy.root, 'lingers'), '')
   const replaced = await restore(busy, path.join(work, 'b1'), { replace: true })
   for (const root of [busy.root, replaced.moved_aside!]) expect(fs.readdirSync(root).filter((name) => name.startsWith('passes.db'))).toEqual([])
   expect(replaced.moved_aside).toMatch(/busy\.before-restore-/)
+  expect(fs.existsSync(path.join(busy.root, 'lingers')), 'what setup switched on here is still taken back by uninstall').toBe(true)
   expect(fs.existsSync(path.join(replaced.moved_aside!, 'config.json'))).toBe(true)
   await expect(restore(busy, work)).rejects.toThrow(/not a Vocorum backup/)
 })
@@ -544,7 +546,7 @@ test('a file someone stored is in the backup whatever it is called; logs, locks 
     put('kimaki-data/worktrees/abc/updates/notes.md', 'a folder of a project')
     put('kimaki-data/worktrees/abc/telemetry/lock-token', 'a file of a project')
     // What is the hub's own, and its Kimaki's own: a backup does not carry it.
-    const own = ['hub.log', 'update.log', 'hub.pid', 'restore-on-start.json', 'telemetry/2026-12-01.jsonl', 'updates/build/readme', 'kimaki-data/kimaki.log', 'kimaki-data/lock-port', 'kimaki-data/lock-token']
+    const own = ['hub.log', 'update.log', 'hub.pid', 'lingers', 'restore-on-start.json', 'telemetry/2026-12-01.jsonl', 'updates/build/readme', 'kimaki-data/kimaki.log', 'kimaki-data/lock-port', 'kimaki-data/lock-token']
     for (const file of own) put(file, 'own')
     const to = path.join(work, 'names')
     await backup(h.paths, to)

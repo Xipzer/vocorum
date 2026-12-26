@@ -29,12 +29,13 @@ import { movePaths, type MadeIn } from './moved-paths.ts'
 // hub that is put back is given it again. Nor the Kimaki and OpenCode the hub installed for itself
 // (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. Nor what
 // talking runs on, and its bot's key (talk-setup.ts): `vocorum talk setup` makes them again. Nor what
-// writes voice notes out here (voice-note-setup.ts). Nor the
+// writes voice notes out here (voice-note-setup.ts). Nor the mark that setup had this computer start the hub by itself
+// (platform.ts): elsewhere, uninstall would switch off what setup never switched on. Nor the
 // dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). Nor passes and their
 // keys (passes.ts): put back, an ended one would be alive again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored|voice-notes)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored|voice-notes)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|lingers|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -451,6 +452,8 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     }
     // The agent of this computer runs from there, and they are in no backup.
     if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
+    // What setup switched on here stays its own to take back.
+    if (movedAside && fs.existsSync(path.join(movedAside, 'lingers'))) fs.copyFileSync(path.join(movedAside, 'lingers'), path.join(root, 'lingers'))
     await voidLines(root)
     now = await counts(root)
     // Without its key it would pass for one set up by hand, and Talk could not be turned on in the app.
