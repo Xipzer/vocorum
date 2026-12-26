@@ -18,6 +18,7 @@ import { PutOff } from '../src/put-off.ts'
 import { signText, trust, UPDATE } from '../src/update-trust.ts'
 import { apply, AUTO_APART, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
 import { claimFolder, releaseFolder } from '../src/folder-owner.ts'
+import { Hub } from '../src/hub.ts'
 import { portOpening } from '../src/switch-fence.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
@@ -233,23 +234,55 @@ test('a checkout that moved after its build is stale, even to a commit dated bef
   expect(await staleBuild(repo)).toBe(true)
 })
 
-test('a hub that starts on the version an update was installing settles that update, whatever it was installed from', async () => {
+test('a hub that comes back on the version it was told to install says so to the first who asks, and offers it no more', async () => {
   const t = await startTestHub()
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  const [old, middle, newest] = ['a', 'b', 'c'].map((c) => c.repeat(40)) as [string, string, string]
   // A hub that is not a git checkout: its source says what runs.
-  const runs = 'a'.repeat(40)
+  let runs = old
   updateSources.push({ runs: () => true, commit: async () => runs, look: async () => 'not asked', install: async () => {} })
-  const interrupted = (to: string) => {
-    fs.writeFileSync(path.join(t.paths.root, 'update.json'), JSON.stringify({ run: { from: 'b'.repeat(40), to, started_at: Date.now(), finished_at: null, status: 'running', step: 'restart', error: null } }))
-    t.hub.updates.stop()
-    t.hub.updates.start()
+  const file = path.join(t.paths.root, 'update.json')
+  // What the updater writes as it restarts the hub, and again at each sign of life while it watches the new one.
+  const updater = (to: string, step = 'restart') => fs.writeFileSync(file, JSON.stringify({
+    checked: { supported: true, checked_at: Date.now(), current: release(old, 'Old'), source: 'test', target: newest, available: [release(newest, 'Newest'), release(middle, 'Middle')], blocked: null },
+    run: { from: old, to, started_at: Date.now() - 1000, finished_at: null, status: 'running', step, error: null, pid: process.pid, beat_at: Date.now() },
+  }))
+  let owner = await pairedDevice(t.hub, 'owner-laptop')
+  const { cookie } = owner
+  // Asked from before the hub has gone until it answers again: its very first answer.
+  const comesBack = async () => {
+    const { port, options } = t.hub
+    await t.hub.stop()
+    t.hub = new Hub({ ...options, port })
+    owner = Object.assign(new TestDevice(t.hub), { cookie })
+    const started = t.hub.start()
+    const first = await waitFor(() => owner.json('/client/hub/update').catch(() => null))
+    await started
+    return first
   }
   try {
-    interrupted(runs)
-    await waitFor(() => t.hub.updates.summary().run?.status === 'done')
-    // Started on something else (the update is still at work, or went back): left for the updater to say.
-    interrupted('c'.repeat(40))
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(t.hub.updates.summary().run?.status).toBe('running')
+    updater(newest)
+    runs = newest
+    const upToDate = { run: { status: 'done', to: newest, finished_at: expect.any(Number) }, checked: { target: null, available: [], current: { commit: newest, title: 'Newest' } } }
+    expect(await comesBack()).toMatchObject(upToDate)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject(upToDate)
+    updater(newest)
+    expect(await owner.json('/client/hub/update')).toMatchObject(upToDate)
+
+    // Found newer still while it was installing: that one alone is offered.
+    updater(middle)
+    runs = middle
+    expect(await comesBack()).toMatchObject({ run: { status: 'done' }, checked: { target: newest, available: [{ title: 'Newest' }], current: { title: 'Middle' } } })
+    expect((await owner.json('/client/hub/update')).checked.available).toHaveLength(1)
+
+    // Started on something else (it went back, or the update is still at work): left for the updater to say.
+    updater(newest)
+    runs = old
+    expect(await comesBack()).toMatchObject({ run: { status: 'running' }, checked: { target: newest, available: [{}, {}] } })
+    // And on the new version before its restart, as on a copy of the data: nothing has worked yet.
+    updater(newest, 'check')
+    runs = newest
+    expect((await comesBack()).run.status).toBe('running')
   } finally {
     updateSources.pop()
     await t.cleanup()
@@ -345,6 +378,9 @@ test('installs by itself are three hours apart; the owner\'s own Update and a ch
     begin.mockClear()
     expect(await owner.json('/client/hub/update', { method: 'POST', json: {} })).toEqual({ started: true })
     expect(begin).toHaveBeenCalledTimes(1)
+    // That update has ended.
+    const updates = t.hub.updates as unknown as { ended(): void }
+    updates.ended()
     // A change marked as urgent goes in with everything new so far.
     urgent = true
     expect(await looked()).toBe(1)
@@ -519,8 +555,8 @@ test('an update waits for a call: by itself, after his own press in any mode, an
     people = 0
     expect(await looked()).toBeGreaterThan(0)
     // Nobody in a call as he presses, and one begins while the version is tried: his press still stands.
-    const updates = t.hub.updates as unknown as { wanted: unknown; follow(since: number): void }
-    updates.wanted = null
+    const updates = t.hub.updates as unknown as { ended(): void; follow(since: number): void }
+    updates.ended()
     expect((await owner.fetch('/client/hub/update', { method: 'POST' })).status).toBe(200)
     begin.mockClear()
     const state = path.join(t.paths.root, 'update.json')

@@ -7,6 +7,7 @@
 //   manifests/<seq>.sig    the detached ed25519 signature, base64
 //   bundles/<sha256>       the bundle archive the manifest names by its sha256
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
@@ -33,6 +34,9 @@ const COMMIT = /^[0-9a-f]{40}$/
 // Each device's last reports: a memory warning must still be there after the next `loaded`.
 const KEPT = 20
 const REASON_MAX = 200
+// How long the screens of the version this hub serves can be on their way: the signer looks at every install, and every
+// ten minutes. None by then, and there is nothing new in them.
+const COMING_MS = 11 * 60_000
 // A report may wait on a device that could not reach the hub; it then says how long ago it happened.
 const AGO_MAX = 7 * 24 * 3600
 
@@ -45,14 +49,28 @@ export function cleanReason(reason: unknown): string | null {
   return clean || null
 }
 
+const sum = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex')
+
 export class UiBundles {
   private newest = 0
   private published: { seq: number; commit: string } | undefined
+  // The page of the newest bundle and the one this hub serves, since when, by the sum of its index.html: that names the
+  // files of its build.
+  private page: string | null = null
+  private served: { page: string | null; at: number } = { page: null, at: -Infinity }
 
   // The existing publication watcher refreshes this. Owner summaries never read
   // the file list or carry the manifest. Signature verification stays in the app.
   identity() {
     return this.published
+  }
+
+  /** Whether the screens of the version this hub serves are out for the apps, on their way, or not to come. A manifest
+   *  that does not name its page says nothing of that: it is taken for this version's. */
+  screens(): 'out' | 'coming' | 'none' {
+    if (!this.published) return 'none'
+    if (!this.page || !this.served.page || this.page === this.served.page) return 'out'
+    return performance.now() - this.served.at < COMING_MS ? 'coming' : 'none'
   }
   private timer: NodeJS.Timeout | null = null
   // By device, oldest first, the last KEPT of each.
@@ -66,8 +84,25 @@ export class UiBundles {
   start() {
     if (!this.dir) return
     this.newest = this.latest()?.seq ?? 0
-    // The signer adds a manifest when a gated landing changed the UI: the devices hear of it.
-    this.timer = setInterval(() => this.look(), 15_000)
+    this.serves()
+  }
+  /** This hub serves the app in its webDir from now on. */
+  serves() {
+    if (!this.dir) return
+    let page = null
+    try {
+      page = sum(fs.readFileSync(path.join(this.hub.api.webDir, 'index.html')))
+    } catch { /* no app is built */ }
+    this.served = { page, at: performance.now() }
+    this.again()
+  }
+  // The signer adds a manifest when a gated landing changed the UI: the devices hear of it, and soon where they wait for it.
+  private again() {
+    this.stop()
+    this.timer = setTimeout(() => {
+      this.look()
+      this.again()
+    }, this.screens() === 'coming' ? 500 : 15_000)
     this.timer.unref()
   }
   look() {
@@ -77,7 +112,7 @@ export class UiBundles {
     this.hub.events.send('UI_BUNDLE', { seq })
   }
   stop() {
-    if (this.timer) clearInterval(this.timer)
+    if (this.timer) clearTimeout(this.timer)
     this.timer = null
   }
 
@@ -89,6 +124,7 @@ export class UiBundles {
   // The highest numbered manifest that has its signature beside it.
   latest(): { seq: number; manifest: string; signature: string } | null {
     this.published = undefined
+    this.page = null
     if (!this.dir) return null
     const folder = path.join(this.dir, 'manifests')
     let names: string[]
@@ -109,7 +145,10 @@ export class UiBundles {
         const manifest = fs.readFileSync(file, 'utf8')
         try {
           const data = JSON.parse(manifest)
-          if (data?.seq === seq && typeof data.commit === 'string' && COMMIT.test(data.commit)) this.published = { seq, commit: data.commit }
+          if (data?.seq === seq && typeof data.commit === 'string' && COMMIT.test(data.commit)) {
+            this.published = { seq, commit: data.commit }
+            this.page = typeof data.files?.['index.html'] === 'string' ? data.files['index.html'] : null
+          }
         } catch { /* no usable identity */ }
         return { seq, manifest, signature }
       } catch {

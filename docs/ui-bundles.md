@@ -27,7 +27,10 @@ The signer writes the bundle, then the manifest, then the signature last: a mani
 signature is not offered yet. Without the setting, no bundle is offered.
 
 The manifest's fields are the app's business (sequence number, commit, shell range, hub API version,
-the bundle's hash and each file's); the hub does not read them.
+the bundle's hash and each file's). The hub reads which commit it is, and the hash of its `index.html`:
+when that is the page the hub serves itself, the screens of its version are out. `reach.screens` in
+`GET /client/hub/update` says so to the device that updates the hub: `out`, `coming` (for eleven minutes
+after the hub started) or `none`.
 
 ## Signing
 
@@ -64,4 +67,5 @@ process cannot read it: a hub that can sign can push code to every device.
 - `GET /client/ui/reports` (hub owner): the newest sequence and each device's last 20 reports, device by
   device, oldest first (a device's last `loaded` is the bundle it runs).
 
-A new signed manifest is announced to every device as the `UI_BUNDLE` event `{seq}` within 15 seconds.
+A new signed manifest is announced to every device as the `UI_BUNDLE` event `{seq}` within 15 seconds,
+and within a second while the screens of the hub's version are `coming`.

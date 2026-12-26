@@ -631,6 +631,7 @@ export class Hub {
     })
     // A hub started on a copy of the data (rehearsal.ts) must not send his mail.
     if (process.env['VOCORUM_DOCK'] === '1' && !rehearsal()) await timed('dock', () => this.openDock())
+    const settled = this.updates.settle()
     // The port opens further down, once the hub knows its bots, devices and sign-ins: before that it
     // could only refuse them, and a refusal is final to an app's outbox (what was typed is dropped)
     // and to discord.js (4004: the agent's bot stays offline). A closed port is tried again by both.
@@ -669,6 +670,9 @@ export class Hub {
     const charge = this.charge = Charge.of(this.options.paths)
     this.unguard = charge?.guard() ?? null
     this.carried.take()
+    // Whoever comes back from an update asks at once what runs now, and for its screens.
+    await timed('update', () => settled)
+    this.uiBundles.start()
     await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
     this.listeningAt = Date.now()
     // Without it the rest would write, and tell others. He can read meanwhile.
@@ -699,7 +703,6 @@ export class Hub {
     this.agentUpdate.start()
     this.voiceNotes.start()
     this.portWatch = watchPort(this.options.paths)
-    this.uiBundles.start()
     this.liveRuns.start()
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
     void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))

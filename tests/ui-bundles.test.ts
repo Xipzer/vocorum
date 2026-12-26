@@ -6,18 +6,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { cleanReason } from '../src/ui-bundles.ts'
-import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ui-'))
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice
 
-function publish(seq: number, bytes: Buffer, { sign = true } = {}) {
+function publish(seq: number, bytes: Buffer, { sign = true, page }: { sign?: boolean; page?: string } = {}) {
   const sha = crypto.createHash('sha256').update(bytes).digest('hex')
   fs.mkdirSync(path.join(dir, 'bundles'), { recursive: true })
   fs.mkdirSync(path.join(dir, 'manifests'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'bundles', sha), bytes)
-  const manifest = JSON.stringify({ seq, commit: 'c'.repeat(40), shell: { min: '0.3.0', max: '0.3.99' }, hub_api: 1, bundle_sha256: sha })
+  const manifest = JSON.stringify({ seq, commit: 'c'.repeat(40), shell: { min: '0.3.0', max: '0.3.99' }, hub_api: 1, bundle_sha256: sha, ...(page !== undefined && { files: { 'index.html': crypto.createHash('sha256').update(page).digest('hex') } }) })
   fs.writeFileSync(path.join(dir, 'manifests', `${seq}.json`), manifest)
   if (sign) fs.writeFileSync(path.join(dir, 'manifests', `${seq}.sig`), crypto.sign(null, Buffer.from(manifest), privateKey).toString('base64'))
   return { sha, manifest }
@@ -47,7 +47,7 @@ afterAll(async () => {
 test('no bundle yet: none offered', async () => {
   expect((await owner.fetch('/client/ui/manifest')).status).toBe(404)
   // The Updates page then says an update reaches the desktop app only with its own next update.
-  expect((await owner.json('/client/hub/update')).reach).toEqual({ pages: true, apps: 'next-app-update' })
+  expect((await owner.json('/client/hub/update')).reach).toEqual({ pages: true, apps: 'next-app-update', screens: 'none' })
 })
 
 test('the newest signed manifest is offered byte for byte; one still waiting for its signature is not', async () => {
@@ -55,7 +55,7 @@ test('the newest signed manifest is offered byte for byte; one still waiting for
   publish(2, Buffer.from('bundle two'), { sign: false })
   const offered = await owner.json('/client/ui/manifest')
   // A signed bundle is there: an update reaches the desktop app as well.
-  const reach = { pages: true, apps: 'bundles', ui: { seq: 1, commit: 'c'.repeat(40) } }
+  const reach = { pages: true, apps: 'bundles', ui: { seq: 1, commit: 'c'.repeat(40) }, screens: 'out' }
   expect((await owner.json('/client/hub/update')).reach).toEqual(reach)
   const spy = vi.spyOn(t.hub.uiBundles, 'latest')
   try {
@@ -83,6 +83,47 @@ test('the summary drops invalid identities and refreshes on publication', async 
   publish(2, Buffer.from('two'))
   t.hub.uiBundles.look()
   expect((await owner.json('/client/hub/update')).reach.ui).toEqual({ seq: 2, commit: 'c'.repeat(40) })
+})
+
+test('the hub says whether the screens of the version it serves are out, on their way or not to come, and tells the devices soon', async () => {
+  const web = t.hub.options.webDir!, app = fs.readFileSync(path.join(web, 'index.html'), 'utf8'), next = `${app}<p>The next version</p>`
+  const screens = async () => (await owner.json('/client/hub/update')).reach.screens
+  const sent = vi.spyOn(t.hub.events, 'send')
+  try {
+    publish(3, Buffer.from('three'), { page: app })
+    t.hub.uiBundles.look()
+    expect(await screens()).toBe('out')
+    // Another version is served now, as after an update. Its bundle is on its way, and no other one is taken for it.
+    fs.writeFileSync(path.join(web, 'index.html'), next)
+    t.hub.uiBundles.serves()
+    expect(await screens()).toBe('coming')
+    publish(4, Buffer.from('four'), { page: `${app}<p>Yet another</p>` })
+    t.hub.uiBundles.look()
+    expect(await screens()).toBe('coming')
+    sent.mockClear()
+    publish(5, Buffer.from('five'), { page: next, sign: false })
+    t.hub.uiBundles.look()
+    expect(await screens()).toBe('coming')
+    publish(5, Buffer.from('five'), { page: next })
+    const signed = performance.now()
+    await waitFor(() => sent.mock.calls.some(([type]) => type === 'UI_BUNDLE'))
+    expect(performance.now() - signed).toBeLessThan(5000)
+    expect(await screens()).toBe('out')
+
+    // Nothing new in them: the signer has had its time, and none is waited for.
+    fs.writeFileSync(path.join(web, 'index.html'), app)
+    t.hub.uiBundles.serves()
+    expect(await screens()).toBe('coming')
+    const now = performance.now()
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now + 12 * 60_000)
+    expect(await screens()).toBe('none')
+    clock.mockRestore()
+  } finally {
+    sent.mockRestore()
+    for (const seq of [3, 4, 5]) for (const kind of ['json', 'sig']) fs.rmSync(path.join(dir, 'manifests', `${seq}.${kind}`), { force: true })
+    fs.writeFileSync(path.join(web, 'index.html'), app)
+    t.hub.uiBundles.serves()
+  }
 })
 
 test('only bundles named by their hash are served', async () => {
