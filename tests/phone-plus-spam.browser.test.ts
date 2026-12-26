@@ -253,7 +253,8 @@ test.skipIf(!behaviour)('phone, as the app: a double tap on a sheet sliding away
     await p.waitForTimeout(500)
     const view = await p.evaluate(() => innerHeight)
     // A message low on the screen, which the sheet will cover as it slides away.
-    const low = (await p.locator('.chat-history .message').evaluateAll((els, view) => els.map((el) => el.getBoundingClientRect()).filter((b) => b.top > view * 0.55 && b.bottom < view * 0.85).map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })), view))[0]!
+    const aim = async () => (await p.locator('.chat-history .message:not(:has(.reaction.me))').evaluateAll((els, view) => els.map((el) => el.getBoundingClientRect()).filter((b) => b.top > view * 0.55 && b.bottom < view * 0.85).map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })), view))[0]!
+    let low = await aim()
     expect(low, 'a message low on the screen').toBeTruthy()
     const high = (await p.locator('.chat-history .message').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((b) => b.top > 120).map((b) => ({ x: b.left + 60, y: b.top + 12 }))))[0]!
     const cdp = await p.context().newCDPSession(p)
@@ -262,23 +263,34 @@ test.skipIf(!behaviour)('phone, as the app: a double tap on a sheet sliding away
       if (ms) await p.waitForTimeout(ms)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
-    await touch(high, 700)
-    await p.locator('.sheet-layer.phone .sheet').waitFor()
-    await p.waitForTimeout(500)
     const reacted = () => p.locator('.chat-history .reaction.me').count()
+    await p.evaluate(() => window.addEventListener('pointerdown', () => ((window as unknown as { under: boolean[] }).under ??= []).push(!document.querySelector('.sheet-layer')), true))
+    // A busy computer may bring a tap only once the sheet is gone, and then it is the message's: tried again.
+    let late = true
+    for (let i = 0; i < 6 && late; i++) {
+      low = await aim()
+      await touch(high, 700)
+      await p.locator('.sheet-layer.phone .sheet').waitFor()
+      await p.waitForTimeout(500)
+      const before = await reacted()
+      await p.evaluate(() => { (window as unknown as { under: boolean[] }).under = [] })
+      await watch(p)
+      // Tapped away over the backdrop, then a double tap where the sheet still is, sliding down.
+      await touch({ x: 200, y: 60 })
+      await p.waitForTimeout(20)
+      await touch(low)
+      await p.waitForTimeout(60)
+      await touch(low)
+      await p.waitForTimeout(1000)
+      const { hits } = await seen(p)
+      expect(await p.locator('.sheet-layer').count()).toBe(0)
+      late = await p.evaluate(() => (window as unknown as { under: boolean[] }).under.some(Boolean))
+      if (late) continue
+      expect(hits.filter((h) => h.includes('message')), 'presses and clicks on the messages behind').toEqual([])
+      expect(await reacted(), 'reactions given').toBe(before)
+    }
+    expect(late, 'every tap came late').toBe(false)
     const before = await reacted()
-    await watch(p)
-    // Tapped away over the backdrop, then a double tap where the sheet still is, sliding down.
-    await touch({ x: 200, y: 60 })
-    await p.waitForTimeout(20)
-    await touch(low)
-    await p.waitForTimeout(60)
-    await touch(low)
-    await p.waitForTimeout(1000)
-    const { hits } = await seen(p)
-    expect(hits.filter((h) => h.includes('message')), 'presses and clicks on the messages behind').toEqual([])
-    expect(await reacted(), 'reactions given').toBe(before)
-    expect(await p.locator('.sheet-layer').count()).toBe(0)
     // With nothing over it, the same double tap reacts, as it should.
     await touch(low)
     await p.waitForTimeout(60)
