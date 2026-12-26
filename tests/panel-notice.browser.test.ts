@@ -6,6 +6,7 @@ import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-kit.ts'
 import { seedVoiceRoom } from './voice-room-seed.ts'
 import { allOfIt } from './thread-menu.ts'
+import { inTurn } from './helpers.ts'
 
 const check = test.skipIf(!ready)
 let f: Fold, room = ''
@@ -43,7 +44,8 @@ const open = async (size: { width: number; height: number }, touch: boolean, but
   await press(p.locator(button).filter({ visible: true }).first())
   return { p, press }
 }
-for (const [name, size, touch] of SIZES) for (const rows of [sessions, sessions.slice(0, 2)]) check(`the Inbox, ${rows.length} alerts, ${name}: dismissed is said whole at its foot, and Undo brings the alert back`, async () => {
+const INBOX = SIZES.flatMap(([name, size, touch]) => [sessions, sessions.slice(0, 2)].map((rows) => ({ name, size, touch, rows })))
+for (const { name, size, touch, rows } of inTurn(INBOX, 4)) check(`the Inbox, ${rows.length} alerts, ${name}: dismissed is said whole at its foot, and Undo brings the alert back`, async () => {
   const { p, press } = await open(size, touch, '.inbox-button', rows)
   const panel = p.locator('.inbox-panel'), row = panel.locator('.inbox-alert, .notif', { hasText: 'Check 2 of' })
   await row.first().waitFor()
@@ -65,7 +67,7 @@ for (const [name, size, touch] of SIZES) for (const rows of [sessions, sessions.
   await p.context().close()
 }, 60_000)
 
-for (const [name, size, touch] of SIZES) check(`Agents, ${name}: the same`, async () => {
+for (const [name, size, touch] of inTurn(SIZES, 2)) check(`Agents, ${name}: the same`, async () => {
   const { p, press } = await open(size, touch, '.agents-button')
   const panel = p.locator('.agents-panel')
   await press(panel.getByRole('tab', { name: /^Failed/ }))
@@ -109,7 +111,7 @@ const PLACES: Record<string, Way> = {
   'a call': async (p) => { await p.evaluate((id) => { location.hash = `#/c/${id}` }, room); await p.locator('.voice-view').first().waitFor() },
   'the members': async (p, press, phone) => { if (phone || !(await p.getByRole('button', { name: 'Members', exact: true }).count())) await press(p.locator('.chat-header .chat-title').first()); else await press(p.getByRole('button', { name: 'Members', exact: true }).first()); await p.waitForTimeout(500) },
 }
-for (const [name, size, touch] of SIZES) check(`the app's own word is whole over every page: ${name}`, async () => {
+for (const [name, size, touch] of inTurn(SIZES, 2)) check(`the app's own word is whole over every page: ${name}`, async () => {
   const wrong: string[] = []
   for (const [place, go] of Object.entries(PLACES)) for (const text of place === 'a chat' || place === 'the Inbox' ? ['Not saved.', LONG] : [LONG]) {
     const p = await f.page(size, {}, touch ? { touch: true, ios: true } : {})
