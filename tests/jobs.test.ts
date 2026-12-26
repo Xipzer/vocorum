@@ -62,6 +62,29 @@ test('the hello names the jobs feature to a bot that asks for it, and the state 
   expect(await (await hub('/hub/hello', 'POST', { features: ['delivery'] })).json()).toMatchObject({ features: ['delivery'] })
 })
 
+test('a stalled job nothing is heard of any more ends, but not while its computer is away or has only just come back', async () => {
+  const { id } = await session('given up')
+  await put(id, 'copy', { label: 'Copy the maps', value: 4, max: 10 })
+  const job = async () => ((await owner.json(`/client/threads/${id}/jobs`)) as { jobs: Job[] }).jobs.find((j) => j.id === 'copy')
+  const start = performance.now(), minutes = (n: number) => t.hub.jobs.sweep(start + n * 60_000)
+  await minutes(5)
+  expect(await job()).toMatchObject({ state: 'stalled' })
+  const entry = [...t.hub.jobs['open'].values()].find((e) => e.job.id === 'copy' && e.job.thread_id === id)!
+  await minutes(30)
+  expect(await job()).toMatchObject({ state: 'stalled' })
+  entry.job.updated_at -= 13 * 3_600_000
+  const online = vi.spyOn(t.hub.inbox, 'online').mockReturnValue(false)
+  await minutes(60)
+  expect(await job()).toMatchObject({ state: 'stalled' })
+  online.mockReturnValue(true)
+  await minutes(61)
+  await minutes(65)
+  expect(await job()).toMatchObject({ state: 'stalled' })
+  await minutes(72)
+  expect(await job()).toMatchObject({ state: 'failed', error: 'Nothing more was heard of it.', value: 4 })
+  online.mockRestore()
+})
+
 test('the stall watch runs only while jobs are open, including after recovery', async () => {
   const { id } = await session('stall watch')
   const watch = () => t.hub.jobs['timer']

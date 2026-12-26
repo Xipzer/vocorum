@@ -72,6 +72,9 @@ const PACE_TIMES = 3
 export const MAX_OPEN_PER_THREAD = 50
 const EVENT_GAP_MS = 1000
 const SWEEP_MS = 2000
+// A stalled job is over once nothing came for so long, from a computer that has been here for a while: one that slept goes on.
+const GIVE_UP_MS = 12 * 3_600_000
+const HERE_MS = 10 * 60_000
 // When a job is through is worked out from its own reports of the last while. It is said once it was watched for a moment,
 // through more than one step, and never far beyond what was watched. Once said it goes only from farther still: a slow job at
 // that very line had its end come and go with its reports.
@@ -186,8 +189,18 @@ export class Jobs {
     this.pace.clear()
   }
 
+  // Since when each computer with a stalled job is here, on the monotonic clock.
+  private here = new Map<string, number>()
+
   // now: a later time on the monotonic clock, for tests.
   async sweep(now = performance.now()) {
+    const stalled = [...this.open.values()].filter((e) => e.job.state === 'stalled'), machines = new Set(stalled.map((e) => e.job.machine))
+    for (const machine of new Set([...machines, ...this.here.keys()])) {
+      if (!machines.has(machine) || !this.hub.inbox.online(machine)) this.here.delete(machine)
+      else if (!this.here.has(machine)) this.here.set(machine, now)
+    }
+    await this.over((entry) => entry.job.state === 'stalled' && now - (this.here.get(entry.job.machine) ?? now) > HERE_MS && now - entry.heard > HERE_MS &&
+      Date.now() - entry.job.updated_at > Math.max(GIVE_UP_MS, 2 * staleMs(entry)), 'Nothing more was heard of it.')
     for (const [k, entry] of this.open) {
       if (entry.job.state !== 'running' || now - entry.heard < staleMs(entry)) continue
       await this.serial(entry.job.thread_id, async () => {
@@ -200,14 +213,19 @@ export class Jobs {
     }
   }
 
-  async computerGone(name: string) {
-    for (const [k, { job }] of this.open) {
-      if (job.machine.toLowerCase() !== name) continue
-      await this.serial(job.thread_id, async () => {
+  computerGone(name: string) {
+    return this.over((entry) => entry.job.machine.toLowerCase() === name, REMOVED)
+  }
+
+  // Jobs that end without a word of their own.
+  private async over(which: (entry: Open) => boolean, error: string) {
+    for (const [k, asked] of this.open) {
+      if (!which(asked)) continue
+      await this.serial(asked.job.thread_id, async () => {
         const entry = this.open.get(k)
-        if (!entry || entry.job.machine.toLowerCase() !== name) return
+        if (!entry || !which(entry)) return
         const now = Date.now(), { ends_at: _, waiting: __, cancel: ___, ...rest } = entry.job
-        const over: Job = { ...rest, state: 'failed', error: REMOVED, updated_at: now, ended_at: now, ...(rest.cancellable && { cancellable: false }) }
+        const over: Job = { ...rest, state: 'failed', error, updated_at: now, ended_at: now, ...(rest.cancellable && { cancellable: false }) }
         await this.save({ ...entry, job: over })
         this.open.delete(k)
         this.syncWatch()
