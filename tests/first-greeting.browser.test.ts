@@ -177,6 +177,48 @@ describe('the store', () => {
     close()
   })
 
+  test.each(['before the greeting', 'after it', 'after the state read at it', 'after a line that was lost', 'and it failed'] as const)('the chat in the address is asked for with the state; it opens %s', async (when) => {
+    const { s, close, read, ask, greet, shown } = setup()
+    const known = s.data.state, first = page(), counts = when === 'before the greeting' || when === 'after it'
+    read.mockReturnValueOnce(first.promise).mockResolvedValue({ messages: [row('11'), row('12', 'asked anew')], hasMore: false })
+    s.data.state = null
+    s.askFirst('8')
+    s.data.state = known
+    expect(read).toHaveBeenCalledOnce()
+    const signal = read.mock.calls[0]![2]!
+    if (when !== 'before the greeting' && when !== 'and it failed') void greet()
+    if (when === 'after the state read at it') s.data.presencePending = false
+    if (when === 'after a line that was lost') { s.setOnline(false); void greet() }
+    if (when === 'and it failed') first.reject(new Error('signed in only now'))
+    const opened = counts ? s.loadMessages('8') : (await ask()).over
+    if (when === 'before the greeting') void greet()
+    if (when !== 'and it failed') first.resolve({ messages: [row('11')], hasMore: false })
+    await opened
+    expect(shown()).toEqual(counts ? ['11'] : ['11', 'asked anew'])
+    expect(read).toHaveBeenCalledTimes(counts ? 1 : 2)
+    expect(signal.aborted).toBe(!counts && when !== 'and it failed')
+    // What came between that answer and the greeting is still missing after the last of it.
+    expect(s.data.messages['8']!.staleFrom).toBe(counts ? '11' : undefined)
+    close()
+  })
+
+  test('all that a device kept is read again, not only as much as the hub gives at a time', async () => {
+    const { s, close, read, ask } = setup()
+    const list = Array.from({ length: 150 }, (_, i) => row(String(1000 + i)))
+    s.data.messages['8'] = { list, staleFrom: '1149', hasMore: true, kept: true, loading: false }
+    const after = vi.spyOn(api, 'messagesAfter').mockImplementation(async (_channel, id) => {
+      const rest = list.filter((m) => BigInt(m.id) > BigInt(id) && m.id !== '1120').map((m) => (m.id === '1130' ? { ...m, content: 'edited since' } : m))
+      return { messages: rest.slice(0, 100), hasMore: rest.length > 100 } as never
+    })
+    read.mockResolvedValue({ messages: [row('2000')], hasMore: true })
+    await (await ask({ refresh: true, inPlace: true })).over
+    await vi.waitFor(() => expect(s.data.messages['8']!.list.find((m) => m.id === '1130')?.content).toBe('edited since'))
+    expect(after).toHaveBeenCalledTimes(2)
+    expect(s.data.messages['8']!.list.some((m) => m.id === '1120')).toBe(false)
+    expect(s.data.messages['8']!.list).toHaveLength(150)
+    close()
+  })
+
   test.each(['a try that failed before it', 'a lost line', 'a missed frame', 'a change of access'] as const)('after %s an older answer counts for nothing', async (kind) => {
     const { s, close, read, ask, greet, shown } = setup()
     const overview = Promise.withResolvers<Awaited<ReturnType<typeof api.overview>>>()
@@ -226,6 +268,26 @@ describe('the store', () => {
     own.resolve({ messages: [row('12', 'his own')], hasMore: false })
     await vi.waitFor(() => expect(s.data.messages['8']?.list.map((m) => m.content)).toEqual(['his own']))
     close()
+  })
+
+  test('nor the page asked for as the app started, of a chat the one before had not opened', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
+    const s = new (store.constructor as new () => typeof store)()
+    const state = (me: string) => ({ bot: { id: '1' }, me: { id: me }, device: { id: me }, hub_owner: true, guilds: [], channels: [], threads: [chat()], read: { 8: '1' }, mentions: {} } as unknown as HubStateIn)
+    const asked = vi.spyOn(api, 'state').mockResolvedValue(state('2'))
+    for (const name of ['routines', 'bookmarks', 'schedules', 'services', 'requests', 'overview'] as const) vi.spyOn(api, name).mockReturnValue(new Promise(() => {}) as never)
+    vi.spyOn(api, 'messages').mockResolvedValueOnce({ messages: [row('11', 'of the one before')], hasMore: false }).mockResolvedValue({ messages: [row('12', 'his own')], hasMore: false })
+    s.askFirst('8')
+    await s.loadState()
+    s.setOnline(true)
+    await s.resync(true)
+    asked.mockResolvedValue(state('3'))
+    await s.loadState()
+    asked.mockReturnValue(new Promise(() => {}))
+    s.setOnline(true)
+    void s.resync(true)
+    await s.loadMessages('8')
+    expect(s.data.messages['8']?.list.map((m) => m.content)).toEqual(['his own'])
   })
 })
 
@@ -362,6 +424,8 @@ describe('the app', () => {
       try {
         await p.goto(`${f.origin}/#/c/${at.id}`)
         await expect.poll(first.read).toBe(1)
+        // The first state goes out beside that page: it still has the chat.
+        await p.locator(`.sidebar [data-nav="${at.id}"]`).waitFor({ state: 'attached' })
         hidden.add(at.id)
         events.open()
         await expect.poll(state.read).toBe(1)

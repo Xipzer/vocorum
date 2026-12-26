@@ -76,8 +76,9 @@ check('a jump asks for both sides of the message at once, and waits for the hub 
     await row(p, newest).waitFor()
     await p.route(history(), async route => {
       const u = new URL(route.request().url())
-      const side = u.searchParams.has('before') ? 'before' : 'after'
-      if (asked.length < 2) { asked.push(side); await answers.promise }
+      // Only what is asked for round it: the page read again at the greeting may still be on its way.
+      const side = u.searchParams.get('before') === middle ? 'before' : u.searchParams.get('after') === String(BigInt(middle) - 1n) ? 'after' : ''
+      if (side) { asked.push(side); await answers.promise }
       await route.continue()
     })
     await jump(p, middle)

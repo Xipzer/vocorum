@@ -1612,8 +1612,27 @@ export class ClientApi {
     return messages
   }
 
-  // Oldest first. A thread's first page starts with its starter message, like Discord.
+  // `read` with the newest page: how far he has read as his device knows it, 0 for not at all; what is kept here counts
+  // where it is further. The chat opens at that message, so where it lies above the page, the stretch round it comes in the
+  // same answer, its two sides as after= and before= give them, and he waits once instead of twice. `history`: the chat's
+  // count of changes from before it was read.
   async messages(v: Viewer, channelId: string, query: URLSearchParams) {
+    const told = query.get('read')
+    if (!told || query.get('before') || query.get('after')) return this.page(v, channelId, query)
+    if (!/^\d{1,20}$/.test(told)) throw new HttpError(400, 'read must be a message id')
+    const history = this.hub.events.history((id) => id === channelId, v.userId), page = await this.page(v, channelId, query)
+    const kept = (await this.hub.store.readIn(v.userId, channelId)) ?? '0', read = compareSnowflakes(kept, told) > 0 ? kept : told
+    if (BigInt(read) === 0n || !page.hasMore || compareSnowflakes(page.messages[0]?.id ?? read, read) <= 0) return page
+    const side = async (query: Record<string, string>) => {
+      const { messages, hasMore } = await this.page(v, channelId, new URLSearchParams(query))
+      return { messages, hasMore }
+    }
+    const [newer, older] = await Promise.all([side({ after: String(BigInt(read) - 1n), limit: '100' }), side({ before: read })])
+    return { ...page, read: { id: read, newer, older, history } }
+  }
+
+  // Oldest first. A thread's first page starts with its starter message, like Discord.
+  private async page(v: Viewer, channelId: string, query: URLSearchParams) {
     const grant = this.hub.access.generation
     const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     const limit = Math.min(Math.max(Number(query.get('limit')) || 50, 1), 100)

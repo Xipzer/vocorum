@@ -4186,6 +4186,9 @@ export function App() {
       // reaches a signed-out one; the check then says which screen to show).
       let state = store.loadState()
       state.catch(() => {})
+      // So is the chat in the address: his place in it would wait a whole answer more.
+      const chat = /^#\/c\/(\d+)$/.exec(location.hash)?.[1]
+      if (chat) store.askFirst(chat)
       let away: unknown = null
       const ask = () => api.status().catch((e) => { away = e; if (turnedAway(e)) return { signedIn: false, device: null, open: false, local: false }; throw e })
       let status: Awaited<ReturnType<typeof api.status>> = await ask()

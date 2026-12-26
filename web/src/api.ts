@@ -787,6 +787,9 @@ const named = new Map<string, string[]>()
 
 type SendBody = { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }
 
+/** Some of a chat's messages, oldest first, and whether there are more on the side asked for. */
+export type Stretch = { messages: Message[]; hasMore: boolean }
+
 export const api = {
   poll: (channel: string, message: string, answers?: number[]) => { const path = `/client/channels/${channel}/messages/${message}/poll`; return answers ? repeated<Poll>(path, { method: 'PUT', json: { answers } }) : call<Poll>(path) },
   /** `reason` 'not-a-member': nobody here has this account any more, nor is the device signed in. A guest who has yet to
@@ -810,9 +813,11 @@ export const api = {
   // In the app, whether this device gets alerts is the app's own to say (it shows them from its own
   // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
   state: (resume?: boolean, signal?: AbortSignal) => (native ? Promise.all([readState(resume, signal), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume, signal)),
-  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50) =>
-    call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[]; thread_card?: ThreadCardSummary }>(
-      `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}`,
+  /** `read`: how far he has read, 0 for what the hub knows. Where that lies above the newest page, the stretch round it
+   *  comes with it. */
+  messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string) =>
+    call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> } }>(
+      `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200),
   newest: (channelId: string, limit: number) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),

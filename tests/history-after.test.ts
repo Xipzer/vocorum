@@ -45,6 +45,24 @@ test('before= wins over after=, and the latest page is unchanged', async () => {
   expect(latest).toHaveProperty('privateReplies')
 })
 
+test('read= brings the stretch round the message he read last with the newest page, only where that does not hold it', async () => {
+  type Stretch = { messages: Array<{ content: string }>; hasMore: boolean }
+  const asked = (query: string) => owner.json<Stretch & { privateReplies?: unknown; read?: { newer: Stretch; older: Stretch; history: { instance: string; versions: Record<string, number> } } }>(`/client/channels/${channel}/messages?${query}`)
+  const words = (stretch?: Stretch) => stretch?.messages.map((m) => m.content)
+  const up = await asked(`limit=2&read=${ids[1]}`)
+  expect(words(up)).toEqual(['message 4', 'message 5'])
+  expect(up).toHaveProperty('privateReplies')
+  expect([words(up.read?.older), words(up.read?.newer)]).toEqual([['message 1'], ['message 2', 'message 3', 'message 4', 'message 5']])
+  expect([up.read?.older.hasMore, up.read?.newer.hasMore]).toEqual([false, false])
+  // What the app compares later, to know whether the stretch still says what the hub has.
+  const { instance, versions } = (await owner.json('/client/state')).history
+  expect(up.read?.history).toEqual({ instance, versions: { [channel]: versions[channel] } })
+  expect(await asked(`limit=2&read=${ids[3]}`)).not.toHaveProperty('read')
+  expect(await asked(`limit=50&read=${ids[0]}`)).not.toHaveProperty('read')
+  expect(await asked(`limit=2&before=${ids[3]}&read=${ids[0]}`)).not.toHaveProperty('read')
+  expect((await owner.fetch(`/client/channels/${channel}/messages?read=x`)).status).toBe(400)
+})
+
 // Messages copied from Discord keep their ids: 18 digits until July 2022, 19 since. As text
 // a 19-digit id sorts below most 18-digit ones, so a page is never cut by comparing ids as text.
 const EPOCH = 1420070400000n

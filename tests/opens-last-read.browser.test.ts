@@ -60,6 +60,14 @@ const film = (p: Page, last: string, newest: string) => p.evaluate(([last, newes
 }, [last, newest] as const)
 const filmed = (p: Page) => p.evaluate(() => (window as unknown as { film: Array<{ last: number | null; newest: boolean }> }).film)
 
+const kept = (p: Page, id: string) => p.evaluate((id) => new Promise<boolean>((done) => {
+  const open = indexedDB.open('vocorum-messages')
+  open.onsuccess = () => {
+    const db = open.result, keys = db.transaction('pages').objectStore('pages').getAllKeys()
+    keys.onsuccess = () => { db.close(); done(keys.result.some((key) => String(key).endsWith(id))) }
+  }
+}), id)
+
 // A thread he has read to its end on this page, and then left.
 async function left(size: Size, had: number) {
   const th = await f.demo.kimaki.threads.create({ name: `Moved on ${++n}` })
@@ -69,6 +77,7 @@ async function left(size: Size, had: number) {
   await f.go(p, `#/c/${th.id}`)
   await pane(p).locator(`#m-${before.at(-1)}`).waitFor()
   await expect.poll(() => read(th.id), { timeout: 15_000 }).toBe(before.at(-1))
+  await expect.poll(() => kept(p, th.id), { timeout: 15_000 }).toBe(true)
   await go(p, elsewhere.id)
   await pane(p).locator(`#m-${away}`).waitFor()
   return { th, p, before, last: before.at(-1)! }
@@ -229,38 +238,115 @@ test.skipIf(!behaviour)('phone: back to the list and in again: what came meanwhi
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('phone: a start into a chat with more new than one page asks for his place beside the newest page, and draws nothing deleted meanwhile', async () => {
-  const { th, p, last } = await left('phone', 30)
-  let release!: () => void
-  const held = new Promise<void>((r) => { release = r })
+// The app starts in a chat with more new than one page. The state, the page and the stretch he left off in are asked for
+// together, and he is at his place as they are here: the state read again at the greeting is not waited for.
+async function starts(size: Size, had = 30) {
+  const at = await left(size, had), { th, p } = at
+  const later = await post(th, 'Since', 170)
+  await go(p, th.id)
+  await pane(p).locator(`#m-${at.last}`).waitFor()
+  await p.waitForTimeout(2500)
+  const line = Promise.withResolvers<void>(), page = Promise.withResolvers<void>(), again = Promise.withResolvers<void>()
+  const asked: string[] = []
+  let states = 0, sent = 0
+  await p.routeWebSocket('**/client/events', async (client) => {
+    await line.promise
+    const server = client.connectToServer()
+    server.onMessage((raw) => client.send(raw))
+  })
+  await p.route(`**/client/channels/${th.id}/messages?*`, async (route) => {
+    const q = new URL(route.request().url()).searchParams
+    asked.push(q.has('after') ? 'after' : q.has('before') ? 'before' : q.has('read') ? 'newest, with his place' : 'newest')
+    if (sent++) return route.fallback()
+    const response = await route.fetch()
+    await page.promise
+    await route.fulfill({ response }).catch(() => {})
+  })
+  await p.route(/\/client\/state$/, async (route) => {
+    if (++states !== 2) return route.fallback()
+    const response = await route.fetch()
+    await again.promise
+    await route.fulfill({ response }).catch(() => {})
+  })
+  return { ...at, later, asked, states: () => states, line: line.resolve, page: page.resolve, again: again.resolve, end: async () => { line.resolve(); page.resolve(); again.resolve(); await p.context().close() } }
+}
+const stands = (p: Page, last: string, newest: string) => expect.poll(() => view(p, last, newest), { timeout: 5000 }).toMatchObject({ off: 0, line: true, newest: false })
+
+for (const size of ['phone', 'desktop'] as const) for (const greets of [false, true])
+  test.skipIf(!behaviour)(`${size}: a start into a chat with more new than one page is at his place with the first answer, ${greets ? 'the greeting before it' : 'before the greeting'}`, async () => {
+    const { p, last, later, asked, states, line, page, end } = await starts(size)
+    try {
+      if (greets) line()
+      await p.reload()
+      if (greets) await expect.poll(states).toBe(2)
+      else await expect.poll(() => asked.length).toBe(1)
+      await p.waitForTimeout(500)
+      expect(asked).toEqual(['newest, with his place'])
+      page()
+      await stands(p, last, later.at(-1)!)
+      expect(asked).toEqual(['newest, with his place'])
+    } finally { await end() }
+  }, 90_000)
+
+test.skipIf(!behaviour)('phone: what is deleted and edited before the greeting, which nobody told the app, is so once the greeting is there', async () => {
+  const { th, p, last, later, line, page, again, end } = await starts('phone')
   try {
-    const since = await post(th, 'Since', 170)
-    // Opened, he is at the message he read last, and the device keeps the newest page: all of it is new to him.
-    await go(p, th.id)
-    await pane(p).locator(`#m-${last}`).waitFor()
-    await p.waitForTimeout(2500)
-    const asked: string[] = []
-    await p.route(`**/client/channels/${th.id}/messages?*`, async (route) => {
-      const q = new URL(route.request().url()).searchParams
-      asked.push(q.has('after') ? 'after' : q.has('before') ? 'before' : 'newest')
-      if (asked.at(-1) === 'newest') await held
-      await route.fallback()
-    })
     await p.reload()
-    await expect.poll(() => asked.filter((a) => a !== 'newest').sort()).toEqual(['after', 'before'])
-    const gone = await th.messages.fetch(since[2]!)
-    // The stretch is in by now, with the message in it.
-    await p.waitForTimeout(500)
-    await gone.delete()
+    page()
+    await stands(p, last, later.at(-1)!)
+    await pane(p).locator(`#m-${later[2]}`).waitFor()
+    await (await th.messages.fetch(later[2]!)).delete()
+    await (await th.messages.fetch(later[3]!)).edit('Said otherwise')
+    line(); again()
+    await pane(p).locator(`#m-${later[3]}`, { hasText: 'Said otherwise' }).waitFor()
+    expect(await pane(p).locator(`#m-${later[2]}`).count()).toBe(0)
+  } finally { await end() }
+}, 90_000)
+
+test.skipIf(!behaviour)('phone: what is deleted while that answer is on its way is not drawn', async () => {
+  const { th, p, last, later, states, line, page, end } = await starts('phone')
+  try {
+    line()
+    await p.reload()
+    await expect.poll(states).toBe(2)
+    await (await th.messages.fetch(later[2]!)).delete()
     await f.hub.events.flush()
-    await p.waitForTimeout(300)
-    release()
-    await pane(p).locator(`#m-${last}`).waitFor()
-    await pane(p).locator(`#m-${since[3]}`).waitFor()
-    expect(await pane(p).locator(`#m-${since[2]}`).count()).toBe(0)
-    expect(asked.filter((a) => a === 'after')).toHaveLength(1)
-    await expect.poll(async () => Math.abs((await view(p, last, since.at(-1)!)).off ?? 99)).toBeLessThanOrEqual(1)
-  } finally { release(); await p.context().close() }
+    await p.waitForTimeout(500)
+    page()
+    await stands(p, last, later.at(-1)!)
+    await pane(p).locator(`#m-${later[3]}`).waitFor()
+    expect(await pane(p).locator(`#m-${later[2]}`).count()).toBe(0)
+  } finally { await end() }
+}, 90_000)
+
+test.skipIf(!behaviour)('phone: he read on elsewhere: the start is at the place the hub knows, with one question', async () => {
+  const { th, p, later, asked, page, end } = await starts('phone')
+  try {
+    await p.goto('about:blank')
+    await f.hub.store.setRead(f.owner, [[th.id, later[60]!]])
+    await p.goto(`${f.origin}/#/c/${th.id}`)
+    page()
+    await stands(p, later[60]!, later.at(-1)!)
+    expect(asked).toEqual(['newest, with his place'])
+  } finally { await end() }
+}, 90_000)
+
+for (const moves of [false, true]) test.skipIf(!behaviour)(`phone: read on elsewhere between the first answer and the greeting: ${moves ? 'he has moved' : 'he is at his place'}, and nothing moves under him`, async () => {
+  const { th, p, last, later, states, line, page, again, end } = await starts('phone')
+  try {
+    await p.reload()
+    page()
+    await stands(p, last, later.at(-1)!)
+    if (moves) await pane(p).evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: 300, bubbles: true })); el.scrollTop += 300 })
+    await p.waitForTimeout(400)
+    const top = () => pane(p).locator(`#m-${later[3]}`).evaluate((el) => Math.round(el.getBoundingClientRect().top)), at = await top()
+    await f.hub.store.setRead(f.owner, [[th.id, later[60]!]])
+    line()
+    await expect.poll(states).toBe(2)
+    again()
+    await p.waitForTimeout(1500)
+    expect(Math.abs(await top() - at)).toBeLessThanOrEqual(1)
+  } finally { await end() }
 }, 90_000)
 
 // Before, a chat opened from an alert came in with the New messages line, which went a tenth of a second after

@@ -34,9 +34,10 @@ for (const [name, size, opts] of [['a computer', 'desktop', {}], ['a phone', 'ph
         await p.waitForTimeout(300)
         return events(wide).slice(since).map(({ k, s, dy, c }) => ({ k, s, ...(dy !== undefined && { dy }), ...(c !== undefined && { c }) }))
       }
-      // At the newest message, new ones come in.
+      // At the newest message, new ones come in. With the first the list only learns that he stands there: the chat has
+      // been in its place since it opened, and nothing in it has changed.
       await p.waitForTimeout(1800)
-      for (let i = 0; i < 3; i++) { rows.push(await thread.send(`More ${i}\nand more`)); await p.waitForTimeout(500) }
+      for (let i = 0; i < 4; i++) { rows.push(await thread.send(`More ${i}\nand more`)); await p.waitForTimeout(500) }
       // By his own hand to a place further up, where the list then stands.
       await list.evaluate((el) => {
         el.dispatchEvent(new WheelEvent('wheel', { deltaY: -500, bubbles: true }))
