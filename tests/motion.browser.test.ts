@@ -173,8 +173,20 @@ test.skipIf(!ready)('Page Up and Page Down in the message box page the messages 
   // busy) moves the content under the glide, and this measures the glide alone.
   const earlier = list(page).getByLabel('Load earlier messages')
   await expect.poll(async () => { await earlier.click({ timeout: 1000 }).catch(() => {}); return earlier.count() }, { timeout: 20_000 }).toBe(0)
-  await list(page).evaluate((el) => (el.scrollTop = el.scrollHeight))
-  await expect.poll(() => gap(page)).toBeLessThanOrEqual(1)
+  // While the page is on its way the button is gone too.
+  await list(page).locator('.message', { hasText: 'Line 1:' }).waitFor()
+  // The press had scrolled the list to the button, not a hand, so it glides back to its end by itself. A step up counts from
+  // where a glide is heading: that one is over first, and not only at the end for the frame in which it was put there.
+  await list(page).evaluate((el) => new Promise<void>((rests) => {
+    el.scrollTop = el.scrollHeight
+    let still = 0
+    const look = () => {
+      still = el.scrollHeight - el.clientHeight - el.scrollTop <= 1 ? still + 1 : 0
+      if (still > 10) rests()
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  }))
   const box = page.locator('.composer textarea')
   await box.click()
   const height = await list(page).evaluate((el) => el.clientHeight)

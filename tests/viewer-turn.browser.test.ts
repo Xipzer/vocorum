@@ -79,8 +79,8 @@ async function open(size: { width: number; height: number }, { thread, message }
   if (colourless) await p.route(`**/client/channels/${thread}/messages?*`, async (r) => { const response = await r.fetch(), json = await response.json(); for (const m of json.messages) for (const a of m.attachments) delete a.tint; await r.fulfill({ response, json }) })
   await f.go(p, `#/c/${thread}`)
   const tile = p.locator(`#m-${message} .media-open`).first()
-  await tile.scrollIntoViewIfNeeded()
-  await expect.poll(() => tile.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  // No hand scrolls here: a chat that is still settling at its end takes the list back there, and a picture out of view is not loaded.
+  await expect.poll(async () => { await tile.scrollIntoViewIfNeeded(); return tile.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth) }).toBeGreaterThan(0)
   await (size === DESKTOP ? tile.click() : tile.tap())
   await viewer(p).waitFor()
   await expect.poll(() => viewer(p).locator('.lightbox-stage img').first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeTruthy()
