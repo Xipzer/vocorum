@@ -142,3 +142,44 @@ test.skipIf(!behaviour)('a chat this device has not, opened without the hub: its
     expect(await failed()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a browser: a line on which the events need seven seconds gets them, though the hub answers all the while', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true })
+  let slow = false, cut = async () => {}, came = 0
+  await p.routeWebSocket('**/client/events', async (client) => {
+    if (slow) {
+      let gone = false
+      client.onClose(() => { gone = true; void client.close() })
+      await new Promise((r) => setTimeout(r, 7000))
+      if (gone) return
+      came = Date.now()
+    }
+    const server = client.connectToServer()
+    cut = async () => { await Promise.all([client.close({ code: 1000 }), server.close({ code: 1000 })]) }
+  })
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await p.locator('.message').last().waitFor()
+    slow = true
+    const at = Date.now()
+    await cut()
+    await expect.poll(() => came, { timeout: 45_000 }).toBeGreaterThan(0)
+    expect(came - at, 'ms until the events are there').toBeLessThan(12_000)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('the app: a hub that answers for half a minute and sends no events is said to be out of reach, and stays so', async () => {
+  const { p, hub, told, fresh } = await open(true)
+  try {
+    await hub.away()
+    await p.locator(alarm).waitFor({ timeout: 8000 })
+    const at = Date.now()
+    await hub.near()
+    await p.locator(alarm).waitFor({ state: 'detached' })
+    await p.locator(alarm).waitFor({ timeout: 45_000 })
+    await p.waitForTimeout(8000)
+    expect((await told()).filter((t) => t.at > at).map((t) => t.up)).toEqual([false, true])
+    // Each ends the try that is on its way.
+    expect((await fresh()).filter((t) => t > at).length, 'new lines asked of the app').toBeLessThanOrEqual(3)
+  } finally { await p.context().close() }
+}, 120_000)

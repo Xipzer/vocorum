@@ -15,6 +15,9 @@ const PACE: Array<[until: number, every: number]> = [[30_000, 500], [120_000, 10
 const LIMIT_MS = 4000, MOST = native ? 8 : 3
 // An answer holds this long: the events have that time to come, undisturbed by more questions.
 const HOLDS_MS = 3000
+// A try for the events is let be for this long. On the lines this is for, one needs some seconds itself, and would begin anew at
+// each answer and never get through.
+const TRY_MS = 15_000
 // Back in the app, what was said of the line before is old. The first questions need a moment.
 const RETURN_MS = 1500
 // Answers, but no events for this long: not a gap any more. What is new does not come, and he is told.
@@ -48,8 +51,8 @@ const hope = (ms: number, answered = false) => {
 /** The gap as it goes, on the page's clock; told once it is over (load-record.ts). */
 let gap: { at: number; answer?: number; asked: number; pill: number; untrue: number; since?: number; left: boolean } | undefined
 let timer: number | undefined
-// Since when it answers, without a silence, and until when the last answer holds.
-let answering = 0, holds = -Infinity
+// Since when it answers, without a silence; when it last did; until when that holds; and when the events were last asked for.
+let answering = 0, last = -Infinity, holds = -Infinity, tried = -Infinity
 // Since when nothing has answered, and when the app was last asked for new lines. No network at all: nothing is asked.
 let silent = 0, renewed = -Infinity, down = false
 const asking = new Set<Promise<unknown>>()
@@ -87,9 +90,10 @@ const heard = () => {
   if (!lost()) return
   const now = (silent = performance.now())
   if (gap) gap.answer ??= now
-  if (now < holds) return
   // Once, not at every answer: a long answer may be on its way, slowly, and would begin again each time.
-  const first = now > holds + LIMIT_MS
+  const first = now - last > Math.max(HOLDS_MS, pace()) + LIMIT_MS
+  last = now
+  if (now < holds) return
   if (first) answering = now
   if (now - answering > ANSWERS_MS) return
   holds = now + HOLDS_MS
@@ -98,6 +102,8 @@ const heard = () => {
   if (first) lineHeard()
   else lineBack()
   window.dispatchEvent(new Event('vocorum:line-heard'))
+  if (!first && now - tried < TRY_MS) return next(HOLDS_MS)
+  tried = now
   void Promise.race([Promise.allSettled(asking), new Promise((r) => setTimeout(r, TOGETHER_MS))]).then(() => { if (lost()) void reconnectNow() })
   next(HOLDS_MS)
 }
@@ -125,7 +131,7 @@ const watch = () => {
   alarmSaid(false)
   const { at, answer, asked, pill, untrue, left } = gap, now = performance.now()
   gap = undefined
-  holds = -Infinity
+  last = holds = -Infinity
   window.clearTimeout(timer)
   timer = undefined
   hope(0)
@@ -135,7 +141,7 @@ const watch = () => {
 // He is back, or the network is another one: what was known of the line is old, and it is asked at once.
 const anew = () => {
   if (!lost() || !inView() || down) return
-  holds = -Infinity
+  last = holds = -Infinity
   silent = performance.now()
   hope(RETURN_MS)
   ask()
