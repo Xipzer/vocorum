@@ -663,15 +663,15 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
         )}
         {posted?.forward && (
           <button className="viewer-action desk-only" onClick={forward} aria-label="Forward" title="Forward">
-            <Icon name="forward" size={22} /> Forward
+            <Icon name="forward" size={22} /> <span className="viewer-words">Forward</span>
           </button>
         )}
         {ours && <a className="viewer-action" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
-          <Icon name="download" size={22} /> <span className="viewer-download-label">Download</span>
+          <Icon name="download" size={22} /> <span className="viewer-words">Download</span>
         </a>}
         {(posted || !ours) && (
           <a className={ours ? 'viewer-action desk-only' : 'viewer-action'} href={mediaLink(item.url)} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
-            <Icon name="external" size={22} /> <span className="viewer-download-label">Open in browser</span>
+            <Icon name="external" size={22} /> <span className="viewer-words">Open in browser</span>
           </a>
         )}
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">

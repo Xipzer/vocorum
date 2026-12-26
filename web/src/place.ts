@@ -48,7 +48,7 @@ export function dropped(anchor: Rect, width: number, height: number, align: 'sta
     if (maxHeight >= LEAST) return high > down ? { left, bottom: window.innerHeight - anchor.top + GAP, maxHeight } : { left, top: anchor.bottom + GAP, maxHeight }
   }
   if (under && !(over && (up || end > floor))) return { left, top: anchor.bottom + GAP }
-  return over ? { left, bottom: window.innerHeight - anchor.top + GAP } : { left, top: GAP + above }
+  return over ? { left, bottom: Math.max(GAP + below, window.innerHeight - anchor.top + GAP) } : { left, top: GAP + above }
 }
 
 /** Beside the anchor, its top level with the anchor's. */

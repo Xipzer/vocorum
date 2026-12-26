@@ -543,6 +543,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
   gap: 8px;
   font: var(--settings-label-font);
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 .settings-item-note {
   max-width: var(--measure-wide);

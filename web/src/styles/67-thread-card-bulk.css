@@ -60,6 +60,11 @@
     margin-inline: var(--page-inset);
   }
 }
+@media (max-width: 359px) {
+  .side-main > .bulk-bar {
+    margin-inline: 8px;
+  }
+}
 .bulk-bar .selection-controls {
   gap: 2px;
   min-height: 36px;

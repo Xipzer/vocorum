@@ -228,7 +228,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">
-          <span className="chat-title">{!phone && <Icon name="terminal" size={20} className="title-icon" />}{phone && !record ? title : record ? 'What ran' : 'Terminal'}</span>
+          <span className="chat-title">{!phone && <Icon name="terminal" size={20} className="title-icon" />}<span className="title-text">{phone && !record ? title : record ? 'What ran' : 'Terminal'}</span></span>
           {red && <span className="chat-sub" role="status"><Left shell={shell} /></span>}
           {phone && shell?.ended && !record && <span className="chat-sub" role="status">{shell.ended}</span>}
         </div>

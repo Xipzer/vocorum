@@ -32,6 +32,7 @@ import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { Avatar } from './Avatar.tsx'
+import { fitX } from './place.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindSaid, timesSheet } from './remind.ts'
 import { replyIn, setReply } from './reply.ts'
@@ -1781,6 +1782,17 @@ export function Composer({
     const end = caretPoint(el, caret.end)
     setBar({ x: at.y === end.y ? (at.x + end.x) / 2 : at.x + 60, y: at.y })
   }, [caret])
+  // It stays on the words picked while the window gets another size.
+  const barred = bar !== null
+  useEffect(() => {
+    const el = textarea.current
+    if (!barred || !el) return
+    const again = () => setCaret({ start: el.selectionStart, end: el.selectionEnd })
+    const sizes = new ResizeObserver(again)
+    sizes.observe(el)
+    window.addEventListener('resize', again)
+    return () => { sizes.disconnect(); window.removeEventListener('resize', again) }
+  }, [barred])
 
   const chooseCommand = (c: Command, args = '') => {
     setInviteInput(null)
@@ -2557,7 +2569,7 @@ export function Composer({
         )}
         {bar &&
           createPortal(
-            <div className="format-bar" role="toolbar" aria-label="Formatting" style={{ left: bar.x, top: bar.y }} onMouseDown={(e) => e.preventDefault()}>
+            <div className="format-bar" role="toolbar" aria-label="Formatting" ref={(el) => { if (el) el.style.left = `${fitX(bar.x - el.offsetWidth / 2, el.offsetWidth)}px` }} style={{ top: bar.y }} onMouseDown={(e) => e.preventDefault()}>
               {FORMATS.map((f, i) => (
                 <button key={f.key} className={`format-button${i === 4 ? ' gap' : ''}`} aria-label={f.label} title={f.label} onClick={() => format(f)}>
                   {f.glyph}

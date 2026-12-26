@@ -10,6 +10,8 @@
 }
 :root[data-messages='compact'] .message-head {
   position: relative;
+  /* Over the words beside it: faded, as they are till they are sent, they lay over the name. */
+  z-index: 1;
   float: left;
   /* A float is as wide as what it holds: without this the thread beside a long name ran off a phone. */
   max-width: calc(100% - 4px);

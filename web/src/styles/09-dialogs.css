@@ -4,6 +4,8 @@
   inset: var(--window-top, 0px) 0 0;
   background: var(--scrim);
   display: grid;
+  /* Never wider than the window, however long a name in it is. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   /* Over settings (55), under menus (60): a dialog opened from a shortcut while settings is
      up is seen, and is the one Escape closes. */
@@ -279,7 +281,9 @@
   min-width: 0;
 }
 .forward-sub {
-  flex: 1;
+  /* Beside a long name it stays whole: which of two threads of one name it is. */
+  flex: 1 0 auto;
+  max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

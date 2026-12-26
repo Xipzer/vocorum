@@ -36,6 +36,7 @@ import { focusWhenBack, MentionNotification, NotificationItem, Previewed } from 
 import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
+import { useLineGlide } from './line-glide.ts'
 import { AgentCards, useHasAgent } from './AgentCards.tsx'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -317,6 +318,8 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label, inst
   const list = useRef<HTMLSpanElement>(null)
   const [placed, setPlaced] = useState(false)
   useLayoutEffect(() => { if (list.current) revealTab(list.current) }, [value, tabs.length])
+  // A count that comes or goes, or gets wider, moves the tabs beside it on to their new places.
+  useLineGlide(list, '.tab')
   useLayoutEffect(() => {
     if (instant) return
     const el = list.current
@@ -332,7 +335,8 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label, inst
     place()
     setPlaced(true)
     const observer = new ResizeObserver(place)
-    for (const tab of el.querySelectorAll('[role=tab]')) observer.observe(tab)
+    // The row too: its gaps follow the window, and move a tab that keeps its own width.
+    for (const part of [el, ...el.querySelectorAll('[role=tab]')]) observer.observe(part)
     return () => observer.disconnect()
   }, [value, tabs.length, instant])
   const key = (e: React.KeyboardEvent, i: number) => {

@@ -794,6 +794,12 @@ button.file-link {
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* A narrow window: the glyphs alone, or the last of them is outside it. */
+@media (max-width: 1000px) {
+  .viewer-words {
+    display: none;
+  }
+}
 .lightbox-bar .icon-button {
   width: 40px;
   height: 40px;
@@ -967,7 +973,7 @@ button.file-link {
   height: 40px;
   font-size: 16px;
 }
-.lightbox-foot > time { margin-left: -4px; }
+.lightbox-foot > time { flex: none; margin-left: -4px; white-space: nowrap; }
 .lightbox-react {
   grid-column: 2 / 4;
   justify-self: start;
@@ -1830,15 +1836,23 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-right: 16px;
   font: 400 12px/16px var(--font);
   color: var(--on-media-muted);
-  white-space: nowrap;
 }
 .lightbox-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 600 16px/20px var(--font);
   color: var(--on-media);
+}
+.lightbox-by > :not(.lightbox-author) {
+  flex: none;
+  white-space: nowrap;
 }
 /* A file of a message still going up (UploadMark): the box's own ring on its tile; failed, the mark. */
 /* Up: its ring closes into a tick with a small spring, stands a moment and is gone. --since: how long ago it came up. */

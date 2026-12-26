@@ -101,7 +101,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
     <Dialog title={name} className="person-page" onClose={onClose} heading={
       <span className="person-head">
         <Avatar id={id} name={name} size="panel" />
-        <span>{name}<small>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here ${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</small></span>
+        <span>{name}<small>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here\u00a0${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</small></span>
       </span>
     }>
       <div className="person-does">

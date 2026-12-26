@@ -30,7 +30,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
     <section className="chat dock-page" onPointerDown={stillHere} onKeyDown={stillHere} onWheel={handling('wheel', stillHere)}>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
-        <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" />{title}</span></div>
+        <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" /><span className="title-text">{title}</span></span></div>
         {open && dock?.compared && dock.state !== 'undocked' && (
           <div className="chat-actions">
             <button className="icon-button" onClick={() => openAsk({ kind: 'people', dock: dock.id })} aria-label="Who can read this" title="Who can read this"><Icon name="members" /></button>

@@ -802,6 +802,10 @@ select {
   font: inherit;
   color: var(--text);
 }
+/* Words longer than their field end in "…", not in half a letter; while he is in it, it follows him. */
+input {
+  text-overflow: ellipsis;
+}
 /* One arrow for every list of choices, a little in from the edge: each engine draws its own, and
    hard against the edge. A field gives its colour as background-color, to keep it. */
 select {

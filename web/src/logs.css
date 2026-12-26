@@ -44,10 +44,11 @@
 .log-picked-words > small { flex: 1; min-width: 40px; font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log-picked > .button { flex: none; }
 .log-picked > .icon-button { margin: 0; }
-/* The lines take the panel's height, and only they scroll. */
-.dashboard-panel .panel-body.logs-tab { --lane: 0px; display: flex; flex-direction: column; overflow: hidden; padding-top: 12px; }
-.dashboard-panel .logs-tab > .log { flex: 1; }
-.dashboard-panel .logs-tab .log-frame { flex: 1; }
+/* The lines take the panel's height, and only they scroll; in a window too low for a few of them the panel does too. */
+.dashboard-panel .panel-body.logs-tab { --lane: 0px; display: flex; flex-direction: column; overflow: hidden auto; padding-top: 12px; }
+.dashboard-panel .logs-tab > .log { flex: 1 0 auto; }
+.dashboard-panel .logs-tab .log-frame { flex: 1 0 auto; }
+.dashboard-panel .logs-tab .db-log-body { height: 120px; }
 .db-log-body { flex: 1 1 auto; height: min(70dvh, 640px); min-height: 120px; overflow-y: auto; padding: 8px 0; background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); font: 400 13px/20px var(--mono); color: var(--text); }
 .dashboard-panel .logs-tab .log-row:first-child { border-top-left-radius: 2px; }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {

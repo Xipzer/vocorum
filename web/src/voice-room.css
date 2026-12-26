@@ -39,6 +39,8 @@
   border-radius: 0;
 }
 .voice-chat .panel-title {
+  /* The words themselves end in "…": in a flex box they are cut at its edge. */
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

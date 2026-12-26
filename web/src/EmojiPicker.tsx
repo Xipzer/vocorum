@@ -17,7 +17,7 @@ import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { groupGlyph } from './emoji-groups.tsx'
 import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
-import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, measured, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
@@ -97,7 +97,16 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose, multiple = false
       return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
     })
   }, [anchor])
-  const at = useMemo<SheetAt>(() => ({ rect: anchor, align: 'end', pane: pane?.getBoundingClientRect() }), [anchor, pane])
+  // What it was opened from, so that in a window drawn to another size it stays on it.
+  const at = useMemo<SheetAt>(() => {
+    const from = document.elementsFromPoint(anchor.left + anchor.width / 2, anchor.top + anchor.height / 2).find((el) => pane?.contains(el))?.closest('button, .message')
+    const stood = from?.getBoundingClientRect()
+    return {
+      rect: anchor, align: 'end',
+      get pane() { return pane?.getBoundingClientRect() },
+      measure: measured(() => { if (!from?.isConnected || !stood) return null; const now = from.getBoundingClientRect(); return new DOMRect(anchor.x + now.right - stood.right, anchor.y + now.top - stood.top, anchor.width, anchor.height) }),
+    }
+  }, [anchor, pane])
   // A phone has Discord's iPhone picker: a bottom sheet (search, grid, categories along its foot)
   // moved by its handle and search, drawn up to full height or by typing in the search.
   const phone = isPhone()

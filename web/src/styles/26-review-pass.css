@@ -124,28 +124,28 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
 .members-panel .panel-section {
   color: var(--members-head, var(--text-faint));
 }
-/* Desktop, as Discord: the member list is a 264px column with no head of its own; the chat
+/* Desktop, as Discord: the member list beside the chat (an iPad's is a card, Panels.tsx panelForm) is a 264px column with no head of its own; the chat
    header runs on over it, so the toolbar and search keep the window's right edge. The header
    is then wider than its chat, so it answers the narrow-header queries (`@container chat`)
    itself: its own width, not the chat's, decides what leaves the toolbar. */
 @media (min-width: 1101px) {
-  .side-panel.members-panel {
+  .side-panel.members-panel[data-column] {
     width: 264px;
   }
-  .members-panel > .panel-head {
+  .members-panel[data-column] > .panel-head {
     display: none;
   }
-  .app:has(> .chat > .chat-header) > .members-panel {
+  .app:has(> .chat > .chat-header) > .members-panel[data-column] {
     padding-top: var(--header);
   }
   /* On its way out it lies over the chat (column-slides.ts), but not over that header. */
-  .app:has(> .chat > .chat-header) > .members-panel[data-leaves] {
+  .app:has(> .chat > .chat-header) > .members-panel[data-column][data-leaves] {
     clip-path: inset(var(--header) 0 0);
   }
-  .app:has(> .chat > .chat-header) > .members-panel::before {
+  .app:has(> .chat > .chat-header) > .members-panel[data-column]::before {
     top: var(--header);
   }
-  .app:has(> .members-panel:not([data-leaves])) > .chat > .chat-header {
+  .app:has(> .members-panel[data-column]:not([data-leaves])) > .chat > .chat-header {
     margin-right: -264px;
     container: chat / inline-size;
   }

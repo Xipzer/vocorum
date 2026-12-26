@@ -20,7 +20,7 @@
   align-items: center;
   gap: 2px;
   padding: 4px;
-  transform: translate(-50%, calc(-100% - 8px));
+  transform: translateY(calc(-100% - 8px));
   background: var(--bg-4);
   border: 1px solid var(--line-raised);
   border-radius: 8px;

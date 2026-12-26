@@ -421,7 +421,8 @@ mark {
 .settings-item-note > .link-button { font: inherit; color: var(--link); text-decoration: none; }
 .channel-page-topic { flex: none; margin: 12px 16px 0; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .channel-page-tabs { flex: none; margin-top: 12px; padding: 0 16px; border-bottom: 1px solid var(--line-strong); }
-.channel-page-tabs .panel-tabs { gap: 24px; margin-bottom: -1px; }
+/* On a narrow phone they stand closer, or the last is outside it. */
+.channel-page-tabs .panel-tabs { gap: clamp(12px, (100vw - 252px) / 5, 24px); margin-bottom: -1px; }
 .channel-page-tabs .tab { padding: 10px 0; }
 /* The phone layout and touch tablets share Discord's channel page. On both, the tab labels
    sit 30pt below the thread kind and 23pt above the rule. The group heading sits 34pt below
