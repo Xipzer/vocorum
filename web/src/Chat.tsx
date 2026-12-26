@@ -808,12 +808,7 @@ function InboxState({ message }: { message: Message }) {
   const inbox = message.inbox ?? (expected && !behind ? { state: 'committed', machine: expected, reason: undefined } as const : undefined)
   if (!enabled || !inbox) return null
   const machine = inbox.machine ? machineName(inbox.machine) : 'the agent'
-  if (inbox.state === 'failed') return (
-    <div className="interaction-failed" role="alert">
-      <i className="failed-mark" aria-hidden="true">!</i>
-      <span>Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</span>
-    </div>
-  )
+  if (inbox.state === 'failed') return <ErrorNote className="interaction-failed">Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</ErrorNote>
   const received = inbox.state === 'accepted'
   return (
     <div className="send-waiting" role="status">
@@ -1906,7 +1901,7 @@ const MessageItem = memo(function MessageItem({
         {mine && (message.local ? message.local_failed === undefined && !waits && !goesUp && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
-        {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
+        {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <ErrorNote className="interaction-failed">{pressFailed.why ?? `${name} didn't respond in time`}</ErrorNote>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void orNotDone(api.dismissReply(channelId, message.id), 'Not dismissed.').then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div ref={pills} className="reactions" {...focusHome}>

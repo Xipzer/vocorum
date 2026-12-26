@@ -131,8 +131,8 @@
 :is(.message.uploading, .message.sending) .media-cell.up .media-open { opacity: 1; }
 :where(html:not([data-motion='reduce'])) .message.you :is(.markdown, .media-open, .file-glyph, .file-meta) { transition: opacity var(--move) var(--ease-out); }
 .upload-state { min-width: 0; }
-.upload-failed-note { margin: 4px 0 2px; }
-.upload-failed-note .error-note-text { white-space: normal; overflow-wrap: anywhere; }
+:is(.upload-failed-note, .reaction-failed, .interaction-failed) { margin: 4px 0 2px; }
+:is(.upload-failed-note, .interaction-failed) .error-note-text { white-space: normal; overflow-wrap: anywhere; }
 .upload-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-line-act { flex: none; margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 /* As wide as the files above it, never past them (--files-w, useFilesWidth). */
