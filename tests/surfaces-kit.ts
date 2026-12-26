@@ -775,9 +775,9 @@ export const drawnButtons = (p: Page, places: string): Promise<Drawn[]> => p.eva
 }, places)
 
 /** Every surface on one screen, a few at a time: `read` is called on each. What could not be reached is said by name, for it was not read. */
-export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen]) {
+export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen], surfaces = SURFACES) {
   const touch = screen !== 'computer', again: Surface[] = []
-  const left = SURFACES.filter((one) => (!one.on || one.on.includes(screen)) && (!only || only.test(one.name)))
+  const left = surfaces.filter((one) => (!one.on || one.on.includes(screen)) && (!only || only.test(one.name)))
   const walk = async (one: Surface) => {
     const p = await f.page(size, { theme: 'dark', ...one.kept }, { touch, ios: touch && !one.browser })
     let last = 'its start'
