@@ -1,4 +1,4 @@
-import type { Ends } from './expected.ts'
+import type { Ends } from '../../src/ends.ts'
 
 // The source supplies the start; the hub supplies the observation time. Changing
 // the device clock, navigating or remounting a row cannot change either of them.
@@ -24,8 +24,9 @@ function runOf(s: Timed, serverTime: number): Sample | undefined {
 // Each answer is a moment more or less on its way: a time told once stands.
 const MOMENT_MS = 10_000
 export const sameMoment = (a: number | undefined, b: number | undefined) => a !== undefined && b !== undefined && Math.abs(a - b) < MOMENT_MS
-// What goes on beside the agent and ends last. Both its times are by its computer's clock, which may be wrong: how long it
-// takes is read from the two alone, and how far it is as a run's time is, but never less than what passed since it was told here.
+// What goes on beside the agent and ends last. Both its times are by one clock, the hub's or its computer's, which may be
+// wrong: how long it takes is read from the two alone, and how far it is as a run's time is, but never less than what passed
+// since it was told here.
 function endsOf(s: Timed, serverTime: number, before: Timed | undefined): Told | undefined {
   const { endsFrom, endsAt } = s.activity ?? {}
   if (!time(endsFrom) || !time(endsAt) || endsAt <= endsFrom) return undefined

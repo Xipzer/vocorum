@@ -6,7 +6,6 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
-import { steadyEnds, type Ends } from './expected.ts'
 import { lastRead } from './last-read.ts'
 import { store } from './store.ts'
 
@@ -51,8 +50,6 @@ const pending = new Map<string, Set<string>>()
 const failed = new Set<string>()
 const denied = new Set<string>()
 const cards = new Map<string, Map<string, Job>>()
-// The end a job is said to have: its pace moves with every report.
-const held = new WeakMap<Job, Ends>()
 const listeners = new Map<string, Set<() => void>>()
 function useChanges(key: string) {
   return useCallback((notify: () => void) => {
@@ -98,10 +95,6 @@ function replace(thread: string, jobs: Job[]) {
     if (!old.run_id || !requests.has(attempt(old))) continue
     const current = jobs.find(j => j.id === old.id && j.run_id === old.run_id)
     if (!current || !live(current) || current.cancel || !current.cancellable) requests.delete(attempt(old))
-  }
-  for (const job of jobs) {
-    const old = lists.get(thread)?.find((j) => j.id === job.id), ends = jobEnds(job)
-    if (old && old !== job && ends) held.set(job, steadyEnds(ends, jobEnds(old)))
   }
   const before = cards.get(thread)
   const next = new Map<string, Job>()
@@ -368,9 +361,6 @@ async function cancel(j: Job, access: number | undefined) {
     }
   }
 }
-
-/** From when to when a job goes on at its pace; null where that is not known. */
-export const jobEnds = (j: Job): Ends | null => (j.ends_at === undefined || j.state !== 'running' || waits(j) ? null : held.get(j) ?? { from: j.started_at, to: j.ends_at })
 
 export type Progress = Pick<Job, 'label' | 'value' | 'max' | 'unit' | 'state' | 'detail'>
 

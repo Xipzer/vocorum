@@ -78,7 +78,9 @@ test('the stall watch runs only while jobs are open, including after recovery', 
   expect(watch()).not.toBeNull()
   const recovered = new Jobs(t.hub)
   try {
-    await recovered.start()
+    await recovered.init()
+    expect(recovered['timer']).toBeNull()
+    recovered.start()
     expect(recovered['timer']).not.toBeNull()
   } finally {
     recovered.stop()
@@ -232,7 +234,8 @@ test('a job outlives a hub restart, and the wait for its next word starts then',
   const thread = await session('restart')
   const { job } = (await (await put(thread.id, 'train', { label: 'Training', value: 3, max: 9, stale_after_s: 10 })).json()) as { job: Job }
   const reborn = new Jobs(t.hub)
-  await reborn.start()
+  await reborn.init()
+  reborn.start()
   try {
     expect((await reborn.read(thread.id)).jobs).toEqual([job])
     await reborn.sweep(performance.now() + 9_000)
@@ -399,7 +402,7 @@ test('only the owner can ask a cooperating run to stop, and only that machine ca
   expect(await pending(peer)).toEqual([])
   const recovered = new Jobs(t.hub)
   try {
-    await recovered.start()
+    await recovered.init()
     expect((await recovered.read(id)).jobs).toEqual([one!.job])
     expect(await recovered.cancel(id, 'task', firstRun)).toEqual(one)
   } finally { recovered.stop() }
@@ -513,6 +516,9 @@ test('the readers are told when it is through, by the hub\'s clock; not while it
     const job = await say(30)
     expect((job.ends_at! - Date.now()) / 60_000).toBeCloseTo(7, 1)
     expect(t.hub.jobs.endsAt(thread.id, 'pace')).toBe(job.ends_at)
+    // A pace that moves a little moves nothing: what was told stands until it is off by more than a step.
+    ahead += 30_000
+    expect((await say(34)).ends_at).toBe(job.ends_at)
     expect((await say(30, { waiting: true })).ends_at).toBeUndefined()
     expect(t.hub.jobs.endsAt(thread.id, 'pace')).toBeUndefined()
     for (const value of [40, 50, 60]) { ahead += 60_000; await say(value) }

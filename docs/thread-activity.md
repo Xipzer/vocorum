@@ -65,6 +65,20 @@ is how the last run ended. Without it nobody knows. Missing `activity` denotes
 an older hub. A queued message alone is not a running execution. A waiting thread may
 still have a running worker. Keep the question available.
 
+**What goes on beside it.** `activity.background` is how many shells and subagents its agent
+left running. Where it is known how long they take, `activity.endsFrom` and `activity.endsAt`
+stand beside it, in milliseconds: since when the one that ends last goes on, and when it is
+expected to end. The hub takes the last of what the computer reported and of the thread's
+running job cards (`ends_at` in [live-jobs.md](live-jobs.md)), so no reader has to ask for the cards.
+
+- **Whose clock:** both times are of that one thing and by one clock. Of a job card it is the hub's,
+  of what an agent said it is its computer's own. Take the whole time from the two alone, and
+  how far it is as with a run ([working-clock.md](working-clock.md)). Which of a card and an agent's word ends
+  last is found as if both clocks agreed: a wrong one can choose the other pair, never mix the two.
+- **When it is sent:** a pace is worked out anew with every report of a job, and its end stands until it is off by
+  more than a step of what is said of it. The thread is told when the pair changes, not with every report.
+- **To whom:** those who may read the thread's history. Others who see the thread get `background` alone.
+
 **A silent computer.** Whatever cut it off (a slow line, its bot starting again,
 a restart of the hub), its last word stands, counted from when it was heard:
 

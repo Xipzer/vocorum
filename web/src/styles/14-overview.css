@@ -71,7 +71,7 @@
 .today-title { grid-area: title; min-width: 0; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .today-row[data-unread] .today-title { color: var(--text-strong); }
 .today-text { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.today-time { grid-area: time; font-size: 12px; color: var(--text-faint); }
+.today-time { grid-area: time; font-size: 12px; line-height: 16px; color: var(--text-faint); }
 .today-tag { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-inline); font: 500 12px/16px var(--font); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 /* Over the line's own end, so that the times stand in one column also where a thread has nothing earlier. */
@@ -168,6 +168,10 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
   font: 400 12px/16px var(--font);
   color: var(--text-faint);
 }
+/* A computer's ages end at the row's edge: the count stands there, and the time before it has the room of "35 mins / ~2 hrs".
+   So the clocks stand in one column, and figures that grow move neither them nor the name. */
+.ov-item > .ov-main .tallies { flex-direction: row-reverse; }
+.ov-item > .ov-main .tally + .tally { min-width: 9em; }
 .ov-line {
   margin: 2px 0 0 28px;
   font: 400 14px/18px var(--font);

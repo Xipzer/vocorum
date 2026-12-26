@@ -26,11 +26,12 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
-import type { Ends } from './expected.ts'
+import { sampledEnds } from './run-clock.ts'
+import type { Ends } from '../../src/ends.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
 import { duration } from '../../src/duration.ts'
-import { shownState, useBackgroundEnds, useInBackground } from './background.ts'
+import { shownState, useInBackground } from './background.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cardFiles } from './card-files.ts'
 import { cameUp, goingUp, sentPicture, upSince } from './sent-files.ts'
@@ -2616,7 +2617,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
   const sleep = useSleep(channelId, work.busy)
-  const background = useInBackground(channelId), ends = useBackgroundEnds(channelId, jobs)
+  const background = useInBackground(channelId), ends = useStore((d) => sampledEnds(d.sessions[channelId]) ?? null)
   const end = useStore((d) => runEnd(d.sessions[channelId]))
   const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null })
   const machineName = useMachineName()

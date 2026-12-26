@@ -8,6 +8,7 @@ import { askWords } from './ask-words.ts'
 import { categoryMachine } from './category-machine.ts'
 import { PROJECTS_FEATURE, projectRegistrationId } from './machine-projects.ts'
 import { aliasKey, machineTrust } from './machine-trust.ts'
+import { lastEnds } from './ends.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { Links } from './links.ts'
@@ -66,9 +67,10 @@ export type SessionSummary = {
   // The model its agent runs on, from its bot's own lines (thread-model.ts).
   model?: ThreadModel
 }
-// For someone who sees the thread but may not read its messages: the state, without the agent's words.
-export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, ...state }: SessionSummary): SessionSummary {
-  return { ...state, ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
+// For someone who sees the thread but may not read its messages: the state, without the agent's words. How long its work takes
+// is one of them: an agent said it, or a job card of the thread does.
+export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, activity, ...state }: SessionSummary): SessionSummary {
+  return { ...state, ...(activity && { activity: { ...activity, endsAt: undefined, endsFrom: undefined } }), ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE).
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
@@ -627,8 +629,10 @@ export class Sessions {
       !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
         (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
+    // Of all that goes on beside it what ends last. Its computer leaves out what reports to a job card: the card tells that.
+    const ends = background ? lastEnds([owner.endsAt && owner.endsFrom ? { from: owner.endsFrom, to: owner.endsAt } : null, ...this.hub.jobs.ends(summary.id)]) : null
     return { ...summary, state, runStartedAt: owner ? (owner.running || (workers && !background) ? owner.startedAt ?? null : null) : summary.runStartedAt,
-      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background, ...(owner.endsAt && { endsAt: owner.endsAt, ...(owner.endsFrom && { endsFrom: owner.endsFrom }) }) }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
+      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background, ...(ends && { endsAt: ends.to, endsFrom: ends.from }) }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
   }
 
   private publish(summary: SessionSummary, quiet = false) {
@@ -648,6 +652,12 @@ export class Sessions {
     if (quiet && !next.activity?.working && next.state !== 'waiting' && !before) return
     this.emit('SESSION_STATE', next)
     if (before?.machine !== next.machine || before?.state !== next.state || before?.activity?.working !== next.activity?.working) this.checkMachines()
+  }
+
+  /** A job card of the thread was told anew: where another end counts now, the thread is told with it. */
+  jobTold(id: string) {
+    const summary = this.summaries.get(id)
+    if (summary && this.activity.get(summary.machine, id)?.background) this.publish(summary)
   }
 
   liveChanged(id: string) {

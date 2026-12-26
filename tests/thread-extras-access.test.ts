@@ -97,3 +97,25 @@ test('without Read History: nothing of it, in no list, and no action on it', asy
   expect(await reads(owner)).toEqual([200, 200, 200, 200])
   expect(await listed(owner)).toEqual([thread])
 })
+
+test('how much an agent left running is told with the thread; how long it takes only to who may read there', async () => {
+  const { activityEpoch: epoch } = await (await fetch(`${t.hub.localUrl}/hub/hello`, { method: 'POST', body: JSON.stringify({ features: ['activity-v1', 'thread-background'] }), headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' } })).json() as { activityEpoch: string }
+  const ends = { endsFrom: Date.now() - 60_000, endsAt: Date.now() + 240_000 }
+  const report = (seq: number, background: number) => hub('/hub/activity', { body: JSON.stringify({ epoch, seq, threads: [{ id: thread, running: false, workers: false, waiting: false, background, ...ends }] }) })
+  const activity = async (device: TestDevice) => ((await device.json('/client/overview')) as { sessions: Array<{ id: string; activity: object }> }).sessions.find((s) => s.id === thread)!.activity
+  const sent = (n: number) => waitFor(() => told.map((f) => (f.t === 'SESSION_STATE' && f.d['id'] === thread ? (f.d['activity'] as { background?: number }) : undefined)).find((a) => a?.background === n))
+  await history(true)
+  await waitFor(() => t.hub.access.can(friendId, thread, P.READ_MESSAGE_HISTORY))
+  expect((await report(1, 2)).status).toBe(200)
+  expect(await sent(2)).toMatchObject(ends)
+  for (const device of [owner, friend]) expect(await activity(device)).toMatchObject({ background: 2, ...ends })
+  await history(false)
+  await waitFor(async () => !(await t.hub.access.can(friendId, thread, P.READ_MESSAGE_HISTORY)))
+  await report(2, 3)
+  for (const seen of [await sent(3), await activity(friend)]) {
+    expect(seen).toMatchObject({ background: 3 })
+    expect(Object.keys(seen)).not.toEqual(expect.arrayContaining(['endsAt']))
+    expect(Object.keys(seen)).not.toEqual(expect.arrayContaining(['endsFrom']))
+  }
+  expect(await activity(owner)).toMatchObject({ background: 3, ...ends })
+})

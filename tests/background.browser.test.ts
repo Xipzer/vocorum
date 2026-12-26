@@ -3,6 +3,7 @@
 
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { ChannelType } from 'discord.js'
 import type { Locator, Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
@@ -48,6 +49,13 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 // A time wherever it stands (web/src/Tally.tsx): whether its clock is there, what is seen, what is heard. One that goes is no more.
 const timeIn = (place: Locator) => place.locator('.tally:not([data-gone] *, [data-tip^="Asleep"])').evaluateAll((all) => all.map((el) => [!!el.querySelector('svg'), el.querySelector('span')!.textContent, el.querySelector('.visually-hidden')!.textContent]))
+/** A job card, as after a while of its reports: it began so long ago and is through at its pace after so long. */
+const paced = async (id: string, began: number, whole: number, label = 'Read the place of each photo') => {
+  const put = async () => expect((await bot(`/hub/jobs/${at}/${id}`, 'PUT', { label, value: 812, max: 1204, unit: 'photos' })).ok).toBe(true)
+  await put()
+  Object.assign(f.hub.jobs['open'].get(`${at}\n${id}`)!.job, { started_at: ago(began), ends_at: ago(began - whole) })
+  await put()
+}
 let told = 0
 /** The agent sleeps for 40 minutes, or does not, and something waits in its queue, or nothing. */
 const sleeps = async (on: boolean, queued: boolean, reason = 'the copy') => expect((await bot(`/hub/queues/${at}`, 'PUT', { seq: ++told, merge_auto: false, sleep: on ? { until: ago(-40), reason } : null, left: [], items: queued ? [{ id: 'q-1', from: { kind: 'agent', name: 'Relay' }, text: 'Then check it', queuedAt: ago(1) }] : [] })).status).toBe(200)
@@ -374,13 +382,10 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
 test.skipIf(!ready)('a job whose pace is known says how long it takes, over the box too; there what ends last is said', async () => {
   items = fresh()
   at = f.demo.thread.id
+  await paced('places', 5.05, 8.2)
   await report()
   const p = await f.page('phone', {}, { touch: true, ios: true })
   try {
-    await p.route((url) => url.pathname.endsWith('/jobs'), async (route) => {
-      const answer = await (await route.fetch()).json()
-      await route.fulfill({ json: { jobs: answer.jobs.map((j: object) => ({ ...j, started_at: ago(5.05), ends_at: ago(5.05 - 8.2) })) } })
-    })
     await f.go(p, `#/c/${at}`)
     const words = p.locator('.strip-open'), eight = [true, '5 / ~8 mins', 'Running for 5 minutes, about 8 expected']
     await expect.poll(() => timeIn(words)).toEqual([eight])
@@ -401,6 +406,107 @@ test.skipIf(!ready)('a job whose pace is known says how long it takes, over the 
     await still(p, 'phone-time')
   } finally { await p.context().close() }
 })
+
+for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: wherever it says how many go on it says how long they take, at a job card's pace too, and nothing beside it moves as that comes and goes`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `The archive ${mode}` })
+  await thread.send('It goes on by itself.')
+  at = thread.id
+  items = fresh().slice(0, 2)
+  await report()
+  const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch })
+  const press = (l: Locator) => (touch ? l.tap() : l.click())
+  /** `parts`: what stands as it did, whatever is told of the time. */
+  const says = async (where: string, place: Locator, parts: string[]) => {
+    const stands = () => place.evaluate((el, parts) => [el, ...parts.map((s) => el.querySelector(s)!)].map((one) => { const r = one.getBoundingClientRect(); return [one === el ? 0 : r.x, r.y, r.height].map(Math.round) }), parts)
+    const time = async () => (await timeIn(place)).filter(([, , heard]) => heard !== '2 running')
+    await expect.poll(() => heardText(place), { message: where }).toContain('2 running')
+    expect(await time(), where).toEqual([])
+    await p.waitForTimeout(400)
+    const before = await stands()
+    for (const [began, whole, seen, heard] of [[5.05, 8.2, '5 / ~8 mins', 'Running for 5 minutes, about 8 expected'], [35.05, 118, '35 mins / ~2 hrs', 'Running for 35 minutes, about 2 hours expected']] as const) {
+      await paced('copy', began, whole, 'Copy the archive')
+      await expect.poll(time, { message: where }).toEqual([[true, seen, heard]])
+      expect(await stands(), `${where}, ${seen}`).toEqual(before)
+      // Seen whole, wherever it stands.
+      expect(await place.locator('.tally').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(), box = el.closest('.ov-age, .ov-where, .today-time, .today-text, .agent-under, .thread-peek-step')!.getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 })), where).toEqual([true, true])
+      await still(p, `${mode}-${where}-${began}`)
+    }
+    expect((await bot(`/hub/jobs/${at}/copy`, 'DELETE', undefined)).ok).toBe(true)
+    await expect.poll(time, { message: where }).toEqual([])
+    expect(await stands(), `${where}, without`).toEqual(before)
+  }
+  try {
+    await f.go(p, `#/c/${at}`)
+    await press(mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Members' }) : p.locator('.chat-header .chat-title'))
+    await p.locator('.agent-now').waitFor()
+    await says('card', p.locator('.agent-now'), ['b', '.tally'])
+    if (touch) {
+      await f.go(p, '#/channels')
+      await p.reload()
+      await p.locator('.agents-button').waitFor()
+    }
+    await openDashboardTab(p, 'Running', touch)
+    const row = p.locator('.agents-panel .ov-item', { hasText: thread.name })
+    await says('agents', row, ['.ov-title', '.tally'])
+    if (mode === 'desktop') {
+      // Under the pointer it still says all of it, and the tip has the words.
+      await row.locator('.tally').hover()
+      expect(await row.locator('.ov-age').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible')
+      await expect.poll(() => p.getByRole('tooltip').innerText().catch(() => '')).toBe('2 running')
+    }
+    await openDashboardTab(p, 'Today', touch)
+    await says('today', p.locator('.today-row', { hasText: thread.name }), ['.today-title', '.today-text .tally'])
+    if (mode === 'desktop') {
+      await p.keyboard.press('Escape')
+      const listed = p.locator(`.channel-list [data-nav="${at}"]`).last(), b = (await listed.boundingBox())!
+      await p.mouse.move(b.x + 30, b.y + 6)
+      await p.mouse.move(b.x + 40, b.y + 10)
+      await p.locator('.thread-peek').waitFor()
+      await says('hover', p.locator('.thread-peek'), ['.thread-peek-title', '.tally'])
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: in Agents and Today a name of any length keeps its place and the count its own as the time comes, grows and goes`, async () => {
+  items = fresh().slice(0, 2)
+  const long = await f.demo.kimaki.guild.channels.create({ name: `letters-of-the-old-house-by-year-${mode}`, type: ChannelType.GuildText, parent: f.demo.kimaki.parentId })
+  const threads: string[] = []
+  for (const name of ['The archive', 'Places of all those photos', 'Places of all those photos and of the old archive', 'Find out why the pictures of the last trip load so slowly on the way there', 'Sort them']) {
+    const thread = await (name === 'Sort them' ? long : f.demo.kimaki).threads.create({ name })
+    await thread.send('It goes on by itself.')
+    threads.push(thread.id)
+  }
+  const tell = async (began?: number) => expect((await bot('/hub/activity', 'PUT', { epoch, seq: ++seq, threads: threads.map((id) => ({ id, running: false, workers: false, waiting: false, background: 2, ...(began && { endsFrom: ago(began), endsAt: ago(began - 118) }) })) })).ok).toBe(true)
+  await tell()
+  const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch, motion: true })
+  try {
+    await f.go(p, '#/channels')
+    for (const [tab, row, parts] of [['Running', '.ov-item', touch ? ['.ov-title', '.ov-age .tally', '.ov-where'] : ['.ov-title', '.ov-age .tally']], ['Today', '.today-row', ['.today-title', '.today-text .tally']]] as const) {
+      await openDashboardTab(p, tab, touch)
+      const rows = p.locator(`.agents-panel ${row}`, { has: p.locator('.tally') })
+      await expect.poll(() => rows.count()).toBe(5)
+      // Each part's place in its row, and the row's height.
+      const stands = () => rows.evaluateAll((all, parts) => all.map((el) => [...parts.map((s) => { const r = el.querySelector(s)!.getBoundingClientRect(), at = el.getBoundingClientRect(); return [r.left - at.left, r.top - at.top].map(Math.round) }), Math.round(el.getBoundingClientRect().height)]), parts)
+      const times = async () => (await rows.locator('.tally').count()) - 5
+      await p.waitForTimeout(400)
+      const before = await stands()
+      await watchLeaps(p, '.agents-panel', true)
+      for (const [began, n] of [[0.5, 5], [9.95, 5], [35.05, 5], [undefined, 0]] as const) {
+        await tell(began)
+        await expect.poll(times, { message: `${tab} ${began}` }).toBe(n)
+        await p.waitForTimeout(500)
+        if (began === 35.05) await still(p, `${mode}-names-${tab}`)
+        const now = await stands()
+        // A place too long for a time beside it gives that a line of its own. On a computer a name's last words may go under it.
+        if (mode === 'phone' && tab === 'Running' && n) expect((now[0]![3] as number) -= 16).toBe(before[0]![3])
+        const kept = (all: typeof now) => (mode === 'desktop' ? all.map((one) => one.slice(0, parts.length)) : all)
+        expect(kept(now), `${tab} ${began}`).toEqual(kept(before))
+      }
+      // In Today a time ends at the row's edge, as every age there: its own clock alone goes along with figures that grow.
+      expect((await leaps(p)).found.filter(({ what }) => tab !== 'Today' || /[^svg" |]/.test(what)), tab).toEqual([])
+    }
+  } finally { await p.context().close() }
+}, 90_000)
 
 test.skipIf(!ready)('the count over the message box answers a finger over 40pt on an iPad as on a phone', async () => {
   items = fresh()
@@ -649,7 +755,7 @@ test.skipIf(!ready)('a line too narrow for all it says stays one line: its words
   } finally { await narrow.context().close() }
 })
 
-for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: on the agent's card the wake stands under what goes on, all of it is seen whole, and nothing leaps as it comes and goes`, async () => {
+for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: on the agent's card the wake stands under what goes on, all of it is seen whole, and nothing leaps as it or the time comes, grows and goes`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Sleep on the copy ${mode}` })
   await thread.send('I look again when it is through.')
   at = thread.id
@@ -661,7 +767,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await f.go(p, `#/c/${at}`)
     const opens = mode === 'desktop' ? p.locator('.chat-header').getByRole('button', { name: 'Members' }) : p.locator('.chat-header .chat-title')
     await (touch ? opens.tap() : opens.click())
-    const card = p.locator('.agent-now')
+    const card = p.locator('.agent-now'), time = async () => (await timeIn(card)).slice(1).map(([, text]) => text)
     await card.locator('.tally').waitFor()
     await p.waitForTimeout(700)
     /** Where each stands in the card, the lines of the title, and whether something is past its edge. */
@@ -673,8 +779,17 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await sleeps(true, false, 'the copy of all the pictures')
     await wakes(card).waitFor()
     await p.waitForTimeout(500)
-    const [title, count] = (await stands()).at as [number[], number[]]
+    const [title, count, wake] = (await stands()).at as [number[], number[], number[]]
     expect(await stands()).toEqual({ lines: 1, cut: false, at: [title, count, [count[0], count[1]! + 18]] })
+    for (const [entry, seen] of [[takes(5.05, 8.2), '5 / ~8 mins'], [takes(35.05, 118), '35 mins / ~2 hrs'], [{}, null]] as const) {
+      await report(entry)
+      await expect.poll(time).toEqual(seen ? [seen] : [])
+      await p.waitForTimeout(500)
+      // Beside its button a computer's card has no room for the longest in the count's line: it goes under the count.
+      const under = mode === 'desktop' && seen === '35 mins / ~2 hrs' ? 18 : 0
+      expect(await stands(), String(seen)).toEqual({ lines: 1, cut: false, at: [title, count, ...(seen ? [under ? [count[0], count[1]! + under] : [count[0]! + 34, count[1]]] : []), [wake[0], wake[1]! + under]] })
+      await still(p, `${mode}-card-${seen?.replace(/\W+/g, '-')}`)
+    }
     await sleeps(false, false)
     await expect.poll(() => wakes(card).count()).toBe(0)
     await p.waitForTimeout(500)

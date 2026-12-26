@@ -56,12 +56,12 @@
 .ov-dismiss:focus-visible {
   opacity: 1;
 }
-/* Hovering brings Dismiss up where a pointer hovers; a touch screen shows it at rest (or swipes the row). */
+/* Hovering brings Dismiss up where a pointer hovers, in place of the row's age; a touch screen shows it at rest (or swipes the row). */
 @media (hover: hover) {
   .ov-item:hover .ov-dismiss {
     opacity: 1;
   }
-  .ov-item:hover .ov-age {
+  .ov-item:where(:has(> .ov-dismiss)):hover .ov-age {
     visibility: hidden;
   }
 }

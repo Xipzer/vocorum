@@ -32,8 +32,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* What goes on, and a wake under it. */
-.agent-under:has(> .tally) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+/* What goes on, and a wake under it: beside the time, that would push it aside as it comes and grows. */
+.agent-under:has(> .tallies) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .agent-moon, .agent-go { flex: none; color: var(--text-muted); }
 .agent-row { position: relative; }
 .agent-row + .agent-row::before {

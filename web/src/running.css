@@ -27,7 +27,6 @@
 .run-head[data-selecting=false] ~ .run-row:not(:focus-within) .run-box { display: none; }
 .run-head[data-selecting=true] ~ .run-row .run-pick .st, .run-row:focus-within .run-pick .st { display: none; }
 .run-row .ov-age, .run-tools { grid-area: 1/4; justify-self: end; }
-.run-row .ov-age { visibility: visible; }
 .run-tools { opacity: 0; pointer-events: none; }
 /* Stop ends work, so it carries a hint of the danger colour; Dismiss only hides the row and stays neutral. */
 .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 55%, var(--text-muted)); }
@@ -108,6 +107,8 @@
 .ov-item:not(.run-row) > .ov-hold .ov-main { grid-template-columns: 20px minmax(0, max-content) max-content minmax(calc(var(--quick-room, 0px) - 8px), 1fr); gap: 0 8px; }
 .ov-hold .ov-main > .ov-where { grid-column: 2 / -1; display: block; margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .ov-hold .ov-main > .ov-age { line-height: 20px; }
+/* How far background work is ends the place's line (BesideRow in Overview.tsx): with the space before it, 8 px as between a count and a time. */
+.ov-hold .ov-where > span:first-child { margin-right: 5px; }
 .ov-hold { --card-top: 8px; --card-end: 12px; --card-mid: 10px; }
 .dashboard-panel .ov-hold { --card-top: 12px; }
 /* The place begins beside what is left of the button's reach, and goes on under it. */

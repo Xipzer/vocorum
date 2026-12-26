@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, botAnswered, type Message, type SessionSummary } from './api.ts'
 import { footerRun } from '../../src/thread-model.ts'
-import { backgroundOf, shownState } from './background.ts'
+import { shownState } from './background.ts'
 import { openItemInWorkspace, openWorkspace } from './board-route.ts'
 import { sleepOf } from './busy-contract.ts'
 import { useGrows } from './card-grows.ts'
@@ -27,7 +27,7 @@ import { askWords, fromTime, linkless, plain, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
-import { Tally, Wakes } from './Tally.tsx'
+import { Beside, Wakes } from './Tally.tsx'
 import { useAgentBusy } from './working.ts'
 import { waitsToRetry } from './retrying.ts'
 
@@ -60,14 +60,14 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
     const timer = window.setInterval(() => tick((n) => n + 1), 30_000)
     return () => window.clearInterval(timer)
   }, [working])
-  const beside = backgroundOf(session), run = elapsedRun(session)
+  const run = elapsedRun(session)
   const last = ended ?? session.activity?.ended?.at ?? null
   const rest = last ? `Last run ${[took, `ended ${fromTime(last)}`].filter(Boolean).join(', ')}` : null
   const state = working ? 'busy' : shownState(session)
   const [title, under]: [string, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
     : state === 'waiting' ? ['Waiting for you', words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
       : state === 'failed' ? [waitsToRetry(session) ? 'Waiting to retry' : 'Failed', words(session.error)]
-        : state === 'background' ? ['In the background', <><Tally of="running" n={beside} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
+        : state === 'background' ? ['In the background', <><Beside session={session} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
           : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
             : ['Idle', rest]
   const wake = () => {

@@ -1,6 +1,7 @@
-// How long a thing has run and of how long, as every place writes it (web/src/expected.ts).
+// How long a thing has run and of how long, as every place writes it (web/src/expected.ts), and the end that stands until it is off by a step (src/ends.ts).
 import { expect, test } from 'vitest'
-import { ranFor, saysNext, steadyEnds } from '../web/src/expected.ts'
+import { jobEnds, lastEnds, steadyEnds } from '../src/ends.ts'
+import { ranFor, saysNext } from '../web/src/expected.ts'
 
 const S = 1000, M = 60 * S, H = 60 * M, D = 24 * H
 const text = (ms: number, whole?: number) => ranFor(ms, whole).text
@@ -43,6 +44,14 @@ test('a pace that moves a little does not move what is said', () => {
   expect([26, 21, 29, 31].map(says)).toEqual(['~25 mins', '~25 mins', '~25 mins', '~30 mins'])
   // Another run is another thing.
   expect(steadyEnds({ from: M, to: 9.5 * M }, { from: 0, to: 8 * M })).toEqual({ from: M, to: 9.5 * M })
+})
+
+test('of all that goes on what ends last counts, whole, and of a job card its pace only while it goes on', () => {
+  const card = { state: 'running', started_at: 5 * M, ends_at: 9 * M }, said = { from: 0, to: 8 * M }
+  expect(lastEnds([null, said, jobEnds(card)])).toEqual({ from: 5 * M, to: 9 * M })
+  expect(lastEnds([said, jobEnds({ ...card, ends_at: 7 * M })])).toBe(said)
+  expect(lastEnds([said, { from: M, to: 8 * M }])).toBe(said)
+  for (const other of [{ ...card, state: 'stalled' }, { ...card, state: 'done' }, { ...card, waiting: true }, { ...card, ends_at: undefined }, undefined]) expect(lastEnds([jobEnds(other)])).toBeNull()
 })
 
 test('it is drawn again when it says something else, and not before', () => {

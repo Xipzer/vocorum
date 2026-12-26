@@ -21,9 +21,10 @@ import { isUnopened, OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import type { Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { failureLine } from './retrying.ts'
+import { sampledEnds } from './run-clock.ts'
 import { useStable } from './stable.ts'
 import { nameVersion, readable, snowflakeGt, store, useStore } from './store.ts'
-import { Tally } from './Tally.tsx'
+import { RunTime, Tally } from './Tally.tsx'
 import { plain } from './text.ts'
 import { clock } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
@@ -99,7 +100,7 @@ function useDay() {
 }
 
 // ---- rows ----
-type RowProps = { dot: string; title: string; text: ReactNode; time: string; tag?: TodayRun['state']; unread?: boolean; opens?: string; onOpen: () => void; more?: { open: boolean; toggle: () => void } }
+type RowProps = { dot: string; title: string; text: ReactNode; time: ReactNode; tag?: TodayRun['state']; unread?: boolean; opens?: string; onOpen: () => void; more?: { open: boolean; toggle: () => void } }
 const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOpen, more }: RowProps) {
   drawn('today-row')
   return (
@@ -121,9 +122,9 @@ const WaitRow = memo(function WaitRow({ id, at, title, text, form, go }: { id: s
   return <Row dot="waiting" title={title} text={text} time={time} opens={form ? undefined : id} onOpen={() => (form ? go.form(form) : go.open(id))} />
 })
 const WorkRow = memo(function WorkRow({ s, job, go }: { s: SessionSummary; job?: TodayProgress; go: Go }) {
-  const run = useRunAge(s, ageIn), beside = s.state !== 'busy'
+  const run = useRunAge(s, ageIn), beside = s.state !== 'busy', ends = beside && sampledEnds(s)
   const count = job && `${job.label}: ${job.max ? `${job.value} of ${job.max}` : job.value}${job.unit ? ` ${job.unit}` : ''}`
-  return <Row dot={beside ? 'background' : 'busy'} title={go.names(s.title)} text={count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={beside ? '' : run} opens={s.id} onOpen={() => go.open(s.id)} />
+  return <Row dot={beside ? 'background' : 'busy'} title={go.names(s.title)} text={count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={beside ? ends && <RunTime {...ends} aged /> : run} opens={s.id} onOpen={() => go.open(s.id)} />
 })
 const FailedRow = memo(function FailedRow({ s, go }: { s: SessionSummary; go: Go }) {
   const time = useMessageAge(s.since, (t) => ageIn(Date.now() - t))

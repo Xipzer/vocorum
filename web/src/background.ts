@@ -4,9 +4,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
-import { steadyEnds, type Ends } from './expected.ts'
-import { jobEnds, type Job } from './jobs.ts'
-import { sameMoment, sampledEnds } from './run-clock.ts'
+import { steadyEnds } from '../../src/ends.ts'
+import { sameMoment } from './run-clock.ts'
 import { store, useStore } from './store.ts'
 
 const EVERY_MS = 3000
@@ -28,12 +27,6 @@ export function steady(item: BackgroundItem, before: readonly BackgroundItem[]):
   const startedAt = sameMoment(item.startedAt, was.startedAt) ? was.startedAt : item.startedAt
   const ends = item.endsAt !== undefined && steadyEnds({ from: startedAt, to: item.endsAt }, was.endsAt === undefined ? null : { from: was.startedAt, to: was.endsAt })
   return { ...item, startedAt, ...(ends && { endsAt: ends.to }), ...(item.line === was.line && sameMoment(item.lineAt, was.lineAt) && { lineAt: was.lineAt! }) }
-}
-
-/** Of what goes on here and says when it ends, what ends last: the open thread's jobs, and what its agent left running beside them. */
-export function useBackgroundEnds(id: string, jobs: readonly Job[]): Ends | null {
-  const told = useStore((d) => (backgroundOf(d.sessions[id]) > 0 ? sampledEnds(d.sessions[id]) : undefined))
-  return jobs.map(jobEnds).reduce<Ends | null>((last, one) => (one && !(last && last.to >= one.to) ? one : last), told ?? null)
 }
 
 /** The list while `on`, and with it the output of the one that is `open`. `items` is null until it is first told. */

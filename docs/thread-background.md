@@ -1,9 +1,10 @@
 # What goes on beside an agent
 
-An agent can leave shells and subagents running and rest. How many there are, and when the last of
-them ends, comes with its machine's activity report ([thread-activity.md](thread-activity.md)), so
-the thread says so while the agent itself does nothing. What they are, and what they print, stays on
-that machine: the hub stores nothing, and asks for it when someone opens the list.
+An agent can leave shells and subagents running and rest. How many there are comes with its machine's
+activity report, and with it when the last of them ends, as its agent said or at the pace of its job card
+([thread-activity.md](thread-activity.md), Reading), so the thread says so while the agent itself does
+nothing. What they are, and what they print, stays on that machine: the hub stores nothing, and asks for
+it when someone opens the list.
 
 ## Asking (devices)
 
@@ -36,9 +37,8 @@ thread's entry in its activity report. Where an agent said how long something ta
 
 - The two are of the one that ends last: since when it goes on, and when it is expected to end, in milliseconds. What
   reports to a job card is left out, its card tells its pace. Both stay once that time has passed.
-- They are by the bot's own clock, and readers get them as they are, in the session's `activity` beside `background`. How
-  long it takes is read from the two alone. How far it is, is read as the time of a run is
-  ([working-clock.md](working-clock.md)), never against a device's own clock.
+- They are by the bot's own clock. Readers get them as they are, or the two times of a job card of the thread where that
+  one ends later, in the session's `activity` beside `background`: never one of each, and never against a device's own clock.
 - A bot that does not know them leaves them out, and nothing is said of a time.
 
 It then gets this on its gateway:

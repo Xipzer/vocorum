@@ -20,8 +20,8 @@ import { ago } from './SettingsKit.tsx'
 import { askWords, linkless, motion } from './text.ts'
 import { store, useStore } from './store.ts'
 import { BackgroundSign } from './BackgroundSign.tsx'
-import { backgroundOf, inBackground } from './background.ts'
-import { Tally } from './Tally.tsx'
+import { inBackground } from './background.ts'
+import { Beside } from './Tally.tsx'
 import { selectedModel } from './models.ts'
 
 // As the sidebar's tooltips: rows wait, so running the pointer down the list stays quiet, and
@@ -181,10 +181,10 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
     return () => window.clearInterval(t)
   }, [running])
   const age = running ? elapsedRun(session) : null
-  const beside = useStore((d) => session && state !== 'busy' && state !== 'waiting' && state !== 'failed' && inBackground(d.sessions[session.id]) ? backgroundOf(d.sessions[session.id]) : 0)
+  const beside = useStore((d) => { const now = d.sessions[session?.id ?? '']; return state !== 'busy' && state !== 'waiting' && state !== 'failed' && inBackground(now) ? now : undefined })
   const status = beside ? 'In the background' : state ? (state === 'failed' && session?.retrying ? 'Waiting to retry' : STATE[state]) : null
   // When: how long it has run, or when it last moved.
-  const when = beside ? <Tally of="running" n={beside} /> : running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? ago(session.since) : null
+  const when = beside ? null : running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? ago(session.since) : null
   // No address shows here: a link reads as the name of what it points to, or goes.
   const words = (text: string | null | undefined) => (text ? linkless(text, id => store.channel(id)?.name ?? null) || null : null)
   // A continuation URL is an automatic hand-off, not a name. Keep real former
@@ -223,6 +223,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
           {when && <span className="thread-peek-when">{when}</span>}
         </div>
       )}
+      {beside && <div className="thread-peek-step"><Beside session={beside} /></div>}
       {step && <Step text={step} />}
       {detail && <div className="thread-peek-detail">{detail}</div>}
       {model && (

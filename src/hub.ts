@@ -631,6 +631,7 @@ export class Hub {
       await this.threadNames.start()
       await this.workspace.init()
       await this.planUsage.init()
+      await this.jobs.init()
     })
     // A hub started on a copy of the data (rehearsal.ts) must not send his mail.
     if (process.env['VOCORUM_DOCK'] === '1' && !rehearsal()) await timed('dock', () => this.openDock())

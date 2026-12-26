@@ -9,6 +9,7 @@ import type { TodayReply } from './today-types.ts'
 import type http from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { HttpError } from './auth.ts'
+import { jobEnds, steadyEnds } from './ends.ts'
 import { readBody, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './mask-secrets.ts'
@@ -32,7 +33,7 @@ export type Job = {
   started_at: number
   updated_at: number
   ended_at: number | null
-  /** When it is through at the pace of its last reports, by the hub's clock; absent where that is not known. */
+  /** When it is through at the pace of its last reports, by the hub's clock (ends.ts); absent where that is not known. */
   ends_at?: number
   run_id?: string
   cancellable?: boolean
@@ -143,18 +144,22 @@ export class Jobs {
     return this.hub.store.db
   }
 
-  // A job that ran when the hub stopped is as it was. Its bot could not reach the hub meanwhile, so
-  // the wait for its next word starts now.
-  async start() {
-    this.started = true
+  // A job that ran when the hub stopped is as it was. Before the port opens: a report on one not known here would make it
+  // anew, and its thread says when it ends (sessions.ts).
+  async init() {
     for (const statement of SCHEMA) await this.db.execute(statement)
     if (!(await this.db.execute('PRAGMA table_info(jobs)')).rows.some((r) => r['name'] === 'stale_set')) await this.db.execute('ALTER TABLE jobs ADD COLUMN stale_set INTEGER NOT NULL DEFAULT 0')
-    const now = performance.now()
     const rows = await this.db.execute('SELECT json, bot_at, stale_set FROM jobs WHERE ended = 0')
     for (const r of rows.rows) {
       const job = JSON.parse(String(r['json'])) as Job
-      this.open.set(key(job.thread_id, job.id), { job, botAt: r['bot_at'] === null ? null : Number(r['bot_at']), heard: now, set: Number(r['stale_set']) === 1, gaps: [] })
+      this.open.set(key(job.thread_id, job.id), { job, botAt: r['bot_at'] === null ? null : Number(r['bot_at']), heard: performance.now(), set: Number(r['stale_set']) === 1, gaps: [] })
     }
+  }
+
+  // Its bot could not reach the hub meanwhile, so the wait for its next word starts now.
+  start() {
+    this.started = true
+    for (const entry of this.open.values()) entry.heard = performance.now()
     this.syncWatch()
   }
 
@@ -216,8 +221,12 @@ export class Jobs {
 
   /** When a running job is through at its pace, by the hub's clock. */
   endsAt(thread: string, id: string): number | undefined {
-    const job = this.open.get(key(thread, id))?.job
-    return job?.state === 'running' && !job.waiting ? job.ends_at : undefined
+    return jobEnds(this.open.get(key(thread, id))?.job)?.to
+  }
+
+  /** From when to when each of a thread's jobs goes on at its pace, by the hub's clock. */
+  ends(thread: string) {
+    return [...this.open.values()].map(({ job }) => (job.thread_id === thread ? jobEnds(job) : null))
   }
 
   // A change of state goes at once; progress within the same state at most once a second, the
@@ -235,6 +244,7 @@ export class Jobs {
       p.sent = performance.now()
       p.state = current.state
       this.hub.events.send('THREAD_JOB', { thread_id: current.thread_id, job: current }, { channelId: current.thread_id, history: true })
+      this.hub.sessions.jobTold(current.thread_id)
       if (ended(current.state)) this.pace.delete(k)
     }
     const wait = p.sent + EVENT_GAP_MS - performance.now()
@@ -282,7 +292,9 @@ export class Jobs {
     this.pace.delete(k)
     this.open.delete(k)
     this.syncWatch()
-    if (tell) this.hub.events.send('THREAD_JOB', { thread_id: job.thread_id, id: job.id, deleted: true }, { channelId: job.thread_id, history: true })
+    if (!tell) return
+    this.hub.events.send('THREAD_JOB', { thread_id: job.thread_id, id: job.id, deleted: true }, { channelId: job.thread_id, history: true })
+    this.hub.sessions.jobTold(job.thread_id)
   }
 
   private async thread(machine: string, id: string) {
@@ -485,7 +497,7 @@ export class Jobs {
     const { value: far, max: end } = entry.job
     entry.steps = state !== 'running' || waits || far === null || end === null ? [] : watched(entry.steps ?? [], { at: tick, value: far, max: end })
     const left = timeLeft(entry.steps)
-    if (typeof left === 'number') entry.job.ends_at = now + left
+    if (typeof left === 'number') entry.job.ends_at = steadyEnds({ from: before.started_at, to: now + left }, jobEnds(before)).to
     // A hub that has just started has seen no pace yet: what was known stands until it has.
     else if (left === null || entry.steps.length === 0 || (before.value ?? 0) > (far ?? 0) || !(before.ends_at! > now)) delete entry.job.ends_at
     // Each word says whether the job waits: a later one without it means it does not.

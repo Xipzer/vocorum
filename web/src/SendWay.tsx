@@ -16,7 +16,7 @@ import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, ty
 import { Icon, type IconName } from './icons.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { RunTime, Tally, Wakes } from './Tally.tsx'
-import type { Ends } from './expected.ts'
+import type { Ends } from '../../src/ends.ts'
 import { useSlides } from './slides.ts'
 import { runningCount, useWork } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'

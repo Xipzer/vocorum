@@ -351,7 +351,7 @@ export type AskedOn = { id: string; name: string; how: 'shown' | 'alerted' | 'wa
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; background?: number; /** Of what goes on in the background and says when it ends, the last: when, and since when, by its computer's clock (run-clock.ts). */ endsAt?: number; endsFrom?: number; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; background?: number; /** Of what goes on in the background and says when it ends, the last: when, and since when, by one clock, the hub's or its computer's (run-clock.ts). */ endsAt?: number; endsFrom?: number; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null

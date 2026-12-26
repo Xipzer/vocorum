@@ -8,6 +8,8 @@
   white-space: nowrap;
 }
 .tally > :is(svg, .st) { flex: none; align-self: center; }
+/* Where one line has no room for both the time goes under the count: neither is cut. */
+.tallies { flex: none; max-width: 100%; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 /* What a sleep waits for stands with it as far as there is room, and is cut at its end. */
 .tally:has(.tally-why) { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .tally > :has(> .tally-why) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
