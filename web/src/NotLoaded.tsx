@@ -3,11 +3,18 @@
 // of Settings, a menu) it is one quiet line. Never red: nothing of his is lost and nothing he did failed; what he did
 // that failed is an ErrorNote. tests/not-loaded.test.ts keeps the two apart.
 
-import type { MouseEvent, ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { LitIcon } from './Empty.tsx'
 import type { ErrorAction } from './ErrorNote.tsx'
 import { useWhenBack } from './hub-away.ts'
 import { errorSeen } from './load-record.ts'
+import { Waits, WaitsLink } from './WaitRing.tsx'
+
+// A try that is over sooner than this was not seen: the place showed what stands there while it loads for a frame, and
+// then the same note, and the press looked as if nothing had come of it. Its button says it: the ring, then the cross.
+// Most of what holds a note takes it away for the try and brings a new one, so what was pressed is kept here.
+const SEEN_MS = 500, SAME_PLACE_PX = 40
+let tried: { words: ReactNode; at: number; x: number; y: number; focused: boolean } | null = null
 
 export function NotLoaded({ children, line = false, reads, retry = reads, actions = [], detail, className = '' }: {
   /** What, in one short sentence. The button says that it can be tried again. */
@@ -25,9 +32,38 @@ export function NotLoaded({ children, line = false, reads, retry = reads, action
   className?: string
 }) {
   useWhenBack(Boolean(reads), () => reads?.())
-  const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: () => retry() }] : []), ...actions]
+  const again: ErrorAction | undefined = retry && { label: 'Retry', run: () => retry() }
+  const all: ErrorAction[] = [...(again ? [again] : []), ...actions]
   const button = line ? 'link-button' : 'button'
-  const press = (a: ErrorAction) => (e: MouseEvent<HTMLElement>) => a.run(e)
+  const pressed = useRef<HTMLButtonElement>(null)
+  // `failed`: null for a note that stands through a try, which does not know how it ends.
+  const [trying, setTrying] = useState(false), [failed, setFailed] = useState<true | null>(null)
+  useLayoutEffect(() => {
+    const button = pressed.current
+    if (!button || !tried || tried.words !== children || performance.now() - tried.at >= SEEN_MS) return
+    const { left, top } = button.getBoundingClientRect()
+    if (Math.hypot(left - tried.x, top - tried.y) > SAME_PLACE_PX) return
+    setTrying(true)
+    setFailed(true)
+    // The focus went to the page, or to the list it was in, with the button before it.
+    if (tried.focused && (document.activeElement?.contains(button) ?? true)) button.focus({ preventScroll: true })
+  }, [])
+  useEffect(() => {
+    if (!trying) return
+    const timer = window.setTimeout(() => setTrying(false), Math.max(0, tried!.at + SEEN_MS - performance.now()))
+    return () => window.clearTimeout(timer)
+  }, [trying])
+  const press = (a: ErrorAction) => (e: MouseEvent<HTMLElement>) => {
+    if (a === again) {
+      if (trying) return
+      const button = e.currentTarget, { left, top } = button.getBoundingClientRect()
+      tried = { words: children, at: performance.now(), x: left, y: top, focused: document.activeElement === button }
+      setTrying(true)
+      setFailed(null)
+    }
+    a.run(e)
+  }
+  const Ring = line ? WaitsLink : Waits
   return (
     <div className={`not-loaded ${line ? 'line' : 'empty'} ${className}`.trim()} role="alert" title={detail} ref={errorSeen} data-row-action="">
       {!line && <LitIcon icon="warn" quiet />}
@@ -35,7 +71,7 @@ export function NotLoaded({ children, line = false, reads, retry = reads, action
       {all.length > 0 && <div className="not-loaded-acts">
         {all.map((a) => a.href
           ? <a key={a.label} className={button} href={a.href} download={a.download} onClick={press(a)}>{a.label}</a>
-          : <button key={a.label} type="button" className={button} disabled={a.disabled} onClick={press(a)}>{a.label}</button>)}
+          : <button key={a.label} ref={a === again ? pressed : undefined} type="button" className={button} disabled={a.disabled} onClick={press(a)}>{a === again ? <Ring on={trying} failed={failed}>{a.label}</Ring> : a.label}</button>)}
       </div>}
     </div>
   )
