@@ -1034,6 +1034,8 @@ export class ClientApi {
 
   private async handleAuth(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, method: string) {
     const auth = this.hub.auth
+    // Whether the hub is there, and nothing else (web/src/line-back.ts).
+    if (method === 'HEAD' && pathname === '/client/auth/status') return void res.writeHead(204, { 'cache-control': 'no-store' }).end()
     if (method === 'GET' && pathname === '/client/auth/status') {
       const device = await auth.anyone(req)
       // open: this computer may sign in with no code or passkey (POST /client/auth/local).

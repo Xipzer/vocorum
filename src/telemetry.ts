@@ -131,6 +131,11 @@ export const READ_STATES = new Set(['message', 'edit', 'picture', 'older', 'widt
 // that waited for its turn on a busy line. Why (s, one of LOAD_STATES), how long (ms) and how often (c) it was asked. Never
 // what was asked for.
 export const LOAD = ['load-wait', 'load-error'] as const
+// A time without the hub's events while the app was open (web/src/load-record.ts Gap says what each number is): how long
+// (ms), whether he was there all the while (s) and how each of LOST_STEPS came out (took). Nothing else is kept of it.
+export const LOST = ['line-gap'] as const
+export const LOST_STATES = new Set(['seen', 'left'])
+export const LOST_STEPS = ['answer', 'asked', 'pill', 'untrue'] as const
 export const LOAD_STATES = new Set(['line', 'away', 'cut', 'hub', 'refused'])
 // From his press on a chat to its messages on the screen (web/src/chat-open.ts): how long (ms), how many were drawn (c) and
 // where they came from (s, one of OPEN_STATES; `left`: he went away before they stood). `chat-newest`: how long until the
@@ -146,7 +151,7 @@ export const START_STATES = new Set(['kept', 'hub'])
 // long before (ms) and how many px off (c). Nothing else is kept of it.
 export const DEAD = ['dead-tap'] as const
 export const DEAD_STATES = new Set(['glide', 'lost', 'moved', 'covered', 'gone', 'anew', 'off', 'leaving', 'beside'])
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...HAPTIC, ...MIC, ...CUT, ...GAP, ...HISTORY, ...READ, ...LOAD, ...DEAD, ...OPEN, ...START, ...FILM, ...STROKE, ...GLIDE, ...FAULT] as const
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...HAPTIC, ...MIC, ...CUT, ...GAP, ...HISTORY, ...READ, ...LOAD, ...LOST, ...DEAD, ...OPEN, ...START, ...FILM, ...STROKE, ...GLIDE, ...FAULT] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
@@ -160,6 +165,7 @@ const GAP_KINDS = new Set<string>(GAP)
 const HISTORY_KINDS = new Set<string>(HISTORY)
 const READ_KINDS = new Set<string>(READ)
 const LOAD_KINDS = new Set<string>(LOAD)
+const LOST_KINDS = new Set<string>(LOST)
 const DEAD_KINDS = new Set<string>(DEAD)
 const OPEN_KINDS = new Set<string>(OPEN)
 const START_KINDS = new Set<string>(START)
@@ -174,7 +180,7 @@ export const FELT = new Set(['wrong'])
 // (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
 // word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
 // how far, in px. ms: how long. c: how many. frames, late, longestMs, hz: an app's move (NATIVE).
-// sp, gap, moves: a sheet let go of (RELEASE). ask, wait, tail, up, down, fine, by: a stroke (STROKE, GLIDE). e, at, in: what could not be drawn (FAULT). took: the microphone (MIC) and a film (FILM).
+// sp, gap, moves: a sheet let go of (RELEASE). ask, wait, tail, up, down, fine, by: a stroke (STROKE, GLIDE). e, at, in: what could not be drawn (FAULT). took: the microphone (MIC), a film (FILM) and a time without the hub (LOST).
 export type Spot = { f?: string; l: number; c: number }
 export type Cause = { w: (typeof WHYS)[number]; a: number; c: number; at?: Spot[] }
 export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Cause[]; took?: Partial<Record<(typeof MIC_STEPS | typeof FILM_STEPS)[number], number>> }
@@ -292,14 +298,14 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), tap = HAPTIC_KINDS.has(k), mic = MIC_KINDS.has(k), cut = CUT_KINDS.has(k), gap = GAP_KINDS.has(k), history = HISTORY_KINDS.has(k), read = READ_KINDS.has(k), load = LOAD_KINDS.has(k), dead = DEAD_KINDS.has(k), open = OPEN_KINDS.has(k), start = START_KINDS.has(k), film = FILM_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line, a tap in his hand, a press on the microphone, a voice cut off or standing still, what he reads moving, a chat opened, a start, a film or a fault names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || tap || mic || cut || gap || history || read || open || start || film || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), tap = HAPTIC_KINDS.has(k), mic = MIC_KINDS.has(k), cut = CUT_KINDS.has(k), gap = GAP_KINDS.has(k), history = HISTORY_KINDS.has(k), read = READ_KINDS.has(k), load = LOAD_KINDS.has(k), lost = LOST_KINDS.has(k), dead = DEAD_KINDS.has(k), open = OPEN_KINDS.has(k), start = START_KINDS.has(k), film = FILM_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line, a tap in his hand, a press on the microphone, a voice cut off or standing still, what he reads moving, a chat opened, a start, a film, a time without the hub or a fault names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || tap || mic || cut || gap || history || read || open || start || film || lost || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && !stroke && !cut && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : mic ? MIC_STATES : gap ? GAP_STATES : history ? HISTORY_STATES : read ? READ_STATES : load ? LOAD_STATES : dead ? DEAD_STATES : open ? OPEN_STATES : start ? START_STATES : film ? FILM_PLACES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : read ? READ_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap || mic || cut || gap || history || load || dead || open ? GESTURE_FIELDS : start ? START_FIELDS : film ? FILM_FIELDS : EVENT_FIELDS
+  if (!gesture && !native && !stroke && !cut && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : mic ? MIC_STATES : gap ? GAP_STATES : history ? HISTORY_STATES : read ? READ_STATES : load ? LOAD_STATES : lost ? LOST_STATES : dead ? DEAD_STATES : open ? OPEN_STATES : start ? START_STATES : film ? FILM_PLACES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : read ? READ_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap || mic || cut || gap || history || load || dead || open ? GESTURE_FIELDS : start || lost ? START_FIELDS : film ? FILM_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)
@@ -313,9 +319,9 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
     })
     out.by = WHYS.flatMap((why) => by.find((b) => b.w === why) ?? [])
   }
-  if (mic || film) {
+  if (mic || film || lost) {
     const said = e['took'] && typeof e['took'] === 'object' ? (e['took'] as Record<string, unknown>) : {}
-    const took = (mic ? MIC_STEPS : FILM_STEPS).flatMap((step): Array<[string, number]> => { const ms = num(said[step], 0, 3.6e6); return ms === undefined ? [] : [[step, ms]] })
+    const took = (mic ? MIC_STEPS : film ? FILM_STEPS : LOST_STEPS).flatMap((step): Array<[string, number]> => { const ms = num(said[step], 0, 3.6e6); return ms === undefined ? [] : [[step, ms]] })
     if (took.length) out.took = Object.fromEntries(took)
   }
   if (fault) {

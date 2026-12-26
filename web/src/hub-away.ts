@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, awayBy, call, onAnswered, RESTART_MS, within } from './api.ts'
+import { alarmSaid, lineAnswers, lineHoped, onLineHoped } from './line-back.ts'
 import { store } from './store.ts'
 import { hubIsBack, hubRestarts } from './voice.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
@@ -51,27 +52,37 @@ export function useHubRestarting(): { update: boolean } | null {
 // so the note at the top and a message he sends meanwhile say it together. Until then nothing shows that the hub is away
 // (`quiet` in the store). A restart the hub announced gets longer: it comes with every update, and is over by then.
 const AWAY_SAID_MS = 3000, RESTART_SAID_MS = 10_000
-let awaySaid = false, awayTimer: number | undefined
+let awaySaid = false, awayTimer: number | undefined, awaySince: number | undefined
 const awayListeners = new Set<() => void>()
 const sayAway = (said: boolean) => {
   if (said !== awaySaid) (awaySaid = said, awayListeners.forEach((tell) => tell()))
+  alarmSaid(said && !lineHoped() && Boolean(store.data.eventsClosed))
 }
 const watchAway = () => {
   const { online, keptAt, state, quiet } = store.data
   // Back, and still quiet: what the hub knows is on its way. If it does not come, the quiet ends all the same.
   if ((online && !quiet) || !state || keptAt !== undefined) {
     window.clearTimeout(awayTimer)
-    awayTimer = undefined
+    awayTimer = awaySince = undefined
     return sayAway(keptAt !== undefined)
   }
-  if (online) sayAway(false)
+  const now = performance.now(), since = (online ? undefined : awaySince) ?? now
+  if (online) (awaySince = undefined, sayAway(false))
+  else awaySince = since
+  // It answers already, or he is only just back: not away. What it said of the line before is no word of it now.
+  if (!online && lineHoped()) {
+    window.clearTimeout(awayTimer)
+    awayTimer = undefined
+    return sayAway(false)
+  }
   if (!awaySaid) awayTimer ??= window.setTimeout(() => {
     awayTimer = undefined
     sayAway(!store.data.online)
     store.quietOver()
-  }, restart ? RESTART_SAID_MS : AWAY_SAID_MS)
+  }, Math.max(0, since + (restart ? RESTART_SAID_MS : AWAY_SAID_MS) - now))
 }
 store.subscribe(watchAway)
+onLineHoped(watchAway)
 // Until it is said, a read that met no hub is asked again. Before the page has anything of the hub's, its start decides.
 awayBy(() => !store.data.state || store.data.keptAt !== undefined || (!store.data.online && awaySaid))
 const onAwaySaid = (tell: () => void) => {
@@ -80,6 +91,10 @@ const onAwaySaid = (tell: () => void) => {
 }
 /** Whether the app says now that the hub is away; `on` false: this one does not ask. */
 export const useAwaySaid = (on = true) => useSyncExternalStore(onAwaySaid, () => on && awaySaid)
+/** Whether it is known to be near all the same (line-back.ts), whatever is shown from before. */
+export const useLineHoped = () => useSyncExternalStore(onLineHoped, lineHoped)
+/** Whether it has answered since, and only its events are not there yet. */
+export const useLineAnswers = () => useSyncExternalStore(onLineHoped, lineAnswers)
 
 /** Runs `run` each time the hub is back after a gap. Returns the way to stop. */
 export const onReconnect = (run: () => void) => {

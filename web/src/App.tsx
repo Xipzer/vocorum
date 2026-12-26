@@ -20,7 +20,7 @@ import { api, ApiError, connectEvents, onTryFailed, reconnectNow, signedIn, type
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
-import { orNotDone, useAwaySaid, useHubRestarting } from './hub-away.ts'
+import { orNotDone, useAwaySaid, useHubRestarting, useLineAnswers, useLineHoped } from './hub-away.ts'
 import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
@@ -2919,8 +2919,11 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !told && !(keptAt === undefined && (online || !(shown || waiting)))
-  const calm = Boolean(restarting || connecting)
-  const { says, gone, again, back, end, drawn } = useConnectionSays({ away, calm, online, elsewhere: told })
+  // It answers again (line-back.ts): that is the line, before its events are there. What was kept stays under its words until
+  // the hub's own is here, but they say no more that there is no connection.
+  const near = useLineAnswers() || online, hoped = useLineHoped()
+  const calm = Boolean(restarting || connecting || near || hoped)
+  const { says, gone, again, back, end, drawn } = useConnectionSays({ away, calm, online: near, elsewhere: told })
   const { pills, ruler } = usePlaces(!gone, chat, listed, phone)
   // "Connected" is for who saw it red, and is said once: not where none is up, nor after it was sent away.
   const up = pills.some((p) => p.up)
@@ -4325,9 +4328,11 @@ export function App() {
     if (phase !== 'error' && phase !== 'loading' && !kept) return
     const again = () => void check()
     window.addEventListener('vocorum:hub-fresh', again)
+    window.addEventListener('vocorum:line-heard', again)
     window.addEventListener('online', again)
     return () => {
       window.removeEventListener('vocorum:hub-fresh', again)
+      window.removeEventListener('vocorum:line-heard', again)
       window.removeEventListener('online', again)
     }
   }, [phase, kept])

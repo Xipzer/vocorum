@@ -13,6 +13,7 @@ import { LOGIN, waitFor } from './helpers.ts'
  * Set up on `p` before it opens the hub (`ios`: as the app, as `f.page` takes it); `hellos` counts the socket's hellos so far.
  * `refuse`: in a browser each try while the hub is away is closed at once, as a hub that is not
  * listening does, and `tries` keeps when each came; otherwise the one try waits for the hub.
+ * `near` lets requests through again while its events stay away: a line that is back before anyone knows.
  * `away(notice)` is a planned restart: the hub says HUB_RESTARTING with `notice` before it closes.
  */
 export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false } = {}) {
@@ -63,7 +64,8 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     rejoin()
     await waitFor(() => hellos > before)
   }
+  const near = () => p.unroute(hub)
   // In the app: a try of the shell's that came to nothing.
   const failed = () => tell(JSON.stringify({ t: 'CLOSED' }))
-  return { away, back, failed, hellos: () => hellos, tries: () => [...tries] }
+  return { away, near, back, failed, hellos: () => hellos, tries: () => [...tries] }
 }

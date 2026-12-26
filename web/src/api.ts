@@ -517,12 +517,19 @@ const NO_WORD_MS = native ? 90_000 : 45_000
 
 // A question on its way as the line is lost (Wi-Fi to 5G) may never be answered, nor fail. Reads that still stand once
 // the hub is back in reach are asked again there, for the same caller and account. Never a change: it can have been done.
-type Standing = { old: boolean; line: AbortController }
+type Standing = { old: boolean; at: number; line: AbortController }
 const standing = new Set<Standing>()
 export const lineLost = () => { for (const one of standing) one.old = true }
 export const lineBack = () => {
   for (const one of [...standing]) if (one.old) one.line.abort()
   for (const go of [...between]) go()
+}
+// The hub answered after a silence, its events not there yet: what has stood since then went out on the dead line.
+const STANDS_MS = 1000
+export const lineHeard = () => {
+  const now = performance.now()
+  for (const one of standing) one.old ||= now - one.at > STANDS_MS
+  lineBack()
 }
 // Reads that pause before the next try (see `patiently`). With the hub back they go at once: after a restart they sat out
 // the rest of a pause that had grown to 4 s, though everything else was there again.
@@ -591,7 +598,7 @@ const read = <T>(path: string, { once, ...init }: Omit<Asks, 'limit'>, expectedS
 async function standingRead<T>(path: string, { signal, ...init }: Omit<Asks, 'limit' | 'once'>, expectedStatus?: number): Promise<T> {
   const asker = writer()
   for (;;) {
-    const one: Standing = { old: false, line: new AbortController() }, end = () => one.line.abort()
+    const one: Standing = { old: false, at: performance.now(), line: new AbortController() }, end = () => one.line.abort()
     let silent = false, late: ReturnType<typeof setTimeout> | undefined
     // A phone that slept through the limit wakes with it past: the read gets it once more, as in `within`.
     const wait = (slept = false) => {
@@ -730,6 +737,11 @@ export function within<T>(ms: number | null, ask: (signal: AbortSignal, wait: (m
 const clocks = () => ({ page: performance.now(), device: Date.now() })
 const since = (at: { page: number; device: number }) => Math.max(performance.now() - at.page, Date.now() - at.device)
 const onTheirWay = new Set<() => void>()
+/** Whether the hub answers, asked in the fewest bytes. A refusal is no such answer, nor is what the app or a proxy says in its
+ *  place; a hub of before knows no question of this kind (404), and is there. */
+export const hubAnswers = (signal: AbortSignal) => fetch('/client/auth/status', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal })
+  .then((r) => { const is = r.ok || r.status === 404; if (is) for (const heard of answered) heard(); return is }, () => false)
+
 /** The hub is in reach again. What went out on the line that was lost may never be answered, and had its whole limit
  *  still to wait, with all that he sent after it: one that has stood still ends now, and goes again. */
 export const endStuck = () => { for (const back of [...onTheirWay]) back() }
@@ -1207,6 +1219,7 @@ export const RESTART_MS = 60_000
 // it gets a moment first: what the hub said meanwhile is not read yet.
 const SILENT_MS = 45_000
 const TRY_MS = 15_000
+const HANGS_MS = 3_000
 const MOMENT_MS = 20_000
 const LOOK_MS = 5_000
 
@@ -1249,12 +1262,13 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
   let restarting = 0
   // When the hub was last heard. null: a hub of before, which sends no pulse, may be silent for long.
   let heard: number | null = null
+  let began = 0
   // One socket at a time: opening clears the pending retry, and nothing is heard from a socket that was replaced.
   const open = () => {
     clearTimeout(retry)
     if (closed || socket) return
     const ws = (socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`))
-    heard = performance.now()
+    heard = began = performance.now()
     const accept = eventSequence(onOpen)
     ws.onmessage = (message) => {
       if (socket !== ws) return
@@ -1299,7 +1313,12 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     // Its goodbye waits for an answer that does not come: nothing waits for it.
     silent.close()
   }, LOOK_MS)
-  openNow = () => { if (!socket) { delay = 500; open() } }
+  // A try that has got no word for a while hangs on the line that was lost.
+  openNow = () => {
+    const hangs = socket && socket !== liveSocket && began < performance.now() - HANGS_MS ? socket : null
+    if (hangs) { socket = null; hangs.close() }
+    if (!socket) { delay = 500; open() }
+  }
   // Back on the page with the socket closed: reconnect now instead of when the retry is due.
   const wake = () => {
     if (document.visibilityState === 'visible' && !socket) open()
