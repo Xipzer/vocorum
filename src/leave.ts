@@ -268,7 +268,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const kept = path.join(process.env['XDG_DATA_HOME'] || path.join(os.homedir(), '.local/share'), 'opencode'), hisOpencode = !stopOnly && opencode && fs.existsSync(kept) ? kept : null
   const copies = WINDOWS && opencode ? copiesOf(opencode, path.join(os.homedir(), '.cache/opencode')) : []
   if (opencode && envs.some((f) => readEnv(f)['OPENCODE_PATH'] === opencode)) await step('process', 'stop OpenCode', () => run(opencode, ['service', 'stop']))
-  for (const dir of stopOnly ? [] : pluginsFor(ownPrograms(paths))) await step('plugin', `remove ${dir}`, () => fs.rmSync(dir, { recursive: true, force: true }))
+  const plugins = stopOnly ? [] : pluginsFor(ownPrograms(paths))
+  for (const dir of plugins) await step('plugin', `remove ${dir}`, () => fs.rmSync(dir, { recursive: true, force: true }))
   const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)]]
   // A hub started by hand has the folder too (folder-owner.ts), also while it starts with its port closed.
   const owner = folderOwner(paths)
@@ -327,7 +328,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       ...((await inUserPath('vocorum-git')) ? [`Your PATH still names ${path.join(ownGit, 'cmd')}: take it out under Settings, System, About, Advanced system settings, Environment Variables.`] : []),
       // Nobody can tell from outside whether he uses OpenCode himself.
       ...(hisOpencode ? [`OpenCode, which ran your agent, keeps its chats and sign-ins: delete ${hisOpencode} unless you use OpenCode yourself.`] : []),
-      'Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.',
+      // His Kimaki writes its plugin to the same place, at its start.
+      `Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.${plugins.length ? ' If you use it, restart it: it shared its OpenCode plugin with your agent.' : ''}`,
     ],
   }
 }

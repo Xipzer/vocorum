@@ -479,10 +479,13 @@ test('uninstall takes what our Kimaki put among the plugins of his own OpenCode,
     const left = await uninstall(null, paths, { execute: true, deleteData: true, repo: '/nowhere' })
     expect(there()).toEqual(['kimaki-of-his-own', 'mine', 'one.js'])
     expect([fs.readdirSync(usual), fs.readdirSync(led)]).toEqual([['kimaki-anthropic'], ['index.js']])
+    expect(left.by_hand.at(-1)).toContain('restart it')
     // Its chats may be his own: they stay, and he is told where.
     expect(left.by_hand.filter((line) => line.includes(chats))).toHaveLength(1)
     expect(fs.existsSync(chats)).toBe(true)
-    expect((await uninstall(null, paths, { execute: false, deleteData: true, repo: '/nowhere' })).by_hand.join()).not.toContain(chats)
+    const again = (await uninstall(null, paths, { execute: false, deleteData: true, repo: '/nowhere' })).by_hand.join()
+    expect(again).not.toContain(chats)
+    expect(again).not.toContain('restart it')
   } finally {
     if (before === undefined) delete process.env['OPENCODE_CONFIG_DIR']
     else process.env['OPENCODE_CONFIG_DIR'] = before
