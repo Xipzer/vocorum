@@ -10,7 +10,7 @@
 // Workspace page's frame the command bridge too (workspace.rs), and taking a waiting frame is the
 // one request Tauri answers from any page; with pieces no frame ever waits to be fetched.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -55,11 +55,19 @@ struct Inner {
   /// Ends the wait before the next try for a connection.
   hurry: Arc<Notify>,
   /// The tries under way. They outlive the task that began them where only the requests' connections are renewed.
-  tries: Arc<Mutex<Vec<Try>>>,
+  tries: Arc<Mutex<Tries>>,
   /// When he last wanted the hub, or it was last there: the tries are quick for WANTED from then.
   wanted: Option<std::time::Instant>,
   /// The hub refuses this device.
   refused: bool,
+}
+
+#[derive(Default)]
+struct Tries {
+  stand: Vec<Try>,
+  /// The youngest was begun on an answer of the hub, with these ways out (`paths`): the line carries it. On a slow one the
+  /// next answer comes before its greeting, and nothing said meanwhile makes a newer one better.
+  answered: std::sync::Mutex<Option<Paths<4>>>,
 }
 
 /// One try for the stream, given up when it is dropped.
@@ -500,11 +508,11 @@ impl Events {
   pub async fn stop(&self) {
     let tries = self.halt().await;
     // Free once the task is gone.
-    tries.lock().await.clear();
+    tries.lock().await.stand.clear();
   }
 
   /// Ends the stream or the wait for it, not the tries.
-  async fn halt(&self) -> Arc<Mutex<Vec<Try>>> {
+  async fn halt(&self) -> Arc<Mutex<Tries>> {
     let mut inner = self.0.lock().await;
     if let Some(task) = inner.task.take() {
       task.abort();
@@ -587,7 +595,7 @@ impl Events {
       // ask again every ten minutes, not every few seconds.
       let (mut refused, mut cut) = (false, false);
       let ended = match hub.token().await {
-        Ok(token) => match self.stream(&home, &hub, token, || way_out(&paths())).await {
+        Ok(token) => match self.stream(&home, &hub, token, paths).await {
           Ok(opened) => {
             heard.set_lost(false);
             self.session(&home, opened).await
@@ -681,14 +689,14 @@ impl Events {
   }
 
   /// The stream to this hub, by whichever try gets through first.
-  async fn stream(&self, home: &Home, hub: &Hub, token: String, out: impl Fn() -> bool) -> Result<Opened, No> {
+  async fn stream(&self, home: &Home, hub: &Hub, token: String, paths: impl Fn() -> Paths<4>) -> Result<Opened, No> {
     let (request, to) = Self::request(home, hub, &token).and_then(|request| Ok((request, hub.config.socket()?))).map_err(No::Nothing)?;
-    self.first(|| Try::begin(opened(request.clone(), to, hub.tls.clone(), token.clone())), &hub.line.heard, out).await
+    self.first(|| Try::begin(opened(request.clone(), to, hub.tls.clone(), token.clone())), &hub.line.heard, paths).await
   }
 
   /// A try, and another beside it as soon as the hub answers something else or he wants it now; while he looks and there is
-  /// a way `out`, also once the ones there have stood for a while.
-  async fn first(&self, begin: impl Fn() -> Try, heard: &Heard, out: impl Fn() -> bool) -> Result<Opened, No> {
+  /// a way out, also once the ones there have stood for a while.
+  async fn first(&self, begin: impl Fn() -> Try, heard: &Heard, paths: impl Fn() -> Paths<4>) -> Result<Opened, No> {
     let (tries, hurry, count) = {
       let inner = self.0.lock().await;
       (inner.tries.clone(), inner.hurry.clone(), inner.outage.count.clone())
@@ -705,35 +713,46 @@ impl Events {
       }
       matches!(no, No::SignedOut(_) | No::Answered(_))
     };
-    // The youngest was begun on an answer of the hub, so the line carried it: on a slow one the next answer comes before the greeting.
-    let answered = AtomicBool::new(false);
-    let (out, answered) = (&out, &answered);
+    let mut tries = tries.lock().await;
+    let Tries { stand, answered } = &mut *tries;
+    let (paths, answered, hurry) = (&paths, &*answered, &*hurry);
+    let begun_on = || answered.lock().unwrap_or_else(|e| e.into_inner());
+    let good = move || begun_on().is_some_and(|then| then == paths());
     let another = |standing, begun: tokio::time::Instant| {
-      let (hurry, mut again) = (hurry.notified(), heard.again());
+      let mut again = heard.again();
       let stood = async move {
         let mut due = begun;
         loop {
           due += tries::stands(standing);
           tokio::time::sleep_until(due).await;
           // While something comes the line is there and only full: the second is on its way too.
-          if (standing < 2 || heard.silent() >= tries::stands(standing)) && self.0.lock().await.quick() && out() {
+          if (standing < 2 || heard.silent() >= tries::stands(standing)) && self.0.lock().await.quick() && way_out(&paths()) {
             return;
           }
         }
       };
       async move {
-        let by_answer = tokio::select! {
-          () = hurry => false,
-          _ = again.changed(), if standing < 2 || !answered.load(Relaxed) => true,
-          () = stood => false,
+        tokio::pin!(stood);
+        let by_answer = loop {
+          let by_answer = tokio::select! {
+            () = hurry.notified() => false,
+            _ = again.changed() => true,
+            () = &mut stood => break false,
+          };
+          if standing < 2 || !good() {
+            break by_answer;
+          }
         };
-        answered.store(by_answer, Relaxed);
         // One begun this moment is as good as another.
         tokio::time::sleep_until(begun + JUST_BEGUN).await;
+        *begun_on() = by_answer.then(paths);
       }
     };
-    let mut tries = tries.lock().await;
-    tries::first(&mut tries, begin, last_word, another).await
+    let stays = good();
+    if !stays {
+      *begun_on() = None;
+    }
+    tries::first(stand, stays, begin, last_word, another).await
   }
 
   fn request(home: &Home, hub: &Hub, token: &str) -> Result<Request, String> {
@@ -1424,7 +1443,7 @@ mod tests {
     async fn reach(&self, events: &Events, heard: &Heard) -> super::Opened {
       let mut delay = FIRST_RETRY;
       loop {
-        match events.first(|| self.begin(), heard, || true).await {
+        match events.first(|| self.begin(), heard, here).await {
           Ok(opened) => return opened,
           Err(_) => {
             let (wait, next) = retry(delay, false);
@@ -1562,9 +1581,47 @@ mod tests {
     let _stream = far.reach(&events, &heard).await;
     assert_eq!(far.stream().await, 0);
     // Signed out, the app holds none.
-    events.0.lock().await.tries.lock().await.push(far.begin());
+    events.0.lock().await.tries.lock().await.stand.push(far.begin());
     events.stop().await;
-    assert!(events.0.lock().await.tries.lock().await.is_empty());
+    assert!(events.0.lock().await.tries.lock().await.stand.is_empty());
+  }
+
+  #[tokio::test]
+  async fn a_renewal_does_not_forget_that_the_youngest_try_was_begun_on_an_answer() {
+    let (far, heard, events) = (far(Duration::from_secs(4)).await, Heard::new(), looked_at(Duration::ZERO).await);
+    let (carries, answers) = (far.carries.clone(), heard.clone());
+    let line = tokio::spawn(async move {
+      tokio::time::sleep(Duration::from_millis(1500)).await;
+      carries.store(true, SeqCst);
+      loop {
+        answers.now();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+      }
+    });
+    // The first hangs from before; the second is begun on the first answer.
+    let renewed = async {
+      while far.tries() < 2 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+      }
+      tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    tokio::select! {
+      _ = far.reach(&events, &heard) => panic!("there before its time"),
+      () = renewed => {}
+    }
+    let (_stream, ()) = tokio::join!(far.reach(&events, &heard), async {
+      tokio::time::sleep(Duration::from_millis(300)).await;
+      events.hurry().await;
+    });
+    line.abort();
+    assert_eq!(far.stream().await, 0);
+    // Over another network it proves nothing.
+    let tries = events.0.lock().await.tries.clone();
+    *tries.lock().await.answered.lock().unwrap() = Some([None; 4]);
+    tries.lock().await.stand.extend([far.begin(), far.begin()]);
+    let before = far.tries();
+    let _ = tokio::time::timeout(Duration::from_secs(1), events.first(|| far.begin(), &heard, here)).await;
+    assert!(far.tries() > before);
   }
 
   #[tokio::test]
@@ -1577,7 +1634,7 @@ mod tests {
       let before = far.tries();
       assert!(tokio::time::timeout(Duration::from_millis(4500), far.reach(events, &heard)).await.is_err());
       assert_eq!(far.tries() - before, 1);
-      events.0.lock().await.tries.lock().await.clear();
+      events.0.lock().await.tries.lock().await.stand.clear();
       let waits = || async { tokio::time::timeout(Duration::from_millis(2500), events.pause_until_there(SLOWEST_RETRY, SLOWEST_RETRY, &mut heard.again(), here(), here)).await.is_err() };
       assert!(waits().await);
       let comes = async {

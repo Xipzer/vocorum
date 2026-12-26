@@ -19,34 +19,39 @@ pub fn stands(standing: usize) -> Duration {
 }
 
 /// The first of the tries that gets through, never more than two at once; the others are let go. `tries`: those that stand
-/// already. `last_word`: asked of one that
-/// ended while another stands, whether the hub itself said no: it says it to the others too. `another`: ends once a new one is due beside
-/// so many, the youngest of them begun then.
-pub async fn first<F, T, E, M>(tries: &mut Vec<F>, begin: impl Fn() -> F, last_word: impl Fn(&E) -> bool, another: impl Fn(usize, Instant) -> M) -> Result<T, E>
+/// already, after which none is begun at once where `stays` says that the youngest of two is good. `last_word`: asked of one
+/// that ended while another stands, whether the hub itself said no: it says it to the others too. `another`: ends once a new
+/// one is due beside so many, the youngest begun then.
+pub async fn first<F, T, E, M>(tries: &mut Vec<F>, stays: bool, begin: impl Fn() -> F, last_word: impl Fn(&E) -> bool, another: impl Fn(usize, Instant) -> M) -> Result<T, E>
 where
   F: Future<Output = Result<T, E>> + Unpin,
   M: Future<Output = ()>,
 {
+  let mut begun = Instant::now();
+  let mut due = !stays || tries.len() < 2;
   loop {
-    tries.truncate(1);
-    tries.push(begin());
-    let another = another(tries.len(), Instant::now());
-    tokio::pin!(another);
-    loop {
-      let done = tokio::select! {
-        biased;
-        (done, at, _) = select_all(tries.iter_mut()) => {
-          drop(tries.remove(at));
-          done
-        }
-        () = &mut another => break,
-      };
-      match done {
-        Err(error) if !tries.is_empty() && !last_word(&error) => {}
-        done => {
-          tries.clear();
-          return done;
-        }
+    if due {
+      tries.truncate(1);
+      tries.push(begin());
+      begun = Instant::now();
+    }
+    let another = another(tries.len(), begun);
+    let done = tokio::select! {
+      biased;
+      (done, at, _) = select_all(tries.iter_mut()) => {
+        drop(tries.remove(at));
+        done
+      }
+      () = another => {
+        due = true;
+        continue;
+      }
+    };
+    match done {
+      Err(error) if !tries.is_empty() && !last_word(&error) => due = false,
+      done => {
+        tries.clear();
+        return done;
       }
     }
   }
@@ -82,7 +87,7 @@ mod tests {
       })
     };
     let due = |_, begun| tokio::time::sleep_until(begun + Duration::from_millis(50));
-    let said = first(&mut Vec::new(), begin, |why| *why == "refused", due).await;
+    let said = first(&mut Vec::new(), false, begin, |why| *why == "refused", due).await;
     assert_eq!(now.get(), 0);
     (said, begun.get(), most.get())
   }

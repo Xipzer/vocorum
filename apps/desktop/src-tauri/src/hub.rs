@@ -632,7 +632,7 @@ impl Hub {
     // Everything the app asks waits behind this, so one that hangs is not waited out.
     let another = |standing, begun| tokio::time::sleep_until(begun + tries::stands(standing));
     let last_word = |error: &HubError| !matches!(error, HubError::Unreachable(_));
-    let session = tries::first(&mut Vec::new(), || Box::pin(self.sign_in_with(&key)), last_word, another).await;
+    let session = tries::first(&mut Vec::new(), false, || Box::pin(self.sign_in_with(&key)), last_word, another).await;
     session
   }
 
