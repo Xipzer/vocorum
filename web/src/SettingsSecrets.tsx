@@ -161,7 +161,7 @@ export function SecretsPage() {
   return (
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
-        {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
+        {unread && <NotLoaded line reads={load} meanwhile={secrets ? null : <Outlines of="secret" label="Loading your secrets" />}>{unread}</NotLoaded>}
         {!secrets && !unread && <Outlines of="secret" label="Loading your secrets" />}
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">

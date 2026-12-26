@@ -281,7 +281,7 @@ function Devices({ status }: { status: Updates }) {
   if (!error && !apps) return <Group title="Devices"><Outlines of="updated" label="Loading your devices" /></Group>
   if (!error && !apps?.length) return null
   return <Group title="Devices">
-    {error && <NotLoaded line reads={() => setRetry(n => n + 1)}>{error}</NotLoaded>}
+    {error && <NotLoaded line reads={() => setRetry(n => n + 1)} meanwhile={apps ? null : <Outlines of="updated" label="Loading your devices" />}>{error}</NotLoaded>}
     {!!apps?.length && <div className="update-devices">
       {apps.map(d => {
         const here = d.current ? local : null

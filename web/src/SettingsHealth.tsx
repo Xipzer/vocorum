@@ -191,7 +191,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         }
       />
       {failed && (failed.unread && !health
-        ? <NotLoaded line retry={failed.retry}>{failed.text}</NotLoaded>
+        ? <NotLoaded line retry={failed.retry} meanwhile={<Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
         : <FormError retry={failed.retry}>{failed.text}</FormError>)}
       {!health && checking && <Outlines of="health" label="Checking setup and health" />}
       {health &&

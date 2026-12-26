@@ -89,7 +89,7 @@ function useCopy(owner: boolean, scope: string) {
     )}
     <Feedback text={feedback.text} />
   </>
-  const lost = owner && !idle && unread === 'lost' && <NotLoaded line reads={() => read(true)}>Couldn't load this setting.</NotLoaded>
+  const lost = owner && !idle && unread === 'lost' && <NotLoaded line reads={() => read(true)} meanwhile={copy || scope === 'hub' ? null : <Outlines of="way" label="Loading this setting" />}>Couldn't load this setting.</NotLoaded>
   return { copy: owner && !idle ? copy : null, asked: owner && unread !== 'none' && !idle, lost, saving, choose, result }
 }
 

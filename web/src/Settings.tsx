@@ -71,6 +71,7 @@ import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
+import { useHubGone, useWhenBack } from './hub-away.ts'
 import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
@@ -975,7 +976,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   return (
     <Page title="Devices">
       <Group note="A device you sign out needs a new pairing code to come back.">
-        {unread && <NotLoaded line reads={reload}>{unread}</NotLoaded>}
+        {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device" label="Loading your devices" />}>{unread}</NotLoaded>}
         {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
         {/* As Discord: the one in his hand first, then the rest. */}
         {([['Current device', true], ['Other devices', false]] as const).map(([title, current]) => {
@@ -1548,7 +1549,11 @@ function FeltWrong() {
     api.feltMarks().then((answer) => live.current && setMarks(answer.marks), (e) => live.current && setError(message(e)))
   }
   useEffect(() => { live.current = true; read(); return () => void (live.current = false) }, [])
-  if (error !== null) return <Group title="Felt wrong"><NotLoaded line reads={read} detail={error}>Couldn't load the marks.</NotLoaded></Group>
+  const gone = useHubGone()
+  useWhenBack(error !== null, read)
+  // Without the hub as before its first answer: nothing, also not the title.
+  if (error !== null && gone) return null
+  if (error !== null) return <Group title="Felt wrong"><NotLoaded line retry={read} detail={error}>Couldn't load the marks.</NotLoaded></Group>
   if (!marks?.length) return null
   return (
     <Group title="Felt wrong" note="The ten seconds before each shake of your phone.">
