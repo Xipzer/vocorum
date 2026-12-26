@@ -26,7 +26,7 @@ test.skipIf(!behaviour)('a row of the side list keeps little', async () => {
     await thread.waitFor()
     const kept = [await thread.evaluate(HOOKS), await channel.evaluate(HOOKS)]
     expect(kept[0]).toBeGreaterThan(5)
-    expect(kept[0]).toBeLessThanOrEqual(27)
+    expect(kept[0]).toBeLessThanOrEqual(24)
     expect(kept[1]).toBeLessThanOrEqual(18)
   } finally { await p.context().close() }
 }, 60_000)

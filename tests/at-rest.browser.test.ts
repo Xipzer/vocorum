@@ -78,8 +78,14 @@ test.skipIf(!behaviour)('a count draws the card that shows it, and a routine\'s 
   const row = p.locator(`.sidebar [data-nav="${say.thread(1)['id']}"]`)
   await row.waitFor()
   expect(await row.locator('.channel-routine').count()).toBe(0)
-  await tell(p, [say.thread_update(say.thread(1), { lifecycle: 'routine' })])
-  await row.locator('.channel-routine').waitFor()
+  const mark = row.locator('.channel-routine'), t = say.thread(1)
+  await tell(p, [say.thread_update(t, { lifecycle: 'routine' })])
+  await mark.waitFor()
+  // It says what the thread is: its agent's turns neither take it away nor draw the row for it.
+  await tell(p, [say.thread_update(t, { lifecycle: 'live' })])
+  expect(await mark.count()).toBe(1)
+  await tell(p, [say.thread_update(t, { lifecycle: null })])
+  await mark.waitFor({ state: 'detached' })
 }, 60_000)
 
 test.skipIf(!behaviour)('a bot that goes on typing in the open chat draws nothing more', async () => {

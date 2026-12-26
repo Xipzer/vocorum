@@ -960,7 +960,7 @@ class Store {
         if (last_message_id && last_author_id) writers[id] = last_author_id
         if (lifecycle) lives[id] = lifecycle
         let own = this.ownRows.get(row)
-        if (!own) this.ownRows.set(row, own = ownRow(row))
+        if (!own) this.ownRows.set(row, own = ownRow(row, lifecycle === 'live' ? byId(this.data.state?.threads ?? [], id) : undefined))
         return own
       })
     state.channels = apart(state.channels)
@@ -3073,7 +3073,7 @@ class Store {
   private upsertChannel(heard: ChannelIn) {
     const state = this.data.state
     if (!state) return
-    const { last_message_id, last_author_id, last_message, lifecycle } = heard, channel = ownRow(heard)
+    const { last_message_id, last_author_id, last_message, lifecycle } = heard, key = THREAD_TYPES.has(heard.type) ? 'threads' : 'channels', held = byId(state[key], heard.id), channel = ownRow(heard, held)
     const count = this.counts.get(channel.id)
     if (THREAD_TYPES.has(channel.type)) this.counts.set(channel.id, this.newerCount(heard, false))
     if (lifecycle !== undefined) this.lives.set(channel.id, lifecycle)
@@ -3084,13 +3084,10 @@ class Store {
       if (last_message_id !== this.last(channel.id) || last_author_id) this.writers.set(channel.id, last_message_id ? last_author_id : null)
       this.newest.set(channel.id, last_message_id || null)
     }
-    const key = THREAD_TYPES.has(channel.type) ? 'threads' : 'channels'
-    const list = state[key]
     // Told again with nothing new in it (an import names every thread): nothing is drawn for it.
-    const held = byId(list, channel.id)
     if (held && (Object.keys(channel) as Array<keyof Channel>).every((k) => held[k] === channel[k] || JSON.stringify(held[k]) === JSON.stringify(channel[k])))
       return void (count !== this.counts.get(channel.id) && this.threadRepairs.has(held) ? this.renew(held) : this.toldAgain.add(held))
-    this.set({ state: { ...state, [key]: withRow(list, { ...held, ...channel }) } })
+    this.set({ state: { ...state, [key]: withRow(state[key], { ...held, ...channel }) } })
   }
 
   removeMessages(channelId: string, ids: readonly string[]) {
@@ -4527,9 +4524,11 @@ function openGaps(list: Message[], gaps: Gap[] | undefined) {
 
 // The row the state holds of a channel as the hub sends it: without what the store keeps apart, and without the
 // library's own count of what was ever sent, which nothing here shows and every message moves.
-function ownRow(row: ChannelIn): Channel {
-  const { last_message_id: _, last_author_id: __, last_message: ___, message_count: ____, count_epoch: _____, count_revision: ______, lifecycle: _______, ...own } = row
-  delete (own as { total_message_sent?: number }).total_message_sent
+// (Nothing is deleted from it: an object a field was deleted from takes three times the room, and there are thousands.)
+function ownRow(row: ChannelIn, held?: Channel): Channel {
+  const { last_message_id: _, last_author_id: __, last_message: ___, message_count: ____, count_epoch: _____, count_revision: ______, lifecycle, total_message_sent: _______, ...own } = row as ChannelIn & { total_message_sent?: number }
+  // Started on a schedule: that stays as its agent works and rests, so the lists have it with the row and follow nothing else of its life.
+  if (lifecycle !== undefined) own.routine = lifecycle === 'live' ? held?.routine ?? false : lifecycle === 'routine'
   return own
 }
 
@@ -4830,11 +4829,6 @@ export function useMessageCount(threadId: string): number | undefined {
 export function useLifecycle(threadId: string) {
   const subscribe = useCallback((listener: () => void) => store.onLifecycle(threadId, listener), [threadId])
   return useSyncExternalStore(subscribe, () => store.lifecycle(threadId))
-}
-/** Started on a schedule: that stays, while the rest of its life moves with each turn. */
-export function useRoutine(threadId: string) {
-  const subscribe = useCallback((listener: () => void) => store.onLifecycle(threadId, listener), [threadId])
-  return useSyncExternalStore(subscribe, () => store.lifecycle(threadId) === 'routine')
 }
 // One thread's session, drawn again only when it changes, and asked about only then.
 export function useSession(threadId: string): SessionSummary | undefined {

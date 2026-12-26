@@ -136,6 +136,8 @@ export type Channel = {
   topic?: string | null
   parent_id?: string | null
   position?: number
+  /** Kept by this page (store.ts ownRow): its thread is started on a schedule. */
+  routine?: boolean
   thread_metadata?: { archived: boolean; locked?: boolean; archive_timestamp?: string; auto_archive_duration?: number }
   owner_id?: string
   // Forums: their tags; posts in a forum: the ids of the tags applied.
