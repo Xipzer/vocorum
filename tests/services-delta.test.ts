@@ -65,9 +65,15 @@ test('a window that shows no services hears only what is news of them', async ()
   b.close()
 })
 
-test('what a service weighs and when its timer runs is no news; its state is', () => {
-  const s = { unit: 'a.service', status: 'running', memory: 1, next: null, lastRun: null, threads: [] } as unknown as ServiceSummary
+test('what a service weighs and each run of a timer is no news; whether it is well is', () => {
+  const s = { unit: 'a.service', status: 'stopped', timer: 'a.timer', memory: 1, next: null, lastRun: null, threads: [] } as unknown as ServiceSummary
   expect(newsOf({ ...s, memory: 9, next: '2026-01-01T00:00:00Z', lastRun: { at: '2026-01-01T00:00:00Z', ok: true, error: null } })).toBe(newsOf(s))
+  // Its whole run is `starting`, as systemd says of a job that ends by itself.
+  expect(newsOf({ ...s, status: 'starting', sub: 'start', pid: 7, since: '2026-01-01T00:00:00Z' })).toBe(newsOf(s))
+  // The counts call one well that runs, or waits for its time.
+  expect(newsOf({ ...s, status: 'running', pid: 7 })).toBe(newsOf({ ...s, status: 'waiting' }))
+  expect(newsOf({ ...s, status: 'running' })).not.toBe(newsOf(s))
+  expect(newsOf({ ...s, status: 'starting', timer: null })).not.toBe(newsOf(s))
   expect(newsOf({ ...s, status: 'failed' })).not.toBe(newsOf(s))
   expect(newsOf({ ...s, threads: ['81'] })).not.toBe(newsOf(s))
 })

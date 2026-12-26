@@ -74,9 +74,11 @@ export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceS
 // What the hub keeps of a unit for itself: when its file was written, and which run (systemd's invocation) it saw last.
 type Private = { fileMtime: number | null; invocation?: string | null }
 export type StartedProgram = Omit<AgentProgram, 'session'> & { thread: string | null }
-// What a window has to hear of a service while no list of them is open there: not what it weighs, nor when a timer ran or
-// runs next. Those moved at every look, and were a sixth of all a window at rest was sent.
-export const newsOf = ({ memory: _, next: __, lastRun: ___, ...rest }: ServiceSummary) => JSON.stringify(rest)
+// What a window has to hear of a service while no list of them is open there: that it is there, whose it is, and whether it
+// is well, as the counts have it. A job that a timer runs is `stopped` between two runs and `starting` for as long as one goes, all
+// day, with a new time and process each: that is for the lists.
+export const newsOf = ({ unit, description, status, threads, project, keeps, awaits, timer }: ServiceSummary) =>
+  JSON.stringify([unit, description, status === 'running' ? 'waiting' : status === 'starting' && timer ? 'stopped' : status, threads, project, keeps, awaits])
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 // clear: a failed unit's mark goes (systemctl reset-failed); nothing is started or stopped.
 export const SERVICE_VERBS = ['start', 'stop', 'restart', 'clear'] as const

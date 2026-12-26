@@ -9,7 +9,7 @@ import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
-import { api, type Command, type Message } from './api.ts'
+import { api, showsServices, type Command, type Message } from './api.ts'
 import { usePins } from './pin-news.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless } from './ConnectComputer.tsx'
@@ -111,6 +111,11 @@ function StatusCard() {
 const BAD = new Set(['failed', 'restarting'])
 function ServicesCard({ close }: Ctx) {
   const services = useStore((d) => d.services) ?? []
+  useEffect(() => {
+    const off = showsServices()
+    void store.loadServices().catch(() => {})
+    return off
+  }, [])
   const failed = services.filter((s) => BAD.has(s.status))
   const healthy = services.filter((s) => s.status === 'running' || s.status === 'waiting').length
   const shown = [...failed, ...services.filter((s) => !BAD.has(s.status))].slice(0, 5)
