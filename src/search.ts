@@ -6,6 +6,7 @@ import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { mediaType } from './media-type.ts'
+import { MENTIONS_AT_MOST } from './mention-limit.ts'
 import { componentText } from './message-words.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './hidden-words.ts'
@@ -551,7 +552,7 @@ export class SearchIndex {
     return { found, sizes: new Map(rows.map((r) => [String(r['id']), Number(r['n'])] as const)) }
   }
 
-  async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = 100 }: { days?: number; limit?: number } = {}) {
+  async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = MENTIONS_AT_MOST }: { days?: number; limit?: number } = {}) {
     await this.settle()
     const rows = await this.db.execute({
       sql: `SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) AND ${NOT_CARRIER} AND ${NOT_DISMISSED} ORDER BY ts DESC`,

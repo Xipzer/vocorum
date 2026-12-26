@@ -42,6 +42,7 @@ const KINDS = {
   stamp: () => ({ dateStyle: 'medium', timeStyle: 'short', ...hourCycle() }), // 24 Nov 2026, 15:45
   day: () => ({ weekday: 'short', day: 'numeric', month: 'short', ...hourOptions() }), // Fri 4 Dec 12:05
   when: () => ({ day: 'numeric', month: 'short', ...hourOptions() }), // 4 Dec, 12:05
+  weekday: () => ({ weekday: 'short' }), // Fri
   weekTime: () => ({ weekday: 'short', ...hourOptions() }), // Fri 12:05
   dayMonth: () => ({ day: 'numeric', month: 'short' }), // day and short month
   dayYear: () => ({ day: 'numeric', month: 'short', year: 'numeric' }), // the same with its year

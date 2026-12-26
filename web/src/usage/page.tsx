@@ -240,7 +240,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
               {!report && !error && <Outlines of="line" rows={6} label="Loading the counts" />}
               {report && report.total.rows === 0 && (
                 <p className="ov-empty" role="status">
-                  {[report.on ? null : 'Counting is off.', report.since && (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')), report.on ? 'Nothing has been counted yet.' : 'Nothing is stored.'].filter(Boolean).join(' ')}
+                  {[report.on ? null : 'Counting is off.', report.since && (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')), report.on && 'Nothing has been counted yet.'].filter(Boolean).join(' ')}
                 </p>
               )}
               {report && report.total.rows > 0 && <Tables report={report} />}

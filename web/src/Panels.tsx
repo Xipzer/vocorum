@@ -45,6 +45,7 @@ import { mayShare } from './guests/guests.ts'
 import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
+import { MENTIONS_AT_MOST } from '../../src/mention-limit.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindSaid, remindTime, remindSheet, timesSheet } from './remind.ts'
@@ -55,7 +56,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { askWords, clock, saidIn, dateTime, dayMonth, dayYear, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { askWords, clock, saidIn, dateTime, dayMonth, dayYear, longDay, plain, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -1359,6 +1360,8 @@ function useUnreadChats() {
     .sort((a, b) => (snowflakeGt(lasts[a.id], lasts[b.id]) ? -1 : 1))
 }
 
+// The lowest card of a chat, in px: its head and one line.
+const CARD_LOW = 160
 type CardMentions = { mentions?: Mention[]; unread?: (m: Mention) => boolean; onDismiss?: (gone: Mention[]) => void }
 function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel: Channel; onJump: Jump } & CardMentions) {
   const desktop = useDesktop()
@@ -1422,7 +1425,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
             const item = mentions[i]!
             setMenu(mentionMenu(item, !!unread?.(item), { x: e.clientX, y: e.clientY }, () => onJump(channel.id, m.id), onDismiss && (() => onDismiss([item]))))
           } : undefined}>
-          {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{new Date(m.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>}
+          {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{longDay(new Date(m.timestamp))}</span></div>}
           <div className="cm-main" data-opens={channel.id} role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
             <AuthorAvatar author={m.author} channel={channel} name={shownAuthor(state, channel.id, m.author)} size="inline" />
             <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
@@ -1483,7 +1486,7 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
 // on Mentions cards (a phone's Notifications page: its rows), and only while he has not moved on: a
 // later opening or tab never gets it.
 
-function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; onJump: Jump } & CardMentions) {
+function MentionCards({ list, onJump, unread, onDismiss, place }: { list: Mention[]; onJump: Jump; /** The mention he comes back to: drawn at once, with a screen below it. */ place?: string } & CardMentions) {
   const state = useStore((d) => d.state)
   const groups = new Map<string, Mention[]>()
   for (const item of list) {
@@ -1491,8 +1494,10 @@ function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; on
     messages.push(item)
     groups.set(item.channel.id, messages)
   }
+  const kept = place === undefined ? 0 : Array.from(groups.values()).findIndex(messages => messages.some(m => m.message.id === place))
+  const cards = useFirstRows(true, groups.size, place === undefined ? 0 : kept < 0 ? Infinity : kept + 1 + Math.ceil(innerHeight / CARD_LOW), CARD_LOW)
   if (!groups.size) return <Empty icon="bell" title="No mentions" />
-  return <>{Array.from(groups, ([id, messages]) => {
+  return <>{Array.from(groups).slice(0, cards).map(([id, messages]) => {
     const channel = state?.channels.find(c => c.id === id) ?? state?.threads.find(c => c.id === id)
     return channel ? <UnreadChat key={id} channel={channel} mentions={messages} onJump={onJump} unread={unread} onDismiss={onDismiss} /> : messages.map(m => <MentionRow key={m.message.id} m={m} unread={!!unread?.(m)} onJump={onJump} showServer onDismiss={onDismiss} />)
   })}</>
@@ -1500,14 +1505,15 @@ function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; on
 
 function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
   const { failed, retry } = useUnreadFailed()
+  const cards = useFirstRows(true, Math.min(chats.length, UNREAD_CHATS), 0, CARD_LOW)
   if (!chats.length) return <Empty done icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
   return (
     <>
       {failed && <NotLoaded line reads={retry}>Couldn't load the unread messages.</NotLoaded>}
-      {chats.slice(0, UNREAD_CHATS).map((c) => (
+      {chats.slice(0, Math.min(cards, UNREAD_CHATS)).map((c) => (
         <UnreadChat key={c.id} channel={c} onJump={onJump} />
       ))}
-      {chats.length > UNREAD_CHATS && <p className="panel-note">{`${chats.length - UNREAD_CHATS} more chats with unread messages`}</p>}
+      {chats.length > UNREAD_CHATS && cards >= UNREAD_CHATS && <p className="panel-note">{`${chats.length - UNREAD_CHATS} more ${chats.length - UNREAD_CHATS === 1 ? 'chat' : 'chats'} with unread messages`}</p>}
     </>
   )
 }
@@ -1843,7 +1849,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
-        {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={(m && (permissionWords(m.message.content) ?? m.message.content)) || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || s.error}
+        {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={(m && (permissionWords(m.message.content) ?? m.message.content)) || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || failureLine(s, s.error)}
       </NotificationItem> }
     }),
     ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} unread={unread(m)} onOpen={openMention} onRemove={canDismiss ? removeMention : undefined} /> })),
@@ -1948,7 +1954,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
-        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
+        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
           <StillRows className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </StillRows>
@@ -1986,7 +1992,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
               <span className="ov-age title-age num">{since(s.since)}</span>
             </span>
             {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
-            {(askWords(s.ask) || s.error) && <span className={`needs-ask${s.ask ? '' : ' failed'}`}>{plain(askWords(s.ask) || s.error || '')}</span>}
+            {(askWords(s.ask) || s.error) && <span className={`needs-ask${s.ask ? '' : ' failed'}`}>{plain(askWords(s.ask) || failureLine(s, s.error) || '')}</span>}
             <span className="result-where">{[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}</span>
           </button>
         ))}
@@ -2005,7 +2011,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
           {(visible?.length ?? 0) > 0 && (
             <div className="panel-section">
-              Mentions <span className="num">{visible!.length}</span>
+              Mentions <span className="num">{visible!.length}{(list?.length ?? 0) >= MENTIONS_AT_MOST ? '+' : ''}</span>
           </div>
         )}
           {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}

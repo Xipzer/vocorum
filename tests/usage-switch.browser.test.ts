@@ -102,7 +102,7 @@ test.skipIf(!ready)('phone: each machine with what it runs on, then what is not 
     }).join(' | ')))
     expect(await words(on(p, 'Alpha'))).toEqual(['blake | 0% | 6d 1h'])
     expect(await words(on(p, 'Beta'))).toEqual(['avery | 54% | 6d 1h', expect.stringMatching(/^casey \| 100% \| \w{3} \d\d:\d\d$/)])
-    expect(await words(on(p, 'Gamma'))).toEqual(['avery | 54% | 6d 1h', 'blake | 0% | 30d'])
+    expect(await words(on(p, 'Gamma'))).toEqual(['avery | 54% | 6d 1h', 'blake | 0% | Unused'])
     expect(await words(panel(p).locator('.db-spare'))).toEqual(['Anthropic | $0.00 | this month', 'Anthropic 5 | $225.77 | Out of credit'])
     // A tap on a machine's picture says which it is.
     await on(p, 'Beta').locator('> .db-face').tap()

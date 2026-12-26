@@ -210,7 +210,7 @@ test.skipIf(!ready)('one email on two machines is one login; its machine tells o
       const rows = page.locator('.pl-away summary')
       await expect.poll(() => rows.count()).toBe(5)
       const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('b')!.textContent, ...[...r.querySelectorAll('.pl-side > li')].map((li) => li.lastChild!.textContent)]))
-      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Mac', 'Workstation'], ['Shop', 'Workstation'], ['Shop', 'Mac'], ['Film', 'Mac'], ['Film (2)', 'Mac']]))
+      expect(said).toEqual(expect.arrayContaining([['pat@example.com', 'Workstation', 'Mac'], ['Shop', 'Workstation'], ['Shop', 'Mac'], ['Film', 'Mac'], ['Film (2)', 'Mac']]))
       // Signed out on the Mac alone, it is still the account it was, and says where.
       const other = signedIn(page, 'other@example.com')
       const computers = (of: typeof other) => of.locator('.pl-rows > li').evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.textContent, li.lastChild!.textContent]))
@@ -246,5 +246,23 @@ test.skipIf(!ready)('limits that could not be read say so once, in plain words, 
     await error.getByRole('button', { name: 'Retry' }).click()
     await page.locator('.pl-account').first().waitFor()
     expect(await error.count()).toBe(0)
+  } finally { await page.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)("what nothing runs on has no pace, and an account's computers stand in the order of the app's own list", async () => {
+  const page = await open()
+  try {
+    const week = [{ id: 'wk', label: 'Weekly', used: 66, window: 7 * DAY, resets_at: NOW + 5 * DAY }]
+    const plan = (who: string, more: object) => ({ id: `studio:${who}`, provider: 'Studio', kind: 'plan', name: 'Max', account: `${who}@example.com`, status: 'ok', limits: week, threads: [], last_limited: null, read_at: NOW, machines: ['attic', 'workshop', 'yard'], ...more })
+    await page.route('**/client/overview', async (r) => { const answer = await r.fetch(), body = await answer.json(); await r.fulfill({ response: answer, json: { ...body, machines: ['yard', 'workshop', 'attic'].map((name) => ({ ...body.machines[0], name })) } }) })
+    await page.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [plan('spare', { active: false, active_on: [] }), plan('busy', { active: true, active_on: ['attic', 'yard'], threads: [{ id: demo.thread.id, name: 'Shelf', working: true }] })] } }))
+    await page.reload()
+    await signedIn(page, 'spare@example.com').waitFor()
+    expect(await signedIn(page, 'spare@example.com').locator('.pl-when').innerText()).toMatch(/^resets in 5d\n\w{3} 14:42$/)
+    expect(await signedIn(page, 'busy@example.com').locator('.pl-when').innerText()).toMatch(/^resets in 5d\nruns out about /)
+    const computers = (who: string) => signedIn(page, who).locator('.pl-row-name').allInnerTexts()
+    await expect.poll(() => computers('spare@example.com')).toEqual(['Yard', 'Workshop', 'Attic'])
+    // Where it is in use comes first.
+    expect(await computers('busy@example.com')).toEqual(['Yard', 'Attic', 'Workshop'])
   } finally { await page.context().close() }
 }, 60_000)

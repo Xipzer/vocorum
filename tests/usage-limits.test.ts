@@ -2,8 +2,11 @@
 // when a limit would run out at the pace so far, and the words for each.
 
 import { expect, test } from 'vitest'
-import { balanceText, called, headline, inOrder, kindLine, lastLimited, limitState, moment, partly, resets, runsOutAt, share, stateOf, stateText, title, usedLeft, type PlanAccount, type PlanLimit } from '../web/src/plans.ts'
+import { limitWindow, limitWords } from '../src/limit-window.ts'
+import { saveTimeFormat } from '../web/src/time-format.ts'
+import { asOf, balanceText, called, headline, inOrder, kindLine, lastLimited, limitState, moment, partly, placed, resets, runsOutAt, share, shortMoment, slots, stateOf, stateText, title, usedLeft, type PlanAccount, type PlanLimit } from '../web/src/plans.ts'
 
+saveTimeFormat('24')
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
@@ -106,4 +109,38 @@ test('the sentence on top: who has room, and the next tight limit to free up', (
   expect(headline([fine, account('Max', [], { status: 'limited', until: NOW + HOUR })], NOW)).toBe('1 of 2 accounts has room. Studio Max is back in 1h.')
   expect(headline([fine, account('Key', [], { status: 'credit' })], NOW)).toBe('1 of 2 accounts has room.')
   expect(headline([], NOW)).toBe('')
+})
+
+test('a moment is told by its weekday only while that names one day, and in the time format chosen for the app', () => {
+  // Friday 14:42: the Friday before was a week ago, though less than seven days have gone by.
+  for (const words of [moment, shortMoment]) {
+    expect(words(NOW - 7 * DAY + 3 * HOUR, NOW)).not.toMatch(/:/)
+    expect(words(NOW + 7 * DAY - 3 * HOUR, NOW)).not.toMatch(/:/)
+    // Last Saturday and the Thursday to come are the only ones near.
+    expect(words(NOW - 6 * DAY - 3 * HOUR, NOW)).toMatch(/^\w{3} 11:42$/)
+    expect(words(NOW + 6 * DAY + 3 * HOUR, NOW)).toMatch(/^\w{3} 17:42$/)
+  }
+  saveTimeFormat('12')
+  try { expect(moment(NOW + 38 * MIN, NOW)).toMatch(/^3:20\sPM$/) } finally { saveTimeFormat('24') }
+})
+
+test('a limit with nothing used that would end a whole window from its reading has not begun: no end is told', () => {
+  const week = (used: number, left: number) => account('a', [limit(used, 7 * DAY, left)], { read_at: NOW })
+  expect(resets(asOf([week(0, 7 * DAY)], NOW)[0]!.limits[0]!, NOW)).toEqual({ words: 'not used yet', at: '' })
+  // An hour later the same reading still says so, and does not count down.
+  expect(resets(asOf([week(0, 7 * DAY)], NOW + HOUR)[0]!.limits[0]!, NOW + HOUR)?.words).toBe('not used yet')
+  expect(resets(asOf([week(0, 6 * DAY)], NOW)[0]!.limits[0]!, NOW)?.words).toBe('resets in 6d')
+  expect(resets(asOf([week(1, 7 * DAY)], NOW)[0]!.limits[0]!, NOW)?.words).toBe('resets in 7d')
+})
+
+test('computers stand in the order of the app\'s own list, one it does not know after them', () => {
+  const a = account('a', [], { machines: ['attic', 'desk', 'loft', 'Yard'], active_on: ['attic', 'desk'] }), fleet = ['yard', 'desk', 'attic']
+  expect(placed([a], fleet)[0]).toMatchObject({ machines: ['Yard', 'desk', 'attic', 'loft'], active_on: ['desk', 'attic'] })
+  expect(slots([a], fleet).map((m) => m.machine)).toEqual(['Yard', 'desk', 'attic', 'loft'])
+})
+
+test('a limit told by its length alone gets words and a window', () => {
+  expect(['720 hour', '720_hour', '168_hour', '5_hour', '36 hour', 'seven_day', 'Weekly limit'].map(limitWords)).toEqual(['30-day limit', '30-day limit', 'Weekly limit', '5-hour limit', '36-hour limit', undefined, undefined])
+  expect([limitWindow('720 hour'), limitWindow('Weekly limit')]).toEqual([30 * DAY, undefined])
+  expect(stateText(account('a', [], { status: 'limited', limited_by: { limit: '720_hour' } }), NOW)).toBe('Limited \u00b7 30-day limit')
 })

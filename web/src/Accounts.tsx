@@ -5,6 +5,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, listed, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
+import { useFleetOrder } from './dashboard-reports.ts'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { Empty } from './Empty.tsx'
 import { Icon } from './icons.tsx'
@@ -201,7 +202,8 @@ export function AccountsUnread() {
 
 function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: number; onOpen: (id: string) => void }) {
   const { acts, begin, menu, close, said } = useAccountActions(accounts)
-  const machines = useMemo(() => slots(accounts).map(({ machine, slots }) => ({ machine, slots: slots.filter((s) => s.active) })).filter((m) => m.slots.length), [accounts])
+  const fleet = useFleetOrder()
+  const machines = useMemo(() => slots(accounts, fleet).map(({ machine, slots }) => ({ machine, slots: slots.filter((s) => s.active) })).filter((m) => m.slots.length), [accounts, fleet])
   const spare = byUse(accounts.filter((a) => !activeOn(a).length))
   // An answer about an account in use on two machines stands on the first of its lines.
   const told = new Set<string>()

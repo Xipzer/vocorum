@@ -88,3 +88,37 @@ test.skipIf(!behaviour)('phone: back from a message far down, its row stands whe
     expect(Math.abs((await at()) - y)).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('computer: the first cards of For you, Unreads and Mentions come in, the rest after them; back from a card far down, it stands where it was', async () => {
+  const CHATS = 14
+  for (let i = 0; i < CHATS; i++) await (await f.demo.website.threads.create({ name: `Bench ${i}` })).send(`<@${f.owner}> plank ${i}`)
+  await f.hub.events.flush()
+  const p = await f.page('desktop', { inboxTab: 'mentions' }, { motion: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const cards = p.locator('.inbox-panel .unread-chat'), panel = p.locator('.inbox-panel'), bell = p.locator('.inbox-button').first()
+    await bell.click()
+    // Each tab: as it is pressed, and once it is in.
+    for (const name of [/^Unreads/, /^Mentions/, /^For you/]) {
+      await panel.getByRole('tab', { name }).click()
+      await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(CHATS)
+    }
+    for (const name of [/^Unreads/, /^Mentions/]) {
+      const first = await panel.getByRole('tab', { name }).evaluate(async (tab: HTMLElement) => { tab.click(); await new Promise((r) => requestAnimationFrame(r)); return document.querySelectorAll('.inbox-panel .unread-chat').length })
+      expect(first).toBeGreaterThan(2)
+      expect(first).toBeLessThan(CHATS)
+      await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(CHATS)
+    }
+    const cards12 = p.locator('.inbox-panel .unread-chat', { hasText: 'plank 1' }).last(), row = cards12.locator('[data-mention]').first()
+    await row.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await p.waitForTimeout(300)
+    const id = await row.getAttribute('data-mention'), at = () => p.evaluate((id) => Math.round(document.querySelector(`.inbox-panel [data-mention="${id}"]`)!.getBoundingClientRect().top), id)
+    const y = await at()
+    await row.locator('.cm-jump').click()
+    await panel.waitFor({ state: 'detached' })
+    await p.waitForTimeout(500)
+    await bell.click()
+    await p.locator(`.inbox-panel [data-mention="${id}"]`).waitFor()
+    expect(Math.abs((await at()) - y)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)

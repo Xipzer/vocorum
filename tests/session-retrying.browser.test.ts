@@ -79,6 +79,11 @@ test.skipIf(!behaviour)('a run waiting to retry says so in the list, Agents and 
   await expect.poll(() => agentLine(p, 'Nightly import').innerText()).toContain(`Waiting to retry: ${ERROR}`)
   expect(await agentLine(p, 'Deploy the docs').innerText()).not.toContain('Waiting to retry')
   expect(await agentLine(p, 'Deploy the docs').innerText()).toContain(ERROR)
+  // The Inbox tells it in the same words.
+  await p.locator('.inbox-button').first().click()
+  const told = (name: string) => p.locator('.inbox-panel .thread-row', { hasText: name })
+  await expect.poll(() => told('Nightly import').innerText()).toContain(`Waiting to retry: ${ERROR}`)
+  expect(await told('Deploy the docs').innerText()).not.toContain('Waiting to retry')
   // The threads list of the channel: its line and its mark.
   await p.keyboard.press('Escape')
   await row(p, 'Nightly import').click()

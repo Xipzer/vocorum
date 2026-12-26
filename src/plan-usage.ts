@@ -12,6 +12,7 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { limitWindow, limitWords } from './limit-window.ts'
 import { endOn, LoginAlarm, type Login } from './login-news.ts'
 import { maskSecrets } from './mask-secrets.ts'
 
@@ -94,8 +95,9 @@ function account(v: unknown): Reported {
     const used = num(l['used'], 'limit.used')
     if (limit === undefined && used > 100) bad('limit.used is a percent (0 to 100) when there is no limit')
     const unit = optional(l['unit'], (x) => text(x, 'limit.unit'))
-    const window = optional(l['window'], (x) => num(x, 'limit.window'))
-    return { id: typeof l['id'] === 'string' && ID.test(l['id']) ? l['id'] : String(i), label: text(l['label'], 'limit.label'), used, ...(limit !== undefined && { limit }), ...(unit && { unit }), ...(window !== undefined && { window }), ...(l['resets_at'] !== undefined && { resets_at: l['resets_at'] === null ? null : num(l['resets_at'], 'limit.resets_at') }) }
+    const label = text(l['label'], 'limit.label')
+    const window = optional(l['window'], (x) => num(x, 'limit.window')) ?? limitWindow(label)
+    return { id: typeof l['id'] === 'string' && ID.test(l['id']) ? l['id'] : String(i), label: limitWords(label) ?? label, used, ...(limit !== undefined && { limit }), ...(unit && { unit }), ...(window !== undefined && { window }), ...(l['resets_at'] !== undefined && { resets_at: l['resets_at'] === null ? null : num(l['resets_at'], 'limit.resets_at') }) }
   })
   const spend = optional(v['spend'], (s) => (isObj(s) ? { today: num(s['today'], 'spend.today'), month: num(s['month'], 'spend.month'), ...(typeof s['counter'] === 'string' && s['counter'].length <= 64 && { counter: s['counter'] }) } : bad('spend must be an object')))
   // How long it lasted: said as `ms`, or as its end (`until`).

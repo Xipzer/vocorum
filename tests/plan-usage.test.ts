@@ -63,6 +63,13 @@ test('two machines report; the owner reads one list, an account on both as one l
   expect(await plans()).toHaveLength(1)
 })
 
+test('a limit its computer tells by its length alone is given words and that length', async () => {
+  const month = 720 * 3_600_000
+  await report([{ id: 'k9', provider: 'ChatGPT', kind: 'plan', name: 'Free', account: 'free@example.com', status: 'ok', limits: [{ id: '720_hour', label: '720 hour', used: 0, resets_at: null }, { id: 'seven_day', label: 'Weekly limit', used: 3, window: 604_800_000, resets_at: null }] }])
+  expect((await plans()).find((a) => a['account'] === 'free@example.com')!['limits']).toEqual([{ id: '720_hour', label: '30-day limit', used: 0, window: month, resets_at: null }, { id: 'seven_day', label: 'Weekly limit', used: 3, window: 604_800_000, resets_at: null }])
+  await report([])
+})
+
 test('a secret never shows, and bad reports are refused', async () => {
   const leaked = 'sk-ant-api03-' + 'a'.repeat(80)
   await report([{ id: 'k1', provider: 'Claude', kind: 'key', name: 'Agents key', hint: leaked, status: 'ok', limits: [] }])

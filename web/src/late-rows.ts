@@ -80,9 +80,9 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
 const LOW = 72
 
 /** How many of a page's `total` rows to draw: a screen of them as it comes in, the rest below them a few at a time once
- * nothing moves. `need`: rows that must be there at once, for the place he left. */
-export function useFirstRows(on: boolean, total: number, need = 0) {
-  const [few, setFew] = useState(() => (on ? Math.ceil(innerHeight / LOW) : Infinity))
+ * nothing moves. `need`: rows that must be there at once, for the place he left. `low`: the lowest of them, in px. */
+export function useFirstRows(on: boolean, total: number, need = 0, low = LOW) {
+  const [few, setFew] = useState(() => (on ? Math.ceil(innerHeight / low) : Infinity))
   // Once drawn a row stays, also when his place is given back and needs nothing any more.
   const most = useRef(0)
   const shown = (most.current = Math.max(few, need, most.current))

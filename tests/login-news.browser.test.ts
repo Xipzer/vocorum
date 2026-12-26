@@ -52,7 +52,7 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     // The one he has to sign in to stands first, not folded away.
     await expect.poll(() => p.locator('.pl-account').first().innerText()).toContain('lantern@example.com')
     const rows = p.locator('.pl-account', { hasText: 'sam@' }).locator('.pl-rows > li')
-    expect(await rows.evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.firstChild!.textContent, li.querySelector('small')?.textContent]))).toEqual(['Laptop', 'Studio'].map((m) => [m, expect.stringMatching(/^Ends .+, then harbour@example\.com$/)]))
+    expect(await rows.evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.firstChild!.textContent, li.querySelector('small')?.textContent]))).toEqual(['Studio', 'Laptop'].map((m) => [m, expect.stringMatching(/^Ends .+, then harbour@example\.com$/)]))
     await inbox()
     const told = p.getByText('No other Claude login on Attic')
     await told.waitFor()

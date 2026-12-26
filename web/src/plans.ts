@@ -64,6 +64,8 @@ export type PlanAccount = {
 }
 
 import { duration } from '../../src/duration.ts'
+import { limitWords } from '../../src/limit-window.ts'
+import { clock, dayMonth, formatted } from './time-format.ts'
 import { makerName, makerOf, type Maker } from './makers.ts'
 
 export type PlanState = 'stopped' | 'close' | 'ok'
@@ -76,12 +78,17 @@ export const share = (l: PlanLimit) => Math.max(0, Math.min(100, l.limit ? (l.us
 /** The limit nearest its end, or null when the account reports none. */
 export const tightest = (a: PlanAccount) => a.limits.reduce<PlanLimit | null>((best, l) => (!best || share(l) > share(best) ? l : best), null)
 
+// Nothing is used of it and it would end a whole window from when it was read: it begins with the first use, so it has no end yet.
+const BEGUN = 5 * 60_000
+const unbegun = (l: PlanLimit, read: number) => l.used === 0 && !!l.window && !!l.resets_at && l.window > BEGUN && l.resets_at - read > l.window - BEGUN
+
 /** What a report says as of `now`: a limit past its reset starts again unused, and a refusal past its
  *  end no longer stands. That is worked out, not read: what is used since is not known, so such a limit
  *  says when it was last read instead of a number. */
 export function asOf(accounts: PlanAccount[], now: number): PlanAccount[] {
   const past = (at: number | null | undefined) => typeof at === 'number' && at <= now
-  return accounts.map((a) => {
+  return accounts.map((told) => {
+    const a = told.limits.some((l) => unbegun(l, told.read_at)) ? { ...told, limits: told.limits.map((l) => (unbegun(l, told.read_at) ? { ...l, resets_at: null } : l)) } : told
     const refused = a.status !== 'ok' && past(a.until)
     if (!refused && !a.limits.some((l) => past(l.resets_at))) return a
     const { since, until, limited_by, ...rest } = a
@@ -119,6 +126,14 @@ const overCap = (a: PlanAccount) => (capShare(a) ?? 0) >= 100
 
 /** Known to have room: not at a limit when last read, whatever has reset since, nor past the amount set for the month. */
 export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since && !overCap(a)
+
+/** Computers in the order the app lists them everywhere (`fleet`); one that is not in it comes after them, by name. */
+export function inFleetOrder(machines: string[], fleet: readonly string[]): string[] {
+  const place = new Map(fleet.map((name, i) => [name.toLowerCase(), i])), at = (m: string) => place.get(m.toLowerCase()) ?? fleet.length
+  return [...machines].sort((a, b) => at(a) - at(b) || a.localeCompare(b))
+}
+/** Each account with its computers in that order. */
+export const placed = (accounts: PlanAccount[], fleet: readonly string[]) => accounts.map((a) => ({ ...a, machines: inFleetOrder(a.machines, fleet), ...(a.active_on && { active_on: inFleetOrder(a.active_on, fleet) }) }))
 
 /** What a share of 100 says by itself. */
 export const stateAt = (used: number): PlanState => (used >= 100 ? 'stopped' : used >= CLOSE ? 'close' : 'ok')
@@ -158,15 +173,13 @@ export function runsOutAt(l: PlanLimit, now: number): number | null {
 
 // --- words
 
-const pad = (n: number) => String(n).padStart(2, '0')
-const clock = (t: number) => {
-  const d = new Date(t)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
 /** How long ago, in one unit: "4m", "3h", "2d". */
 const age = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))}m` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 86_400_000)}d`)
+
+// A weekday names one day only while it is not this day of last week or the next.
+const weekdayTells = (t: number, now: number) => Math.abs(Math.round((new Date(t).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 86_400_000)) < 7
 
 /** A moment by the clock: "14:20" today, "tomorrow 09:00", "Mon 09:00", "12 Dec". */
 export function moment(t: number, now: number): string {
@@ -174,8 +187,8 @@ export function moment(t: number, now: number): string {
   if (sameDay(t, now + 86_400_000)) return `tomorrow ${clock(t)}`
   if (sameDay(t, now - 86_400_000)) return `yesterday ${clock(t)}`
   const d = new Date(t)
-  if (Math.abs(t - now) < 7 * 86_400_000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  if (weekdayTells(t, now)) return `${formatted(d, 'weekday')} ${clock(t)}`
+  return dayMonth(d)
 }
 
 /** When its sign-in ends, on `machine` or first of all: "Ends Sun 14:20", by the day alone where only its age says so. */
@@ -191,7 +204,7 @@ export const endWords = ({ at, about }: { at: number; about?: true }, now: numbe
 export function shortMoment(t: number, now: number): string {
   if (sameDay(t, now)) return clock(t)
   const d = new Date(t)
-  return Math.abs(t - now) < 6 * 86_400_000 ? `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}` : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return weekdayTells(t, now) ? `${formatted(d, 'weekday')} ${clock(t)}` : dayMonth(d)
 }
 
 /** A limit counted afresh every minute has no reset worth telling, and no pace. */
@@ -216,7 +229,7 @@ export function usedLeft(l: PlanLimit): { used: string; left: string } {
   return { used: `${used}% used`, left: `${100 - used}% left` }
 }
 
-const limitName = (name: string) => name.replace(/^seven_day\b(?=_|$)|^seven_day_/i, 'Weekly ').replace(/^five_hour/i, '5-hour').replaceAll('_', ' ').trim()
+const limitName = (name: string) => limitWords(name) ?? name.replace(/^seven_day\b(?=_|$)|^seven_day_/i, 'Weekly ').replace(/^five_hour/i, '5-hour').replaceAll('_', ' ').trim()
 
 /** An account's state in a word or two; when it cannot be used, why and until or since when. */
 export function stateText(a: PlanAccount, now: number): string {
@@ -300,10 +313,10 @@ export type Slot = {
    *  use, and the suggestion is one tap. */
   switchTo: PlanAccount | null
 }
-/** Each machine, per provider, with the one in use, the others to switch to and the one to offer, each as that
- *  machine has it. */
-export function slots(accounts: PlanAccount[]): Array<{ machine: string; slots: Slot[] }> {
-  const machines = [...new Set(accounts.flatMap((a) => [...a.machines, ...activeOn(a)]))].sort((a, b) => a.localeCompare(b))
+/** Each machine (in the order of `fleet`), per provider, with the one in use, the others to switch to and the one to
+ *  offer, each as that machine has it. */
+export function slots(accounts: PlanAccount[], fleet: readonly string[] = []): Array<{ machine: string; slots: Slot[] }> {
+  const machines = inFleetOrder([...new Set(accounts.flatMap((a) => [...a.machines, ...activeOn(a)]))], fleet)
   return machines.map((machine) => {
     const here = accounts.filter((a) => a.machines.includes(machine) || activeOn(a).includes(machine)).map((a) => onMachine(a, machine))
     const makers = [...new Set(here.map(makerOfAccount))].sort((a, b) => a.localeCompare(b))

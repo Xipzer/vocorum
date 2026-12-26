@@ -21,7 +21,7 @@ export const threadCount = (n: number) => (n === 1 ? '1 thread' : `${n} threads`
 
 export function SideBySide({ account }: Pick<Props, 'account'>) {
   const name = useMachineName()
-  const machines = [...account.machines].sort((a, b) => Number(Boolean(wrong(account, a))) - Number(Boolean(wrong(account, b))) || name(a).localeCompare(name(b)))
+  const machines = [...account.machines].sort((a, b) => Number(Boolean(wrong(account, a))) - Number(Boolean(wrong(account, b))))
   return (
     <ul className="pl-side" aria-label="Saved on">
       {machines.map((m) => (
@@ -44,7 +44,7 @@ export function InRows({ account, all: accounts, now, onThreads }: Props) {
   const name = useMachineName(), using = activeOn(account)
   const threads = (m: string) => account.threads.filter((t) => t.machine === m)
   const rank = (m: string) => (using.includes(m) ? 0 : wrong(account, m) ? 1 : 2)
-  const machines = [...account.machines].sort((a, b) => rank(a) - rank(b) || threads(b).length - threads(a).length || name(a).localeCompare(name(b)))
+  const machines = [...account.machines].sort((a, b) => rank(a) - rank(b) || threads(b).length - threads(a).length)
   const ends = (m: string) => endThere(account, accounts, now, m), needs = (m: string) => Number(Boolean(wrong(account, m) || ends(m)))
   // Of many the first few, among them always one that needs him.
   const many = machines.length > FEW, few = [...machines].sort((a, b) => needs(b) - needs(a)).slice(0, SHOWN)

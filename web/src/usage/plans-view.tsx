@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { call } from '../api.ts'
 import { actionNeeded, capped, limitMoney, NoPlan, spendText } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
+import { useFleetOrder } from '../dashboard-reports.ts'
 import { signInAt } from '../login.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -16,20 +17,20 @@ import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName, useStore } from '../store.ts'
-import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
+import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
 import { InRows, SideBySide, threadCount } from './computers.tsx'
 
 type Answer = { accounts: PlanAccount[] }
 
 const kept = known<PlanAccount[]>()
 
-function Limit({ limit, now }: { limit: PlanLimit; now: number }) {
+function Limit({ limit, now, runs }: { limit: PlanLimit; now: number; runs: boolean }) {
   const used = share(limit)
   const state = limitState(limit)
   const text = usedLeft(limit)
   const when = resets(limit, now)
-  // Used faster than its window passes: when it runs out, where the clock time would be.
-  const out = state === 'stopped' ? null : runsOutAt(limit, now)
+  // Used faster than its window passes: when it runs out, where the clock time would be. What nothing runs on is not being used.
+  const out = state === 'stopped' || !runs ? null : runsOutAt(limit, now)
   // On the bar itself: how much is used against how much of its window has passed.
   const gone = rolling(limit) ? null : elapsed(limit, now)
   const pace = gone === null ? text.used : `${text.used}, ${Math.round(gone * 100)}% of the window gone`
@@ -132,7 +133,7 @@ function Account({ account, all, now, away, onOpen }: { account: PlanAccount; al
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
-          <Limit key={l.id} limit={l} now={now} />
+          <Limit key={l.id} limit={l} now={now} runs={account.threads.length > 0 || account.active === true || activeOn(account).length > 0} />
         ))}
         {account.extra && <Extra extra={account.extra} />}
         {account.balance && (
@@ -180,6 +181,7 @@ function Away({ account, all, ...rest }: Parameters<typeof Account>[0]) {
 
 export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const [accounts, setAccounts] = useState<PlanAccount[] | null>(() => { const was = kept.get(''); return was ? asOf(was, Date.now()) : null })
+  const fleet = useFleetOrder()
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const [now, setNow] = useState(Date.now())
@@ -215,7 +217,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   if (!accounts) return error ? failed : <Outlines of="card" label="Loading the limits" />
   if (accounts.length === 0)
     return <NoPlan />
-  const ordered = inOrder(accounts)
+  const all = placed(accounts, fleet), ordered = inOrder(all)
   // One he has to sign in to again stands with the others, first of them; what nothing runs on is folded away.
   const signedOut = ordered.filter((a) => a.status === 'login' && !actionNeeded(a))
   return (
@@ -226,12 +228,12 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
       </p>
       <ul className="pl-list" aria-label="Limits">
         {ordered.filter((a) => !signedOut.includes(a)).map((a) => (
-          <Account key={a.id} account={a} all={accounts} now={now} onOpen={onOpen} />
+          <Account key={a.id} account={a} all={all} now={now} onOpen={onOpen} />
         ))}
       </ul>
       {signedOut.length > 0 && <section className="pl-away">
         <h3>Signed out · {signedOut.length}</h3>
-        {signedOut.map((a) => <Away key={a.id} account={a} all={accounts} now={now} onOpen={onOpen} />)}
+        {signedOut.map((a) => <Away key={a.id} account={a} all={all} now={now} onOpen={onOpen} />)}
       </section>}
     </div>
   )

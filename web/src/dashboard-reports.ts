@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
 import { lastRead } from './last-read.ts'
-import { asOf, changesAt, type PlanAccount } from './plans.ts'
-import { store } from './store.ts'
+import { asOf, changesAt, placed, type PlanAccount } from './plans.ts'
+import { store, useStore } from './store.ts'
 import { whileSeen } from './while-seen.ts'
 
 // A Machines tab, the Usage page and a menu may be open together. Share one report and its
@@ -161,11 +161,14 @@ const { useReport: usePlanReport, useEarlier: usePlansEarlier, useAsking: usePla
   () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
 export { usePlansEarlier, actionAccounts, guardAccountAction, usePlansAsked, usePlansFailed, readPlansAgain }
 
+/** The computers in the order Machines lists them. */
+export const useFleetOrder = () => useStore((d) => (d.machines.length ? d.machines.map((m) => m.name) : (d.state?.machines ?? [])), (a, b) => a.length === b.length && a.every((name, i) => name === b[i]))
+
 /** The accounts as they stand now: a report is older than the moment one of its limits resets. */
 export function usePlans() {
   const report = usePlanReport()
-  const [turn, setTurn] = useState(0)
-  const accounts = useMemo(() => report && asOf(report, Date.now()), [report, turn])
+  const [turn, setTurn] = useState(0), fleet = useFleetOrder()
+  const accounts = useMemo(() => report && placed(asOf(report, Date.now()), fleet), [report, turn, fleet])
   useEffect(() => {
     const now = Date.now(), next = report && changesAt(report, now)
     if (!next) return

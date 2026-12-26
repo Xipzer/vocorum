@@ -267,7 +267,7 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
     await hide(page)
     await (await machineUsage(page)).click()
     await page.getByRole('tab', { name: 'Activity' }).click()
-    await page.getByText('Counting is off. Nothing is stored.').waitFor()
+    await page.getByText('Counting is off.').waitFor()
     const count = page.getByRole('switch', { name: 'Count what I use' })
     expect(await count.getAttribute('aria-checked')).toBe('false')
     expect([posts.filter(isPost), fs.existsSync(file)]).toEqual([[], false])

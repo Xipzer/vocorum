@@ -536,6 +536,8 @@ async function controls(phone?: 'browser' | 'app') {
   }
   await s.state('', actions)
   await row('Spare').waitFor()
+  // What stood below goes to its place over the new rows, and would take the press meant for one.
+  await view.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).filter(a => Number.isFinite(a.effect!.getComputedTiming().endTime)).map(a => a.finished.catch(() => {}))))
   return { ...s, rows, writes, actions, refresh, view, row, more, pick, sheet, item, paid, pay, signOut, retired,
     hold: () => { hold = true } }
 }
