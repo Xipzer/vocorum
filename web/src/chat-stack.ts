@@ -135,7 +135,6 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   for (const at of document.documentElement.attributes) if (at.name.startsWith('data-')) host.setAttribute(at.name, at.value)
   const root = host.attachShadow({ mode: 'closed' })
   roots.set(host, root)
-  root.adoptedStyleSheets = [styles()]
   const app = document.createElement('div')
   app.className = 'app'
   app.style.height = '100%'
@@ -166,8 +165,13 @@ function wear(host: HTMLElement) {
 export function show(host: HTMLElement, z: number) {
   host.style.cssText = `position: fixed; inset: 0; z-index: ${z}; pointer-events: none; contain: strict`
   wear(host)
-  if (!host.isConnected) document.body.append(host)
-  const list = roots.get(host)?.querySelector(SCROLLER)
+  const root = roots.get(host)
+  if (!host.isConnected) {
+    document.body.append(host)
+    // Only now: WebKit draws a sheet given before it stood on the page from a later frame on, and bare words until then.
+    if (root) root.adoptedStyleSheets = [styles()]
+  }
+  const list = root?.querySelector(SCROLLER)
   if (list) list.scrollTop = Number(host.dataset['scroll'] ?? 0)
 }
 
