@@ -4035,7 +4035,7 @@ function Main() {
       <BulkModelHost />
       <OpenDashboard.Provider value={showDashboard}>
         <Profiler id="sidebar" onRender={rendered}>
-          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} coming={awaited?.id} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
+          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} coming={awaited?.turn === opening.current ? awaited.id : undefined} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
         </Profiler>
       </OpenDashboard.Provider>
       {page?.Page ? (

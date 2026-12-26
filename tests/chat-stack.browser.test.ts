@@ -165,6 +165,27 @@ test.skipIf(!ready)('a finger down on a row asks for its chat before the tap end
   await page.context().close()
 })
 
+test.skipIf(!ready)('a chat not in memory, and then one that is: the second press has the mark at once', async () => {
+  const page = await phone(a)
+  await page.locator('.chat-header .menu').first().tap()
+  await page.locator('.sidebar.open').waitFor()
+  await settled(page)
+  await page.route(`**/client/channels/${more[7]}/messages*`, async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue() })
+  const marked = await page.evaluate(async ([cold, here]) => {
+    const row = (id: string) => document.querySelector<HTMLElement>(`.sidebar [data-nav="${id}"]`)!
+    const marks = () => [...document.querySelectorAll<HTMLElement>('.sidebar .channel.active')].map((r) => r.dataset['nav'])
+    const frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
+    row(cold!).click()
+    await frames(3)
+    const first = marks()
+    row(here!).click()
+    await frames(3)
+    return [first, marks()]
+  }, [more[7]!, a])
+  expect(marked).toEqual([[more[7]], [a]])
+  await page.context().close()
+})
+
 test.skipIf(!ready)('a chat not in memory: its row is marked from the press on, and nothing in the list moves for it', async () => {
   const page = await phone(a)
   await page.locator('.chat-header .menu').first().tap()
