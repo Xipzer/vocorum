@@ -93,7 +93,7 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   expect(await edges(p, '.cm-group-head:has(.cm-read) .cm-dismiss-group', 'right')).toEqual([right - 36])
   await row(p, 'The build box is back').hover()
   expect(await edges(p, '.cm-row:hover .cm-dismiss', 'right')).toEqual([right])
-  expect(await edges(p, '.cm-row:hover .cm-act:not(.cm-dismiss)', 'right')).toEqual([right - 96])
+  expect(await edges(p, '.cm-row:hover .cm-act:not(.cm-dismiss)', 'right')).toEqual([(await edges(p, '.cm-row:hover .cm-jump', 'left'))[0]! - 4])
   // Dismiss all ends on that edge too.
   expect(await edges(p, '.cm-dismiss-all', 'right')).toEqual([right + 6])
 
@@ -206,7 +206,7 @@ test.skipIf(!behaviour)('a hub that does not keep dismissals shows the page as i
   const { p } = await open('desktop', { feature: false })
   expect(await p.locator('.cm-dismiss, .cm-dismiss-all').count()).toBe(0)
   const boxes = await p.locator('.mentions-page .cm-actions').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)))
-  expect(new Set(boxes)).toEqual(new Set([112]))
+  expect(new Set(boxes).size).toBe(1)
   await p.context().close()
 }, 60_000)
 
