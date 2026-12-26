@@ -102,7 +102,7 @@ jobs after a restart.
 - The next PUT with `running` makes it `running` again.
 - The bot may PUT `stalled` itself.
 - A stalled job of a computer that is here ends as `failed` after twelve hours without a PUT, or twice
-  its `stale_after_s` where that is longer.
+  its `stale_after_s` where that is longer. A later PUT of that job or run opens it again.
 - After a hub restart the wait starts again: the bot could not reach the hub meanwhile.
 - `done` and `failed` end the job (`ended_at`). Saying so again changes nothing but the fields sent. A
   PUT with `running` under the same id starts a new job with that name.

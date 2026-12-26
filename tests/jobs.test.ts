@@ -64,7 +64,7 @@ test('the hello names the jobs feature to a bot that asks for it, and the state 
 
 test('a stalled job nothing is heard of any more ends, but not while its computer is away or has only just come back', async () => {
   const { id } = await session('given up')
-  await put(id, 'copy', { label: 'Copy the maps', value: 4, max: 10 })
+  await put(id, 'copy', { label: 'Copy the maps', value: 4, max: 10, run_id: 'run-of-the-maps-1', at: 20 })
   const job = async () => ((await owner.json(`/client/threads/${id}/jobs`)) as { jobs: Job[] }).jobs.find((j) => j.id === 'copy')
   const start = performance.now(), minutes = (n: number) => t.hub.jobs.sweep(start + n * 60_000)
   await minutes(5)
@@ -82,6 +82,13 @@ test('a stalled job nothing is heard of any more ends, but not while its compute
   expect(await job()).toMatchObject({ state: 'stalled' })
   await minutes(72)
   expect(await job()).toMatchObject({ state: 'failed', error: 'Nothing more was heard of it.', value: 4 })
+  // A late word of a run is an old one: it stays ended. A new one: that very run goes on.
+  const late = await put(id, 'copy', { run_id: 'run-of-the-maps-1', at: 5, value: 5 })
+  expect((await late.json() as { job?: Job }).job?.state).not.toBe('running')
+  expect((await put(id, 'copy', { run_id: 'run-of-the-maps-1', at: 30, value: 6 })).status).toBe(200)
+  expect(await job()).toMatchObject({ state: 'running', error: null, ended_at: null, value: 6, label: 'Copy the maps' })
+  expect((await put(id, 'copy', { run_id: 'run-of-the-maps-1', at: 31, state: 'done' })).status).toBe(200)
+  expect(await job()).toMatchObject({ state: 'done' })
   online.mockRestore()
 })
 

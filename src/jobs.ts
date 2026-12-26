@@ -75,6 +75,7 @@ const SWEEP_MS = 2000
 // A stalled job is over once nothing came for so long, from a computer that has been here for a while: one that slept goes on.
 const GIVE_UP_MS = 12 * 3_600_000
 const HERE_MS = 10 * 60_000
+const SILENT = 'Nothing more was heard of it.'
 // When a job is through is worked out from its own reports of the last while. It is said once it was watched for a moment,
 // through more than one step, and never far beyond what was watched. Once said it goes only from farther still: a slow job at
 // that very line had its end come and go with its reports.
@@ -200,7 +201,7 @@ export class Jobs {
       else if (!this.here.has(machine)) this.here.set(machine, now)
     }
     await this.over((entry) => entry.job.state === 'stalled' && now - (this.here.get(entry.job.machine) ?? now) > HERE_MS && now - entry.heard > HERE_MS &&
-      Date.now() - entry.job.updated_at > Math.max(GIVE_UP_MS, 2 * staleMs(entry)), 'Nothing more was heard of it.')
+      Date.now() - entry.job.updated_at > Math.max(GIVE_UP_MS, 2 * staleMs(entry)), SILENT)
     for (const [k, entry] of this.open) {
       if (entry.job.state !== 'running' || now - entry.heard < staleMs(entry)) continue
       await this.serial(entry.job.thread_id, async () => {
@@ -466,6 +467,15 @@ export class Jobs {
       if (!run || typeof request !== 'string' || !((result === 'cancelled' && state === 'failed') || (result === 'failed' && !ended(state)))) bad('Invalid cancellation outcome')
     }
     let previous: Job | undefined
+    // Finished jobs leave the open map. Their last measured time must still
+    // fence delayed progress and outcomes, even across a hub restart.
+    const row = entry ? undefined : (await this.db.execute({ sql: 'SELECT json, bot_at FROM jobs WHERE thread_id = ? AND id = ?', args: [thread, id] })).rows[0]
+    const stored = row ? JSON.parse(String(row['json'])) as Job : undefined
+    const measured = row?.['bot_at'] == null ? null : Number(row['bot_at'])
+    // One that was given up speaks again: it goes on where it was.
+    if (stored?.state === 'failed' && stored.error === SILENT && stored.machine === machine && stored.run_id === run && (at === null || measured === null || at > measured)) {
+      entry = { job: { ...stored, state: 'stalled', error: null, ended_at: null }, botAt: measured, heard: tick, set: false, gaps: [] }
+    }
     if (entry && entry.job.machine !== machine) throw new HttpError(409, 'Another machine reports this job')
     if (entry && entry.job.run_id !== run) throw new HttpError(409, 'Wrong run')
     if (entry && result && entry.job.cancel?.id !== request) throw new HttpError(409, 'Unknown cancellation')
@@ -476,11 +486,6 @@ export class Jobs {
     // Out of order: the newer state is already there.
     if (entry && at !== null && entry.botAt !== null && at < entry.botAt) return { job: entry.job, stale: true }
     if (!entry) {
-      // Finished jobs leave the open map. Their last measured time must still
-      // fence delayed progress and outcomes, even across a hub restart.
-      const row = (await this.db.execute({ sql: 'SELECT json, bot_at FROM jobs WHERE thread_id = ? AND id = ?', args: [thread, id] })).rows[0]
-      const stored = row ? JSON.parse(String(row['json'])) as Job : undefined
-      const measured = row?.['bot_at'] == null ? null : Number(row['bot_at'])
       if (stored && stored.machine !== machine) throw new HttpError(409, 'Another machine reports this job')
       // Terminal results are final. A repeated acknowledgement is a read,
       // never permission to reopen a run or apply it to its replacement.
