@@ -566,6 +566,8 @@ class Store {
 
   private set(patch: Partial<Data>) {
     this.data = { ...this.data, ...patch }
+    // What was read ahead counts for the access it was asked on: with another one, or another person, none of it stays.
+    if (patch.accessVersion !== undefined) this.dropAllAhead()
     if (patch.scheduled || patch.opened || patch.pendingAccess) for (const check of this.scheduleListeners) check()
     if (patch.services !== undefined) for (const check of this.serviceListeners) check()
     this.untold = true
@@ -1684,6 +1686,7 @@ class Store {
   onlineAt = 0
   setOnline(online: boolean) {
     this.connection++
+    this.dropAllAhead()
     if (online) {
       this.first = this.first === undefined && !this.data.eventsClosed
       this.onlineAt = performance.now()
@@ -2333,6 +2336,9 @@ class Store {
     this.ahead.get(channelId)?.history.finish()
     this.ahead.delete(channelId)
   }
+  private dropAllAhead() {
+    for (const id of this.ahead.keys()) this.dropAhead(id)
+  }
 
   // The stretch around a message, never the history between: what is before it, and from it on. Both
   // are asked for at once, so he waits for the hub one time. True: it was put into the list.
@@ -2738,7 +2744,8 @@ class Store {
    *  is there; what it returns, once the stretch is too. */
   async chatAhead(channelId: string) {
     if (!this.data.online || this.data.pendingAccess || !this.channel(channelId) || this.shown.has(channelId)) return
-    await this.loadMessages(channelId)
+    // One that could not be read counts as closed too: a kept page that stands there goes with the others.
+    await this.loadMessages(channelId).catch(() => {})
     const page = this.data.messages[channelId], read = this.data.seen[channelId]
     if (this.shown.has(channelId) || !page) return
     this.rememberClosed(channelId)
