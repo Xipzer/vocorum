@@ -34,9 +34,10 @@ const AT: Partial<Record<string, Why>> = { backup: 'backup', build: 'build', che
 export function whyFailed(error: unknown, step: string): Why {
   const said = failureOutput(error)
   // systemd of this account is gone or cannot be reached: nothing here can be stopped or started.
-  if (/Failed to connect to (?:the )?(?:user scope )?bus|System has not been booted with systemd/i.test(said)) return 'manager'
+  // What a trial says holds the last lines of the new hub's own log, which may name either for reasons of its own.
+  if (step !== 'check' && /Failed to connect to (?:the )?(?:user scope )?bus|System has not been booted with systemd/i.test(said)) return 'manager'
   if (error instanceof UpdateFailed) return error.why
-  if (step !== 'rollback' && /\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH)\b|Could not resolve host/.test(said)) return 'offline'
+  if ((step === 'download' || step === 'build') && /\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH)\b|Could not resolve host/.test(said)) return 'offline'
   return AT[step] ?? 'other'
 }
 
