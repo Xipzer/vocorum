@@ -24,7 +24,7 @@ import { AccessNews } from './access-news.ts'
 import { asRead, marked } from './thread-marks.ts'
 import { ChannelType } from 'discord-api-types/v10'
 
-const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
+const LOG_SENT = process.env['VOCORUM_DEBUG'] === '1'
 // With VOCORUM_DEBUG=1, as the request lines are: one line when a device's socket opens or closes,
 // and one for each message update with the sockets it was written to, so that it can be told
 // afterwards whether an edit went out to a device. A socket is named by its kind only: the app's
@@ -44,7 +44,6 @@ const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
 // how many reached none, and says how long it was held.
 const tracing = () => process.env['VOCORUM_DEBUG'] === '1'
 const TRACE_HOLD_MS = 2000
-const LARGE_FRAME = 8 * 1024
 
 export const CLIENT_EVENTS = new Set([
   'MESSAGE_CREATE',
@@ -321,19 +320,19 @@ export class ClientEvents {
     this.writing = new Writing(hub, this.sockets, (socket, t, d) => this.write(socket, JSON.stringify({ t, d })))
   }
 
-  // With VOCORUM_DEBUG=1: once a minute, the frames of 8 KB and more sent to devices, by event
-  // (how many, and their largest). Large frames are what a device pays for; small ones are free.
-  private largeFrames = new Map<string, { n: number; max: number }>()
-  private largeTick = 0
-  private large(event: string, length: number) {
-    if (!LOG_LARGE || length < LARGE_FRAME) return
-    const seen = this.largeFrames.get(event) ?? { n: 0, max: 0 }
-    this.largeFrames.set(event, { n: seen.n + 1, max: Math.max(seen.max, length) })
+  // With VOCORUM_DEBUG=1: once a minute, what went to devices, by event, the most bytes first. A phone pays for each.
+  private sent = new Map<string, { n: number; bytes: number; max: number }>()
+  private sentTick = 0
+  private count(event: string, length: number) {
+    if (!LOG_SENT) return
+    const seen = this.sent.get(event) ?? { n: 0, bytes: 0, max: 0 }
+    this.sent.set(event, { n: seen.n + 1, bytes: seen.bytes + length, max: Math.max(seen.max, length) })
   }
-  private reportLarge() {
-    if (this.largeFrames.size === 0) return
-    console.log(`[events] frames of ${LARGE_FRAME / 1024} KB and more, last minute: ${[...this.largeFrames].sort((a, b) => b[1].n * b[1].max - a[1].n * a[1].max).map(([event, f]) => `${event} ${f.n} (largest ${Math.round(f.max / 1024)} KB)`).join(', ')}`)
-    this.largeFrames.clear()
+  private reportSent() {
+    const kb = (bytes: number) => Math.round(bytes / 1024)
+    const most = [...this.sent].filter(([, f]) => kb(f.bytes)).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 8)
+    if (most.length) console.log(`[events] sent, last minute: ${most.map(([event, f]) => `${event} ${kb(f.bytes)} KB in ${f.n} (largest ${kb(f.max)} KB)`).join(', ')}`)
+    this.sent.clear()
   }
 
   start() {
@@ -372,8 +371,8 @@ export class ClientEvents {
     })
     this.unlisten = this.hub.access.onChange(() => this.accessNews.changed())
     this.check = setInterval(() => {
-      this.largeTick = (this.largeTick + 1) % 2
-      if (this.largeTick === 0) this.reportLarge()
+      this.sentTick = (this.sentTick + 1) % 2
+      if (this.sentTick === 0) this.reportSent()
       void this.endExpired().catch((error) => console.error('[events]', error))
     }, 30_000)
     this.check.unref()
@@ -640,7 +639,7 @@ export class ClientEvents {
         if (audience.live && connection.live && !connection.live.has(audience.live)) continue
         if (current && !current(socket)) continue
         const frame = this.hub.relativize(JSON.stringify({ t: event, d: payload }))
-        this.large(event, frame.length)
+        this.count(event, frame.length)
         this.write(socket, frame)
         sent++
         this.traceWritten(to, connection)
@@ -807,7 +806,7 @@ export class ClientEvents {
         if (!grant || !(grant & P.VIEW_CHANNEL) || !this.hub.access.isCurrent(view)) continue
         if (connection.channelId !== data.id && !view.listed.has(data.id)) continue
         const frame = this.hub.relativize(JSON.stringify({ t: event, d: { ...data, permissions: String(grant) } }))
-        this.large(event, frame.length)
+        this.count(event, frame.length)
         this.write(socket, frame)
         if (event === 'CHANNEL_CREATE' || event === 'THREAD_CREATE') this.accessNews.made(connection.userId, data.id)
         sent++
@@ -838,7 +837,7 @@ export class ClientEvents {
           if (next !== this.hub.access.generation) continue
         }
         if (mark && !this.hub.access.isHubOwner(connection.userId)) outgoing = this.hub.relativize(JSON.stringify({ t: event, d: await asRead(this.hub, connection.userId, (JSON.parse(outgoing) as { d: Data }).d as Parameters<typeof marked>[0]) }))
-        this.large(event, outgoing.length)
+        this.count(event, outgoing.length)
         this.write(socket, outgoing)
         sent++
         this.traceWritten(to, connection)
