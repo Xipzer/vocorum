@@ -113,6 +113,8 @@ test.skipIf(!behaviour)('pressed again half way it turns round where it is; a me
     expect(await p.locator('.unfolds').count()).toBe(1)
     await expect.poll(() => p.evaluate(() => document.querySelector('.chat-history')!.getAnimations({ subtree: true }).length)).toBe(0)
     await p.emulateMedia({ reducedMotion: 'reduce' })
+    // WebKit tells the page of it with its next frame.
+    await p.locator('html[data-motion=reduce]').waitFor()
     const still = await press(p, [0])
     expect(still.way[0]!.moving).toBe(0)
   } finally { await p.context().close() }
