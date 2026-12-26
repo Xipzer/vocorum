@@ -172,6 +172,16 @@ fn id_of(begun: &Value) -> Option<String> {
 /// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has; none while others go first. That the
 /// hub lets go of one he took back is not done here (`tries`).
 pub async fn send(way: &impl Way, mut file: File<'_>, sent: impl Fn(&str, Option<u64>), stop: &Stop) -> Result<Value, UploadFailure> {
+  let mut late = false;
+  match goes(way, &mut file, &sent, stop, &mut late).await {
+    // Only now the hub has heard that he took it back the time before, and let go of this one with that.
+    Err(error) if late && error.status == Some(404) => goes(way, &mut file, &sent, stop, &mut late).await,
+    done => done,
+  }
+}
+
+/// `late`: whether a word that ends it may still come to the hub (`TakenBack::wanted`).
+async fn goes(way: &impl Way, file: &mut File<'_>, sent: &impl Fn(&str, Option<u64>), stop: &Stop, late: &mut bool) -> Result<Value, UploadFailure> {
   let hash = match file.hash.clone() {
     Some(hash) => hash,
     None => {
@@ -190,7 +200,7 @@ pub async fn send(way: &impl Way, mut file: File<'_>, sent: impl Fn(&str, Option
     turn = async {
       let turn = way.back().begins(file.key).await;
       away::may_begin(way.label(), &key).await;
-      way.back().wanted(&key).await;
+      *late = way.back().wanted(&key).await;
       turn
     } => turn,
     _ = stop.ended() => return Err(CANCELLED.into()),
@@ -217,7 +227,7 @@ pub async fn send(way: &impl Way, mut file: File<'_>, sent: impl Fn(&str, Option
   let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
   let had = have(&begun, 0);
   away::named(way.label(), &key, &id);
-  let going = way.going(&id, &file, had);
+  let going = way.going(&id, file, had);
   drop(turn);
   drop(file.begins.take());
   sent(&id, None);
@@ -227,7 +237,7 @@ pub async fn send(way: &impl Way, mut file: File<'_>, sent: impl Fn(&str, Option
   };
   let sends = async {
     going.turn().await;
-    rest(&file, &at, had, &told, |method, to, body| {
+    rest(file, &at, had, &told, |method, to, body| {
       let (going, binary, body) = (&going, &binary, bytes::Bytes::from(body));
       let lost = |said: &Result<Value, UploadFailure>| said.as_ref().is_err_and(|e| e.status == Some(0));
       async move { going.here(lost, || way.ask(method.clone(), to.clone(), binary.clone(), body.clone())).await }

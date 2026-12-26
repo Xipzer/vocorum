@@ -14,10 +14,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 use crate::photos::UploadFailure;
+
+/// So long an upload that is wanted again waits for the word that ends it. Over a dead line that word would take minutes.
+const WORD: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
 /// The last try of an upload that is not whole.
 #[derive(Default)]
@@ -51,13 +55,15 @@ pub struct TakenBack {
   file: PathBuf,
   inner: Mutex<Inner>,
   turn: watch::Sender<()>,
+  /// The word on its way is not to be waited for any longer.
+  cut: Notify,
 }
 
 impl TakenBack {
   pub fn new(dir: &Path) -> TakenBack {
     let file = dir.join("taken-back.json");
     let open = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
-    TakenBack { file, inner: Mutex::new(Inner { open, ..Inner::default() }), turn: Default::default() }
+    TakenBack { file, inner: Mutex::new(Inner { open, ..Inner::default() }), turn: Default::default(), cut: Notify::new() }
   }
 
   fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -140,9 +146,9 @@ impl TakenBack {
     self.write(&inner);
   }
 
-  /// The upload with this key is to begin again.
-  pub async fn wanted(&self, key: &str) {
-    let mut turn = self.turn.subscribe();
+  /// The upload with this key is to begin again. True: the word that ends it was given up on its way, and may get there still.
+  pub async fn wanted(&self, key: &str) -> bool {
+    let (mut turn, mut late) = (self.turn.subscribe(), false);
     loop {
       {
         let mut inner = self.inner();
@@ -153,10 +159,13 @@ impl TakenBack {
           if inner.open.len() < before {
             self.write(&inner);
           }
-          return;
+          return late;
         }
       }
-      let _ = turn.changed().await;
+      if tokio::time::timeout(WORD, turn.changed()).await.is_err() {
+        late = true;
+        self.cut.notify_waiters();
+      }
     }
   }
 
@@ -181,10 +190,13 @@ impl TakenBack {
         inner.now.clone()
       };
       let Some(id) = next else { return };
-      let answer = tell(id.clone()).await;
+      let answer = tokio::select! {
+        answer = tell(id.clone()) => answer.map_err(|e| e.status),
+        _ = self.cut.notified() => Err(None),
+      };
       let mut inner = self.inner();
       inner.now = None;
-      match answer.map_err(|e| e.status) {
+      match answer {
         // One it does not know any more is gone too.
         Ok(_) | Err(Some(404)) => {
           inner.open.remove(&id);
@@ -212,7 +224,6 @@ pub fn say_soon(home: &crate::homes::Home) {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use std::time::Duration;
 
   fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("vocorum-taken-back-{name}-{}", std::process::id()));
@@ -284,9 +295,34 @@ mod tests {
     tokio::pin!(wanted);
     assert!(tokio::time::timeout(Duration::from_millis(50), &mut wanted).await.is_err());
     free.notify_one();
-    wanted.await;
+    assert!(!wanted.await);
     says.await.unwrap();
     assert_eq!(asked(&TakenBack::new(&dir), |_| panic!("he wants them all")).await, [""; 0]);
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_word_that_gets_nowhere_does_not_keep_the_photo_waiting() {
+    let dir = folder("nowhere");
+    let back = Arc::new(TakenBack::new(&dir));
+    back.add("upload1", "key1");
+    back.add("upload2", "key2");
+    let says = tokio::spawn({
+      let back = back.clone();
+      async move {
+        back.say(|id| async move {
+          if id == "upload1" {
+            std::future::pending::<()>().await;
+          }
+          Ok(serde_json::Value::Null)
+        }).await
+      }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(tokio::time::timeout(4 * WORD, back.wanted("key1")).await.expect("it waits for the word"));
+    // The others are said all the same.
+    says.await.unwrap();
+    assert_eq!(asked(&TakenBack::new(&dir), |_| panic!("nothing is left to say")).await, [""; 0]);
     std::fs::remove_dir_all(dir).unwrap();
   }
 

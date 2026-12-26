@@ -1319,6 +1319,10 @@ mod tests {
     dead: AtomicBool,
     /// It does not know what it is to let go of.
     unknown: AtomicBool,
+    /// That word stays on its way.
+    hangs: AtomicBool,
+    /// It has let go of it since it began.
+    gone: AtomicBool,
     /// No more than so many bytes get there yet.
     most: AtomicUsize,
     /// How long it takes to begin an upload, in milliseconds.
@@ -1342,7 +1346,7 @@ mod tests {
       let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
       std::fs::write(dir.join("photo"), &whole).unwrap();
       Weak(Arc::new(WeakHub {
-        name: name.into(), whole, back: crate::taken_back::TakenBack::new(&dir), kept: Default::default(), dead: false.into(), unknown: false.into(), most: usize::MAX.into(), slow: 3.into(), arrived: 0.into(),
+        name: name.into(), whole, back: crate::taken_back::TakenBack::new(&dir), kept: Default::default(), dead: false.into(), unknown: false.into(), hangs: false.into(), gone: false.into(), most: usize::MAX.into(), slow: 3.into(), arrived: 0.into(),
         begun: 0.into(), beginning: 0.into(), at_once: 0.into(), last: 0.into(), alone: Default::default(), heard: Default::default(),
       }))
     }
@@ -1403,6 +1407,9 @@ mod tests {
       let way = self.clone();
       tokio::spawn(async move {
         way.0.back.say(|_| async {
+          if way.0.hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+          }
           forget_left(&way.up());
           let _ = stopped(&way.up()).await;
           if way.0.dead.load(Ordering::SeqCst) {
@@ -1441,6 +1448,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(hub.slow.load(Ordering::SeqCst))).await;
         hub.last.fetch_add(1, Ordering::SeqCst);
         let _alone = hub.alone.lock().await;
+        hub.gone.store(false, Ordering::SeqCst);
         hub.begun.fetch_add(1, Ordering::SeqCst);
         hub.heard.lock().unwrap().push("begun");
         return Ok(json!({ "id": "u", "have": self.kept() }));
@@ -1452,6 +1460,9 @@ mod tests {
       let mine = hub.last.fetch_add(1, Ordering::SeqCst) + 1;
       let _alone = hub.alone.lock().await;
       let elsewhere = || Err(crate::photos::UploadFailure { status: Some(409), message: json!({ "have": self.kept() }).to_string() });
+      if hub.gone.load(Ordering::SeqCst) {
+        return Err(crate::photos::UploadFailure { status: Some(404), message: String::new() });
+      }
       if path != format!("/client/uploads/parts/u?at={}", self.kept()) {
         return elsewhere();
       }
@@ -1582,6 +1593,31 @@ mod tests {
   }
 
   #[tokio::test(flavor = "multi_thread")]
+  async fn a_photo_sent_again_does_not_wait_for_a_word_that_hangs_and_arrives_whole_when_that_gets_there() {
+    let _one = alone().await;
+    let hub = Weak::new("hangs");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.0.hangs.store(true, Ordering::SeqCst);
+    hub.end("1", false);
+    done(first).await.unwrap_err();
+    let next = hub.try_it("2");
+    within(3, || hub.0.begun.load(Ordering::SeqCst) == 2).await;
+    let had = hub.kept();
+    hub.has_more_than(had + 100_000).await;
+    hub.0.gone.store(true, Ordering::SeqCst);
+    hub.0.last.fetch_add(1, Ordering::SeqCst);
+    {
+      let _alone = hub.0.alone.lock().await;
+      hub.0.kept.lock().unwrap().clear();
+    }
+    done(next).await.unwrap();
+    assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
+    assert_eq!(hub.heard(), ["begun"; 3]);
+    std::fs::remove_dir_all(hub.dir()).unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
   async fn a_second_cancel_and_the_pages_own_delete_do_no_harm() {
     let _one = alone().await;
     let hub = Weak::new("twice");
@@ -1638,7 +1674,7 @@ mod tests {
     within(2, || hub.heard() == ["begun", "let go"]).await;
     // The hub has not named it yet, or it is begun once more just now: the word does not get there before that.
     let hub = Weak::new("back 3");
-    for all in [["begun", "let go"].as_slice(), &["begun", "let go", "begun", "begun", "let go"]] {
+    for (token, all) in [("1", ["begun", "let go"].as_slice()), ("2", &["begun", "let go", "begun", "begun", "let go"])] {
       if all.len() > 2 {
         hub.0.slow.store(3, Ordering::SeqCst);
         let known = hub.try_it("known");
@@ -1647,11 +1683,11 @@ mod tests {
         done(known).await.unwrap_err();
       }
       hub.0.slow.store(200, Ordering::SeqCst);
-      let first = hub.try_it("1");
+      let first = hub.try_it(token);
       within(2, || hub.0.beginning.load(Ordering::SeqCst) == 1).await;
-      hub.end("1", true);
+      hub.end(token, true);
       done(first).await.unwrap_err();
-      hub.end("1", false);
+      hub.end(token, false);
       within(2, || hub.heard() == all).await;
     }
     // The end is here before the try.
