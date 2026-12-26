@@ -263,6 +263,8 @@ class Keyed<T> {
   private whole = new Set<() => void>()
   // What has moved and nobody was told of yet, each with what it was.
   readonly untold = new Map<string, T | undefined>()
+  /** Moves with each of them. */
+  moves = 0
   constructor(private held: () => boolean, private before?: () => void) {}
   on(key: string, listener: () => void) {
     const set = this.byKey.get(key) ?? new Set()
@@ -292,6 +294,7 @@ class Keyed<T> {
     if (value !== null && value !== undefined) this.live[key] = value
     else delete this.live[key]
     if (!this.untold.has(key)) this.untold.set(key, was)
+    this.moves++
     if (!this.held()) this.tell()
   }
   replace(next: Record<string, T>) {
@@ -301,6 +304,7 @@ class Keyed<T> {
     const moved = (key: string) => void (!this.untold.has(key) && this.untold.set(key, before[key]))
     for (const key in next) if (next[key] !== before[key]) moved(key)
     for (const key in before) if (!(key in next)) moved(key)
+    this.moves++
     if (!this.held()) this.tell()
   }
 }
@@ -583,9 +587,13 @@ class Store {
   // with one of them, and not every message. Only the chats that moved are asked about.
   marks = 0
   private markedSeen: Data['seen'] = {}
+  private markedMoves = 0
   private countMarks() {
     const { seen, state } = this.data, before = this.markedSeen, moved = this.newest.untold
+    // Asked as all are told, and again as those of each chat are.
+    if (seen === before && this.newest.moves === this.markedMoves) return
     this.markedSeen = seen
+    this.markedMoves = this.newest.moves
     const now = Date.now()
     const turned = (id: string) => {
       const last = this.last(id), was = moved.has(id) ? moved.get(id) : last

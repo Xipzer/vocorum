@@ -65,6 +65,16 @@ test('events that come together are applied at once and told once', async () => 
   expect(told.filter((x) => x === 'all')).toHaveLength(2)
 })
 
+test('a chat that turns unread is counted once, and its next message not at all', async () => {
+  const before = store.marks
+  store.apply('MESSAGE_CREATE', message('960'))
+  await lineRun()
+  expect(store.marks).toBe(before + 1)
+  store.apply('MESSAGE_CREATE', message('961'))
+  await lineRun()
+  expect(store.marks).toBe(before + 1)
+})
+
 test('what he does himself is told at once, with what had come until then', async () => {
   store.apply('THREAD_COUNT', count(6))
   store.notice('Copied')
