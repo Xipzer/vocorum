@@ -458,6 +458,20 @@ check('where the picture of the page before is not kept, the start shows its sig
   expect(signs).not.toContain(false)
 })
 
+check('a press tells the app at once to fetch what is new, also where the look for its own version fails', async () => {
+  await open('computer')
+  way.published = false
+  await way.hub.updates.check()
+  await openUpdates(shell.page)
+  await expect.poll(() => shell.asked).toContain('check_app_update')
+  await shell.page.waitForTimeout(500)
+  shell.silent = true
+  shell.hurried = false
+  await press('Check now')
+  await expect.poll(() => shell.page.locator('.error-pill [data-words]').getAttribute('data-words')).toMatch(/^Couldn.t check for updates/)
+  expect(shell.hurried).toBe(true)
+})
+
 check('the page is back at the place it was scrolled to, and Back leads on from there as before', async () => {
   const { page } = await open('phone')
   await openUpdates(page)

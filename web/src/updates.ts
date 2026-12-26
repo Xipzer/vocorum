@@ -391,6 +391,8 @@ export function pressUpdate(said = offered(state) ? 'Update now' : 'Check now') 
   keepPress(press)
   // A run still in the record is one that nobody confirms any more: it holds nothing up.
   set({ press, waits: null, ...(hubRunning(state) && { hub: { ...state.hub!, run: null } }), ...(known && { hubError: null, appError: null }) })
+  // An app fetches what it hears of from here on at once, however this press ends.
+  if (native) void otherScreens(true)
   void go()
 }
 // One from before this page goes on as soon as it is known whose page this is.

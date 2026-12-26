@@ -166,7 +166,7 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
   const shell = {
     /** The screens the app shows, those it has fetched and holds ready, and how often a page asked it to move. */
     running: SCREENS.old, ready: null as number | null, applied: 0,
-    version: '0.2.70', installed: 0, asked: [] as string[], hurried: false,
+    version: '0.2.70', /** Its look for its own version gets no answer. */ silent: false, installed: 0, asked: [] as string[], hurried: false,
     page: first, loads: 0,
     /** How often a page asked the hub to update. */
     posts: 0,
@@ -215,6 +215,7 @@ export async function openWay(way: Way, kind: Kind, { fetches = 500, offer = nul
         shell.applied++
         return Object.assign(shell, { running: shell.ready, ready: null }).running
       }
+      if (cmd === 'check_app_update' && shell.silent) throw new Error('No answer')
       if (cmd === 'check_app_update') return offered() && { version: offered(), notes: '- The tray menu opens where it is pressed.' }
       if (cmd === 'install_app_update') {
         await rest(600)
