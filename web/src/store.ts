@@ -149,6 +149,8 @@ type Data = {
   eventsClosed?: boolean
   // A greeting confirms transport, not the presence snapshot for that connection.
   presencePending?: boolean
+  /** The hub has answered with the state since the app was last brought to the front, whatever its event line says. */
+  stateHeard?: boolean
   // The connection went a moment ago (hub-away.ts says for how long that is a moment): what was known stays shown as it
   // was, until the hub has said it again or the moment is over. An update restarts the hub so.
   quiet?: boolean
@@ -773,6 +775,15 @@ class Store {
     return () => this.acceptedStateRead > boundary
   }
 
+  private sinceFront = () => true
+  /** Brought to the front while its event line has not spoken yet: what the hub said before may be old, and is asked again. */
+  front() {
+    if (this.data.online || this.data.eventsClosed || !this.data.state) return
+    this.sinceFront = this.stateReadAfterNow()
+    this.set({ stateHeard: false })
+    void this.loadState(true).catch(() => {})
+  }
+
   private connection = 0
   // Each state that lands, and the last one asked and landed on the open connection.
   private snapshots = 0
@@ -1089,6 +1100,7 @@ class Store {
       if (!kept) {
         this.acceptedStateRead = asked
         this.heardAt = Date.now()
+        if (this.sinceFront()) this.set({ stateHeard: true })
       }
       // What says the same stays the same object (keep-same.ts). Two are left as they came: the history, a number
       // for each chat that nothing draws, and his status, whose object says it is the hub's word and no longer
@@ -4595,6 +4607,7 @@ nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? store.data.st
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) store.front() })
   window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); flushKept() })
 }
 

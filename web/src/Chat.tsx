@@ -2926,8 +2926,8 @@ export function Chat({
   // kept instead (place). An output feed opens at its newest: that is what it is read for.
   const entering = useRef(!hasDestination && !place.current && !output)
   // The app starts, and wakes, with the state it kept: how far he has read is known only once the hub has said it
-  // again, or is out of reach.
-  const told = useStore((d) => d.presencePending === false || Boolean(d.eventsClosed && !d.online))
+  // again, or is out of reach. While the event line is open and has never spoken, its answer to a plain question will do.
+  const told = useStore((d) => d.presencePending === false || (d.eventsClosed ? !d.online : Boolean(d.stateHeard)))
   const tail = entering.current ? entry?.list.findLast((m) => !m.local)?.id : undefined, newest = snowflakeGt(tail, last) ? tail : last
   if (entering.current && (onEntry.after !== seen || onEntry.through !== newest)) setOnEntry({ after: seen, through: newest })
   // What follows the message he read last cannot be read: he is at that message all the same, and the hole after it

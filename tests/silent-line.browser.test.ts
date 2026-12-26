@@ -1,93 +1,68 @@
-// A line that is up and brings nothing: no error, no answer (a hotel's net, a train in a tunnel). What he sends then
-// stands in the chat, also after a restart on that same line, and goes by itself once the line is good: once, in order.
-import type { Page, Route, WebSocketRoute } from 'playwright-core'
+// The event line is open and says nothing (a proxy that holds it): the hub has answered all the same, so a chat opens on
+// its messages and at his place, and does not wait for a word that never comes.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
-beforeAll(async () => {
-  if (!behaviour) return
-  f = await startFold({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
-  await f.hub.telemetry.set(false)
-}, 120_000)
-afterAll(async () => { if (f) await f.stop() })
+beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+afterAll(async () => { await f?.stop() })
 
-/** Everything this page asks of the hub, and its connection, over a line that can go silent. */
-async function line(p: Page) {
-  let silent = false
-  const sockets = new Set<WebSocketRoute>(), asked: string[] = []
-  await p.routeWebSocket('**/client/events', (client) => {
-    sockets.add(client)
-    if (silent) return
-    const hub = client.connectToServer()
-    client.onMessage((m) => { if (!silent) hub.send(m) })
-    hub.onMessage((m) => { if (!silent) client.send(m) })
+const lines = Array.from({ length: 48 }, (_, i) => `Line ${i + 1} of the harbour log, with a few words more so that it fills some room`)
+async function silent(size: 'desktop' | 'phone', read?: number, at?: string) {
+  // The first page on a hub reads all there is; what is made after it is new.
+  const first = await f.page(size)
+  await f.go(first, `#/c/${f.demo.website.id}`)
+  const thread = await f.demo.kimaki.threads.create({ name: 'Harbour log' }), ids: string[] = []
+  for (const line of lines) ids.push((await thread.send(line)).id)
+  const p = await f.page(size), asked: string[] = []
+  await p.routeWebSocket('**/client/events', () => { asked.push('line') })
+  const reads = { at: read, hold: undefined as Promise<void> | undefined, answered: 0 }
+  await rewriteState(p, (state) => {
+    const { [thread.id]: _, ...others } = state.read ?? {}
+    reads.answered++
+    return { ...state, read: reads.at === undefined ? others : { ...others, [thread.id]: ids[reads.at]! } }
   })
-  await p.route('**/client/**', (r: Route) => {
-    if (!silent) return r.fallback()
-    asked.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`)
-  })
-  return {
-    asked,
-    silent: () => { silent = true },
-    good: async () => {
-      silent = false
-      for (const s of sockets) await s.close().catch(() => {})
-      sockets.clear()
-    },
-  }
+  await p.route('**/client/state', async (r) => { await reads.hold; await r.fallback() })
+  await f.go(p, `#/c/${at ?? thread.id}`)
+  await expect.poll(() => asked.length).toBeGreaterThan(0)
+  return { p, ids, reads, thread: thread.id, close: async () => { await p.context().close(); await first.context().close() } }
 }
-// The device keeps what the next start opens on as the page is put away, not more than once a minute.
-const putAway = (p: Page) => p.evaluate(() => {
-  const now = performance.now.bind(performance)
-  performance.now = () => now() + 120_000
-  window.dispatchEvent(new Event('pagehide'))
-  performance.now = now
-})
-const rows = (p: Page) => p.locator('.messages .message').evaluateAll((all) => all.map((m) => m.querySelector('.voice-note, .voice-message, [class*=voice]') ? 'note' : m.querySelector('.markdown')?.textContent?.trim() ?? ''))
-const atHub = async (channel: string) => (await f.hub.twin.prisma.message.findMany({ where: { channelId: channel }, orderBy: { id: 'asc' } })).map((m) => m.content || 'note')
 
-for (const spoken of [false, true]) test.skipIf(!behaviour || (spoken && engine === 'webkit'))(`what he sent on a silent line stands there after a restart, and goes once the line is good${spoken ? ', with a voice note' : ''}`, async () => {
-  const thread = await f.demo.kimaki.threads.create({ name: `Never opened ${spoken ? 'there' : 'here'}` })
-  const p = await f.page('desktop'), box = p.locator('.composer textarea')
-  const write = async (words: string) => { await box.fill(words); await box.press('Enter') }
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: a chat never read shows its messages while the event line says nothing`, async () => {
+  const { p, ids, close } = await silent(size)
   try {
-    const hub = await line(p)
-    await f.go(p, `#/c/${f.demo.website.id}`)
-    await p.locator('.messages .message').first().waitFor()
-    await p.waitForTimeout(1_000)
-    await putAway(p)
-    await p.waitForTimeout(1_000)
-    hub.silent()
-    await p.evaluate((id) => { location.hash = `#/c/${id}` }, thread.id)
-    await p.getByPlaceholder(`Message "${thread.name}"`).waitFor()
-    await write('first words')
-    await p.locator('.composer input[type=file]').setInputFiles({ name: 'list.txt', mimeType: 'text/plain', buffer: Buffer.from('words') })
-    await write('with a file')
-    const all = ['first words', 'with a file']
-    if (spoken) {
-      await p.getByRole('button', { name: 'Record a voice message' }).click()
-      await p.locator('.recording-label').waitFor()
-      await p.waitForTimeout(1_500)
-      await p.getByRole('button', { name: 'Send voice message' }).click()
-      all.push('note')
-    }
-    await write('last words')
-    all.push('last words')
-    await expect.poll(() => rows(p), { timeout: 10_000 }).toEqual(all)
-    await p.waitForTimeout(1_000)
+    await p.locator(`#m-${ids.at(-1)}`).waitFor({ timeout: 8000 })
+    expect(await p.getByText('Loading messages').count()).toBe(0)
+  } finally { await close() }
+}, 60_000)
 
-    await p.reload()
-    await expect.poll(() => rows(p), { timeout: 10_000 }).toEqual(all)
-    await expect.poll(() => hub.asked.filter((a) => a === 'POST /client/uploads').length, { timeout: 10_000 }).toBeGreaterThan(1)
-    expect(await atHub(thread.id)).toEqual([])
+test.skipIf(!behaviour)('a chat read up to its fifth message opens there while the event line says nothing', async () => {
+  const { p, ids, close } = await silent('phone', 4)
+  try {
+    await p.locator('.new-divider').waitFor({ timeout: 8000 })
+    await expect.poll(() => p.locator(`#m-${ids[4]}`).evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight / 2 })).toBe(true)
+    expect(await p.locator(`#m-${ids.at(-1)}`).evaluate((el) => el.getBoundingClientRect().top > innerHeight)).toBe(true)
+  } finally { await close() }
+}, 60_000)
 
-    await p.waitForTimeout(4_000)
-    await hub.good()
-    await expect.poll(() => atHub(thread.id), { timeout: 20_000 }).toEqual(all)
-    await expect.poll(() => rows(p), { timeout: 10_000 }).toEqual(all)
-    expect(await p.locator('.messages .message.sending').count()).toBe(0)
-    await p.waitForTimeout(3_000)
-    expect(await atHub(thread.id)).toEqual(all)
-  } finally { await p.context().close() }
-}, 120_000)
+test.skipIf(!behaviour)('brought to the front with that line, a chat opens where he has read to by then, not before', async () => {
+  const { p, ids, thread, close, reads } = await silent('phone', 4, f.demo.website.id)
+  try {
+    await expect.poll(() => reads.answered).toBeGreaterThan(0)
+    await p.locator('.composer textarea').first().waitFor()
+    // Away, he reads on elsewhere. The hub takes its time to say so.
+    const show = (hidden: boolean) => p.evaluate((hidden) => { Object.defineProperty(document, 'hidden', { configurable: true, value: hidden }); Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' }); document.dispatchEvent(new Event('visibilitychange')) }, hidden)
+    await show(true)
+    reads.at = 30
+    const before = reads.answered
+    let go = () => {}
+    reads.hold = new Promise<void>((r) => { go = r })
+    await show(false)
+    await p.evaluate((to) => { location.hash = to }, `#/c/${thread}`)
+    await p.locator(`#m-${ids[4]}`).waitFor()
+    go()
+    await expect.poll(() => reads.answered).toBeGreaterThan(before)
+    await expect.poll(() => p.locator(`#m-${ids[30]}`).evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight / 2 })).toBe(true)
+  } finally { await close() }
+}, 60_000)
