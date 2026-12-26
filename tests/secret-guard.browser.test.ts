@@ -162,7 +162,8 @@ test.skipIf(!behaviour)('two keys, the second name taken: with another name both
     await bar(p).getByRole('textbox', { name: 'Name 2' }).press('Enter')
     await expect.poll(latest).toBe('WIND_KEY=[secret: WIND_KEY] and\nTIDE_KEY=[secret: TIDE_KEY_NEW]')
 
-    const asked = p.waitForRequest((r) => r.method() === 'POST' && /\/messages/.test(r.url()))
+    // By its words: the message before it is in the hub before a busy computer tells of its request.
+    const asked = p.waitForRequest((r) => r.method() === 'POST' && /\/messages/.test(r.url()) && Boolean(r.postData()?.includes('Look here')))
     await box(p).fill(`Look here vocorum-pass:${'A'.repeat(60)}`)
     await box(p).press('Enter')
     expect((await asked).postDataJSON()).toMatchObject({ content: `Look here vocorum-pass:${'A'.repeat(60)}` })
