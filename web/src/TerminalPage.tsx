@@ -16,7 +16,7 @@ import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { goTo } from './layers.ts'
-import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, type Shell, type ShellKey } from './terminal-live.ts'
+import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, useUnheard, type Shell, type ShellKey } from './terminal-live.ts'
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -25,8 +25,8 @@ import { Outlines, Unread } from './LoadingRows.tsx'
 import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 
-type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string } | null }
-type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
+type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
+type Entry = { session: string; kind: 'open' | 'command' | 'note' | 'close'; text: string | null; device: string; at: number }
 
 const ABSENT: Status = { hub_on: false, machine_on: false, online: false, level_ok: true, session: null }
 
@@ -45,7 +45,7 @@ const said = (what: string, e: unknown) => (e instanceof ApiError && e.reason &&
 /** What a terminal event is about, whatever the case of the machine's name. */
 const about = (machine: string, data: unknown) => (data as { machine?: string } | undefined)?.machine?.toLowerCase() === machine.toLowerCase()
 
-function useStatus(machine: string) {
+function useStatus(machine: string, unheard: boolean) {
   const [status, setStatus] = useState<Status | null>(null)
   // `unread`: its state could not be read. What a press of his came to stands until he presses again.
   const [problem, setProblem] = useState<{ words: string; unread?: true } | null>(null)
@@ -59,7 +59,7 @@ function useStatus(machine: string) {
     void read()
     const off = store.onEvent((type, data) => { if (type === 'TERMINAL_UPDATE' && about(machine, data)) void read() })
     return () => void off()
-  }, [read, machine, online])
+  }, [read, machine, online, unheard])
   // The machine's own switch is turned on there: nothing tells the app, so it looks while it waits for it.
   const waits = Boolean(status?.hub_on && (!status.machine_on || !status.online))
   useEffect(() => {
@@ -73,7 +73,8 @@ function useStatus(machine: string) {
 /** One machine and its one next step. */
 function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[] | null) => void }) {
   const name = useMachineName()(machine)
-  const { status, problem, setProblem, read } = useStatus(machine)
+  const unheard = useUnheard().includes(machine)
+  const { status, problem, setProblem, read } = useStatus(machine, unheard)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
   const [doing, setDoing] = useState<'off' | 'on' | null>(null)
   const busy = doing !== null
@@ -91,8 +92,8 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const off = !status?.hub_on || (status.switches && !status.machine_on)
   const waits = status?.hub_on && online && !status.machine_on && !status.switches
   const ready = status?.hub_on && online && status.machine_on
-  const words = !status ? '' : !online ? 'Offline' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
-    : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
+  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : !online ? 'Offline' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
+    : status.session?.left ? 'Reconnecting' : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
   const { here } = useConfirmers()
   const held = busy || !here || !canConfirm() || status?.level_ok === false
   return (
@@ -277,7 +278,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
 /** Shells left when the app closed or reloaded are picked up again, once it knows the hub offers them. */
 export function useLeftShells() {
   const offered = useStore((d) => d.state?.features?.includes(TERMINAL_FEATURE) === true)
-  useEffect(() => { if (offered) void findShells() }, [offered])
+  useEffect(() => { if (offered) findShells() }, [offered])
 }
 
 /** Anywhere else in the app: which shells are open, the way back, and End. In the channel list, and on a phone under

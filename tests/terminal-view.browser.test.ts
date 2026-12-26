@@ -431,6 +431,46 @@ test.skipIf(!ready)('two windows never take a shell from each other in turns', a
   await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
 }, 60_000)
 
+test.skipIf(!ready)('End while the hub cannot be reached is said until the hub has heard it, over a reload too', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  await at(page).locator('.xterm-rows').filter({ hasText: '$' }).waitFor()
+  const sessions = (hub.terminal as unknown as { sessions: Map<string, { client: { terminate(): void } | null }> }).sessions
+  await page.route('**/client/machines/*/terminal**', (route) => route.abort())
+  await page.route('**/client/machines/*/terminal/**', (route) => route.abort())
+  for (const s of sessions.values()) s.client?.terminate()
+  await expect.poll(() => at(page).locator('.tm-left').first().innerText()).toBe('Reconnecting')
+  await at(page).getByRole('button', { name: /^End the shell/ }).first().click()
+  await card(page, /desk/i).filter({ hasText: 'The shell ends once the hub hears of it' }).waitFor()
+  await shot(page, 'ending-desktop')
+  await page.reload()
+  await card(page, /desk/i).filter({ hasText: 'The shell ends once the hub hears of it' }).waitFor()
+  expect(sessions.size).toBe(1)
+  await page.unroute('**/client/machines/*/terminal**')
+  await page.unroute('**/client/machines/*/terminal/**')
+  await expect.poll(() => sessions.size, { timeout: 15_000 }).toBe(0)
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+  expect(await page.locator('.xterm').count()).toBe(0)
+  expect(await page.evaluate(() => localStorage.getItem('ending-shells'))).toBeNull()
+}, 60_000)
+
+test.skipIf(!ready)('a reload while the machine is on its way back to the hub asks until the shell is there', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  await at(page).locator('.xterm-rows').filter({ hasText: '$' }).waitFor()
+  await page.keyboard.type('make')
+  await expect.poll(said).toBe('make')
+  let asked = 0
+  await page.route('**/terminal/back', (route) => (++asked < 3 ? route.fulfill({ status: 503, json: { error: 'The machine is on its way back' } }) : route.fallback()))
+  await page.reload()
+  await card(page, /desk/i).filter({ hasText: 'Reconnecting' }).waitFor()
+  await at(page).locator('.xterm-rows').filter({ hasText: 'make' }).waitFor()
+  expect(asked).toBe(3)
+  await page.unroute('**/terminal/back')
+  await at(page).getByRole('button', { name: /^End the shell/ }).first().click()
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+}, 60_000)
+
 test.skipIf(!ready)('a shell that ends by itself says why wherever he is, and its screen stays to be read', async () => {
   await go(page, '#/x/terminal')
   await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()

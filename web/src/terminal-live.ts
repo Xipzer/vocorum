@@ -20,7 +20,7 @@ export const terminalUrl = (machine: string) => `/client/machines/${encodeURICom
 /** `ended`: why, once it has; its screen stays to be read until he closes it. `ctrl`: the next key is held with Ctrl.
  * `away`: its stream broke, and the app is on its way back to it. */
 export type Shell = { machine: string; startedAt: number; ended: string | null; ctrl: boolean; away: boolean }
-type Inner = { ws: WebSocket; host: HTMLDivElement; screen: Screen | null; loading: boolean; early: Uint8Array[]; typedAt: number; release: () => void
+type Inner = { session: string; ws: WebSocket; host: HTMLDivElement; screen: Screen | null; loading: boolean; early: Uint8Array[]; typedAt: number; release: () => void
   /** It draws what the shell showed before: a program's questions in it had their answer then. `live`: all of it came. */
   again: boolean; live: boolean
   /** When it last got its shell back, for one whose stream breaks at once. */
@@ -116,7 +116,7 @@ function add(machine: string, session: string, token: string, openFor: number, a
   host.className = 'tm-host'
   const now = performance.now()
   // Bytes that arrive before the screen has loaded (the shell's first prompt) wait for it.
-  const it: Inner = { ws, host, screen: null, loading: false, early: [], typedAt: now, release: hold('shell'), again, live: false, backAt: 0 }
+  const it: Inner = { session, ws, host, screen: null, loading: false, early: [], typedAt: now, release: hold('shell'), again, live: false, backAt: 0 }
   inner.set(machine, it)
   set([...shells.filter((s) => s.machine !== machine), { machine, startedAt: now - openFor, ended: null, ctrl: false, away: false }])
   remember(machine, true)
@@ -196,23 +196,75 @@ async function comeBack(machine: string, it: Inner) {
 }
 
 /** At the app's start: the shells it had, when they still wait for it. One that is open in another window stays there. */
-export async function findShells() {
-  if (shells.length) return
-  for (const machine of remembered()) {
+export function findShells() {
+  for (const it of endings()) void sayEnd(it)
+  if (!shells.length) for (const machine of remembered()) void find(machine)
+}
+async function find(machine: string) {
+  const from = Date.now()
+  for (let wait = 500; remembered().includes(machine) && !inner.has(machine); wait = Math.min(wait * 2, 5000)) {
     try {
       const status = await call<{ session: { left?: boolean } | null }>(terminalUrl(machine))
-      if (!status.session) remember(machine, false)
-      if (!status.session?.left || inner.has(machine)) continue
+      if (!status.session) return remember(machine, false)
+      if (!status.session.left || inner.has(machine)) return
       const { session, token, open_ms } = await askBack(machine)
-      add(machine, session, token, open_ms, true)
-    } catch { /* It is over, or the hub is away: nothing is said about a shell he may have left on purpose. */ }
+      if (!inner.has(machine)) add(machine, session, token, open_ms, true)
+      return
+    } catch (e) {
+      // Over, or away for too long: nothing is said about a shell he may have left on purpose.
+      if ((e instanceof ApiError && e.status >= 400 && e.status < 500) || Date.now() - from > AWAY) return
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait))
   }
+}
+
+// Shells he ended, until the hub has answered: a shell waits for a hub that is away, so an End that got lost would
+// leave it running. Kept over a reload, each with its number, so a late one ends no other.
+type Ending = { machine: string; session: string; at: number }
+const ENDING = 'ending-shells'
+function endings(): Ending[] {
+  try {
+    const had: unknown = JSON.parse(localStorage.getItem(ENDING) ?? '[]')
+    return Array.isArray(had) ? had.filter((e): e is Ending => typeof e?.machine === 'string' && typeof e.session === 'string' && typeof e.at === 'number') : []
+  } catch { return [] }
+}
+function keepEndings(next: Ending[]) {
+  try { if (next.length) localStorage.setItem(ENDING, JSON.stringify(next)); else localStorage.removeItem(ENDING) } catch { /* It is said until the app closes. */ }
+}
+const telling = new Set<string>()
+let unheard: readonly string[] = []
+/** The machines with a shell he ended, of which the hub has not heard yet. */
+export const useUnheard = () => useSyncExternalStore(listen, () => unheard)
+const setUnheard = (next: readonly string[]) => { unheard = next; for (const heard of listeners) heard() }
+async function sayEnd(it: Ending) {
+  if (telling.has(it.session)) return
+  telling.add(it.session)
+  for (let wait = 500, told = false; Date.now() - it.at < TOTAL; wait = Math.min(wait * 2, 5000)) {
+    try {
+      await call(`${terminalUrl(it.machine)}/close`, { method: 'POST', json: { session: it.session } })
+      break
+    } catch (e) { if (e instanceof ApiError && e.status === 404) break }
+    if (!told) {
+      told = true
+      setUnheard([...unheard, it.machine])
+      if (location.hash !== '#/x/terminal') store.notice(`The shell on ${machineName(it.machine)} ends once the hub hears of it.`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait))
+  }
+  telling.delete(it.session)
+  keepEndings(endings().filter((e) => e.session !== it.session))
+  if (unheard.includes(it.machine)) setUnheard(unheard.filter((m) => m !== it.machine))
 }
 
 /** End: the shell and its screen go at once. */
 export function endShell(machine: string) {
-  // On its way back there is no stream to say it on.
-  if (shells.find((s) => s.machine === machine)?.away) void call(`${terminalUrl(machine)}/close`, { method: 'POST', json: {} }).catch(() => {})
+  const it = inner.get(machine)
+  if (it && live(machine, it)) {
+    const ending = { machine, session: it.session, at: Date.now() }
+    keepEndings([...endings(), ending])
+    // Also where its stream looks open: a line that broke a moment ago looks so too.
+    void sayEnd(ending)
+  }
   drop(machine)
 }
 
