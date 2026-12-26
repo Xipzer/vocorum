@@ -96,6 +96,9 @@ test.skipIf(!behaviour)('a finger finds the bar\'s button and Save, and files wa
     await edit(p, mine!)
     await field.waitFor()
     expect(await p.locator('.upload-row').isVisible()).toBe(false)
+    // Nor is their room there: the line that says who works stands on the box, not in it.
+    const [line, bar] = [await p.locator('.footer > .status-line').boundingBox(), await p.locator('.composer-box').boundingBox()]
+    expect(line!.y + line!.height).toBeLessThanOrEqual(bar!.y + 1)
     for (const button of [save, p.getByRole('button', { name: 'Cancel edit' })]) {
       const size = await reach(button)
       expect(Math.min(...size), `${await button.getAttribute('aria-label')} ${size}`).toBeGreaterThanOrEqual(40)
