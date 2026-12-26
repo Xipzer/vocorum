@@ -121,7 +121,8 @@ const videoProbe = `async (recent) => {
     await wait(400)
     close(el2)
     const closed = performance.now()
-    await fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify({ mid: true, ids: c.ids }) })
+    out.mid = true
+    await post()
     c.heads = []
     for (let i = 0; i < 480; i++) { const h = await ask(V(longer.id), { method: 'HEAD' }); c.heads.push(h.status); if (h.status !== 202) { c.length = Number(h.headers.get('content-length')); break } await wait(250) }
     c.readyAfterOpenMs = Math.round(performance.now() - opened)
@@ -144,10 +145,17 @@ const videoProbe = `async (recent) => {
 // fixture: a test fixture's thread (src/fixtures.ts), in no list; the test opens it with the deep
 // link vocorum://open/c/<id> and the page says where it went.
 const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: string; name: string }) => `
-  const out = { errors: [] }
-  const post = () => fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(out) })
-  const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a)
-  const channel = (events) => '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback((m) => events.push(m && m.message !== undefined ? m.message : m))
+  const out = { errors: [], moved: 0 }
+  const ask = window.fetch.bind(window)
+  const post = () => ask('/app/e2e/report', { method: 'POST', body: JSON.stringify({ ...out, open: [...open].map((s) => s.name + ' for ' + Math.round((performance.now() - s.since) / 1000) + ' s') }) })
+  // How far the page is: the test waits for as long as something moves, and else says what is open.
+  const open = new Set()
+  const step = (name, answer) => { const s = { name, since: performance.now() }; open.add(s); return answer.finally(() => { open.delete(s); out.moved++ }) }
+  // Only what this script asks: the app's own page asks for something all the time.
+  const fetch = (url, init) => step((init?.method ?? 'GET') + ' ' + String(url?.url ?? url).split('?')[0], ask(url, init))
+  const inv = (c, a) => step(a?.token ? c + ' ' + a.token : c, window.__TAURI_INTERNALS__.invoke(c, a))
+  const channel = (events) => '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback((m) => { out.moved++; events.push(m && m.message !== undefined ? m.message : m) })
+  let telling
   const head = async (url) => { const r = await fetch(url); const b = new Uint8Array(await r.arrayBuffer()); const d = await crypto.subtle.digest('SHA-256', b); return { status: r.status, size: b.length, magic: [...b.slice(0, 12)].map((x) => x.toString(16).padStart(2, '0')).join(''), sha: [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('') } }
   try {
     for (let i = 0; i < 90; i++) {
@@ -155,6 +163,8 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
       if (s.signedIn) { out.signedIn = true; break }
       await new Promise((r) => setTimeout(r, 1000))
     }
+    // Log Out loads the page anew, and it begins again here: signed out it tells nothing over the last report.
+    if (out.signedIn) telling = setInterval(() => post().catch(() => {}), 2000)
     out.info = await fetch('/app/info').then((r) => r.json())
     out.screen = { inner: innerHeight, visual: Math.round(visualViewport.height), screen: screen.height, kb: document.documentElement.dataset.kb ?? null }
     // The app's one announcement of the page's size (feature viewport): it must match the page's own.
@@ -267,7 +277,9 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
   } catch (e) {
     out.errors.push(String(e && e.stack || e))
   }
+  clearInterval(telling)
   delete out.linkWait
+  out.ended = true
   await post()
   // After the report: Log Out, as the profile sheet does. The test checks from the hub's side that the
   // device was revoked there, not only forgotten by the app.
@@ -350,22 +362,27 @@ try {
   `).trim()
   console.log(`Simulator: iPhone 17, ${booted.split('.').pop()}`)
 
+  // Not a limit for the whole: most of it is a film that goes to the hub and back seven times, and how fast the line to the
+  // Mac is differs from day to day. The page hears of a film from the hub only once all of it is there, so what the hub
+  // sends counts too (an answer to a ping is less). What it is sent does not: a part it never answers comes again and again.
+  const STANDS = 120_000
+  const sentByHub = () => [...(listener as unknown as { open: Set<{ bytesWritten: number }> }).open].reduce((n, socket) => n + socket.bytesWritten, 0)
   // The previews' folder on the phone: "<name> <bytes>" per file.
   const previews = () => ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); dir="$(xcrun simctl get_app_container "$udid" ${BUNDLE} data)/Library/Caches/video-previews"; cd "$dir" 2>/dev/null && for f in *; do [ -e "$f" ] && echo "$f $(stat -f %z "$f")"; done; true`).trim().split('\n').filter(Boolean).map((l) => { const [name, size] = l.split(' '); return { name: name!, size: Number(size) } })
   let report: any = null
   let midFiles: { name: string; size: number }[] | null = null
   let linked = ''
-  for (let i = 0; i < 140 && !(report && !report.linkWait); i++) {
+  let answered = -1, carried = 0, since = Date.now()
+  while (!report?.ended) {
     await sleep(midFiles === null ? 3000 : 1500)
     const text = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data 2>/dev/null) && cat "$data/tmp/e2e-report.json" 2>/dev/null || true`)
-    if (!text.trim()) continue
-    const seen = JSON.parse(text)
+    // Read while the app writes it, it is not whole.
+    try { report = JSON.parse(text) } catch {}
+    const bytes = sentByHub()
+    if (Math.abs(bytes - carried) > 64 * 1024 || (report && report.moved !== answered)) [answered, carried, since] = [report?.moved, bytes, Date.now()]
+    if (Date.now() - since > STANDS) throw new Error(report ? `nothing moved in the app for two minutes; open: ${report.open.join(', ') || 'nothing'}` : 'the app never reported')
     // Midway through the close test (both previews closed, the longer one still being made).
-    if (seen.mid) {
-      if (midFiles === null) midFiles = previews()
-      continue
-    }
-    report = seen
+    if (report?.mid && midFiles === null) midFiles = previews()
     // The page waits for the deep link: the system opens it once, as a test rig's XCUIDevice.system.open does.
     if (report?.linkWait && !linked) {
       ssh(`xcrun simctl openurl "$(cat /tmp/vocorum-ios-sim/udid)" ${JSON.stringify(`vocorum://open/c/${fixture.id}`)}`)
@@ -373,7 +390,6 @@ try {
       linked = ssh(`xcrun simctl spawn "$(cat /tmp/vocorum-ios-sim/udid)" log show --last 30s --style compact --predicate 'eventMessage CONTAINS "url scheme: vocorum" OR eventMessage CONTAINS "Open in"' 2>/dev/null | grep -oE 'handle url scheme: vocorum|title: Open in [^;]*' | sort -u || true`).trim()
     }
   }
-  if (!report) throw new Error('the app never reported (five minutes)')
   fs.writeFileSync(arg('report', path.join(os.tmpdir(), 'vocorum-ios-sim-report.json')), JSON.stringify(report, null, 2))
 
   const tries = report.parts ?? [], last = tries.at(-1)
