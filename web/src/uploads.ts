@@ -139,7 +139,7 @@ onWaitedFor(() => {
   if (!waitedFor()) again = window.setTimeout(draftFiles.ahead, AGAIN_AFTER)
   else if ((line ?? 0) < WEAK) draftFiles.rest()
 })
-document.addEventListener('visibilitychange', () => (document.hidden ? draftFiles.leave() : draftFiles.ahead()))
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => (document.hidden ? draftFiles.leave() : draftFiles.ahead()))
 onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
 store.onViewerChange(forgetSent)
 outbox.onRelease((key) => {
