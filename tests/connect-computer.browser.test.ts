@@ -199,11 +199,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the T
     expect(await talk.count()).toBe(0)
     expect(new Set(await gaps())).toEqual(new Set([8]))
     await watchLeaps(p)
-    // Where the first and the last step are drawn in each frame.
+    // Where the first and the last step are drawn in each frame, and when: after a frame a busy computer held back it has made more of its way.
     await p.evaluate(() => {
       const tops: number[][] = []
       Object.assign(window, { tops })
-      const look = () => { const all = [...document.querySelectorAll('.welcome-step')]; tops.push([all[0]!, all.at(-1)!].map((el) => el.getBoundingClientRect().top)); requestAnimationFrame(look) }
+      const look = () => { const all = [...document.querySelectorAll('.welcome-step')]; tops.push([...[all[0]!, all.at(-1)!].map((el) => el.getBoundingClientRect().top), Number(document.timeline.currentTime)]); requestAnimationFrame(look) }
       look()
     })
     answer()
@@ -211,7 +211,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the T
     await p.waitForTimeout(900)
     expect((await leaps(p)).found).toEqual([])
     const tops = await p.evaluate(() => (window as unknown as { tops: number[][] }).tops)
-    const way = [0, 1].map((i) => Math.abs(tops.at(-1)![i]! - tops[0]![i]!)), step = [0, 1].map((i) => Math.max(...tops.slice(1).map((at, n) => Math.abs(at[i]! - tops[n]![i]!))))
+    const way = [0, 1].map((i) => Math.abs(tops.at(-1)![i]! - tops[0]![i]!)), step = [0, 1].map((i) => Math.max(...tops.slice(1).map((at, n) => Math.abs(at[i]! - tops[n]![i]!) / Math.max(1, (at[2]! - tops[n]![2]!) / 17))))
     expect(way[0]! + way[1]!).toBeGreaterThan(50)
     expect(Math.max(...step), `${way} in steps of up to ${step}`).toBeLessThan(45)
     expect(new Set(await gaps())).toEqual(new Set([8]))
