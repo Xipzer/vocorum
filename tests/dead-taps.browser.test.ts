@@ -156,7 +156,7 @@ test.runIf(behaviour && engine === 'chromium')('a finger whose touch the app ref
 
 // What an iPhone does, which no test browser does: it sends no click for a press that lost its control, nor for one that
 // stopped a gliding list. Here none of the browser's own clicks reaches the page.
-test.runIf(behaviour && engine === 'chromium')('with no click at all from the browser: a floating button over a gliding list is pressed, a row in it is not', async () => {
+test.runIf(behaviour && engine === 'chromium')('with no click at all from the browser: a floating button over a gliding list is pressed, a row in it is not, but one in a list that springs back at its end is', async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true, motion: 'reduced' })
   try {
     await p.addInitScript(() => window.addEventListener('click', (e) => { if (e.isTrusted && e.detail) { e.stopImmediatePropagation(); e.preventDefault() } }, true))
@@ -171,16 +171,44 @@ test.runIf(behaviour && engine === 'chromium')('with no click at all from the br
     await p.locator('.sidebar.open').waitFor()
     const row = await listedThread(p, 'Tide tables')
     await p.waitForTimeout(700)
-    const at = await open(p), by = await hand(p, row, true)
-    await row.evaluate((el) => el.closest('.channel-list')!.dispatchEvent(new Event('scroll')))
+    const at = await open(p), list = p.locator('.sidebar .channel-list')
+    // In the middle of its way.
+    await list.evaluate((el) => {
+      const room = el.appendChild(document.createElement('div'))
+      room.style.cssText = 'flex: none; height: 2000px'
+      el.scrollTop = 20
+    })
+    await p.waitForTimeout(300)
+    const by = await hand(p, row, true)
+    await list.evaluate((el) => el.dispatchEvent(new Event('scroll')))
     await by.down()
     await by.up()
     await p.waitForTimeout(400)
     expect(await open(p)).toBe(at)
+    // Flung to its top: its last px bring no scroll, and the places read there may be a neighbour's.
+    await list.evaluate((el) => { el.scrollTop = 0 })
+    await p.waitForTimeout(500)
+    const top = await hand(p, row, true)
+    const back = () => p.evaluate((to) => { location.hash = to }, at)
+    for (const neighbour of [false, true]) {
+      await list.evaluate((el, neighbour) => {
+        el.dispatchEvent(new Event('scroll'))
+        if (neighbour) Object.assign(document, { elementFromPoint: () => el.lastElementChild })
+      }, neighbour)
+      if (neighbour) await p.waitForTimeout(150)
+      await top.down()
+      await top.up()
+      await expect.poll(() => open(p), { timeout: 5_000 }).toContain(threads[1])
+      await p.evaluate(() => { delete (document as Partial<Document>).elementFromPoint })
+      await back()
+      await p.waitForTimeout(700)
+      if (!(await p.locator('.sidebar.open').count())) await p.locator('.chat-header .menu').evaluate((el) => (el as HTMLElement).click())
+      await p.waitForTimeout(700)
+    }
     // The list at rest, and the row pushed on.
-    await by.down()
+    await top.down()
     await pushDown(row)
-    await by.up()
+    await top.up()
     await expect.poll(() => open(p)).toContain(threads[1])
   } finally { await p.context().close() }
 })

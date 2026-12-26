@@ -7,7 +7,8 @@
 //
 // Not pressed after all: what is gone, disabled or on its way out, what something else has come to lie over, a field (only
 // the system can give it a keyboard), a touch the app itself refused, and a tap that stopped a gliding list, which presses
-// nothing in it on iOS. What lies over the list and does not glide with it is pressed.
+// nothing in it on iOS. What lies over the list and does not glide with it is pressed, and so is what stands in a list that
+// has come to its end: it only springs back some px there, and iOS sends no click for that either.
 //
 // Each such tap is told to who listens (telemetry.ts): which control, why, and whether it was pressed here, and a tap beside
 // a control that he then hit. Nothing is measured while a finger is down, nor for a tap whose click came.
@@ -27,6 +28,8 @@ const SLOP = 10, HOLD_MS = 500
 const CLICK_MS = 150, CLICK_LATE_MS = 700
 // A list that scrolled this short before the finger came down was gliding.
 const GLIDE_MS = 120
+// The spring at a list's end goes on longer than that, with no scroll told for its last px.
+const SPRING_MS = 400
 const BESIDE_MS = 1500, BESIDE_PX = 44
 
 /** `glide`: it stopped a gliding list; `lost`: the control stood there all the time; `moved`, `covered`; `gone`, `anew`: off the
@@ -45,10 +48,17 @@ type Press = { id: number; mouse: boolean; target: Element; control: Element | n
 
 const under = (p: Press) => document.elementFromPoint(p.x, p.y)
 const scrolled = new WeakMap<EventTarget, number>()
-const glided = (p: Press) => {
-  for (let el = p.control; el; el = el.parentElement) if (p.at - (scrolled.get(el) ?? -Infinity) < GLIDE_MS) return true
-  return false
+const ended = (at: number, room: number) => room <= 0 || at <= 0 || at >= room - 1
+const atEnd = (el: Element) => ended(el.scrollTop, el.scrollHeight - el.clientHeight) && ended(Math.abs(el.scrollLeft), el.scrollWidth - el.clientWidth)
+/** The lists it stands in that scrolled this short before the finger came down. */
+const listsOf = (p: Press, ms: number) => {
+  const lists: Element[] = []
+  for (let el = p.control; el; el = el.parentElement) if (p.at - (scrolled.get(el) ?? -Infinity) < ms) lists.push(el)
+  return lists
 }
+const glided = (p: Press) => listsOf(p, GLIDE_MS).some((list) => !atEnd(list))
+// While a list springs back, what is read of its places is some px off: a neighbour found there covers nothing.
+const springs = (p: Press, now: Element | null) => listsOf(p, SPRING_MS).some((list) => atEnd(list) && (!now || list.contains(now)))
 function why(p: Press, el: Element): Exclude<DeadWhy, 'beside'> {
   const now = under(p)
   if (!el.isConnected) {
@@ -60,7 +70,7 @@ function why(p: Press, el: Element): Exclude<DeadWhy, 'beside'> {
   if (now && el.contains(now)) return !p.mouse && glided(p) ? 'glide' : 'lost'
   const r = el.getBoundingClientRect()
   if (!r.width || !r.height) return 'leaving'
-  return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom ? 'covered' : 'moved'
+  return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom && !springs(p, now) ? 'covered' : 'moved'
 }
 /** The click he meant, where his finger was. */
 function pressAfterAll(p: Press) {
