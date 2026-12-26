@@ -57,6 +57,7 @@ const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } 
 // Unscoped entries from older versions have no verifiable owner.
 import { navigationViewer } from './navigation-viewer.ts'
 import { FormError } from './ErrorNote.tsx'
+import { because } from './failure.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { WaitLine } from './WaitRing.tsx'
 const recentKey = () => {
@@ -545,8 +546,10 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       store.dropAhead(id, r.message.id)
       if (mine !== request.current || store.data.accessVersion !== access) return
       setOpening(null)
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) setDenied(old => new Set(old).add(id))
-      else setRetry(r)
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+        setDenied(old => new Set(old).add(id))
+        store.fail(because('Could not open that message.', e))
+      } else setRetry(r)
     })
   }
   useLayoutEffect(() => {
@@ -561,6 +564,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     if (page?.initialFailed || page?.staleFrom) return setRetry(hit)
     if (!page?.hasMore && !page?.list.some(m => m.id === hit.message.id && m.channel_id === hit.channel.id)) {
       setGone(old => new Set(old).add(hit.message.id))
+      store.fail('Could not open that message. It is no longer there.')
       return
     }
     remember(q.trim() || undefined)

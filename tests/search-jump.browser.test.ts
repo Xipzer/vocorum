@@ -126,6 +126,7 @@ test.skipIf(!ready)('a denied first page withdraws the hit instead of opening th
     await hit.click()
     await denied
     await expect.poll(() => hit.count()).toBe(0)
+    await p.getByRole('alert').filter({ hasText: 'Could not open that message.' }).waitFor()
     expect(await p.getByRole('button', { name: 'Retry' }).count()).toBe(0)
     expect(new URL(p.url()).hash).toBe(origin)
   } finally { await f.stop() }
