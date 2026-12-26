@@ -760,6 +760,9 @@ async function main() {
     }
     default:
       if (command) console.error(`Unknown command: ${args.join(' ')}\n`)
+      // Typed alone by who does not know any more where it was.
+      const hub = command ? null : loadConfig(paths)
+      if (hub?.localAccess === 'open') console.log(`Open Vocorum in a browser on this computer: http://localhost:${hub.port}\n`)
       console.log(HELP)
       process.exit(command ? 1 : 0)
   }
