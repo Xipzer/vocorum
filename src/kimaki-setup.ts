@@ -149,7 +149,13 @@ export function opencodeIn(programs: string): string | null {
   return (fs.existsSync(scope) ? fs.readdirSync(scope).map((name) => path.join(scope, name, 'bin', WINDOWS ? 'opencode.exe' : 'opencode')).find((file) => fs.existsSync(file)) : undefined) ?? null
 }
 
-export const hasPrograms = async (paths: HubPaths) => fs.existsSync(ownKimaki(paths)) && (await findOpencode(paths)) !== null
+/** The Kimaki this machine was set up with, while it is there: it is started again with the same one. */
+export function keptKimaki(paths: HubPaths, machine: string): string | null {
+  const file = path.join(paths.root, `${machine}.env`), kimaki = fs.existsSync(file) ? keptCommand(fs.readFileSync(file, 'utf8'))?.at(-1) : null
+  return kimaki && path.isAbsolute(kimaki) && fs.existsSync(kimaki) ? kimaki : null
+}
+/** `kept`: the Kimaki it has already (keptKimaki). */
+export const hasPrograms = async (paths: HubPaths, kept: string | null = null) => (kept !== null || fs.existsSync(ownKimaki(paths))) && (await findOpencode(paths)) !== null
 
 /** `got`: called as it downloads, with the megabytes so far, then with the share that is on the disk (flushTree). `cancelled`: asked meanwhile; it then stops and leaves nothing. `ready`: all is there, and takes its place next. */
 export async function installPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false, ready: () => Promise<void> = async () => {}): Promise<void> {
@@ -233,16 +239,20 @@ export function keptCommand(env: string): string[] | null {
   return kept.startsWith('[') ? (JSON.parse(kept) as string[]) : kept.split(/\s+/)
 }
 
+/** A machine's env file, once this Kimaki starts it: it names that one, and an OpenCode that is there and that it can use. */
+export async function runBy(paths: HubPaths, text: string, command: string[]): Promise<string> {
+  const next = text.replace(/^# kimaki: .*$/m, () => keptLine(command))
+  const opencode = /^OPENCODE_PATH=(.+)$/m.exec(text)?.[1]
+  if (opencode && fs.existsSync(opencode)) return next
+  const own = (await findOpencode(paths))?.own, line = own ? `OPENCODE_PATH=${own}\n` : ''
+  return opencode ? next.replace(/^OPENCODE_PATH=.*\n?/m, () => line) : next.replace(/^# kimaki: /m, (kept) => line + kept)
+}
+
 // A login that came with a backup from another computer names folders and programs of that one.
 async function mendPaths(envFile: string, command: string[], paths: HubPaths, config: HubConfig) {
   const text = fs.readFileSync(envFile, 'utf8')
-  const { OPENCODE_PATH: opencode, KIMAKI_PROJECTS_ROOT: projects } = readEnv(envFile)
-  let next = text
-  if (keptCommand(text)?.some((part) => path.isAbsolute(part) && !fs.existsSync(part)) ?? false) next = next.replace(/^# kimaki: .*$/m, () => keptLine(command))
-  if (opencode && !fs.existsSync(opencode)) {
-    const own = (await findOpencode(paths))?.own
-    next = next.replace(/^OPENCODE_PATH=.*\n?/m, () => (own ? `OPENCODE_PATH=${own}\n` : ''))
-  }
+  const { KIMAKI_PROJECTS_ROOT: projects } = readEnv(envFile)
+  let next = await runBy(paths, text, command)
   // The folder itself is made with the first project; the one it stands in is there on its own computer.
   if (projects && !fs.existsSync(path.dirname(projects))) {
     next = next.replace(/^KIMAKI_PROJECTS_ROOT=.*$/m, () => `KIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}`)

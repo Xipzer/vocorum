@@ -131,13 +131,15 @@ export async function awayHere(config: HubConfig, paths: HubPaths, machines: str
 }
 
 export async function connectMachine(config: HubConfig, paths: HubPaths, options: { machine?: string; log?: (line: string) => void } = {}) {
-  const { hasPrograms, installPrograms, kimakiSetup } = await import('./kimaki-setup.ts')
+  const { hasPrograms, installPrograms, keptKimaki, kimakiSetup } = await import('./kimaki-setup.ts')
   const { readJson, writeJson } = await import('./discord/local.ts')
   const log = options.log ?? (() => {})
   const before = await known(paths)
   if (before.byHand) throw refuseByHand(before.here!)
   if (before.here && options.machine && options.machine !== before.here) throw new Error(`This computer is already connected as ${before.here}.`)
   let machine = before.here ?? options.machine ?? before.free
+  // Pressed again for one that is set up: with what it ran, which somebody may have chosen.
+  const kept = before.here ? keptKimaki(paths, before.here) : null
   let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install'
   const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
     writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...next } satisfies Progress)
@@ -149,7 +151,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   if (!going(other)) fs.rmSync(cancelFile(paths), { force: true })
   try {
     say({ stage })
-    if (!(await hasPrograms(paths))) {
+    if (!(await hasPrograms(paths, kept))) {
       log('Getting Kimaki and OpenCode into the hub\'s folder...')
       await installPrograms(paths, (gotMb, saved) => say({ stage, gotMb, saved }), () => fs.existsSync(cancelFile(paths)))
     }
@@ -162,7 +164,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     // The first machine's Kimaki answers in Home #general; a later one keeps its own channels.
     const general = before.first && (config.generalAgent ? config.generalAgent.machine === machine && !already : true)
     if (already) log(`${machine} runs already.`)
-    else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], service: true, general, extraArgs: [] })).unit}. Log: ${logFile}`)
+    else log(`${machine}: ${(await kimakiSetup(config, paths, { machine, guilds: [], ...(kept && { kimaki: kept }), service: true, general, extraArgs: [] })).unit}. Log: ${logFile}`)
     stage = 'start'
     say({ stage })
     if (general) {
@@ -200,14 +202,14 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
 }
 
 export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>, general: string | null = null): Promise<LocalMachine> {
-  const { hasPrograms, PROGRAMS_SIZE, tooLittleRoom } = await import('./kimaki-setup.ts')
+  const { hasPrograms, keptKimaki, PROGRAMS_SIZE, tooLittleRoom } = await import('./kimaki-setup.ts')
   const { readJson } = await import('./discord/local.ts')
   const progress = readJson<Progress | null>(progressFile(paths), null)
   const stopped = progress !== null && busy(progress.stage) && !going(progress)
   const { here: already, byHand } = await known(paths)
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
   // Not looked for at each look at a job that is going on.
-  const needs = going(progress) || (await hasPrograms(paths)) ? null : PROGRAMS_SIZE
+  const needs = going(progress) || (await hasPrograms(paths, already && keptKimaki(paths, already))) ? null : PROGRAMS_SIZE
   return {
     computer: machineName(),
     needs,

@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { hubPaths, loadConfig } from '../src/config.ts'
-import { findKimaki, hasPrograms, installPrograms, kimakiSetup } from '../src/kimaki-setup.ts'
+import { findKimaki, hasPrograms, installPrograms, kimakiSetup, runBy } from '../src/kimaki-setup.ts'
 import { startTestHub } from './helpers.ts'
 
 const dir = path.resolve(import.meta.dirname, '../src/agent-programs')
@@ -114,6 +114,10 @@ test.skipIf(process.platform !== 'linux')('Kimaki is told of the hub\'s own Open
       opencode(version)
       expect(await env(`old${n}`)).toContain('OPENCODE_PATH=')
     }
+    // One that ran by his Kimaki and is now started by the hub's: its file says so, and names an OpenCode that one can use.
+    const was = `KIMAKI_LOCK_PORT=29990\n# kimaki: ${his}\n`, now = await runBy(t.paths, was, [process.execPath, ours])
+    expect(now).toBe(`KIMAKI_LOCK_PORT=29990\nOPENCODE_PATH=${own}\n# kimaki: ${process.execPath} ${ours}\n`)
+    expect(await runBy(t.paths, now, [process.execPath, ours])).toBe(now)
     opencode('2.0.29')
     expect(await env('oldest')).not.toContain('OPENCODE_PATH')
     opencode('2.6.6')

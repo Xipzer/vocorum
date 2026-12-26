@@ -245,8 +245,15 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   await expect(connectMachine(config(), t.paths)).rejects.toThrow(/stopped during its first start/)
   expect(await local()).toMatchObject({ machine: 'desk', failed: 'start' })
   fs.rmSync(path.join(t.paths.root, 'break'))
-  // Stopped: started again.
+  // Stopped: started again, by the Kimaki it was set up with, here one of his own choice. Nothing is downloaded for it.
+  const env = path.join(t.paths.root, 'desk.env'), ours = path.join(t.paths.root, 'kimaki'), aside = path.join(t.paths.root, 'aside'), his = path.join(aside, 'node_modules/kimaki/dist/cli.js')
+  fs.renameSync(ours, aside)
+  fs.writeFileSync(env, fs.readFileSync(env, 'utf8').replace(/^# kimaki: .*$/m, `# kimaki: ${process.execPath} ${his}`))
+  expect(await local()).toMatchObject({ needs: null })
   await comes(connectMachine(config(), t.paths), 5)
+  expect(fs.existsSync(ours)).toBe(false)
+  expect(fs.readFileSync(env, 'utf8')).toContain(`# kimaki: ${process.execPath} ${his}\n`)
+  fs.renameSync(aside, ours)
   // Stopped, and its login is at the hub all the same: he started it another way.
   process.kill(runningPid(path.join(t.paths.root, 'kimaki.pid'))!)
   await expect.poll(() => runningPid(path.join(t.paths.root, 'kimaki.pid'))).toBeNull()
