@@ -141,10 +141,11 @@ export class Following {
   bind(el: HTMLElement) {
     this.pane = el
     readers.set(el, this)
-    const swaps = new MutationObserver((changes) => { if (changes.some((c) => c.removedNodes.length)) this.swapped(el, changes) })
+    const swaps = this.swaps = new MutationObserver((changes) => this.swapped(el, changes))
     swaps.observe(el, { childList: true, subtree: true })
     return () => {
       swaps.disconnect()
+      this.swaps = undefined
       this.risen()
       this.pending?.done()
       window.clearTimeout(this.correction)
@@ -156,26 +157,42 @@ export class Following {
       readers.delete(el)
     }
   }
-  // A row taken out and another put in its place in one step (the older messages' button for their outlines
-  // and back, a message drawn anew as the read line goes) is no change of the list. WebKit still fits the
-  // offset to the list without the row, and leaves it there: 32 to 80 px short of the newest message, in a
-  // list no larger or smaller than before, which its scroll event would then tell as a move of his. Heard
-  // before that event and before the next frame. A list further from its place than what was put in is tall
-  // was moved by assistive technology or a script: that scroll event is still to come, and is his.
+  // A row taken out, with another put in its place in the same step (the older messages' button for their outlines and
+  // back, a message drawn anew) or the next one taking over its room (the New messages line), leaves the end where it
+  // was. WebKit can still fit the offset to the list as it was between the two, and leaves it there: 9 to 80 px short of
+  // the newest message, which its scroll event would then tell as a move of his. Heard before that event and before the
+  // next frame. A list further from its place than what was put in or took over is tall was moved by assistive technology
+  // or a script: that scroll event is still to come, and is his. So is a move under his hand, unless that goes down.
   private swapped(el: HTMLElement, changes: MutationRecord[]) {
-    const lost = this.at - el.scrollTop
-    if (lost <= 0 || this.state === 'free' || this.handOn()) return
-    if (el.scrollHeight !== this.size.content || el.clientHeight !== this.size.pane) return
+    if (!changes.some((c) => c.removedNodes.length)) return
+    if (this.state === 'free' || this.held || (this.moves && !this.down)) return
+    if (el.scrollHeight > this.size.content || el.clientHeight !== this.size.pane) return
+    const to = Math.min(this.at, bottom(el)), lost = to - el.scrollTop
+    if (lost <= 0) return
     let put = 0
-    for (const node of changes.flatMap((c) => [...c.addedNodes])) {
-      const box = node instanceof HTMLElement ? node : node.parentElement
-      if (!box?.isConnected) continue
+    const margins = (box: HTMLElement) => {
       const { marginTop, marginBottom } = getComputedStyle(box)
-      put += box.offsetHeight + parseFloat(marginTop) + parseFloat(marginBottom)
+      return parseFloat(marginTop) + parseFloat(marginBottom)
     }
-    if (lost <= put + 1) this.scroll(el, this.at)
+    for (const change of changes) {
+      for (const node of change.addedNodes) {
+        const box = node instanceof HTMLElement ? node : node.parentElement
+        if (box?.isConnected) put += box.offsetHeight + margins(box)
+      }
+      // Only a row's room is taken over: the hover's bar goes from a message in the moment of his first step.
+      if (!change.removedNodes.length || change.target !== el.firstElementChild) continue
+      for (const next of [change.previousSibling, change.nextSibling]) if (next instanceof HTMLElement && next.isConnected) put += margins(next)
+    }
+    if (lost <= put + 1) this.scroll(el, to)
+  }
+  private swaps?: MutationObserver
+  // Whoever asks where he is in the render that made the change asks before it is heard.
+  private heard(el: HTMLElement) {
+    if (el === this.pane && this.swaps) this.swapped(el, this.swaps.takeRecords())
   }
   private his = 0
+  // His hand sent the list down, toward the newest message, and has not turned since.
+  private down = false
   // It was a press: what is left of it is no way of the list.
   private press = false
   private wheel: false | 'armed' | 'moving' = false
@@ -297,16 +314,19 @@ export class Following {
   get moves() {
     return this.held || ((!this.press || this.coasting) && this.handOn())
   }
-  /** `sent`: the system runs the list to its top now. A write on the way would stop it there. */
-  nudge(wheel = false, sent = false) {
+  /** `wheel`: a wheel, and whether it goes down. `sent`: the system runs the list to its top now. A write on the way would
+   *  stop it there. */
+  nudge(wheel: boolean | 'down' = false, sent = false) {
     this.takeRoom(sent)
-    this.touched(wheel)
+    this.touched(Boolean(wheel))
+    this.down = wheel === 'down'
   }
   private touched(wheel = false) {
     if (!this.rising?.waits) this.risen()
     if (wheel) this.coasting = false
     this.panEnded = false
     this.press = false
+    this.down = false
     this.wheel = wheel && (this.wheel === 'moving' && this.handOn() ? 'moving' : 'armed')
     this.his = performance.now() + MOMENT
     // His hand again (a wheel, a key, a finger; a scroll that carries one of them on): no longer Jump to present's.
@@ -402,6 +422,7 @@ export class Following {
   // growth leaves follow intact. A selection can outlive the finger that made it.
   // Under a hand that has not moved the list nothing is written, and the end stays its place (lifted).
   reading(el: HTMLElement) {
+    this.heard(el)
     // A wheel can have moved before its scroll event arrives. A wheel at the lower
     // limit that did not move this list leaves it following the newest message.
     const wheeled = this.wheel && (this.state === 'free' || el.scrollTop < this.at)
@@ -444,11 +465,13 @@ export class Following {
   }
   // His move toward older messages asked for them. It can be ahead of its scroll event.
   leave(el: HTMLElement) {
+    this.heard(el)
     if (!isEnd(el) && !this.resting(el)) this.release('his')
   }
 
   // Rows went in above him. An offset short of the list's own is a move of his whose scroll event is still to come.
   above(el: HTMLElement) {
+    this.heard(el)
     if (el.scrollTop < this.at - 1 && !this.resting(el)) this.release(this.handOn() ? 'his' : 'moved')
   }
 
@@ -465,6 +488,7 @@ export class Following {
   // and otherwise keeps the view where it was, below the newest message with nothing drawn, until
   // the page places it. A finger or a fling that pulls the list past its end is his, and left to him.
   keep(el: HTMLElement) {
+    this.heard(el)
     const pressed = this.pressed
     if (pressed && el === this.pane) {
       if (el.scrollTop !== pressed.scroll || !el.contains(pressed.row)) this.pressed = undefined
@@ -589,6 +613,7 @@ export class Following {
     }
     if (this.fling) this.coasts()
     if (hand) {
+      if (el.scrollTop !== this.at) this.down = el.scrollTop > this.at
       if (this.wheel && el.scrollTop !== this.at) this.wheel = 'moving'
       this.panEnded = false
       this.his = performance.now() + MOMENT

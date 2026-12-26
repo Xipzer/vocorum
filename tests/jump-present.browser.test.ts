@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
+import { coasted, fling } from './fling-kit.ts'
 import { shownText } from './helpers.ts'
 
 let f: Fold
@@ -216,6 +217,82 @@ test.skipIf(!behaviour)('a row drawn anew in one step does not take someone at t
     expect((await drawAnew(700)).filter((left) => left < 600)).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// The New messages line goes as he comes to the end, and the row under it takes over its room. WebKit can lay the list out
+// between the two (it does as he comes down by a wheel, in arrivals.browser.test.ts): it stood 9 px short from then on,
+// that was taken for his own move away, and nothing that came after it was followed.
+for (const mode of MODES) {
+  test.skipIf(!behaviour)(`${mode}: the New messages line goes at the end, and he stays there and is followed; only his own move up is his`, async () => {
+    const thread = await f.demo.kimaki.threads.create({ name: `The line goes ${++n}` })
+    for (let i = 0; i < 40; i++) await thread.send(line(`Row ${i}`))
+    const p = await f.page(mode === 'desktop' ? 'desktop' : 'phone', {}, { motion: true, ...(mode === 'desktop' ? {} : { touch: true, ios: true }) })
+    const put = (away = 0) => history(p).evaluate(async (el, away) => {
+      const mark = document.createElement('div')
+      mark.className = 'new-divider'
+      ;[...el.querySelectorAll('.message:not(.compact)[id^="m-"]')].at(-1)!.before(mark)
+      for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame)
+      el.scrollTop = el.scrollHeight - el.clientHeight - away
+      for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame)
+    }, away)
+    // It goes in the frame that finds him at the end. `wheel`: his wheel in that moment, down or up, and how far the list went by it.
+    const goes = (wheel = 0, up = 0) => history(p).evaluate(async (el, [wheel, up]) => {
+      const mark = el.querySelector('.new-divider')!, row = mark.nextElementSibling as HTMLElement
+      while (el.scrollHeight - el.clientHeight - el.scrollTop > 0) await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      if (wheel) row.dispatchEvent(new WheelEvent('wheel', { deltaY: wheel, bubbles: true, cancelable: true }))
+      el.scrollTop -= up!
+      mark.remove()
+      row.style.marginTop = '0px'
+      void el.scrollHeight
+      row.style.marginTop = ''
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+      return Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)
+    }, [wheel, up])
+    const lineGoes = async (wheel?: number, up?: number) => { await put(); return goes(wheel, up) }
+    const followed = async () => {
+      const next = await thread.send(line('And followed'))
+      await p.locator(`#m-${next.id}`).waitFor()
+      await expect.poll(() => fromBottom(p)).toBeLessThanOrEqual(1)
+      await p.waitForTimeout(600)
+    }
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await history(p).locator('[id^="m-"]').last().waitFor()
+      await expect.poll(() => fromBottom(p)).toBeLessThanOrEqual(1)
+      await p.waitForTimeout(600)
+      expect.soft(await lineGoes(), 'no hand on the list').toBeLessThanOrEqual(1)
+      await followed()
+      expect.soft(await lineGoes(30), 'his wheel goes on down').toBeLessThanOrEqual(1)
+      await followed()
+      if (mode === 'phone-app') {
+        await put(400)
+        await fling(history(p), 310, 300)
+        expect.soft(await goes(), 'his throw has just come down').toBeLessThanOrEqual(1)
+        await coasted(history(p))
+        await p.waitForTimeout(400)
+        await followed()
+      }
+      // His first step up, not told of yet, as the hover's bar goes from the message under the pointer.
+      const step = await history(p).evaluate(async (el) => {
+        const row = [...el.querySelectorAll('.message')].at(-1)!, frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
+        const [beside, bar] = [document.createElement('div'), document.createElement('div')]
+        for (const box of [beside, bar]) { box.style.cssText = 'position:absolute;margin:20px 0'; row.append(box) }
+        await frames(30)
+        el.scrollTop -= 8
+        bar.remove()
+        await frames(6)
+        beside.remove()
+        return Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)
+      })
+      expect(step, 'his first step up').toBe(8)
+      const up = await lineGoes(-120, 120)
+      expect(up, 'his wheel goes up').toBeGreaterThan(60)
+      await thread.send(line('Not followed'))
+      await p.waitForTimeout(600)
+      expect(await fromBottom(p)).toBeGreaterThan(up)
+    } finally { await p.context().close() }
+  }, 60_000)
+}
 
 // A thread read up to a point, with a few new messages since: opened, the list lands at the newest
 // with the New messages line in view.

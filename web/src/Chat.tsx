@@ -560,7 +560,7 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
   }, [text, follow, live, reveal])
   return (
     <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}
-      onWheel={handling('wheel', e => { if (!e.ctrlKey && e.deltaY) follow.nudge(true) })}
+      onWheel={handling('wheel', e => { if (!e.ctrlKey && e.deltaY) follow.nudge(e.deltaY < 0 || 'down') })}
       onScroll={handling('scroll', e => { follow.scrolled(e.currentTarget) })}
       onTransitionEnd={() => follow.keep(box.current!)}
     ><div className="step-lines"><div ref={lines}>{className.includes('step-reasoning') ? prose(text) : text}</div></div></div>
@@ -4175,7 +4175,7 @@ export function Chat({
         aria-label="Messages"
         onWheelCapture={handling('wheel', (e) => {
           if (e.ctrlKey || !wheelOn(e.currentTarget, e.target, e.deltaY)) return
-          follow.nudge(true)
+          follow.nudge(e.deltaY < 0 || 'down')
           stopGlide()
           history.onWheel(e)
         })}
