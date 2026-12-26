@@ -1,5 +1,6 @@
 // Small HTTP helpers for the hub's own routes (outside the twin's /api).
 
+import { createHash } from 'node:crypto'
 import type http from 'node:http'
 import zlib from 'node:zlib'
 import { settled } from 'discord-digital-twin/src/log-sync'
@@ -65,9 +66,22 @@ export function sendUnkept(res: http.ServerResponse, status: number, value: unkn
 
 /** The type of an answer that the page unpacks for itself (web/src/api.ts). */
 export const PACKED = 'application/gzip'
+/** The type of an answer that is the one the page named: it has it still (web/src/held-answers.ts). */
+export const SAME = 'application/vnd.vocorum.same'
 
 function writeJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string>) {
-  const base = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
+  const base: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
+  // The answer is made first, for who asks now: only then is it told from the one the page has.
+  const had = status === 200 && body.length >= 1400 ? res.req?.headers['x-vocorum-had'] : undefined
+  if (had !== undefined) {
+    const tag = createHash('sha256').update(body).digest('base64url').slice(0, 22)
+    base['etag'] = `"${tag}"`
+    if (had === base['etag']) {
+      res.writeHead(200, { ...base, 'content-type': SAME })
+      res.end('same')
+      return
+    }
+  }
   const accepts = String(res.req?.headers['accept-encoding'] ?? '')
   // An app before 0.2.107 neither asks for packed answers nor unpacks them, but hands both on: its page asks, and unpacks.
   const byPage = !accepts && res.req?.headers['x-vocorum-packed'] === 'gzip'

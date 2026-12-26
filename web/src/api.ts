@@ -468,6 +468,7 @@ export class ApiError extends Error {
 const UPLOAD_PIECE = 1024 * 1024
 
 import { itsTurn } from './chat-first.ts'
+import { heldAnswer, hold, holds } from './held-answers.ts'
 import { currentInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
@@ -698,27 +699,32 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   }
   const asksPacked = unpacks
   if (asksPacked) headers.set('x-vocorum-packed', 'gzip')
+  const reads = (init.method ?? 'GET') === 'GET', keeps = reads && holds(path), had = keeps ? heldAnswer(path) : undefined
+  if (keeps) headers.set('x-vocorum-had', had?.tag ?? '')
   const lost = () => { throw new ApiError(0, LOST) }
   const asked = performance.now()
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
   if (response.ok) for (const heard of answered) heard(asked)
   began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.
-  const packed = response.headers.get('content-type') === 'application/gzip'
+  const kind = response.headers.get('content-type'), same = had && kind === 'application/vnd.vocorum.same', packed = kind === 'application/gzip'
   const came = packed ? await response.arrayBuffer().catch(lost) : await response.text().catch(lost)
-  const text = typeof came === 'string' ? came : await unpacked(came).catch(() => null)
+  const text = same ? had.text : typeof came === 'string' ? came : await unpacked(came).catch(() => null)
   if (text === null) {
     unpacks = false
     return asksPacked && (init.method ?? 'GET') === 'GET' ? askNow<T>(path, { began, ...init }, expectedStatus) : lost()
   }
-  const reads = (init.method ?? 'GET') === 'GET'
   // Broken off within its headers, which Chromium takes for whole: the hub answers no question with a 200 and no word.
   if (reads && response.status === 200 && !text) lost()
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
   }
-  try { return answer<T>(response.status, response.ok, text) } catch (error) {
+  try {
+    const said = answer<T>(response.status, response.ok, text), tag = keeps && response.status === 200 && response.headers.get('etag')
+    if (tag) hold(path, tag, text, owner)
+    return said
+  } catch (error) {
     // An app may hand on half an answer as if it were whole. A page of HTML is something else in the hub's place.
     if (error instanceof SyntaxError && reads && !text.trimStart().startsWith('<')) lost()
     throw error

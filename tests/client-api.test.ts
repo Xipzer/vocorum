@@ -521,6 +521,26 @@ test('a page in an app that does not unpack asks for packed answers itself, and 
   expect((await get({ 'x-vocorum-packed': 'gzip' }, '/client/auth/status')).headers['content-type']).toBe('application/json')
 })
 
+test('an answer the page has already is not sent again, one that changed is, and only a page that names one hears of it', async () => {
+  const route = `/client/channels/${general}/messages?limit=50`
+  for (let i = 0; i < 12; i++) await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: `One more line about the harbour, number ${i}` } })
+  const get = async (had?: string) => {
+    const res = await phone.fetch(route, { headers: had === undefined ? {} : { 'x-vocorum-had': had } })
+    return { kind: res.headers.get('content-type'), tag: res.headers.get('etag'), text: await res.text() }
+  }
+  expect(await get()).toMatchObject({ kind: 'application/json', tag: null })
+  const first = await get('')
+  expect(first.kind).toBe('application/json')
+  expect(await get(first.tag!)).toEqual({ kind: 'application/vnd.vocorum.same', tag: first.tag, text: 'same' })
+  await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Something new' } })
+  const next = await get(first.tag!)
+  expect(next.kind).toBe('application/json')
+  expect(next.tag).not.toBe(first.tag)
+  expect(next.text).toContain('Something new')
+  // What is no answer (a refusal) is said each time.
+  expect((await phone.fetch('/client/channels/1/messages?limit=50', { headers: { 'x-vocorum-had': first.tag! } })).ok).toBe(false)
+})
+
 test('a body that is not a JSON object and a path with a broken percent-escape get 400', async () => {
   for (const body of ['null', '5', '"read"']) {
     for (const [route, method] of [['/client/read', 'PUT'], [`/client/channels/${general}/messages`, 'POST'], ['/client/commands', 'POST']] as const) {
