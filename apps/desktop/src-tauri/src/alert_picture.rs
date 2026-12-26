@@ -169,30 +169,38 @@ mod tests {
     file.into_inner()
   }
 
-  /// A hub that gives the same answer each time, after `wait`, and how often it was asked.
+  /// A hub that gives the same answer each time, once it is let go, and how often it was asked.
   struct Fake {
     at: String,
     asked: Arc<AtomicUsize>,
+    held: tokio::sync::watch::Sender<bool>,
     line: Line,
   }
 
   impl Fake {
-    async fn new(head: &str, body: Vec<u8>, wait: Duration) -> Arc<Fake> {
+    async fn new(head: &str, body: Vec<u8>) -> Arc<Fake> {
+      let hub = Fake::held(head, body).await;
+      hub.let_go();
+      hub
+    }
+
+    async fn held(head: &str, body: Vec<u8>) -> Arc<Fake> {
       let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
       let at = format!("http://{}", listener.local_addr().unwrap());
       let asked = Arc::new(AtomicUsize::new(0));
       let answer = Arc::new([format!("HTTP/1.1 {head}\r\nconnection: close\r\n\r\n").into_bytes(), body].concat());
       let count = asked.clone();
+      let (held, go) = tokio::sync::watch::channel(true);
       tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-          let (answer, count) = (answer.clone(), count.clone());
+          let (answer, count, mut go) = (answer.clone(), count.clone(), go.clone());
           tokio::spawn(async move {
             let mut question = Vec::new();
             while !question.ends_with(b"\r\n\r\n") {
               question.push(socket.read_u8().await.unwrap());
             }
             count.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(wait).await;
+            let _ = go.wait_for(|held| !held).await;
             let _ = socket.write_all(&answer).await;
           });
         }
@@ -201,7 +209,7 @@ mod tests {
         let _ = rustls::crypto::ring::default_provider().install_default();
         reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| e.to_string())
       });
-      Arc::new(Fake { at, asked, line: line.unwrap() })
+      Arc::new(Fake { at, asked, held, line: line.unwrap() })
     }
 
     async fn asks(&self, path: &str) -> Result<Carried, HubError> {
@@ -211,6 +219,19 @@ mod tests {
 
     fn asked(&self) -> usize {
       self.asked.load(Ordering::SeqCst)
+    }
+
+    async fn is_asked(&self) {
+      let asked = async {
+        while self.asked() == 0 {
+          tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+      };
+      timeout(COMES, asked).await.expect("the hub was never asked");
+    }
+
+    fn let_go(&self) {
+      self.held.send_replace(false);
     }
   }
 
@@ -292,9 +313,13 @@ mod tests {
   async fn it_is_asked_for_once_and_again_when_it_changes_and_goes_with_the_hub() {
     let folder = Folder::new("faces");
     let pictures = Pictures::new(Some(folder.0.clone()));
-    let hub = Fake::new("200 OK", picture(64, 64, ImageFormat::Png), Duration::from_millis(50)).await;
-    // Two alerts of one writer at once.
-    let (one, two) = tokio::join!(pictures.get("one/a", FACE, || hub.asks(FACE)), pictures.get("one/a", FACE, || hub.asks(FACE)));
+    let hub = Fake::held("200 OK", picture(64, 64, ImageFormat::Png)).await;
+    // Two alerts of one writer at once: both wait before the hub answers.
+    let answers = async {
+      hub.is_asked().await;
+      hub.let_go();
+    };
+    let (one, two, ()) = tokio::join!(pictures.get("one/a", FACE, || hub.asks(FACE)), pictures.get("one/a", FACE, || hub.asks(FACE)), answers);
     assert!(one.is_some() && one == two);
     assert_eq!(hub.asked(), 1);
     let file = one.unwrap();
@@ -328,7 +353,7 @@ mod tests {
       // One that does not say its length.
       ("200 OK".into(), [good.clone(), vec![0; large]].concat()),
     ] {
-      let hub = Fake::new(&head, body, Duration::ZERO).await;
+      let hub = Fake::new(&head, body).await;
       assert_eq!(pictures.get("one", FACE, || hub.asks(FACE)).await, None, "{head}");
       assert_eq!(hub.asked(), 1, "{head}");
     }
@@ -338,7 +363,7 @@ mod tests {
   #[tokio::test]
   async fn one_that_ended_the_app_is_not_opened_again() {
     let folder = Folder::new("faces-ended");
-    let hub = Fake::new("200 OK", picture(64, 64, ImageFormat::Png), Duration::ZERO).await;
+    let hub = Fake::new("200 OK", picture(64, 64, ImageFormat::Png)).await;
     let get = |path: &'static str| {
       let (pictures, hub) = (Pictures::new(Some(folder.0.clone())), hub.clone());
       async move { pictures.get("one", path, || hub.asks(path)).await }
@@ -357,21 +382,17 @@ mod tests {
   async fn an_alert_does_not_wait_for_a_slow_one_and_the_next_has_it() {
     let folder = Folder::new("faces-slow");
     let pictures = Pictures::new(Some(folder.0.clone()));
-    let hub = Fake::new("200 OK", picture(64, 64, ImageFormat::Png), Duration::from_millis(600)).await;
-    let get = |within: u64| {
+    let hub = Fake::held("200 OK", picture(64, 64, ImageFormat::Png)).await;
+    let get = |within: Duration| {
       let (pictures, hub) = (pictures.clone(), hub.clone());
-      in_time(Instant::now() + Duration::from_millis(within), async move { pictures.get("one", FACE, || hub.asks(FACE)).await })
+      in_time(Instant::now() + within, async move { pictures.get("one", FACE, || hub.asks(FACE)).await })
     };
-    let began = Instant::now();
-    assert_eq!(get(100).await, None);
-    assert!(began.elapsed() < Duration::from_millis(500));
-    for _ in 0..200 {
-      if !folder.names().is_empty() {
-        break;
-      }
-      tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(get(1000).await.is_some());
+    assert_eq!(get(Duration::from_millis(20)).await, None);
+    // The alert has gone, and its picture is still on the way.
+    hub.is_asked().await;
+    assert!(pictures.one.try_lock().is_err());
+    hub.let_go();
+    assert!(get(COMES).await.is_some());
     assert_eq!(hub.asked(), 1);
   }
 }
