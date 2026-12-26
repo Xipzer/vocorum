@@ -16,7 +16,8 @@ import { Icon } from './icons.tsx'
 import { inputHub, inputOwner } from './input-owner.ts'
 import { useLayer } from './layers.ts'
 import { startsThreads } from './new-thread-model.ts'
-import { nonceNow, send, unreached } from './outbox.ts'
+import { nonceNow, send } from './outbox.ts'
+import { saySent, sentTo } from './say-sent.ts'
 import { can, P } from './perms.ts'
 import { useRecorder } from './recorder.ts'
 import { SendButton } from './SendButton.tsx'
@@ -94,16 +95,15 @@ let giving: { it: Giving; timer: number; viewer: () => boolean } | null = null
 const show = (id: string) => ({ label: 'Open', run: () => { leave(); sessionActions.openThread?.(id) } })
 const called = (id: string) => { const c = placeOf(id); return c ? isThread(c) ? c.name ?? 'the thread' : `a new chat in #${c.name}` : 'the thread' }
 function post({ to, about, words, queue, nonce, note, done }: Giving): string | null {
-  const name = called(to), said = () => { store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, show(to)) }
+  const name = called(to)
   if (note) {
     // Whatever becomes of it stands in that chat, as with any voice note.
-    void deliverVoice({ ...note.draft, words: `Look at <#${about}>.`, ...(queue && { delivery: 'queue' as const }) }).then((how) => { if (how === 'sent') said() }).finally(done)
+    void deliverVoice({ ...note.draft, words: `Look at <#${about}>.`, ...(queue && { delivery: 'queue' as const }) }).then((how) => { if (how === 'sent') sentTo(name, queue, show(to)) }).finally(done)
     return null
   }
   const sent = send({ channelId: to, content: `Look at <#${about}>.\n${words}`, ...(queue && { delivery: 'queue' as const }) }, undefined, nonce)
   if (!sent.saved) return sent.error
-  sent.answer.then(said,
-    (e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: show(to) }) })
+  saySent(sent.answer, name, queue, show(to))
   return null
 }
 /** What is held for Undo goes now. */

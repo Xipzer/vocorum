@@ -1,7 +1,7 @@
 // "Give to my agent…" (R199): from a thread's menu he points one of his agents at that thread: the row, and Send. What
 // goes out is an ordinary message to the agent he chose, with the thread named in it; Undo takes it back before it leaves.
 import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
-import type { Locator, Page } from 'playwright-core'
+import type { Locator, Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
@@ -68,6 +68,24 @@ check('on a computer the usual case is the row and Send: the agent he wrote to l
   await p.getByText('Sent to Website redesign.').waitFor({ timeout: 15_000 })
   expect(sent.at(-1)).toEqual({ to: other.id, content: `Look at <#${f.demo.thread.id}>.\n${READY}` })
   await p.context().close()
+}, 60_000)
+
+for (const [how, answer, said] of [
+  ['refused by the hub is told as not sent', (r: Route) => r.fulfill({ status: 403, json: { message: 'Missing Permissions', code: 50013 } }), /^Not sent to .+\. You don.t have permission/],
+  ['that met no hub is told as waiting', (r: Route) => r.abort('internetdisconnected'), /^Waiting to send to .+\./],
+] as const) check(`one ${how}, and never as sent`, async () => {
+  const { p, sent, card, go } = await open('desktop', `#/c/${other.id}`)
+  try {
+    await wrote(p, sent)
+    await p.evaluate(() => { const heard: string[] = []; Object.assign(window, { heard }); new MutationObserver(() => { for (const el of document.querySelectorAll('.snackbar, .said-head')) heard.push(el.textContent ?? '') }).observe(document, { subtree: true, childList: true, characterData: true }) })
+    await row(p, f.demo.thread.id).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: GIVE }).click()
+    await card.waitFor()
+    await p.route('**/channels/*/messages', (r) => (r.request().method() === 'POST' ? answer(r) : r.fallback()))
+    await go.click()
+    await p.getByText(said).first().waitFor({ timeout: 15_000 })
+    expect(await p.evaluate(() => (window as unknown as { heard: string[] }).heard.filter((t) => /^Sent to/.test(t)))).toEqual([])
+  } finally { await p.context().close() }
 }, 60_000)
 
 check('Undo sends nothing and keeps his words; Open sends it at once and goes there', async () => {

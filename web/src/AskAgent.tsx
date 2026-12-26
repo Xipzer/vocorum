@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDestinations } from './destinations.ts'
 import { Icon } from './icons.tsx'
-import { send, unreached } from './outbox.ts'
+import { send } from './outbox.ts'
+import { saySent } from './say-sent.ts'
 import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { below, DrawerClose, sessionActions, Sheet, type SheetAt } from './Sheet.tsx'
@@ -57,8 +58,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     const content = ask.read ? `${text.trim()}\n${ask.read}` : text.trim()
     const sent = send({ channelId: id, content, ...(queue && { delivery: 'queue' as const }) })
     if (!sent.saved) return setError(({ time }) => ({ words: sent.error, time: time + 1 }))
-    sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: { label: 'Open', run: show(id) } }) })
-    finish(() => store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, { label: 'Open', run: show(id) }))
+    finish(() => saySent(sent.answer, name ?? 'the thread', queue, { label: 'Open', run: show(id) }))
   }
   if (picking || !id) return (
     <>
