@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, IOS_APP_FEATURES, saidRuns, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 
 let f: Fold
 let alex: string
@@ -201,7 +202,9 @@ const APP_MIC = `(() => {
   }
 })()`
 
-for (const [size, recording] of [['phone', false], ['phone', true], ['desktop', false]] as const) {
+// One of the three in a round before a release: each goes through every pair of states, slowed.
+const CASES: Array<['phone' | 'desktop', boolean]> = [['phone', false], ['phone', true], ['desktop', false]]
+for (const [size, recording] of inTurn(CASES, 1)) {
   test.skipIf(!behaviour)(`every change of the line is a move: ${size}${recording ? ', while he records a voice note' : ''}`, async () => {
     const p = await f.page(size, {}, { ios: size === 'phone' && [...IOS_APP_FEATURES, 'mic'] })
     await p.emulateMedia({ reducedMotion: 'no-preference' })
