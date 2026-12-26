@@ -6,6 +6,8 @@
 //   manifests/<seq>.json   the manifest, exactly the bytes that were signed
 //   manifests/<seq>.sig    the detached ed25519 signature, base64
 //   bundles/<sha256>       the bundle archive the manifest names by its sha256
+//   files/<sha256>.br      a file of the bundle that the one before did not have, packed: an app that runs
+//                          an earlier bundle fetches those, not the archive
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -158,29 +160,34 @@ export class UiBundles {
     return null
   }
 
+  // Named by its hash, so it never changes.
+  private stored(res: http.ServerResponse, sha: string, folder: string, ending = '', headers: Record<string, string> = {}) {
+    const file = this.dir && SHA256.test(sha) ? path.join(this.dir, folder, sha + ending) : null
+    const size = file ? fs.statSync(file, { throwIfNoEntry: false })?.size : undefined
+    if (!file || size === undefined) throw new HttpError(404, 'No such file')
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'private, max-age=31536000, immutable', ...headers })
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    return null
+  }
+
   async handle(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, v: Viewer): Promise<unknown | null | undefined> {
     if (!pathname.startsWith('/client/ui/')) return undefined
     const method = req.method ?? 'GET'
     if (pathname === '/client/ui/manifest' && method === 'GET') {
       const found = this.latest()
       if (!found) throw new HttpError(404, 'No UI bundle')
+      // The number the app has already: it asks each time it connects, and the list is hundreds of KB.
+      const above = new URL(req.url ?? '', 'http://localhost').searchParams.get('above')
+      if (above && found.seq <= Number(above)) {
+        res.writeHead(204, { 'cache-control': 'no-store' }).end()
+        return null
+      }
       return { ...found, hubApi: HUB_API }
     }
-    const params = match('/client/ui/bundle/:sha', pathname)
-    if (params && method === 'GET') {
-      const sha = params['sha']!
-      if (!this.dir || !SHA256.test(sha)) throw new HttpError(404, 'No such bundle')
-      const file = path.join(this.dir, 'bundles', sha)
-      let size: number
-      try {
-        size = fs.statSync(file).size
-      } catch {
-        throw new HttpError(404, 'No such bundle')
-      }
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'private, max-age=31536000, immutable' })
-      fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
-      return null
-    }
+    const bundle = method === 'GET' && match('/client/ui/bundle/:sha', pathname)
+    if (bundle) return this.stored(res, bundle['sha']!, 'bundles')
+    const file = method === 'GET' && match('/client/ui/file/:sha', pathname)
+    if (file) return this.stored(res, file['sha']!, 'files', '.br', { 'content-encoding': 'br' })
     if (pathname === '/client/ui/report' && method === 'POST') {
       const body = await readJson(req)
       const status = body['status']

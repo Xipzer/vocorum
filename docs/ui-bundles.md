@@ -21,10 +21,15 @@ holds:
 manifests/<seq>.json   the manifest, exactly the bytes that were signed
 manifests/<seq>.sig    the detached ed25519 signature of those bytes, base64
 bundles/<sha256>       the bundle archive, named by its sha256
+files/<sha256>.br      one file of the bundle, brotli-compressed, named by the sha256 of what is in it
 ```
 
 The signer writes the bundle, then the manifest, then the signature last: a manifest without its
 signature is not offered yet. Without the setting, no bundle is offered.
+
+`files/` is optional and holds what changed from one bundle to the next: a handful of files out of thousands,
+a fifth of the archive. An app that runs an earlier bundle takes every file it has as the new manifest names it
+from there and fetches only the others; when one of them is not in `files/`, it fetches the archive.
 
 The manifest's fields are the app's business (sequence number, commit, shell range, hub API version,
 the bundle's hash and each file's). The hub reads which commit it is, and the hash of its `index.html`:
@@ -39,7 +44,8 @@ built into that app, so this is for a hub whose desktop apps you build yourself.
 UI from a commit, packs `web/dist` as a gzip'd tar (paths relative to it, regular files only), writes
 the manifest (`seq`, `commit`, `built_at`, `shell: {min, max}`, `hub_api`, `bundle_sha256`, `files`
 with each file's sha256), and signs the manifest's exact bytes (`crypto.sign(null, bytes, key)` in
-Node), writing the bundle, then the manifest, then the signature. Keep the private key where the hub
+Node), writing the bundle, then each file the manifest before did not name with that hash to `files/`, then the manifest,
+then the signature. Keep the private key where the hub
 process cannot read it: a hub that can sign can push code to every device.
 
 ## Routes (any signed-in device)
@@ -47,7 +53,10 @@ process cannot read it: a hub that can sign can push code to every device.
 - `GET /client/ui/manifest`: `{ seq, manifest, signature, hubApi }` for the highest signed sequence, or 404.
   `hubApi` (`HUB_API` in `src/ui-bundles.ts`) is raised whenever a client route changes in a way that
   would break a UI built before; the app takes a bundle only if its `hub_api` equals it.
+  With `?above=<seq>` the answer is 204 when no higher one is signed: the app names the one it has.
 - `GET /client/ui/bundle/:sha256`: the archive, immutable.
+- `GET /client/ui/file/:sha256`: one file by the hash the manifest gives it, immutable, or 404. The app checks it
+  against that hash, as it checks the archive's.
 - `POST /client/ui/report {seq, commit?, status: loaded | refused | fell-back, reason?}`: what the device
   runs, a bundle it refused, or one that did not draw in time, and why. The hub keeps each device's last
   `loaded` (its seq, commit and when) and lists it with the device (`loaded` in `GET /client/devices`). The

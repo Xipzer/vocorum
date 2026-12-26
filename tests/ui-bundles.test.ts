@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { cleanReason } from '../src/ui-bundles.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
@@ -126,8 +127,32 @@ test('the hub says whether the screens of the version it serves are out, on thei
   }
 })
 
-test('only bundles named by their hash are served', async () => {
-  for (const name of ['0'.repeat(64), '..%2F..%2Fconfig.json', 'ABC', 'f'.repeat(63)]) expect((await owner.fetch(`/client/ui/bundle/${name}`)).status).toBe(404)
+test('an app that names the number it has is sent the manifest only when a higher one is signed', async () => {
+  const { seq } = await owner.json('/client/ui/manifest')
+  for (const above of [seq, seq + 1]) {
+    const none = await owner.fetch(`/client/ui/manifest?above=${above}`)
+    expect([none.status, await none.text()]).toEqual([204, ''])
+  }
+  for (const above of [seq - 1, 0, 'x', '']) expect((await owner.json(`/client/ui/manifest?above=${above}`)).seq).toBe(seq)
+})
+
+test('a file that changed is served by itself, packed, by the hash of what is in it', async () => {
+  const body = Buffer.from('console.log(1)\n'.repeat(400)), sha = crypto.createHash('sha256').update(body).digest('hex')
+  fs.mkdirSync(path.join(dir, 'files'), { recursive: true })
+  const packed = zlib.brotliCompressSync(body)
+  fs.writeFileSync(path.join(dir, 'files', `${sha}.br`), packed)
+  const file = await owner.fetch(`/client/ui/file/${sha}`)
+  expect(file.status).toBe(200)
+  expect(file.headers.get('content-encoding')).toBe('br')
+  expect(file.headers.get('content-length')).toBe(String(packed.length))
+  expect(file.headers.get('cache-control')).toContain('immutable')
+  expect(Buffer.from(await file.arrayBuffer()).equals(body)).toBe(true)
+  expect((await fetch(`${t.hub.localUrl}/client/ui/file/${sha}`)).status).toBe(403)
+})
+
+test('only bundles and files named by their hash are served', async () => {
+  for (const name of ['0'.repeat(64), '..%2F..%2Fconfig.json', 'ABC', 'f'.repeat(63)])
+    for (const kind of ['bundle', 'file']) expect((await owner.fetch(`/client/ui/${kind}/${name}`)).status).toBe(404)
 })
 
 test('devices report what they run; a refusal is kept for the owner', async () => {
