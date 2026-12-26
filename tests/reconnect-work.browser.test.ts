@@ -306,6 +306,61 @@ test.skipIf(!ready)('a live run that changed in the gap is shown from the focus 
   expect(steps.map(s => s.liveReads)).toEqual([0, 0, 0, 0])
 }, 120_000)
 
+// What was written in the gap waits for one answer of the hub, not for the state's and then its own.
+for (const phone of [false, true]) test.skipIf(!ready)(`after a gap the open chat is asked for beside the state, and once, ${phone ? 'on a phone' : 'on a computer'}`, async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Beside the state' })
+  for (let i = 0; i < 4; i++) await th.send(`Before the gap ${i}`)
+  const p = await f.page(phone ? 'phone' : 'desktop')
+  const d = await device(p)
+  const asked = (from: number) => d.calls.filter(c => c.start >= from && c.kind === 'messages' && c.path.includes(th.id)).length
+  let hold = Promise.resolve(), state = () => {}, short = false
+  await p.route('**/client/state', async route => { const response = await route.fetch(); await hold; await route.fulfill({ response }).catch(() => {}) })
+  await p.route(`**/client/channels/${th.id}/messages*`, async route => {
+    if (!short) return route.fallback()
+    short = false
+    const response = await route.fetch(), body = await response.json() as { messages: unknown[] }
+    body.messages.pop()
+    await route.fulfill({ response, json: body })
+  })
+  const gap = async (text: string) => {
+    await d.sleep()
+    await waitFor(() => !f.hub.events.connections().some(c => c.userId === f.owner && c.channelId === th.id))
+    const sent = await th.send(text) as { id: string }
+    hold = new Promise<void>(r => { state = r })
+    const from = d.now(), hellos = d.hellos()
+    d.wake()
+    await waitFor(() => d.hellos() > hellos)
+    return { from, row: p.locator(`#m-${sent.id}`) }
+  }
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.messages .message').first().waitFor()
+    await waitFor(() => d.hellos() > 0)
+    await d.quiet()
+    const one = await gap('Written in the gap')
+    await expect.poll(() => asked(one.from)).toBe(1)
+    await p.waitForTimeout(300)
+    // The state may say that he read it elsewhere: it is drawn with that.
+    expect(await one.row.count()).toBe(0)
+    state()
+    await one.row.waitFor({ state: 'attached' })
+    await d.quiet()
+    expect(asked(one.from)).toBe(1)
+
+    // The chat's page was read before a message the state names, and the line told nothing of it: asked for once more.
+    short = true
+    const two = await gap('Written as the hub answered')
+    await expect.poll(() => asked(two.from)).toBe(1)
+    state()
+    await two.row.waitFor({ state: 'attached' })
+    expect(asked(two.from)).toBe(2)
+    expect(await p.locator('.messages .message').filter({ hasText: 'the gap' }).count()).toBe(5)
+  } finally {
+    state()
+    await p.context().close()
+  }
+}, 90_000)
+
 const working = (p: Page, id: string) => p.locator(`.sidebar [data-nav="${id}"]`).evaluate((el) => /working/i.test(el.getAttribute('aria-description') ?? ''))
 let runs = 0
 /** An agent's run in a thread, as its machine's bot reports it. */

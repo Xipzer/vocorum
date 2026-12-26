@@ -390,6 +390,8 @@ type MessagePage = Awaited<ReturnType<typeof api.messages>>
 // An answer with older messages that took longer came over a slow line.
 const SLOW_MS = 600
 type PageAbove = { before: string; connection: number; gap: number; history: ReturnType<Store['beginHistory']>; answer: Promise<MessagePage>; got?: MessagePage; landing?: boolean }
+/** A chat's newest page, asked for with the state after a gap (askBeside). */
+type Beside = { page: Promise<MessagePage>; stop: AbortController; history: ReturnType<Store['beginHistory']>; gap: number; connection: number }
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 /** How long after the hub's answer its event line may still be about to speak. */
 const SILENT_AFTER = 1000
@@ -1909,6 +1911,27 @@ class Store {
     page.catch(() => {})
     this.early = { id: channelId, page, stop }
   }
+  // After a gap the chats he is looking at are asked for with the state, not a whole answer after it. They land once the
+  // state is in, which knows what he read elsewhere meanwhile. Asked for since the line spoke, a page is whole: what
+  // follows is told.
+  private beside = new Map<string, Beside>()
+  private askBeside() {
+    this.dropBeside()
+    for (const id of this.shown.keys()) {
+      const now = this.data.messages[id]
+      if (!now?.list.length || now.loading || now.kept || now.initialPending || !readable(this.channel(id))) continue
+      const stop = new AbortController(), page = api.messages(id, undefined, stop.signal)
+      page.catch(() => {})
+      this.beside.set(id, { page, stop, history: this.beginHistory(id), gap: this.gaps, connection: this.connection })
+    }
+  }
+  private dropBeside(asked = [...this.beside]) {
+    for (const [id, one] of asked) if (this.beside.get(id) === one) {
+      this.beside.delete(id)
+      one.stop.abort()
+      one.history.finish()
+    }
+  }
   // The first read of a chat on its way: a press asks for it, and what opens the chat a moment later has its outcome
   // too, a refusal as well.
   private firstReads = new Map<string, Promise<void>>()
@@ -2026,7 +2049,10 @@ class Store {
     const read = !older && (firstPage || current?.kept) && seen && snowflakeGt(last, seen) && !(chat && this.isOutput(chat)) ? seen : undefined
     if (asked || read) this.withPage.set(channelId, seen)
     const stretch = read ? this.beginHistory(channelId) : undefined
-    const history = above?.history ?? asked?.begun?.history ?? this.beginHistory(channelId)
+    const beside = older || asked || read || (this.resuming && this.data.presencePending !== false) ? undefined : this.beside.get(channelId)
+    const ready = beside && beside.gap === this.gaps && beside.connection === this.connection && beside.history.valid() ? beside : undefined
+    if (ready) this.beside.delete(channelId)
+    const history = above?.history ?? asked?.begun?.history ?? ready?.history ?? this.beginHistory(channelId)
     const gap = this.gaps, connection = this.connection, access = asked?.begun ? asked.begun.access : this.data.accessVersion
     // A second HELLO can land on either side of this response. Keep the
     // loading flag for its direct or queued replacement, even on rejection.
@@ -2070,7 +2096,11 @@ class Store {
       const signal = (catchUp ?? initial)?.signal
       const ask = () => api.messages(channelId, before, signal, false, undefined, read)
       if (asked) signal?.addEventListener('abort', () => asked.stop.abort(), { once: true })
-      const page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ask())
+      if (ready) signal?.addEventListener('abort', () => ready.stop.abort(), { once: true })
+      let page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ready ? ready.page.catch(ask) : ask())
+      // The state names a newer message, and the line has told of none: one that is not in any page, or that this page came
+      // too early for. Asked for after the state, the page answers for it.
+      if (ready && snowflakeGt(through, page.messages.at(-1)?.id) && !history.changed.has(`${channelId}:${through}`)) page = await ask()
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
       if (retired()) return
@@ -4563,6 +4593,8 @@ class Store {
     const from = this.data.accessVersion, to = (from ?? 0) + 1
     if (start) this.start = { from, to }
     this.set({ accessVersion: to, opened: {}, privateReplies: {} })
+    if (!start) this.askBeside()
+    const beside = [...this.beside]
     forgetMissingImages()
     this.emit('RESYNC', { focus })
     const previous = this.data.state, answered = this.stateReadAfterNow()
@@ -4607,6 +4639,7 @@ class Store {
       for (const id of first) started.push(refresh(id))
     })
     await Promise.all(started)
+    this.dropBeside(beside)
     let at = 0
     const worker = async () => {
       while (at < rest.length && this.data.online) {

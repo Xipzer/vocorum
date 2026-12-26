@@ -65,13 +65,16 @@ test.each(['short', 'long', 'denied', 'closed', 'state failed'] as const)('resum
 test('a normal live page still pages while the connection resumes', async () => {
   const { s, state, close, current, read, earlier } = setup()
   current().kept = undefined
-  read.mockResolvedValueOnce({ messages: [row('10')], hasMore: false })
-    .mockResolvedValueOnce({ messages: [row('11')], hasMore: true })
+  read.mockResolvedValueOnce({ messages: [row('11')], hasMore: true })
+    .mockResolvedValueOnce({ messages: [row('10')], hasMore: false })
+  // Its newest messages are asked for beside the state.
   const resume = s.resync()
   await earlier()
-  expect(read.mock.calls.map(c => c[1])).toEqual(['11'])
+  expect(read.mock.calls.map(c => c[1])).toEqual([undefined, '11'])
+  expect(current().list.map(m => m.id)).toEqual(['10', '11', '12'])
   state.resolve()
   await resume
+  expect(read).toHaveBeenCalledTimes(2)
   expect(current().list.map(m => m.id)).toEqual(['10', '11'])
   close()
 })

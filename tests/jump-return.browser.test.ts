@@ -216,6 +216,8 @@ test.each(['success', 'failure', 'reconnect retry', 'reopen while stale', 'recon
   const x = await gapped(false)
   const hold = gate()
   x.get.mockReturnValueOnce(hold.promise)
+  // Asked for beside the state and failed, it is asked for once more after it.
+  if (mode !== 'success') x.get.mockRejectedValueOnce(new Error('synthetic latest failed again'))
   const disconnected = mode === 'reconnect retry' || mode === 'reopen while stale'
   const active = disconnected ? x.reconnect() : x.s.resync(true)
   await tick()
@@ -226,7 +228,7 @@ test.each(['success', 'failure', 'reconnect retry', 'reopen while stale', 'recon
   await active
   x.snap('settled newest refresh')
   if (disconnected) expect(x.entry().staleFrom).toBe('200')
-  const expected = ['latest', 'latest', 'latest']
+  const expected = ['latest', 'latest', 'latest', ...(mode === 'success' ? [] : ['latest'])]
   if (mode === 'reconnect retry' || mode === 'reconnect after failure' || mode === 'reopen while stale') {
     x.get.mockResolvedValueOnce(page(newest()))
     if (mode === 'reconnect retry') await vi.advanceTimersByTimeAsync(2100)
