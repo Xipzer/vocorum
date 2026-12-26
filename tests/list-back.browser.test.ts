@@ -6,6 +6,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-in-view.ts'
 
 let f: Fold, home = '', there = '', found = '', pinned = '', saved = ''
 const many: string[] = []
@@ -98,7 +99,17 @@ test.skipIf(!behaviour)('a phone: Back after a pinned message opened from the ch
     await p.locator('.chat-header .chat-title').first().tap()
     const page = p.locator('.channel-panel')
     await page.getByRole('tab', { name: 'Pins' }).tap()
-    await page.getByRole('button', { name: 'Jump to message' }).first().tap()
+    // A hold is its menu, and nothing more as the finger leaves.
+    if (await page.locator('.pin .notification-hold').count()) {
+      await holdRow(page.locator('.pin .notification-hold').first())
+      await p.locator('.sheet[role=menu]').waitFor()
+      await p.waitForTimeout(300)
+      await p.goBack()
+      await p.locator('.sheet[role=menu]').waitFor({ state: 'detached' })
+      expect(await page.count()).toBe(1)
+    }
+    // Anywhere on it, as in every other list; not only its arrow.
+    await page.locator('.pin-text', { hasText: 'Tide gauge reading' }).tap()
     await page.waitFor({ state: 'detached' })
     await p.locator(`#m-${pinned}`).waitFor()
     await settled(p)

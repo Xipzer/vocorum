@@ -645,7 +645,9 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" />
           </button>
-          return <div key={m.id} className="pin" data-place={m.id}>
+          const jump = (e: { currentTarget: Element }) => { keepFrom('pins', e.currentTarget, m.id); onJump(channelId, m.id) }
+          // A finger opens it anywhere on the row, as it does in every other list; what the message carries keeps its own press.
+          return <div key={m.id} className="pin" data-place={m.id} onClick={desktop ? undefined : (e) => { if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest('a, button, [role=button], video, audio, summary')) jump(e) }}>
             <div className="result-head">
               <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned Message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
                 <AuthorAvatar author={m.author} channel={store.channel(channelId)} name={author} size="inline" />
@@ -654,7 +656,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
                   <span className="num">{when(m.timestamp)}</span>
                 </span>
                 <span className="pin-actions">
-                  <button className="icon-button" onClick={(e) => { keepFrom('pins', e.currentTarget, m.id); onJump(channelId, m.id) }} aria-label="Jump to message" title="Jump">
+                  <button className="icon-button" onClick={jump} aria-label="Jump to message" title="Jump">
                     <Icon name="chevron" />
                   </button>
                   {desktop && unpin}
