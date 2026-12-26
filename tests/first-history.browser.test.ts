@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { api, type Message } from '../web/src/api.ts'
-import { store } from '../web/src/store.ts'
+import { pageKnown, store } from '../web/src/store.ts'
 
 test('a live arrival cannot complete a failed first page or disappear on a stale retry', async () => {
   vi.stubGlobal('window', globalThis)
@@ -27,6 +27,32 @@ test('a live arrival cannot complete a failed first page or disappear on a stale
     read.mockResolvedValueOnce({ messages: [row('70')], hasMore: false })
     await store.loadMessages(channel, { older: true })
     expect(page().list.map(m => m.id)).toEqual(['70', '80', '90', '91'])
+  } finally {
+    delete store.data.messages[channel]
+    read.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a chat known to have no messages is known so while it is asked for again, and not before its first answer', async () => {
+  vi.stubGlobal('window', globalThis)
+  const channel = '732'
+  const read = vi.spyOn(api, 'messages')
+  const page = () => store.data.messages[channel]!
+  const held = () => { const { promise, resolve } = Promise.withResolvers<{ messages: Message[]; hasMore: boolean }>(); read.mockReturnValueOnce(promise); return resolve }
+  try {
+    let answer = held()
+    const first = store.loadMessages(channel)
+    expect(pageKnown(page())).toBe(false)
+    answer({ messages: [], hasMore: false })
+    await first
+    expect(pageKnown(page())).toBe(true)
+    answer = held()
+    const again = store.loadMessages(channel, { refresh: true, inPlace: true })
+    expect(page().loading).toBe(true)
+    expect(pageKnown(page())).toBe(true)
+    answer({ messages: [], hasMore: false })
+    await again
   } finally {
     delete store.data.messages[channel]
     read.mockRestore()

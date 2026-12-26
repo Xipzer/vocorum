@@ -39,3 +39,30 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the s
   expect(seen).toEqual({ both: 0, started: true })
   await p.context().close()
 }, 60_000)
+
+// Its Workspace knows the same: open over an empty chat, it goes on saying that there is nothing while the chat is read again.
+test.skipIf(!behaviour)('the Workspace of an empty chat stands while the chat is read again', async () => {
+  const empty = await f.demo.kimaki.guild.channels.create({ name: 'berth-files', type: 0, parent: f.demo.kimaki.parentId })
+  const p = await f.page('desktop')
+  let asked = 0
+  await p.route(`**/client/channels/${empty.id}/messages?*`, async (r) => { asked++; await new Promise((done) => setTimeout(done, asked > 1 ? 900 : 0)); await r.fallback().catch(() => {}) })
+  await f.go(p, `#/c/${empty.id}`)
+  await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+  await p.locator('.workspace-pop .wsp-empty').waitFor()
+  await p.evaluate(() => {
+    const seen = new Set<string>()
+    Object.assign(window, { seen })
+    const look = () => {
+      seen.add([...document.querySelectorAll('.workspace-pop :is(.wsp-empty, .outlines)')].map((el) => (el.matches('.outlines') ? 'outlines' : 'empty')).join())
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  const before = asked
+  // The line is cut at the hub's end.
+  for (const s of (f.hub.events as unknown as { sockets: Map<{ terminate(): void }, unknown> }).sockets.keys()) s.terminate()
+  await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(before)
+  await p.waitForTimeout(1200)
+  expect(await p.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual(['empty'])
+  await p.context().close()
+}, 60_000)

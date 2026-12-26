@@ -18,7 +18,7 @@ import { PdfPages } from './PdfPages.tsx'
 import { listen } from './perf.ts'
 import { pressable } from './pressable.ts'
 import { readyPictures } from './ready-pictures.ts'
-import { snowflakeGt, store, useStore } from './store.ts'
+import { pageKnown, snowflakeGt, store, useStore } from './store.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -96,7 +96,7 @@ export function useOutputs(channelId: string) {
     }
     return [...groups.values()].sort((a, b) => (snowflakeGt(a.versions.at(-1)!.message!.id, b.versions.at(-1)!.message!.id) ? -1 : 1))
   }, [list])
-  return { list, outputs, read: Boolean(entry && (entry.list.length || !entry.loading)), loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
+  return { list, outputs, read: Boolean(entry && (pageKnown(entry) || !entry.loading)), loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
 
 /** A file's text. `problem`: why there is none to show, until `retry`, or until the hub or he is back. `away`: the line does not answer. */

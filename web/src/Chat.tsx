@@ -49,7 +49,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -3068,7 +3068,7 @@ export function Chat({
   // Only a visible first-page placeholder gives way to a fade. Cached rows,
   // older history, edits and reconnects keep their opacity and scroll anchor.
   // A chat known to hold nothing but its start keeps that while it is read again.
-  const placeholder = !entry || (entry.loading && !entry.list.length && (entry.initialPending || entry.hasMore)) || veiled
+  const placeholder = !entry || (entry.loading && !pageKnown(entry)) || veiled
   const wasPlaceholder = useRef(false)
   useLayoutEffect(() => {
     const el = content.current
