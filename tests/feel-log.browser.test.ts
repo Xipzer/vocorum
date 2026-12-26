@@ -317,3 +317,65 @@ test.skipIf(!behaviour)("in the app: its own moves go with a felt-wrong mark wit
     await d.context().close()
   }
 }, 120_000)
+
+type Log = { feel: Array<{ kind: string; lost: number }>; motions: Array<{ what: string; ms: number; frames: number; dropped: number }> }
+const perfLog = (p: Page) => p.evaluate(() => (window as unknown as { perfLog(): Log }).perfLog())
+/** Something else moves for `ms`; the page stands still for `for` ms, `at` ms from now. */
+const beside = (p: Page, ms: number, hangs: Array<{ at: number; for: number }>) => p.evaluate(([ms, hangs]) => {
+  const el = Object.assign(document.createElement('aside'), { className: 'moves-beside' })
+  document.body.append(el)
+  el.animate([{ opacity: 0 }, { opacity: 1 }], ms)
+  for (const h of hangs) setTimeout(() => { const end = performance.now() + h.for; while (performance.now() < end); }, h.at)
+}, [ms, hangs] as const)
+
+test.skipIf(!behaviour)('a scroll beside a longer move has the frames lost while its list moved, not those of the whole move', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Scrolled beside a move' })
+  for (let i = 0; i < 40; i++) await thread.send(`Line ${i}.`)
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator('.messages .message').last().waitFor()
+    await p.waitForTimeout(1500)
+    const box = (await p.locator('.chat-history').boundingBox())!
+    await p.mouse.move(box.x + box.width / 2, box.y + 200)
+    const scrolls = async () => (await perfLog(p)).feel.filter((r) => r.kind === 'list-scroll')
+    const scroll = async (hangs: Array<{ at: number; for: number }>) => {
+      const before = (await scrolls()).length
+      await beside(p, 2800, hangs)
+      for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, -40); await p.waitForTimeout(30) }
+      await expect.poll(async () => (await scrolls()).length).toBeGreaterThan(before)
+      return { lost: Math.max(...(await scrolls()).slice(before).map((r) => r.lost)), all: (await perfLog(p)).motions.findLast((m) => m.what === 'aside.moves-beside')!.dropped }
+    }
+    // The page hangs a second after the scroll is over.
+    const after = await scroll([{ at: 1500, for: 900 }])
+    expect(after.all).toBeGreaterThan(40)
+    expect(after.lost).toBeLessThan(after.all - 40)
+    // It hangs in the middle of it, with the wheel turning on.
+    const during = await scroll([{ at: 60, for: 500 }])
+    expect(during.lost).toBeGreaterThanOrEqual(20)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a move is over when the page goes out of sight, and the next one is counted once for each frame', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.waitForTimeout(1500)
+    const sight = (hidden: boolean) => p.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    const mine = async () => (await perfLog(p)).motions.filter((m) => m.what === 'aside.moves-beside')
+    await beside(p, 2500, [{ at: 700, for: 1500 }])
+    await p.waitForTimeout(500)
+    await sight(true)
+    await expect.poll(async () => (await mine()).length).toBe(1)
+    expect((await mine())[0]!.ms).toBeLessThan(1500)
+    await p.waitForTimeout(2300)
+    await sight(false)
+    await beside(p, 600, [])
+    await expect.poll(async () => (await mine()).length).toBe(2)
+    const [, next] = await mine()
+    expect(next!.frames).toBeLessThanOrEqual(next!.ms / 6)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -318,6 +318,7 @@ export function listen<K extends keyof MoveEvents>(target: EventTarget, type: K,
 /** What the app did to set the running move off, in ms: work that comes before the move's first frame. */
 export const setOff = (ms: number) => { if (moving && !moving.frames.length) moving.set = ms }
 
+let asked = 0
 function frame(now: number) {
   if (!moving) return
   if (moving.frames.push(now) === 1) {
@@ -326,7 +327,7 @@ function frame(now: number) {
     drawn.port1.onmessage = () => { m.draw = clock() - at; drawn.port1.close() }
     drawn.port2.postMessage(0)
   }
-  if (running > 0 || now < moving.ends) requestAnimationFrame(frame)
+  if (running > 0 || now < moving.ends) asked = requestAnimationFrame(frame)
   else finishMotion()
 }
 
@@ -334,7 +335,7 @@ function startMotion(what: string, ms: number) {
   const now = clock()
   if (!moving) {
     moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [], also: [], scrolled: 0, keyboard: 0, lastScroll: -1e9, handled: 0, feel: [] }
-    requestAnimationFrame(frame)
+    asked = requestAnimationFrame(frame)
   } else {
     // Another move while one runs (the keyboard under a drag, a sheet closing during a swipe): the
     // overlaps are where a phone stutters, so each one is named, and marked when it began.
@@ -358,13 +359,16 @@ const firstOf = (m: NonNullable<typeof moving>, gap: number): First => ({ gap: M
 function finishMotion() {
   const m = moving
   moving = null
+  cancelAnimationFrame(asked)
   if (!m) return
   const gaps = m.frames.slice(1).map((t, i) => t - m.frames[i]!)
   // Each gesture timed in this move: the frames lost from its touch on, at the rate the whole move
   // kept (a gesture's own few frames are too few to tell the screen's rate from).
   for (const f of m.feel) {
-    const from = m.frames.findIndex((t) => t >= f.start)
-    f.lost = from < 0 || gaps.length < 2 ? 0 : lostAt(gaps.slice(from), framesLost(gaps).beat)
+    // A scroll until its list stood still: one of a second beside a voice of three minutes had the lost frames of
+    // all three.
+    const from = m.frames.findIndex((t) => t >= f.start), to = f.scroll && Math.max(f.to ?? 0, m.frames.filter((t) => t <= f.start + WATCH_MS).length)
+    f.lost = from < 0 || gaps.length < 2 ? 0 : lostAt(gaps.slice(from, to), framesLost(gaps).beat)
     settle(f)
   }
   if (m.frames.length < 3) return
@@ -442,6 +446,8 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     ended()
   }
   document.addEventListener('touchend', lift, { capture: true, passive: true })
+  // Out of sight nothing is painted: what moved is over. Counted on, half an hour in the pocket was 266,000 lost frames.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) finishMotion() })
   // A list scrolling and the keyboard moving (the visible viewport resizing) during a move: counted,
   // and marked once per burst so the longest gap can name them.
   document.addEventListener('scroll', (e) => {
@@ -451,6 +457,8 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     moving.scrolled++
     if (now - moving.lastScroll > 100) moving.marks.push([now, `scroll ${nameOf(e.target instanceof Element ? e.target : null)}`])
     moving.lastScroll = now
+    const drawn = moving.frames.length
+    for (const f of moving.feel) if (f.scroll === e.target && drawn - (f.to ?? drawn) <= PAUSE) f.to = drawn
   }, { capture: true, passive: true })
   window.visualViewport?.addEventListener('resize', () => {
     changed()
@@ -529,7 +537,10 @@ export const LANDING_OUTCOMES = ['end', 'his', 'moved', 'rows', 'jump'] as const
  *  it since the press: his own hand, a move with no hand of his behind it, rows put in or a page on its way, a jump. `at` and `m`: when it was read. */
 export type LandingRecord = { kind: (typeof LANDING)[number]; at: number; m: number; left: number; out: (typeof LANDING_OUTCOMES)[number] }
 export type FeltRecord = GestureRecord | NativeRecord | ReleaseRecord | LandingRecord
-type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll: boolean }
+// `scroll`: the list a scroll moves. `to`: how many frames were painted when it last moved.
+type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll?: EventTarget; to?: number }
+// Frames without a move of its list that end a scroll. In frames, not ms: a page that hangs in the middle of one paints none.
+const PAUSE = 12
 
 const FELT_KEPT = 60
 // A gesture marked without its touch is timed from the last one, if it was this recent (a long
@@ -618,7 +629,7 @@ export function mark(kind: GestureKind, { at, shown, scrolls }: { at?: { timeSta
   const start = at ? at.timeStamp : now - touched <= TOUCH_MS ? touched : now
   // What this gesture sets off (a sheet that a long press opens) is timed from the same touch.
   touched = start
-  const f: Feel = { kind, start, at: Math.round(Date.now() - (now - start)), waiting: true, done: false, scroll: Boolean(scrolls) }
+  const f: Feel = { kind, start, at: Math.round(Date.now() - (now - start)), waiting: true, done: false, scroll: scrolls }
   if (scrolls) {
     const off = listen(scrolls, 'scroll', () => {
       off()
