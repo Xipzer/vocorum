@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process'
 import { tool } from '../src/platform.ts'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { caFiles, ensureCa, permittedNames } from '../src/ca.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { answerDns, assertSpecificAddress, enrolPage, inCidr, TICKS_CSP } from '../src/private-listener.ts'
@@ -48,6 +49,20 @@ function request(pathname: string, { method = 'GET', headers = {}, body, port = 
     req.end(body)
   })
 }
+
+test('what a CA allows is read once for each certificate, not once for each place', async () => {
+  const dir = fs.mkdtempSync(`${t.paths.root}/ca-`), files = ['one', 'two'].map((name) => caFiles(`${dir}/${name}`))
+  for (const [i, f] of files.entries()) {
+    await ensureCa(f, { names: [`${['one', 'two'][i]}.example.test`], ips: ['127.0.0.1'] })
+  }
+  const [one, two] = files.map((f) => f.caCert)
+  expect(await Promise.all([one!, two!, one!].map((f) => permittedNames(f)))).toEqual([['one.example.test'], ['two.example.test'], ['one.example.test']])
+  fs.copyFileSync(two!, one!)
+  expect(await permittedNames(one!)).toEqual(['two.example.test'])
+  fs.writeFileSync(one!, 'no certificate')
+  await expect(permittedNames(one!)).rejects.toThrow()
+  await expect(permittedNames(one!)).rejects.toThrow()
+})
 
 test('addresses: never a wildcard; CIDR matching', () => {
   expect(() => assertSpecificAddress('0.0.0.0')).toThrow()

@@ -614,6 +614,7 @@ export class Hub {
       await step()
       if (process.env['VOCORUM_DEBUG'] === '1') console.log(`[start] ${name} ${Math.round(performance.now() - began)} ms, rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`)
     }
+    this.privateListener?.readAhead()
     await timed('store', async () => {
       await this.store.migrate()
       await this.store.migrateOwnerData(this.options.config.ownerUserId)

@@ -48,10 +48,18 @@ export async function covers(certFile: string, names: string[], ips: string[]) {
 }
 
 // The certificate's name constraints as openssl prints them. From the full text, not -ext:
-// macOS ships LibreSSL, which has no -ext.
+// macOS ships LibreSSL, which has no -ext. Once for each certificate: a start asked three times, one
+// program after another, and nobody reached the hub by its private address until the last had ended.
+const constraints = new Map<string, Promise<string>>()
 async function nameConstraints(certFile: string) {
-  const { stdout } = await run(['x509', '-noout', '-text', '-in', certFile])
-  return /X509v3 Name Constraints[^\n]*\n([\s\S]*?)(?=\n\s*(?:X509v3 |Signature Algorithm|Authority|Subject Key)|$)/.exec(stdout)?.[1] ?? ''
+  const pem = await fs.promises.readFile(certFile, 'utf8')
+  const known = constraints.get(pem)
+  if (known) return known
+  const read = run(['x509', '-noout', '-text', '-in', certFile])
+    .then(({ stdout }) => /X509v3 Name Constraints[^\n]*\n([\s\S]*?)(?=\n\s*(?:X509v3 |Signature Algorithm|Authority|Subject Key)|$)/.exec(stdout)?.[1] ?? '')
+  constraints.set(pem, read)
+  read.catch(() => constraints.delete(pem))
+  return read
 }
 
 // The addresses among ips that the CA's name constraints allow in a certificate.

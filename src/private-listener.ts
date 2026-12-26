@@ -20,7 +20,7 @@ import { tool, WINDOWS } from './platform.ts'
 import type { Download } from './app-releases.ts'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
-import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
+import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, permittedNames, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
 import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
 
@@ -455,6 +455,12 @@ export class PrivateListener {
         debug(`connection from ${from} closed after ${Math.round((performance.now() - began) / 100) / 10} s, ${socket.bytesRead} bytes in, ${socket.bytesWritten} out`)
       })
     })
+  }
+
+  // What start() will want to know of the CA, asked at the top of the hub's start: openssl then runs
+  // beside the rest, and not between the rest and the devices that wait for this address.
+  readAhead() {
+    void permittedNames(this.files.caCert).catch(() => {})
   }
 
   async prepare({ reissueBroad = false } = {}) {
