@@ -720,7 +720,7 @@ function useAppBadge(count: number | null) {
     if (count === null) return
     const say = () => void (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {})
     say()
-    // An app counts the alerts of a page that stood still (hubs.rs, alerted): back again, its own number holds.
+    // An app counts the alerts of a page that stood still (waits.rs): back again, its own number holds.
     const back = () => { if (document.visibilityState === 'visible') say() }
     document.addEventListener('visibilitychange', back)
     return () => document.removeEventListener('visibilitychange', back)

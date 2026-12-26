@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
 import { memberDevice, pairedDevice } from '../helpers.ts'
+import { saysNumber } from './says-number.ts'
 import type { Kit } from './homes.ts'
 
 export async function over({ A, B, work, ownerUserId, on, until, state, list, seen, sleep, check, signedIn, stands, press }: Kit) {
@@ -132,7 +133,7 @@ export async function over({ A, B, work, ownerUserId, on, until, state, list, se
     await until('its number to fall', async () => (await its()) === before)
   })
 
-  await check('alerts turned off on this device: none is shown, and with no page there each counts all the same, but nothing of a muted chat', async () => {
+  await check('alerts turned off on this device: none is shown, and with no page there each counts all the same, also in a chat set to Nothing', async () => {
     const further = (await list()).find((h) => !h.own)!.id
     const muted = (await B.hub.twin.simulateChannelCreate({ guildId: B.hub.options.config.guildId, name: 'muted', type: 0 })).id
     await hers.json(`/client/notifications/${muted}`, { method: 'PUT', json: { level: 'nothing' } })
@@ -148,10 +149,36 @@ export async function over({ A, B, work, ownerUserId, on, until, state, list, se
     await B.post(work, `${me} IN SILENCE`)
     await until('counted', async () => (await its()) > before)
     await sleep(3000)
-    assert.equal(await its(), before + 1)
+    assert.equal(await its(), before + 2)
     assert.ok(!stands('IN SILENCE') && !stands('IN THE MUTED CHAT'), 'an alert was shown')
     await invoke('own', 'hub_show', { id: further })
     await until('its page', async () => (await state('further'))?.text.includes('work'))
     await invoke('further', 'set_alerts', { on: true })
+  })
+
+  await check('a hub that says its number: it stands while no page counts, no alert adds to it, and it ends with its line', async () => {
+    const hub = saysNumber(B.hub)
+    const further = (await list()).find((h) => !h.own)!.id, its = async () => (await list()).find((h) => !h.own)!.unread
+    const drawn = async () => until('its page', async () => (await state('further'))?.text.includes('work'))
+    try {
+      await until('to hear that this app takes it', hub.asked, 30)
+      await sleep(1500)
+      const page = await its()
+      hub.says(7); await sleep(1500)
+      assert.equal(await its(), page, 'its page is there, and that counts')
+      await invoke('further', 'hub_show', { id: 'own' })
+      await until('his own page in front', async () => (await seen('own')) === 'visible')
+      await on('rested', '')
+      await until("the hub's number, its page gone", async () => (await its()) === 7)
+      await sleep(3500)
+      await B.post(work, `${me} IN THAT NUMBER`); await shown('IN THAT NUMBER'); await sleep(1000)
+      assert.equal(await its(), 7, 'the alert was counted beside it')
+      hub.says(3); await until('its next one', async () => (await its()) === 3)
+      // Again on a line of its own, on which the hub says none, as an older one: the app counts.
+      await hub.again(); await sleep(3500)
+      await B.post(work, `${me} AT AN OLDER HUB`)
+      await until('one more', async () => (await its()) === 4)
+    } finally { hub.end() }
+    await invoke('own', 'hub_show', { id: further }); await drawn()
   })
 }

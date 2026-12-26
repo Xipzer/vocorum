@@ -158,6 +158,7 @@ impl Home {
       name: Mutex::new(None),
       title: Mutex::new(None),
       unread: Default::default(),
+      told: Mutex::new(None),
       says_stays: Mutex::new(None),
       left_at: Mutex::new(None),
       #[cfg(desktop)]
@@ -373,7 +374,7 @@ impl Home {
     *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
     self.other_cert.store(false, std::sync::atomic::Ordering::Relaxed);
     if hub.config.signed_out {
-      self.events.stop().await;
+      self.events.stop(self).await;
     } else {
       self.events.start(self.clone(), hub).await;
     }
@@ -419,7 +420,7 @@ impl Home {
     // First: an app on its way to its hub's other computer (move_to) then writes nothing down again.
     *self.hub.write().map_err(|e| e.to_string())? = None;
     HubConfig::remove(&self.dir);
-    self.events.stop().await;
+    self.events.stop(self).await;
     self.hang_up().await;
     // Also when the hub could not be told: Apple brings nothing more from it.
     #[cfg(target_os = "ios")]
@@ -444,6 +445,7 @@ impl Home {
       self.pictures.leave(&hub.config.pairing());
       self.stands.forget();
     }
+    crate::waits::heard(self, crate::waits::Said::Left);
     self.empty();
   }
 

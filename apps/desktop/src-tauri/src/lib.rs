@@ -142,6 +142,8 @@ pub struct State {
   name: Mutex<Option<String>>,
   title: Mutex<Option<String>>,
   unread: std::sync::atomic::AtomicU32,
+  // The number this hub said last, on the connection there is now (waits.rs).
+  told: Mutex<Option<u32>>,
   says_stays: Mutex<Option<hubs::Stays>>,
   left_at: Mutex<Option<std::time::Instant>>,
   // Its page has a file on the way to the hub (closing.rs).
@@ -1788,6 +1790,7 @@ pub fn run() {
         let homes = shell(app).all();
         for home in &homes {
           home.place.unloaded();
+          waits::heard(home, waits::Said::PageGone);
           #[cfg(desktop)]
           home.sends.store(false, std::sync::atomic::Ordering::Relaxed);
         }
@@ -1814,6 +1817,12 @@ pub fn run() {
             }
           });
         });
+      }
+      // Another hub's page went.
+      RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
+        if let Some(home) = shell(app).of(&label) {
+          waits::heard(&home, waits::Said::PageGone);
+        }
       }
       #[cfg(any(target_os = "macos", windows))]
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == lock::COVER => lock::in_front(app),

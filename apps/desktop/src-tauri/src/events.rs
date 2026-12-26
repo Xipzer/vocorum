@@ -29,6 +29,7 @@ use crate::hub::{greeted, tells, Hub, HubConfig, HubError, Socket, GREETING};
 use crate::line::Heard;
 use crate::pulse::{Pulse, QUIET};
 use crate::tries::{self, SOON};
+use crate::waits::{self, Said};
 
 #[derive(Default)]
 struct Inner {
@@ -220,6 +221,15 @@ impl Shown {
   fn comes(&mut self, id: Option<&str>, on: bool) -> (bool, bool) {
     let new = id.is_none_or(|id| self.add(id));
     (new, new && on)
+  }
+
+  /// The app's first word on a connection. `badge`: it takes the hub's own number (waits.rs), on a computer.
+  fn hello(&self, kept: Vec<String>) -> Value {
+    let mut d = json!({ "v": 1, "shown": self.with(kept) });
+    if cfg!(desktop) {
+      d["badge"] = json!(1);
+    }
+    json!({ "op": "alerts.hello", "d": d })
   }
 
   /// These and the ones kept outside the app, each once, the newest `MOST`.
@@ -519,33 +529,39 @@ impl Events {
     }
   }
 
-  pub async fn stop(&self) {
-    let tries = self.halt().await;
+  pub async fn stop(&self, home: &Home) {
+    self.end(|| waits::heard(home, Said::LineOver)).await;
+  }
+
+  async fn end(&self, over: impl FnOnce()) {
+    let tries = self.halt(over).await;
     // Free once the task is gone.
     tries.lock().await.stand.clear();
   }
 
-  /// Ends the stream or the wait for it, not the tries.
-  async fn halt(&self) -> Arc<Mutex<Tries>> {
+  /// Ends the stream or the wait for it, not the tries. `over` hears that the line is gone: what the hub said on it holds no more.
+  async fn halt(&self, over: impl FnOnce()) -> Arc<Mutex<Tries>> {
     let mut inner = self.0.lock().await;
     if let Some(task) = inner.task.take() {
       task.abort();
       inner.outage.add(None);
     }
-    (inner.outbox, inner.asks, inner.doubt) = (None, None, None);
-    inner.connected = false;
-    inner.tries.clone()
+    inner.over();
+    let tries = inner.tries.clone();
+    drop(inner);
+    over();
+    tries
   }
 
   pub async fn start(&self, home: Home, hub: Arc<Hub>) {
-    self.stop().await;
+    self.stop(&home).await;
     self.wanted().await;
     self.go_on(home, hub).await;
   }
 
   /// `start` for the same hub over new connections: a try that stands goes on, as it may be the one that gets through.
   pub async fn go_on(&self, home: Home, hub: Arc<Hub>) {
-    self.halt().await;
+    self.halt(|| waits::heard(&home, Said::LineOver)).await;
     let events = self.clone();
     let task = tauri::async_runtime::spawn(async move {
       tokio::select! {
@@ -656,6 +672,7 @@ impl Events {
         }
         (connected, made, restarting)
       };
+      waits::heard(&home, Said::LineOver);
       // The line under it died, and what the page asks went over the same one: those connections go too. Kept, they took each
       // new request and never answered, while the stream was long there again and said that all is well. This ends
       // this task with a new one; where nothing is to be renewed the tries go on here.
@@ -794,7 +811,7 @@ impl Events {
     let kept = Vec::new();
     {
       let mut inner = self.0.lock().await;
-      let _ = tx.send(json!({ "op": "alerts.hello", "d": { "v": 1, "shown": inner.shown.with(kept) } }).to_string());
+      let _ = tx.send(inner.shown.hello(kept).to_string());
       (inner.outbox, inner.asks, inner.doubt) = (Some(tx), Some(ask), Some(doubt.clone()));
       inner.patience = patience(took);
     }
@@ -925,6 +942,13 @@ impl Events {
       #[cfg(target_os = "ios")]
       crate::taken_back::say_soon(home);
     }
+    if kind == "BADGE" {
+      drop(inner);
+      if let Some(count) = frame.pointer("/d/count").and_then(Value::as_u64) {
+        waits::heard(home, Said::Hub(count.min(1_000_000) as u32));
+      }
+      return;
+    }
     if kind == "NOTIFY" {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);
       let id = d.get("alert_id").and_then(Value::as_str).filter(|id| !id.is_empty());
@@ -938,7 +962,7 @@ impl Events {
         None => true,
       };
       if new {
-        crate::hubs::alerted(home);
+        waits::heard(home, Said::Alert);
         #[cfg(not(desktop))]
         if shows {
           notify(home, d);
@@ -1816,7 +1840,7 @@ mod tests {
     assert_eq!(far.stream().await, 0);
     // Signed out, the app holds none.
     events.0.lock().await.tries.lock().await.stand.push(far.begin());
-    events.stop().await;
+    events.end(|| ()).await;
     assert!(events.0.lock().await.tries.lock().await.stand.is_empty());
   }
 
@@ -1912,6 +1936,15 @@ mod tests {
     assert_eq!(inner.over(), (false, false));
   }
 
+  #[tokio::test]
+  async fn a_line_ended_for_new_connections_is_said_to_be_over_as_one_that_ended_itself() {
+    let events = Events::default();
+    events.0.lock().await.outbox = Some(super::mpsc::unbounded_channel().0);
+    let mut over = None;
+    events.halt(|| over = Some(events.0.try_lock().is_ok_and(|inner| inner.outbox.is_none()))).await;
+    assert_eq!(over, Some(true));
+  }
+
   #[test]
   fn an_outage_is_told_once_and_only_when_it_took_more_than_three_tries_or_the_line_had_died_unheard() {
     let mut outage = Outage::default();
@@ -1993,6 +2026,24 @@ mod tests {
     assert!(!inner.reads(&alert));
     (inner.away, inner.page) = (false, None);
     assert!(!inner.reads(&alert));
+  }
+
+  #[test]
+  fn what_the_page_says_with_its_focus_goes_on_as_it_is_also_once_the_page_is_gone() {
+    let said = json!({ "channel_id": "123", "visible": true, "front": true, "waits": { "mentions": 2, "new": [1] }, "later": "x" });
+    let mut inner = Inner { focus: Some(said.clone()), page: Some(tauri::ipc::Channel::new(|_| Ok(()))), ..Default::default() };
+    assert_eq!(inner.focus(), said);
+    let mut unseen = said;
+    unseen["visible"] = json!(false);
+    (inner.page, inner.hidden) = (None, true);
+    assert_eq!(inner.focus(), unseen);
+  }
+
+  #[test]
+  fn a_computers_app_asks_for_the_hubs_number() {
+    let mut shown = Shown::default();
+    shown.add("a");
+    assert_eq!(shown.hello(Vec::new()), json!({ "op": "alerts.hello", "d": { "v": 1, "shown": ["a"], "badge": 1 } }));
   }
 
   #[test]
