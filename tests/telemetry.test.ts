@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, OPEN_STATES, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
+import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, OPEN_STATES, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -117,6 +117,12 @@ test('a film keeps where it ran and the known numbers of it, and never which', (
   const t = Date.now(), took = { first: 420, clock: 14000, film: 5750, shown: 840, dropped: 610, waits: 3, waited: 900, others: 1, talk: 120000 }
   for (const s of FILM_PLACES) expect(cleanEvent({ k: 'film', t, m: 5, v: 'thread', s, ms: 3, took: { ...took, session: 4, name: 'a.mp4' }, n: 'div.video-attachment > video', x: 0.5, text: 'a.mp4', id: '1400000000000000123' }), s).toEqual({ k: 'film', t, m: 5, v: 'thread', s, took })
   expect(cleanEvent({ k: 'film', t, m: 5, s: 'a.mp4', took: { first: -1, shown: 'many' } })).toEqual({ k: 'film', t, m: 5 })
+})
+
+test('a tap that came to nothing keeps its control and why, and never what it was for', () => {
+  const t = Date.now(), n = 'div.composer > button.send'
+  for (const s of DEAD_STATES) expect(cleanEvent({ k: 'dead-tap', t, m: 5, v: 'thread', n, s, ms: 80, c: 1, x: 0.5, text: 'hello', id: '1400000000000000123' }, new Set(['composer', 'send']))).toEqual({ k: 'dead-tap', t, m: 5, v: 'thread', n, s, ms: 80, c: 1 })
+  expect(cleanEvent({ k: 'dead-tap', t, m: 5, s: 'hello', ms: 80 })).toEqual({ k: 'dead-tap', t, m: 5, ms: 80 })
 })
 
 test('older messages keep how long he waited and how they went in, and never where', () => {

@@ -101,6 +101,12 @@ and is never sent anywhere else.
   the page's own beginning to the frame with the lists and the messages of the place he left, and `s`, `kept` where both were the
   device's own or `hub` where the hub was waited for. What the app does before its page begins is not in it. None where he
   signed in first, or went elsewhere meanwhile.
+- **Taps that came to nothing:** a tap on a control that the browser did not press is one event `dead-tap`
+  (`web/src/dead-taps.ts`), kept as the finger came down: `n`, the control, `ms`, how long the finger was down, `c`, 1 where the
+  app pressed it after all, and `s`, why: it had `moved`, was `covered`, `gone`, `anew` (gone, with its like in its place), `off`
+  (disabled) or `leaving`, the tap stopped a gliding list (`glide`), or it stood there all the time (`lost`). A tap that hit no
+  control and is followed within 1.5 s by one on a control at most 44 px away is one with `s` `beside`: `ms` between the two and
+  `c`, how many px off. A tap that was pressed leaves none.
 - **How a film ran:** each stretch he plays of a film with controls is one event `film` (`web/src/film-watch.ts`), at the
   press on Play; one that runs longer than 30 s is told in parts. `s` is where (`chat`, `viewer`, or `panel` for the
   Workspace), and `took` holds numbers: `first`, the ms from Play until it ran (left out where it never did, and in later
