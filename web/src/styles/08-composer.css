@@ -468,6 +468,14 @@
   color: var(--text);
   z-index: var(--z-snackbar);
 }
+/* What failed: in the chat its own error (error-note.css), elsewhere the red pill (53-offline-skeleton-gaps.css). */
+.snackbar.bad {
+  --card-bg: color-mix(in srgb, var(--danger) 9%, var(--bg-3));
+  padding-left: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-line, var(--line-raised));
+  border-radius: var(--r-card);
+}
 /* A chat's foot only lends its place (notices.tsx). */
 .notice-slot { display: contents; }
 /* With no chat on screen, or a layer over it: on the head bar and not on the page's words, above the sheet, dialog
@@ -483,6 +491,22 @@
   z-index: var(--z-said);
 }
 .snackbar.over-layer, .said-head .snackbar { padding-block: 4px; min-height: 40px; box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float); }
+.snackbar.over-layer.bad {
+  width: max-content;
+  max-width: calc(100% - 64px);
+  min-width: 0;
+  margin-inline: auto;
+  padding: 0 0 0 12px;
+  gap: 8px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--danger-fill);
+  box-shadow: none;
+  color: #fff;
+  font: 600 13px/18px var(--font);
+}
+.snackbar.over-layer.bad :is(svg, button) { color: inherit; }
+.snackbar.over-layer.bad .snackbar-action { text-decoration: underline; text-underline-offset: 2px; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .snackbar.over-layer, .said-head {
     top: calc(max(var(--window-top, 0px), var(--screen-top)) + 4px);

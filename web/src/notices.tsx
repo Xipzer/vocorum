@@ -3,12 +3,14 @@
 // What is done, with nothing to press, is the pill on the head bar; a tap puts it away. A failure, or what offers
 // something to press, stands over the message box of the chat on screen, which gives it room as it gives a reply's
 // bar; else on the head bar, over whatever page, list or sheet he is on, with Back beside it on a phone. A failure
-// looks like one, is announced as one, and has a Dismiss. Each goes as it came.
+// is announced as one and has a Dismiss: over the message box it is the chat's own error with its red bar (ErrorNote.tsx),
+// on the head bar the red pill (ErrorPill.tsx). Each goes as it came.
 // What is done to a row of a panel or page (dismissed, with Undo) is said there, by PanelNotice, on room of its own at
 // the foot: the list ends above it.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { ErrorPill } from './ErrorPill.tsx'
 import { Icon } from './icons.tsx'
 import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
@@ -167,10 +169,10 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
     return () => { changes.disconnect(); sizes.disconnect(); foot.style.removeProperty('--notice-room'); foot.style.removeProperty('--notice-keep') }
   }, [])
   return (
-    <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
+    <div ref={ref} className={`snackbar${notice.bad ? ' bad' : ' ok'}${head ? ' over-layer' : ''}`} data-edge={notice.bad && !head ? 'failed' : undefined} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
-      {!notice.going && !notice.plain && <Icon name={notice.bad ? 'error' : 'check'} size={18} />}
+      {!notice.going && !notice.plain && <Icon name={!notice.bad ? 'check' : head ? 'error' : 'warn'} size={notice.bad ? 16 : 18} />}
       <span>{notice.going ? <WaitLine>{notice.text}</WaitLine> : notice.text}</span>
       {[notice.action, notice.also].map((a) => a && <button key={a.label} className="link-button snackbar-action" onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
       {notice.bad && (
@@ -184,9 +186,10 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
 
 /** What was done to a row here, with Undo: the last child of the panel or page, under its list. `offer`: useOffer's. */
 export function PanelNotice({ text, bad, undo, busy, offer }: { text: string; bad?: boolean; undo?: () => void; busy?: boolean; offer: object }) {
+  if (bad) return <ErrorPill>{text}</ErrorPill>
   return (
-    <div className={`snackbar cm-toast${bad ? '' : ' ok'}`} {...focusHome} {...offer} data-row-action="" role={bad ? 'alert' : 'status'}>
-      <Icon name={bad ? 'error' : 'check'} size={18} />
+    <div className="snackbar cm-toast ok" {...focusHome} {...offer} data-row-action="" role="status">
+      <Icon name="check" size={18} />
       <span>{text}</span>
       {undo && <button className="link-button snackbar-action" disabled={busy} onClick={undo}>Undo</button>}
     </div>
