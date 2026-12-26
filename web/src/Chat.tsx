@@ -1373,11 +1373,16 @@ const MessageItem = memo(function MessageItem({
     try { return reactions.read() } catch { return [] }
   })
   // The answer: whether the hub refused it.
-  const changeReaction = async (action: Promise<unknown>): Promise<boolean> => {
-    let refused = false
-    try { await action } catch (e) { refused = e instanceof ApiError && e.status >= 400 && e.status < 500; onError(e) }
-    try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
-    return refused
+  const changeReaction = async (action: Promise<unknown>, emoji?: string): Promise<boolean> => {
+    let failed: unknown = null
+    try { await action } catch (e) { failed = e }
+    try {
+      const kept = reactions.read()
+      setPendingReactions(kept)
+      // One that can go again says so itself, under the message.
+      if (failed && !kept.some((r) => r.emoji === emoji)) onError(failed)
+    } catch { onError('Could not read reactions on this device.') }
+    return failed instanceof ApiError && failed.status >= 400 && failed.status < 500
   }
   const react = (emoji: string, on: boolean, retry?: string) => {
     const n = ++presses.current
@@ -1388,7 +1393,7 @@ const MessageItem = memo(function MessageItem({
     const sent = reactions.send(emoji, on, retry)
     // The hub's news of it comes by another way, may be the later one, and never comes when it was so already.
     sent.then((took) => { if (took) store.reacted(channelId, message.id, emoji, on); mine((all) => ({ ...all, [emoji]: { on, n, answered: true } })); setTimeout(drop, 3_000) }, drop)
-    return changeReaction(sent)
+    return changeReaction(sent, emoji)
   }
   const toggle = (emoji: string) => { haptic('light'); return react(emoji, !mineOn(emoji)) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
@@ -1888,12 +1893,12 @@ const MessageItem = memo(function MessageItem({
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} posted={posted} onFirstOpened={pickerOpened} />}
         </Answers></NoAnswerScope></Folded>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
-        {pendingReactions.map(({ emoji, on, nonce }) => (
-          <div key={nonce} className="send-waiting" role="status">
-            {mineIn(message.reactions_summary, emoji) === on ? `Reaction ${emoji} already ${on ? 'added' : 'removed'}` : <button className="link-button" onClick={() => void react(emoji, on, nonce)}>Retry {on ? 'adding' : 'removing'} {emoji}</button>}
-            <button className="link-button" onClick={() => void changeReaction(reactions.forget(nonce))}>Dismiss</button>
-          </div>
-        ))}
+        {pendingReactions.map(({ emoji, on, nonce }) => {
+          const drop = () => void changeReaction(reactions.forget(nonce))
+          return mineIn(message.reactions_summary, emoji) === on
+            ? <div key={nonce} className="send-waiting" role="status">Reaction {emoji} already {on ? 'added' : 'removed'} <button className="link-button" onClick={drop}>Dismiss</button></div>
+            : <ErrorNote key={nonce} className="reaction-failed" retry={() => void react(emoji, on, nonce)} onDismiss={drop}>{emoji} was not {on ? 'added' : 'removed'}.</ErrorNote>
+        })}
         {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
         {goesUp && <UploadingState message={message} />}
         {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
