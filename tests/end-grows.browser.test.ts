@@ -15,7 +15,7 @@ const HELD = `(() => {
   window.moves = []
   Element.prototype.animate = function (frames, clock) {
     const run = animate.call(this, frames, clock)
-    const row = this.closest('.chat-history') && Array.isArray(frames) && frames[0].translate
+    const row = this.closest('.chat-history') && !this.matches('.reaction') && Array.isArray(frames) && frames[0].translate
     if (row || (this.closest('.chat-foot') && Array.isArray(frames) && (frames[0].height || frames[0].marginTop || frames[0].marginBottom || frames[0].paddingTop))) { run.pause(); window.moves.push(run) }
     return run
   }

@@ -163,6 +163,8 @@ export class Following {
     if (lost <= put + 1) this.scroll(el, this.at)
   }
   private his = 0
+  // It was a press: what is left of it is no way of the list.
+  private press = false
   private wheel: false | 'armed' | 'moving' = false
   private panEnded = false
   /** The glide was ended at the list's top for a page that is here (ranOut). */
@@ -208,6 +210,7 @@ export class Following {
     this.held = down
     this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0, from: this.pane?.scrollTop ?? 0 } : null
     this.touched()
+    this.press = true
     if (!down) this.pending?.check()
     if (!down && this.pane) this.lifted(this.pane)
     if (!down && this.state === 'free') this.takeRoom()
@@ -277,6 +280,10 @@ export class Following {
   handOn() {
     return this.held || performance.now() < this.his || Boolean(this.coasting && this.fling)
   }
+  /** His hand moves the list, or holds it, or it still goes on from there. A press that is over is none of these. */
+  get moves() {
+    return this.held || ((!this.press || this.coasting) && this.handOn())
+  }
   /** `sent`: the system runs the list to its top now. A write on the way would stop it there. */
   nudge(wheel = false, sent = false) {
     this.takeRoom(sent)
@@ -286,6 +293,7 @@ export class Following {
     if (!this.rising?.waits) this.risen()
     if (wheel) this.coasting = false
     this.panEnded = false
+    this.press = false
     this.wheel = wheel && (this.wheel === 'moving' && this.handOn() ? 'moving' : 'armed')
     this.his = performance.now() + MOMENT
     // His hand again (a wheel, a key, a finger; a scroll that carries one of them on): no longer Jump to present's.
@@ -488,22 +496,22 @@ export class Following {
   }
   /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.
    *  `beside`: what else goes with it. */
-  rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined) {
+  rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined): boolean {
     const rows = el.firstElementChild
     if (this.rising?.waits) this.risen()
-    if (Math.abs(by) < 1 || this.state !== 'end' || fromEnd(el) > 1 || this.handOn() || this.reading(el) || !(rows instanceof HTMLElement)) return
-    if (reducedMotion() || document.visibilityState !== 'visible' || el.closest('[aria-hidden="true"], [data-covered]') || unfolding(el)) return
+    if (Math.abs(by) < 1 || this.state !== 'end' || fromEnd(el) > 1 || this.moves || this.reading(el) || !(rows instanceof HTMLElement)) return false
+    if (reducedMotion() || document.visibilityState !== 'visible' || el.closest('[aria-hidden="true"], [data-covered]') || unfolding(el)) return false
     const left = this.lowered
     this.risen()
     const over = this.lift?.px ?? 0, most = (el.clientHeight - over) / 2, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
-    if (Math.abs(way) < 1) return
+    if (Math.abs(way) < 1) return false
     const moves: Element[] = []
     for (let row = rows.lastElementChild; row; row = row.previousElementSibling) {
       const box = row.getBoundingClientRect()
       if (box.bottom < view.top + over - Math.max(way, 0)) break
       moves.push(row)
     }
-    if (!moves.length) return
+    if (!moves.length) return false
     // Rows drawn past the list's end would make the list longer: they are cut there, or at the card of a job under them.
     const under = rows.nextElementSibling, room = !under || under.matches('.status-room') ? Math.max(0, Math.floor(view.bottom - rows.getBoundingClientRect().bottom)) : 0
     rows.style.overflowY = 'clip'
@@ -523,6 +531,7 @@ export class Following {
     }
     runs[0]!.onfinish = end
     this.rising = { by: way, runs, end }
+    return true
   }
   /** It stands in its place from now on: something is about to measure the rows. */
   risen() {

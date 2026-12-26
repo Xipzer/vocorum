@@ -122,6 +122,13 @@
   max-width: none;
   max-height: none;
 }
+/* One whose size nobody told keeps this room: the card was as wide and tall as it turned out to be. */
+.embed-media .media-cell.single:not([style], .failed) .media-open > img {
+  width: 400px;
+  aspect-ratio: 16 / 9;
+  object-fit: scale-down;
+  object-position: 0 0;
+}
 .embed-media .media-cell.single .media-open img {
   max-width: min(400px, 100%);
   max-height: 300px;
@@ -662,6 +669,9 @@ button.file-link {
 .text-file-toggle svg {
   transition: rotate var(--t-fast);
 }
+/* It comes once the file is read, and the name beside it makes room. */
+:where(html:not([data-motion='reduce'])) .text-file-toggle { animation: file-toggle var(--move) var(--ease-out); }
+@keyframes file-toggle { from { margin-left: -48px; opacity: 0; } }
 .text-file.open .text-file-toggle svg {
   rotate: 180deg;
 }

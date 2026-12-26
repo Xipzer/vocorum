@@ -26,8 +26,9 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
   const bars = () => [...foot.querySelectorAll<HTMLElement>('.composer textarea')].reduce((left, el) => left - el.offsetHeight, foot.offsetHeight)
   const counts = (n: Node): n is HTMLElement => n instanceof HTMLElement && !n.matches(APART)
   // As last drawn: all of it, and each bar by itself.
-  let stood = 0, tall = new Map<Element, number>()
+  let stood = 0, high = 0, tall = new Map<Element, number>()
   const note = () => {
+    high = foot.offsetHeight
     stood = bars()
     tall = new Map([...foot.querySelectorAll(':scope > .footer > *, .composer-box > *')].filter(counts).map((el) => [el, el.offsetHeight]))
   }
@@ -63,7 +64,22 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
     }
     requestAnimationFrame(() => { el.style.height = el.style.marginTop = '' })
   }
+  // What stands over the box, and the chat with it, goes from the height the foot had to the one it has.
+  const lift = (from: number, to: number) => {
+    const dock = foot.querySelector<HTMLElement>(':scope > .jump-dock.bottom')
+    if (!dock || Math.abs(to - from) < 1) return
+    const base = room(), start = `${base + from - to}px`
+    dock.style.marginBottom = start
+    run(dock, [{ marginBottom: start }, {}], false)
+    requestAnimationFrame(() => { dock.style.marginBottom = '' })
+    placed()
+  }
   const changes = new MutationObserver((records) => {
+    // The bar of picked messages takes the place of the whole foot, or gives it back: nearly as tall as it.
+    if (records.some((r) => r.target === foot && [...r.addedNodes, ...r.removedNodes].some((n) => n instanceof Element && n.matches('.selection-dock')))) {
+      if (!reducedMotion() && glides()) lift(high, foot.offsetHeight)
+      return
+    }
     let came: HTMLElement[] = [], gone: HTMLElement[] = [], from: Element | null = null
     const turned = new Map<HTMLElement, boolean>()
     for (const r of records) {
@@ -112,18 +128,14 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, placed: () =
     }
     placed()
   })
-  changes.observe(foot, { childList: true, subtree: true })
-  // A notice stands over the box, and the chat ends above it (notices.tsx): that room comes and goes the same way.
   const room = () => parseFloat(foot.style.getPropertyValue('--notice-keep')) || 0
   let kept = room()
+  changes.observe(foot, { childList: true, subtree: true })
+  // A notice stands over the box, and the chat ends above it (notices.tsx): that room comes and goes the same way.
   const notices = new MutationObserver(() => {
-    const was = kept, dock = foot.querySelector<HTMLElement>(':scope > .jump-dock.bottom')
+    const was = kept
     kept = room()
-    if (kept === was || !dock || reducedMotion() || !glides()) return
-    dock.style.marginBottom = `${was}px`
-    run(dock, [{ marginBottom: `${was}px` }, {}], false)
-    requestAnimationFrame(() => { dock.style.marginBottom = '' })
-    placed()
+    if (kept !== was && !reducedMotion() && glides()) lift(was, kept)
   })
   notices.observe(foot, { attributes: true, attributeFilter: ['style'] })
   // A button in it that is still on its way stays under the finger that has come down on it.

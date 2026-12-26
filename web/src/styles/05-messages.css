@@ -278,6 +278,8 @@
   translate: 0 -100%;
   pointer-events: none;
 }
+/* While its rows go to a new place (rows-go.ts) none of them is drawn past its end. */
+.chat-history > [data-goes] { overflow-y: clip; }
 /* A card that folds to its first line: its outline and ground are a layer of their own, which goes along (unfold.ts). */
 .fold-frame {
   position: relative;

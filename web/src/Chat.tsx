@@ -69,6 +69,8 @@ import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName,
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headDay, headTime, lineWords, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { footGrows } from './foot-grows.ts'
+import { RowsGo } from './rows-go.ts'
+import { useSlides } from './slides.ts'
 import { Following, fromEnd, isEnd, listTop, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
 import { useHeldRows } from './held-rows.ts'
@@ -1342,6 +1344,7 @@ const MessageItem = memo(function MessageItem({
   // What he pressed is shown at once, as Discord's, until the hub has said the same; the next press is about what he sees.
   const [pressed, setPressed] = useState(NOT_PRESSED), presses = useRef(0)
   const reactionsShown = useMemo(() => withPressed(message.reactions_summary, pressed), [message.reactions_summary, pressed])
+  const [pills] = useSlides<HTMLDivElement>(reactionsShown)
   const mineOn = (emoji: string) => mineIn(reactionsShown, emoji)
   useEffect(() => {
     if (pressed === NOT_PRESSED) return
@@ -1376,9 +1379,13 @@ const MessageItem = memo(function MessageItem({
   const mayReact = !reads && can(P.ADD_REACTIONS, channelId)
   const pinOk = !reads && (can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId))
   const bookmarked = useStore(() => store.isBookmarked(message.id))
+  const [quicks, noteQuicks] = useSlides<HTMLDivElement>(bookmarked)
   // Deleted, and the hub has not answered yet.
   const [going, setGoing] = useState(false)
-  const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch(onError)
+  const toggleBookmark = () => {
+    noteQuicks()
+    void store.toggleBookmark(channelId, message.id).catch(onError)
+  }
   const name = authorName(bots, message.author, writerMachine(message.author, botName))
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
   // type 1 references are forwards; the original rides along as a snapshot.
@@ -1877,7 +1884,7 @@ const MessageItem = memo(function MessageItem({
         {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void orNotDone(api.dismissReply(channelId, message.id), 'Not dismissed.').then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
-          <div className="reactions" {...focusHome}>
+          <div ref={pills} className="reactions" {...focusHome}>
             {reactionsShown.map((r) => (
               <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} still={!mayReact && (reads || !r.me)} />
             ))}
@@ -1906,7 +1913,7 @@ const MessageItem = memo(function MessageItem({
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         </>}
         {(mine || canManage) && <button className="danger" onClick={quickDelete} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
-      </div> : hot && !privateReply && !message.local && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
+      </div> : hot && !privateReply && !message.local && editing === null && <div ref={quicks} className="message-actions" role="toolbar" aria-label="Message actions">
         {mayReact && quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
             <Emoji emoji={emoji} />
@@ -3153,6 +3160,8 @@ export function Chat({
       && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k)) parts.add(effect.target)
     return [...parts].filter((part) => { for (let e = part.parentElement; e && e !== el; e = e.parentElement) if (parts.has(e)) return false; return true })
   }
+  // Something among the rows, wherever, is on its way to another height by itself.
+  const heights = (rows: HTMLElement) => rows.getAnimations({ subtree: true }).some(({ effect }) => effect instanceof KeyframeEffect && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k))
   // The end of the chat has moved, by something that came or went whole, an agent's next step too: the rows go there. What
   // is on a way of its own is taken off, and what the foot takes or gives is the foot's own way (foot-grows.ts).
   const goes = (el: HTMLElement) => {
@@ -3166,11 +3175,23 @@ export function Chat({
     if (now.some((part) => !were.has(part))) return
     for (const [part, height] of were) if (part.isConnected) by -= part.offsetHeight - height
     // Two heights rounded to a pixel each.
-    if (Math.abs(by) > (were.size ? 1 : 0)) follow.rise(el, by, fadeUnder(el))
+    if (Math.abs(by) > (were.size ? 1 : 0) && follow.rise(el, by, fadeUnder(el))) rose.current = by
   }
+  const rose = useRef(0)
+  // Whose words are being written on: a message grows with them at once, line by line, and all of the chat with it.
+  const written = useRef(new Set<string>())
+  const wordsOf = useRef(new Map<string, Message>())
+  const go = useRef<RowsGo | undefined>(undefined)
+  const fit = useRef(() => {})
   const lastWords = useRef<{ id: string; text: string } | undefined>(undefined)
   const openedAt = useRef(0)
   useLayoutEffect(() => {
+    const had = wordsOf.current
+    wordsOf.current = new Map(entry?.list.map((m) => [m.id, m]))
+    for (const m of entry?.list ?? []) {
+      const was = had.get(m.id)
+      if (was && was !== m && was.content !== m.content && m.author.id !== state.me.id && !started.current.has((m.interaction_metadata ?? m.interaction)?.id ?? '')) written.current.add(m.id)
+    }
     const before = renderedTail.current
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
     const el = scroller.current
@@ -3188,7 +3209,7 @@ export function Chat({
     // a command or click from it, also bring a reader who scrolled up straight to the bottom:
     // not while his hand or his fling has the list (a file confirmed, an answer streaming in,
     // as he flings up to read): that is his, and he is followed again once back at the end.
-    if (((entry?.sent && entry.sent !== lastSent.current) || answer) && !follow.reading(el)) {
+    if (((entry?.sent && entry.sent !== lastSent.current) || (answer && !atNewest)) && !follow.reading(el)) {
       place.current = undefined
       left()
       follow.stop(el)
@@ -3226,7 +3247,7 @@ export function Chat({
       const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
       const news = snowflakeGt(now.id, before.id)
       if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
-        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!)))) goes(el)
+        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || answer))) goes(el)
     }
     noteLast(el, page)
     measure(el)
@@ -3461,6 +3482,7 @@ export function Chat({
     lift.current()
     // A second finger interrupts the drag. Its lift can go to another row.
     if (touch && touch.touches.length !== 1) return
+    go.current?.hold(true)
     follow.hold(true, touch?.currentTarget.contains(touch.target as Node) ? touch.touches[0] : undefined)
     const up = () => lift.current()
     const offs = touch
@@ -3470,6 +3492,7 @@ export function Chat({
       for (const off of offs) off()
       lift.current = () => {}
       follow.hold(false)
+      go.current?.hold(false)
     }
   }
   useEffect(() => () => lift.current(), [])
@@ -3533,8 +3556,9 @@ export function Chat({
     if (!el || !inner) return
     const unbind = follow.bind(el)
     openedAt.current = performance.now()
+    const going = go.current = new RowsGo(el, inner)
     const foot = el.parentElement!.querySelector<HTMLElement>(':scope > .chat-foot')
-    const grown = foot && footGrows(foot, () => follow.state === 'end' && performance.now() - openedAt.current > OPENING_MS && !document.hidden && !el.closest('[aria-hidden="true"], [data-covered]'), () => follow.keep(el))
+    const grown = foot && footGrows(foot, () => (follow.state === 'end' || (follow.state === 'free' && !follow.moves)) && performance.now() - openedAt.current > OPENING_MS && !document.hidden && !el.closest('[aria-hidden="true"], [data-covered]'), () => follow.keep(el))
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
     underLine(el)
     noteReader(el)
@@ -3544,6 +3568,7 @@ export function Chat({
     const folds = foldsIn(el, {
       still: () => {
         follow.risen()
+        going.stop()
         return typeof follow.state !== 'object' && !el.dataset['prepending']
       },
       placed: (up) => {
@@ -3555,6 +3580,7 @@ export function Chat({
         noteReader(el)
         noteStood(el)
         noteLast(el)
+        going.stands()
         heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
       },
       settled: () => fitted(),
@@ -3572,11 +3598,25 @@ export function Chat({
       if (whole) goes(el)
       noteLast(el)
       underLine(el)
+      // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his.
+      const words = [...written.current], risen = rose.current
+      written.current.clear()
+      rose.current = 0
+      const own = performance.now() - openedAt.current <= OPENING_MS || typed || typeof follow.state === 'object' || follow.moves || el.dataset['prepending'] || travellingList(el)
+        || words.some((id) => el.querySelector(`#m-${CSS.escape(id)}`)) || heights(inner)
+      if (own) {
+        going.stop()
+        going.stands()
+      } else going.go(follow.state === 'end' ? risen : null)
     }
+    fit.current = () => { if (going.tall === inner.offsetHeight) fitted() }
+    let typed = false
+    const types = () => { typed = true; requestAnimationFrame(() => requestAnimationFrame(() => { typed = false })) }
+    inner.addEventListener('input', types, true)
     const observer = new ResizeObserver(fitted)
     observer.observe(inner)
     observer.observe(el)
-    return () => { folds(); grown?.(); unbind(); observer.disconnect() }
+    return () => { folds(); grown?.(); unbind(); observer.disconnect(); inner.removeEventListener('input', types, true); going.gone() }
   }, [])
   // The pane's height changed (the keyboard or the + sheet came or went, the box grew): what he was
   // reading stays in view, as on Discord. At the end it stays at the end; scrolled up, the same
@@ -3634,6 +3674,7 @@ export function Chat({
   // the row at the line: what his press brings (words under a button, the answer drawn in) changes that
   // message, and it is the one his eyes are on (reviewer, batch552 D1). Till his own scroll, or 10 s.
   const pressedRow = useRef<{ id: string; until: number } | null>(null)
+  const offBy = (row: Element) => go.current?.off(row) ?? 0
   const noteStood = (el: HTMLElement) => {
     if (unfolding(el)) return
     const rows = el.getElementsByClassName('message')
@@ -3657,13 +3698,13 @@ export function Chat({
     const held: Array<{ id: string; top: number }> = []
     for (const i of [lo, lo - 1, lo + 1, lo - 2]) {
       const row = rows[i], box = row?.getBoundingClientRect()
-      if (row?.id.startsWith('m-') && box!.top < Math.min(line, bottom) && box!.bottom > view && (!outline || box!.bottom <= bottom + 1)) held.push({ id: row.id, top: box!.top - view })
+      if (row?.id.startsWith('m-') && box!.top < Math.min(line, bottom) && box!.bottom > view && (!outline || box!.bottom <= bottom + 1)) held.push({ id: row.id, top: box!.top - view - offBy(row) })
     }
     const pressed = pressedRow.current
     if (pressed && (follow.reading(el) || performance.now() > pressed.until)) pressedRow.current = null
     else if (pressed) {
       const box = el.ownerDocument.getElementById(pressed.id)?.getBoundingClientRect()
-      if (box && box.bottom > view && box.top < bottom) held.unshift({ id: pressed.id, top: box.top - view })
+      if (box && box.bottom > view && box.top < bottom) held.unshift({ id: pressed.id, top: box.top - view - offBy(el.ownerDocument.getElementById(pressed.id)!) })
     }
     stood.current = { rows: held, scroll: el.scrollTop, width: el.clientWidth, height: el.clientHeight }
   }
@@ -3686,11 +3727,11 @@ export function Chat({
     for (const held of was.rows) {
       const row = el.ownerDocument.getElementById(held.id)
       if (!row || !el.contains(row)) continue
-      const shift = row.getBoundingClientRect().top - view - held.top + scrolled
+      const shift = row.getBoundingClientRect().top - offBy(row) - view - held.top + scrolled
       if (Math.abs(shift) < 1) return false
       // His wheel, trackpad or key within the moment: no write now (on iOS it would end his glide). What
       // the change moved is owed, and put back once his hand has gone (reviewer 1d, M1).
-      if (follow.handOn()) {
+      if (follow.moves) {
         owed.current = { px: (owed.current.runs === follow.runs ? owed.current.px : 0) + shift, runs: follow.runs }
         payLater(el)
         noteStood(el)
@@ -3723,7 +3764,7 @@ export function Chat({
   const pay = useRef((_el: HTMLDivElement) => {})
   pay.current = (el: HTMLDivElement) => {
     if (!owed.current.px) return
-    if (follow.handOn() && !follow.holding(el)) return payLater(el)
+    if (follow.moves && !follow.holding(el)) return payLater(el)
     const debt = takeShift(el)
     if (!debt || el.dataset['prepending']) return
     follow.scroll(el, el.scrollTop + debt)
@@ -4078,6 +4119,8 @@ export function Chat({
   const rowOf = (id: string) => rows.findIndex((item) => (item.kind === 'message' ? item.message.id === id : item.kind !== 'day' && item.messages.some((m) => m.id === id)))
   // The first new message's row, the row the New messages line stands above, and the one right above that line.
   const newAt = firstNew ? rowOf(firstNew) : -1
+  // The line goes to another message: the rows between change places, and no height tells of it.
+  useLayoutEffect(() => fit.current(), [firstNew])
   // A day that begins with it is new too: the line stands above its date.
   const lineAt = rows[newAt - 1]?.kind === 'day' && !gapBars.has(newAt - 1) ? newAt - 1 : newAt
   const readAt = lineAt - 1
@@ -4287,11 +4330,12 @@ export function Chat({
         onTouchStartCapture={handling('touchstart', (e) => { hold(e); stopGlide(e.target) })}
         onTouchMoveCapture={handling('touchmove', (e) => dragged(e.currentTarget, follow.moved(e.currentTarget, e.nativeEvent)))}
         onPointerDownCapture={(e) => {
-          if (e.pointerType === 'mouse') hold()
           if (e.pointerType !== 'touch') stopGlide(e.target)
           const row = (e.target as Element).closest?.('.message[id^="m-"]')
           pressedRow.current = row ? { id: row.id, until: performance.now() + 10_000 } : null
           if (row) noteStood(e.currentTarget)
+          // After that note: under a held button no row is the one he pressed.
+          if (e.pointerType === 'mouse') hold()
         }}
         onTouchStart={handling('touchstart', history.onTouchStart)}
         onTouchMove={handling('touchmove', history.onTouchMove)}
@@ -4320,6 +4364,7 @@ export function Chat({
           const el = e.currentTarget
           // Under his hand the hold is tried on the scroll too: a change in the same frame is seen only here.
           const note = stood.current
+          go.current?.scrolled()
           if (!rewrapped(el) && !resized(el, note) && follow.handOn()) steadied(el, note)
           const was = follow.state
           dragged(el, follow.scrolled(el))

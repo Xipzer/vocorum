@@ -14,7 +14,7 @@ const placed = (e: Element) => getComputedStyle(e).position === 'absolute'
 // What is moved by transform becomes the frame of all that is placed in it: the face, whose frame is its row, jumped into
 // the words for as long as its line moved. So a piece goes as one only if all that is placed in it has its frame in it too.
 const holds = (e: Element) => getComputedStyle(e).position !== 'static' || [...e.querySelectorAll<HTMLElement>('*')].every((c) => !c.offsetParent || e.contains(c.offsetParent) || !placed(c))
-const whole = (e: Element): Element[] => holds(e) ? [e] : [...e.children].flatMap(whole)
+export const whole = (e: Element): Element[] => holds(e) ? [e] : [...e.children].flatMap(whole)
 // Everything he sees on each side of `head`, as few and as large pieces as there are: its neighbours, its row's, the row's own.
 function around(head: Element, pane: Element, far: number, itself = true): Way {
   const own = head.nextElementSibling?.matches('.unfolds') ? head.nextElementSibling : null

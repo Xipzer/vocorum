@@ -63,10 +63,13 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
   const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true) } }
   let columns = document.querySelectorAll('.app > .side-panel').length
   let running = true, ledBefore: Element[] = [], drawnBefore: Element[] = []
-  // Read once the frame is done: what the page puts right as it hears of new sizes comes after a frame's own callbacks, and
-  // before it is drawn.
-  const after = new MessageChannel(), next = () => { requestAnimationFrame(() => after.port2.postMessage(0)) }
-  after.port1.onmessage = () => look()
+  // Read as the frame is drawn: after what the page puts right as it hears of new sizes (observers are told in the order they
+  // were made, and this one is made last), and before anything that comes after the frame. A press that lands between a frame
+  // and a message sent from it was read half done.
+  const next = () => { requestAnimationFrame(() => {
+    const last = new ResizeObserver(() => { last.disconnect(); look() })
+    last.observe(document.documentElement)
+  }) }
   const look = () => {
     if (!running) return
     // Not on the screen yet: a page waits for its styles before it draws anything.
