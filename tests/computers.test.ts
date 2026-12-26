@@ -13,8 +13,10 @@ test.skipIf(process.platform !== 'linux')('the app opens at once also where Open
   const before = process.env['PATH']
   const bin = path.join(t.paths.root, 'bin')
   fs.mkdirSync(bin)
-  fs.writeFileSync(path.join(bin, 'kimaki'), '#!/bin/sh\n', { mode: 0o755 })
-  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\nsleep 3\necho 2.0.0\n', { mode: 0o755 })
+  const kimaki = path.join(t.paths.root, 'kimaki/node_modules/kimaki/dist')
+  fs.mkdirSync(kimaki, { recursive: true })
+  fs.writeFileSync(path.join(kimaki, 'cli.js'), '')
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\nsleep 3\necho 2.6.6\n', { mode: 0o755 })
   try {
     const owner = await pairedDevice(t.hub)
     process.env['PATH'] = `${bin}:${before}`
