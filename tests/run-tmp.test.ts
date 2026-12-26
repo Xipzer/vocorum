@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, test } from 'vitest'
-import { sweepRuns } from './run-tmp.ts'
+import { expect, test, vi } from 'vitest'
+import { inMemory, sweepRuns } from './run-tmp.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const runs = (dir: string) => fs.readdirSync(dir).filter((name) => name.startsWith('vocorum-run-'))
@@ -39,6 +39,26 @@ test('a run has a temporary folder of its own, gone when it ends; a killed run\'
     expect(fs.existsSync(other)).toBe(false)
     expect(fs.existsSync(kept)).toBe(true)
   } finally { going.child.kill('SIGKILL') }
+})
+
+test.skipIf(process.platform !== 'linux')('a run keeps its files in memory where there is room and programs may run from it, and nobody named a folder', () => {
+  const file = (name: string, text: string) => { const at = path.join(os.tmpdir(), name); fs.writeFileSync(at, text); return at }
+  const mounts = (options: string) => file('mounts', `none /dev/shm tmpfs ${options} 0 0\n`), free = (kb: number) => file('meminfo', `MemTotal: 1 kB\nMemAvailable:   ${kb} kB\n`)
+  const much = 64 * 2 ** 20
+  const room = vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 2 ** 24, bsize: 4096 } as fs.StatsFs), may = vi.spyOn(fs, 'accessSync').mockReturnValue(undefined)
+  for (const name of ['TMPDIR', 'TMP', 'TEMP']) vi.stubEnv(name, undefined)
+  try {
+    expect(inMemory(mounts('rw,nosuid'), free(much))).toBe('/dev/shm')
+    expect(inMemory(mounts('rw,noexec'), free(much))).toBeNull()
+    expect(inMemory(mounts('rw,nosuid'), free(4 * 2 ** 20))).toBeNull()
+    expect(inMemory(file('mounts', 'none / ext4 rw 0 0\n'), free(much))).toBeNull()
+    room.mockReturnValue({ bavail: 2 ** 14, bsize: 4096 } as fs.StatsFs)
+    expect(inMemory(mounts('rw,nosuid'), free(much)), 'a container\'s').toBeNull()
+    room.mockReturnValue({ bavail: 2 ** 24, bsize: 4096 } as fs.StatsFs)
+    const at = mounts('rw,nosuid'), left = free(much)
+    vi.stubEnv('TMPDIR', '/somewhere')
+    expect(inMemory(at, left), 'a folder was named').toBeNull()
+  } finally { room.mockRestore(); may.mockRestore(); vi.unstubAllEnvs() }
 })
 
 test('no test names the system\'s temporary folder itself: it would be left there', () => {

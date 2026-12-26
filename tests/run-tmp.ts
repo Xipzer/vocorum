@@ -37,11 +37,26 @@ export function sweepRuns(base: string, now = Date.now()) {
   }
 }
 
+// In memory where there is room for it, unless the caller named a folder. A hub flushes each write, and nobody needs a
+// test's after it: on the disk these flushes were most of a run's time, and stood in the way of all else that writes there.
+const MEMORY = '/dev/shm', ROOM = 8 * 2 ** 30
+export function inMemory(mounts = '/proc/mounts', memory = '/proc/meminfo') {
+  if (process.platform !== 'linux' || ['TMPDIR', 'TMP', 'TEMP'].some((name) => process.env[name])) return null
+  try {
+    const mount = fs.readFileSync(mounts, 'utf8').split('\n').map((line) => line.split(' ')).findLast((m) => m[1] === MEMORY)
+    // Tests run programs from there. A container has 64 MB of it.
+    if (mount?.[2] !== 'tmpfs' || mount[3]!.split(',').includes('noexec')) return null
+    const { bavail, bsize } = fs.statfsSync(MEMORY), free = Number(/^MemAvailable: +(\d+)/m.exec(fs.readFileSync(memory, 'utf8'))![1]) * 1024
+    fs.accessSync(MEMORY, fs.constants.W_OK)
+    return Math.min(bavail * bsize, free) >= ROOM ? MEMORY : null
+  } catch { return null }
+}
+
 export function ownTmp() {
-  const base = os.tmpdir(), dir = path.join(base, `${PREFIX}${space()}-${process.pid}-${startOf(process.pid)}`)
+  const memory = inMemory(), base = memory ?? os.tmpdir(), dir = path.join(base, `${PREFIX}${space()}-${process.pid}-${startOf(process.pid)}`)
   // The config is read again in the same process (watch mode).
-  if (path.basename(base) === path.basename(dir)) return
-  sweepRuns(base)
+  if (path.basename(os.tmpdir()) === path.basename(dir)) return
+  for (const at of new Set([base, os.tmpdir()])) sweepRuns(at)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   for (const name of ['TMPDIR', 'TMP', 'TEMP']) process.env[name] = dir
   process.on('exit', () => remove(dir))
