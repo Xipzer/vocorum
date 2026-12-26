@@ -57,7 +57,7 @@ channel list on a phone.
 - You are notified when somebody mentions you, and when an agent needs you.
 - **Notification Settings** in the menu of a server, a channel or a thread changes that there.
 - On a phone they come only from the app on the Home Screen. Turn them on in **Settings, Notifications**.
-- Nothing is sent while you have Vocorum open in front of you on any device.
+- The device on which you have that chat open in front of you stays quiet. Your others still tell you.
 
 ## Your devices
 
@@ -91,7 +91,8 @@ them: in its admin console, the computer's menu, Share.
 
 From a terminal on the hub, `vocorum invite sam --name "Sam"` does all of it at once: a server called
 Friends, the link, and the steps for Tailscale. `vocorum access sam` shows what Sam can see, and
-`vocorum people remove sam` signs all of Sam's devices out.
+`vocorum people remove sam` signs all of Sam's devices out. Then remove the share in Tailscale too: until
+you do, Sam's devices still reach that computer.
 
 > Whoever can talk to an agent can run commands on its computer. It answers admins and people with the
 > role `kimaki`, and only you can give that role.

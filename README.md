@@ -172,8 +172,10 @@ window and the app stays beside the clock and still alerts you. It talks to your
 installs only updates that its publisher signed.
 
 To get it, open **Settings, Devices, Add a device** in the browser: it has the download, and
-signs the app in. On an iPhone or iPad, add the page to your Home Screen from Safari. There is an
-iPhone app too, but not in the App Store: you [build it yourself](apps/desktop/README.md#building) on a Mac.
+signs the app in. A new device loads it over a page without encryption of its own, so do that over
+Tailscale or WireGuard, not on an open network. On an iPhone or iPad, add the page to your Home
+Screen from Safari. There is an iPhone app too, but not in the App Store: you
+[build it yourself](apps/desktop/README.md#building) on a Mac.
 
 > Apple and Microsoft have not checked these apps yet, so Windows shows "unknown publisher" and
 > macOS blocks the first start. [What to press then](apps/desktop/README.md#known-limits).
