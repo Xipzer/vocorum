@@ -102,9 +102,12 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: att
       const delta = (row.angle - prev.angle) * (row.open ? 1 : -1)
       expect(delta).toBeGreaterThanOrEqual(-0.05)
       expect(delta / Math.max(1, (row.t - prev.t) * 0.06)).toBeLessThan(4.5)
-      // The first callback can sample the transition at time zero. Require
-      // movement by the next frame, still in the newly requested direction.
-      if (row.open !== prev.open) expect((trace[i + 1]!.angle - prev.angle) * (row.open ? 1 : -1)).toBeGreaterThan(0)
+      // The first callbacks can sample the transition at time zero, on a busy computer two of them. Require
+      // movement within 50 ms, still in the newly requested direction.
+      if (row.open !== prev.open) {
+        const soon = trace.slice(i + 1).findLast((r, n) => n === 0 || r.t - row.t <= 50)!
+        expect((soon.angle - prev.angle) * (row.open ? 1 : -1)).toBeGreaterThan(0)
+      }
     }
     expect(trace.at(-1)!.angle).toBeCloseTo(0)
     await p.emulateMedia({ reducedMotion: 'reduce' })

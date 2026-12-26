@@ -195,13 +195,19 @@ test.skipIf(!ready)('a message in another thread does not draw the app or the ch
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.sidebar .channel.unread', { hasText: 'Counted elsewhere' }).waitFor()
   await quiet()
-  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard('THREAD_COUNT') }
+  // Off the wire: the stall log names what is told together by its first alone.
+  const wire = await page.context().newCDPSession(page)
+  let told = 0
+  wire.on('Network.webSocketFrameReceived', (e) => { if (e.response.payloadData.includes('"THREAD_COUNT"')) told++ })
+  await wire.send('Network.enable')
+  const before = { app: await draws('app'), list: await draws('sidebar') }
   for (let i = 0; i < 3; i++) {
     await other.send(`Counted ${i}`)
     // One frame can tell several messages: each is waited for, so that three are told.
-    await expect.poll(async () => (await heard('THREAD_COUNT')) - before.heard).toBeGreaterThan(i)
+    await expect.poll(() => told).toBeGreaterThan(i)
   }
   await quiet()
+  await wire.detach()
   expect({ app: (await draws('app')) - before.app, list: (await draws('sidebar')) - before.list }).toEqual({ app: 0, list: 0 })
 }, 60_000)
 
