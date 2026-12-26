@@ -39,6 +39,8 @@ const DAY_MS = 24 * 60 * 60_000
 const SILENT_MS = 7 * DAY_MS
 // So soon after its start a thread's first question to another is what it was begun for.
 const ERRAND_MS = 10 * 60_000
+// And one that goes on for longer than this has work of its own.
+const ERRAND_LASTS_MS = 2 * 60 * 60_000
 // What was done in a thread longer ago does not count when it is looked for by its work.
 const WORK_DAYS = 60
 /** As long as a question waits for its answer at most. */
@@ -383,10 +385,11 @@ export class ThreadReading {
     await this.hub.store.db.execute({ sql: 'INSERT INTO thread_sends (by, chat, at, asked) VALUES (?, ?, ?, ?)', args: [by, chat, Date.now(), asked ? 1 : 0] })
   }
 
-  /** The threads that began with a question to another: which one that was. */
-  private async errands(): Promise<Map<string, string>> {
+  /** Of these threads the ones that began with a question to another, and ended soon after: which one that was. */
+  private async errands(threads: Channel[]): Promise<Map<string, string>> {
+    const born = (id: string) => snowflakeDate(id).getTime(), short = new Set(threads.filter((t) => !t.lastMessageId || born(t.lastMessageId) - born(t.id) < ERRAND_LASTS_MS).map((t) => t.id))
     const { rows } = await this.hub.store.db.execute('SELECT by, chat, min(at) AS at FROM thread_sends WHERE asked = 1 GROUP BY by')
-    return new Map(rows.flatMap((r) => (Number(r['at']) - snowflakeDate(String(r['by'])).getTime() < ERRAND_MS ? [[String(r['by']), String(r['chat'])] as const] : [])))
+    return new Map(rows.flatMap((r) => (short.has(String(r['by'])) && Number(r['at']) - born(String(r['by'])) < ERRAND_MS ? [[String(r['by']), String(r['chat'])] as const] : [])))
   }
 
   /** Both chats are this computer's own, so its bot writes there itself: whether its agent may, by the same two rules. Not
@@ -539,7 +542,7 @@ export class ThreadReading {
     const channels = new Map((await this.prisma.channel.findMany({ where: { id: { in: [...new Set(threads.flatMap((t) => t.parentId ?? []))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]))
     const home = chat.parentId
     const project = (parent: string | null) => (parent ? (channels.get(parent) ?? null) : null)
-    const errands = await this.errands()
+    const errands = await this.errands(threads)
     const candidates = threads.filter((t) => readers.length > 0 && !elsewhere && views.every((ids) => ids.has(t.id))).map((t) => {
       const { role_line, title_history } = this.hub.threadNames.fields(t.id, Boolean(t.archived))
       return {
