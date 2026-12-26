@@ -56,7 +56,7 @@ test('the newest signed manifest is offered byte for byte; one still waiting for
   publish(2, Buffer.from('bundle two'), { sign: false })
   const offered = await owner.json('/client/ui/manifest')
   // A signed bundle is there: an update reaches the desktop app as well.
-  const reach = { pages: true, apps: 'bundles', ui: { seq: 1, commit: 'c'.repeat(40) }, screens: 'out' }
+  const reach = { pages: true, apps: 'bundles', ui: { seq: 1, commit: 'c'.repeat(40), least: '0.3.0' }, screens: 'out' }
   expect((await owner.json('/client/hub/update')).reach).toEqual(reach)
   const spy = vi.spyOn(t.hub.uiBundles, 'latest')
   try {
@@ -83,7 +83,7 @@ test('the summary drops invalid identities and refreshes on publication', async 
   }
   publish(2, Buffer.from('two'))
   t.hub.uiBundles.look()
-  expect((await owner.json('/client/hub/update')).reach.ui).toEqual({ seq: 2, commit: 'c'.repeat(40) })
+  expect((await owner.json('/client/hub/update')).reach.ui).toEqual({ seq: 2, commit: 'c'.repeat(40), least: '0.3.0' })
 })
 
 test('the hub says whether the screens of the version it serves are out, on their way or not to come, and tells the devices soon', async () => {

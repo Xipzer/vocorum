@@ -18,7 +18,7 @@ test('the reason is found where it is known, and else by the step the update was
 })
 
 test('a reason names no file, command or path, and the log is told all of it', () => {
-  for (const why of ['backup', 'offline', 'pnpm', 'build', 'trial', 'start', 'oneWay', 'manager', 'busy', 'changed', 'stopped', 'other'] as const) {
+  for (const why of ['backup', 'offline', 'pnpm', 'build', 'trial', 'start', 'stuck', 'oneWay', 'manager', 'busy', 'changed', 'stopped', 'other'] as const) {
     expect(updateSaid(why)).toMatch(/\.$/)
     expect(updateSaid(why)).not.toMatch(/\/|\.(?:sh|log|ts|md|json)\b|\bgit\b|checkout|commit|exit|Error/)
   }

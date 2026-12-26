@@ -9,6 +9,7 @@ const SAID = {
   build: 'The new one could not be built on the hub’s computer. Try again, and if it fails again, ask your agent to look at it.',
   trial: 'The new one did not start on a copy of your data, so it was not put in. Try again later, or wait for the next one.',
   start: 'The new one did not run well, so the one before was put back. Try again later, or wait for the next one.',
+  stuck: 'The new one did not run well, and the one before needed help to start again. Ask your agent to look at it before you try again.',
   oneWay: 'There would have been no way back from the new one, so it was not put in. Wait for the next one.',
   manager: 'The hub’s computer did not let Vocorum restart. Restart that computer, then try again.',
   busy: 'Another update was still at work. Try again in a few minutes.',

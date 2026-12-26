@@ -430,7 +430,7 @@ export type HubUpdate = {
   // Where an update's new screens show: browser pages at once; the apps with their own next
   // update, or the next time they open when this hub serves signed UI bundles.
   // screens: whether those of the version it runs are out for the apps, on their way, or not to come. An older hub does not say.
-  reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string }; screens?: 'out' | 'coming' | 'none' }
+  reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string; /** The oldest app that can run it. */ least?: string }; screens?: 'out' | 'coming' | 'none' }
 }
 
 const LOST = "Can't reach the hub. Check the connection and try again."

@@ -55,7 +55,8 @@ const sum = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest(
 
 export class UiBundles {
   private newest = 0
-  private published: { seq: number; commit: string } | undefined
+  // least: the oldest app that can run it.
+  private published: { seq: number; commit: string; least?: string } | undefined
   // The page of the newest bundle and the one this hub serves, since when, by the sum of its index.html: that names the
   // files of its build.
   private page: string | null = null
@@ -148,7 +149,8 @@ export class UiBundles {
         try {
           const data = JSON.parse(manifest)
           if (data?.seq === seq && typeof data.commit === 'string' && COMMIT.test(data.commit)) {
-            this.published = { seq, commit: data.commit }
+            const least = data.shell?.min
+            this.published = { seq, commit: data.commit, ...(typeof least === 'string' && /^\d+\.\d+\.\d+$/.test(least) && { least }) }
             this.page = typeof data.files?.['index.html'] === 'string' ? data.files['index.html'] : null
           }
         } catch { /* no usable identity */ }

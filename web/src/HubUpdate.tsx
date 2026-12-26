@@ -234,7 +234,7 @@ function publishedBundle(reach: HubUpdate['reach']) {
   if (!ui || typeof ui !== 'object' || !('seq' in ui) || !('commit' in ui)) return
   if (typeof ui.seq !== 'number' || !Number.isSafeInteger(ui.seq) || ui.seq < 1) return
   if (typeof ui.commit !== 'string' || !/^[0-9a-f]{40}$/i.test(ui.commit)) return
-  return { seq: ui.seq, commit: ui.commit }
+  return { seq: ui.seq, commit: ui.commit, ...('least' in ui && typeof ui.least === 'string' && { least: ui.least }) }
 }
 type LocalApp = Awaited<ReturnType<typeof appInfo>>
 

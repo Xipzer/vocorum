@@ -332,6 +332,7 @@ const gitCheckout: UpdateSource = {
       await restartHub(paths, repo, startAllowance(paths), 0)
       await noteInstalled(repo, found.target)
     } catch (error) {
+      let back = true
       if (switched) {
         step('rollback', 'Putting the previous version back')
         copyNotWanted(paths)
@@ -348,6 +349,7 @@ const gitCheckout: UpdateSource = {
         // Going back: uploads to the version being given up get ten seconds, not the whole minute.
         const failed = await restartHub(paths, repo, 60, ROLLBACK_CALL_MS).then(() => null, (e: Error) => e)
         const refusal = failed && startRefused(paths)
+        back = !failed
         const shape = refusal ? ` (data shape ${refusal.shape}; it knows up to ${refusal.knows})` : ''
         const what = `${paths.root}: the previous version does not start on it, and a fixed new version will. Update again once one is published: vocorum update --yes. Or put back ${stopped} by hand, carrying over what came in after it.`
         if (failed && !refusal) step('rollback', `The previous version did not start: ${failed.message} The databases are left as they are, with everything the new version took in: they are put back only when the previous version says it cannot run on them.`)
@@ -365,11 +367,12 @@ const gitCheckout: UpdateSource = {
             restoreNotWanted(paths)
             const aside = setAside(paths).find((time) => !earlier.includes(time))
             step('rollback', aside ? `The databases are those of ${stopped}. What the version that failed left is kept in ${paths.root} as *.failed-${aside}` : 'The databases were not put back: they are as the version that failed left them')
+            back = !again
             if (again) step('rollback', `The previous version did not start either: ${again.message}`)
           }
         }
       }
-      throw error
+      throw back ? error : new UpdateFailed('stuck', error as Error)
     } finally {
       copyNotWanted(paths)
       restoreNotWanted(paths)

@@ -8,7 +8,7 @@ export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: num
 export type DeviceLoaded = { seq: number; commit: string | null; at: number }
 type Device = { current: boolean; online: boolean; last_seen_at?: string | number | null; app?: { version?: string; ui?: DeviceUi | null; at: number }; loaded?: DeviceLoaded }
 export type ShellUi = { running: number | null; ready: number | null; builtin: number }
-export type Published = { seq: number; commit: string }
+export type Published = { seq: number; commit: string; least?: string }
 /** The version is all there is to say where nothing tells which screens it has: a hub without packs, or an app from before
  *  they were told. */
 export type DeviceState = 'Current' | 'Updates when it opens' | 'App update ready' | 'Not opened yet' | `Version ${string}`
@@ -34,6 +34,8 @@ export function deviceStatus(d: Device, latest: Published | undefined, local: { 
   const loaded = d.loaded
   const overtaken = loaded && ui && d.app && d.app.at > loaded.at && !(ui.source === 'bundle' && ui.seq === loaded.seq)
   if (loaded && !overtaken && loaded.seq === latest.seq && matches(loaded.commit, latest)) return 'Current'
+  // An app too old for the newest screens stays with the ones it has until it is replaced itself.
+  if (latest.least && d.app?.version && d.app.version.localeCompare(latest.least, 'en', { numeric: true }) < 0) return 'App update ready'
   // Closed, open with older screens, or open and not yet heard of: the newest come as it opens.
   return 'Updates when it opens'
 }

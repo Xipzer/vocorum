@@ -69,6 +69,14 @@ test('a newer served record naming another pack outranks an older loaded report'
   expect(deviceStatus(device('Sample laptop', { online: true, loaded }), latest, null, null, false)).toBe('Current')
 })
 
+test('an app too old for the newest screens is told to be updated itself, not that it will by itself', () => {
+  const least = (version: string) => ({ ...latest, least: version })
+  const older = { online: true, loaded: { seq: 36, commit: 'f'.repeat(40), at: NOW } }
+  expect(['0.2.67', '0.2.68', '0.2.100', '0.3.0'].map((v) => deviceStatus(device('Sample desktop', older), least(v), null, null, false))).toEqual(['Updates when it opens', 'Updates when it opens', 'App update ready', 'App update ready'])
+  // What draws the newest is current, whatever they ask for.
+  expect(deviceStatus(device('Sample desktop', { loaded: { seq: 37, commit: latest.commit, at: NOW } }), least('0.3.0'), null, null, false)).toBe('Current')
+})
+
 test('what is not known is never said: the version where no screens were told, and when a device was last open', () => {
   const app = { version: '0.2.68', build: null, platform: 'windows', at: NOW - DAY }
   expect(deviceStatus(device('Sample desktop', { app }), latest, null, null, false)).toBe('Version 0.2.68')

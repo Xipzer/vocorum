@@ -1158,7 +1158,7 @@ test('a previous version that only takes too long to come back is no reason to p
     s.run.newVersion = () => s.said('taken in by the version that failed')
     s.run.previous = 'times out'
     const lines: string[] = []
-    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed', error: updateSaid('stuck') })
     expect(s.starts).toEqual(['new, databases copied to', 'previous'])
     const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
     expect(s.held()).toEqual([everything, everything])
@@ -1176,7 +1176,7 @@ test('when the previous version refuses the data in the shape the new one left, 
     s.run.newVersion = s.migrate
     s.run.previous = 'runs'
     const lines: string[] = []
-    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed', error: updateSaid('start') })
     expect(s.starts).toEqual(['new, databases copied to', expect.stringMatching(/^previous, refused: hub\.db was written by a newer version/), 'previous, databases put back'])
     const stopped = ['before the update', 'sent during the build']
     expect(s.held()).toEqual([stopped, stopped])
@@ -1194,7 +1194,7 @@ test('when the previous version refuses the data and the new one took messages i
     s.run.newVersion = () => (s.migrate(), s.opens(), s.said('taken in by the version that failed'))
     s.run.previous = 'runs'
     const lines: string[] = []
-    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed', error: updateSaid('stuck') })
     expect(s.starts).toEqual(['new, databases copied to', expect.stringMatching(/^previous, refused: hub\.db was written by a newer version/)])
     const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
     expect(s.held()).toEqual([everything, everything])
