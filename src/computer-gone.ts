@@ -25,10 +25,10 @@ export class GoneComputers {
 
   /** What fails here is tried again with the next change or start: it stops neither the hub nor what else is to end. */
   async end() {
-    const { inbox, jobs, routines, secretAsks, passes, sessions } = this.hub
+    const { inbox, jobs, routines, secretAsks, passes, planUsage, sessions } = this.hub
     for (const machine of [...this.due]) {
       let done = true
-      if (this.names.has(machine)) for (const part of [inbox, jobs, routines, secretAsks, passes]) {
+      if (this.names.has(machine)) for (const part of [inbox, jobs, routines, secretAsks, passes, planUsage]) {
         await part.computerGone(machine).catch((error: unknown) => { done = false; console.error(`[hub] not all that waited for ${machine} is ended:`, error) })
       }
       sessions.computerChanged(machine)

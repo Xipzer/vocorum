@@ -279,6 +279,14 @@ export class PlanUsage {
     return { accounts: accounts.length }
   }
 
+  /** Its logins and keys went with it: another computer by that name begins with none of them. */
+  async computerGone(name: string) {
+    await this.hub.store.db.execute({ sql: 'DELETE FROM plan_usage WHERE machine = ?', args: [name] })
+    if (!this.reports.delete(name)) return
+    this.hub.events.send('USAGE_PLANS', { at: Date.now() }, { hubOwner: true })
+    await this.logins.check()
+  }
+
   // Each machine that still has a bot, by its own spelling ("Studio", "Mac"); reports are kept by the lower-cased name.
   private async machines() {
     return new Map((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => [b.machine.toLowerCase(), b.machine]))

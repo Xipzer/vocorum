@@ -54,6 +54,9 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
   await post(`/hub/jobs/${runs.id}/copy`, 'PUT', { label: 'Copying the maps', value: 40, max: 100, at: Date.now() })
   await post('/hub/mirror/routines', 'PUT', { routines: [{ id: '7', prompt: 'Look at the tide', schedule: '0 9 * * *', channel_id: project.id, status: 'failed' }] })
   await activity([{ id: runs.id, running: true, workers: false, waiting: false, startedAt: Date.now() }])
+  await post('/hub/usage/plans', 'PUT', { accounts: [{ id: 'claude:sam', provider: 'Claude', kind: 'plan', name: 'Max', account: 'sam@example.com', status: 'login', active: true, limits: [] }] })
+  const logins = async () => [((await owner.json('/client/state')).login_news ?? []).length, ((await owner.json('/client/usage/plans')) as { accounts: unknown[] }).accounts.length]
+  await waitFor(async () => (await logins()).join() === '1,1')
   const key = await post('/hub/secret-asks', 'POST', { thread: asks.id, names: ['TIDE_KEY'] })
   await bot.destroy()
   const message = (await owner.json(`/client/channels/${runs.id}/messages`, { method: 'POST', json: { content: 'And the pier?' } })) as { id: string }
@@ -74,6 +77,7 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
     expect(await inbox()).toMatchObject({ state: 'failed', reason: 'This computer was removed.' })
     expect(await job()).toMatchObject({ state: 'failed', error: 'This computer was removed.' })
     expect(await routines()).toEqual([])
+    expect(await logins()).toEqual([0, 0])
     expect([state(asks.id), state(fails.id), state(runs.id)]).toEqual(['idle', 'idle', 'idle'])
     expect(t.hub.sessions.toldOf(runs.id)?.activity?.outOfReach).toBeUndefined()
   }
@@ -87,6 +91,7 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
   // One of that name again: it is asked for nothing of before, and can be waited for as any other.
   const next = await comes(machine)
   expect((await inbox())?.state).toBe('failed')
+  expect(await logins()).toEqual([0, 0])
   const again = (await next.bot.channels.fetch(asks.id)) as unknown as { send(text: string): Promise<unknown> }
   await again.send('**Question:** And which one now?')
   await waitFor(() => state(asks.id) === 'waiting')
