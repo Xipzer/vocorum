@@ -23,13 +23,18 @@ const drawnOff = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).
 export function rowsGlide(list: HTMLElement): () => void {
   // Where each stood in the list, and how far the list was scrolled.
   let stood = new Map<Element, number>(), scrolled = list.scrollTop
+  // A sheet, a menu or a dialog of a row is drawn beside it in the page and lies over all of it: none of the rows. It comes and
+  // stands by its own rules. Taken for a new row it faded in, the only sheets of the app that did.
+  let over = new Set<Element>()
   const runs = new Map<Element, Animation>()
   const note = () => {
     const from = list.getBoundingClientRect().top - list.scrollTop, now = new Map<Element, number>()
+    over = new Set()
     // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
     const off = new Map([...gliding].map((el) => [el, drawnOff(el)]))
     const each = (box: Element, deep: number, drawn: number) => {
       for (const el of box.children) {
+        if (getComputedStyle(el).position === 'fixed') { over.add(el); continue }
         const by = drawn + (off.get(el) ?? 0)
         // A box that is only its rows (display: contents) has no place of its own.
         if ((el as HTMLElement).offsetHeight) now.set(el, el.getBoundingClientRect().top - from - by)
@@ -73,21 +78,24 @@ export function rowsGlide(list: HTMLElement): () => void {
     // Another list altogether.
     if (![...stood.keys()].some((el) => was.has(el))) return
     const high = list.clientHeight
+    // What holds an open sheet does not move, its rows go by themselves: it would take the sheet along, as the box it is in.
+    const holds = (el: Element) => [...over].some((sheet) => el.contains(sheet))
     const go = (box: Element, deep: number, led: number, drawn: number) => {
       for (const el of box.children) {
+        if (over.has(el)) continue
         const old = was.get(el), now = stood.get(el)
         if (now === undefined) {
           if (!el.matches('button, a') && deep < DEEP) go(el, deep + 1, led, drawn)
           continue
         }
         if (old === undefined) {
-          if (now - scrolled < high && now - scrolled > -high) run(el, [{ opacity: 0 }, {}])
+          if (now - scrolled < high && now - scrolled > -high && !holds(el)) run(el, [{ opacity: 0 }, {}])
           continue
         }
-        const off_ = drawn + (off.get(el) ?? 0), shift = old - before + off_ - (now - scrolled), own = shift - led
-        const seen = Math.min(old - before, now - scrolled) < high
-        if (Math.abs(own) >= 1 && seen) run(el, [{ transform: `translateY(${own}px)` }, { transform: 'none' }])
-        if (deep < DEEP && !el.matches('button, a')) go(el, deep + 1, Math.abs(own) >= 1 && !seen ? led : shift, off_)
+        const off_ = drawn + (off.get(el) ?? 0), shift = old - before + off_ - (now - scrolled), own = shift - led, moved = Math.abs(own) >= 1
+        const goes = moved && Math.min(old - before, now - scrolled) < high && !holds(el)
+        if (goes) run(el, [{ transform: `translateY(${own}px)` }, { transform: 'none' }])
+        if (deep < DEEP && !el.matches('button, a')) go(el, deep + 1, moved && !goes ? led : shift, off_)
       }
     }
     go(list, 1, 0, 0)
