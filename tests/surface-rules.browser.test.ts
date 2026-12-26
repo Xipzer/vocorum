@@ -311,7 +311,7 @@ const PLACES = '.app, .settings-layer, .overlay, .modal, .sheet, .side-panel, [r
 const rows = async (p: Page) => [
   ...await askew(p, PLACES),
   ...await grown(p, PLACES, () => askew(p, PLACES, `${BARS}, ${SAID}`)),
-].map((x) => `${{ line: 'stands on no line of its row', end: 'does not end where the others do', height: 'are not of one height', heading: 'is not as far from its heading as the others' }[x.rule]}, by ${x.off}: ${x.what}`)
+].map((x) => `${{ line: 'stands on no line of its row', field: 'is not on the middle of the field beside it', end: 'does not end where the others do', height: 'are not of one height', heading: 'is not as far from its heading as the others' }[x.rule]}, by ${x.off}: ${x.what}`)
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })
 for (const screen of ['computer', 'iPad', 'phone'] as const) {

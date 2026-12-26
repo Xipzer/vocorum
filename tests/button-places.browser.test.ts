@@ -69,21 +69,21 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     open: (p, size) => settings(p, size, 'Devices'),
     // On a phone the profile it was opened from stays under Settings (inert, its own Add a device row): only Settings' button.
     buttons: (p) => p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }),
-    text: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }).locator('.settings-note'),
+    text: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }).locator('.settings-heading, .settings-note'),
     crop: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }),
   },
   {
     name: 'roles',
     open: (p, size) => settings(p, size, 'Roles', true),
     buttons: (p) => p.getByRole('button', { name: 'Create role' }),
-    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Create role' }) }).locator('.settings-note'),
+    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Create role' }) }).locator('.settings-heading, .settings-note'),
     crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Create role' }) }),
   },
   {
     name: 'invite',
     open: (p, size) => settings(p, size, 'Members', true),
     buttons: (p) => p.locator('.settings-content').getByRole('button', { name: 'Invite a person' }),
-    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }).locator('.settings-note'),
+    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }).locator('.settings-heading, .settings-note'),
     crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }),
   },
   {
@@ -181,7 +181,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
           // On the text's line: some line of the text overlaps the button, and the button ends the line.
           expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)
           expect(drawn[0]!.left, `${s.name} ${size}: right of its text`).toBeGreaterThan(Math.max(...text.map((t) => t.right)))
-          // However long the text, by its first two lines.
+          // However long the text, on its first line.
           const lines = await buttons.first().evaluate((el) => {
             const text = el.closest('.settings-item, .settings-list-row, .settings-group-head')?.querySelector('.settings-item-text, .settings-group-head-text')
             const words = document.createRange(), found: Array<{ top: number; bottom: number }> = []
@@ -191,9 +191,9 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
             }
             return found
           })
-          if (lines.length > 2) {
+          if (lines.length > 1) {
             long.push(`${s.name} ${size}`)
-            expect(Math.abs((drawn[0]!.top + drawn[0]!.bottom) / 2 - (lines[0]!.top + lines[1]!.bottom) / 2), `${s.name} ${size}: by the first two lines`).toBeLessThanOrEqual(2)
+            expect(Math.abs((drawn[0]!.top + drawn[0]!.bottom) / 2 - (lines[0]!.top + lines[0]!.bottom) / 2), `${s.name} ${size}: on the first line`).toBeLessThanOrEqual(2)
           }
         }
       } else {

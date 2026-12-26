@@ -1,7 +1,7 @@
 // What stands askew in a row or a list, measured in the page (surface-rules.browser.test.ts, menus-still.browser.test.ts).
 import type { Page } from 'playwright-core'
 
-export type Askew = { /** Which rule. */ rule: 'line' | 'end' | 'height' | 'heading'; what: string; off: number; box: { x: number; y: number; width: number; height: number } }
+export type Askew = { /** Which rule. */ rule: 'line' | 'field' | 'end' | 'height' | 'heading'; what: string; off: number; box: { x: number; y: number; width: number; height: number } }
 
 /** What stands in the middle of several lines on purpose. */
 export const BARS = [
@@ -16,6 +16,7 @@ export const SAID = '.settings-phone-row, .sheet-item:not(.two-line), .approval-
 
 /** Of all that is drawn inside `scope`:
  *  line: a sign, a switch or a button beside the words of a row, that stands on none of their lines but between two;
+ *  field: a button beside a field, that is not on the middle of it (of the first line, where it has several);
  *  end: rows of one list whose last thing ends at an edge that is theirs all but for a few pixels;
  *  height: buttons side by side of different heights;
  *  heading: a first row nearer to its heading than the others on the page to theirs, or further away. */
@@ -80,6 +81,16 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
       if (a.right > b.left + 1 || b.left - a.right > 40 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < Math.min(a.height, b.height) / 2 || Math.abs(a.height - b.height) < 1) continue
       const what = `${name(one)} ${a.height} beside ${name(other)} ${b.height} "${words(one)}" "${words(other)}"`
       if (!seen.has(what)) { seen.add(what); add('height', one, what, Math.abs(a.height - b.height)) }
+    }
+    // --- a button beside a field
+    for (const field of root.querySelectorAll<HTMLElement>('input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden]), textarea, select')) {
+      if (!shown(field) || field.closest(apart)) continue
+      const f = field.getBoundingClientRect(), style = getComputedStyle(field)
+      const mid = field.localName === 'textarea' ? f.top + parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth) + parseFloat(style.lineHeight) / 2 : f.top + f.height / 2
+      for (const button of field.parentElement!.querySelectorAll<HTMLElement>(':scope > button, :scope > .button')) {
+        const b = button.getBoundingClientRect(), off = Math.abs(b.top + b.height / 2 - mid)
+        if (f.height && b.height && shown(button) && b.top < f.bottom && b.bottom > f.top && off > 1.5) add('field', button, `${name(field.parentElement!)}: ${name(button)} "${words(button)}" beside ${name(field)}`, off)
+      }
     }
     // --- where the rows of a list end
     for (const list of [root, ...root.querySelectorAll('*')]) {

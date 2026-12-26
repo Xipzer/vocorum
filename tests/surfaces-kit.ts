@@ -590,7 +590,14 @@ export const SURFACES: Surface[] = [
   { name: 'channel settings', walk: async (at) => {
     await channels(at)
     await menu(at, at.p.locator('.sidebar .channel', { hasText: 'website' }).first()); await pick(at, /^Edit Channel$/i)
-    await pages(at, 'Channel settings')
+    await pages(at, 'Channel settings', {
+      // Its Save stands beside the field once there is something to save.
+      Overview: async (body) => {
+        const field = body.locator('.settings-field-row input, .settings-field-row textarea').first(), was = await field.inputValue()
+        await field.fill('harbour'); await body.locator('.settings-field-row .button').first().waitFor()
+        await at.look('Channel settings, a name not saved'); await field.fill(was)
+      },
+    })
   } },
   { name: 'settings of a forum', walk: async (at) => {
     await channels(at)

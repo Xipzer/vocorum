@@ -672,6 +672,10 @@ html[data-chrome]:has(.settings-window) .titlebar {
   align-items: flex-start;
   gap: 8px;
 }
+/* On the middle of its field, and of the first line of one with several. */
+.settings-field-row > .button {
+  margin-top: calc((var(--set-field, 40px) - 32px) / 2);
+}
 .settings-input {
   flex: 1;
   min-width: 0;
