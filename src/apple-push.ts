@@ -1,8 +1,7 @@
 // Alerts for an iPhone or iPad whose app is asleep, sent from this hub to Apple's push service with
 // the owner's own key. Nobody is in between.
 //
-// Apple sees which device, when, how urgent, how long to keep it, and the words "New message". Where
-// the owner allows it (config openNumber) also the red number alone, when that changes with nothing to tell. What
+// Apple sees which device, when, how urgent, how long to keep it, and the words "New message". What
 // the alert says is locked for that one device with the encryption browser alerts have (push.ts) and
 // opened on it by the app's extension; it is filled up to one length, so its size says nothing.
 //
@@ -27,7 +26,7 @@ const ANSWER_MS = 10_000
 // A key Apple refused is tried again after this long: with a wrong clock (after a power cut) a good key is refused too.
 const REFUSED_MS = 60 * 60_000
 const IDLE_MS = 5 * 60_000
-const NUMBER_MS = 24 * 3600_000
+const QUIET_LIFE_MS = 24 * 3600_000
 // All of an alert is at most 4096 bytes at Apple. This leaves room for the wrapping around it.
 const LOCKED_BYTES = 2048
 
@@ -58,10 +57,11 @@ export class ApplePush {
     return this.post(target, { aps: { alert: 'New message', 'mutable-content': 1, sound: 'default' }, w: lock(payload, target).toString('base64') }, lifeMs)
   }
 
-  // The number on the app's icon and nothing else: no banner, no sound. Only the newest matters, and it can wait for the
-  // device to wake.
-  number(target: PushTarget, badge: number): Promise<AppleResult> {
-    return this.post(target, { aps: { badge } }, NUMBER_MS, { 'apns-priority': '5', 'apns-collapse-id': 'number' })
+  // Something for the app and not for him: no banner, no sound, and not a word of it to be read on the way. iOS wakes the app
+  // for a moment to see to it (icon-number.ts), as often as it likes: a few times an hour, and not at all for an app he
+  // closed by hand. Only the newest matters.
+  quietly(target: PushTarget, words: Record<string, unknown>): Promise<AppleResult> {
+    return this.post(target, { aps: { 'content-available': 1 }, w: lock({ ...words, sound: undefined }, target).toString('base64') }, QUIET_LIFE_MS, { 'apns-push-type': 'background', 'apns-priority': '5', 'apns-collapse-id': 'number' })
   }
 
   private async post(target: PushTarget, body: object, lifeMs: number, headers: http2.OutgoingHttpHeaders = {}): Promise<AppleResult> {

@@ -24,7 +24,7 @@
 // Kept as <root>/telemetry/<device id>/<UTC day>.jsonl, one line per batch with the time the hub
 // received it (films are lined up on that clock), files and folders for the hub's user only, for
 // KEEP_DAYS days and KEEP_BYTES at most. Beside each day, <UTC day>.hub.jsonl holds what the hub
-// itself saw of that device while recording was on (hubLine: when its socket opened and closed),
+// itself saw of that device while recording was on (hubLine: when its socket opened and closed, and its red number),
 // kept, pruned and erased with the rest. Nothing reads it but the owner (the routes below) and
 // whoever can already read the hub's data folder. It is not part of the Discord copy.
 

@@ -11,6 +11,7 @@ import { P } from './access.ts'
 import { machineFace, writerFace } from './alert-face.ts'
 import { callOf, type CallLine } from './dm-calls.ts'
 import type { DeviceConnection } from './events.ts'
+import type { IconNumber } from './icon-number.ts'
 import type { Hub } from './hub.ts'
 import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleResult, type AppleService } from './apple-push.ts'
 import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
@@ -618,7 +619,7 @@ export class Notifications {
   // inherit it; an app that connects again meanwhile is the same device and does.
   private async routes(only: { userId?: string; deviceId?: string }) {
     const devices = await this.owed.devices(only)
-    return { devices, subscriptions: await this.hub.store.pushSubscriptions(), numbers: only.userId ? await this.hub.iconNumbers.beside(only.userId) : new Map<string, number>() }
+    return { devices, subscriptions: await this.hub.store.pushSubscriptions(), numbers: only.userId ? await this.hub.iconNumbers.beside(only.userId) : new Map<string, IconNumber>() }
   }
 
   private async handoff(payload: PushPayload, only: { userId?: string; deviceId?: string; about?: string }, routes: Awaited<ReturnType<Notifications['routes']>>,
@@ -653,15 +654,15 @@ export class Notifications {
   }
 
   // What an app says about its alerts. alerts.hello, before its first focus message (`badge: 1`: it shows the red number
-  // it is told, icon-number.ts), and
+  // it is told, icon-number.ts; `numbers`: those it set from Apple since, each [order, when]), and
   // alerts.shown: the ids it has shown, also those that came through Apple. alerts.address: where
   // Apple reaches it and the key its alerts are locked to, or null to take that back.
   async fromApp(c: DeviceConnection, op: string, d: unknown) {
-    const said = (d ?? {}) as { shown?: unknown; badge?: unknown; token?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
+    const said = (d ?? {}) as { shown?: unknown; badge?: unknown; numbers?: unknown; token?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
     if (op === 'alerts.hello' || op === 'alerts.shown') {
       const ids = Array.isArray(said.shown) ? said.shown.filter((id): id is string => typeof id === 'string').slice(0, 200) : []
       // What it has shown is taken in whatever becomes of its number.
-      if (op === 'alerts.hello') void this.hub.iconNumbers.here(c, said.badge === 1).catch((error) => console.error('[icon number]', error))
+      if (op === 'alerts.hello') void this.hub.iconNumbers.here(c, said.badge === 1, said.numbers).catch((error) => console.error('[icon number]', error))
       return this.owed.given(c.deviceId, ids)
     }
     if (op !== 'alerts.address') return
@@ -686,9 +687,9 @@ export class Notifications {
     if (rehearsal()) return 'gone'
     const target = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === deviceId && this.apple.serviceOf(t.endpoint))
     if (!target) return 'gone'
-    const badge = (await this.hub.iconNumbers.beside(target.userId ?? this.owner)).get(deviceId)
-    const result = await this.apple.send(target, { ...this.asGiven(target, payload), ...(badge !== undefined && { badge }) }, lifeMs)
-    if (result === 'sent') this.hub.iconNumbers.took(deviceId, badge)
+    const number = (await this.hub.iconNumbers.beside(target.userId ?? this.owner)).get(deviceId)
+    const result = await this.apple.send(target, { ...this.asGiven(target, payload), ...this.hub.iconNumbers.words(number) }, lifeMs)
+    if (result === 'sent') this.hub.iconNumbers.took(deviceId, payload.channel_id, number)
     if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
     return result
   }
@@ -698,12 +699,12 @@ export class Notifications {
     return target.userId && this.hub.guests.is(target.userId) ? this.hub.guests.alert(payload) : payload
   }
 
-  private async pushOne(target: PushSubscription, payload: PushPayload, badge?: number) {
+  private async pushOne(target: PushSubscription, payload: PushPayload, number?: IconNumber) {
     if (rehearsal()) return 'failed' as const
     payload = this.asGiven(target, payload)
     if (this.apple.serviceOf(target.endpoint)) {
-      const result = await this.apple.send(target, { ...payload, ...(badge !== undefined && { badge }) }, ALERT_LIFE_MS[payload.kind])
-      if (result === 'sent') this.hub.iconNumbers.took(target.deviceId, badge)
+      const result = await this.apple.send(target, { ...payload, ...this.hub.iconNumbers.words(number) }, ALERT_LIFE_MS[payload.kind])
+      if (result === 'sent') this.hub.iconNumbers.took(target.deviceId, payload.channel_id, number)
       if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
       return result
     }

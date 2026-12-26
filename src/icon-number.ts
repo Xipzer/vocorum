@@ -5,6 +5,8 @@
 //   that device alone, and an edition has its own, so the page says what it counts, and from then on the hub adds what has
 //   come since and leaves out the agents that no longer wait.
 // Only apps that can show and clear it are told (`badge: 1` in alerts.hello).
+// Each number has an order, higher for a newer one: what comes through Apple can come late, or before what was sent first,
+// and an older one never wins.
 
 import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
@@ -13,8 +15,14 @@ import { mentionsUser, type Counted } from './red-number.ts'
 
 // What comes together is counted once.
 const SOON_MS = 500
-// A number without an alert is sent through Apple no more often than this to one device.
-const APPLE_MS = 10_000
+// iOS lets two or three pushes without an alert through in an hour. Sent more often they would hold each other back.
+const APART_MS = 20 * 60_000
+// What changes within this time is one push. An alert that comes in it carries the number, and there is none.
+const GATHER_MS = 60_000
+// How many numbers an app says it has set since it was here last.
+const SET_AT_MOST = 100
+// The chats of which a sleeping app is told that he read them, the last ones.
+const READ_AT_MOST = 30
 const THREADS_AT_MOST = 500
 // How long an alert waits for its number at most.
 const BESIDE_MS = 300
@@ -22,9 +30,26 @@ const BESIDE_MS = 300
 /** `id`: another with each word of a page; the app repeats the last one when it connects again. `beside`: all but his chats
  *  and the threads. `threads`: those with an agent or a form that waits for him. `known`: what waited when the page said it. */
 type Said = { id: string; beside: number; threads: string[]; known: string[] }
-type Device = { userId: string; said: Said | null; /** The number told last on the line it has now. */ told: number | null; /** The one Apple brought last; null once its page has shown its own. */ pushed: number | null; /** On the monotonic clock. */ pushedAt: number }
+export type IconNumber = { badge: number; order: number }
+type Device = {
+  userId: string
+  said: Said | null
+  /** Told last on the line it has now. */
+  told: IconNumber | null
+  /** Brought last by Apple, or shown by its page as that went out of sight; null while its page counts. */
+  pushed: IconNumber | null
+  /** Both on the monotonic clock: the last quiet push, and since when what Apple brought is not true. */
+  pushedAt: number
+  wrongAt: number | null
+  /** As it was counted last. */
+  is: number | null
+  /** Chats of which Apple brought an alert, and those of them he has read elsewhere since, up to which message. */
+  alerted: Set<string>
+  read: Map<string, string>
+}
 // One thing that waits. Those of one thread count once.
 type Thing = { key: string; thread?: string }
+const asleep = (userId: string, said: Said | null): Device => ({ userId, said, told: null, pushed: null, pushedAt: -Infinity, wrongAt: null, is: null, alerted: new Set(), read: new Map() })
 
 const DIRECT = new Set(['MESSAGE_ACK', 'MENTIONS_DISMISSED', 'MENTIONS_RESTORED', 'NOTIFICATION_SETTINGS_UPDATE', 'REMINDER_DUE', 'REMINDER_UPDATE', 'REMINDER_DELETE'])
 const OWNERS = new Set(['REQUEST_CREATE', 'REQUEST_UPDATE', 'LOGIN_NEWS'])
@@ -35,6 +60,8 @@ export class IconNumbers {
   // Sessions that wait or failed, as last heard.
   private readonly needs = new Set<string>()
   private unobserve: (() => void) | null = null
+  private order = 0
+  readonly times = { gather: GATHER_MS, apart: APART_MS }
 
   constructor(private readonly hub: Hub) {}
 
@@ -43,7 +70,7 @@ export class IconNumbers {
     await db.execute('CREATE TABLE IF NOT EXISTS icon_numbers (device_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, said TEXT)')
     await db.execute('DELETE FROM icon_numbers WHERE device_id NOT IN (SELECT id FROM devices WHERE revoked_at IS NULL)')
     for (const row of (await db.execute('SELECT device_id, user_id, said FROM icon_numbers')).rows)
-      this.devices.set(String(row['device_id']), { userId: String(row['user_id']), said: row['said'] == null ? null : JSON.parse(String(row['said'])) as Said, told: null, pushed: null, pushedAt: -Infinity })
+      this.devices.set(String(row['device_id']), asleep(String(row['user_id']), row['said'] == null ? null : JSON.parse(String(row['said'])) as Said))
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       if (!this.devices.size || !event.startsWith('MESSAGE_')) return
       const gone = event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK'
@@ -67,6 +94,7 @@ export class IconNumbers {
   /** An event of the hub: whose number it can move. */
   heard(event: string, data: unknown, userId?: string) {
     if (!this.devices.size) return
+    if (event === 'MESSAGE_ACK' && userId) this.read(userId, data as { channel_id: string; message_id: string | null; manual?: boolean })
     if (DIRECT.has(event)) return userId ? this.changed(userId) : undefined
     if (OWNERS.has(event)) return this.changed(this.hub.options.config.ownerUserId)
     if (event === 'SESSION_STATE') {
@@ -78,17 +106,36 @@ export class IconNumbers {
     for (const person of this.people()) this.changed(person)
   }
 
+  // Read on another device: what a sleeping one still shows of that chat is over.
+  private read(userId: string, { channel_id, message_id, manual }: { channel_id: string; message_id: string | null; manual?: boolean }) {
+    for (const device of this.devices.values()) {
+      // Marked unread again: its alerts stay.
+      if (manual || !message_id) {
+        if (device.userId === userId) device.read.delete(channel_id)
+        continue
+      }
+      if (device.userId !== userId || !(device.alerted.delete(channel_id) || device.read.has(channel_id))) continue
+      device.read.delete(channel_id)
+      device.read.set(channel_id, message_id)
+      if (device.read.size > READ_AT_MOST) device.read.delete(device.read.keys().next().value!)
+    }
+  }
+
   /** An app is here again, and whether it shows the number it is told. It adds one for each alert itself until it hears a
    *  number on this line, so one comes at once, also when it is 0. */
-  async here(c: DeviceConnection, shows: boolean) {
+  async here(c: DeviceConnection, shows: boolean, set?: unknown) {
     const device = this.devices.get(c.deviceId)
     if (!shows || this.hub.guests.is(c.userId)) {
       if (this.devices.delete(c.deviceId)) await this.hub.store.db.execute({ sql: 'DELETE FROM icon_numbers WHERE device_id = ?', args: [c.deviceId] })
       return
     }
-    if (device?.userId === c.userId) device.told = null
-    else {
-      this.devices.set(c.deviceId, { userId: c.userId, said: null, told: null, pushed: null, pushedAt: -Infinity })
+    if (device?.userId === c.userId) {
+      device.told = null
+      // Those that came through Apple while it was away, each with the time it was set at, by its own clock.
+      for (const one of Array.isArray(set) ? set.slice(-SET_AT_MOST) : [])
+        if (Array.isArray(one) && Number.isSafeInteger(one[0]) && Number.isSafeInteger(one[1])) this.note(c.deviceId, c.userId, 'set', { order: one[0], ms: one[1] })
+    } else {
+      this.devices.set(c.deviceId, asleep(c.userId, null))
       await this.keep(c.deviceId)
     }
     this.changed(c.userId, 0)
@@ -98,8 +145,15 @@ export class IconNumbers {
   async page(c: DeviceConnection, waits: unknown) {
     const device = this.devices.get(c.deviceId)
     if (!device || device.userId !== c.userId) return
-    // The page shows its own number now, whatever Apple brought before.
-    if (c.visible) device.pushed = null
+    // The page shows its own number now and takes away what is over, whatever Apple brought before.
+    if (c.visible) {
+      device.pushed = null
+      device.alerted.clear()
+      device.read.clear()
+    } else if (device.pushed === null) {
+      // It went out of sight with the right number on it: nothing to push until that changes.
+      device.pushed = (await this.beside(c.userId)).get(c.deviceId) ?? null
+    }
     const { id, beside, threads } = (waits ?? {}) as { id?: unknown; beside?: unknown; threads?: unknown }
     if (typeof id !== 'string' || !id || id.length > 64 || id === device.said?.id || !Number.isSafeInteger(beside) || (beside as number) < 0 || !Array.isArray(threads)) return
     // Of this moment: the page has heard of all that waits by now, or says it again when it has.
@@ -134,7 +188,9 @@ export class IconNumbers {
   }
 
   /** The number of each of his devices that shows it. One whose page has not said a word yet lacks what only a page knows. */
-  async of(userId: string): Promise<Map<string, number>> {
+  async of(userId: string): Promise<Map<string, IconNumber>> {
+    // As of before the count: one that began later has seen at least as much.
+    const order = (this.order = Math.max(Date.now(), this.order + 1))
     const mine = [...this.devices].filter(([, d]) => d.userId === userId)
     if (!mine.length) return new Map()
     const { listed } = await this.hub.access.view(userId)
@@ -142,15 +198,15 @@ export class IconNumbers {
     return new Map(mine.map(([id, { said }]) => {
       const known = new Set(said?.known), theirs = new Set(said?.threads)
       const threads = new Set(things.filter((t) => t.thread && (theirs.has(t.thread) || !known.has(t.key))).map((t) => t.thread))
-      return [id, chats + (said?.beside ?? 0) + threads.size + things.filter((t) => !t.thread && !known.has(t.key)).length]
+      return [id, { badge: chats + (said?.beside ?? 0) + threads.size + things.filter((t) => !t.thread && !known.has(t.key)).length, order }]
     }))
   }
 
   /** The same for an alert that goes out now. It never waits for its number: counting stands behind all that the search index
    *  still has to write. It then goes without one, and the next BADGE says it. */
-  async beside(userId: string): Promise<Map<string, number>> {
+  async beside(userId: string): Promise<Map<string, IconNumber>> {
     let timer: NodeJS.Timeout | undefined
-    const none = new Map<string, number>()
+    const none = new Map<string, IconNumber>()
     try {
       return await Promise.race([this.of(userId), new Promise<typeof none>((resolve) => { timer = setTimeout(() => resolve(none), BESIDE_MS) })])
     } catch (error) {
@@ -161,10 +217,33 @@ export class IconNumbers {
     }
   }
 
-  /** An alert took this number along. */
-  took(deviceId: string, number: number | undefined) {
+  /** What an alert through Apple says of the number. It says nothing of a 0. */
+  words(number: IconNumber | undefined) {
+    return number?.badge ? number : {}
+  }
+
+  /** Apple took an alert of this chat, with this number if it had one. */
+  took(deviceId: string, chat: string, number: IconNumber | undefined) {
     const device = this.devices.get(deviceId)
-    if (device && number !== undefined) device.pushed = number
+    if (!device) return
+    if (chat) device.alerted.add(chat)
+    if (number?.badge) this.brought(deviceId, device, number, 'alert')
+  }
+
+  private brought(deviceId: string, device: Device, number: IconNumber, how: 'alert' | 'quiet') {
+    this.note(deviceId, device.userId, how, number)
+    if (device.pushed && device.pushed.order > number.order) return
+    device.pushed = number
+    device.wrongAt = null
+  }
+
+  // How often a number came, and how late, is known only from both sides: his recording keeps it, while it is on.
+  private note(deviceId: string, userId: string, s: 'alert' | 'quiet' | 'is' | 'set', more: Record<string, number>) {
+    try {
+      this.hub.telemetry.hubLine(userId, deviceId, { k: 'number', s, ...more })
+    } catch (error) {
+      console.error('[icon number]', error)
+    }
   }
 
   changed(userId: string, wait = SOON_MS) {
@@ -179,21 +258,30 @@ export class IconNumbers {
   }
 
   // To each app that is here, also with its page open: it shows the newest once no page counts. Through Apple to one that may
-  // be asleep, where the owner allows that (config openNumber): the number is the one thing Apple could read.
+  // be asleep, locked: the number, and the chats he has read elsewhere, whose alerts it takes away.
   private async tell(userId: string) {
-    const { notifications, events, store, options } = this.hub
+    const { notifications, events, store } = this.hub
     const [numbers, devices, subscriptions] = [await this.of(userId), await notifications.owed.devices({ userId }), await store.pushSubscriptions()]
     for (const { id } of devices) {
       const device = this.devices.get(id), number = numbers.get(id)
       if (!device || number === undefined) continue
-      if (device.told !== number && events.toApp(id, userId, 'BADGE', { count: number })) device.told = number
-      const target = options.config.openNumber && subscriptions.find((t) => t.deviceId === id && notifications.apple.serviceOf(t.endpoint))
-      if (!target || device.pushed === number || events.inFront(id) || rehearsal()) continue
-      const since = performance.now() - device.pushedAt
-      if (since < APPLE_MS) this.changed(userId, APPLE_MS - since)
+      if (device.told?.badge !== number.badge && !(device.told && device.told.order > number.order) && events.toApp(id, userId, 'BADGE', { count: number.badge, order: number.order })) device.told = number
+      const target = subscriptions.find((t) => t.deviceId === id && notifications.apple.serviceOf(t.endpoint))
+      if (!target || rehearsal()) continue
+      if (device.is !== number.badge) this.note(id, userId, 'is', number)
+      device.is = number.badge
+      if (device.pushed?.badge === number.badge) device.wrongAt = null
+      if (device.pushed?.badge === number.badge || events.inFront(id)) continue
+      const now = performance.now()
+      device.wrongAt ??= now
+      const wait = Math.max(device.wrongAt + this.times.gather, device.pushedAt + this.times.apart) - now
+      if (wait > 0) this.changed(userId, wait)
       else if (store.currentSubscription(target)) {
-        device.pushedAt = performance.now()
-        if ((await notifications.apple.number(target, number)) === 'sent') device.pushed = number
+        device.pushedAt = now
+        const result = await notifications.apple.quietly(target, { ...number, ...(device.read.size && { read: Object.fromEntries(device.read) }) })
+        if (result === 'sent') this.brought(id, device, number, 'quiet')
+        else if (result === 'gone') await store.dropGoneSubscription(target)
+        else this.changed(userId, this.times.apart)
       }
     }
   }

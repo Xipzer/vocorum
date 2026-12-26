@@ -360,7 +360,7 @@ test('the test alert of a phone with its app closed goes through Apple too', asy
   expect(await owed()).toEqual([])
 })
 
-test('the red number goes locked with each alert, and alone only where the owner allows it; an app that does not show it hears none', async () => {
+test('the red number goes locked with each alert, and quietly when what counts makes no sound or was read elsewhere; an app that does not show it hears none', async () => {
   const says = async (badge?: number) => {
     const app = await appSocket(t.hub, phone)
     open.push(app)
@@ -380,22 +380,57 @@ test('the red number goes locked with each alert, and alone only where the owner
   await silent()
   await new Promise((r) => setTimeout(r, 700))
   expect(taken).toHaveLength(0)
+  const { times } = t.hub.iconNumbers, usual = { ...times }
+  Object.assign(times, { gather: 1500, apart: 0 })
   await says(1)
+  // Two in a row are one push.
   await silent()
-  await new Promise((r) => setTimeout(r, 700))
+  await silent()
+  await new Promise((r) => setTimeout(r, 1000))
   expect(taken).toHaveLength(0)
-  t.config.openNumber = true
-  await silent()
   await waitFor(() => taken.length === 1)
   // The other tests' stand unread too, and one thing of the page's own.
-  const { access, search, store } = t.hub, me = t.config.ownerUserId
-  const waits = 1 + (await search.unread(me, await store.readState(me), new Set((await access.view(me)).listed.keys()))).length
-  expect(taken[0]!.body).toEqual({ aps: { badge: waits } })
-  expect(taken[0]!.headers).toMatchObject({ 'apns-priority': '5', 'apns-collapse-id': 'number' })
-  await say(`${you()} and this`)
+  const { access, iconNumbers, search, store } = t.hub, me = t.config.ownerUserId
+  const waiting = async () => 1 + (await search.unread(me, await store.readState(me), new Set((await access.view(me)).listed.keys()))).length
+  const waits = await waiting()
+  // Nothing that could be read on the way: only that something came.
+  expect(taken[0]!.body).toEqual({ aps: { 'content-available': 1 }, w: expect.any(String) })
+  expect(taken[0]!.headers).toMatchObject({ 'apns-push-type': 'background', 'apns-priority': '5', 'apns-collapse-id': 'number' })
+  expect(unlock(taken[0]!.body.w)).toEqual({ v: 1, alert_id: expect.any(String), badge: waits, order: expect.any(Number) })
+  // An alert that comes before the push takes the number along, and there is no push.
+  await silent()
+  const id = await say(`${you()} and this`)
   await waitFor(() => taken.length === 2)
-  expect(unlock(taken[1]!.body.w)).toMatchObject({ kind: 'mention', badge: waits + 1 })
-  t.config.openNumber = null
+  expect(unlock(taken[1]!.body.w)).toMatchObject({ kind: 'mention', badge: waits + 2 })
+  await new Promise((r) => setTimeout(r, 2500))
+  // Read on another device: the number goes down and that alert is over, but iOS is not asked again so soon.
+  const read = async () => {
+    await store.markRead(me, [[chat, id]])
+    t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me })
+    await new Promise((r) => setTimeout(r, 700))
+  }
+  Object.assign(times, { gather: 0, apart: 600_000 })
+  await read()
+  expect(taken).toHaveLength(2)
+  times.apart = 0
+  await read()
+  await waitFor(() => taken.length === 3)
+  expect(unlock(taken[2]!.body.w)).toMatchObject({ badge: await waiting(), read: { [chat]: id } })
+  expect(await waiting()).toBeLessThan(waits)
+  // Marked unread again there: what stands on the phone is not over.
+  t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: true }, { userId: me })
+  await silent()
+  await waitFor(() => taken.length === 4)
+  expect(unlock(taken[3]!.body.w)).not.toHaveProperty('read')
+  // Each newer than the one before, whatever way it went.
+  const orders = taken.map((one) => Number(unlock(one.body.w)['order']))
+  expect(orders).toEqual([...new Set(orders)].sort((a, b) => a - b))
+  // What it set meanwhile is kept beside what was sent; nothing else it says is.
+  const lines = vi.spyOn(t.hub.telemetry, 'hubLine')
+  await iconNumbers.here({ deviceId: phone, userId: me } as never, true, [[orders[3], 1_700_000_000_000], ['x', 1], [1], 'y'])
+  expect(lines.mock.calls.filter(([, , line]) => line['s'] === 'set')).toEqual([[me, phone, { k: 'number', s: 'set', order: orders[3], ms: 1_700_000_000_000 }]])
+  lines.mockRestore()
+  Object.assign(times, usual)
 })
 
 test('an alert waits for no number that is slow or cannot be told, and what an app has shown is taken in without one', async () => {
