@@ -27,11 +27,11 @@ afterAll(async () => { if (f) await f.stop() })
 
 const chromium = engine !== 'webkit'
 
-// A slow link, as on his: uploads at about 4 Mbit/s.
+// A slow link: the pictures take some twenty seconds. (His was a third of that, which kept a round a minute in each test.)
 async function slowLink(p: Page): Promise<CDPSession> {
   const cdp = await p.context().newCDPSession(p)
   await cdp.send('Network.enable')
-  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: 4_000_000, uploadThroughput: 500_000 })
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: 4_000_000, uploadThroughput: 1_500_000 })
   return cdp
 }
 
