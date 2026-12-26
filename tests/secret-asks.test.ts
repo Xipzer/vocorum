@@ -142,6 +142,12 @@ test('keys he puts into the vault another way answer the card, once all of them 
   expect((await vault('', 'POST', { name: 'WAY_TWO', value: 'x', machines: ['fixture-other'] })).status).toBe(200)
   expect(await state(id)).toBe('open')
   expect((await vault('WAY_TWO', 'DELETE', {})).status).toBe(200)
+  // Somebody else's key is no answer to what he alone may answer.
+  const { names } = t.hub.vault
+  t.hub.vault.names = async () => ['WAY_ONE', 'WAY_TWO']
+  await t.hub.secretAsks.given('1000')
+  t.hub.vault.names = names
+  expect(await state(id)).toBe('open')
   expect((await vault('', 'POST', { name: 'WAY_TWO', value: 'x', machines: ['fixture-runner'] })).status).toBe(200)
   expect((await card(id)).secret_ask).toMatchObject({ state: 'saved', saved: [{ asked: 'WAY_ONE', name: 'WAY_ONE' }, { asked: 'WAY_TWO', name: 'WAY_TWO' }] })
   await vi.waitFor(() => expect(woken).toContain(id))

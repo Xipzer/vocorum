@@ -133,13 +133,15 @@ export class SecretAsks {
     return answer
   }
 
-  /** Something in a vault is new or open to more machines: an ask whose keys are all there now, however he put them in, has its answer. */
+  /** Something in a vault is new or open to more machines: an ask that is his to answer and whose keys are all there now, however he put them in, has its answer. */
   async given(by: string) {
     for (const row of (await this.db.execute(`SELECT id, thread, at FROM secret_asks WHERE state = 'open'`)).rows) {
+      // His key is in the vault whatever becomes of a card.
       await this.end(String(row['thread']), String(row['id']), by, async (ask) => {
+        if (!this.hub.access.isHubOwner(by) && ask.user_id !== by) return null
         const there = new Set(await this.hub.vault.names(ask.machine, String(row['thread']), ask.fresh ? Number(row['at']) : 0))
         return ask.names.every((name) => there.has(name)) ? { ...ask, state: 'saved', saved: ask.names.map((name) => ({ asked: name, name })) } : null
-      })
+      }).catch((error) => console.error('[secret asks]', error))
     }
   }
 

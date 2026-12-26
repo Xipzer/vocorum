@@ -203,9 +203,10 @@ export class Vault {
       const machines = body['machines'] === undefined ? had : await this.machinesOf(v, body['machines'], had)
       const value = typeof body['value'] === 'string' && body['value'] ? body['value'] : null
       const sealed = value === null ? null : this.seal(v.userId, name, value)
+      // `updated_at` is its value's: one opened to another machine is not a new one (secret-asks.ts, `fresh`).
       await this.db.execute({
         sql: 'UPDATE vault_secrets SET iv = ?, tag = ?, data = ?, machines = ?, updated_at = ? WHERE owner = ? AND name = ?',
-        args: [sealed?.iv ?? row['iv'], sealed?.tag ?? row['tag'], sealed?.data ?? row['data'], JSON.stringify(machines), Date.now(), v.userId, name] as never[],
+        args: [sealed?.iv ?? row['iv'], sealed?.tag ?? row['tag'], sealed?.data ?? row['data'], JSON.stringify(machines), sealed ? Date.now() : row['updated_at'], v.userId, name] as never[],
       })
       await this.hub.secretAsks.given(v.userId)
       return (await this.list(v.userId)).find((s) => s.name === name)!

@@ -91,3 +91,18 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
   await again.send('**Question:** And which one now?')
   await waitFor(() => state(asks.id) === 'waiting')
 }, 60_000)
+
+test('a hub from before one of these lists starts with a computer that was removed long ago', async () => {
+  const old = await startTestHub({ extensions: [] })
+  await old.hub.store.addBot('Attic')
+  await old.hub.store.revokeBot('Attic')
+  await old.hub.store.db.execute('DROP TABLE secret_asks')
+  await old.hub.stop()
+  old.hub = new Hub({ paths: old.paths, config: old.config, port: 0, webDir: `${old.paths.root}/web`, extensions: [] })
+  try {
+    await old.hub.start()
+    expect(old.hub.gone.has('attic')).toBe(true)
+  } finally {
+    await old.cleanup()
+  }
+}, 60_000)

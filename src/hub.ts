@@ -691,7 +691,6 @@ export class Hub {
     void timed('read ahead', () => this.api.readAhead()).catch(() => {})
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
-    await this.gone.end()
     await this.threadReading.start()
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
@@ -724,9 +723,11 @@ export class Hub {
     await timed('secret asks', () => this.secretAsks.start())
     await timed('questions', () => this.questions.start())
     // Beside the rest: trying the lock takes a moment.
-    void this.passes.start().catch((error) => console.error('[passes]', error))
+    void this.passes.start().then(() => Promise.all([...this.gone.names].map((name) => this.passes.computerGone(name)))).catch((error) => console.error('[passes]', error))
     await timed('discord copy', () => this.discordCopy.start())
     await timed('jobs', () => this.jobs.start())
+    // Each of them has its tables by now, also on a hub from before them.
+    await timed('computers removed', () => this.gone.end())
     await timed('copy alarm', () => this.copyAlarm.start())
     await timed('terminal', () => this.terminal.start())
     await timed('waiting sends', () => this.waitingSends.start())
