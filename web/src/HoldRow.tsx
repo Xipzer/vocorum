@@ -36,6 +36,8 @@ type HoldRowProps = {
   title?: string
   /** Phones: no title over the menu, the row being in view (Discord's Notifications). */
   headless?: boolean
+  /** Several lines: its quick buttons stand on the first of them, and what is under them has the whole width (hold-row.css). */
+  card?: boolean
   disabled?: boolean
   className?: string
 }
@@ -70,12 +72,12 @@ function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, 
 // opens its actions, all of them, in the shared menu sheet, with a haptic, as a message does
 // (usePress), and a tap still does what the row does. The one or two most used (`quick`) are also
 // buttons at the row's end, sized to the row's own text, each 44 px wide to a finger and as tall as
-// the row up to 44 (hold-row.css): a tap runs that one
+// the row up to 44, on a card's first line (hold-row.css): a tap runs that one
 // alone, through its question when it asks first, and a hold begun on one is not the row's. A keyboard or VoiceOver
 // opens the same menu from the row's hidden Actions button. On a desktop the actions stand beside
 // the row as buttons, each drawn once, with a question in place when one asks first. A disabled
 // row (one being edited, a selection under way) has no actions on touch.
-export function HoldRow({ children, actions, label, title, headless = false, disabled, className }: HoldRowProps) {
+export function HoldRow({ children, actions, label, title, headless = false, card, disabled, className }: HoldRowProps) {
   const desktop = useDesktop()
   const list = (actions || []).filter((a): a is RowAction => Boolean(a))
   const hold = !desktop && !disabled && list.length > 0
@@ -183,7 +185,7 @@ export function HoldRow({ children, actions, label, title, headless = false, dis
   // The menu is the screen's, never the row's: a row may sit in something that clips or fades what
   // it holds (the wait panel's clip-path, a faded old mention's opacity), so it is drawn over the
   // whole screen, and beside the row so its taps are not the row's.
-  return <><div ref={row} className={name} data-hold="" data-quick={quick.length || undefined} {...press}>
+  return <><div ref={row} className={name} data-hold="" data-card={card ? '' : undefined} data-quick={quick.length || undefined} {...press}>
     <div className="hold-row-content">{children}</div>
     {quick.length > 0 && <div className="hold-row-quick" role="group" aria-label={`Quick actions for ${label}`} data-own-touch="">
       {quick.map(a => {

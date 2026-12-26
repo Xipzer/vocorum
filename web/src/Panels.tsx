@@ -906,7 +906,7 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
 function NotificationRow({ label, title, target, desk, held, children }: { label: string; title?: string; target?: string; desk?: ReactNode; held?: ReadonlyArray<RowAction | false | null | undefined>; children: ReactNode }) {
   const desktop = useDesktop()
   return desktop || !held?.some(Boolean) ? <>{children}{desktop && desk}</> : (
-    <HoldRow key={target} className="notification-hold" label={label} title={title} actions={held}>{children}</HoldRow>
+    <HoldRow key={target} card className="notification-hold" label={label} title={title} actions={held}>{children}</HoldRow>
   )
 }
 

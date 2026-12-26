@@ -57,8 +57,8 @@
 .db-account-row { position: relative; }
 .db-account { --state: var(--text-muted); width: 100%; min-height: 44px; display: grid; align-items: center; column-gap: 8px; padding: 0 12px; text-align: left; font: 500 13px/18px var(--font); color: var(--text-muted);
   grid-template-columns: 18px minmax(0, 1fr) 56px 46px 92px 14px; grid-template-areas: 'mark name track num when open'; }
-/* Where it is saved, under its name. */
-.db-account:has(> .db-account-where) { padding-block: 6px; grid-template-areas: 'mark name track num when open' 'mark where where where where open'; }
+/* Where it is saved, under its name; all the rest is in line with the name. */
+.db-account:has(> .db-account-where) { padding-block: 6px; grid-template-areas: 'mark name track num when open' '. where where where where where'; }
 .db-account-where { grid-area: where; min-width: 0; font: 400 12px/16px var(--font); overflow-wrap: anywhere; }
 .db-account.close { --state: var(--warn-text); }
 .db-account.stopped { --state: var(--danger-text); }

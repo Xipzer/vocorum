@@ -42,8 +42,10 @@
 /* Touch rows: their actions stand behind them (HoldRow). The timestamp (and repeat count)
    keeps its own width. */
 .notification-hold {
+  --card-top: 8px; --card-end: 8px; --card-mid: 9px;
   flex: 1;
   grid-column: 1 / -1;
+  & .reminder-main > :first-child { padding-right: var(--quick-room, 0); }
   & :is(.mention-open, .cm-main, .reminder-main, .inbox-place) { width: 100%; min-height: 44px; }
   & .ov-main { grid-template-columns: 16px minmax(0, 1fr); }
   & .mention-by { display: flex; align-items: baseline; }

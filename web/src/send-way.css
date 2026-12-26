@@ -306,7 +306,7 @@
 .queue-auto-sub.failed { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-line { opacity: 0.6; }
 .queue-top:not([data-hold]) { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.queue-top[data-hold] .queue-line { flex-wrap: wrap; row-gap: 0; }
+.queue-top[data-hold] .queue-line { flex-wrap: wrap; row-gap: 0; padding-right: var(--quick-room, 0); }
 .queue-top[data-hold] .queue-line > :is(.queue-label, .queue-ago) { max-width: 100%; overflow-wrap: anywhere; }
 .queue-top[data-hold] .queue-line > .queue-text { flex-basis: 100%; order: 5; }
 .queue-actions { flex: none; display: flex; gap: 2px; margin-right: -6px; }
@@ -319,7 +319,7 @@
 /* On touch its button's sign ends where the times of what runs do. */
 @media (pointer: coarse) {
   .queue-row { padding-right: 0; }
-  .queue-top > .hold-row-quick { --quick-out: 6px; }
+  .queue-top { --words-in: 8px; --card-mid: 16px; }
 }
 /* A pointer shows a row's actions on hover and on focus; its age gives them the room. */
 @media (hover: hover) and (pointer: fine) {

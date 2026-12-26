@@ -94,6 +94,8 @@
   .job-row { position: relative; }
   .job-row .hold-row-quick { position: absolute; inset: 0 0 auto auto; height: var(--wait-row); --quick-out: 6px; }
   .job-row:has(.hold-row-quick) { --job-quick: 36px; }
+  /* On a phone how far it is stands under its name: what can be done with it is in line with the name. */
+  .wait-panel[data-phone] .job-row:has(.job-line > .job-meter) { --quick-up: -8px; & .job-jump { padding-bottom: 16px; } }
   .job-target:has(> .job-jump):has(> .job-entry > .job-line[aria-expanded="true"]) .job-line-title { padding-inline-end: 44px; }
   .job-jump { position: absolute; inset: 0 calc(2px + var(--job-quick, 0px)) auto auto; min-width: 44px; height: var(--wait-row); }
   .job-entry:has(> .job-line[aria-expanded="false"]) + .job-jump { display: none; }

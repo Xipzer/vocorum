@@ -189,7 +189,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
     </>
   )
   return <div className={`ov-item${fading ? ' arriving' : ''}`} data-row-action="">
-    {desktop ? body : <HoldRow key={requestKey(session)} className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', quick: true, run: away }]}>{body}</HoldRow>}
+    {desktop ? body : <HoldRow key={requestKey(session)} card className="ov-hold" label={title} title={title} actions={!busy && [{ id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', quick: true, run: away }]}>{body}</HoldRow>}
   </div>
 })
 

@@ -34,16 +34,24 @@
 .hold-row-quick { flex: none; align-self: stretch; display: flex; align-items: center; }
 .hold-row-quick > .icon-button { position: relative; width: 44px; height: 100%; max-height: 44px; margin: 0; border-radius: 0; }
 .hold-row-quick > .icon-button:is(:hover, :active):not(:disabled) { background: none; }
-.hold-row-quick > .icon-button::before { content: ''; position: absolute; inset: 0; margin: auto; translate: var(--quick-out, 0) 0; width: var(--row-ground); height: var(--row-ground); border-radius: 6px; transition: background-color var(--t-fast); }
+.hold-row-quick > .icon-button::before { content: ''; position: absolute; inset: 0; margin: auto; translate: var(--quick-out, 0) var(--quick-up, 0); width: var(--row-ground); height: var(--row-ground); border-radius: 6px; transition: background-color var(--t-fast); }
 @media (hover: hover) {
   .hold-row-quick > .icon-button:hover:not(:disabled)::before { background: var(--fill-control-hover); }
 }
 .hold-row-quick > .icon-button:active:not(:disabled)::before { background: var(--fill-control-press); }
 .hold-row-quick > .icon-button:focus-visible { outline: none; }
 .hold-row-quick > .icon-button:focus-visible::before { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
-.hold-row-quick > .icon-button svg { position: relative; left: var(--quick-out, 0); width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
-/* A row of Agents has air of its own over and under it: a finger has the rest of its 44 there. */
-.ov-item .hold-row-quick > .icon-button::after { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
+.hold-row-quick > .icon-button svg { position: relative; left: var(--quick-out, 0); top: var(--quick-up, 0); width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
+/* A card has several lines. Its buttons are drawn on the middle of the first, the last of them ending where the card's
+   words do. What a finger has of each is the 44 px at the card's upper right corner. A list says what stands round its
+   row up to the card's edge (--card-top, --card-end), how far inside the row its words end (--words-in), and where the middle of the first line is, from the row's top
+   (--card-mid). The first line keeps --quick-room free at its end; what stands lower than --quick-under has the whole width. */
+.hold-row[data-card][data-quick] {
+  --quick-room: calc(44px * var(--quick-n, 1) - var(--card-end, 0px)); --quick-under: calc(44px - var(--card-top, 0px));
+  --quick-out: calc((44px - var(--row-glyph, 16px)) / 2 - var(--card-end, 0px) - var(--words-in, 0px)); --quick-up: calc(var(--card-top, 0px) + var(--card-mid, 22px) - 22px);
+}
+.hold-row[data-card][data-quick='2'] { --quick-n: 2; }
+.hold-row[data-card] > .hold-row-quick { position: absolute; inset: calc(-1 * var(--card-top, 0px)) calc(-1 * var(--card-end, 0px)) auto auto; height: 44px; }
 /* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
    list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
 .hold-row-quick > .icon-button.danger:not(:disabled):active { color: var(--danger-icon); }
@@ -51,6 +59,7 @@
 /* The Actions button a keyboard reaches is drawn beside them, 8 px clear of the 44 px of the nearest. */
 .hold-row[data-quick='1'] > .hold-row-a11y:focus-visible { right: 52px; }
 .hold-row[data-quick='2'] > .hold-row-a11y:focus-visible { right: 96px; }
+.hold-row[data-card][data-quick] > .hold-row-a11y:focus-visible { top: var(--card-mid, 22px); right: calc(var(--quick-room) + 8px); }
 .hold-row :focus-visible { outline-offset: -2px; }
 /* A list that took the focus of a row gone with its control (live-rows.ts): the keyboard's place, shown. */
 [data-live-rows][data-row-focus]:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -2px; }

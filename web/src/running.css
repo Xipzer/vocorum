@@ -98,7 +98,7 @@
 .run-touch .run-model { grid-area: 2/2; min-width: 0; margin-left: -6px; }
 .run-touch .run-tools { display: flex; grid-area: 2/3; opacity: 1; pointer-events: auto; }
 .run-touch .run-tools [aria-label="Stop"]:enabled { color: color-mix(in srgb, var(--danger-text) 80%, var(--text-strong)); }
-.run-touch .run-tools button { min-width: 44px; min-height: 44px; font-weight: 600; }
+.run-touch .run-tools button { min-width: 44px; min-height: 44px; margin-right: -12px; padding: 0 8px; text-align: right; font-weight: 600; }
 /* On touch a row's time stands straight after its header's words, on the same line, never at the row's
    far edge or beside its buttons (first the Inbox's age after its title and a
    phone's Waiting rows, now every row of ours with a header and a time): an Agents
@@ -106,9 +106,16 @@
    takes the room its words need, the time its own width, and what is left stays empty after it; the
    place (project, machine) is a line of its own under them, so a short title is not held apart from
    its time by a longer place. */
-.ov-item:not(.run-row) > .ov-hold .ov-main { grid-template-columns: 20px minmax(0, max-content) max-content minmax(0, 1fr); gap: 0 8px; }
+.ov-item:not(.run-row) > .ov-hold .ov-main { grid-template-columns: 20px minmax(0, max-content) max-content minmax(calc(var(--quick-room, 0px) - 8px), 1fr); gap: 0 8px; }
 .ov-hold .ov-main > .ov-where { grid-column: 2 / -1; display: block; margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .ov-hold .ov-main > .ov-age { line-height: 20px; }
+.ov-hold { --card-top: 8px; --card-end: 12px; --card-mid: 10px; }
+.dashboard-panel .ov-hold { --card-top: 12px; }
+/* The place begins beside what is left of the button's reach, and goes on under it. */
+.ov-hold .ov-main > .ov-where::before { content: ''; float: right; width: var(--quick-room, 0); height: calc(var(--quick-under, 0px) - 2 * var(--card-mid)); }
+/* Its arrow ends where the button's cross does, however short its words are. */
+.ov-hold .ov-form > small { margin-left: auto; }
+.ov-hold .ov-form > svg { margin-right: -1px; }
 .run-touch .ov-main { grid-area: 1/2/2/-1; grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); column-gap: 8px; }
 .run-touch .ov-main > .ov-age { grid-area: 1/2; }
 .run-touch .ov-main > .ov-line { grid-column: 1 / -1; }

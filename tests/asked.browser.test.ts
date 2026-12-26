@@ -65,7 +65,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await press(row.getByRole('button', { name: /^Still open: / }))
     await row.getByRole('button', { name: /^Done: / }).waitFor()
     expect(said).toEqual([['s1:2', 'done'], ['s1:2', 'open']])
-    if (touch) expect(await row.locator('.asked-settle').evaluate((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2 + 2; return [[-21, 0], [21, 0], [0, -20], [0, 21]].map(([l, t]) => document.elementFromPoint(x + l!, y + t!) === e) })).toEqual([true, true, true, true])
+    if (touch) expect(await row.locator('.asked-settle').evaluate((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2 + 5; return [[-21, 0], [21, 0], [0, -20], [0, 21]].map(([l, t]) => document.elementFromPoint(x + l!, y + t!) === e) })).toEqual([true, true, true, true])
     await p.getByRole('searchbox', { name: 'Find what you asked' }).fill('coupon')
     await expect.poll(() => heads(p)).toEqual(['Done 1'])
     await p.getByRole('searchbox', { name: 'Find what you asked' }).fill('elephant')

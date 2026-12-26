@@ -62,12 +62,17 @@ const quick = (row: Locator) => row.locator('.hold-row-quick > button').evaluate
   // Up and down it has its row: to the row's own edge, 20px at most (rows under 44px tile at their edges).
   const edge = el.closest('.hold-row')!.getBoundingClientRect(), up = Math.min(20, Math.floor(y - edge.top) - 1), down = Math.min(20, Math.floor(edge.bottom - y) - 1)
   const words = [...el.closest('.hold-row')!.querySelectorAll(':scope > .hold-row-content *')].filter((w) => w.children.length === 0 && (w.textContent ?? '').trim() && w.getClientRects().length > 0)
-  const over = words.filter((w) => { const b = w.getBoundingClientRect(); return b.width > 0 && b.left < r.right - 0.5 && r.left < b.right - 0.5 && b.top < r.bottom - 0.5 && r.top < b.bottom - 0.5 })
-  return { action: el.getAttribute('data-action'), name: el.getAttribute('aria-label'), size: [Math.round(parseFloat(getComputedStyle(el, '::before').width)), Math.round(parseFloat(getComputedStyle(el, '::before').height))], touch: [Math.round(r.width), Math.round(r.height) === Math.min(44, Math.round(edge.height))], reach: own(0, -up) && own(0, down) && own(-20, 0) && own(20, 0), inView: r.right <= innerWidth + 0.5 && r.left >= 0, over: over.map((w) => (w.textContent ?? '').trim().slice(0, 30)) }
+  // Its words themselves, as far as they show: a line under a card's button may have the card's whole width.
+  const over = words.filter((w) => {
+    const box = w.getBoundingClientRect(), of = document.createRange()
+    of.selectNodeContents(w)
+    return [...of.getClientRects()].some((b) => b.width > 0 && b.left < r.right - 0.5 && r.left < Math.min(b.right, box.right) - 0.5 && b.top < r.bottom - 0.5 && r.top < b.bottom - 0.5)
+  })
+  return { action: el.getAttribute('data-action'), name: el.getAttribute('aria-label'), size: [Math.round(parseFloat(getComputedStyle(el, '::before').width)), Math.round(parseFloat(getComputedStyle(el, '::before').height))], touch: [Math.round(r.width), Math.round(r.height) === (el.closest('[data-card]') ? 44 : Math.min(44, Math.round(edge.height)))], reach: own(0, -up) && own(0, down) && own(-20, 0) && own(20, 0), inView: r.right <= innerWidth + 0.5 && r.left >= 0, over: over.map((w) => (w.textContent ?? '').trim().slice(0, 30)) }
 }))
 // `box`: the button as drawn (its `::before`), its glyph and 6px round it, by the row's text: 28 on a row of 15 or
 // 16px words, 26 on one of 12 to 14 (HoldRow). `touch`: the button itself is the reach, not drawn: 44 wide and as tall
-// as its row, 44 at most, so rows under 44 tile at their edges.
+// as its row, 44 at most, so rows under 44 tile at their edges; on a card, whose edge is further out than its row, 44.
 const button = (action: string, name: string, box: 26 | 28) => ({ action, name, size: [box, box], touch: [44, true], reach: true, inView: true, over: [] })
 const menuItems = (p: Page) => p.locator('.sheet-layer .sheet-item').allInnerTexts().then((all) => all.map((t) => t.trim()))
 const tapQuick = (row: Locator, action: string) => row.locator(`.hold-row-quick > button[data-action="${action}"]`).tap()

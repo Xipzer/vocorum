@@ -592,7 +592,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
                       Don't let an open menu silently take the new revision. What it offers now
                       (a check under way, a report gone stale) it reads from `held`. */}
                   {desktop ? <div className="queue-top">{main}{actions}</div>
-                    : <HoldRow key={JSON.stringify([channelId, me, grant, queue?.revision, i, item])} className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued Message" actions={held}>{main}</HoldRow>}
+                    : <HoldRow key={JSON.stringify([channelId, me, grant, queue?.revision, i, item])} card className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued Message" actions={held}>{main}</HoldRow>}
                   {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
               </div>
