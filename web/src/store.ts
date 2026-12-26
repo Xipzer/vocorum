@@ -151,7 +151,7 @@ type Data = {
   eventsClosed?: boolean
   // A greeting confirms transport, not the presence snapshot for that connection.
   presencePending?: boolean
-  /** The hub has answered with the state since the app was last brought to the front, whatever its event line says. */
+  /** The hub has answered with the state since the app was last brought to the front, and its event line stayed silent for a moment after it. */
   stateHeard?: boolean
   // The connection went a moment ago (hub-away.ts says for how long that is a moment): what was known stays shown as it
   // was, until the hub has said it again or the moment is over. An update restarts the hub so.
@@ -383,6 +383,9 @@ type MessagePage = Awaited<ReturnType<typeof api.messages>>
 const SLOW_MS = 600
 type PageAbove = { before: string; connection: number; gap: number; history: ReturnType<Store['beginHistory']>; answer: Promise<MessagePage>; got?: MessagePage; landing?: boolean }
 type Receipt = { at: string; base?: string; key?: string; member?: string }
+/** How long after the hub's answer its event line may still be about to speak. */
+const SILENT_AFTER = 1000
+
 class Store {
   data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], serverOrder: null, closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
@@ -778,10 +781,12 @@ class Store {
   }
 
   private sinceFront = () => true
+  private silence: ReturnType<typeof setTimeout> | undefined
   /** Brought to the front while its event line has not spoken yet: what the hub said before may be old, and is asked again. */
   front() {
     if (this.data.online || this.data.eventsClosed || !this.data.state) return
     this.sinceFront = this.stateReadAfterNow()
+    clearTimeout(this.silence)
     this.set({ stateHeard: false })
     void this.loadState(true).catch(() => {})
   }
@@ -1102,7 +1107,12 @@ class Store {
       if (!kept) {
         this.acceptedStateRead = asked
         this.heardAt = Date.now()
-        if (this.sinceFront()) this.set({ stateHeard: true })
+        // At a start the answer is there before the greeting, whose snapshot asks all of a chat again: a line that has only
+        // not spoken yet is not a silent one.
+        if (this.sinceFront() && !this.data.stateHeard) {
+          clearTimeout(this.silence)
+          this.silence = setTimeout(() => { if (!this.data.online) this.set({ stateHeard: true }) }, SILENT_AFTER)
+        }
       }
       // What says the same stays the same object (keep-same.ts). Two are left as they came: the history, a number
       // for each chat that nothing draws, and his status, whose object says it is the hub's word and no longer
