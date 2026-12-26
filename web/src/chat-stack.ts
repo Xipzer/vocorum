@@ -10,6 +10,8 @@ let key = ''
 const CAP = 8
 
 let stack: string[] = []
+// The chat Back went to last, until another is opened.
+let returned: string | null = null
 function restore(): string[] {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]') as unknown
@@ -43,8 +45,10 @@ export const chatStack = {
   },
   size: () => stack.length,
   top: () => stack.at(-1) ?? null,
+  returned: () => returned,
   // `from` was left for `to` without the list in between.
   moved(from: string, to: string) {
+    returned = null
     const at = stack.indexOf(to)
     if (at >= 0) stack = stack.slice(0, at)
     else stack = [...stack.filter((r) => r !== from), from].slice(-CAP)
@@ -52,13 +56,14 @@ export const chatStack = {
     save()
   },
   pop(): string | null {
-    const to = stack.pop() ?? null
+    const to = returned = stack.pop() ?? null
     if (to) snapshots.delete(to)
     save()
     return to
   },
   clear() {
     stack = []
+    returned = null
     snapshots.clear()
     save()
   },

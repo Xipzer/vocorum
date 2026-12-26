@@ -3,6 +3,7 @@
 
 import { developerMode, idItems } from './developer.ts'
 import { motionAt, reducedMotion } from './motion.ts'
+import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -424,7 +425,13 @@ const EARLIER: OutlineRow[] = [
 // Where a reader who had scrolled up left each chat: the first message at the top of the
 // view, and how far below the top it was. A reader at the newest message comes back there.
 type ReadingRow = { id: string; y: number }
-const places = new Map<string, ReadingRow[]>()
+// readAll: he had read all there was up to `last`, and stood by it. That is no place of his: he goes on from what he
+// read last, unless Back brings him to the chat as he left it.
+const places = new Map<string, { rows: ReadingRow[]; readAll: boolean; last: string | undefined }>()
+const placeIn = (id: string) => {
+  const left = places.get(id)
+  return left && (!left.readAll || (chatStack.returned() === id && left.last === store.last(id))) ? left.rows : undefined
+}
 const BOUND_MS = 4000
 /** Whether the message may be one the chat has not loaded: older than what is here, or in one of its holes. */
 const beyond = (page: ChannelMessages, id: string) => Boolean(page.hasMore && page.list.length && snowflakeGt(page.list[0]!.id, id)) ||
@@ -2813,13 +2820,13 @@ export function Chat({
   // A link or a search result opens the chat at a message that is not here yet, and so can the place he left it at, in a
   // chat let go of since: until it is here, or cannot be had, or the hub takes too long, the outlines stand. (The newest
   // page came first: he was shown the end, and taken away from it.)
-  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : places.get(channel.id)?.[0]?.id)
+  const [bound, setBound] = useState(() => hasDestination ? jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1] : placeIn(channel.id)?.[0]?.id)
   useEffect(() => {
     if (!bound) return
     const late = window.setTimeout(() => setBound(undefined), BOUND_MS)
     return () => window.clearTimeout(late)
   }, [bound])
-  const place = useRef(hasDestination ? undefined : places.get(channel.id))
+  const place = useRef(hasDestination ? undefined : placeIn(channel.id))
   const restoring = useRef(false)
   // He opens the chat at a place that is not its end, and is not there yet: `hub` while its messages are asked for.
   const opensAt = useRef<'place' | 'hub' | null>(hasDestination || place.current ? 'place' : null)
@@ -3091,6 +3098,17 @@ export function Chat({
     }
     if (atEnd() || (seen() && looking())) store.reached(channel.id, last.id)
   }, [channel.id, atEnd, looking])
+  // He has read to the last message there was, and it stands in his view or ends less than a screen below it.
+  const hasReadAll = (el: HTMLElement) => {
+    const read = store.data.seen[channel.id], last = renderedTail.current?.id
+    if (!read || !last || typeof follow.state === 'object') return false
+    if (!snowflakeGt(last, read)) return fromEnd(el) < el.clientHeight
+    const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].findLast((m) => !snowflakeGt(m.id.slice(2), read))?.getBoundingClientRect()
+    const view = el.getBoundingClientRect()
+    return Boolean(row?.height && row.bottom > view.top && row.bottom - view.bottom < el.clientHeight)
+  }
+  const readAll = useRef(hasReadAll)
+  readAll.current = hasReadAll
   useEffect(() => store.follow(channel.id, { open: onScreen, atEnd }), [channel.id, onScreen, atEnd])
   useEffect(() => {
     // Returning to the same mounted chat from the phone list need not
@@ -3105,6 +3123,11 @@ export function Chat({
         waitingJump.current = null
         history.supersede()
         store.release(channel.id)
+        const el = scroller.current
+        if (el && follow.state === 'free' && !place.current && readAll.current(el)) {
+          follow.settle(el, 'end')
+          follow.keep(el)
+        }
       } else {
         // Shown again from the list is an entry too: what came meanwhile is new from where he had read to.
         const read = store.data.seen[channel.id], last = store.last(channel.id)
@@ -3356,7 +3379,7 @@ export function Chat({
       if (box.height && box.top >= view.top) saved.push({ id: row.id.slice(2), y: box.top - view.top })
       if (saved.length === 3) break
     }
-    if (saved.length) places.set(channel.id, saved)
+    if (saved.length) places.set(channel.id, { rows: saved, readAll: readAll.current(el), last: store.last(channel.id) })
     store.left(channel.id, saved[0]?.id)
   }, [])
 
@@ -3402,8 +3425,10 @@ export function Chat({
     for (let row = line.previousElementSibling; !from && row; row = row.previousElementSibling) if (!row.matches('.day-divider, [data-gap]')) from = row as HTMLElement
     const dock = el.parentElement?.querySelector<HTMLElement>(':scope > .jump-dock.top')
     const room = (dock && parseFloat(getComputedStyle(dock).getPropertyValue('--new-bar-height'))) || 0
+    // The end of a long one, so that what is new begins in the upper half of the view.
+    const top = Math.max((from ?? line).getBoundingClientRect().top - room, line.getBoundingClientRect().bottom - el.clientHeight / 2)
     // Where what is new fits under the line he is at the newest, and it is kept.
-    follow.place(el, el.scrollTop + (from ?? line).getBoundingClientRect().top - el.getBoundingClientRect().top - room)
+    follow.place(el, el.scrollTop + top - el.getBoundingClientRect().top)
     return true
   }
   const seek = () => {
