@@ -280,6 +280,13 @@ test('the agent of a thread that its bot has only just started reads what it is 
   const to = await thread(laptop, 'Login first'), message = await write(owner, side.project, `ask <#${to}> how far it is`)
   const begun = [(await api(side, `/channels/${side.project}/messages/${message}/threads`, { name: 'Boat first' })).id, (await api(side, `/channels/${side.project}/threads`, { name: 'Boat second', type: 11 })).id]
   for (const id of begun) expect([(await call(desk, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status, (await call(laptop, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status], id).toEqual([200, 404])
+  // Started by hand from a message: no bot has a hand in it. The other thread of that project says whose it is.
+  const byHand = async (channel: string) => (await owner.json(`/client/channels/${channel}/messages/${await write(owner, channel, `look at <#${to}>`)}/threads`, { method: 'POST', json: { name: 'By hand' } })).id as string
+  const seen = async (id: string) => [(await call(desk, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status, (await call(laptop, `/hub/threads/${to}/chat?from=${id}&limit=0`)).status]
+  await api(side, `/channels/${begun[1]}/messages`, { content: 'on it' })
+  expect(await seen(await byHand(side.project))).toEqual([200, 404])
+  const bare = (await api(desk, `/guilds/${desk.guild}/channels`, { name: 'nobody', type: 0, parent_id: heading.id })).id
+  expect(await seen(await byHand(bare))).toEqual([404, 404])
 })
 
 test('keys are covered on the way', async () => {

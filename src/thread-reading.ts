@@ -174,8 +174,20 @@ export class ThreadReading {
     if (!from || machineTrust(this.hub.options.config, machine) === 'semi') return refused()
     const chat = await this.channel(from)
     if (!chat?.guildId || !(await this.hub.machineInGuild(machine, chat.guildId)) || (await this.apart()).has(chat.guildId)) return refused()
-    if (((await this.hub.inbox.machineIn(chat.id)).machine ?? this.begun.get(chat.id))?.toLowerCase() !== machine.toLowerCase()) return refused()
+    const works = (await this.hub.inbox.machineIn(chat.id)).machine ?? this.begun.get(chat.id) ?? (await this.besideIt(chat))
+    if (works?.toLowerCase() !== machine.toLowerCase()) return refused()
     return this.look(chat, since)
+  }
+
+  // A thread that a person started by hand: no bot has a hand in it yet. It is the computer's that works in the newest other thread there.
+  private async besideIt({ id, parentId, type }: Channel): Promise<string | null> {
+    if (!parentId || !THREAD_TYPES.has(type)) return null
+    const others = await this.hub.twin.prisma.channel.findMany({ where: { parentId, id: { not: id } }, select: { id: true }, orderBy: { createdAt: 'desc' }, take: 10 })
+    for (const other of others) {
+      const { machine } = await this.hub.inbox.machineIn(other.id)
+      if (machine) return machine
+    }
+    return null
   }
 
   private async look(chat: Channel, since?: number): Promise<Asking> {
