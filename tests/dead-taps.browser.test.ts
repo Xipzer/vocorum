@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { listedThread } from './helpers.ts'
@@ -180,5 +182,40 @@ test.runIf(behaviour && engine === 'chromium')('with no click at all from the br
     await pushDown(row)
     await by.up()
     await expect.poll(() => open(p)).toContain(threads[1])
+  } finally { await p.context().close() }
+})
+
+test.runIf(behaviour)('a tap just beside a control is told once he hits it, but not one that closed what lay there', async () => {
+  await f.hub.telemetry.erase()
+  const p = await f.page('phone', {}, { touch: true, ios: true, motion: 'reduced' })
+  const dir = path.join(f.hub.options.paths.root, 'telemetry')
+  const told = async () => {
+    await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    await p.waitForTimeout(300)
+    const files = fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true }) as string[]).filter((n) => n.endsWith('.jsonl') && !n.endsWith('.hub.jsonl')) : []
+    return files.flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n').filter(Boolean)).flatMap((line) => (JSON.parse(line) as { events: Array<{ k: string; s?: string }> }).events).filter((e) => e.k === 'dead-tap').map((e) => e.s)
+  }
+  try {
+    await f.go(p, `#/c/${threads[0]}`)
+    await expect.poll(() => p.evaluate(() => document.documentElement.dataset['recording'])).toBe('on')
+    // A button, and over all of it a ground that goes as it is tapped.
+    await p.evaluate(() => {
+      const button = document.createElement('button'), ground = document.createElement('div')
+      button.id = 'aim'
+      button.textContent = 'Aim'
+      button.style.cssText = 'position: fixed; left: 100px; top: 300px; width: 80px; height: 24px; z-index: 9998'
+      ground.style.cssText = 'position: fixed; inset: 0; z-index: 9999'
+      ground.onclick = () => ground.remove()
+      document.body.append(button, ground)
+    })
+    await p.touchscreen.tap(140, 340)
+    await p.waitForTimeout(350)
+    await p.touchscreen.tap(140, 312)
+    expect(await told()).toEqual([])
+    await p.waitForTimeout(1600)
+    await p.touchscreen.tap(140, 340)
+    await p.waitForTimeout(350)
+    await p.touchscreen.tap(140, 312)
+    await expect.poll(told).toEqual(['beside'])
   } finally { await p.context().close() }
 })

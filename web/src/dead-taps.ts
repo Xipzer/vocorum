@@ -104,7 +104,8 @@ if (typeof window !== 'undefined') {
     p.slid = e.clientX !== p.x || e.clientY !== p.y
     const last = missed
     missed = null
-    if (last && p.at - last.at < BESIDE_MS && !last.control) {
+    // What it fell on has gone since: that tap closed something (the ground beside a sheet), and this one is the next.
+    if (last && p.at - last.at < BESIDE_MS && !last.control && last.target.isConnected && !last.target.closest('[inert], [aria-hidden=true]')) {
       const px = Math.round(Math.hypot(p.x - last.x, p.y - last.y)), el = px <= BESIDE_PX && p.control
       if (el) tell({ at: p.at, el, s: 'beside', ms: Math.round(p.at - last.at), c: px })
     }
