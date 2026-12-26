@@ -75,6 +75,7 @@ import { emojiData } from './emoji-data.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { Tip } from './tips.tsx'
 import { fits } from './window-fits.ts'
+import { media } from './breakpoints.ts'
 
 const NO_FILES = 'You can’t attach files here'
 
@@ -2103,6 +2104,11 @@ export function Composer({
   // One button and one press owner, even when a file is still uploading.
   // Keep commands and text-only drafts with the visible message box.
   const inPhotos = openedAs === 'attach' && uploads.length > 0 && !localInput
+  // A wider window's box is a card, and the drawer comes after it; a phone's stands in the bar with the box.
+  const besideBox = (drawer: React.ReactElement) => {
+    const foot = fits(media('(--phone)')) ? null : textarea.current?.closest('.chat-foot')
+    return foot ? createPortal(drawer, foot) : drawer
+  }
   const placeSend = (button: React.ReactElement) => inPhotos && sendSlot ? createPortal(button, sendSlot) : button
   // Let only the glyph fade out. An empty selection loses its action immediately.
   // The second tap of a quick double one lands on what is left there, not on the photo under it.
@@ -2954,7 +2960,7 @@ export function Composer({
       </div>
       <Tip id="record" on={!recording && tapped} className="over-box">Hold to record, release to send</Tip>
       {sendHold.props && ready && !recording && !(sendSlot && inPhotos) && <HoldTip held={sendHold.open} />}
-      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(likelyKeyboard())} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} empty={!text} onDelete={() => {
+      {addingNow && besideBox(<AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(likelyKeyboard())} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} empty={!text} onDelete={() => {
         // The key before the caret (a selection: the selection), a whole emoji at a time.
         const { start, end } = caret
         if (start !== end) return replaceRange(start, end, '')
@@ -2965,7 +2971,7 @@ export function Composer({
         rememberEmoji(emoji)
         // As the picker over the box does: where the caret was, a server emoji as :name: while typing.
         replaceRange(caret.start, caret.end, customName(emoji) ? `:${customName(emoji)}:` : emoji)
-      }} /> : undefined} />}
+      }} /> : undefined} />)}
       {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && (sheet.preview
         ? createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)

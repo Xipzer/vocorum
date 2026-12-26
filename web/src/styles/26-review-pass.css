@@ -375,8 +375,9 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
     border-color: var(--composer-line, color-mix(in srgb, var(--bg-2), #fff 9%));
   }
 }
-/* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css)
+/* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css), the + drawer,
    the output-only bar and the bar of a selection all read these. */
+.chat-foot,
 .footer,
 .output-bar,
 .selection-dock {

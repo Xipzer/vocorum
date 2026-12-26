@@ -14,6 +14,11 @@
    room the shrinking keyboard gives up; going (`leaving`) it gives the room back the same way.
    The room is a transition, so a turn taken halfway carries on from where it is. */
 .attach-sheet {
+  /* What shows between the box and the drawer, on every device: --attach-lead is what is left of it for the drawer's own margin,
+     and --attach-past the room under the box that the drawer lies over, to the screen's foot. */
+  --attach-gap: 10px;
+  --attach-lead: var(--attach-gap);
+  --attach-past: max(10px, env(safe-area-inset-bottom));
   /* From the actions' bar to the screen's foot. */
   --attach-bar-foot: max(16px, env(safe-area-inset-bottom) - 9px);
   --attach-h: calc(24px + 68px + var(--attach-bar-foot));
@@ -23,7 +28,7 @@
   display: flex;
   flex-direction: column;
   height: var(--attach-h);
-  margin: 10px -16px calc(-1 * max(10px, env(safe-area-inset-bottom)));
+  margin: var(--attach-lead) -16px calc(-1 * var(--attach-past));
   overflow: hidden;
   border-radius: 22px 22px 0 0;
   background: var(--composer-fill);
@@ -41,7 +46,7 @@
 .attach-sheet.grid {
   z-index: var(--z-drawer);
   height: calc(var(--attach-h) + var(--attach-limit, 0px));
-  margin-top: calc(10px - var(--attach-limit, 0px));
+  margin-top: calc(var(--attach-lead) - var(--attach-limit, 0px));
   transform: translateY(var(--attach-down));
   will-change: transform;
 }
@@ -62,7 +67,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
    open: the box is lifted over it by a transform, as it is over the keyboard, and carries the
    sheet up into view with it, so its rise and fall lay nothing out. */
 .attach-sheet.below {
-  margin-bottom: calc(-1 * (var(--attach-h) + 10px));
+  margin-bottom: calc(-1 * (var(--attach-h) + var(--attach-lead)));
 }
 .attach-sheet.swap {
   animation: attach-rise var(--attach-move) var(--attach-ease), attach-settle var(--attach-move) var(--attach-ease);
@@ -76,7 +81,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 @keyframes attach-give {
   from {
-    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - max(10px, env(safe-area-inset-bottom)));
+    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - var(--attach-past));
     transform: translateY(100%);
   }
   to {
@@ -92,12 +97,12 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
    sheet's as the keyboard goes, and back up as it comes, so the keyboard takes the room it left. */
 @keyframes attach-settle {
   from {
-    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - max(10px, env(safe-area-inset-bottom)));
+    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - var(--attach-past));
   }
 }
 @keyframes attach-unsettle {
   to {
-    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - max(10px, env(safe-area-inset-bottom)));
+    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - var(--attach-past));
   }
 }
 @keyframes attach-sink {
@@ -497,9 +502,13 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 
 
 /* A touch tablet (an iPad), as Discord's (captures, both ways up): the drawer runs from the window's
-   left edge to its right, over the channel list and its user panel, with eight photos to a row. */
+   left edge to its right, over the channel list and its user panel, with eight photos to a row. The message box is a card
+   there, with room under it (--float-foot): the drawer comes after the card, not in it (Composer.tsx), as far from it as on a phone. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .attach-sheet {
+    flex: none;
+    --attach-lead: calc(var(--attach-gap) - var(--float-foot));
+    --attach-past: 0px;
     margin-left: calc(-1 * var(--attach-in-left, 16px));
     margin-right: calc(-1 * var(--attach-in-right, 16px));
     /* Down to the screen's foot: the room the footer keeps under it is crossed by a translate

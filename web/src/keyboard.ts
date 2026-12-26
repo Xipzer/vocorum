@@ -92,8 +92,9 @@ const px = (name: string) => {
 }
 const curve = () => document.documentElement.style.getPropertyValue('--kb-curve').trim() || getComputedStyle(document.documentElement).getPropertyValue('--kb-curve').trim()
 /** How far the message box stands lifted over the keyboard, where the keyboard lies over the page:
- *  the keyboard's height less the home bar's room the box already keeps (0 elsewhere). */
-export const liftFor = (foot: Element | null, height: number) => Math.max(0, height - Math.max(0, homeRoom(foot) - 10))
+ *  the keyboard's height less the home bar's room the box already keeps (0 elsewhere). It stands 10px over the keyboard, and
+ *  over the drawer in its place, also where it rests nearer to the screen's foot (an iPad with a home button). */
+export const liftFor = (foot: Element | null, height: number) => Math.max(0, height + Math.min(height, 10 - homeRoom(foot)))
 const footOf = (chat: Element) => chat.querySelector<HTMLElement>(`:scope > ${FOOT}`)
 const covered = (chat: Element, height: number) => chat === standFor ? Math.max(height, stand) : height
 // With a hardware keyboard the shell reports a shortcut bar as cover only.

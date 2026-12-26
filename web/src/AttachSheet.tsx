@@ -293,7 +293,8 @@ export function AttachSheet({
     if (!el || !chat || !tall) return (top.current = 0)
     const header = chat.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
     const available = chat.getBoundingClientRect().bottom - header
-    const box = chat.querySelector('.composer-box')?.getBoundingClientRect().height ?? 58
+    // A phone's box, or the card that is the box of a wider window.
+    const box = chat.querySelector(fits(media('(--phone)')) ? '.composer-box' : '.footer')?.getBoundingClientRect().height ?? 58
     // Leave the gap below the box and the chat's minimum 32px above it.
     const space = Math.max(116, Math.floor(available - box - 42))
     setRoom(space)

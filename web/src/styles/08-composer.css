@@ -220,6 +220,11 @@
 }
 /* Dock, desktop half: after the base composer rules so it wins without tricks. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  /* The room under the card is its own, not shared with the margin of the drawer that comes after it. */
+  .chat-foot {
+    display: flex;
+    flex-direction: column;
+  }
   .footer {
     margin: 0 var(--dock-edge) var(--float-foot);
     min-height: var(--dock-h);
@@ -295,8 +300,8 @@
   .reply-bar .icon-button {
     color: var(--text-muted);
   }
-  /* What sits above and under the text (files, the reply bar, the + drawer) keeps its size; only the text scrolls. */
-  .footer > :is(.upload-row, .attach-sheet),
+  /* What sits above the text (files, the reply bar) keeps its size; only the text scrolls. */
+  .footer > .upload-row,
   .footer > .composer-box > :not(.composer) {
     flex: none;
   }
