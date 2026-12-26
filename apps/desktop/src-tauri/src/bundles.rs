@@ -509,6 +509,16 @@ static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 // The hub's answer to a path: its status, and the body to its last byte. Err: the line failed.
 type Answer = Result<(u16, bytes::Bytes), String>;
 
+/// Thousands of files read, hashed and written, for seconds on a slow disk. Done as it is, whatever this thread has just
+/// woken stands until the end, and that is as a rule the line that brought the last answer: every question to the hub with
+/// it. So the thread's other work goes to another one first.
+fn aside<T>(work: impl FnOnce() -> T) -> T {
+  match tokio::runtime::Handle::current().runtime_flavor() {
+    tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(work),
+    _ => work(),
+  }
+}
+
 /// Why a check brought no bundle: the line, or what came was not taken.
 #[derive(Debug, PartialEq)]
 enum Fault {
@@ -546,8 +556,8 @@ impl Bundles {
     if manifest.seq <= self.floor() || !in_range(&manifest.shell, app_version) || manifest.hub_api != offer.hub_api {
       return Ok(false);
     }
-    let store = |fill: &dyn Fn(&Path) -> Result<(), String>| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill);
-    let held = self.held(&manifest, built_in);
+    let store = |fill: &dyn Fn(&Path) -> Result<(), String>| aside(|| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill));
+    let held = aside(|| self.held(&manifest, built_in));
     if let Some(fetched) = fetch_few(held.lacks(&manifest), &ask).await? {
       if store(&|into| held.fill(&manifest, &fetched, into)).is_ok() {
         return Ok(true);
@@ -778,12 +788,15 @@ mod tests {
 
     /// One check. What the hub does not have is a 404; a status of 0 is a line that fails.
     async fn check(&self) -> Result<bool, Fault> {
+      self.check_with(Box::new(|path| SIX[2..].iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec()))).await
+    }
+
+    async fn check_with(&self, built_in: FileOf<'_>) -> Result<bool, Fault> {
       let ask = |path: String| {
         let (status, body) = self.hub.get(&path).cloned().unwrap_or((404, Vec::new()));
         self.asked.lock().unwrap().push(path);
         async move { if status == 0 { Err("cut off".to_string()) } else { Ok((status, body.into())) } }
       };
-      let built_in = Box::new(|path: &str| SIX[2..].iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec()));
       self.bundles.take(&self.public, "0.3.0", built_in, ask).await
     }
 
@@ -814,6 +827,25 @@ mod tests {
   }
   fn one(bytes: &[u8]) -> String {
     format!("/client/ui/file/{}", hex(&Sha256::digest(bytes)))
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+  async fn what_its_thread_had_to_do_goes_on_while_a_page_is_read_and_stored() {
+    let mut pair = Pair::new("aside");
+    pair.bundles.active = Mutex::new(None);
+    // On the one thread there is, as a task: each file is given only once another task, woken from here, has run.
+    let done = tokio::spawn(async move {
+      let read = |path: &str| {
+        let (ran, seen) = std::sync::mpsc::channel();
+        tokio::spawn(async move { ran.send(()) });
+        seen.recv_timeout(Duration::from_secs(5)).ok()?;
+        SIX[2..].iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec())
+      };
+      let checked = pair.check_with(Box::new(read)).await;
+      pair.stands();
+      (checked, pair.asked())
+    });
+    assert_eq!(done.await.unwrap(), (Ok(true), (false, 2)));
   }
 
   #[tokio::test]
