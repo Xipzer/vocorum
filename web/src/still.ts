@@ -25,6 +25,7 @@ const BEAT = 1000 / AMBIENT_HZ
 
 // So it moves already as it comes into view.
 const NEAR = '200px'
+const MOMENT_MS = 1000
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 
@@ -59,9 +60,18 @@ export function installStill(root: HTMLElement = document.documentElement) {
   let measuring = 0
   const still = () => 'still' in root.dataset
   const watched = new WeakSet<Element>()
+  // Those that belong together (a run's three dots, rising from behind the box) come into sight a few frames apart: one
+  // that stood for a moment only goes on where it would be had it not, so they stay in step.
+  const stood = new WeakMap<Animation, { began: CSSNumberish; from: number }>()
   const view = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
+      const own = target.getAnimations().filter(endless)
+      if (!isIntersecting) for (const a of own) if (a.playState === 'running' && a.startTime !== null) stood.set(a, { began: a.startTime, from: performance.now() })
       target.toggleAttribute('data-unseen', !isIntersecting)
+      if (isIntersecting) for (const a of own) {
+        const was = stood.get(a)
+        if (was && performance.now() - was.from < MOMENT_MS) void a.ready.then(() => { if (a.playState === 'running') a.startTime = was.began }, () => {})
+      }
       if (fast && isIntersecting) for (const a of target.getAnimations({ subtree: true })) if (paced.has(a)) together(a)
     }
   }, { rootMargin: NEAR, scrollMargin: NEAR } as IntersectionObserverInit)

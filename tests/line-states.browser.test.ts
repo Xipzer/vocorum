@@ -96,7 +96,8 @@ const watch = (slow: number) => {
   // A move that waits for its first frame stands at its start until that has been drawn, and is then as far as it has got.
   const waits = (el: Element) => { for (let at: Element | null = el; at && at !== slot; at = at.parentElement) if (at.getAnimations().some((a) => a.pending)) return true; return false }
   let waited = new Set<string>()
-  const EYE_MS = 100, MOVES = ['work', 'typing', 'sleep', 'scheduled', 'rests'], way: Record<string, { up: boolean; out: number }> = {}
+  // The shortest of ours is 112 (200 in all), a little less where two of them lie over each other.
+  const EYE_MS = 80, MOVES = ['work', 'typing', 'sleep', 'scheduled', 'rests'], way: Record<string, { up: boolean; out: number }> = {}
   // A frame a very busy computer held back this long says nothing of how a thing moved: by the clock, or by the page's own
   // time, which stands during a long task and makes it up in one step after it.
   const HELD_MS = 120, drawn = () => Number(document.timeline.currentTime)
@@ -318,11 +319,11 @@ test.skipIf(!behaviour)('dots that filled again go on in step, and moving they c
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   const line = await lineOf(p)
   try {
-    // What moves on each dot, and whether the three are at one place of their round, a frame or two aside.
+    // What moves on each dot, and whether the three are at one place of their round: they come into sight one after the other (still.ts).
     const dots = () => p.evaluate(() => {
       const all = [...document.querySelectorAll('.status-line .working-dots i')].map((dot) => dot.getAnimations())
       const from = all.flat().map((a) => Number(a.startTime))
-      return [...all.map((on) => on.map((a) => a instanceof CSSAnimation ? a.playState : 'more').join()), Math.max(...from) - Math.min(...from) < 40]
+      return [...all.map((on) => on.map((a) => a instanceof CSSAnimation ? a.playState : 'more').join()), Math.max(...from) - Math.min(...from) < 10]
     })
     const cdp = engine === 'webkit' ? null : await p.context().newCDPSession(p)
     await cdp?.send('Performance.enable')
