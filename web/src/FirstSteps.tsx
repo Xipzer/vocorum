@@ -13,7 +13,7 @@ import { endKept } from './follow.ts'
 import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
-import { store, useStore } from './store.ts'
+import { store, unnamed, userById, useStore } from './store.ts'
 import { TalkChoice, useTalkSetup } from './TalkSetup.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Fold } from './Fold.tsx'
@@ -72,6 +72,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
   const connect = none ? computer : null
   // Its line and its bar change as it goes on: what stands around it goes along.
   const connects = useGrows<HTMLDivElement>(endKept)
+  const nameless = useStore((d) => !!d.state && unnamed(d.state) && !userById(d.state.users, d.state.me.id)?.avatar)
   const openHealth = () => sessionActions.settings?.('health')
   // Nothing answers before this is done, so it is first where the app can do it. Where it cannot, Setup and
   // health only says what is missing: the first machine is an agent's work there.
@@ -89,6 +90,7 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
     ...(!owner ? [] : health && state.features?.includes('discord-servers')
       ? [{ icon: 'download' as const, title: 'Move from Discord', note: 'Bring your servers over', run: openHealth }]
       : [{ icon: 'download' as const, title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
+    ...(nameless ? [{ icon: 'user' as const, title: 'Your name and picture', note: 'You show as "owner"', run: () => sessionActions.settings?.('account') }] : []),
     { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
   ]
   return (

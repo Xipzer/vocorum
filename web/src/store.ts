@@ -4860,6 +4860,11 @@ export function userById(list: User[], id: string): User | undefined {
   if (!index) userIndexes.set(list, (index = new Map(list.map((u) => [u.id, u]))))
   return index.get(id)
 }
+/** Setup asks nobody's name: until the owner of a new hub gives one, he is "owner" to everyone he invites. */
+export const unnamed = (state: HubState) => {
+  const me = userById(state.users, state.me.id)
+  return !!me && me.username === 'owner' && (me.global_name ?? 'owner') === 'owner'
+}
 
 // Only search and pickers need to hide these rows while a refresh is in
 // flight. Keep the mounted reader, its draft and other servers in place.

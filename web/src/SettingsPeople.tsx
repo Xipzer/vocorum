@@ -20,7 +20,7 @@ import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './per
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
-import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
+import { store, THREAD_TYPES, unnamed, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
 import { useWish } from './wish.ts'
 import { dayTime } from './text.ts'
@@ -825,6 +825,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
               <input className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
             </label>
           </div>
+          {unnamed(state) && <p className="settings-item-note">They will see you as "owner". <button type="button" className="link-button" onClick={() => sessionActions.settings?.('account')}>Add your name</button></p>}
           <Feedback text={feedback.text} />
           {known && <p className="settings-item-note" role="status">You invited {known.name} before.</p>}
           <div className="settings-actions">
