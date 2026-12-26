@@ -70,15 +70,17 @@ export class Asks {
     const saying = this.hub.queues.saying(ASKS_FEATURE), on = thread ? this.hub.sessions.summaryOf(thread)?.machine : undefined
     // Where it is not known who runs it every one is asked; so they are where that machine does not tell it now, and it is named.
     const told = on && saying.includes(on) ? [on] : saying, missing: string[] = on && !saying.includes(on) ? [on] : []
+    // One that does not know `thread` yet tells of all: what is not of it is left out below.
+    const of = thread ? { thread } : {}
     let more = false as boolean
     const all = await Promise.all(told.map(async (m) => {
       try {
-        const said = await this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose })
+        const said = await this.machines.ask(m, { now, since: Math.max(since, now - LONGEST), ...whose, ...of })
         if (said.partial) missing.push(m)
         if (!said.more) return shown(m, said.asks)
         // It tells the newest alone then, and what has been open for long is what must not be lost: asked for by itself.
         more = true
-        const open = await this.machines.ask(m, { now, since: now, ...whose }).catch(() => null)
+        const open = await this.machines.ask(m, { now, since: now, ...whose, ...of }).catch(() => null)
         if (!open && !missing.includes(m)) missing.push(m)
         return shown(m, [...new Map([...said.asks, ...(open?.asks ?? [])].map((a) => [a.id, a])).values()])
       } catch {

@@ -47,6 +47,7 @@ test('every machine is asked; the newest first, secrets out, and nothing of a ch
   const reply = list()
   const [a, b] = [(await waitFor(() => yard.asked[0]))!, (await waitFor(() => shed.asked[0]))!]
   expect(a['since']).toBe(since)
+  expect(a).not.toHaveProperty('thread')
   // Whose they are is the machine's to hold to: it is told who asks.
   expect([a, b].map((d) => [d['users'], d['unnamed']])).toEqual([[[t.config.ownerUserId, '100000000000000001'], true], [[t.config.ownerUserId, '100000000000000001'], true]])
   expect((await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:2', { words: 'The gate, password: harbour22fence9931', state: 'done', note: 'It closes', updated_at: '2026-01-02T12:00:00Z' }), ask('s2:1', { thread_id: '99' })] }, shed)).status).toBe(404)
@@ -87,6 +88,7 @@ test('his own word goes to the machine that has it; no one else may see or say',
 test('of one thread: only what was asked there, and only the machine that runs it is asked', async () => {
   const before = [yard.asked.length, shed.asked.length], reply = owner.fetch(`/client/asks?since=${since}&thread=${thread.id}`)
   const a = (await waitFor(() => yard.asked[before[0]!]))!
+  expect(a['thread']).toBe(thread.id)
   await hub(`/hub/asks/${a['request']}`, 'PUT', { asks: [ask('s1:1'), ask('s1:7', { thread_id: thread.parentId, words: 'The hedge' })] }, yard)
   expect(((await (await reply).json()) as { asks: Array<{ id: string }> }).asks.map((x) => x.id)).toEqual(['s1:1'])
   expect(shed.asked.length).toBe(before[1])

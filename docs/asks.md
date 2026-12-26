@@ -36,6 +36,7 @@ A bot that says `asks` in its hello, to a hub that answers with it, gets this on
   digits and `_:.-`, 128 at most) and stays the same. A message that was split into several is left out; its parts are told.
 - `users` are the ids of the one person who asks: the hub's own, and those on Discord. Only what was written by one of them is
   told, and `set` counts for nothing else (`"gone"`). `unnamed`: also those where it is not known who wrote them.
+- `thread`, when it is there: only what was asked in that one is told, so that a quiet thread is not lost behind the busy ones.
 - `set`, when it is there, is applied first. The answer then has `"set": "done"` and holds that one whatever its state, or `"set": "gone"`.
 - `more: true` when there are more than it tells, `partial: true` when it could not read all it has.
 - Only the machine that was asked can answer, once. 404: nothing waits for it any more.
