@@ -478,7 +478,7 @@ import type { Tip, TipCounts } from '../../src/tips.ts'
 // The hub has just answered a request of this page: who waits for the hub hears it (a file that could
 // not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
 // socket); this is for a hub that never left the socket and now answers again.
-const answered = new Set<() => void>()
+const answered = new Set<(asked: number) => void>()
 
 // This page belongs to an account that is no longer the one signed in here (another tab took its place): the hub takes
 // nothing from it any more. Said where he pressed, and once for the page, with the way on (store.ts). 412, not the hub's 409:
@@ -490,7 +490,8 @@ function otherAccount() {
   for (const heard of outlived) heard(OTHER_ACCOUNT)
   return new ApiError(412, OTHER_ACCOUNT, 'other-account')
 }
-export function onAnswered(listener: () => void) {
+/** `asked`: when what is answered went out, on the page's clock. */
+export function onAnswered(listener: (asked: number) => void) {
   answered.add(listener)
   return () => void answered.delete(listener)
 }
@@ -524,11 +525,11 @@ export const lineBack = () => {
   for (const one of [...standing]) if (one.old) one.line.abort()
   for (const go of [...between]) go()
 }
-// The hub answered after a silence, its events not there yet: what has stood since then went out on the dead line.
+// The hub answered after a silence, its events not there yet: what went out well before the question it answers did so on the
+// dead line. What went out with it is on its way on a slow one, and asked again it would only come later.
 const STANDS_MS = 1000
-export const lineHeard = () => {
-  const now = performance.now()
-  for (const one of standing) one.old ||= now - one.at > STANDS_MS
+export const lineHeard = (asked: number) => {
+  for (const one of standing) one.old ||= asked - one.at > STANDS_MS
   lineBack()
 }
 // Reads that pause before the next try (see `patiently`). With the hub back they go at once: after a restart they sat out
@@ -681,8 +682,9 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   const asksPacked = unpacks
   if (asksPacked) headers.set('x-vocorum-packed', 'gzip')
   const lost = () => { throw new ApiError(0, LOST) }
+  const asked = performance.now()
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
-  if (response.ok) for (const heard of answered) heard()
+  if (response.ok) for (const heard of answered) heard(asked)
   began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.
   const packed = response.headers.get('content-type') === 'application/gzip'
@@ -739,8 +741,8 @@ const since = (at: { page: number; device: number }) => Math.max(performance.now
 const onTheirWay = new Set<() => void>()
 /** Whether the hub answers, asked in the fewest bytes. A refusal is no such answer, nor is what the app or a proxy says in its
  *  place; a hub of before knows no question of this kind (404), and is there. */
-export const hubAnswers = (signal: AbortSignal) => fetch('/client/auth/status', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal })
-  .then((r) => { const is = r.ok || r.status === 404; if (is) for (const heard of answered) heard(); return is }, () => false)
+export const hubAnswers = (signal: AbortSignal, asked = performance.now()) => fetch('/client/auth/status', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal })
+  .then((r) => { const is = r.ok || r.status === 404; if (is) for (const heard of answered) heard(asked); return is }, () => false)
 
 /** The hub is in reach again. What went out on the line that was lost may never be answered, and had its whole limit
  *  still to wait, with all that he sent after it: one that has stood still ends now, and goes again. */

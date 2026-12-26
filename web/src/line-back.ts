@@ -89,7 +89,7 @@ const next = (ms = pace()) => {
   }, ms)
 }
 
-const heard = () => {
+const heard = (asked: number) => {
   if (!lost()) return
   const now = (silent = performance.now())
   if (gap) gap.answer ??= now
@@ -102,7 +102,7 @@ const heard = () => {
   holds = now + HOLDS_MS
   renewed = now
   hope(HOLDS_MS + RETURN_MS, true)
-  if (first) lineHeard()
+  if (first) lineHeard(asked)
   else lineBack()
   window.dispatchEvent(new Event('vocorum:line-heard'))
   // An app that says "line-back" has heard the answer too, and is trying: a renewal would end that.

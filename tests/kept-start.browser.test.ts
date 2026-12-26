@@ -149,6 +149,25 @@ test.skipIf(!behaviour)('a line that says nothing is not waited for: after 2 s w
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('a slow start on what is kept: the hub\'s own is there with its first answer, not asked for a second time', async () => {
+  const { p } = await kept()
+  try {
+    const states: number[] = []
+    await p.routeWebSocket('**/client/events', () => {})
+    await p.route(HUB, async (r) => {
+      if (/\/client\/state/.test(r.request().url())) states.push(Date.now())
+      // The rest of the answer a moment after its first word.
+      await new Promise((done) => setTimeout(done, r.request().url().endsWith('/auth/status') ? 3000 : 3400))
+      await r.fallback()
+    })
+    await p.reload()
+    await p.locator('.offline-age').first().waitFor({ timeout: 9000 })
+    await p.locator('.offline-age').first().waitFor({ state: 'detached', timeout: 9000 })
+    expect(states.length).toBe(1)
+    expect(Date.now() - states[0]!, 'ms from the question to the page').toBeLessThan(5000)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a device signed out meanwhile shows it no longer than until the hub says so, and keeps none of it', async () => {
   const { p, lose, back } = await kept()
   await lose()
