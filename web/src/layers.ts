@@ -467,7 +467,7 @@ export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string,
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; hover?: boolean; typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; hover?: boolean; typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string; round?: number } = {}) {
   const live = useRef({ escape, key: options.key, surface: options.surface, box: options.box, card: options.card })
   // A card that stops being one still names its element, for its step back to be undone.
   live.current = { escape, key: options.key, surface: options.surface, box: options.box, card: options.card ?? (live.current.card && { ...live.current.card, dismiss: () => {} }) }
@@ -496,7 +496,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
     // A layer that becomes a card or stops being one (a phone turned) keeps its place: it is not
     // closed and opened again on top of the stack, above what was opened over it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, late, modal])
+  }, [open, late, modal, options.round])
   useLayoutEffect(() => layer.current?.setCard(card ? asCard : undefined), [card])
   return {
     top: () => Boolean(layer.current?.top()),
@@ -509,14 +509,17 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
 
 /** A modal layer over `root`: on the stack, Tab kept inside, and focus back to what opened it
  *  when it goes. `hold` takes the app behind from him (holdApp). `release()` does the going early, for a
- *  layer that animates out: from then the keys are no longer its own. `layer`: all that it
+ *  layer that animates out: from then the keys are no longer its own; `again()` takes it all back, where it
+ *  stays after all (taken-off.ts). `layer`: all that it
  *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
  *  outside it, where it is not under the finger, is refused. */
 export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null; /** See vacated. */ place?: string } = {}) {
   const [opener] = useState(() => (options.opener ? marked(options.opener) : focusNow()))
   const [back] = useState(backNow)
   const letGo = useRef<((clock?: Clock) => void) | null>(null)
+  const [round, setRound] = useState(0)
   const layer = useLayer(true, escape, {
+    round,
     key: (e) => {
       keepTab(e, root.current)
       options.key?.(e)
@@ -545,8 +548,8 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
     })
     return () => release()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hold])
-  return { ...layer, release: (clock?: Clock) => letGo.current?.(clock) }
+  }, [hold, round])
+  return { ...layer, release: (clock?: Clock) => letGo.current?.(clock), again: () => setRound((n) => n + 1) }
 }
 
 // --- Back
@@ -806,6 +809,8 @@ export function useBackEntry(open: boolean, onBack: () => void, /** What it is (
       if (stepped.current) return
       stepped.current = true
       travel(false)
+      // Landed, or come to nothing: then it is still open, and its next way out takes a step again.
+      afterLanding(() => { stepped.current = false })
     },
   }
 }

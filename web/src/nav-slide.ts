@@ -4,6 +4,7 @@
 import { castEdge } from './edge.ts'
 import { navFrame, navTiming, pageFrame } from './nav-motion.ts'
 import { store } from './store.ts'
+import { takenOff } from './taken-off.ts'
 import { isPhone } from './viewport.ts'
 
 // What a finger moves gets a layer of its own for as long as it is moved: the compositor then only
@@ -51,7 +52,7 @@ function put(run: NonNullable<typeof navRun>) {
 // start, the page drew the list or the chat again while the slide was setting off, the slide's
 // first frame came after that and was most of the way there: on the iPhone a let-go moved
 // 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
-// (the next slide asked for to the same place lets it go, or a second passes).
+// (the next slide asked for to the same place lets it go), or goes back (taken-off.ts).
 export function navSlide(from: number, to: number, end?: () => void, top?: HTMLElement, then?: () => void, velocity = 0) {
   if (navRun?.over === to && !end) return
   if (navRun?.to === to && !navRun.page && !end) {
@@ -71,11 +72,12 @@ export function navSlide(from: number, to: number, end?: () => void, top?: HTMLE
   const { duration: ms, easing } = back
     ? { duration: navMs('--nav-back'), easing: style.getPropertyValue('--nav-back-ease').trim() || 'ease-in-out' }
     : navTiming(navMs(), style.getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
-  if (!page || !(ms > 0) || from === to) {
+  if (!page || !(ms > 0) || (from === to && !then)) {
     end?.()
     return void then?.()
   }
-  const timing = { duration: ms, easing, fill: 'both' as const }
+  // Pulled the whole way by the finger, it has none left to go, and stands there until the page has caught up (`then`).
+  const timing = { duration: from === to ? 0 : ms, easing, fill: 'both' as const }
   const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [page.animate([navFrame(from), navFrame(to)], timing), castEdge(page, from, to, timing)] }
   // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
   // hold the chat still for a frame where the finger left it before it set off (item 40b).
@@ -97,7 +99,9 @@ function rest(run: NonNullable<typeof navRun>) {
     run.held = true
     run.release?.()
     run.then()
-    window.setTimeout(() => navRun === run && navStop(), 1000)
+    // Where it went is where he is: the list, or the chat.
+    const there = () => (document.querySelector('.sidebar.open') !== null) === (run.to === 1)
+    takenOff(() => navRun !== run || there(), () => navSlide(run.to, run.to ? 0 : 1), () => { if (navRun === run) navStop() })
   }, () => {})
 }
 
@@ -181,6 +185,8 @@ export function pageHold(page: HTMLElement) {
     go: (p: number, to: 0 | 1, velocity: number, end?: () => void) => slidePage(page, under, p, to, velocity, end),
   }
 }
+/** Another page is still on its way in over this one: a finger beside that one is not for this. */
+export const pageCovered = (page: Element) => Boolean(navRun?.page && navRun.page !== page && !navRun.to)
 /** Puts a page still on its way in where it goes: something else moves it now. */
 export const pageRest = (page: Element) => { if (navRun?.page === page) navStop() }
 let stands = false
@@ -191,17 +197,21 @@ export function pageStands(draw: () => void) {
   stands = false
 }
 /** Brings a page in, or takes it off. Null where nothing moves: with reduced motion, and where the page takes the
- *  place of another. `child`: it was opened from the page in whose place it is drawn. */
-export function pageSlide(page: HTMLElement, out: boolean, child = false): Promise<void> | null {
+ *  place of another. `child`: it was opened from the page in whose place it is drawn. `stays`: taken off, it was not closed. */
+export function pageSlide(page: HTMLElement, out: boolean, child = false, stays?: () => void): Promise<void> | null {
   const was = out ? null : leaving
   if (!out) unshow()
   if (was && child) parents.set(page, was)
   if (!(navMs('--page') > 0) || (was && !child) || (stands && !out)) return null
-  return new Promise((done) => slidePage(page, beneath(page), out ? 0 : 1, out ? 1 : 0, 0, done))
+  return new Promise((done) => slidePage(page, beneath(page), out ? 0 : 1, out ? 1 : 0, 0, done, stays))
 }
-function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void) {
+function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void, stays?: () => void) {
   const same = navRun?.page === page, was = navUnder(), at = navStop()
-  if (same) from = at ?? from
+  if (same) {
+    from = at ?? from
+    // The slide it turns round from has just taken away what it was opened from.
+    under = beneath(page)
+  }
   const settle = () => {
     // A page that has gone stays off the screen until it is taken away, and what it was opened from until it is back.
     page.style.transform = to && page.isConnected ? pageFrame(1).page.transform : ''
@@ -211,6 +221,10 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
     if (!to) unshow()
     else if (was) window.setTimeout(() => shown === was && unshow(), 1000)
     end?.()
+    if (to) takenOff(() => !page.isConnected || navRun?.page === page, () => {
+      stays?.()
+      slidePage(page, beneath(page), 1, 0, 0)
+    })
   }
   const { duration, easing } = navTiming(navMs('--page'), getComputedStyle(document.documentElement).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
   if (!(duration > 0) || from === to) return settle(), was?.tell?.()

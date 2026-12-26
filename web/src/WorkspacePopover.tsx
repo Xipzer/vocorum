@@ -355,7 +355,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   }
   const close = () => {
     giveBack()
-    if (phone) leave(box.current, onClose, popSheetMotion().out, true)
+    if (phone) leave(box.current, onClose, popSheetMotion().out, true, () => { gone.current = false; setPull(null) })
     else onClose()
   }
   // Closed by its address (Back, Forward, a link) it unmounts without close: the keyboard still goes back.

@@ -156,7 +156,7 @@ const pages = async (at: Walk, title: string, inPage: Record<string, (body: Loca
 const service = (name: string, more: object = {}) => ({ unit: `${name}.service`, kind: 'service', description: '', status: 'running', sub: 'running', pid: 41, since: ago(5 * HOUR), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, schedule: null, project: null, lastRun: null, memory: null, ...more })
 const machines = ['workstation', 'studio', 'laptop']
 /** What the hub says of machines, agents, services and logs. */
-const fleet = async ({ p, f, s }: Walk) => {
+export const fleet = async ({ p, f, s }: Walk) => {
   const session = (id: string, title: string, state: string, more: object = {}) => ({ id, title, state, since: ago(3 * MIN), machine: 'studio', project: 'library', projectId: null, lastMessageId: '101', ...more })
   const sessions = [
     session(f.demo.thread.id, 'Review the cover', 'waiting', { ask: { text: 'Which cover should we use?', messageId: '101', choices: [{ customId: 'a', label: 'The dark one', style: 1 }, { customId: 'b', label: 'The light one, with the rest of this week as it was', style: 2 }] } }),
@@ -190,7 +190,7 @@ const panel = async (at: Walk, tab: Parameters<typeof openDashboardTab>[1]) => {
 }
 
 /** What he keeps for later: a message to be sent, one that did not go, reminders and a bookmark. */
-const kept = async ({ p, f, s }: Walk) => {
+export const kept = async ({ p, f, s }: Walk) => {
   const at = { cron: null, message_id: null, last_run_at: null, created_at: Date.now() - DAY }, schedules = [
     { ...at, id: '701', kind: 'message', channel_id: f.demo.website.id, content: 'The harbour opens at nine', next_at: Date.now() + HOUR, status: 'pending' },
     { ...at, id: '702', kind: 'message', channel_id: s.pier.id, content: 'Light the lamps', next_at: null, status: 'failed', last_result: 'The hub was off' },
@@ -205,7 +205,7 @@ const kept = async ({ p, f, s }: Walk) => {
 }
 
 /** Friends, guests and computers, as the hub says of them. */
-const people = async ({ p, f }: Walk) => {
+export const people = async ({ p, f }: Walk) => {
   const hub = await friendly(p, ['guests-v1', 'full-access-v1', 'add-computer-v1'], { hub_owner: true, full_access: [{ id: SAM, name: 'Sam', devices: 2 }], computers: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }] } })
   await p.route('**/client/computers**', (r) => r.request().method() === 'GET' ? r.fulfill({ json: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }], reach: true, tailscale: true, again: [], confirm: false } })
     : r.request().url().endsWith('/line') ? r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: Date.now() + 30 * MIN, unix: 'sh install.sh --join 100.64.0.9:47080/3f9a', windows: 'install.ps1 -Join 100.64.0.9:47080/3f9a' } }) : r.fulfill({ status: 204 }))
@@ -235,7 +235,7 @@ const passes = async ({ p, s }: Walk) => {
 }
 
 /** A hub no computer has an agent on yet. */
-const noAgent = async ({ p }: Walk, local: object = {}) => {
+export const noAgent = async ({ p }: Walk, local: object = {}) => {
   const machine = { computer: 'studio', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, saved: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, general: null, stage: null, failed: null, ...local }
   await p.route('**/client/setup/machine', (r) => r.fulfill({ json: machine }))
   await rewriteState(p, (state) => ({ ...state, hub_owner: true, agent: 'none', features: [...new Set([...(state.features ?? []), 'machine-setup', 'setup-health'])], local_machine: machine, tips: true }))

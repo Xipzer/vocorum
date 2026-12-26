@@ -865,9 +865,20 @@ for (const [view, engine] of engines) {
     })
     if (early) { expect(early.same).toBe(true); expect(early.jump).toBeLessThan(2) } else await screen.getByRole('button', { name: 'Minimise' }).click()
     await face.waitFor()
-    // Stop ends the talk at once; its screen fades, with no circle to go to.
+    // Stop ends the talk at once; its screen fades, with no circle to go to, and its face from where it stands whole.
     await opened()
+    await expect.poll(() => screen.getAttribute('data-flying')).toBeNull()
+    const fades = screen.evaluate((el) => new Promise((done) => {
+      new MutationObserver(() => {
+        const figure = el.querySelector('.voice-figure')!, [run] = figure.getAnimations() as CSSAnimation[]
+        run!.pause()
+        run!.currentTime = 0
+        done([run!.animationName, getComputedStyle(figure).opacity])
+        run!.play()
+      }).observe(el, { attributeFilter: ['data-leaving'] })
+    }))
     await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+    expect(await fades).toEqual(['fade-out', '1'])
     await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
     await expect.poll(() => page.locator('.call-bubble, .talk-screen').count()).toBe(0)
     // Reduced motion: there and gone, nothing moves.

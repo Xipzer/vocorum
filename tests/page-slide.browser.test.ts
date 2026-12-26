@@ -182,6 +182,24 @@ for (const child of children) {
   }, 60_000)
 }
 
+test.skipIf(!ready)("an iPad, Search from a chat's page: a finger beside it on its way in moves neither", async () => {
+  const p = await start(pages[2])
+  try {
+    await pages[2].open(p)
+    await p.locator('.channel-panel').waitFor()
+    await settle(p)
+    const over = { page: '.app > .search-panel', beneath: ['.app > .channel-panel'] } as unknown as Kind
+    await caught(p, () => p.locator('.channel-panel').getByRole('button', { name: 'Search', exact: true }).tap())
+    const coming = await look(p, over, 0.3)
+    expect(coming.off, 'the finger is beside it').toBeGreaterThan(0.2)
+    await swipe(p, 0.6, 0.02)
+    expect(await look(p, over)).toEqual(coming)
+    await liftOff(p)
+    await play(p); await settle(p)
+    expect((await look(p, over)).off).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // He goes to the list and presses the bell before it has come: the list is where he is, though the slide that was
 // to say so has been overtaken. The chat goes on off under the page, and closing the page is the list again.
 for (const way of ['Back', 'a swipe'] as const)

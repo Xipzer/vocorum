@@ -8,6 +8,7 @@
 
 import { completesSwipe, drawerPull, goes } from './gesture.ts'
 import type { Clock } from './motion.ts'
+import { takenOff } from './taken-off.ts'
 import { motion } from './text.ts'
 
 const SURE = 80
@@ -52,19 +53,21 @@ export type Card = {
   goes?: (clock: Clock) => void
   /** Out of sight. */
   gone: () => void
+  /** Not closed after all: it comes back up. */
+  stays?: () => void
   /** What the lift did, for the record (perf.ts released). */
   did?: (out: 'closed' | 'rests' | 'back' | 'cut', dy: number, last?: { v: number; gap: number; moves: number }) => void
 }
 
 /** The card itself, for whatever draws it: a finger (pullsAway), or a pen or a mouse (Sheet.tsx). */
 export function cardMove(el: HTMLElement, card: Card) {
-  let going = false, shade: Animation | undefined, from = 0
+  let going = false, shade: Animation | undefined, from = 0, free = () => {}
   const height = () => card.shows?.() || el.offsetHeight || 1
   const fade = (from: number, to: number, timing: KeyframeAnimationOptions) => {
     const dim = card.dim?.()
     return dim?.el.animate([{ opacity: from }, { opacity: to }], { fill: 'forwards', ...timing, ...(dim.part && { pseudoElement: dim.part }) })
   }
-  return {
+  const by = {
     may: (at: Element) => !going && card.may(at),
     rise: (at: Element) => card.rise?.(at) ?? 0,
     returning: () => el.getAnimations().find((a) => a.id === RETURN),
@@ -97,15 +100,23 @@ export function cardMove(el: HTMLElement, card: Card) {
       card.did?.(going ? 'closed' : rests ? 'rests' : cancelled ? 'cut' : 'back', dy, last)
       if (going) {
         card.goes?.(clock)
-        goes(card.layer?.() ?? el, el)
+        free = goes(card.layer?.() ?? el, el)
       } else card.along?.(null, clock)
+      const rest = () => { run.cancel(); light?.cancel() }
       void run.finished.then(() => {
-        if (going) return card.gone()
-        run.cancel()
-        light?.cancel()
+        if (!going) return rest()
+        card.gone()
+        takenOff(() => !el.isConnected, () => {
+          going = false
+          free()
+          card.stays?.()
+          by.end(h, 0, true)
+          rest()
+        })
       }, () => light?.cancel())
     },
   }
+  return by
 }
 
 /** `card` follows a finger that comes down on it. */

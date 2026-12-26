@@ -131,7 +131,7 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
     leaving.current = null
     closed.current()
   }
-  const leavingOf = (k: number) => () => { if (k === current.current) leaving.current = latest.current }
+  const leavingOf = (k: number) => (leaves: boolean) => { if (k === current.current) leaving.current = leaves ? latest.current : null }
   // A sheet that fills in later takes what came in place, while it is still the one shown.
   const [filled, setFilled] = useState<{ from: SheetSpec; to: SheetSpec } | null>(null)
   const fills = useRef<(() => void) | null>(null)
@@ -165,7 +165,7 @@ function wordsOver(field: Element, top: number) {
   return at && at.top < top && top - at.top <= NEAR_WORDS ? at.top : top
 }
 
-function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }: SheetProps & { fills?: RefObject<(() => void) | null>; onLeaving: () => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
+function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }: SheetProps & { fills?: RefObject<(() => void) | null>; onLeaving: (leaves: boolean) => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const press = useLayerPress(spec.signal ?? (spec.card ? spec.rows ?? spec.title : spec))
@@ -380,9 +380,10 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         // Its way out is the finger's: the stylesheet's own (data-leaving with nothing said) stays out of it.
         if (layer.current) layer.current.dataset['leaving'] = 'pulled'
         modal.release(clock)
-        onLeaving()
+        onLeaving(true)
       },
       gone: left,
+      stays,
       // For his own record: what it did, and on what (perf.ts released).
       did: (out, dy, last) => { if (last) released({ dy, ...last, out: out === 'rests' ? to : out }) },
     })
@@ -587,8 +588,16 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   const slideAway = (then: () => void) => {
     const el = panel.current
     modal.release(el ? wayOut(el) : undefined)
-    onLeaving()
-    leave(layer.current, then, popSheetMotion().out, true)
+    onLeaving(true)
+    leave(layer.current, then, popSheetMotion().out, true, stays)
+  }
+  // Not closed after all (taken-off.ts): his again, as it was.
+  function stays() {
+    closing.current = ended.current = false
+    after.current = null
+    if (layer.current) delete layer.current.dataset['leaving']
+    onLeaving(false)
+    modal.again()
   }
   // Out of sight. A confirmation may open its successor in this very click. Even with
   // reduced motion, let that commit take its entry before spending Back.
@@ -602,8 +611,8 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     // keys and focus are back with what is under it as it starts to.
     if (spec.confirm && !isPhone) {
       modal.release()
-      onLeaving()
-      leave(layer.current, left, 120)
+      onLeaving(true)
+      leave(layer.current, left, 120, false, stays)
     } else if (isPhone || pop) slideAway(left)
     else left()
   }

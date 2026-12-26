@@ -126,9 +126,11 @@ function tileFrame(img: HTMLImageElement, tile: HTMLImageElement) {
   const left = Math.max(cell.left, photo.left), top = Math.max(cell.top, photo.top)
   const r = { left, top, width: Math.min(cell.right, photo.right) - left, height: Math.min(cell.bottom, photo.bottom) - top }
   if (r.width <= 0 || r.height <= 0 || !b.width || !b.height || top + r.height <= 0 || top >= innerHeight) return false
-  const scale = Math.min(r.width / b.width, r.height / b.height)
-  const x = r.left + r.width / 2 - b.left - b.width / 2
-  const y = r.top + r.height / 2 - b.top - b.height / 2
+  // Closed while it still comes from its tile, it is not yet at its place, which is what both ways are measured from.
+  const on = new DOMMatrix(getComputedStyle(img).transform)
+  const scale = Math.min(r.width / b.width, r.height / b.height) * on.a
+  const x = r.left + r.width / 2 - b.left - b.width / 2 + on.e
+  const y = r.top + r.height / 2 - b.top - b.height / 2 + on.f
   img.style.setProperty('--tile-transform', `translate(${x}px, ${y}px) scale(${scale})`)
   return true
 }
@@ -247,7 +249,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     if (box && !box.hasAttribute('data-leaving') && img && tile && !zoomed.current && !box.hasAttribute('data-pinched') && tileFrame(img, tile)) {
       box.dataset['returning'] = ''
     }
-    leave(box, () => closed(selected), 130, true)
+    leave(box, () => closed(selected), 130, true, () => { delete box?.dataset['returning'] })
   }
   // How far fingers have zoomed it, once they have let go (pinch.ts).
   const [pinchScale, setPinchScale] = useState(1)

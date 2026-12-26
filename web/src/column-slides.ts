@@ -1,9 +1,10 @@
 // A column beside the chat (Members, Search, a thread) comes in from the window's side and goes back out there, over the
 // chat, in the time a new message glides in. The chat has its new width at once, one time: a chat that is wrapped anew on
 // every frame of the way cannot be followed. One column in the place of another stands there at once, and so does one that
-// comes or goes with another view.
+// comes or goes with another view. Closed while it still comes, or opened while it still goes, it goes on from where it is.
 import { reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
+import { goesFromHere } from './taken-off.ts'
 import { TAP_GLIDE } from './text.ts'
 
 const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
@@ -39,12 +40,14 @@ export function columnSlides(app: HTMLElement | null): (() => void) | undefined 
     seen = view()
     if (!same) clear()
     if (!added.length && !removed.length) return
+    const edge = ghost?.getBoundingClientRect().left
     clear()
     if (!same || (added.length && removed.length) || document.hidden || reducedMotion()) return
     const came = added.at(-1), went = removed.at(-1), at = went && stood.get(went)
     if (came) {
       app.dataset['columnComes'] = ''
-      const run = slide(came, [{ transform: 'translateX(100%)' }, { transform: 'none' }])
+      const from = edge === undefined ? '100%' : `${Math.max(0, edge - came.getBoundingClientRect().left)}px`
+      const run = slide(came, [{ transform: `translateX(${from})` }, { transform: 'none' }])
       run.onfinish = run.oncancel = () => { delete app.dataset['columnComes'] }
     } else if (went && at && !columns().length) {
       // React is done with it: what goes out is the picture of it.
@@ -56,8 +59,10 @@ export function columnSlides(app: HTMLElement | null): (() => void) | undefined 
       app.append(went)
       for (const [el, top] of places) el.scrollTop = top!
       ghost = went
-      const run = slide(went, [{ transform: 'none' }, { transform: 'translateX(100%)' }])
-      run.onfinish = run.oncancel = () => { if (ghost === went) clear() }
+      goesFromHere(() => {
+        const run = slide(went, [{ transform: 'none' }, { transform: 'translateX(100%)' }])
+        run.onfinish = run.oncancel = () => { if (ghost === went) clear() }
+      })
     }
   })
   changes.observe(app, { childList: true })

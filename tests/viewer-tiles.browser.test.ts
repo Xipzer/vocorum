@@ -90,3 +90,37 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone as ${mode}: the view
     } finally { release(); await p.context().close() }
   }
 }, 60_000)
+
+test.skipIf(!ready)('a picture closed while it still comes from its tile goes back into it from where it is', async () => {
+  const p = await f.page('phone', { theme: 'vocorum' }, { touch: true, ios: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${thread}`)
+    const tile = p.locator('.chat-history .mosaic-3 .media-open').first(), panel = p.locator('.lightbox')
+    await expect.poll(() => tile.locator('img').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    /** The picture's box at that part of its move, which is held there. */
+    const during = (name: string, part: number) => p.evaluate(async ({ name, part }) => {
+      const run = () => document.getAnimations().find((a) => (a as CSSAnimation).animationName === name)
+      while (!run()) await new Promise(requestAnimationFrame)
+      const move = run()!
+      move.pause()
+      move.currentTime = part * Number(move.effect!.getComputedTiming().endTime)
+      const { x, y, width, height } = (move.effect as KeyframeEffect).target!.getBoundingClientRect()
+      return [x, y, width, height].map(Math.round)
+    }, { name, part })
+    await tile.tap()
+    await panel.evaluate(async (el) => { await Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)) })
+    await p.keyboard.press('Escape')
+    const home = await during('to-tile', 1)
+    await p.evaluate(() => { for (const a of document.getAnimations()) a.finish() })
+    await panel.waitFor({ state: 'detached' })
+    await tile.tap()
+    const here = await during('from-tile', 0.2)
+    await p.keyboard.press('Escape')
+    const [from, to] = [await during('to-tile', 0), await during('to-tile', 1)]
+    const apart = (a: number[], b: number[]) => Math.max(...a.map((n, i) => Math.abs(n - b[i]!)))
+    expect(apart(from, here), `it set off from ${from}, and was at ${here}`).toBeLessThanOrEqual(2)
+    expect(apart(to, home), `it went to ${to}, its tile is at ${home}`).toBeLessThanOrEqual(2)
+    expect(apart(here, home), 'it was on its way').toBeGreaterThan(20)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -84,6 +84,43 @@ for (const [what, open] of Object.entries(opens))
       } finally { await p.context().close() }
     }, 60_000)
 
+test.skipIf(!behaviour)('closed while it still comes, and opened again while it still goes, a column goes on from where it is', async () => {
+  const p = await f.page('desktop', {}, { motion: true })
+  // Its move so slow that it is met in the middle, and some frames of that are on the film.
+  const midway = async (line: { id: string; share: number }) => {
+    await p.waitForFunction(() => {
+      const el = document.querySelector('.app > .search-panel'), run = el?.getAnimations()[0]
+      if (run?.playbackRate === 1) run.playbackRate = 0.05
+      const off = innerWidth - (el?.getBoundingClientRect().left ?? 0), wide = el?.clientWidth ?? 0
+      return off > wide * 0.3 && off < wide * 0.7
+    }, undefined, { polling: 'raf' })
+    await film(p, line)
+    await p.waitForFunction(() => (window as unknown as { film: Frame[] }).film.length > 2)
+  }
+  const edges = async () => (await cut(p)).map((x) => x.left).filter((x): x is number => x !== null)
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await p.getByText(/^Message 39\./).waitFor()
+    const line = await seen(p, false)
+    await opens.Search(p)
+    await midway(line)
+    await p.keyboard.press('Escape')
+    await p.locator('.search-panel').waitFor({ state: 'detached' })
+    const out = await edges()
+    expect(out.every((x, i) => !i || x >= out[i - 1]! - 20), `out: ${out}`).toBe(true)
+    await opens.Search(p)
+    await expect.poll(() => p.locator('.search-panel').evaluate((el) => el.getAnimations().length)).toBe(0)
+    const home = await p.locator('.search-panel').evaluate((el) => el.getBoundingClientRect().left)
+    await p.keyboard.press('Escape')
+    await midway(line)
+    await opens.Search(p)
+    await expect.poll(() => p.locator('.search-panel').evaluate((el) => el.getAnimations().length)).toBe(0)
+    const back = await edges()
+    expect(back.at(-1)).toBe(home)
+    expect(back.every((x, i) => !i || x <= back[i - 1]! + 20), `in: ${back}`).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a column that goes out no longer counts as open: Search opens again at once', async () => {
   const p = await f.page('desktop', {}, { motion: true })
   try {

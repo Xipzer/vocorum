@@ -44,23 +44,21 @@
     animation: from-circle var(--page) var(--page-ease);
   }
   &[data-leaving]::before {
-    animation: talk-ground-out var(--fast) var(--pop-ease) calc(var(--panel-out) - var(--fast)) both;
+    animation: fade-out var(--fast) var(--pop-ease) calc(var(--panel-out) - var(--fast)) both;
   }
   &[data-leaving] :is(.talk-screen-top, .talk-stage-state, .talk-stage-words, .hold-sentence, .talk-screen-controls) {
-    animation: talk-words-out calc(var(--panel-out) - var(--fast)) var(--pop-ease) forwards;
+    animation: fade-out calc(var(--panel-out) - var(--fast)) var(--pop-ease) forwards;
   }
-  &[data-leaving]:not([data-circle]) .voice-figure {
+  &[data-leaving]:not([data-flying]) .voice-figure {
     animation: fade-out var(--panel-out) var(--pop-ease) forwards;
   }
-  &[data-leaving][data-circle] .voice-figure {
+  &[data-leaving][data-flying] .voice-figure {
     animation: to-circle var(--panel-out) var(--panel-out-ease) forwards;
   }
 }
 @keyframes talk-rise { from { opacity: 0; translate: 0 16px; } }
-@keyframes talk-ground-out { from { opacity: var(--ground, 1); } to { opacity: 0; } }
-@keyframes talk-words-out { from { opacity: var(--words, 1); } to { opacity: 0; } }
 @keyframes from-circle { from { transform: var(--circle); } }
-@keyframes to-circle { from { transform: var(--from); } to { transform: var(--circle); } }
+@keyframes to-circle { to { transform: var(--circle); } }
 /* The face on its way is outside the stage. */
 .talk-screen[data-flying] .talk-stage {
   overflow: visible;

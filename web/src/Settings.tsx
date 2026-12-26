@@ -75,6 +75,7 @@ import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
+import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 
@@ -158,21 +159,20 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     // A drawer keeps the focus and holds the app until it is down, but the card it was opened from
     // comes forward again as it falls, not after it.
     if (pushes) {
+      // Taken off by a finger: it and the page beneath are already where Back would leave them.
+      if (swiped.current) return closeRef.current()
       const page = modal.below()
-      page?.toggleAttribute('data-uncovered', !taken.current)
+      goesFromHere(() => page?.setAttribute('data-uncovered', ''))
       modal.release()
-      // Taken off by a finger: both are already where Back would leave them.
-      if (!taken.current) return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true)
-      closeRef.current()
-      return taken.current()
+      return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true, modal.again)
     }
     if (rises) {
       const fall = motionAt(layer.current!, '--settings-fall', '--settings-fall-ease')
       modal.drop(fall)
-      return leave(layer.current, () => closeRef.current(), fall.ms, true)
+      return leave(layer.current, () => closeRef.current(), fall.ms, true, modal.again)
     }
     modal.release()
-    leave(scrim.current ?? layer.current, () => closeRef.current())
+    leave(scrim.current ?? layer.current, () => closeRef.current(), undefined, false, modal.again)
   }
   // Its Back entry (layers.ts): Back closes it, and a menu or sheet opened inside it closes alone.
   const entry = useBackEntry(true, shut)
@@ -189,7 +189,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const returnToList = () => {
     const content = body()
     if (section && content) positions.current.set(section, content.scrollTop)
-    onSection(null)
+    goesFromHere(() => flushSync(() => onSection(null)))
   }
   // A page that reads its list again on the way in (Devices) is drawn before the list is back: his
   // place is kept for it as it arrives, until it is reached or he moves the page himself (a touch, a
@@ -397,8 +397,6 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   if (section !== null) page.current = { id: section, body: children }
   const pushed = useRef(false)
   if (section !== null) pushed.current = true
-  const [off, setOff] = useState<string | null>(null)
-  const was = useRef(section)
   // The section a drawer opens on (Updates from the bar's arrow, Invite) is the root of its stack: it
   // rises with the drawer and is not pushed in from the right as well, which brought it in diagonally.
   // Once he leaves it, any section he picks is pushed as usual.
@@ -408,12 +406,17 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // A pushed section taken off by a finger from the screen's left edge, as iOS's stack and Discord's
   // settings (SET0088): it follows the finger, the list rising beneath it; let go past a third (or
   // flicked) it goes the rest of the way and Back is said, else it springs back.
+  // The list itself, pushed over its channel's page, is taken off the same way.
   const swiped = useRef(false)
   // After a swipe the list is already in place: none of its moves plays again.
   const settled = useRef(false)
-  // The list itself, pushed over its channel's page, is taken off the same way. Set by a finger that did:
-  // it puts the page in place, once the page is no longer beneath.
-  const taken = useRef<(() => void) | null>(null)
+  // The section he goes back from: kept in this very draw, or it was made anew to go off, from its top and with nothing read.
+  const [was, setWas] = useState(section)
+  const [off, setOff] = useState<string | null>(null)
+  if (was !== section) {
+    setWas(section)
+    setOff(phone && section === null && !swiped.current && motion() !== 'auto' ? was : null)
+  }
   useEffect(() => {
     const el = layer.current
     if (!phone || (section === null && !pushes) || !el) return
@@ -425,18 +428,39 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const parts = () => section !== null ? [el.querySelector<HTMLElement>('.settings-push.page'), list] as const : [list, modal.below()] as const
     // How bright the list is with the page this much of the way off it (--list-under, settings.css).
     const lit = (off: number) => `brightness(calc(var(--list-under) + (1 - var(--list-under)) * ${off}))`
+    const width = () => el.clientWidth || 1
     const place = (x: number) => {
-      const [page, list] = parts()
-      const w = el.clientWidth || 1
+      const [page, list] = parts(), w = width()
       if (page) page.style.transform = `translateX(${x}px)`
       if (list) { list.style.visibility = 'visible'; list.style.transform = `translateX(${-30 * (1 - x / w)}%)`; list.style.filter = lit(x / w) }
     }
-    const clear = (all: ReadonlyArray<HTMLElement | null> = parts()) => { for (const p of all) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
+    const clear = () => { for (const p of parts()) if (p) p.style.transform = p.style.visibility = p.style.filter = '' }
     const off = () => {
-      if (section === null) return close()
       swiped.current = true
-      // Off the page before its slide lets go of it: it stood there again for a frame.
-      flushSync(returnToList)
+      if (section === null) close()
+      else returnToList()
+    }
+    /** From where the finger let it go, `x` px along: off the screen, or back to its place. */
+    const slide = (x: number, gone: boolean) => {
+      const [page, list] = parts(), w = width()
+      const speed = motionAt(el, '--page', '--page-ease')
+      const timing = { duration: Math.max(120, speed.ms * (gone ? 1 - x / w : x / w)), easing: speed.ease, fill: 'forwards' as const }
+      const runs = [
+        page?.animate([{ transform: `translateX(${x}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
+        list?.animate([{ transform: `translateX(${-30 * (1 - x / w)}%)`, filter: lit(x / w) }, gone ? { transform: 'translateX(0)', filter: lit(1) } : { transform: 'translateX(-30%)', filter: lit(0) }].map((k) => ({ ...k, visibility: 'visible' })), timing),
+      ].filter(Boolean) as Animation[]
+      clear()
+      going = { off: gone, runs }
+      const rest = () => { for (const a of runs) a.cancel() }
+      void Promise.all(runs.map((a) => a.finished)).then(() => {
+        if (!gone) return going = null, rest()
+        off()
+        takenOff(() => !page?.isConnected, () => {
+          swiped.current = false
+          slide(w, false)
+          rest()
+        }, rest)
+      }, () => {})
     }
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || e.touches[0]!.clientX >= 24 || !modal.top()) return
@@ -453,31 +477,14 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           held = true
           return at
         },
-        move: (dx) => { if (motion() !== 'auto') place(dx) },
+        // (Caught on its way in, it can be pulled past the edge: what is beneath stops at its place.)
+        move: (dx) => { if (motion() !== 'auto') place(Math.min(dx, width())) },
         end(dx, _velocity, goes, lifted) {
           held = false
-          const [page, list] = parts()
-          const w = el.clientWidth || 1
           const gone = goes && lifted
-          if (motion() === 'auto') {
-            clear()
-            if (gone) off()
-            return
-          }
-          const speed = motionAt(el, '--page', '--page-ease')
-          const timing = { duration: Math.max(120, speed.ms * (gone ? 1 - dx / w : dx / w)), easing: speed.ease, fill: 'forwards' as const }
-          const runs = [
-            page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
-            list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: lit(dx / w) }, gone ? { transform: 'translateX(0)', filter: lit(1) } : { transform: 'translateX(-30%)', filter: lit(0) }], timing),
-          ].filter(Boolean) as Animation[]
-          going = { off: gone, runs }
-          void Promise.all(runs.map((a) => a.finished)).then(() => {
-            going = null
-            const rest = () => { clear([page, list]); for (const a of runs) a.cancel() }
-            if (gone && section === null) taken.current = rest
-            if (gone) off()
-            if (!taken.current) rest()
-          }, () => {})
+          if (motion() !== 'auto') return slide(Math.min(dx, width()), gone)
+          clear()
+          if (gone) off()
         },
       })
     }
@@ -518,21 +525,20 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         modal.release()
         closeRef.current()
       },
+      stays: modal.again,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, sheet, drawer, section])
   useLayoutEffect(() => {
-    const from = was.current
-    was.current = section
-    // Taken off by a finger: it is already where Back would take it.
-    if (swiped.current && section === null) { swiped.current = false; settled.current = true; return setOff(null) }
-    if (section !== null) settled.current = false
-    if (!phone || section !== null || from === null || motion() === 'auto') return setOff(null)
-    setOff(from)
+    settled.current = section === null && swiped.current
+    swiped.current = false
+  }, [section])
+  useEffect(() => {
+    if (off === null) return
     // A page that draws no frames never ends its move.
     const timer = window.setTimeout(() => setOff(null), 600)
     return () => window.clearTimeout(timer)
-  }, [section, phone])
+  }, [off])
 
   if (phone) {
     const top = section ?? off

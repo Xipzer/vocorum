@@ -112,7 +112,7 @@ import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
-import { lift, lower, navSlide, navSliding, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
+import { lift, lower, navSlide, navSliding, pageCovered, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
@@ -835,7 +835,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
       if (e.touches.length !== 1 || skip(e.target)) return
       const at = (e.target as Element).closest<HTMLElement>('.side-panel')
       const pushed = at?.matches(isPhone() ? '.side-panel:not(.members-panel, .with-action, .dashboard-panel, .popout)' : '.whole-page') && panelShut.has(at)
-      if (at ? !pushed : listed || !isPhone()) return
+      if (at ? !pushed || pageCovered(at) : listed || !isPhone()) return
       const width = window.innerWidth
       letGo = followSwipe(e, { way: 1, past: width * GOES, ...(at ? panelSwipe(at, width) : backSwipe(width)) })
     }

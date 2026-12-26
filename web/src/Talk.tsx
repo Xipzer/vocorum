@@ -217,8 +217,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
   const fromCircle = () => {
     const figure = root.current?.querySelector<HTMLElement>('.voice-figure'), stage = figure?.parentElement
     if (!circle?.width || !figure || !stage || stage.scrollTop || window0 !== `${innerWidth} ${innerHeight}`) return false
-    // Closed while it still flies in: back the way it came, from where it is.
-    figure.style.setProperty('--from', getComputedStyle(figure).transform)
+    // Closed while it still flies in: back the way it came.
     if (root.current!.dataset['flying'] !== undefined) return true
     const at = figure.getBoundingClientRect(), face = figure.querySelector('.voice-figure-face')!.getBoundingClientRect()
     if (!face.width) return false
@@ -236,10 +235,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
     const el = root.current
     if (!el || el.dataset['leaving'] !== undefined) return
     setGoing(true)
-    // Closed while it still comes: its ground and its words go from what shows of them.
-    el.style.setProperty('--ground', getComputedStyle(el, '::before').opacity)
-    el.style.setProperty('--words', getComputedStyle(el.querySelector('.talk-stage-words')!).opacity)
-    if (!home || !fromCircle()) delete el.dataset['circle']
+    if (!home || !fromCircle()) delete el.dataset['flying']
     leaveLayer(el, then, 200, true)
   }
   const onClose = () => go(true)

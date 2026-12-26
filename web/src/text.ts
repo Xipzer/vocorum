@@ -18,6 +18,7 @@ import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
 import { fits } from './window-fits.ts'
 import { reducedMotion } from './motion.ts'
+import { goesFromHere, takenOff } from './taken-off.ts'
 import { wholeAddress } from '../../src/whole-address.ts'
 import { timestampDate } from '../../src/relative-time.ts'
 
@@ -237,14 +238,15 @@ export const foldEnded = ({ target, currentTarget }: { target: EventTarget; curr
 
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).
-export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false) {
+// Not closed after all, it comes in again and `stays` (taken-off.ts).
+export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false, stays = () => {}) {
   if (!el || document.hidden || motion() === 'auto' || (!phones && !fits(media('(--wide)')))) return done()
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
   // slides down by a transition.
   const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a || 'transitionProperty' in a) ?? []
   const before = new Set(running())
-  el.dataset['leaving'] = ''
+  goesFromHere(() => { el.dataset['leaving'] = '' })
   // Its backdrop (not one of its parts) lets a finger through to what shows under it.
   const release = goes(el, ...el.children)
   // The exit is over when the animations it started are. They run on the page's frames, which
@@ -261,6 +263,10 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
     document.removeEventListener('visibilitychange', unseen)
     release()
     done()
+    takenOff(() => !el.isConnected, () => {
+      delete el.dataset['leaving']
+      stays()
+    })
   }
   const unseen = () => { if (document.hidden) end() }
   document.addEventListener('visibilitychange', unseen)

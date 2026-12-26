@@ -18,6 +18,7 @@ import { useRowsGlide } from './rows-glide.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { goes } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
+import { goesFromHere, takenOff } from './taken-off.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
 import { StillRows } from './StillRows.tsx'
@@ -248,8 +249,8 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 // Phones, and an iPad's whole pages: a panel with Back pushes in from the right, and what it was opened
 // from goes with it (nav-slide.ts); a phone's sheet (Threads, Agents, Machines) rises from the bottom.
 // Back plays it the other way. None of it with reduced motion.
-function panelMotion(el: HTMLElement, shield: HTMLElement | null, modal: boolean, out: boolean, child: boolean): Promise<void> | null {
-  if (!modal) return pageSlide(el, out, child)
+function panelMotion(el: HTMLElement, shield: HTMLElement | null, modal: boolean, out: boolean, child: boolean, stays?: () => void): Promise<void> | null {
+  if (!modal) return pageSlide(el, out, child, stays)
   const style = getComputedStyle(document.documentElement)
   const token = style.getPropertyValue('--nav').trim()
   const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
@@ -257,15 +258,20 @@ function panelMotion(el: HTMLElement, shield: HTMLElement | null, modal: boolean
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
   const away = { transform: 'translateY(100%)' }
   const here = { transform: 'none' }
-  const move = el.animate(out ? [here, away] : [away, here], { ...timing, id: 'panel-move' })
-  const dark = shield?.animate({ opacity: out ? [1, 0] : [0, 1] }, timing)
-  return move.finished.then(
+  const runs: Animation[] = []
+  goesFromHere(() => {
+    runs.push(el.animate(out ? [here, away] : [away, here], { ...timing, id: 'panel-move' }))
+    if (shield) runs.push(shield.animate({ opacity: out ? [1, 0] : [0, 1] }, timing))
+  })
+  const rest = () => { for (const run of runs) run.cancel() }
+  return runs[0]!.finished.then(
     () => {
-      // A close may take another frame to unmount. Cancelling the filled animations
-      // would put the panel and its dark back on screen in that gap.
-      if (out) return
-      move.cancel()
-      dark?.cancel()
+      if (!out) return rest()
+      takenOff(() => !el.isConnected, () => {
+        stays?.()
+        void panelMotion(el, shield, modal, false, child)
+        rest()
+      })
     },
     () => {},
   )
@@ -434,8 +440,16 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   const dialog = !desktop && (form === 'sheet' || form === 'form' || form === 'popover')
   const label = typeof title === 'string' ? title : kind ? kind[0]!.toUpperCase() + kind.slice(1) : 'Panel'
   const shield = useRef<HTMLDivElement>(null)
-  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, shield.current, modal, out, Boolean(pushed)) : null)
+  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, shield.current, modal, out, Boolean(pushed), stays) : null)
   const leaving = useRef(false)
+  // Not closed after all (taken-off.ts): his again, as it was.
+  const [round, setRound] = useState(0)
+  const stays = () => {
+    leaving.current = false
+    if (box.current) panelShut.set(box.current, onClose)
+    setGone(false)
+    setRound((n) => n + 1)
+  }
   // Remember the actual trigger before a field can autofocus. Switching
   // dashboard tabs can reuse this frame with a different trigger.
   const opened = useMemo(() => focusNow(), [anchor])
@@ -513,7 +527,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
       free()
       if (held.current === free) held.current = null
     }
-  }, [covers])
+  }, [covers, round])
   // (A popover is not shown until it is placed, and what is not shown takes no focus.)
   const placed = !popout || !('visibility' in popout)
   useEffect(() => {
@@ -570,9 +584,9 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   }, [form])
   // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
   // before anything behind it hears the key, and Tab stays inside it. So is one over a phone's page.
-  offLayers.current = useLayer(true, close, { late: !dialog && !over, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
-  const dismiss = useRef(shut)
-  dismiss.current = shut
+  offLayers.current = useLayer(true, close, { round, late: !dialog && !over, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
+  const dismiss = useRef({ shut, stays })
+  dismiss.current = { shut, stays }
   // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).
   const pulls = (modal || kind === 'inbox') && !popout
   useEffect(() => {
@@ -587,7 +601,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
         panelShut.delete(el)
         going.current()
       },
-      gone: () => { if (box.current === el) dismiss.current() },
+      gone: () => { if (box.current === el) dismiss.current.shut() },
+      stays: () => dismiss.current.stays(),
     })
   }, [pulls])
   // Keep the backdrop until the drawer has finished leaving. Dismiss on
@@ -1593,8 +1608,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     }
     choose(target)
   }
+  // Back closes it as any panel (PanelFrame), and it goes off as it came.
   const child = !desktop && (tab === 'bookmarks' || tab === 'reminders' || tab === 'scheduled')
-  const entry = useBackEntry(child, () => choose('you'))
+  const goBack = () => choose('you')
   useKeepTab('inbox', offered.includes(tab) ? tab : 'you', chosen, waits)
   useLayoutEffect(() => {
     if (child) return
@@ -1807,7 +1823,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const kept = returning.current ? activity.findIndex(a => a.id === returning.current!.id) : undefined
   const rows = useFirstRows(page, activity.length, kept === undefined ? 0 : kept < 0 ? Infinity : kept + 14)
   const held = rows < activity.length
-  if (tab === 'scheduled') return <ScheduledPanel onClose={entry.back} onJump={onJump} onOpen={onOpen} />
+  if (tab === 'scheduled') return <ScheduledPanel onClose={goBack} onJump={onJump} onOpen={onOpen} />
   // Nothing is known of what waits for him: the middle of the panel says it, once for all that failed.
   const blank = !requests.length && !needs.length && !more && !due.length && !list?.length && (page ? !activity.length : !reminders.length && !bookmarks.length)
   const allFailed = blank && agentsFailed && Boolean(error || failed)
@@ -1847,7 +1863,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       kind="inbox"
       whole
       count={page ? undefined : shownCount}
-      onClose={child ? entry.back : onClose}
+      onClose={child ? goBack : onClose}
       pushed={child}
       anchor=".inbox-button, .user-panel-more"
       extra={
