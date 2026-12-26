@@ -2,8 +2,8 @@
 // while the app's window is not the one in use, and moves again when it is: a page held still draws
 // no frames at all, where the dots alone made it draw at the display's full rate (web/src/still.ts).
 //
-// On a display faster than 120 Hz the same motion is moved by one clock at 60 steps a second, so the
-// page draws 60 frames a second and not the display's 360. `fast` is a browser with no frame-rate
+// On a display faster than 120 Hz the same motion goes in 60 steps a second, so the browser draws 60
+// frames a second and not the display's 360, and the page itself does nothing for them. `fast` is a browser with no frame-rate
 // cap, standing for such a display: left alone it draws thousands of frames a second for the dots.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -49,6 +49,14 @@ async function open(f: Fold, busy: ThreadChannel): Promise<Page> {
 // How far the endless motion has run, summed over every such animation.
 const ran = (p: Page) => p.evaluate(() => document.getAnimations().filter((a) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).reduce((t, a) => t + Number(a.currentTime ?? 0), 0))
 const states = (p: Page) => p.evaluate(() => [...new Set(document.getAnimations().filter((a) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).map((a) => a.playState))])
+const steps = (p: Page) => p.evaluate(() => [...new Set(document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).map((a) => String(a.effect!.getTiming().easing).split('(')[0]))])
+const recalcs = async (p: Page) => {
+  const cdp = await p.context().newCDPSession(p)
+  await cdp.send('Performance.enable')
+  const { metrics } = await cdp.send('Performance.getMetrics')
+  await cdp.detach()
+  return metrics.find((m) => m.name === 'RecalcStyleCount')!.value
+}
 // Frames the page drew in half a second, from the compositor's own count.
 async function frames(p: Page) {
   const cdp = await p.context().newCDPSession(p)
@@ -88,14 +96,21 @@ const focus = (p: Page, on: boolean) => p.evaluate((on) => { Object.defineProper
 test.skipIf(!behaviour)('on a display faster than 120 Hz endless motion moves at 60 steps a second, and the page draws no more', async () => {
   const p = await open(fast, fastBusy)
   await focus(p, true)
-  // The display's rate is read from a few frames, then the clock has the motion: held by script, yet moving.
-  await expect.poll(() => states(p)).toEqual(['paused'])
+  // The display's rate is read from a few frames, then the motion goes in steps.
+  await expect.poll(() => steps(p)).toEqual(['steps'])
+  expect(await states(p)).toEqual(['running'])
+  // All of it on one beat: two that change by turns would draw twice as often.
+  expect(await p.evaluate(() => document.getAnimations().filter((a) => a.effect!.getTiming().iterations === Infinity).every((a) => { const beat = Number(a.startTime) / (1000 / 60); return Math.abs(beat - Math.round(beat)) < 0.01 }))).toBe(true)
+  // The page is not woken for a step.
+  const styles = await recalcs(p)
+  await p.waitForTimeout(500)
+  expect((await recalcs(p)) - styles).toBeLessThanOrEqual(6)
   const before = await ran(p)
   const drawn = await frames(p)
   expect(await ran(p)).toBeGreaterThan(before + 400)
   expect(drawn).toBeGreaterThan(10)
   expect(drawn).toBeLessThanOrEqual(45)
-  // Not in use: the clock stops, and nothing is drawn.
+  // Not in use: nothing is drawn.
   await focus(p, false)
   await p.waitForTimeout(200)
   const held = await ran(p)
@@ -107,13 +122,14 @@ test.skipIf(!behaviour)('on a display faster than 120 Hz endless motion moves at
   const again = await frames(p)
   expect(again).toBeGreaterThan(10)
   expect(again).toBeLessThanOrEqual(45)
-  // Motion that starts later is the clock's too, and motion its rule no longer names is gone for good.
+  // Motion that starts later goes in steps too, and motion its rule no longer names is gone for good.
   await p.addStyleTag({ content: '@keyframes probe-pulse { 50% { opacity: 0.4 } } .probe-pulse { animation: probe-pulse 1s linear infinite; animation-play-state: var(--ambient, running); }' })
   await p.evaluate(() => { const el = document.createElement('div'); el.id = 'probe'; el.className = 'probe-pulse'; el.textContent = 'probe'; document.body.append(el) })
   const probe = () => p.evaluate(() => document.getElementById('probe')!.getAnimations().map((a) => [a.playState, Number(a.currentTime)] as const))
   await p.waitForTimeout(300)
   const first = await probe()
-  expect(first.map(([s]) => s)).toEqual(['paused'])
+  expect(first.map(([s]) => s)).toEqual(['running'])
+  expect(await steps(p)).toEqual(['steps'])
   await p.waitForTimeout(300)
   expect((await probe())[0]![1]).toBeGreaterThan(first[0]![1] + 150)
   await p.evaluate(() => { document.getElementById('probe')!.className = '' })
@@ -123,7 +139,7 @@ test.skipIf(!behaviour)('on a display faster than 120 Hz endless motion moves at
 })
 
 // The outlines above a chat stand for the page before the loaded one: always there, and out of view while he reads the
-// newest. (A display of any rate; `fast` is the one whose motion the clock moves.)
+// newest. (A display of any rate; `fast` is the one whose motion goes in steps.)
 test.skipIf(!behaviour).each(['60 Hz', 'fast'])('endless motion out of view holds still, and moves as it comes into view (%s)', async (rate) => {
   const own = rate === 'fast' ? fast : f, p = await own.page('desktop')
   await p.emulateMedia({ reducedMotion: 'no-preference' })

@@ -5,21 +5,23 @@
 // rate for as long as it runs: 360 frames a second on a 360 Hz monitor, each a full trip through the
 // GPU process, for a dot two pixels high. On such a monitor that was 27% of a core in the
 // WebView2 GPU process and 32% in the page while a thread was only being read. So on a display
-// faster than FAST_HZ each endless animation is taken over from the browser when it starts (paused)
-// and stepped on by one clock at AMBIENT_HZ: the page draws AMBIENT_HZ frames a second, and the
-// motion looks as it does on an ordinary display. At FAST_HZ and under the browser keeps its own
-// pace: nothing changes there (Apple's 120 Hz screens move such motion in the system's compositor).
+// faster than FAST_HZ each endless animation is cut into steps when it starts, AMBIENT_HZ a second:
+// the browser's compositor draws only when a step changes something, and the motion looks as it does
+// on an ordinary display. The page itself has no part in it (a clock of its own that moved them woke
+// it 60 times a second, 9% of a core at 144 Hz for an agent's three dots). At FAST_HZ and under
+// nothing changes (Apple's 120 Hz screens move such motion in the system's compositor).
 //
-// While the app's window is not the one in use (another window has the focus, or the app is hidden)
-// the clock stops and the root carries data-still, which holds endless motion the browser paces as
-// well (styles/52-accessibility.css, --ambient): a still page draws nothing. It moves again the
-// moment the window is used, from where it held.
+// While the app's window is not the one in use (another window has the focus, the app is hidden, the
+// screen is locked: screen-lock.ts) the root carries data-still, which holds endless motion
+// (styles/52-accessibility.css, --ambient): a still page draws nothing. It moves again the moment the
+// window is used, from where it held.
 //
 // Nor does it run where it is out of view: the outlines above nearly every chat, which stand for the page before the
 // one that is loaded, a busy thread further down the list. Its element carries data-unseen meanwhile.
 
 export const AMBIENT_HZ = 60
 export const FAST_HZ = 120
+const BEAT = 1000 / AMBIENT_HZ
 
 // So it moves already as it comes into view.
 const NEAR = '200px'
@@ -51,24 +53,17 @@ export function playOver(el: Element, frames: Keyframe[], timing: KeyframeAnimat
 }
 
 export function installStill(root: HTMLElement = document.documentElement) {
-  // Each animation taken over, with the clock time and its own time when it was last stepped.
-  const held = new Map<Animation, { at: number; time: number }>()
-  let clock = 0
+  // Each animation held to the pace.
+  const paced = new WeakSet<Animation>()
   let fast = false
   let measuring = 0
-  const now = () => performance.now()
   const still = () => 'still' in root.dataset
-  const away = new WeakSet<Element>(), watched = new WeakSet<Element>()
-  const seen = (a: Animation) => { const el = (a.effect as KeyframeEffect | null)?.target; return !el || !away.has(el) }
+  const watched = new WeakSet<Element>()
   const view = new IntersectionObserver((entries) => {
-    const t = now()
     for (const { target, isIntersecting } of entries) {
       target.toggleAttribute('data-unseen', !isIntersecting)
-      if (!isIntersecting) { away.add(target); continue }
-      away.delete(target)
-      for (const [a, last] of held) if ((a.effect as KeyframeEffect | null)?.target === target) last.at = t
+      if (fast && isIntersecting) for (const a of target.getAnimations({ subtree: true })) if (paced.has(a)) together(a)
     }
-    startClock()
   }, { rootMargin: NEAR, scrollMargin: NEAR } as IntersectionObserverInit)
   const watch = (animations: Animation[]) => {
     for (const a of animations) {
@@ -78,47 +73,24 @@ export function installStill(root: HTMLElement = document.documentElement) {
       view.observe(el)
     }
   }
-  const step = () => {
-    const t = now()
-    // First every state is read, then every time is set: reading one after a time was set would
-    // make the browser bring its styles up to date again, once per animation instead of once a
-    // step. One that CSS took away (its element left, or lost the rule) is let go: stepped on, it
-    // would come back.
-    for (const a of held.keys()) if (a.playState === 'idle') held.delete(a)
-    let moved = false
-    for (const [a, last] of held) {
-      if (!seen(a)) continue
-      moved = true
-      last.time += t - last.at
-      last.at = t
-      a.currentTime = last.time
-    }
-    if (!moved) stopClock()
-  }
-  const startClock = () => {
-    if (!clock && !still() && [...held.keys()].some(seen)) clock = window.setInterval(step, 1000 / AMBIENT_HZ)
-  }
-  const stopClock = () => {
-    if (clock) window.clearInterval(clock)
-    clock = 0
-  }
+  // All change on the same beat, or two that change by turns would draw twice as often.
+  const together = (a: Animation) => void a.ready.then(() => {
+    if (a.playState === 'running') a.startTime = Math.round(Number(a.startTime) / BEAT) * BEAT
+  }, () => {})
   const take = (animations: Animation[]) => {
     if (!fast) return
-    // What left while the clock stood: nothing holds its element.
-    for (const a of held.keys()) if (a.playState === 'idle') held.delete(a)
-    const t = now()
     for (const a of animations) {
-      if (held.has(a) || !endless(a) || a.playState === 'idle') continue
-      const time = Number(a.currentTime ?? 0)
-      a.pause()
-      held.set(a, { at: t, time })
+      if (paced.has(a) || !endless(a) || a.playState === 'idle') continue
+      const { duration, easing } = a.effect!.getComputedTiming()
+      // Every motion of a stylesheet has its curve in its keyframes. One made with a curve of its own keeps it.
+      if (easing !== 'linear') continue
+      paced.add(a)
+      a.effect!.updateTiming({ easing: `steps(${Math.max(1, Math.round(Number(duration) / BEAT))})` })
+      together(a)
     }
-    startClock()
   }
   const release = () => {
-    stopClock()
-    for (const a of held.keys()) if (a.playState !== 'idle') a.play()
-    held.clear()
+    for (const a of document.getAnimations()) if (paced.delete(a)) a.effect!.updateTiming({ easing: 'linear' })
   }
   // A CSS animation announces itself when it starts, paused or not; its element's own animations
   // and its pseudo-elements' are taken then.
@@ -157,14 +129,10 @@ export function installStill(root: HTMLElement = document.documentElement) {
   const update = () => {
     if (document.visibilityState !== 'visible' || !document.hasFocus()) {
       root.dataset['still'] = ''
-      stopClock()
       return
     }
     delete root.dataset['still']
-    // Its own times start again from now: held time does not jump ahead.
-    const t = now()
-    for (const last of held.values()) last.at = t
-    startClock()
+    if (fast) for (const a of document.getAnimations()) if (paced.has(a)) together(a)
     measure()
   }
   update()
