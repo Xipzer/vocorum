@@ -79,6 +79,28 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${siz
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('a picture he copies and draws on is fetched for that alone: what opens from the chat next still stands there at once', async () => {
+  const { th, small } = await thread(), p = await f.page('desktop'), asked: string[] = []
+  try {
+    await p.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { write: async ([item]: ClipboardItem[]) => { document.body.dataset['copied'] = (await item!.getType('image/png')).type } } }))
+    await p.route('**/small.png*', (r) => { asked.push(r.request().resourceType()); return r.continue() })
+    await f.go(p, `#/c/${th.id}`)
+    await expect.poll(() => drawn(p)).toEqual([true, true])
+    const press = async (name: string) => { await p.locator(`#m-${small.id} .media-open img`).click({ button: 'right' }); await p.getByRole('menuitem', { name }).click() }
+    asked.length = 0
+    await press('Copy Image')
+    await expect.poll(() => p.evaluate(() => document.body.dataset['copied'])).toBe('image/png')
+    expect(await atHand(p)).toEqual([true, true])
+    await press('Draw and Send Back')
+    const editor = p.getByRole('dialog', { name: 'Edit image' })
+    await editor.locator('canvas').waitFor()
+    // The file itself has taken the place of what the chat shows.
+    await expect.poll(() => editor.locator('.image-editor-picture > img').count()).toBe(0)
+    expect(await atHand(p)).toEqual([true, true])
+    expect(asked).toEqual(['fetch', 'fetch'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 const change = (p: Page, database: string, store: string, how: 'spoil' | 'clear') => p.evaluate(([database, store, how]) => new Promise<void>((done) => {
   const open = indexedDB.open(database!)
   open.onsuccess = () => {

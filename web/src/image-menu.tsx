@@ -25,11 +25,18 @@ export function mediaLink(url: string): string {
  *  made here. One from elsewhere the browser shows and does not hand over; that is opened. */
 export const readable = (url: string) => /^(blob|data):/.test(url) || new URL(url, location.href).origin === location.origin
 
+// A picture's bytes, never from the address the page draws it from: a browser has one thing under an address, and once it has the
+// bytes from there it has the picture no longer. What opens from it (the viewer, the editor) stood empty then until it had come
+// once more. The hub takes no notice of the word added.
+async function bytesOf(url: string): Promise<Blob> {
+  const response = await fetchFile(url.startsWith('/attachments/') ? `${url}${url.includes('?') ? '&' : '?'}bytes=1` : url)
+  if (!response.ok) throw new Error('Could not load this image')
+  return response.blob()
+}
+
 // The clipboard takes PNG: other formats are drawn onto a canvas first.
 async function png(url: string): Promise<Blob> {
-  const response = await fetchFile(url)
-  if (!response.ok) throw new Error('Could not load this image')
-  const blob = await response.blob()
+  const blob = await bytesOf(url)
   if (blob.type === 'image/png') return blob
   const bitmap = await createImageBitmap(blob)
   const canvas = document.createElement('canvas')
@@ -106,9 +113,7 @@ const DRAWABLE = /\.(png|jpe?g|webp|heic|heif|bmp|avif)$/i
 
 /** The picture as a file, for the editor. */
 export async function pictureFile(url: string, name: string): Promise<File> {
-  const response = await fetchFile(url)
-  if (!response.ok) throw new Error('Could not load this image')
-  const blob = await response.blob()
+  const blob = await bytesOf(url)
   return new File([blob], name, { type: blob.type })
 }
 

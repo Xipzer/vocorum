@@ -5,6 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { inSight, more, paced, paintedFrames, type Painted } from './painted-frames.ts'
 
 const COLOURS = { desk: [200, 70, 60], laptop: [60, 160, 90], bare: [60, 100, 200] } as const, BAR = [210, 180, 60]
@@ -52,7 +53,7 @@ async function start(name: 'phone' | 'computer') {
   return { p, tile: p.locator(touch ? '.upload-thumb' : '.upload-tile').locator('img'), press: (el: Locator) => (touch ? el.tap() : el.click()) }
 }
 
-for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour)(`${name}: a picture in the message box is in the editor from the first frame on, and the new one in its tile from the first after it`, async () => {
+for (const name of inTurn(['phone', 'computer'] as const, 1)) test.skipIf(!behaviour)(`${name}: a picture in the message box is in the editor from the first frame on, and the new one in its tile from the first after it`, async () => {
   const { p, tile, press } = await start(name)
   try {
     await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'room.jpg', mimeType: 'image/jpeg', buffer: room })
@@ -70,7 +71,7 @@ for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour)(`${na
   } finally { await p.context().close() }
 }, 90_000)
 
-for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour)(`${name}: a picture of the chat is in the editor before its file has come, to be drawn on at once, and the new one is made of the file`, async () => {
+for (const name of inTurn(['computer', 'phone'] as const, 1)) test.skipIf(!behaviour)(`${name}: a picture of the chat is in the editor before its file has come, to be drawn on at once, and the new one is made of the file`, async () => {
   const { p, tile, press } = await start(name), { promise, resolve: free } = Promise.withResolvers<void>()
   try {
     await p.route(({ pathname, search }) => pathname.endsWith('/room.jpg') && !/width=/.test(search), async (r) => { await promise; await r.continue().catch(() => {}) })

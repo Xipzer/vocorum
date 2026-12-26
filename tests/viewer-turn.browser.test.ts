@@ -10,6 +10,7 @@ import type { Page, Route } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { behaviour, calls, engine, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { inSight, more, paced, paintedFrames } from './painted-frames.ts'
 
 const COLOURS = { desk: [200, 70, 60], laptop: [60, 160, 90], studio: [60, 100, 200], lamp: [210, 180, 60], walk: [150, 70, 170] } as const
@@ -154,27 +155,30 @@ async function painted(p: Page, order: Name[], turn: () => Promise<unknown>, aft
   return { back, nothing, two, last: frames.at(-1)!.join('+'), frames: frames.length }
 }
 
-for (const [line, held] of [['kept files', () => false], ['slow files', ({ name }: { name: Name }) => name !== 'desk']] as const) {
-  for (const [sent, message] of [['numbered', () => numbered], ['together', () => together]] as const) {
-    test.skipIf(!behaviour)(`phone, ${sent}, ${line}: a swipe on, two quick ones, and one round the end`, async () => {
-      const { p, free } = await open(PHONE, message(), held)
-      try {
-        const one = await painted(p, ['desk', 'laptop'], () => swipes(p, [-240]))
-        expect.soft(await label(p)).toContain('laptop')
-        const two = await painted(p, ['laptop', 'studio', 'lamp'], () => swipes(p, [-240, -240]))
-        expect.soft(await label(p), 'both count').toContain('lamp')
-        await to(p, 'lamp')
-        const round = await painted(p, ['lamp', 'desk'], () => swipes(p, [-240]), free)
-        expect.soft(await label(p)).toContain('desk')
-        await to(p, 'desk')
-        const back = await painted(p, ['desk', 'lamp'], () => swipes(p, [240]))
-        expect.soft(await label(p)).toContain('lamp')
-        expect({ one, two, round, back }).toMatchObject({ one: { back: 0, nothing: 0, last: 'laptop' }, two: { back: 0, nothing: 0, last: 'lamp' }, round: { back: 0, nothing: 0, last: 'desk' }, back: { back: 0, nothing: 0, last: 'lamp' } })
-      } finally { free(); await p.context().close() }
-    }, 90_000)
-  }
-  for (const [name, size, by] of [['computer', DESKTOP, 'the arrows'], ['iPad', TABLET, 'a finger']] as const) test.skipIf(!behaviour)(`${name}, ${line}: the keys and ${by}, both ways and round the end`, async () => {
-    const { p, free } = await open(size, numbered, held)
+// A round before a release has one of these and one of the next, of kept files the one and of slow ones the other.
+const LINES = { 'kept files': () => false, 'slow files': ({ name }: { name: Name }) => name !== 'desk' }
+for (const [sent, line] of inTurn([['numbered', 'kept files'], ['together', 'slow files'], ['together', 'kept files'], ['numbered', 'slow files']] as const, 1)) {
+  test.skipIf(!behaviour)(`phone, ${sent}, ${line}: a swipe on, two quick ones, and one round the end`, async () => {
+    const { p, free } = await open(PHONE, { numbered, together }[sent], LINES[line])
+    try {
+      const one = await painted(p, ['desk', 'laptop'], () => swipes(p, [-240]))
+      expect.soft(await label(p)).toContain('laptop')
+      const two = await painted(p, ['laptop', 'studio', 'lamp'], () => swipes(p, [-240, -240]))
+      expect.soft(await label(p), 'both count').toContain('lamp')
+      await to(p, 'lamp')
+      const round = await painted(p, ['lamp', 'desk'], () => swipes(p, [-240]), free)
+      expect.soft(await label(p)).toContain('desk')
+      await to(p, 'desk')
+      const back = await painted(p, ['desk', 'lamp'], () => swipes(p, [240]))
+      expect.soft(await label(p)).toContain('lamp')
+      expect({ one, two, round, back }).toMatchObject({ one: { back: 0, nothing: 0, last: 'laptop' }, two: { back: 0, nothing: 0, last: 'lamp' }, round: { back: 0, nothing: 0, last: 'desk' }, back: { back: 0, nothing: 0, last: 'lamp' } })
+    } finally { free(); await p.context().close() }
+  }, 90_000)
+}
+for (const [name, line] of inTurn([['computer', 'slow files'], ['iPad', 'kept files'], ['iPad', 'slow files'], ['computer', 'kept files']] as const, 1)) {
+  const size = name === 'iPad' ? TABLET : DESKTOP
+  test.skipIf(!behaviour)(`${name}, ${line}: the keys and ${name === 'iPad' ? 'a finger' : 'the arrows'}, both ways and round the end`, async () => {
+    const { p, free } = await open(size, numbered, LINES[line])
     try {
       const go = (way: 'prev' | 'next') => (size === DESKTOP ? p.locator(`.lightbox-nav.${way}`).click() : swipes(p, [way === 'next' ? -400 : 400]))
       const key = await painted(p, ['desk', 'laptop'], () => p.keyboard.press('ArrowRight'))
@@ -189,7 +193,7 @@ for (const [line, held] of [['kept files', () => false], ['slow files', ({ name 
   }, 90_000)
 }
 
-for (const [name, size, reach] of [['phone', PHONE, 300], ['iPad', TABLET, 900]] as const) test.skipIf(!behaviour)(`${name}: as the strip comes to rest nothing of the other picture is left in sight, turned or called off, whatever their shapes`, async () => {
+for (const [name, size, reach] of inTurn([['phone', PHONE, 300], ['iPad', TABLET, 900]] as const, 1)) test.skipIf(!behaviour)(`${name}: as the strip comes to rest nothing of the other picture is left in sight, turned or called off, whatever their shapes`, async () => {
   const { p } = await open(size, numbered, () => false)
   try {
     const film = await paintedFrames(p), stage = await stageOf(p)
@@ -285,7 +289,7 @@ async function read(size: { width: number; height: number }, page: number) {
 const hand = <T>(p: Page, run: (hand: Drawing) => T) => p.evaluate(`(${run})(window.hand)`) as Promise<T>
 const onPage = (p: Page, n: number) => expect.poll(() => label(p)).toMatch(new RegExp(`, page ${n} of ${PAGES.length}$`))
 
-for (const [name, size, way] of [['phone', PHONE, -240], ['iPad', TABLET, -400], ['computer', DESKTOP, 0]] as const) test.skipIf(!behaviour)(`${name}: a document's pages turn as pictures do, also those he had not come near`, async () => {
+for (const [name, size, way] of inTurn([['phone', PHONE, -240], ['iPad', TABLET, -400], ['computer', DESKTOP, 0]] as const, 1)) test.skipIf(!behaviour)(`${name}: a document's pages turn as pictures do, also those he had not come near`, async () => {
   const p = await read(size, 2)
   try {
     expect.soft(await hand(p, (hand) => hand.large), 'the one he looks at, then those he can turn to').toEqual(['laptop', 'studio', 'desk'])

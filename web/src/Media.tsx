@@ -742,13 +742,15 @@ const alone = (e: React.SyntheticEvent<HTMLVideoElement>) => {
   backWithHub(e.currentTarget)
 }
 
-/** Whether a player has a picture of its own to show. Until then its still stands behind it, as it shows not even its poster at once. */
-function useShows(player: React.RefObject<HTMLVideoElement | null>) {
+/** Whether a player has a picture of its own to show. Until then its still stands behind it, as it shows not even its poster at once.
+ *  `lost`: there is no player, and the next begins anew. */
+function useShows(player: React.RefObject<HTMLVideoElement | null>, lost = false) {
   const [shows, setShows] = useState(false)
   useEffect(() => {
+    if (lost) return setShows(false)
     const video = player.current!, first = video.requestVideoFrameCallback?.(() => setShows(true))
     return () => { if (first !== undefined) video.cancelVideoFrameCallback(first) }
-  }, [player])
+  }, [player, lost])
   return shows
 }
 
@@ -866,9 +868,9 @@ function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; n
  *  `stand`: its still, where that is ready. */
 export function PlainVideo({ a, url, player, stand }: { a: Attachment; url: string; player: React.RefObject<HTMLVideoElement>; stand?: string }) {
   const { src, lack, hear, making, again } = useFilm(url, a.width, () => player.current)
-  const shows = useShows(player)
   const { opening, path, open } = useVideoPlayer(url)
   const lost = lack === 'file' && making === undefined
+  const shows = useShows(player, lost)
   const retry = useRef(again)
   retry.current = again
   useEffect(() => (lost ? onBack(() => retry.current()) : undefined), [lost])

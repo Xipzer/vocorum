@@ -9,6 +9,7 @@ import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, calls, engine, startFold, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { inSight, more, paced, paintedFrames } from './painted-frames.ts'
 
 const COLOURS = { desk: [200, 70, 60], laptop: [60, 160, 90], studio: [60, 100, 200], lamp: [210, 180, 60] } as const
@@ -59,7 +60,7 @@ async function seen(p: Page, button: string, colours: Record<string, readonly nu
   return all.filter((what, i) => what !== all[i - 1])
 }
 
-for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour)(`${name}: a step to another version, and Compare, go from picture to picture`, async () => {
+for (const name of inTurn(['phone', 'computer'] as const, 1)) test.skipIf(!behaviour)(`${name}: a step to another version, and Compare, go from picture to picture`, async () => {
   const p = await open(name, 'plan')
   try {
     await p.locator('img.look-image:not([data-arriving])').waitFor({ timeout: 20_000 })
@@ -72,7 +73,7 @@ for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour)(`${na
   } finally { await p.context().close() }
 }, 90_000)
 
-for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour || !calls)(`${name}: a step to another version of a film goes from film to film`, async () => {
+for (const name of inTurn(['computer', 'phone'] as const, 1)) test.skipIf(!behaviour || !calls)(`${name}: a step to another version of a film goes from film to film`, async () => {
   const p = await open(name, 'walk')
   try {
     await expect.poll(() => p.locator('.plain-video video').evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 20_000 }).toBeGreaterThan(1)
@@ -84,7 +85,7 @@ for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour || !ca
 }, 90_000)
 
 // WebKit's player on Linux says it is there while it still shows the start.
-for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour || engine === 'webkit')(`${name}: a step back to a film he had played part of goes to where he left it`, async () => {
+for (const name of inTurn(['phone', 'computer'] as const, 1)) test.skipIf(!behaviour || engine === 'webkit')(`${name}: a step back to a film he had played part of goes to where he left it`, async () => {
   const p = await open(name, 'tour'), film = p.locator('.plain-video video')
   try {
     await expect.poll(() => film.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 20_000 }).toBeGreaterThan(1)
@@ -96,3 +97,21 @@ for (const name of ['phone', 'computer'] as const) test.skipIf(!behaviour || eng
     await expect.poll(() => p.locator('.look-still').count(), { message: 'nothing behind a film that shows its own' }).toBe(0)
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour || !calls)('a film that could not be read, asked for again, has its still behind it until it shows its own', async () => {
+  const p = await f.page('desktop'), film = p.locator('.plain-video'), still = film.locator('.look-still')
+  let cut = true, free = () => {}
+  const wait = new Promise<void>((done) => { free = done })
+  await p.route(({ pathname, search }) => pathname.endsWith('/walk.webm') && !search.includes('poster='), async (r) => { if (cut) return r.abort(); await wait; await r.continue().catch(() => {}) })
+  try {
+    await f.go(p, `#/c/${thread}?w=walk@2`)
+    const retry = p.locator('.workspace-pop').getByRole('button', { name: 'Retry' })
+    await retry.waitFor({ timeout: 20_000 })
+    cut = false
+    await retry.click()
+    await still.waitFor()
+    free()
+    await expect.poll(() => still.count()).toBe(0)
+    expect(await film.locator('video').evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThan(1)
+  } finally { free(); await p.context().close() }
+}, 60_000)
