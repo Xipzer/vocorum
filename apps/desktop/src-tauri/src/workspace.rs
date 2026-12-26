@@ -474,9 +474,9 @@ mod tests {
       self.asks(Method::GET, address, &[]).await.into_body().into_owned()
     }
 
-    /// Until what goes on behind an answer has been written down.
+    /// Until what goes on behind an answer has been written down. The app forces it onto the disk, and a busy one takes seconds.
     async fn holds(&self, address: &str, body: Option<&[u8]>) {
-      for _ in 0..200 {
+      for _ in 0..3000 {
         if self.kept.read(self.pairing, address).map(|copy| copy.body.to_vec()).as_deref() == body {
           return;
         }
@@ -526,7 +526,7 @@ mod tests {
           }
         }
         // The questions behind the kit's files.
-        for _ in 0..200 {
+        for _ in 0..3000 {
           if device.hub.asked.lock().unwrap().len() == if keeps && opening == 2 { 7 } else { 10 } {
             break;
           }
