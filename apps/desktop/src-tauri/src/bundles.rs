@@ -77,16 +77,23 @@ struct Saved {
   // in the background and was closed there) has not failed anything yet.
   #[serde(default)]
   trial_shown: bool,
+  // The bundle whose trial the app did not outlive, the last time that happened.
+  #[serde(default)]
+  ended: Option<u64>,
 }
 
 impl Saved {
   // What a start makes of the state the last run left.
   fn at_start(&mut self) {
-    // A bundle still on trial when the app last closed, though it had a window, never drew: it is
-    // not taken again. One that never had a window stays on trial.
+    // A bundle still on trial when the app last closed, though it had a window, never drew. It may come
+    // once more (the power went, or he closed the app); the second time it is refused, as one that did not
+    // draw in its time is. One that never had a window stays on trial.
     if let Some(trial) = self.trial {
       if self.trial_shown {
         eprintln!("[vocorum] UI bundle {trial} did not load before the app closed; back to the last good one");
+        if self.ended.replace(trial) == Some(trial) {
+          self.highest = self.highest.max(trial);
+        }
         self.trial = None;
         self.current = self.good;
       }
@@ -115,6 +122,8 @@ pub struct Bundles {
   broken: AtomicBool,
   /// The page loaded last has drawn.
   drawn: AtomicBool,
+  /// It was loaded again by itself, and none has drawn since.
+  again: AtomicBool,
 }
 
 fn version(v: &str) -> Option<(u64, u64, u64)> {
@@ -248,7 +257,7 @@ impl Bundles {
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default() };
+    let bundles = Bundles { dir, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -351,9 +360,10 @@ impl Bundles {
     broken
   }
 
-  /// The page lacks a file and has not drawn: it has nothing to lose by loading again.
+  /// The page lacks a file and has not drawn: it has nothing to lose by loading again. Said once until one draws: a file
+  /// that only the page cannot have (another program holds it) would load it for ever.
   pub fn stuck(&self) -> bool {
-    self.broken.load(Relaxed) && !self.drawn.load(Relaxed)
+    self.broken.load(Relaxed) && !self.drawn.load(Relaxed) && !self.again.swap(true, Relaxed)
   }
 
   pub fn running_commit(&self) -> Option<String> {
@@ -407,11 +417,13 @@ impl Bundles {
   /// The page has booted and drawn: a bundle on trial becomes the good one.
   pub fn loaded(&self) -> Option<u64> {
     self.drawn.store(true, Relaxed);
+    self.again.store(false, Relaxed);
     let mut saved = self.saved.lock().unwrap();
     let running = self.running();
     if saved.trial.is_some() && saved.trial == running {
       saved.trial = None;
       saved.trial_shown = false;
+      saved.ended = None;
       saved.good = running;
       saved.highest = saved.highest.max(running.unwrap_or(0));
       self.save(&saved);
@@ -748,7 +760,7 @@ mod tests {
       let five = verify(&public, &manifest, &signature).unwrap();
       let root = dir.join("ui/5/files");
       unpack(&archive, &five, &root).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default() };
+      let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -899,6 +911,15 @@ mod tests {
       spoil(&pair.dir.join("ui/5/files/assets/app-5.js"));
       assert_eq!(pair.bundles.file("/assets/app-5.js"), Some(None));
       assert!(pair.bundles.stuck());
+      // Once: a file that only the page cannot have (something else holds it) does not load it for ever.
+      pair.bundles.opens("0.3.0");
+      pair.bundles.broken.store(true, Relaxed);
+      assert!(!pair.bundles.stuck());
+      // One that drew has its own turn.
+      pair.bundles.loaded();
+      pair.bundles.opens("0.3.0");
+      pair.bundles.broken.store(true, Relaxed);
+      assert!(pair.bundles.stuck());
 
       // The page itself: this very load is the other page's.
       let pair = Pair::new(&format!("lost-index-{n}"));
@@ -943,7 +964,7 @@ mod tests {
   #[test]
   fn a_start_takes_a_waiting_bundle_on_trial() {
     // Downloaded while the app ran bundle 2, then the app was closed: the next start runs 3.
-    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2, trial_shown: false };
+    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2, trial_shown: false, ..Saved::default() };
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(3), Some(2), Some(3), None));
     // Closed before its page drew, with a window open: the start after goes back to the good one.
@@ -951,15 +972,44 @@ mod tests {
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(2), Some(2), None, None));
     // A trial that never drew and a newer bundle waiting: the newer one is taken.
-    let mut saved = Saved { current: Some(3), good: Some(2), trial: Some(3), ready: Some(4), highest: 2, trial_shown: true };
+    let mut saved = Saved { current: Some(3), good: Some(2), trial: Some(3), ready: Some(4), highest: 2, trial_shown: true, ..Saved::default() };
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(4), Some(2), Some(4), None));
   }
 
   #[test]
+  fn a_page_that_ends_the_app_in_its_trial_comes_once_more_and_then_no_more() {
+    // A state file from before this was counted.
+    let mut saved: Saved = serde_json::from_str(r#"{"current":3,"good":2,"trial":3,"ready":null,"highest":2,"trial_shown":true}"#).unwrap();
+    saved.at_start();
+    // The power may have gone in those seconds: it is not refused yet, also after the state went to the disk and back.
+    assert_eq!((saved.current, saved.trial, saved.highest), (Some(2), None, 2));
+    let again = |saved: &Saved, seq| {
+      let mut saved: Saved = serde_json::from_slice(&serde_json::to_vec(saved).unwrap()).unwrap();
+      saved.ready = Some(seq);
+      saved.at_start();
+      assert_eq!((saved.current, saved.trial), (Some(seq), Some(seq)));
+      saved.trial_shown = true;
+      saved.at_start();
+      assert_eq!((saved.current, saved.trial), (Some(2), None));
+      saved
+    };
+    assert_eq!(again(&saved, 3).highest, 3);
+    // Another number has its own two times.
+    assert_eq!(again(&saved, 4).highest, 2);
+    // One that drew since begins anew.
+    let pair = Pair::new("ended");
+    *pair.bundles.saved.lock().unwrap() = serde_json::from_str(r#"{"current":5,"good":2,"trial":5,"ready":null,"highest":2,"trial_shown":true,"ended":5}"#).unwrap();
+    assert_eq!(pair.bundles.loaded(), Some(5));
+    let mut saved = pair.bundles.saved.lock().unwrap().clone();
+    (saved.good, saved.highest) = (Some(2), 2);
+    assert_eq!(again(&saved, 5).highest, 2);
+  }
+
+  #[test]
   fn a_trial_that_never_had_a_window_survives_a_restart() {
     // Started in the background (login), took 3 on trial, closed before any window opened.
-    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2, trial_shown: false };
+    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2, trial_shown: false, ..Saved::default() };
     saved.at_start();
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready, saved.trial_shown), (Some(3), Some(2), Some(3), None, false));
@@ -991,7 +1041,7 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default() };
+    let bundles = Bundles { dir: dir.join("ui"), saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
@@ -1004,7 +1054,7 @@ mod tests {
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default() };
+    let bundles = Bundles { dir: std::env::temp_dir(), saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.
