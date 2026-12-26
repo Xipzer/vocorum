@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { motionAt, reducedMotion } from './motion.ts'
 import { SendMark } from './SendMark.tsx'
 import { shove } from './shove.ts'
 
@@ -63,7 +64,7 @@ export function Waits({ on, failed, soon = false, after = RING_AFTER, says, part
   const mark = useWait(on && !says, says ? null : failed, soon, after, children === undefined ? 0 : RING_STAYS)
   return <>
     {children === undefined ? <span className="waits" data-mark={mark ?? undefined} data-on={on || undefined}><span className="waits-icon">{mark && mark !== 'refused' ? <Mark mark={mark} part={part} size={size} /> : <Icon name={icon!} size={size} />}</span></span>
-      : <Shoved on={on} mark={mark} part={part}>{says || <>{icon && <Icon name={icon} size={size} />}{children}</>}</Shoved>}
+      : <Shoved on={on} mark={mark} part={part} says={says}>{says || <>{icon && <Icon name={icon} size={size} />}{children}</>}</Shoved>}
     {on && <span className="visually-hidden">, waiting</span>}
   </>
 }
@@ -74,18 +75,26 @@ export function WaitsLink({ on, failed, children }: Part & { children: ReactNode
   return <span className="wait-line" data-mark={mark ?? undefined}>{mark && mark !== 'refused' && <span className="wait-line-ring worded"><Mark mark={mark} size={14} /></span>}{children}{on && <span className="visually-hidden">, waiting</span>}</span>
 }
 
-function Shoved({ on, mark, part, children }: { on: boolean; mark: Wait; part?: number; children: ReactNode }) {
+function Shoved({ on, mark, part, says, children }: { on: boolean; mark: Wait; part?: number; says?: string | false; children: ReactNode }) {
   // The ring is drawn until it is out again; the words it shoved out stay as they were until they come back.
-  const [drawn, setDrawn] = useState<Wait>(null), kept = useRef(children)
+  const [drawn, setDrawn] = useState<Wait>(null), kept = useRef({ children, says })
   const refused = mark === 'refused', out = mark !== null && !refused, shown = drawn !== null
   if (out && mark !== drawn) setDrawn(mark)
-  useLayoutEffect(() => { if (!out) kept.current = children })
+  useLayoutEffect(() => { if (!out) kept.current = { children, says } })
   // What the app asked by itself ends without a flash or a tap in the hand.
   const [pressed, setPressed] = useState(false)
   useLayoutEffect(() => { if (on) setPressed(navigator.userActivation?.isActive ?? true) }, [on])
   const bad = pressed && (refused || mark === 'failed')
   useEffect(() => { if (bad) haptic('error') }, [bad])
   const words = useRef<HTMLSpanElement>(null), ring = useRef<HTMLSpanElement>(null)
+  // Other words are wider or narrower: what stands beside the button goes along with it in one move.
+  const wide = useRef(0), told = (out ? kept.current.says : says) || ''
+  useLayoutEffect(() => {
+    const button = words.current?.closest('button')
+    if (!button || (!on && !wide.current)) return
+    const from = wide.current, to = wide.current = button.offsetWidth, { ms, ease } = motionAt(button, '--move', '--ease-out')
+    if (from && from !== to && !reducedMotion()) button.animate({ width: [`${from}px`, `${to}px`], minWidth: ['0px', '0px'] }, { duration: ms, easing: ease })
+  }, [on, told])
   const moves = useRef<Animation[]>([]), way = useRef(true)
   useLayoutEffect(() => {
     const button = words.current?.closest('button')
@@ -107,7 +116,7 @@ function Shoved({ on, mark, part, children }: { on: boolean; mark: Wait; part?: 
   return (
     <span className="waits" data-mark={mark ?? undefined} data-on={on || undefined} data-shoved={shown || undefined} data-bad={bad || undefined}>
       <i className="waits-red" />
-      <span ref={words} className="waits-words">{out ? kept.current : children}</span>
+      <span ref={words} className="waits-words">{out ? kept.current.children : children}</span>
       {drawn && <span ref={ring} className="waits-ring" data-hit={(pressed && drawn === 'failed') || undefined}><Mark mark={drawn} part={part} size={18} /></span>}
     </span>
   )
