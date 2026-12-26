@@ -153,8 +153,13 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   --menu-row-radius: var(--r-control);
   --fill-menu-hover: var(--menu-group-hover);
   background: var(--menu-group-bg, var(--menu-surface, var(--sheet)));
-  padding: var(--menu-inset);
+  padding: var(--menu-pad, var(--menu-inset));
   border-radius: calc(var(--menu-row-radius) + var(--menu-inset));
+}
+/* The bar of a menu longer than the window stands in that gutter, as every list's (--lane). */
+html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-group) {
+  padding-inline-end: calc(var(--menu-inset) - var(--lane));
+  overflow-y: var(--lane-y);
 }
 /* Menu items: hover and keyboard focus look the same; icons follow the label. */
 .sheet-item,

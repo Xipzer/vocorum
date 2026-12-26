@@ -70,12 +70,12 @@
    colour so an idle history doesn't also hide the bars of its descendants. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   * {
-    /* Raised surfaces need more contrast than the channel column. */
+    /* A dialog's and a panel's need more contrast than those of the channel column and of a menu, which are Discord's. */
     --scroll-thumb: color-mix(in srgb, var(--scrollbar) 70%, var(--text-muted));
     scrollbar-width: thin;
     scrollbar-color: var(--scroll-thumb) transparent;
   }
-  .channel-list { --scroll-thumb: var(--scrollbar); }
+  :is(.channel-list, .commands-list, .sheet[role='menu'], .choice-options, .wsl-scroll) { --scroll-thumb: var(--scrollbar); }
 
   /* Chromium's classic thin bars still have buttons. Both standard properties
      must be auto for the native scrollbar parts to take effect. Leave touch
@@ -100,11 +100,13 @@
         background-color: var(--text-muted);
       }
       :root[data-lane] { --lane: 8px; --lane-y: scroll; }
-      :where(.channel-list, .panel-body, .modal-body, .wait-sections, .settings-side, .settings-main, .settings-body, .self-flyout, .commands-list, .switcher-list, .forward-list, .forum-posts, .usage > .messages, .reactions-tabs, .reactions-users, .settings-phone-list, .settings-layer.phone .settings-content) {
+      :where(.channel-list, .panel-body, .modal-body, .wait-sections, .settings-side, .settings-main, .settings-body, .self-flyout, .commands-list, .sheet[role='menu'], .choice-options, .wsl-scroll, .switcher-list, .forward-list, .forum-posts, .usage > .messages, .reactions-tabs, .reactions-users, .settings-phone-list, .settings-layer.phone .settings-content) {
         &::-webkit-scrollbar { width: var(--lane); }
         &::-webkit-scrollbar-track { margin-block: 4px; }
         &::-webkit-scrollbar-thumb { border-width: 2px 3px 2px 1px; border-radius: 3px 5px 5px 3px / 4px; }
       }
+      /* In a menu as far as its rows go, clear of the round corners beside it. */
+      :is(.sheet[role='menu'], .choice-options, .wsl-scroll)::-webkit-scrollbar-track { margin-block: 8px; }
       @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
         /* Use the existing right inset. WebKit ignores a stable gutter for a
            short list with styled parts, so reserve this lane even then. */

@@ -2,6 +2,7 @@
 // back (recurring faults 13, 20 and 24): no scrollbar where nothing scrolls or beside a page, no list with
 // fewer rows to a screen than Discord's, no button taller than Discord's and no icon too large for its words.
 // SURFACES (a pattern of the names in surfaces-kit.ts) walks only some of them.
+import { ActionRowBuilder, StringSelectMenuBuilder } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -129,6 +130,39 @@ test.skipIf(!classic)('a list keeps its rows in place with and without a scrollb
     expect.soft(content.x - body.x).toBeCloseTo(body.x + body.width - content.x - content.width, 0)
   } finally { await p.context().close() }
 }, 90_000)
+
+// What lights up in a menu follows the round corners of its box and stands as far in on every side, also where the list
+// scrolls: its bar stands in that room. The field a list opens from looks open by its arrow alone.
+test.skipIf(!classic)('a row that lights up follows the corners of its menu', async () => {
+  const NAMES = Array.from({ length: 14 }, (_, i) => `Part ${i + 1}`)
+  await f.demo.website.send({ content: 'Which part first?', components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId('part').setPlaceholder('Pick one').addOptions(NAMES.map((name) => ({ label: name, value: name }))))] })
+  const p = await f.page({ width: 1180, height: 420 }, { theme: 'dark' })
+  const fit = async (box: string, list = box) => {
+    await p.locator(box).last().waitFor()
+    await p.waitForTimeout(200)
+    return p.locator(box).last().evaluate((el, list) => {
+      const scroller = el.matches(list) ? el : el.querySelector(list)!, row = scroller.querySelector('.sheet-item')!
+      const b = el.getBoundingClientRect(), r = row.getBoundingClientRect(), round = (e: Element) => Math.round(parseFloat(getComputedStyle(e).borderTopLeftRadius))
+      return { left: Math.round(r.left - b.left - el.clientLeft), right: Math.round(b.right - r.right - el.clientLeft), row: round(row), box: round(el), scrolls: scroller.scrollHeight > scroller.clientHeight, bar: getComputedStyle(scroller, '::-webkit-scrollbar').width }
+    }, list)
+  }
+  const fits = { left: 8, right: 8, row: 8, box: 16, scrolls: true, bar: '8px' }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const field = p.locator('.message', { hasText: 'Which part first?' }).locator('.select-trigger')
+    const line = () => field.evaluate((el) => getComputedStyle(el).boxShadow)
+    await field.waitFor()
+    const closed = await line()
+    await field.click()
+    expect.soft(await fit('.choice-sheet', '.choice-options'), 'a choice').toEqual(fits)
+    expect.soft(await line(), 'the field it opens from').toBe(closed)
+    await p.keyboard.press('Escape')
+    await p.locator('.choice-sheet').waitFor({ state: 'detached' })
+    await p.setViewportSize({ width: 1180, height: 300 })
+    await p.locator('.message', { hasText: 'Which part first?' }).locator('.markdown').first().click({ button: 'right' })
+    expect.soft(await fit(".sheet[role='menu']"), 'the menu of a message').toEqual(fits)
+  } finally { await p.context().close() }
+}, 60_000)
 
 // The distance from one row to the next on Discord's desktop app at its default density
 // (parity size-table.md and settings-nav.md): the rows a screen holds.

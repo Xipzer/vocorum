@@ -513,13 +513,15 @@ button.sheet-way-out:focus-visible {
    scrolls: the title, drag handle and multi-select Done stay in reach. */
 .sheet.choice-sheet { display: flex; flex-direction: column; max-height: min(400px, calc(100dvh - 16px)); }
 .sheet-layer:not(.phone) .choice-sheet { min-width: 0; max-width: none; overflow: hidden; }
-/* Discord's select list: rows run edge to edge with 8px around 16px text, 38px for
-   a label, 56 with a description under it. */
-.sheet-layer:not(.phone) .choice-sheet { padding: 0; }
-.sheet-layer:not(.phone) .choice-sheet .choice-options .sheet-item { min-height: 38px; padding: 8px; border-radius: 0; font-size: 16px; line-height: 22px; }
+/* The menus' gutter is in the list itself: its rows go on under the box's round edge as they scroll, and its bar
+   stands in the gutter (52-accessibility.css). 38px for a label, 56 with a description under it, as Discord's. */
+.sheet-layer:not(.phone) .choice-sheet { --menu-pad: 0px; }
+.sheet-layer:not(.phone) .choice-sheet .choice-options { padding: var(--menu-inset) calc(var(--menu-inset) - var(--lane)) var(--menu-inset) var(--menu-inset); overflow-y: var(--lane-y); }
+.sheet-layer:not(.phone) .choice-sheet .choice-options .sheet-item { min-height: 38px; padding: 8px; font-size: 16px; line-height: 22px; }
 .sheet-layer:not(.phone) .choice-sheet .sheet-item.two-line { height: auto; min-height: 56px; }
 .sheet-layer:not(.phone) .choice-sheet .sheet-sub-label { font: var(--fw-regular) var(--fs-body) / 18px var(--font); }
 .sheet-layer:not(.phone) .choice-sheet > :is(.choice-foot, .choice-cancel) { margin: 0 8px 8px; }
+.sheet-layer:not(.phone) .choice-sheet > .choice-foot { padding-inline: 8px 0; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   /* Discord's select: 40px tall, 16px text, 2px under the line it answers. */
   .select-trigger { height: 40px; font-size: 16px; line-height: 22px; box-shadow: inset 0 0 0 1px var(--line-raised); }
