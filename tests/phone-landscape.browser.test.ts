@@ -100,3 +100,24 @@ for (const wide of [
       expect(got.chat).toBeLessThan(wide.width)
     } finally { await p.context().close() }
   }, 60_000)
+
+// The list over the box is cut to whole rows by the room it has when it opens. Opened while the box
+// was still tall with a draft, it takes the rest as soon as the box has made room.
+test.skipIf(!ready)('an iPhone on its side: a list opened in place of a long draft takes the room the draft leaves', async () => {
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) await f.demo.bot.application!.commands.create({ name: `check-${n}`, description: 'One more to scroll to' }, f.hub.options.config.guildId)
+  const p = await f.page({ width: 844, height: 390 }, { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const box = p.locator('.composer textarea').filter({ visible: true }).first(), list = p.locator('.composer-box .palette')
+    const height = () => list.evaluate((e) => Math.round(e.getBoundingClientRect().height))
+    await box.fill('/check')
+    await list.waitFor()
+    const whole = await height()
+    expect(whole).toBeGreaterThan(150)
+    await box.fill(Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join('\n'))
+    await list.waitFor({ state: 'detached' })
+    await box.fill('/check')
+    await list.waitFor()
+    await expect.poll(height).toBe(whole)
+  } finally { await p.context().close() }
+}, 60_000)

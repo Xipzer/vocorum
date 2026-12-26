@@ -167,7 +167,14 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
     const viewport = window.visualViewport
     window.addEventListener('resize', fit)
     viewport?.addEventListener('resize', fit)
+    // The box tells the room over it (Composer.tsx, --above-box), and that changes with no resize: a
+    // long draft gives way to the command, the + sheet goes down.
+    const box = el.closest<HTMLElement>('.composer-box'), above = () => box?.style.getPropertyValue('--above-box')
+    let room = above()
+    const told = new MutationObserver(() => { if (room !== (room = above())) fit() })
+    if (box) told.observe(box, { attributeFilter: ['style'] })
     return () => {
+      told.disconnect()
       window.removeEventListener('resize', fit)
       viewport?.removeEventListener('resize', fit)
     }
