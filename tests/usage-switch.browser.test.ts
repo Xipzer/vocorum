@@ -1,9 +1,10 @@
-// Machines > Usage by machine (B of upgrade-21dec/usage), on an iPhone: each machine by its name with
+// Machines > Usage by machine (B of upgrade-21dec/usage), on an iPhone: each machine by its picture with
 // a line for each login or key it runs on, then what is saved and not in use. A tap on a machine's line lists what else
 // that machine has for the provider, the one in use ticked, each with its room, and a pick makes it the one there. When
 // the one in use runs out a usable one saved there is offered.
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold, seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
 import { shownTexts, NO_CHAT } from './helpers.ts'
@@ -54,7 +55,7 @@ test.skipIf(!ready)('phone: each machine\'s login in use is a control; a pick ma
     expect(await chips('Alpha')).toEqual(['Anthropic on Alpha: blake@example.test'])
     expect(await chips('Beta')).toEqual(['Anthropic on Beta: avery@example.test', 'OpenAI on Beta: casey@example.test'])
     // Every line is a finger's 44, one under the other.
-    const lines = await panel(p).locator('.db-runs .db-account').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    const lines = await panel(p).locator('.db-account').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
     expect(lines).toEqual(lines.map(() => 44))
 
     // Beta's Anthropic: what it has, usable first, the one in use ticked, each with its room.
@@ -103,19 +104,50 @@ test.skipIf(!ready)('phone: each machine with what it runs on, then what is not 
     expect(await words(on(p, 'Beta'))).toEqual(['avery | 54% | 6d 1h', expect.stringMatching(/^casey \| 100% \| \w{3} \d\d:\d\d$/)])
     expect(await words(on(p, 'Gamma'))).toEqual(['avery | 54% | 6d 1h', 'blake | 0% | 30d'])
     expect(await words(panel(p).locator('.db-spare'))).toEqual(['Anthropic | $0.00 | this month', 'Anthropic 5 | $225.77 | Out of credit'])
-    // Which machine it is, and where what is not in use is saved, stands there in words: without a hover or a tap, for one
-    // machine as for two.
-    expect(await panel(p).locator('.db-runs-head').evaluateAll((els) => els.map((el) => el.lastChild!.textContent))).toEqual(['Alpha', 'Beta', 'Gamma'])
-    const where = () => panel(p).locator('.db-spare .db-account-where').allInnerTexts()
-    expect(await where()).toEqual(['Saved on Beta', 'Saved on Beta'])
+    // A tap on a machine's picture says which it is.
+    await on(p, 'Beta').locator('> .db-face').tap()
+    await p.locator('.tip', { hasText: /^Beta$/i }).waitFor()
+    // What is not in use has its computers beside it, one or several, and says them in words to a screen reader.
+    const spare = panel(p).locator('.db-spare .db-account'), faces = () => spare.evaluateAll((all) => all.map((el) => [...el.querySelectorAll<HTMLElement>('.db-faces > *')].filter((x) => x.checkVisibility()).map((x) => x.getAttribute('aria-label') ?? x.textContent).join(' ')))
+    expect(await faces()).toEqual(['Beta', 'Beta'])
     await seeded.report('gamma', [...usageAccounts(Date.now()).gamma, usageAccounts(Date.now()).beta.at(-1)])
-    await expect.poll(where).toEqual(['Saved on Beta, Gamma', 'Saved on Beta'])
-    expect((await panel(p).locator('.db-list-head').allInnerTexts()).map((text) => text.trim())).toEqual([expect.stringMatching(/^Accounts\s+\d+\s+\d+ with room$/), expect.stringMatching(/^Not in use\s+2$/)])
-    // Nothing is cut.
+    await expect.poll(faces).toEqual(['Beta Gamma', 'Beta'])
+    expect(await spare.first().getAttribute('aria-description')).toMatch(/^Saved on Beta, Gamma · /)
+    // The way to the page is a row as they are: the whole width, a finger high.
+    const ways = await panel(p).evaluate((el) => ['.db-spare', '.db-usage'].map((s) => el.querySelector(s)!.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.right), Math.round(r.height)]))
+    expect([ways[1]![0]! - ways[0]![0]!, ways[0]![1]! - ways[1]![1]!].every((d) => d >= 0 && d <= 1) && ways[1]![2]! >= 44).toBe(true)
+    // Nothing is cut, and no words of where it is saved.
     expect(await panel(p).locator('.db-account :is(.db-account-name, .db-account-num, .db-account-when)').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))).toEqual([])
+    expect(await panel(p).innerText()).not.toMatch(/Active on|saved on|Saved on/)
   } finally {
     await seeded.report('gamma', usageAccounts(Date.now()).gamma)
     await p.context().close()
+  }
+}, 90_000)
+
+test.skipIf(!ready)('however many computers a login is saved on, its line keeps its height and its columns: two circles on a phone, five on a computer', async () => {
+  const names = ['Attic', 'Barn', 'Cellar', 'Den', 'Eaves', 'Foyer', 'Garage']
+  const saved = names.map((_, i) => ({ ...usageAccounts(Date.now()).beta[3]!, id: `many:${i}`, account: `many${i}@example.test`, active: false, active_on: [], threads: [], machines: names.slice(0, i + 1) }))
+  for (const [size, most] of [['phone', 2], ['desktop', 5]] as const) {
+    const p = await f.page(size, {}, { ios: size === 'phone' })
+    try {
+      await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: saved } }))
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await openDashboardTab(p, 'Usage', size === 'phone')
+      await panel(p).locator('.db-spare .db-account').nth(names.length - 1).waitFor()
+      const lines = await panel(p).locator('.db-spare .db-account').evaluateAll((all) => all.map((el) => {
+        const of = (s: string) => el.querySelector(s)!.getBoundingClientRect(), shown = [...el.querySelectorAll<HTMLElement>('.db-faces > *')].filter((x) => x.checkVisibility())
+        return { n: Number(/many(\d)/.exec(el.textContent!)![1]) + 1, circles: shown.length, last: shown.at(-1)!.textContent!.trim(), high: el.getBoundingClientRect().height, bar: Math.round(of('.db-account-track').left), clear: of('.db-account-track').left - shown.at(-1)!.getBoundingClientRect().right, name: of('.db-account-name').right <= shown[0]!.getBoundingClientRect().left }
+      }))
+      expect(lines.length).toBe(names.length)
+      for (const line of lines) {
+        const fits = line.n <= most
+        expect([size, line.n, line.circles, line.high, line.name, line.clear > 0]).toEqual([size, line.n, Math.min(line.n, most), 44, true, true])
+        if (!fits) expect(line.last).toBe(`+${line.n - most + 1}`)
+      }
+      expect(new Set(lines.map((l) => l.bar)).size).toBe(1)
+    } finally { await p.context().close() }
   }
 }, 90_000)
 

@@ -1,5 +1,5 @@
 // The logins and keys agents run on (Machines > Usage), by machine:
-// each machine with what it runs on, then what is saved and not in use, and where. One line each: its maker's
+// each machine by its picture with what it runs on, then what is saved and not in use. One line each: its maker's
 // mark, a short name, how much of its nearest limit is used and when that is back. A press opens the rest of it and
 // what can be done; on a machine's line that begins with what else that machine can run on.
 
@@ -13,8 +13,10 @@ import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useMachineName, useStore } from './store.ts'
+import { explain } from './Tooltip.tsx'
 import { UsageBar } from './UsageBar.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
+import { fits } from './window-fits.ts'
 
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 || !Number.isInteger(n) ? 2 : 0 })}` : `${n} ${unit}`)
 /** An amount that was typed: cents only where there are some. */
@@ -63,7 +65,7 @@ function brief(a: PlanAccount, now: number) {
   const l = tightest(a)
   return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
 }
-/** Where a login or key is, in words wherever it stands: a picture alone says neither which machine nor why it is there. */
+/** Where a login or key is, in words. */
 export const savedOn = (machines: string[], how = 'Saved') => `${how} on ${listed(machines)}`
 /** In its menu: all there is to know that its line leaves out, on `machine` with its state there. */
 function details(a: PlanAccount, now: number, machine?: string) {
@@ -71,20 +73,35 @@ function details(a: PlanAccount, now: number, machine?: string) {
   return [kindLine(a), stateWords(machine ? onMachine(a, machine) : a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && savedOn(also, machine ? 'Also saved' : 'Saved')].filter(Boolean).join(' · ')
 }
 
-/** A machine's picture, always with its name beside it. */
-export function MachineFace({ machine }: { machine: string }) {
+/** A machine by its picture; its name on hover, and on a tap where nothing hovers. `named`: its name stands beside it. */
+export function MachineFace({ machine, taps, named }: { machine: string; taps?: boolean; named?: boolean }) {
   const state = useStore((d) => d.state)
   const name = useMachineName()(machine)
   const bot = state && machineBotId(state, machine), picture = machinePicture(state, machine)
   return (
-    <span className="db-face" aria-hidden="true">
+    <span className="db-face" {...(named ? { 'aria-hidden': true } : { role: 'img', 'aria-label': name, title: name, 'data-tip-wide': '' })} onClick={taps ? (e) => { if (fits('(hover: none)')) explain(e.currentTarget) } : undefined}>
       {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>}
     </span>
   )
 }
 
-/** One account on one line, the same wherever an account stands in a list. `onOpen` makes it a control. */
-export function AccountLine({ a, name, label, now, open, where, said, onOpen }: { a: PlanAccount; name: string; label: string; now: number; open: 'down' | 'more'; where?: string; said?: string; onOpen?: (at: SheetAt) => void }) {
+const FACES = 5
+/** The machines something is on, by their pictures. However many they are, they take the room of five, on a phone of two:
+ *  the last is then the number of the others (66-dashboard.css). Its line says all of them in words, in its menu and to a screen reader. */
+function MachineFaces({ machines }: { machines: string[] }) {
+  const n = machines.length, wide = n > FACES ? FACES - 1 : n
+  const more = (shown: number, room: string) => n > shown && <span className={`db-face db-more num ${room}`} title={listed(machines.slice(shown))}>+{n - shown}</span>
+  return (
+    <span className="db-faces" data-many={n > 2 || undefined}>
+      {machines.slice(0, wide).map((m) => <MachineFace key={m} machine={m} />)}
+      {more(wide, 'wide')}
+      {n > 2 && more(1, 'narrow')}
+    </span>
+  )
+}
+
+/** One account on one line, the same wherever an account stands in a list. `on`: where it is saved. `onOpen` makes it a control. */
+export function AccountLine({ a, name, label, now, open, on, said, onOpen }: { a: PlanAccount; name: string; label: string; now: number; open: 'down' | 'more'; on?: string[]; said?: string; onOpen?: (at: SheetAt) => void }) {
   const press = usePress((at) => onOpen?.(at))
   const l = a.kind === 'key' ? null : tightest(a)
   const when = whenOf(a, now)
@@ -95,7 +112,7 @@ export function AccountLine({ a, name, label, now, open, where, said, onOpen }: 
     <>
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
       <span className="db-account-name">{name}</span>
-      {where && <span className="db-account-where">{where}</span>}
+      {on && <MachineFaces machines={on} />}
       <UsageBar value={used} tone={toneOf(a)} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
       <span className={`db-account-when num${amount ? '' : ' wide'}`}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
@@ -106,7 +123,7 @@ export function AccountLine({ a, name, label, now, open, where, said, onOpen }: 
   return (
     <div className="db-account-row" data-said={said ? '' : undefined}>
       {onOpen
-        ? <button className={row} aria-label={label} aria-description={[where, brief(a, now)].filter(Boolean).join(' · ')} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
+        ? <button className={row} aria-label={label} aria-description={[on && savedOn(on), brief(a, now)].filter(Boolean).join(' · ')} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
         : <div className={row} role="group" aria-label={label} title={brief(a, now)}>{inner}</div>}
       {/* What a pick did takes the line's place for a moment, so nothing below it moves. */}
       {said && <span className="db-account-said" role="status">{said}</span>}
@@ -118,15 +135,13 @@ export function AccountsHead({ name, count, children }: { name: string; count: n
   return <h3 className="db-list-head">{name} <span className="num">{count}</span>{children && <span className="db-list-says num">{children}</span>}</h3>
 }
 
-// The page is there for the owner even before any machine has reported limits.
-export function UsageLink({ onOpen }: { onOpen: (id: string) => void }) {
+// The page is there for the owner even before any machine has reported limits. `row`: under the lists, a row as theirs.
+export function UsageLink({ onOpen, row }: { onOpen: (id: string) => void; row?: boolean }) {
   const owner = useStore((d) => d.state?.hub_owner === true)
   if (!owner) return null
-  return (
-    <button className="link-button" onClick={() => onOpen('x:usage')}>
-      Usage page <Icon name="chevron" size={14} />
-    </button>
-  )
+  return row
+    ? <div className="db-card"><button className="db-usage" onClick={() => onOpen('x:usage')}><Icon name="poll" size={18} /><span>Usage page</span><Icon name="chevron" size={18} /></button></div>
+    : <button className="link-button" onClick={() => onOpen('x:usage')}>Usage page <Icon name="chevron" size={14} /></button>
 }
 
 export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
@@ -138,18 +153,21 @@ export function AccountsUnread() {
   return (
     <Outline label="Loading accounts" className="db-accounts">
       <h3 className="db-list-head" aria-hidden="true"><Unread of="Accounts 12" /></h3>
-      <div className="db-card" aria-hidden="true"><div>
-        <div className="db-runs-head"><span className="db-face"><Unread of="M" /></span><Unread of="Computer" /></div>
-        {['Claude Max', 'ChatGPT Pro', 'Claude Max 20x', 'API key'].map((name) => (
-          <div key={name} className="db-account-row"><div className="db-account">
-            <span className="db-account-mark"><Unread of="M" /></span>
-            <span className="db-account-name"><Unread of={name} /></span>
-            <UsageBar value={null} tone="ok" className="db-account-track" />
-            <span className="db-account-num num"><Unread of="62%" /></span>
-            <span className="db-account-when num"><Unread of="in 4 h" /></span>
-          </div></div>
+      <div className="db-card" aria-hidden="true">
+        {[['Claude Max', 'ChatGPT Pro'], ['Claude Max 20x', 'API key']].map((names) => (
+          <div key={names[0]} className="db-runs"><span className="db-face"><Unread of="M" /></span><ul>
+            {names.map((name) => (
+              <li key={name} className="db-account-row"><div className="db-account">
+                <span className="db-account-mark"><Unread of="M" /></span>
+                <span className="db-account-name"><Unread of={name} /></span>
+                <UsageBar value={null} tone="ok" className="db-account-track" />
+                <span className="db-account-num num"><Unread of="62%" /></span>
+                <span className="db-account-when num"><Unread of="in 4 h" /></span>
+              </div></li>
+            ))}
+          </ul></div>
         ))}
-      </div></div>
+      </div>
     </Outline>
   )
 }
@@ -211,7 +229,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
       {machines.length > 0 && <div className="db-card">
         {machines.map(({ machine, slots }) => (
           <div key={machine} className="db-runs" role="group" aria-label={machineName(machine)}>
-            <h4 className="db-runs-head"><MachineFace machine={machine} />{machineName(machine)}</h4>
+            <MachineFace machine={machine} taps />
             <ul>
               {slots.flatMap((s) => s.using.map((a, i) => {
                 const row = `${machine}\n${s.maker}${i || ''}`
@@ -232,13 +250,13 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
         <ul className="db-card db-spare">
           {spare.map((a) => (
             <li key={a.id}>
-              <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(makerOfAccount(a))}: ${title(a)}`} now={now} open="more" where={savedOn(a.machines)} said={answer(a.id, a)}
-                onOpen={acts ? (at) => more(a, at) : undefined} />
+              <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(makerOfAccount(a))}: ${title(a)}`} now={now} open="more" said={answer(a.id, a)}
+                on={a.machines} onOpen={acts ? (at) => more(a, at) : undefined} />
             </li>
           ))}
         </ul>
       </>}
-      <div className="db-side-foot"><UsageLink onOpen={onOpen} /></div>
+      <UsageLink row onOpen={onOpen} />
       {menu && <Sheet spec={menu} onClose={close} />}
       {limiting && <KeyLimit key={limiting.ask} account={limiting.a} name={limiting.name} limit={limiting.a.spend_limit?.month} onClose={() => setLimiting((now) => (now === limiting ? null : now))} />}
     </section>

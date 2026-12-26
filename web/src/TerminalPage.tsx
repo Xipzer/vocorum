@@ -98,7 +98,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const held = busy || !here || !canConfirm() || status?.level_ok === false
   return (
     <li className="tm-machine" aria-label={name}>
-      <MachineFace machine={machine} />
+      <MachineFace machine={machine} named />
       <span className="tm-machine-words">
         <b>{name}</b>
         <span>{status || problem ? words : <Unread of="Ready · Turn off" />}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}><WaitsLink on={doing === 'off'} failed={!!problem}>Turn off</WaitsLink></button></>}</span>
