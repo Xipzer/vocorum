@@ -150,5 +150,7 @@ export function usePlaces(away: boolean, chat: Spot, listed: boolean, phone: boo
     // over more than what it lives in: from one chat to another with it in the same place, and over a menu's dim.
     pills.push({ key: `twin ${here.spot}`, in: 'window', host: null, spot: here.spot, told: false, up: away && up?.key === here.key, bar: bar(here), twin: true })
   }
+  // In one order, whichever comes or goes: one that is moved in the page loses its transition and is gone at once.
+  pills.sort((a, b) => (a.key < b.key ? -1 : 1))
   return { pills, ruler }
 }

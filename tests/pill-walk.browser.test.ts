@@ -72,6 +72,8 @@ const film = (p: Page, what: string) => p.evaluate((what) => {
     requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
+  // One frame before the step at least: what is cut away by the first one after it is seen too.
+  return new Promise<void>((begun) => requestAnimationFrame(() => requestAnimationFrame(() => begun())))
 }, what)
 const cut = (p: Page) => p.evaluate(() => { const w = window as any; w.__run++; return w.__film as Frame[] })
 
