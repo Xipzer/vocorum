@@ -96,6 +96,22 @@ const FIRST_WORDS = 60
 const MOST_UNHEARD = 20
 const STARTS = /^-# \*using [^\n]*\*\s*$/
 
+/** The library sends a first sign on a new line a moment after it opened it, also when the line was closed in between.
+ *  That throws where nothing catches it, and would end Talk for everybody. */
+function quietOnceClosed(connection: VoiceConnection) {
+  connection.on('stateChange', (was, now) => {
+    if (!('networking' in now) || ('networking' in was && was.networking === now.networking)) return
+    now.networking.on('stateChange', (before, after) => {
+      if (!('udp' in after) || 'udp' in before) return
+      const { udp } = after, close = udp.destroy.bind(udp)
+      udp.destroy = () => {
+        udp.send = () => {}
+        close()
+      }
+    })
+  })
+}
+
 export class TalkBot {
   readonly client: Client
   private rooms = new Map<string, Room>()
@@ -251,6 +267,7 @@ export class TalkBot {
     const userId = state.id
     this.options.beforeJoin?.()
     const connection = joinVoiceChannel({ guildId, channelId: threadId, adapterCreator: state.guild.voiceAdapterCreator, selfDeaf: false, daveEncryption: false, group: threadId })
+    quietOnceClosed(connection)
     // An agent that works for a while between two sentences: 15 s before the player gives up.
     const player: AudioPlayer = createAudioPlayer({ behaviors: { maxMissedFrames: 750 } })
     player.on('error', (error) => log('talk: the reply broke off:', error.message))

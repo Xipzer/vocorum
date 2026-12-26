@@ -9,6 +9,7 @@ import tls from 'node:tls'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits, type TextBasedChannel } from 'discord.js'
+import type { VoiceConnection } from '@discordjs/voice'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { TalkBot, postTurn } from '../src/talk/bot.ts'
 import type { EarsEvents } from '../src/talk/ears.ts'
@@ -1017,4 +1018,31 @@ test('held on one device, he presses Talk on another, or the bot did not hear th
   await again.leave()
   await answers(FOOTER)
   expect((await mine()).sort()).toEqual(['Good morning to you.', 'Hello to all.'])
+}, 60_000)
+
+test('he is gone again at the moment the line to him opens: nothing is sent on the closed line, which would end Talk', async () => {
+  const thrown: string[] = [], usual = process.listeners('uncaughtException')
+  process.removeAllListeners('uncaughtException').on('uncaughtException', (error) => thrown.push(error.message))
+  const { rooms } = bot as unknown as { rooms: Map<string, { connection: VoiceConnection }> }
+  let state = 'waits'
+  const look = setInterval(() => {
+    for (const { connection } of rooms.values()) {
+      if (state !== 'waits' || !('networking' in connection.state)) continue
+      state = 'watched'
+      // 2: it has a line, and asks for its own address there.
+      connection.state.networking.on('stateChange', (_, now) => { if (now.code === 2 && state === 'watched') { state = 'gone'; connection.destroy() } })
+    }
+  })
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  try {
+    await waitFor(() => state === 'gone')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(thrown).toEqual([])
+  } finally {
+    clearInterval(look)
+    ws.close()
+    process.removeAllListeners('uncaughtException')
+    for (const one of usual) process.on('uncaughtException', one)
+    await waitFor(() => bot.openRooms.length === 0)
+  }
 }, 60_000)
