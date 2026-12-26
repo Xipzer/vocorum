@@ -2171,7 +2171,8 @@ export function Composer({
     // A friend's pass is meant to be pasted here: the hub takes it out of the words before it looks for keys.
     if (!target && checked === undefined) {
       const spans = secretSpans(words).filter((s) => s.kind !== 'vocorum_pass')
-      if (spans.length) return guard ? undefined : setGuard({ nonce: `box-${textRevision.current}`, text: words, spans, way })
+      // Pressed again while he is asked: the bar stays, and what he lets through goes the way he pressed last.
+      if (spans.length) return setGuard((g) => g ? { ...g, way } : { nonce: `box-${textRevision.current}`, text: words, spans, way })
     }
     if (writer) stopWriting(channelId)
     const going = goingNow(way)

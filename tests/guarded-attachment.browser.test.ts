@@ -119,3 +119,38 @@ for (const change of [
     } finally { await p.unrouteAll({ behavior: 'wait' }); await p.context().close() }
   }, 25_000)
 }
+
+test.skipIf(!behaviour)('Send pressed again in another way while he is asked about a key: Send anyway goes the way he pressed last', async () => {
+  const id = f.demo.thread.id, posts: { content: string; delivery?: string }[] = []
+  const p = await f.page('desktop')
+  try {
+    await rewriteState(p, s => ({ ...s, features: ['delivery', 'message-nonce'] }))
+    let events!: (data: string) => void, s = 0
+    await p.routeWebSocket('**/client/events', ws => {
+      ws.send(JSON.stringify({ t: 'HELLO', s: 0, d: {} }))
+      events = (data) => ws.send(data)
+    })
+    await p.route(`**/client/channels/${id}/messages`, async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const { delivery, ...local } = route.request().postDataJSON()
+      posts.push({ content: local.content, delivery })
+      await route.fulfill({ response: await route.fetch({ postData: JSON.stringify(local) }) })
+    })
+    await f.go(p, `#/c/${id}`)
+    const box = p.locator('.composer textarea').first(), words = `TIDE_TOKEN=${'a1B2c3D4e5'.repeat(3)}`
+    // The state the page fetches meanwhile knows of no run: it is told again until it shows.
+    const working = () => expect.poll(async () => {
+      events(JSON.stringify({ t: 'SESSION_STATE', s: ++s, d: { id, state: 'busy', sendChoice: true, runStartedAt: Date.now() } }))
+      return p.locator('.status-line .working-for').count()
+    }).toBe(1)
+    await box.fill(words)
+    await working()
+    await box.press('Enter')
+    await p.locator('.secret-bar').waitFor()
+    await working()
+    await box.press('Alt+Enter')
+    await working()
+    await p.getByRole('button', { name: 'Send anyway' }).click()
+    await expect.poll(() => posts).toEqual([{ content: words, delivery: 'queue' }])
+  } finally { await p.context().close() }
+}, 60_000)
