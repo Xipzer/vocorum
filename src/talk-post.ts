@@ -27,6 +27,7 @@ import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { TALK_MACHINE } from './machine-names.ts'
 import { checkForSecrets } from './vault.ts'
+import { spelledFor } from './voice-names.ts'
 
 export { TALK_MACHINE }
 const MAX_CHARS = 4000
@@ -40,10 +41,10 @@ export async function postSpoken(hub: Hub, req: http.IncomingMessage, machine: s
   const body = await readJson(req)
   const channelId = body['channel_id']
   const userId = body['user_id']
-  const content = body['content']
+  const heard = body['content']
   const nonce = body['nonce']
   if (typeof channelId !== 'string' || typeof userId !== 'string') throw new HttpError(400, 'channel_id and user_id are required')
-  if (typeof content !== 'string' || !content.trim() || content.length > MAX_CHARS) throw new HttpError(400, `content: 1 to ${MAX_CHARS} characters`)
+  if (typeof heard !== 'string' || !heard.trim() || heard.length > MAX_CHARS) throw new HttpError(400, `content: 1 to ${MAX_CHARS} characters`)
   if (nonce !== undefined && (typeof nonce !== 'string' || nonce.length > 25)) throw new HttpError(400, 'nonce: at most 25 characters')
   const talker = hub.voice.talker(channelId)
   if (!talker || talker.userId !== userId) throw new HttpError(409, 'He is not in the talk room of this thread now')
@@ -54,6 +55,8 @@ export async function postSpoken(hub: Hub, req: http.IncomingMessage, machine: s
   const unheard = notHeard(body['unheard']).filter(({ id }) => !hub.voice.hasRead(channelId, id)).slice(-MOST_UNHEARD)
   const line = body['line']
   if (line !== undefined && typeof line !== 'boolean') throw new HttpError(400, 'line: true or false')
+  const spelled = await spelledFor(hub, { channelId, userId }, heard)
+  const content = spelled.length > MAX_CHARS ? heard : spelled
   checkForSecrets({ content })
   const grow = joins === undefined ? undefined : longer(hub, joins, content, { channelId, userId, deviceId: device.id, machine })
   const message = await hub.api.postMessage({ userId, device }, channelId, { content, ...(nonce !== undefined && { nonce, enforce_nonce: true }) }, { spoken: true, grow, unheard: unheard.map(({ from }) => from), line })

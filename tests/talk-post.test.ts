@@ -47,6 +47,16 @@ beforeAll(async () => {
 
 afterAll(() => t?.cleanup())
 
+test('a name he says is posted as it is spelled here', async () => {
+  const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  const m = await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Start' } })
+  await owner.json(`/client/channels/${general}/messages/${m.id}/threads`, { method: 'POST', json: { name: 'Marvenna notes' } })
+  const r = await room(otherThread)
+  try {
+    expect((await (await say(talk, { channel_id: otherThread, user_id: t.config.ownerUserId, content: 'Ask Marvena about the plan' })).json() as { content: string }).content).toBe('Ask Marvenna about the plan')
+  } finally { await r.leave() }
+})
+
 test('the Talk bot posts his turn as him, marked talk, while he is in that thread talk room', async () => {
   const me = t.config.ownerUserId
   // Not in the room yet.

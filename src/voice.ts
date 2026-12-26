@@ -31,6 +31,7 @@ import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { TALK_MACHINE } from './talk-post.ts'
+import { readyNames } from './voice-names.ts'
 import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import { P } from './access.ts'
@@ -354,6 +355,7 @@ export class VoiceRooms {
   private openTalk(c: Connection) {
     this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null })
     if (this.talkRooms.get(c.channelId)!.deaf) this.tellHears(c.channelId)
+    readyNames(this.hub, { channelId: c.channelId, userId: c.userId })
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.user_id !== this.talkBot && s.guild_id) this.putOut(s.guild_id, s.user_id)
     }

@@ -34,6 +34,7 @@ import { promised, promisesKept } from './connect-machine.ts'
 import { generalOf } from './kimaki-general.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { handleShared } from './shared-services.ts'
+import { handleVoiceNames } from './voice-names.ts'
 import { VoiceNotes } from './voice-notes.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { portOpening } from './switch-fence.ts'
@@ -1291,6 +1292,7 @@ export class Hub {
           this.voice.openWords(channel_id, text, { talk: talks, userId: user_id })
           return sendJson(res, 200, {})
         }
+        if (pathname === '/hub/voice-names') return sendJson(res, 200, await handleVoiceNames(this, req, machine))
         if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))
         if (pathname.startsWith('/hub/services/') && machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine starts no services for the hub')
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))
