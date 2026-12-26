@@ -96,6 +96,8 @@
 .thread-peek-chip[data-state='failed'] { --state: var(--danger); }
 .thread-peek-chip:is([data-state='done'], [data-state='background']) { --state: var(--text-muted); }
 .thread-peek-chip[data-state='idle'] { --state: var(--spine); }
+/* Light's lines are far too light to be a word's colour. */
+:where(:root[data-theme='light']) .thread-peek-chip[data-state='idle'] { color: var(--text-faint); }
 .thread-peek-when {
   overflow: hidden;
   min-width: 0;

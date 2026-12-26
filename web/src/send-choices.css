@@ -27,7 +27,7 @@
   padding: 6px 6px 6px 16px;
   border-radius: 26px;
   background: var(--sheet);
-  box-shadow: 0 0 0 1px var(--line-raised), 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 0 0 1px var(--line-raised), 0 8px 24px rgb(0 0 0 / calc(0.45 * var(--shade)));
   color: var(--text);
 }
 .hold-way-text { display: flex; flex-direction: column; align-items: flex-end; }
@@ -113,9 +113,9 @@
 .inline-way[aria-disabled='true'] { opacity: 0.5; }
 .inline-way[data-way='queue'][aria-disabled='true'][data-ready] { opacity: var(--disabled-opacity); }
 /* What Enter does, once there is something to send: the theme's accent, as Send. The rest stay grey. */
-.inline-way[data-first][data-ready] { color: var(--accent-mark); }
+.inline-way[data-first][data-ready] { color: var(--accent-text); }
 @media (hover: hover) {
-  .inline-way[data-first][data-ready]:hover { color: var(--accent-mark); }
+  .inline-way[data-first][data-ready]:hover { color: var(--accent-text); }
   .inline-way[aria-disabled='true']:hover { background: none; color: var(--text-muted); }
 }
 
@@ -124,6 +124,6 @@
 
 /* The way picked for the thread, pressed in the theme's pressed shade; with something to send it is
    what Enter does, so its glyph takes the accent, as Send. */
-.inline-way[aria-pressed='true'], .inline-way[aria-pressed='true']:hover { background: rgb(var(--accent-rgb) / 0.16); color: var(--accent-mark); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.45); }
-.inline-way[aria-pressed='true'][data-ready], .inline-way[aria-pressed='true'][data-ready]:hover { color: var(--accent-mark); }
+.inline-way[aria-pressed='true'], .inline-way[aria-pressed='true']:hover { background: rgb(var(--accent-rgb) / 0.16); color: var(--accent-text); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.45); }
+.inline-way[aria-pressed='true'][data-ready], .inline-way[aria-pressed='true'][data-ready]:hover { color: var(--accent-text); }
 .inline-ways:has([aria-pressed='true']) .inline-way[aria-disabled='true'] { opacity: var(--disabled-opacity); }

@@ -36,7 +36,7 @@
 .log-each { display: block; margin: 2px 0 6px; padding-left: 10px; border-left: 1px solid var(--line-raised); color: var(--text-muted); }
 .log-each > span { display: flex; gap: 12px; }
 .log-each > span > span:last-child { min-width: 0; }
-.button.log-new { position: absolute; right: 12px; bottom: 12px; gap: 8px; padding: 0 8px; border-radius: 16px; box-shadow: var(--shadow-menu, 0 2px 8px rgb(0 0 0 / 0.4)); }
+.button.log-new { position: absolute; right: 12px; bottom: 12px; gap: 8px; padding: 0 8px; border-radius: 16px; box-shadow: var(--shadow-menu, 0 2px 8px rgb(0 0 0 / calc(0.4 * var(--shade)))); }
 .log-new > span { padding-left: 4px; }
 .log-picked { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
 /* Whose line and when goes whole where a few letters of it would be all that fits (it falls to the second line, unseen). */

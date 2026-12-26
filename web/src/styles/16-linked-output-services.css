@@ -79,7 +79,7 @@
   margin-left: 1px;
 }
 .link-chip[data-needs='waiting'] {
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 .link-chip[data-needs='failed'] {
   color: var(--danger-text);
@@ -311,7 +311,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.link-item[data-tone='waiting'] .link-status { color: var(--waiting); }
+.link-item[data-tone='waiting'] .link-status { color: var(--waiting-text); }
 .link-item[data-tone='failed'] .link-status { color: var(--danger-text); }
 .link-source { color: var(--text-faint); font-weight: 400; }
 .link-last {

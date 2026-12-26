@@ -98,7 +98,7 @@
   }
 }
 .mention {
-  color: var(--accent-mark);
+  color: var(--accent-text);
   font-weight: 500;
   cursor: pointer;
 }

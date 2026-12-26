@@ -377,7 +377,7 @@
     isolation: isolate;
     padding-bottom: 4px;
     background: none;
-    color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+    color: color-mix(in srgb, var(--text-muted) var(--emoji-rail-sign), transparent);
   }
   .emoji-picker .emoji-rail .emoji-rail-item:is([aria-current], .emoji-delete:not(.idle)) {
     color: var(--text-muted);

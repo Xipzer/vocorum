@@ -120,7 +120,7 @@
   z-index: -1;
   inset: var(--wait-cut);
   border-radius: 6px;
-  box-shadow: 0 12px 56px rgb(0 0 0 / 0.55);
+  box-shadow: 0 12px 56px rgb(0 0 0 / calc(0.55 * var(--shade)));
   transition: inset var(--wait-out-t) var(--wait-out-ease), border-radius var(--wait-out-t) var(--wait-out-ease);
 }
 .wait-panel[data-open] + .wait-shadow {

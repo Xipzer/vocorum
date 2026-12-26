@@ -36,7 +36,7 @@
   padding: 8px 16px;
   border-radius: 16px;
   background: var(--sheet);
-  box-shadow: 0 0 0 1px var(--line-raised), 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: 0 0 0 1px var(--line-raised), 0 8px 24px rgb(0 0 0 / calc(0.45 * var(--shade)));
   white-space: nowrap;
 }
 

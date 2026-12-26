@@ -135,7 +135,7 @@
 }
 .life.live {
   background: rgb(var(--accent-rgb) / 0.16);
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 .thread-role {
   color: var(--text-muted);

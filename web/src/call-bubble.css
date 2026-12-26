@@ -32,7 +32,7 @@
   border: 0;
   border-radius: 50%;
   background: var(--float-bg, var(--bg-4));
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45), 0 0 0 1px var(--float-line, var(--line-raised));
+  box-shadow: 0 6px 18px rgb(0 0 0 / calc(0.45 * var(--shade))), 0 0 0 1px var(--float-line, var(--line-raised));
   pointer-events: auto;
   touch-action: none;
   user-select: none;
@@ -115,7 +115,7 @@
   border-radius: 50%;
   background: var(--float-bg, var(--bg-4));
   color: var(--text);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+  box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.4 * var(--shade)));
   -webkit-tap-highlight-color: transparent;
   /* A held mic is a hold to talk: no pan, selection or callout takes the press away (as the call
      screen's controls, talk.css). */

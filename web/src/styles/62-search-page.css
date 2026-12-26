@@ -130,7 +130,7 @@
 /* How many there are, and in what order: from where the results' own words start to where they end. */
 .search-panel .panel-meta:has(> .panel-tabs) { padding-inline: 8px; }
 .search-tab.on {
-  color: var(--accent-mark);
+  color: var(--accent-text);
   border-bottom-color: var(--accent-mark);
 }
 .search-body .search-head {

@@ -90,7 +90,7 @@
   white-space: nowrap;
 }
 .login-card button.login-help {
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .login-card {

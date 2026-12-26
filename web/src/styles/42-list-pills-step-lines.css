@@ -23,7 +23,7 @@
   text-transform: uppercase;
   text-align: center;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.45);
+  box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.45 * var(--shade)));
   transition: filter var(--t-fast);
 }
 .list-pill-dock.top .list-pill {

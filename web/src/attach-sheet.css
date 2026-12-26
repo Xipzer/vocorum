@@ -344,7 +344,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
      for a few frames meanwhile (item 69). */
   will-change: translate;
   width: max-content;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
+  box-shadow: 0 6px 20px rgb(0 0 0 / calc(0.4 * var(--shade)));
 }
 /* Clear the action bar by 8pt. The last row can scroll clear of Send too. */
 .attach-quick, .attach-quick-guard {

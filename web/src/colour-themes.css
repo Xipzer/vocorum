@@ -219,6 +219,10 @@
   --colour-text-muted: color-mix(in oklab, var(--text-muted) 72.5%, var(--theme-ink));
   --colour-text-faint: color-mix(in oklab, var(--text-faint) 72.5%, var(--theme-ink));
   --colour-text-quiet: color-mix(in oklab, var(--text-quiet) 72.5%, var(--theme-ink));
+  --colour-time: color-mix(in oklab, var(--time-text) 72.5%, var(--theme-ink));
+  --colour-panel-sub: color-mix(in oklab, var(--panel-sub) 72.5%, var(--theme-ink));
+  --colour-members-head: color-mix(in oklab, var(--members-head) 72.5%, var(--theme-ink));
+  --colour-search-text: color-mix(in oklab, var(--search-text) 72.5%, var(--theme-ink));
 }
 :root[data-theme-gradient][data-theme='light'] {
   --colour-frame: rgb(255 255 255 / 0.65);
@@ -227,6 +231,8 @@
   --colour-list-step: rgb(255 255 255 / 0.143);
   --colour-chat: rgb(255 255 255 / 0.85);
   --colour-header: transparent;
+  /* Light's link, a shade deeper: the ground is tinted, not white. */
+  --link: #0067c8;
 }
 /* Above the plain themes' own rules (theme-discord-*.css), on a computer and a phone.
    Discord's frame rule on a colour theme is white at about 5% (measured on Crimson Moon:
@@ -282,6 +288,26 @@
   --text-muted: var(--colour-text-muted);
   --text-faint: var(--colour-text-faint);
   --text-quiet: var(--colour-text-quiet);
+  --time-text: var(--colour-time);
+  --panel-sub: var(--colour-panel-sub);
+  --members-head: var(--colour-members-head);
+  --search-text: var(--colour-search-text);
+  /* A plain theme's hint is made for its own flat message box. */
+  --composer-placeholder: var(--colour-time);
+}
+:where(:root[data-theme-gradient]) ::placeholder { color: var(--text-faint); }
+@supports (color: oklch(from red l c h)) {
+  /* Over a coloured ground the accent's words are lifted as Light's are deepened. */
+  :root[data-theme-gradient][data-theme='light'] {
+    --accent-text: oklch(from var(--accent) min(l, 0.46) c h);
+    --waiting-text: oklch(from var(--waiting) min(l, 0.46) c h);
+  }
+  :root[data-theme-gradient]:not([data-theme='light']) {
+    --accent-text: oklch(from var(--accent) max(l, 0.72) c h);
+    --waiting-text: oklch(from var(--waiting) max(l, 0.72) c h);
+  }
+  /* The faint grey also stands on a picked and a hovered row, which are lighter by a tint here than on a flat theme. */
+  :root[data-theme-gradient]:not([data-theme='light']) body { --text-faint: oklch(from var(--colour-text-faint) max(l, 0.735) c h); }
 }
 /* The window's gradient, held to the window's lower left: a column that starts there (the
    sidebar, which a phone lays over the chat) repaints it in place, so no layer under it shows. */

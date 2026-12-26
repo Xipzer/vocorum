@@ -102,7 +102,7 @@
   cursor: pointer;
 }
 .footer-line .reply-ping.on {
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 .footer-line .reply-ping + .icon-button {
   margin-left: 0;

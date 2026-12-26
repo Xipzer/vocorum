@@ -20,7 +20,7 @@
   --voice-key: #e4e4e6;
   /* Your reaction: the accent at 20% under an accent count (Dark: Discord's 23.5% and light brand). */
   --reaction-mine-fill: rgb(var(--accent-rgb) / 0.2);
-  --reaction-mine-ink: var(--accent-mark);
+  --reaction-mine-ink: var(--accent-text);
   /* State fills over any surface: list hover #e8e8ea and selected #dddde0 on #f3f3f4,
      message and member hover #efeff0 on #fbfbfb, menu hover #f2f2f3 on #ffffff. */
   --fill-hover: rgb(151 151 159 / 0.122);
@@ -44,17 +44,18 @@
   --line-card: #e2e2e4;
   --line-raised: #e2e2e4;
   --spine: #c5c6ca;
-  /* Text: strong #28282d, body #2e2e34, icons and quotes #595a63, secondary #6c6d76,
-     muted #666770 (channel names, categories), timestamps #70717a. */
+  /* Text: strong #28282d, body #2e2e34, icons and quotes #595a63. Discord's secondary (#6c6d76), muted (#666770)
+     and timestamp (#70717a) greys are read on white alone: on a picked, hovered or tinted row they fall to 3.8 to 1,
+     so all three are the one grey that keeps 4.5 on every row. */
   --text-strong: #28282d;
   --text: #2e2e34;
   --text-muted: #595a63;
-  --text-faint: #6c6d76;
-  --text-quiet: #666770;
+  --text-faint: #60616a;
+  --text-quiet: #60616a;
   --danger-text: #b92733;
   /* Brand and signals. */
   --accent: #5865f2;
-  --tab-accent: var(--accent-mark);
+  --tab-accent: var(--accent-text);
   --accent-rgb: 88 101 242;
   --accent-ink: #ffffff;
   --on-accent: #ffffff;
@@ -85,20 +86,20 @@
   --card-surface-line: #e2e2e4;
   --panel-bg: #fbfbfb;
   --panel-line: #e7e7e9;
-  --panel-sub: #6c6d76;
+  --panel-sub: #60616a;
   --composer-bg: #ffffff;
   --composer-line: #eaeaec;
   --composer-focus-line: #e2e2e4;
-  --composer-placeholder: #80848e;
+  --composer-placeholder: #6c6d76;
   --search-bg: #f6f6f6;
   --search-line: #d0d0d3;
-  --search-text: #696a73;
+  --search-text: #60616a;
   --select-bg: #f6f6f6;
   --select-line: #d0d0d3;
   --switcher-field-bg: #fafafa;
   --switcher-field-line: #d2d2d6;
-  --time-text: #70717a;
-  --members-head: #666770;
+  --time-text: #60616a;
+  --members-head: #60616a;
   --code-bg: #f5f5fb;
   --code-line: #cfcfd6;
   --quote-bar: #c5c6ca;
@@ -156,7 +157,7 @@
   --spoiler-bg-hover: #70717a;
   /* The dim behind a dialog, a sheet and Settings: Discord's 52% in this theme (72% in its dark ones).
      Words drawn on it stay light (the quick switcher's title). */
-  --scrim: rgb(0 0 0 / 0.522);
+  --scrim: rgb(0 0 0 / 0.53);
   --sheet-scrim: var(--scrim);
   --on-scrim: #ffffff;
   /* The shadow under floating surfaces: Discord's low and high shadows for this theme, 8% and 12% black. */

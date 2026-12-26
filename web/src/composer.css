@@ -202,7 +202,7 @@
   background: var(--upload-tools-fill);
   border: 1px solid var(--line-raised);
   border-radius: var(--r-control);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
+  box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.3 * var(--shade)));
 }
 /* Three 32px buttons edge to edge: Discord's bar is 98 x 34 with its rule. */
 .upload-actions .icon-button {

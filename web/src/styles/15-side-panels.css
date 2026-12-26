@@ -51,7 +51,7 @@
 }
 @media (hover: hover) {
   .token:hover {
-    color: var(--accent-mark);
+    color: var(--accent-text);
   }
 }
 .panel-meta {

@@ -26,7 +26,7 @@
   color: var(--text-faint);
 }
 .cm-section.needs > .cm-section-head {
-  color: var(--waiting);
+  color: var(--waiting-text);
 }
 .cm-group {
   margin-top: 16px;

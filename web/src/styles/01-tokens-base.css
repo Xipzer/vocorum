@@ -117,6 +117,9 @@
      its hue and is only as light or dark as those surfaces need (3 to 1), so a focus ring or a
      switch never disappears. The accent itself stays for fills that carry --accent-ink. */
   --accent-mark: var(--accent);
+  /* The accent as words. A mark needs 3 to 1 and words 4.5, which only Light's surfaces set apart (below). */
+  --accent-text: var(--accent-mark);
+  --waiting-text: var(--waiting);
   --accent-mark-dark: 0.57;
   --accent-mark-light: 1;
   --on-accent: #001018;
@@ -162,6 +165,8 @@
   --button-fill-press: rgb(255 255 255 / 0.18);
   --emoji-rail-filter: grayscale(1);
   --emoji-rail-opacity: 0.6;
+  /* How much of its grey a sign of the phone's emoji rail has at rest. */
+  --emoji-rail-sign: 50%;
   --avatar-bg: var(--bg-4);
   /* An avatar on a raised card of rows (members, threads, his own rows): a step off the card. */
   --avatar-raised: #2c2c34;
@@ -357,7 +362,9 @@
   --tooltip-pad: 8px 11px;
   --tooltip-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
   /* The shadow under a tooltip, and under a thread row's hover card, which stands in its place. */
-  --tip-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+  /* How much of its shadow what floats casts: all of it, and in Light a part. */
+  --shade: 1;
+  --tip-shadow: 0 4px 16px rgb(0 0 0 / calc(0.4 * var(--shade)));
   /* Desktop autocomplete (people, channels, emoji): 32 rows of 14/16 medium, 5 and 3 corners. */
   --suggest-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
   --suggest-row-h: 32px;
@@ -640,7 +647,12 @@ html:root[data-activity='pink-cyan'],
 :root[data-theme='light'] {
   --accent-mark-dark: 0;
   --accent-mark-light: 0.6;
+  /* What floats is told by its own light ground, so it needs a third of the shadow a dark theme casts. */
+  --shade: 0.3;
+  --emoji-rail-sign: 68%;
 }
+/* The browser's own grey for an empty field is 4.3 to 1 on Light's fields. */
+:where(:root[data-theme='light']) ::placeholder { color: var(--text-faint); }
 @supports (color: oklch(from red l c h)) {
   /* As light or dark as the theme's surfaces need, as the accent's marks. */
   :root {
@@ -648,6 +660,10 @@ html:root[data-activity='pink-cyan'],
   }
   :root[data-accent] {
     --accent-mark: oklch(from var(--accent) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
+  }
+  :root[data-theme='light'] {
+    --accent-text: oklch(from var(--accent) clamp(0, l, 0.5) c h);
+    --waiting-text: oklch(from var(--waiting) clamp(0, l, 0.5) c h);
   }
 }
 /* Over a Discord theme's own white, which is for its own blurple. */

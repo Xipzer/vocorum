@@ -133,8 +133,8 @@ test("what floats casts Discord's shadow in every dark theme, and so does a side
   const kit = '../workspace-kit/v3/kit.css'
   expect(new Map(declarations(kit)).get('--vk-shadow-float')).toBe(shadow)
   expect(values(kit, 'light').get('--vk-shadow-float')).toBe(values('theme-discord-light.css', 'light').get('--shadow-float'))
-  // The split panel scales the same numbers by whether it floats: arithmetic cannot scale a token.
-  expect(fs.readFileSync(path.join(dir, 'styles/59-wide.css'), 'utf8').replace(/calc\(var\(--panel-floats\) \* (\d+)\)/g, '$1px')).toContain(`box-shadow: ${shadow};`)
+  // The split panel scales the same numbers by whether it floats and by the theme: arithmetic cannot scale a token.
+  expect(fs.readFileSync(path.join(dir, 'styles/59-wide.css'), 'utf8').replace(/calc\(var\(--panel-floats\) \* (\d+)\)/g, '$1px').replace(/calc\(([\d.]+) \* var\(--shade\)\)/g, '$1')).toContain(`box-shadow: ${shadow};`)
 })
 
 test('only Light asks for light native controls', () => {

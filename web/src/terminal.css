@@ -78,6 +78,8 @@ html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h)
 }
 
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  /* The head's colour under a colour theme too, which draws every chat's head from it. */
+  .terminal-page.live { --colour-header: var(--shell-red); }
   .terminal-page.live > .chat-header { background: var(--shell-red); color: #fff; border-bottom-color: transparent; }
   .terminal-page.live > .chat-header :is(.chat-title, .chat-sub, .icon-button, .tm-left) { color: #fff; }
   .tm-screen { padding: 8px 0 0 12px; }

@@ -187,7 +187,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
   align-items: center;
   gap: 4px;
   font: 500 13px/18px var(--font);
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 /* A form in a waiting row: its name, how much it asks, and where it opens. */
 .ov-form {
@@ -199,7 +199,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
   padding: 5px 0 5px 28px;
   text-align: left;
   font: 600 13px/18px var(--font);
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 .ov-form > span {
   min-width: 0;

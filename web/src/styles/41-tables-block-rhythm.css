@@ -435,7 +435,7 @@
   min-width: 0; max-width: 50%; overflow-wrap: anywhere;
   border-left: 1px solid var(--line-raised);
   border-radius: 0 3px 3px 0;
-  background: rgb(var(--accent-rgb) / .09); color: var(--accent-mark);
+  background: rgb(var(--accent-rgb) / .09); color: var(--accent-text);
 }
 /* Each part opens the bot's own picker for it (ModelBadge): the chip keeps its look, and a part
    takes the control states of an icon button as an overlay on its own colour. */

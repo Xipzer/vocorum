@@ -40,7 +40,7 @@
   flex: none;
 }
 .channel .meta.need {
-  color: var(--waiting);
+  color: var(--waiting-text);
 }
 .category-name.static {
   cursor: default;

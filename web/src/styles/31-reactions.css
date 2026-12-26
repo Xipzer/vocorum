@@ -229,7 +229,7 @@
 .sheet-layer.phone .reactions-tab.on {
   background: rgb(var(--accent-rgb) / 0.2);
   border-color: var(--accent-mark);
-  color: var(--accent-mark);
+  color: var(--accent-text);
 }
 .sheet-layer.phone .reactions-users {
   --lane-y: auto;
