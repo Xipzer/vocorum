@@ -202,7 +202,7 @@
   button.wait-name:hover :is(.queue-title, svg) { color: var(--text-strong); }
 }
 .wait-rows { padding-bottom: var(--wait-inset); }
-.wait-failed { padding-block: var(--wait-inset); }
+.wait-failed { padding: var(--wait-inset) var(--wait-end) var(--wait-inset) 16px; }
 .wait-pending > [aria-hidden] { pointer-events: none; }
 .wait-pending :is(.queue-total, .work-line, .work-age) > .to-come { background: var(--skeleton); }
 .strip-count:focus-visible, .queue-main:focus-visible, .queue-parts-more:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }

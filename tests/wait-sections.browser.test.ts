@@ -238,6 +238,20 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: what is not tol
   } finally { await tells(); await p.context().close() }
 }, 60_000)
 
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: where the machine does not say what runs, that is told where the parts' names begin`, async () => {
+  await has(['queue', 'shells'], { queue: 2, shells: 4 })
+  const p = await at(size, touch)
+  try {
+    await p.route('**/client/threads/*/background', (r) => r.fulfill({ status: 503, json: { message: 'No answer' } }))
+    await opened(p, touch, 1)
+    await p.locator('.wait-panel').getByText('The machine did not say what runs.').waitFor()
+    await atRest(p)
+    await still(p, `${size}-not-said`)
+    const left = (selector: string) => p.locator(selector).first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().left) })
+    expect(await left('.wait-failed .not-loaded > span')).toBe(await left('.waiting-queue .queue-title, .wait-section .queue-title'))
+  } finally { await p.context().close() }
+})
+
 for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens and folds in one even motion, the panel standing on the count`, async () => {
   await has(PARTS, { queue: 2, shells: 4 })
   const p = await at(size, touch, true)
