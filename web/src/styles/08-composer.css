@@ -295,7 +295,8 @@
   .reply-bar .icon-button {
     color: var(--text-muted);
   }
-  /* What sits above the text (files, the reply bar) keeps its size; only the text scrolls. */
+  /* What sits above and under the text (files, the reply bar, the + drawer) keeps its size; only the text scrolls. */
+  .footer > :is(.upload-row, .attach-sheet),
   .footer > .composer-box > :not(.composer) {
     flex: none;
   }
