@@ -25,19 +25,19 @@ export function deviceStatus(d: Device, latest: Published | undefined, local: { 
   const ui = d.app?.ui
   if (!latest || !(live || ui || d.loaded || (d.current && ready))) return d.app?.version ? `Version ${d.app.version}` : d.last_seen_at ? 'Updates when it opens' : 'Not opened yet'
   const same = ui && ui.commit.length >= 7 && latest.commit.startsWith(ui.commit)
+  // An app too old for the newest screens stays with the ones it has until it is replaced itself.
+  const old = latest.least && d.app?.version && d.app.version.localeCompare(latest.least, 'en', { numeric: true }) < 0, comes = old ? 'App update ready' : 'Updates when it opens'
   if (live) {
     const active = live.running ?? live.builtin
-    return active === latest.seq && !(ui && ui.seq === active && !same) ? 'Current' : 'Updates when it opens'
+    return active === latest.seq && !(ui && ui.seq === active && !same) ? 'Current' : comes
   }
   // Elsewhere only a page's own report says it drew the published UI, unless the shell named
   // another pack after it (a reinstall or cleared bundles leave the built-in UI, which never reports).
   const loaded = d.loaded
   const overtaken = loaded && ui && d.app && d.app.at > loaded.at && !(ui.source === 'bundle' && ui.seq === loaded.seq)
   if (loaded && !overtaken && loaded.seq === latest.seq && matches(loaded.commit, latest)) return 'Current'
-  // An app too old for the newest screens stays with the ones it has until it is replaced itself.
-  if (latest.least && d.app?.version && d.app.version.localeCompare(latest.least, 'en', { numeric: true }) < 0) return 'App update ready'
   // Closed, open with older screens, or open and not yet heard of: the newest come as it opens.
-  return 'Updates when it opens'
+  return comes
 }
 
 const AWAY = 86_400_000

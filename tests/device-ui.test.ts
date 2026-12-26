@@ -73,6 +73,9 @@ test('an app too old for the newest screens is told to be updated itself, not th
   const least = (version: string) => ({ ...latest, least: version })
   const older = { online: true, loaded: { seq: 36, commit: 'f'.repeat(40), at: NOW } }
   expect(['0.2.67', '0.2.68', '0.2.100', '0.3.0'].map((v) => deviceStatus(device('Sample desktop', older), least(v), null, null, false))).toEqual(['Updates when it opens', 'Updates when it opens', 'App update ready', 'App update ready'])
+  // The app he looks at says the same of itself, also while the hub has an update of its own waiting.
+  const here = device('Sample desktop', { current: true, app: { version: '0.2.68', build: null, platform: 'windows', at: NOW } })
+  expect(['0.2.68', '0.2.100'].map((v) => deviceStatus(here, least(v), { ui: { running: 36, ready: null, builtin: 30 } }, null, false))).toEqual(['Updates when it opens', 'App update ready'])
   // What draws the newest is current, whatever they ask for.
   expect(deviceStatus(device('Sample desktop', { loaded: { seq: 37, commit: latest.commit, at: NOW } }), least('0.3.0'), null, null, false)).toBe('Current')
 })
