@@ -24,6 +24,7 @@ import { askState } from './secret-asks.ts'
 import { dropMarks, holdLiterals } from './plain-marks.ts'
 import { displayText } from './hidden-words.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
+import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -315,6 +316,8 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
 }
 
 const RECENT = 30
+// What a state is worked out from: a message's embeds and mentions can be long, and say nothing of a run.
+const READ = { id: true, authorId: true, type: true, content: true, components: true, attachments: true, timestamp: true, extra: true } as const
 // How far back an opened thread is searched for its model's provider (lookOlder).
 const OLDER_DAYS = 30
 const WARM_DAYS = 30
@@ -483,13 +486,17 @@ export class Sessions {
     return {
       summaries: [...this.summaries.values()],
       viaDiscord: [...this.viaDiscord],
+      // Looked up in all a chat said for a month, for each agent that works: not again after every update.
+      older: [...this.older].filter(([id]) => this.summaries.has(id)),
       typing: [...this.typing].flatMap(([id, until]): Array<[string, number]> => (until > now ? [[id, until - now]] : [])),
       machines: this.lastMachines ? (JSON.parse(this.lastMachines) as MachineSummary[]) : [],
     }
   }
-  hold({ summaries, viaDiscord, typing, machines }: ReturnType<Sessions['leave']>) {
+  // `older`: a hub from before leaves none.
+  hold({ summaries, viaDiscord, older = [], typing, machines }: ReturnType<Sessions['leave']>) {
     this.machinesThen = machines
     this.viaDiscord = new Set(viaDiscord)
+    this.older = new Map(older)
     for (const [id, left] of typing) this.types(id, left)
     for (const s of summaries) {
       this.summaries.set(s.id, s)
@@ -686,17 +693,17 @@ export class Sessions {
 
   // The thread's recent conversation, oldest first.
   private async recent(channelId: string): Promise<LiteMessage[]> {
-    const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
+    const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT, select: READ })
     // A board carrier is not part of the conversation.
     const carriers = this.hub.boards.carriers(found.map((r) => r.id))
     // Nor is a Workspace card (workspace-items.ts): the hub posts it for the agent, it says nothing of the run.
     // One that asks for keys counts while it waits for them.
     const rows = found.filter((r) => !carriers.has(r.id) && !r.extra?.includes('"workspace":{') && askState(r.extra) !== 'over')
-    const bots = new Set((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] }, bot: true }, select: { id: true } })).map((u) => u.id))
+    const authors = await this.hub.twin.users.get(rows.map((r) => r.authorId))
     return rows.reverse().map((r) => ({
       id: r.id,
       authorId: r.authorId,
-      bot: bots.has(r.authorId),
+      bot: authors.get(r.authorId)?.bot === true,
       type: r.type,
       content: r.content,
       components: safeJson(r.components),
@@ -804,17 +811,15 @@ export class Sessions {
     if (this.older.has(channelId) || this.models.get(channelId)?.provider) return
     this.older.set(channelId, null)
     const authors = this.agentAuthors()
-    const where = { channelId, authorId: { in: authors }, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) } }
-    const footer = await this.prisma.message.findFirst({ where: { ...where, content: { startsWith: '-# *', contains: '% ⋅ ' } }, orderBy: { id: 'desc' }, select: { id: true, content: true } })
-    const named = await this.prisma.message.findMany({
-      where: { ...where, OR: [
-        { content: { startsWith: '-# *using ' } }, { content: { startsWith: 'Model set for this session:' } }, { content: { startsWith: '-# Switched model to ' } },
-        { content: { startsWith: '-# retrying ', contains: '\n-# Switched to ' } }, { content: { startsWith: '-# ✗ ', contains: '\n-# Resumed on ' } },
-      ] },
-      orderBy: { id: 'desc' }, take: 2,
-      select: { id: true, content: true },
-    })
-    const rows = [...named, ...(footer ? [footer] : [])].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+    const since = new Date(Date.now() - OLDER_DAYS * 86_400_000).toISOString().replace('Z', '+00:00')
+    const newest = (lines: string, take: number) => this.aside<{ id: string; content: string }>(`SELECT id, content FROM Message
+      WHERE channelId = ? AND authorId IN (${authors.map(() => '?').join()}) AND timestamp >= ? AND (${lines}) ORDER BY id DESC LIMIT ${take}`, [channelId, ...authors, since])
+    const [footer, named] = await Promise.all([
+      newest(`content LIKE '-# *%' AND content LIKE '% ⋅ %'`, 1),
+      newest(`content LIKE '-# *using %' OR content LIKE 'Model set for this session:%' OR content LIKE '-# Switched model to %'
+        OR (content LIKE '-# retrying %' AND content LIKE '%' || char(10) || '-# Switched to %') OR (content LIKE '-# ✗ %' AND content LIKE '%' || char(10) || '-# Resumed on %')`, 2),
+    ])
+    const rows = [...named, ...footer].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
     const line = threadModel(rows.map(row => row.content))
     if (!line) return
     const { next: _, ...older } = line
@@ -822,8 +827,18 @@ export class Sessions {
     await this.recompute(channelId)
   }
 
+  // A read through much of a chat, on the second thread: nobody waits for it there.
+  private async aside<T>(sql: string, args: string[]): Promise<T[]> {
+    try {
+      return (await readAside(this.hub.options.paths.twinDb, sql, args)) as T[]
+    } catch (error) {
+      if (!(error instanceof NoThread)) throw error
+      return this.prisma.$queryRawUnsafe<T[]>(sql, ...args)
+    }
+  }
+
   async machines(sessions: Iterable<SessionSummary> = this.published.values()): Promise<MachineSummary[]> {
-    const categories = await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: 4 }, orderBy: { position: 'asc' } })
+    const categories = (await this.hub.twin.channels.all()).filter((c) => c.type === 4 && this.hub.guildIds.has(c.guildId ?? '')).sort((a, b) => a.position - b.position)
     await this.reloadBots()
     const bots = (await this.hub.store.listBots()).filter((b) => !b.revokedAt)
     const connected = this.hub.twin.connectedGatewayTokens()

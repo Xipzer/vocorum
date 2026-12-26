@@ -204,7 +204,7 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 }
 
 export class ClientApi {
-  private readonly checkpoints: StateCheckpoints
+  readonly checkpoints: StateCheckpoints
   private readonly states = new SharedReads<{ view: View } & Awaited<ReturnType<ClientApi['readState']>>>()
   private setupHealth: SetupHealth | null = null
   get health() {

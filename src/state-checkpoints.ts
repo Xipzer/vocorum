@@ -134,6 +134,10 @@ export class StateCheckpoints {
   // The last answers by name, so a return on an open page need not send what it holds. Tags only. A few for each
   // device, one for each of its windows: many devices awake never push out one another's.
   private named = new Map<string, Array<{ name: string; user: string; steps: string; tags: string[] }>>()
+  // Over a restart of the hub (carried.ts): every device comes back at once, and each had to say first what it
+  // holds, one more round for its state while the hub has most to do.
+  leave() { return [...this.named] }
+  hold(named: ReturnType<StateCheckpoints['leave']> = []) { for (const [device, answers] of named) this.named.set(device, answers) }
   private byName(name: string, user: string, device: string) {
     return this.named.get(device)?.find((known) => known.name === name && known.user === user)
   }

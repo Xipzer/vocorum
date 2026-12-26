@@ -2,6 +2,7 @@
 // state it has just authorised, and what the app puts together is that state, field for field.
 import { expect, test } from 'vitest'
 import { P } from '../src/access.ts'
+import { Hub } from '../src/hub.ts'
 import { StateCheckpoints } from '../src/state-checkpoints.ts'
 import { MAX_TAGS, TAG, asTags, stepFor } from '../src/state-pieces.ts'
 import { StateReader, type Held, type Keep } from '../web/src/state-reader.ts'
@@ -185,6 +186,24 @@ test('the name of an answer is known to the device that got it alone', () => {
   for (let i = 0; i < 4; i++) hub.replyPieces({ ...ids, threads: rows(20, i * 100) }, {}, 'me', 'phone', 'v3')
   expect(hub.lost(`v3-${checkpoint.name}`, 'me', 'phone')).toBe(true)
 })
+
+test('a hub that stops in order leaves the names of its answers to the next: a device that comes back is answered at once', async () => {
+  const t = await startTestHub({ extensions: [] })
+  try {
+    const phone = await pairedDevice(t.hub), laptop = await pairedDevice(t.hub), { port } = t.hub
+    const ask = (device: typeof phone, since: string) => device.json('/client/state', { headers: { 'x-vocorum-state': since } })
+    const { name } = (await ask(phone, 'v3')).checkpoint
+    await t.hub.stop()
+    t.hub = new Hub({ paths: t.paths, config: t.config, port })
+    await t.hub.start()
+    for (const device of [phone, laptop]) (device as unknown as { hub: Hub }).hub = t.hub
+    expect((await ask(laptop, `v3-${name}`)).checkpoint).toEqual({ v: 3, lost: true })
+    const back = await ask(phone, `v3-${name}`)
+    expect(back.checkpoint).toMatchObject({ v: 3, pieces: expect.anything() })
+    // What it holds is named by its place, not sent again.
+    expect(back.checkpoint.pieces.channels).toEqual([expect.any(Number)])
+  } finally { await t.cleanup() }
+}, 60_000)
 
 test('a right taken while the app was closed: the chat is in no list, and in no piece kept afterwards; a role that changes permissions alone is told', async () => {
   const t = await startTestHub({ extensions: [] })

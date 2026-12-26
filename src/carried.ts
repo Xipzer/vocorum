@@ -18,7 +18,7 @@ export const FRESH_MS = 2 * 60_000
 // Read by the version that comes after an update: raised whenever a part's leave() gives something of another form.
 const VERSION = 2
 
-const parts = (hub: Hub) => ({ activity: hub.sessions.activity, queues: hub.queues, runs: hub.liveRuns, presence: hub.presence, sessions: hub.sessions })
+const parts = (hub: Hub) => ({ activity: hub.sessions.activity, queues: hub.queues, runs: hub.liveRuns, presence: hub.presence, sessions: hub.sessions, answers: hub.api.checkpoints })
 type Parts = ReturnType<typeof parts>
 type Left = { v: number; at: number; machines: string[] } & { [K in keyof Parts]: ReturnType<Parts[K]['leave']> }
 
@@ -32,10 +32,10 @@ export class Carried {
   /** Before the connections are closed: their end is not news. */
   leave() {
     try {
-      const { activity, queues, runs, presence, sessions } = parts(this.hub)
+      const { activity, queues, runs, presence, sessions, answers } = parts(this.hub)
       const connected = this.hub.twin.connectedGatewayTokens()
       const machines = [...this.hub.botTokens].flatMap(([token, machine]) => (connected.has(token) || this.holds(machine) ? [machine.toLowerCase()] : []))
-      const left: Left = { v: VERSION, at: Date.now(), machines, activity: activity.leave(), queues: queues.leave(), runs: runs.leave(), presence: presence.leave(), sessions: sessions.leave() }
+      const left: Left = { v: VERSION, at: Date.now(), machines, activity: activity.leave(), queues: queues.leave(), runs: runs.leave(), presence: presence.leave(), sessions: sessions.leave(), answers: answers.leave() }
       writeWhole(this.file, JSON.stringify(left), { made: true })
     } catch (error) {
       console.error('[carried] not left for the next hub:', error)
@@ -58,7 +58,7 @@ export class Carried {
       for (const machine of left.machines) this.held.add(machine)
       const to = parts(this.hub)
       // In this order: the sessions are shown with what the others say.
-      for (const part of ['activity', 'queues', 'runs', 'presence', 'sessions'] as const) to[part].hold(left[part] as never)
+      for (const part of ['activity', 'queues', 'runs', 'presence', 'sessions', 'answers'] as const) to[part].hold(left[part] as never)
     } catch (error) {
       console.error('[carried] could not be taken:', error)
     }

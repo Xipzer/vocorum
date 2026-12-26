@@ -909,8 +909,7 @@ export class Mirror {
     const ids = rows.map((bot) => bot.discord_user_id)
     if (candidate) ids.push(candidate.discord_user_id)
     if (ids.length) {
-      const people = await this.prisma.user.findMany({ where: { id: { in: ids }, bot: false }, select: { id: true } })
-      for (const user of people) reserved.add(user.id)
+      for (const user of (await this.hub.twin.users.get(ids)).values()) if (!user.bot) reserved.add(user.id)
     }
     const valid = (bot: BotIdentity) => {
       if (reserved.has(bot.discord_user_id)) return false
