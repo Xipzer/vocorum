@@ -11,6 +11,10 @@
 .reminder-row.due {
   background: var(--bg-3);
 }
+/* At the head of a phone's or an iPad's page it stands as far from the head's line as from the sides. */
+html:not([data-desktop]) .inbox-panel .panel-body > .reminder-row.due:first-child {
+  margin-top: 12px;
+}
 .reminder-main {
   flex: 1;
   min-width: 0;

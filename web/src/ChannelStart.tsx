@@ -20,6 +20,8 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 export function ChannelStart({ channel, title, topic, startedBy, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; startedBy?: ReactNode; started?: string; parentName?: string; firstRun: boolean }) {
   const thread = THREAD_TYPES.has(channel.type)
   const locked = !thread && isPrivate(channel)
+  // A voice channel's chat, beside its call: a # is a text channel's.
+  const name = `${channel.type === 2 ? '' : '#'}${title}`
   const manage = !thread && can(P.MANAGE_CHANNELS, channel)
   // #general, where the first machine's agent answers: for lasting work, a project on that machine.
   const machine = useStore((d) => {
@@ -38,9 +40,9 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       <span className="start-icon">
         <Icon name={thread ? 'threadCrumb' : channelIcon(channel)} size={thread ? 38 : 28} />
       </span>
-      <h2>{thread ? title : `Welcome to #${title}!`}</h2>
+      <h2>{thread ? title : `Welcome to ${name}!`}</h2>
       <p>
-        {startedBy ? <>Started by {startedBy}</> : thread ? `Started${started ? ` ${started}` : ''}${parentName ? ` in #${parentName}` : ''}.` : locked ? <>This is the start of the #{title} <b>private</b> channel.</> : `This is the start of the #${title} channel.`}
+        {startedBy ? <>Started by {startedBy}</> : thread ? `Started${started ? ` ${started}` : ''}${parentName ? ` in #${parentName}` : ''}.` : locked ? <>This is the start of the {name} <b>private</b> channel.</> : `This is the start of the ${name} channel.`}
         {!thread && topic ? ` ${topic}` : ''}
       </p>
       {manage && (

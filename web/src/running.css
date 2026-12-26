@@ -5,6 +5,8 @@
 .run-head h3 { margin: 0 auto 0 0; }
 .run-head[data-selecting=true] { position: sticky; top: 0; z-index: 2; background: var(--bg-2); box-shadow: inset 0 -1px var(--line); }
 .run-select, .run-bar { font: 500 14px/20px var(--font); }
+/* The first line has one height, with the tools of a selection under it or without. */
+.run-select { min-height: 36px; }
 .run-bar button { height: 32px; padding: 0 8px; border-radius: var(--r-control); }
 @media (hover: hover) {
   .run-bar button:hover,

@@ -389,6 +389,48 @@ test.skipIf(!classic).concurrent('one left and one right edge for all that stand
   expect(read).toEqual(Object.fromEntries(['Inbox, For you', 'Agents, Scheduled'].map((where) => [where, { rows: true, left: 1, right: 1, words: 1, crosses: 1 }])))
 }, 300_000)
 
+// What a page or a sheet of a phone holds stands 16 in, where its tabs do, and its rows run on to the foot of the glass: the
+// rules for menus, more exact than these pages' own, held Create Thread at 8 and the Workspace's list at 24, cut above the foot.
+test.skipIf(!classic).concurrent('a phone: one inset on a page and in a list, and no card on the line over it', async () => {
+  const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
+  const read: Record<string, unknown> = {}
+  await walkSurfaces(f, s, 'phone', async (p, where) => {
+    const sides = (of: string) => p.locator(of).filter({ visible: true }).first().evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right].map(Math.round) })
+    if (where === 'Page of a channel, Threads') read[where] = [await sides('.create-thread'), (await sides('.panel-search .search'))[0]]
+    if (where === 'Workspace, its list') read[where] = [await sides('.wsl-tools .search'), await sides('.wsl-item[aria-checked=true]'), await p.locator('.wsl-item[aria-checked=true]').evaluate((el) => getComputedStyle(el).borderRadius), await p.locator('.wsl-scroll').evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))]
+    if (/^Inbox(, Reminders)?$/.test(where)) read[where] = await p.locator('.reminder-row.due').first().evaluate((el) => { const r = el.getBoundingClientRect(), body = el.closest('.panel-body')!.getBoundingClientRect(); return Math.round(r.top - body.top) === Math.round(r.left - body.left) })
+    if (where === 'In a call, its chat') read[where] = await p.locator('.voice-chat .channel-start h2').innerText()
+  }, /^(inbox|page of a thread|workspace|voice)$/)
+  expect(read).toEqual({
+    'Page of a channel, Threads': [[16, 16], 16],
+    'Workspace, its list': [[16, 16], [16, 16], '8px', 0],
+    Inbox: true, 'Inbox, Reminders': true,
+    'In a call, its chat': 'Welcome to lounge!',
+  })
+}, 300_000)
+
+// The head of the runs is his while he picks: it stays under the tabs as they scroll, and it went down by its own margin as
+// Select was pressed.
+for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concurrent(`the head of the running threads keeps its place while some are picked: ${screen}`, async () => {
+  const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
+  const tops: number[] = []
+  let stuck: unknown
+  await walkSurfaces(f, s, screen, async (p, where) => {
+    if (where !== 'Agents, Running' && where !== 'Agents, runs picked') return
+    tops.push(await p.locator('.run-head h3').evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+    if (where === 'Agents, runs picked') stuck = await p.locator('.run-head').evaluate((head) => {
+      const body = head.closest<HTMLElement>('.panel-body')!
+      body.style.cssText = 'flex: none; height: 120px'
+      body.scrollTop = 40
+      const by = [body.scrollTop, Math.round(head.getBoundingClientRect().top - body.getBoundingClientRect().top)]
+      body.style.cssText = ''
+      return by
+    })
+  }, /^agents$/)
+  expect(tops).toEqual([tops[0], tops[0]])
+  expect(stuck).toEqual([40, 0])
+}, 300_000)
+
 test.skipIf(!classic)('the window of a server\'s settings: the page\'s title stands over its sections, its opening words without a rule under them', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {

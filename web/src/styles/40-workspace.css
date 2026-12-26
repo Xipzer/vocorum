@@ -947,6 +947,10 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   flex-direction: column;
   min-height: 0;
 }
+/* A phone's sheet has 16 at its sides and 24 under it for menus: here the rows run to its edges, 16 in. */
+.sheet-layer.phone .wsl-sheet {
+  padding: 8px 0 0;
+}
 .sheet-layer.phone .wsl {
   max-height: calc(90dvh - 24px);
 }
@@ -979,6 +983,11 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   background: var(--fill-selected);
   color: var(--text-strong);
 }
+/* The kinds go on under the edge of the screen. */
+.sheet-layer.phone .wsl-kinds {
+  margin-inline: -16px;
+  padding-inline: 16px;
+}
 .wsl-scroll {
   flex: 1;
   min-height: 0;
@@ -990,6 +999,9 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 .sheet-layer.phone .wsl-scroll {
   padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
+.sheet-layer.phone :is(.wsl-tools, .wsl-scroll) {
+  padding-inline: 16px;
+}
 .wsl-scroll h3 {
   margin: 0;
   padding: 8px 8px 4px;
@@ -998,6 +1010,9 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 }
 .wsl-scroll section:first-child h3 {
   padding-top: 0;
+}
+.sheet-layer.phone .wsl-scroll h3 {
+  padding-inline: 12px;
 }
 .wsl-row {
   position: relative;
@@ -1015,6 +1030,9 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 }
 .wsl-item[aria-checked='true'] {
   background: var(--fill-selected);
+}
+.sheet-layer.phone .wsl-item {
+  border-radius: var(--r-control);
 }
 /* As under the pointer: on the fuller ground the second line steps up to stay 4.5:1. */
 .wsl-item[aria-checked='true'] .sheet-sub-label {
