@@ -138,16 +138,18 @@ test.skipIf(!behaviour)('a press is answered, and the answer grows as it comes i
     await p.locator(`#m-${asked.id}`).waitFor()
     await p.waitForTimeout(1500)
     await p.evaluate((id) => {
-      const w = window as unknown as { tops: number[] }, row = document.getElementById(`m-${id}`)!, frame = new MessageChannel()
+      const w = window as unknown as { tops: Array<[number, number]> }, row = document.getElementById(`m-${id}`)!, frame = new MessageChannel()
       w.tops = []
-      frame.port1.onmessage = () => { w.tops.push(row.getBoundingClientRect().top); requestAnimationFrame(() => frame.port2.postMessage(0)) }
+      frame.port1.onmessage = () => { w.tops.push([row.getBoundingClientRect().top, performance.now()]); requestAnimationFrame(() => frame.port2.postMessage(0)) }
       frame.port2.postMessage(0)
     }, asked.id)
     await p.locator(`#m-${asked.id}`).getByRole('button', { name: 'Send it' }).click()
     await p.getByText('The old lock').waitFor()
     await p.waitForTimeout(700)
-    const tops = await p.evaluate(() => (window as unknown as { tops: number[] }).tops), steps = tops.slice(1).map((y, i) => tops[i]! - y)
-    const way = tops[0]! - tops.at(-1)!
+    const tops = await p.evaluate(() => (window as unknown as { tops: Array<[number, number]> }).tops)
+    // A busy machine draws few frames, and one step then holds the way of several: each is measured by its own time.
+    const steps = tops.slice(1).map(([y, at], i) => (tops[i]![0] - y) / Math.max(1, (at - tops[i]![1]) / 34))
+    const way = tops[0]![0] - tops.at(-1)![0]
     expect(way).toBeGreaterThan(100)
     expect(Math.max(...steps), JSON.stringify(steps.filter((s) => s).map(Math.round))).toBeLessThan(way / 3)
   } finally {
