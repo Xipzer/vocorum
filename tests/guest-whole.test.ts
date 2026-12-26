@@ -6,7 +6,7 @@ import type http from 'node:http'
 import WebSocket from 'ws'
 import { GUEST_ROUTES } from '../src/guests.ts'
 import { Hub } from '../src/hub.ts'
-import { TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { forgetConnections, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice
@@ -27,8 +27,7 @@ async function restart(...devices: TestDevice[]) {
   await t.hub.stop()
   t.hub = new Hub({ paths: t.paths, config: t.config, port, webDir: t.hub.options.webDir, extensions: [] })
   await t.hub.start()
-  // `fetch` may still hold a connection of the hub before: once an answer has come, it has seen those end.
-  await waitFor(() => fetch(`${t.hub.localUrl}/`).then((r) => r.arrayBuffer()).then(() => true, () => false))
+  await forgetConnections()
   owner = again(owner)
   return devices.map(again)
 }

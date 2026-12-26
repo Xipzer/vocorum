@@ -104,6 +104,19 @@ export async function memberDevice(hub: Hub, username: string) {
   return { userId, device }
 }
 
+// "fetch" keeps connections and may take one of a hub that has stopped for a new hub on the same port: the request then ends
+// with ECONNRESET. After a restart it begins with none.
+export async function forgetConnections() {
+  // Newer versions of Node keep the same one under two names.
+  const keys = Object.getOwnPropertySymbols(globalThis).filter((symbol) => symbol.description?.startsWith('undici.globalDispatcher.'))
+  const old = new Set(keys.map((key) => Reflect.get(globalThis, key) as { constructor: new () => object; destroy(): Promise<void> }))
+  const [one] = old
+  if (!one) return
+  const fresh = new one.constructor()
+  for (const key of keys) Reflect.set(globalThis, key, fresh)
+  await Promise.all([...old].map((dispatcher) => dispatcher.destroy()))
+}
+
 // Its time is counted on the monotonic clock: the wall clock can be set forward under a test (a
 // time sync), which would take that much off every wait.
 export async function waitFor<T>(fn: () => T | Promise<T>, { timeout = 10_000 } = {}): Promise<NonNullable<T>> {
