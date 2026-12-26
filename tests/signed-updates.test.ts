@@ -116,7 +116,7 @@ test('a history begun anew is followed when it is signed, and only then; the old
   git(page, 'branch', '-D', 'signed')
   expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringContaining('does not continue') })
   put(version(anew, thief))
-  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringContaining('not from Vocorum') })
+  expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringContaining('not signed by Vocorum') })
   put(version(anew))
   expect(await check(paths(), hub)).toMatchObject({ target: anew, blocked: null, available: [{ title: 'Begun anew' }] })
 
@@ -176,16 +176,16 @@ test('what is not signed, signed by somebody else, for something else, or change
   ]
   for (const file of files) {
     put(file)
-    await refused(/not from Vocorum/)
+    await refused(/not signed by Vocorum/)
     // Also before signatures are required: only nothing at all falls back to the tip.
     trust.required = false
-    await refused(/not from Vocorum/)
+    await refused(/not signed by Vocorum/)
     trust.required = true
   }
   put(good)
   git(signer, 'rm', '-q', 'update.sig')
   put({})
-  await refused(/not from Vocorum/)
+  await refused(/not signed by Vocorum/)
   // A bad one never stands in the way of the next good one.
   put(good)
   expect(await check(paths(), hub)).toMatchObject({ target: evil, blocked: null })
@@ -207,7 +207,7 @@ test('a hub that was off during two changes of keys goes straight to the newest;
   expect(await check(paths(), hub)).toMatchObject({ target: two, blocked: null })
   for (const old of [key, key1]) {
     put(version(two, old))
-    expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringMatching(/not from Vocorum/) })
+    expect(await check(paths(), hub)).toMatchObject({ target: null, blocked: expect.stringMatching(/not signed by Vocorum/) })
   }
   // One that has the second pair built in needs neither file.
   trust.keys = { pair: 2, key: key2.open, spare: spare2.open }
@@ -217,7 +217,7 @@ test('a hub that was off during two changes of keys goes straight to the newest;
   // While there is no spare yet, nobody can change the keys.
   trust.keys = { ...pair0, spare: null }
   put({ ...change(1, thief, thief, thief), ...version(two, thief) })
-  expect(await check(paths(), hub)).toMatchObject({ blocked: expect.stringMatching(/not from Vocorum/) })
+  expect(await check(paths(), hub)).toMatchObject({ blocked: expect.stringMatching(/not signed by Vocorum/) })
 })
 
 test('a mirror, a branch written over and the signatures gone: nothing gets in, and the hub goes on when it is right again', async () => {
@@ -324,5 +324,5 @@ test('the keys built into this version can be read, and a page that has no signa
   expect(await toMerge(hub)).toEqual({ commit: two, checked: false })
   // Signed by anybody but us: neither that nor the tip.
   put(version(two))
-  await expect(toMerge(hub)).rejects.toThrow(/not from Vocorum/)
+  await expect(toMerge(hub)).rejects.toThrow(/not signed by Vocorum/)
 })
