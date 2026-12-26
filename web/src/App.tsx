@@ -2938,16 +2938,16 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !told && !(keptAt === undefined && (online || !(shown || waiting)))
-  // It answers again (line-back.ts): that is the line, before its events are there. What was kept stays under its words until
-  // the hub's own is here, but they say no more that there is no connection.
+  // It answers again (line-back.ts): that is the line, before its events are there. What was kept is under its words until the
+  // hub's own is here, after "Connected" where they were red, but they say no more that there is no connection.
   const near = useLineAnswers() || online, hoped = useLineHoped()
   const calm = Boolean(restarting || connecting || near || hoped)
-  const { says, gone, again, back, end, drawn } = useConnectionSays({ away, calm, online: near, elsewhere: told })
+  const { says, gone, again, back, end, setDrawn } = useConnectionSays({ away, calm, online: near, elsewhere: told })
   const { pills, ruler } = usePlaces(!gone, chat, listed, phone)
   // "Connected" is for who saw it red, and is said once: not where none is up, nor after it was sent away.
   const up = pills.some((p) => p.up)
   if (back && !up) end()
-  useLayoutEffect(() => { drawn.current = pills.length > 0 })
+  useLayoutEffect(() => setDrawn(pills.length > 0))
   useFlash(says === 'failed' && !gone && !back && up, gone, on, fails)
   const size = usePillSize(() => ruler.current)
   const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>

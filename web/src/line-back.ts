@@ -142,12 +142,13 @@ const watch = () => {
   tellGap(at, left ? 'left' : 'seen', now - at, { answer: (answer ?? now) - at, asked, pill, untrue })
 }
 
-// He is back, or the network is another one: what was known of the line is old, and it is asked at once.
-const anew = () => {
+// He is back (`returned`), or the network is another one: what was known of the line is old, and it is asked at once. What was
+// said of it is old only where he was away. Before his eyes that stands until there is an answer, and an answer for its time.
+const anew = (returned = false) => {
   if (!lost() || !inView() || down) return
   last = holds = -Infinity
   silent = wanted = performance.now()
-  hope(RETURN_MS)
+  if (returned || (!answers && gap?.since === undefined)) hope(RETURN_MS)
   ask()
   next()
 }
@@ -157,7 +158,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (!inView() && gap) gap.left = true
     down = false
-    anew()
+    anew(true)
   })
   // He does something here after a long gap: it is looked for as at its beginning.
   window.addEventListener('pointerdown', () => {
@@ -166,7 +167,7 @@ if (typeof document !== 'undefined') {
     wanted = performance.now()
     if (slow) (ask(), next())
   }, { capture: true, passive: true })
-  for (const sign of ['vocorum:resumed', 'online']) window.addEventListener(sign, () => { down = false; anew() })
+  for (const sign of ['vocorum:resumed', 'online']) window.addEventListener(sign, () => { down = false; anew(sign === 'vocorum:resumed') })
   // iOS says "down" when there is no network at all, and "up" when there is one.
   window.addEventListener('vocorum:network', (e) => {
     down = (e as CustomEvent<{ path?: string } | null>).detail?.path?.startsWith('down') ?? false

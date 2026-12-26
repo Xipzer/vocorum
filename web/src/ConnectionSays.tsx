@@ -19,13 +19,15 @@ const FLASH_REST_MS = 3000
 /** `away`: there is something to say of the line, `calm`: without alarm. `elsewhere`: that is said where he looks already. */
 export function useConnectionSays({ away, calm, online, elsewhere }: { away: boolean; calm: boolean; online: boolean; elsewhere: boolean }) {
   const [was, setWas] = useState<Said>({ says: 'away', gone: true, again: false, turned: false })
-  // Whether it can still be seen on its way out.
-  const drawn = useRef(false)
+  // Whether it can still be seen, on its way out too.
+  const [drawn, setDrawn] = useState(false)
   // It said that he is back: that he is not is said at once, without the wait that a first loss gets.
-  const again = !online && !elsewhere && (was.again || (was.says === 'back' && (!was.gone || drawn.current)))
-  const now: Said = away || again ? { says: calm ? 'away' : 'failed', gone: false, again, turned: false }
-    // What is not seen says nothing: he comes back to a pill that is gone.
-    : online && !was.gone && was.says !== 'away' && !document.hidden ? { ...was, says: 'back', again: false }
+  const again = !online && !elsewhere && (was.again || (was.says === 'back' && (!was.gone || drawn)))
+  // Red, and the line is back: that comes first, whatever else there is to say yet (how old what he sees is), and the rest once
+  // that has left. What is not seen says nothing: he comes back to a pill that is gone.
+  const leaves = online && was.says === 'back' && was.gone && drawn
+  const now: Said = online && !was.gone && was.says !== 'away' && !document.hidden ? { ...was, says: 'back', again: false }
+    : (away && !leaves) || again ? { says: calm ? 'away' : 'failed', gone: false, again, turned: false }
     : { ...was, gone: true, again: false }
   if (now.says !== was.says || now.gone !== was.gone || now.again !== was.again || now.turned !== was.turned) setWas(now)
   const back = now.says === 'back' && !now.gone
@@ -49,7 +51,7 @@ export function useConnectionSays({ away, calm, online, elsewhere }: { away: boo
       document.removeEventListener('visibilitychange', hide)
     }
   }, [back, now.turned])
-  return { ...now, says: now.says === 'back' && !now.turned ? 'failed' : now.says, back, end, drawn }
+  return { ...now, says: now.says === 'back' && !now.turned ? 'failed' : now.says, back, end, setDrawn }
 }
 
 /** The red burns for a moment each time the pill comes with it, and with each try that failed (`fails`, their count) while it

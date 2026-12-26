@@ -1,6 +1,7 @@
 // The line to the hub comes back without a word: a weak one keeps its name, so no system says so, and the tries for the hub's
 // events come ever further apart. The page knew of it up to twenty seconds late, under "Couldn't connect to the hub", while
 // the hub answered. Now it asks small questions while the events are gone, and any answer is the sign (web/src/line-back.ts).
+// Whatever tells the page first that there is a line again, he sees the same: red until the hub has answered, then green, once.
 // Both engines (FOLD_ENGINE=webkit).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -16,8 +17,8 @@ afterAll(async () => { await f?.stop() })
 const APP = [...IOS_APP_FEATURES, 'hub-fresh']
 const alarm = '.offline-notice:not(.restarting):not(.leaving):not([data-says="back"])'
 
-async function open(app: boolean, more: string[] = []) {
-  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ...(app && { ios: [...APP, ...more] }) })
+async function open(app: boolean, more: string[] = [], moves?: true) {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ...(moves && { motion: true }), ...(app && { ios: [...APP, ...more] }) })
   await p.addInitScript(() => {
     const w = window as any
     w.__fresh = [], w.__told = [], w.__view = 'visible'
@@ -197,3 +198,92 @@ test.skipIf(!behaviour)('the app: a hub that answers for half a minute and sends
     expect((await fresh()).filter((t) => t > at).length, 'new lines asked of the app').toBeLessThanOrEqual(3)
   } finally { await p.context().close() }
 }, 120_000)
+
+/** The device has kept the start and this chat (kept-start.ts, message-cache.ts). */
+const kept = (p: Page, id: string) => p.evaluate(async (id) => {
+  const there = (await indexedDB.databases()).map((d) => d.name)
+  const keys = async (name: string, store: string): Promise<string[]> => !there.includes(name) ? [] : new Promise((done) => {
+    const open = indexedDB.open(name)
+    open.onsuccess = () => {
+      const db = open.result, rows = db.objectStoreNames.contains(store) ? db.transaction(store).objectStore(store).getAllKeys() : null
+      if (!rows) { db.close(); return done([]) }
+      rows.onsuccess = () => { db.close(); done(rows.result.map(String)) }
+    }
+  })
+  return (await keys('vocorum-start', 'start')).includes('last') && (await keys('vocorum-messages', 'pages')).some((key) => key.endsWith(`:${id}`))
+}, id)
+
+/** A page that has lost its hub. `near`: the hub answers again; `events`: and its events are there too. */
+type Lost = { p: Page; near: () => Promise<unknown>; events?: () => Promise<unknown> }
+const lost = (app: boolean) => async (): Promise<Lost> => {
+  const { p, hub } = await open(app, [], true)
+  await hub.away()
+  return { p, near: hub.near, events: hub.back }
+}
+/** Opened with no hub in reach, on what the device kept. `late`: how long what the hub has takes after its first word. */
+const opened = (late = 0) => async (): Promise<Lost> => {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, motion: true }), all = '**/client/**'
+  let away = false
+  await p.routeWebSocket('**/client/events', (client) => { if (away) void client.close(); else client.connectToServer() })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.locator('.message').last().waitFor()
+  await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+  await expect.poll(() => kept(p, f.demo.thread.id), { timeout: 12_000 }).toBe(true)
+  away = true
+  await p.route(all, (r) => r.abort())
+  await p.reload()
+  return { p, near: async () => {
+    away = false
+    if (late) await p.route('**/client/state', async (r) => { await new Promise((done) => setTimeout(done, late)); await r.continue() })
+    await p.unroute(all)
+  } }
+}
+const network = (p: Page, path: string) => p.evaluate((path) => void window.dispatchEvent(new CustomEvent('vocorum:network', { detail: { path } })), path)
+const online = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event('online')))
+
+/** Each way in which the line comes back while he looks at the red notice. `sign`: what the page is told, `before` ms before the
+ *  hub answers; `then`: what it is told in the middle of the green, as of a VPN that comes up after the mobile network; `left`:
+ *  what there is to say after the green. */
+type Way = { lose: () => Promise<Lost>; sign?: (p: Page) => Promise<unknown>; before?: number; then?: (p: Page) => Promise<unknown>; left?: RegExp }
+const WAYS: Record<string, Way> = {
+  'the hub just answers again': { lose: lost(true) },
+  'out of a tunnel, or from Wi-Fi to the mobile network: iOS tells of a network, then the hub answers': { lose: lost(true), sign: (p) => network(p, 'up cellular'), before: 400, then: (p) => network(p, 'up cellular,other') },
+  'iOS tells of a network, and no hub answers for four seconds': { lose: lost(true), sign: (p) => network(p, 'up cellular'), before: 4000 },
+  'a browser says that it is online, then the hub answers': { lose: lost(false), sign: online, before: 400, then: online },
+  'the app was opened with no hub in reach': { lose: opened() },
+  'the same, and what the hub has comes five seconds after its first word': { lose: opened(5000), left: /^The connection is slow\. Last updated \d/ },
+}
+type Seen = { at: number; pills: number; says: string; leaves: boolean }
+for (const [name, { lose, sign, before = 0, then, left }] of Object.entries(WAYS)) test.skipIf(!behaviour)(`red until the hub answers, then green, once: ${name}`, async () => {
+  const { p, near, events } = await lose()
+  try {
+    await p.locator(alarm).waitFor({ timeout: 20_000 })
+    await p.waitForTimeout(1200)
+    // Every frame from here on: how many pills he sees, and what the first one says.
+    await p.evaluate(() => {
+      const seen: Seen[] = ((window as any).__seen = [])
+      const look = () => {
+        const pills = [...document.querySelectorAll<HTMLElement>('.offline-pill')].filter((el) => { const s = getComputedStyle(el); return s.visibility === 'visible' && s.clipPath === 'none' && Number(s.opacity) >= 0.03 })
+        seen.push({ at: performance.now(), pills: pills.length, says: ({ failed: 'red', back: 'green', away: 'grey' } as Record<string, string>)[pills[0]?.dataset['says'] ?? ''] ?? 'nothing', leaves: Boolean(pills[0]?.classList.contains('leaving')) })
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await sign?.(p)
+    await p.waitForTimeout(before)
+    const answers = await p.evaluate(() => performance.now())
+    await near()
+    await p.waitForFunction(() => ((window as any).__seen as Seen[]).some((x) => x.says === 'green'), undefined, { timeout: 10_000 }).catch(() => {})
+    await then?.(p)
+    if (left) await p.locator('.offline-notice.restarting', { hasText: left }).waitFor({ timeout: 10_000 })
+    await p.locator('.offline-pill').first().waitFor({ state: 'detached', timeout: 15_000 })
+    await events?.()
+    await p.waitForTimeout(700)
+    const seen = await p.evaluate(() => (window as any).__seen as Seen[]), of = (says: string, leaves = false) => seen.find((x) => x.says === says && (!leaves || x.leaves))?.at ?? NaN
+    expect(seen.map((x) => x.says).filter((says) => !left || says !== 'nothing').filter((says, i, all) => says !== all[i - 1])).toEqual(left ? ['red', 'green', 'grey'] : ['red', 'green', 'nothing'])
+    expect(of('green'), 'when it is green, and when the hub answers').toBeGreaterThan(answers)
+    expect(seen.filter((x) => x.pills > 1), 'two of them').toEqual([])
+    // The green one leaves by itself before the next one comes.
+    if (left) expect(of('grey') - of('green', true), 'ms for the way out of the green').toBeGreaterThan(300)
+  } finally { await p.context().close() }
+}, 60_000)
