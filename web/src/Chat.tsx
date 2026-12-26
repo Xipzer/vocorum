@@ -3060,7 +3060,8 @@ export function Chat({
   const renderedTail = useRef<Message | undefined>(undefined)
   // Only a visible first-page placeholder gives way to a fade. Cached rows,
   // older history, edits and reconnects keep their opacity and scroll anchor.
-  const placeholder = !entry || (entry.loading && entry.list.length === 0) || veiled
+  // A chat known to hold nothing but its start keeps that while it is read again.
+  const placeholder = !entry || (entry.loading && !entry.list.length && (entry.initialPending || entry.hasMore)) || veiled
   const wasPlaceholder = useRef(false)
   useLayoutEffect(() => {
     const el = content.current
