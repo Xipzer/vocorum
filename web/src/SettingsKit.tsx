@@ -230,7 +230,7 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
   )
 }
 
-export function Item({ label, note, children, stack }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean }) {
+export function Item({ label, note, children, stack, foot }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode }) {
   const id = useId()
   return (
     <div className={`settings-item${stack ? ' stack' : ''}`}>
@@ -239,6 +239,7 @@ export function Item({ label, note, children, stack }: { label: ReactNode; note?
         {note && <div className="settings-item-note" id={id}>{note}</div>}
       </div>
       {children && <div className="settings-item-control"><ItemNote value={note ? id : undefined}>{children}</ItemNote></div>}
+      {foot && <div className="settings-item-foot">{foot}</div>}
     </div>
   )
 }

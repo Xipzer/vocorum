@@ -24,15 +24,19 @@ export function rowsGlide(list: HTMLElement): () => void {
   // Where each stood in the list, and how far the list was scrolled.
   let stood = new Map<Element, number>(), scrolled = list.scrollTop
   const runs = new Map<Element, Animation>()
-  const each = (box: Element, deep: number, see: (el: Element) => boolean | void) => {
-    for (const el of box.children) if (see(el) !== false && deep < DEEP && !el.matches('button, a')) each(el, deep + 1, see)
-  }
-  const at = (el: Element, from: number) => el.getBoundingClientRect().top - from
   const note = () => {
-    if (runs.size) return
     const from = list.getBoundingClientRect().top - list.scrollTop, now = new Map<Element, number>()
-    // A box that is only its rows (display: contents) has no place of its own.
-    each(list, 1, (el) => { if ((el as HTMLElement).offsetHeight) now.set(el, at(el, from)) })
+    // Its place in the layout, also while some are on their way: what folds or grows meanwhile moves the others by itself.
+    const off = new Map([...gliding].map((el) => [el, drawnOff(el)]))
+    const each = (box: Element, deep: number, drawn: number) => {
+      for (const el of box.children) {
+        const by = drawn + (off.get(el) ?? 0)
+        // A box that is only its rows (display: contents) has no place of its own.
+        if ((el as HTMLElement).offsetHeight) now.set(el, el.getBoundingClientRect().top - from - by)
+        if (deep < DEEP && !el.matches('button, a')) each(el, deep + 1, by)
+      }
+    }
+    each(list, 1, 0)
     stood = now
     scrolled = list.scrollTop
   }
@@ -52,7 +56,7 @@ export function rowsGlide(list: HTMLElement): () => void {
     gliding.add(el)
     a.onfinish = a.oncancel = () => { if (runs.get(el) === a) { runs.delete(el); gliding.delete(el) } }
   }
-  const changes = new MutationObserver(() => {
+  const changed = () => {
     // Each on its way is drawn off its place by so much; from there it goes on.
     const off = new Map<Element, number>()
     for (const [el, a] of runs) {
@@ -87,9 +91,13 @@ export function rowsGlide(list: HTMLElement): () => void {
       }
     }
     go(list, 1, 0, 0)
-  })
+  }
+  let away = false
+  // Once a box in it that grows (card-grows.ts) has its height of before again: that one takes the rows along by itself.
+  const changes = new MutationObserver(() => queueMicrotask(() => { if (!away) changed() }))
   changes.observe(list, { childList: true, characterData: true, subtree: true })
   return () => {
+    away = true
     changes.disconnect()
     sizes.disconnect()
     offScroll()

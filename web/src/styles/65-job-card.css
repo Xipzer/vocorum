@@ -3,7 +3,8 @@
 .job-bar-head .num { color: var(--text-muted); }
 /* Every bar that fills: 4 high (6 on a job's card), on the ground a machine's meters have, in the accent's mark. */
 .job-track, .update-progress, .connect-progress { display: block; height: 4px; border-radius: 3px; background: var(--fill-control-hover); overflow: hidden; }
-:is(.job-track, .update-progress, .connect-progress) > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-mark); transition: width calc(var(--fast) * 3) var(--ease-out); }
+:is(.job-track, .update-progress, .connect-progress) > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-mark); }
+:is(.job-track, .connect-progress) > i { transition: width calc(var(--fast) * 3) var(--ease-out); }
 .job-track { height: 6px; margin-top: 4px; }
 .job-card,
 .job-report {

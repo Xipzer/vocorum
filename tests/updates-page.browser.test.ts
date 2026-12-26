@@ -103,7 +103,8 @@ async function open(update: object | (() => object), options: Options = {}) {
         if (window.failCheck) throw 'Cannot check the app.'
         return window.offer ? { version: window.offer, notes: '- Links open in your browser again.' } : null
       }
-      if (cmd === 'install_app_update' && window.failInstall) throw 'App install failed.'
+      // It answers only where it did not install: else the app ends.
+      if (cmd === 'install_app_update') { if (window.failInstall) throw 'App install failed.'; return new Promise(() => {}) }
       if (cmd === 'auto_update') return window.auto = args?.enabled ?? window.auto
       if (cmd === 'take_update_check') return Boolean(window.askCheck)
       return false
@@ -174,8 +175,12 @@ check('one status for current, offered, running, failed, blocked and manually up
   expect(await p.locator('.changelog-lines li').count()).toBe(6)
   await p.context().close()
   p = await open({ checked: checked(), run: run('running', 'build') })
-  expect(await p.getByRole('progressbar', { name: 'Installing and building' }).getAttribute('aria-valuenow')).toBe('3')
-  expect(await actions(p)).toEqual([])
+  const bar = p.getByRole('progressbar', { name: 'Updating Vocorum' })
+  expect([await bar.getAttribute('aria-valuenow'), await bar.getAttribute('aria-valuetext')]).toEqual(['25', 'Installing.'])
+  expect(await status(p)).toBe('Updating Vocorum\nInstalling.')
+  // The button stands where it stood, and waits.
+  expect([await actions(p), await button(p).isEnabled()]).toEqual([['Update now'], false])
+  expect(await p.locator('.changelog-lines li').count()).toBe(3)
   await p.context().close()
   p = await open({ checked: checked(), run: run('failed', 'restart', 'Build failed') })
   await actionsAre(p, ['Try again'])
@@ -219,51 +224,50 @@ check('one status for current, offered, running, failed, blocked and manually up
   await p.context().close()
 }, 90_000)
 
-check('Check now checks both; only the signed local offer can restart, with retry on failure', async () => {
+check('Check now checks both, and what is new in the app alone goes in at once; one that failed can be tried again', async () => {
   const p = await open({ checked: checked([]) }, { app: { ...APP, ready: null } })
   await actionsAre(p, ['Check now'])
   await p.evaluate(() => { (window as any).offer = '0.2.25'; (window as any).failInstall = true })
   const hubCheck = p.waitForRequest(r => r.url().endsWith('/client/hub/update/check') && r.method() === 'POST')
   await button(p).click()
   await hubCheck
-  await actionsAre(p, ['Restart to update'])
-  expect(await calls(p, 'check_app_update')).toBe(1)
-  expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again.')
-  await button(p).click()
   await pill(p, 'App install failed').waitFor()
-  // The page stays as it was, and the pill tries it again.
-  await actionsAre(p, ['Restart to update'])
+  expect([await calls(p, 'check_app_update'), await calls(p, 'install_app_update')]).toEqual([1, 1])
+  // The page says what there is, and the pill tries it again.
+  await actionsAre(p, ['Update now'])
+  expect(await status(p)).toBe('Update available\nVersion 0.2.25.')
+  expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again.')
   await p.evaluate(() => { (window as any).failInstall = false })
   await pill(p).getByRole('button', { name: 'Retry' }).click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(2)
+  await expect.poll(() => status(p)).toBe('Updating Vocorum\nInstalling on this computer.')
   await p.context().close()
 })
 
-for (const next of [null, '0.2.25']) check(`both offers: hub first, then check the reconnected hub for ${next ?? 'no app update'}`, async () => {
+for (const next of [null, '0.2.25']) check(`one press with both new: the hub first, then ${next ? 'the app the hub that came back has' : 'nothing, where the hub that came back has no app'}`, async () => {
   let answer: object = { checked: checked() }
   const p = await open(() => answer, { app: APP })
   await actionsAre(p, ['Update now'])
-  await expect.poll(() => status(p)).toContain('hub updates first')
   expect(await p.locator('.hub-update-badge, .titlebar-update').count()).toBe(1)
   expect(await p.locator('.changelog').count()).toBe(1)
   const before = await calls(p, 'check_app_update')
   const posted = p.waitForRequest(r => r.url().endsWith('/client/hub/update') && r.method() === 'POST')
   await button(p).click()
   await posted
-  expect(await actions(p)).toEqual([])
+  expect(await button(p).isEnabled()).toBe(false)
   await p.evaluate(next => { (window as any).offer = next }, next)
   answer = { checked: checked([]), run: run('done', 'restart') }
   await expect.poll(() => calls(p, 'check_app_update'), { timeout: 8000 }).toBeGreaterThan(before)
-  await actionsAre(p, [next ? 'Restart to update' : 'Check now'])
-  if (next) expect(await status(p)).toContain(next)
-  expect(await calls(p, 'install_app_update')).toBe(0)
+  await expect.poll(() => status(p)).toBe(next ? 'Updating Vocorum\nInstalling on this computer.' : 'Vocorum is up to date\nUpdated just now.')
+  await actionsAre(p, [next ? 'Update now' : 'Check now'])
+  expect(await calls(p, 'install_app_update')).toBe(next ? 1 : 0)
   await p.context().close()
 })
 
 check('the arrow is there only when a press does something he needs', async () => {
   const arrow = '.hub-update-badge, .titlebar-update'
   const target = 'b'.repeat(40)
-  for (const [answer, options, shown, says = 'Vocorum update available'] of [
+  for (const [answer, options, shown, says = 'Update available'] of [
     [{ checked: checked() }, {}, 1],
     [{ mode: 'auto', kept_until: NOW + 3_600_000, checked: checked(MIXED, { target }) }, {}, 0],
     [{ mode: 'auto', checked: checked(MIXED, { target }), run: run('failed', 'check', 'It did not start') }, {}, 1, 'Update unsuccessful'],
@@ -276,19 +280,32 @@ check('the arrow is there only when a press does something he needs', async () =
     expect(await p.locator(arrow).count()).toBe(shown)
     await p.context().close()
   }
-})
+}, 60_000)
 
-// A hub on automatic updates installs its own pending versions; an app update waits only while the
+// A hub on automatic updates installs its own pending versions; an app that updates itself waits only while the
 // hub is actually restarting. On a busy hub something is nearly always pending, and holding the app for
-// it kept an open desktop app on an old version for hours.
-check('a hub that updates itself does not hold the app: Restart to update installs it', async () => {
-  const p = await open({ mode: 'auto', checked: checked() }, { app: APP })
-  await actionsAre(p, ['Restart to update'])
+// it kept an open desktop app on an old version for hours. His own press is for both.
+check('a hub that updates itself does not hold an app that does; one press installs both', async () => {
   const hubInstall: string[] = []
-  p.on('request', r => { if (r.url().endsWith('/client/hub/update') && r.method() === 'POST') hubInstall.push(r.url()) })
-  await button(p).click()
+  const counts = (p: Page) => p.on('request', r => { if (r.url().endsWith('/client/hub/update') && r.method() === 'POST') hubInstall.push(r.url()) })
+  let p = await open({ mode: 'auto', checked: checked() }, { app: { ...APP, auto: true }, ticking: true })
+  counts(p)
+  await actionsAre(p, ['Update now'])
+  await p.clock.fastForward(5 * 60_000)
+  await p.clock.fastForward(61_000)
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
   expect(hubInstall).toEqual([])
+  await expect.poll(() => status(p)).toBe('Updating Vocorum\nInstalling on this computer.')
+  await p.context().close()
+
+  let answer: object = { mode: 'auto', checked: checked() }
+  p = await open(() => answer, { app: APP })
+  counts(p)
+  await actionsAre(p, ['Update now'])
+  await button(p).click()
+  await expect.poll(() => hubInstall.length).toBe(1)
+  answer = { mode: 'auto', checked: checked([]), run: run('done', 'restart') }
+  await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
   await p.context().close()
 })
 
@@ -297,11 +314,11 @@ check('a hub on automatic updates says when it installs the waiting version, and
   await actionsAre(p, ['Update now'])
   expect(await status(p)).toContain('Installs by itself after 18:00, with everything new by then.')
   await p.context().close()
-  // The time is over, or the hub does not say: the words of before.
+  // The time is over, or the hub does not say.
   for (const kept_until of [NOW - 1000, null, undefined]) {
     const q = await open({ mode: 'auto', whileBusy: true, kept_until, checked: checked() })
     await actionsAre(q, ['Update now'])
-    expect(await status(q)).toContain('Apps get the changes with their next update.')
+    expect(await status(q)).toBe('Update available\nChecked 4 min ago.')
     await q.context().close()
   }
 })
@@ -309,22 +326,23 @@ check('a hub on automatic updates says when it installs the waiting version, and
 check('an app update still waits while the hub is restarting', async () => {
   const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'restart') }, { app: APP })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
-  expect(await actions(p)).toEqual([])
+  expect(await button(p).isEnabled()).toBe(false)
   await p.context().close()
 })
 
 // A run the page stops hearing about (its updater died with the hub unreachable) holds a person's own
-// Restart to update only for a short grace, not for the half hour a record says running (batch370 U1).
-check('a run the hub stops confirming lets Restart to update through after a grace', async () => {
+// press only for a short grace, not for the half hour a record says running (batch370 U1).
+check('a run the hub stops confirming lets Update now through after a grace', async () => {
   const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP, ticking: true })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
-  expect(await actions(p)).toEqual([])
+  expect(await button(p).isEnabled()).toBe(false)
   await p.route('**/client/hub/update', r => r.abort())
   await p.clock.fastForward(60_000)
   await new Promise(r => setTimeout(r, 4500))
-  expect(await actions(p)).toEqual([])
+  expect(await button(p).isEnabled()).toBe(false)
   await p.clock.fastForward(60_000)
-  await actionsAre(p, ['Restart to update'], { timeout: 8000 })
+  await expect.poll(() => button(p).isEnabled(), { timeout: 8000 }).toBe(true)
+  await actionsAre(p, ['Update now'])
   await button(p).click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
   await p.context().close()
@@ -340,6 +358,7 @@ for (const [name, more, press, asks] of [
   await p.route('**/client/hub/update', (r) => (r.request().method() === 'GET' ? r.abort() : r.fallback()))
   await p.clock.fastForward(60_000)
   await p.clock.fastForward(60_000)
+  await expect.poll(() => button(p).isEnabled()).toBe(true)
   await actionsAre(p, [press])
   const asked = p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === asks, { timeout: 5000 })
   await button(p).click()
@@ -348,19 +367,17 @@ for (const [name, more, press, asks] of [
 })
 
 // The title bar's dialog (Check for updates) gives the same grace as the page (batch400 U2).
-check('past the grace, the title bar dialog lets Restart to update through too', async () => {
+check("past the grace, Check for Updates in the app's menu goes through too", async () => {
   const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP, ticking: true })
   await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
   await p.route('**/client/hub/update', r => r.abort())
   await p.clock.fastForward(120_000)
-  await actionsAre(p, ['Restart to update'], { timeout: 8000 })
-  // The title bar's Check for updates, with Settings closed.
+  await expect.poll(() => button(p).isEnabled(), { timeout: 8000 }).toBe(true)
+  // With Settings closed.
   await p.keyboard.press('Escape')
   await expect.poll(() => p.locator('.settings-stack').count()).toBe(0)
   await p.evaluate(() => { (window as any).askCheck = true; window.dispatchEvent(new Event('vocorum-update-check')) })
-  const restart = p.locator('.update-check').getByRole('button', { name: 'Restart to update' })
-  await expect.poll(() => restart.isEnabled(), { timeout: 8000 }).toBe(true)
-  await restart.click()
+  await p.locator('.update-check').getByText('Installing on this computer.').waitFor()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
   await p.context().close()
 })
@@ -373,7 +390,7 @@ check('a wall clock step does not end the grace of a run the hub stops confirmin
   await p.route('**/client/hub/update', r => r.abort())
   await p.clock.setFixedTime(NOW + 120_000)
   await new Promise(r => setTimeout(r, 6000))
-  expect(await actions(p)).toEqual([])
+  expect(await button(p).isEnabled()).toBe(false)
   await p.context().close()
 })
 
@@ -391,7 +408,7 @@ check('a wall clock step does not say an update did not start before a minute ha
   await hear()
   await new Promise(r => setTimeout(r, 3000))
   expect((await said()).join(' ')).not.toContain('did not start')
-  // A minute on, the page's own poll hears the same and says so (another answer after it clears it).
+  // A minute on it is said, and the answer that was on its way meanwhile does not wipe it out.
   await p.clock.fastForward(61_000)
   await expect.poll(async () => (await said()).join(' ')).toContain('The update did not start')
   await p.context().close()
@@ -402,7 +419,8 @@ check('refreshed hub answers replace withdrawn offers after refusal and reconnec
   let p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'No update', summary: upToDate } } })
   await button(p).click()
   await actionsAre(p, ['Check now'])
-  expect(await p.locator('.changelog, .error-pill').count()).toBe(0)
+  // What was new folds away.
+  await expect.poll(() => p.locator('.changelog, .error-pill').count()).toBe(0)
   await p.context().close()
   let answer: object = { checked: checked() }
   p = await open(() => answer)
@@ -410,7 +428,7 @@ check('refreshed hub answers replace withdrawn offers after refusal and reconnec
   answer = upToDate
   await p.evaluate(() => (window as any).sockets.at(-1).close())
   await actionsAre(p, ['Check now'])
-  expect(await p.locator('.changelog').count()).toBe(0)
+  await expect.poll(() => p.locator('.changelog').count()).toBe(0)
   await p.context().close()
 }, 60_000)
 
@@ -432,6 +450,9 @@ check('failed hub and app checks both surface; a failed hub install can be retri
   p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'Backup in progress' } } })
   await button(p).click()
   await pill(p, 'Backup in progress').waitFor()
+  // It stays to be read. Every two seconds the hub was asked how the update goes on, and it is not once more.
+  await p.waitForTimeout(2600)
+  expect(await pill(p, 'Backup in progress').count()).toBe(1)
   expect(await actions(p)).toEqual(['Update now'])
   await p.context().close()
 })
@@ -456,7 +477,7 @@ check('mixed automatic updates: expose both actual values, write each independen
 
 check('a non-owner can manage only the local desktop installation', async () => {
   const p = await open({ checked: checked() }, { app: APP, owner: false, devices })
-  await actionsAre(p, ['Restart to update'])
+  await actionsAre(p, ['Update now'])
   await p.locator('.update-auto summary').click()
   await expect.poll(() => p.getByRole('switch').count()).toBe(1)
   expect(await p.locator('.update-devices').count()).toBe(0)
@@ -645,7 +666,9 @@ for (const phone of [false, true]) check(`a check moves nothing on the page by a
     go()
     await expect.poll(() => status(page)).not.toContain('Checking for updates')
     await page.waitForTimeout(600)
-    expect((await leaps(page)).found, JSON.stringify(then).slice(0, 80)).toEqual([])
+    const { found, frames } = await leaps(page)
+    expect(found, JSON.stringify(then).slice(0, 80)).toEqual([])
+    expect(frames).toBeGreaterThan(5)
   }
   const hub = (extra: object) => ({ mode: 'notify', run: null, ...extra })
   await press(hub({ checked: checked([], { checked_at: NOW }) }))
@@ -657,7 +680,68 @@ for (const phone of [false, true]) check(`a check moves nothing on the page by a
   await press({ error: 'The release server did not answer.' }, 502)
   await press(hub({ checked: checked([], { checked_at: NOW }) }))
   await actionsAre(page, ['Check now'])
+  // What it finds goes in at once, and the button keeps its words.
   await press(hub({ checked: checked(MIXED) }))
-  await actionsAre(page, ['Update now'])
+  expect(await status(page)).toMatch(/^Updating Vocorum\n/)
+  await actionsAre(page, ['Check now'])
+  await page.context().close()
+}, 60_000)
+
+// Whatever the card says, its button stands in one place: beside the heading and the first line under it. The heading is one
+// line down to the narrowest window; the words under it wrap.
+const LONG = 'The hub has changes of its own that an update would lose. Keep them or take them back there, then check again.'
+for (const [name, width] of [['a computer', 0], ['a phone', 393], ['a window 320 wide', 320]] as const) check(`the button of the card stands in one place in every state on ${name}`, async () => {
+  const page = await open({ checked: checked([]) }, { devices, phone: width > 0 })
+  if (width) await page.setViewportSize({ width, height: 852 })
+  await actionsAre(page, ['Check now'])
+  const say = (update: object) => page.evaluate((detail) => { window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail })) }, { mode: 'notify', run: null, ...update })
+  const card = () => page.locator('.updates-page .settings-item').first().evaluate((row) => {
+    const button = row.querySelector('.button')!, words = row.querySelector('.settings-item-text')!, heading = row.querySelector('.settings-label [role=status]')!, note = row.querySelector('.settings-item-note')!
+    const lines = (el: Element) => {
+      const text = document.createRange(), found = new Set<number>()
+      for (const all = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); all.nextNode(); ) {
+        text.selectNodeContents(all.currentNode)
+        for (const r of text.getClientRects()) if (r.width > 1) found.add(Math.round(r.top))
+      }
+      return found.size
+    }
+    const at = button.getBoundingClientRect(), of = row.getBoundingClientRect(), first = heading.getBoundingClientRect(), under = note.getBoundingClientRect(), style = getComputedStyle(button)
+    return {
+      place: [at.top - of.top, of.right - at.right, at.height, at.left - words.getBoundingClientRect().right].map((n) => Math.round(n * 2) / 2), width: at.width, type: [style.fontSize, style.borderRadius],
+      heading: [lines(heading), heading.scrollWidth <= heading.parentElement!.clientWidth], lines: lines(note),
+      // The middle of the heading and the line under it.
+      off: lines(note) ? Math.round((at.top + at.bottom) / 2 - (first.top + under.top + 18) / 2) : 0,
+    }
+  })
+  const seen: Record<string, Awaited<ReturnType<typeof card>>> = {}
+  for (const [state, update, says] of [
+    ['up to date', { checked: checked([]) }, 'Vocorum is up to date'],
+    ['offered', { checked: checked() }, 'Update available'],
+    ['installs by itself', { mode: 'auto', kept_until: NOW + 100 * 60_000, checked: checked() }, 'Update available'],
+    ['failed', { checked: checked(), run: run('failed', 'restart', 'The new version did not start: a file it needs is held open by another program.') }, 'Update unsuccessful'],
+    ['blocked', { checked: checked(MIXED, { blocked: LONG }) }, 'Update blocked'],
+    ['not known yet', { checked: null }, 'Not checked yet'],
+    ['under way', { checked: checked(), run: run('running', 'build') }, 'Updating Vocorum'],
+  ] as const) {
+    await say(update)
+    await expect.poll(() => status(page), { message: state }).toContain(says)
+    await page.waitForTimeout(700)
+    seen[state] = await card()
+  }
+  // It keeps its width while its ring turns.
+  await say({ checked: checked([]) })
+  await actionsAre(page, ['Check now'])
+  await page.waitForTimeout(1100)
+  const before = await card()
+  await page.route('**/client/hub/update/check', () => {})
+  await button(page).click()
+  await expect.poll(() => status(page)).toContain('Checking for updates')
+  await page.waitForTimeout(400)
+  seen['checking'] = await card()
+  expect(seen['checking'].width).toBe(before.width)
+  const one = seen['up to date']!
+  expect(one.place).toEqual([width ? 16 : 19, width ? 16 : 0, 32, 12])
+  for (const [state, now] of Object.entries(seen)) expect([state, now.place, now.type, now.heading, now.off]).toEqual([state, one.place, ['14px', '8px'], [1, true], 0])
+  expect(Math.max(...Object.values(seen).map((s) => s.lines))).toBeGreaterThanOrEqual(width ? 3 : 1)
   await page.context().close()
 }, 60_000)

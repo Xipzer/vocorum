@@ -12,6 +12,12 @@
   width: 56px;
   height: 56px;
 }
+/* The start after an update he pressed (public/theme.js): the picture of the page before stays over it, and gives way to where
+   he was (isBack in update-press.ts) or to what else there is by then. A browser that keeps none shows the ground alone. */
+[data-back] .splash > * { visibility: hidden; }
+[data-back]::view-transition-group(root) { animation-duration: 4s; }
+[data-back]::view-transition-old(root) { animation: none; }
+[data-back]::view-transition-new(root) { animation: none; opacity: 0; }
 .loading-mark {
   display: inline-grid;
   place-items: center;

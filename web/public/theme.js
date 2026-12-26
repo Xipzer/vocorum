@@ -43,4 +43,12 @@ try {
   if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'
   var chatGradient = localStorage.getItem('chatGradient')
   if (chatGradient === 'on' || chatGradient === 'off') root.dataset.gradient = chatGradient
+  // The page before this one ended for an update he pressed (update-press.ts). The address and its entry are as they were, and
+  // that page's picture stays, where the browser can keep it, until this one has opened where he was (styles/36-loading.css).
+  var press = JSON.parse(localStorage.getItem('update:press') || sessionStorage.getItem('update:press'))
+  if (press && press.back && Math.abs(Date.now() - press.at) < 1800000) {
+    history.replaceState(press.back.state, '', press.back.url)
+    root.dataset.back = ''
+    document.head.appendChild(document.createElement('style')).textContent = '@view-transition { navigation: auto }'
+  }
 } catch (e) {}

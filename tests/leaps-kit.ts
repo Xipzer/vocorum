@@ -1,6 +1,6 @@
 // What leaps: something stands more than 2 px from where it stood a moment before, and nothing led the eye there. A press,
 // an answer or a list that loads may leave all in its place, or move it in one glide that can be followed; never this.
-import type { Page } from 'playwright-core'
+import type { BrowserContext, Page } from 'playwright-core'
 
 /** One moment in which things leapt: the outermost of them, by how far, and how many in all went along. */
 export type Leap = { at: number; x: number; y: number; what: string; count: number }
@@ -11,6 +11,11 @@ type State = { found: Leap[]; frames: number; /** It found the leap planted for 
 export const watchLeaps = (page: Page, within = 'body', kept = false) => page.evaluate(recorder, { within, kept })
 /** The same from the page's first drawing on: before it is opened. */
 export const watchOpening = (page: Page, within = 'body') => page.addInitScript(recorder, { within, kept: false })
+/** The same over all the pages that follow one another in a window: `tell` hears of each leap. */
+export async function watchPages(context: BrowserContext, within: string, tell: (leap: Leap) => void) {
+  await context.exposeFunction('tellLeap', tell)
+  await context.addInitScript(recorder, { within, kept: false })
+}
 
 /** What leapt since. The eye is tried at the end of every watch, in the same page: a leap of the kit's own must be found, or
  *  this fails. An eye that never opened finds nothing, and that looked like a page in which all is well. */
@@ -34,7 +39,7 @@ export async function leaps(page: Page) {
 }
 
 function recorder({ within, kept }: { within: string; kept: boolean }) {
-  const w = window as unknown as { leaps?: State }
+  const w = window as unknown as { leaps?: State; tellLeap?: (leap: Leap) => void }
   w.leaps?.stop()
   // What moves others along with it (in its own column, or its layer), and what moves only what it is on.
   const ROOM = ['height', 'maxHeight', 'minHeight', 'width', 'maxWidth', 'gridTemplateRows', 'gridTemplateColumns', 'margin', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'padding', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'flexBasis', 'flexGrow', 'top', 'bottom', 'left', 'right', 'inset', 'gap']
@@ -60,7 +65,13 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
     for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') { const box = up.getBoundingClientRect(); if (y < box.top || y > box.bottom) return false }
     return !top || el.contains(top) || top.contains(el) || getComputedStyle(el).pointerEvents === 'none'
   }
-  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true) } }
+  // The fill of a bar moves nothing but itself.
+  const leads = (el: Element | null | undefined) => (el?.closest('[role=progressbar]') ? [] : [el?.closest('.app > *, body > *') ?? document.body])
+  // On a busy computer a whole glide can lie between two drawings: it is heard of all the same.
+  let glided: Element[] = []
+  const glides = (e: TransitionEvent) => { if (ROOM.includes(e.propertyName.replace(/-(.)/g, (_, c: string) => c.toUpperCase()))) glided.push(...leads(e.target as Element)) }
+  document.addEventListener('transitionrun', glides, true)
+  const started = performance.now(), state: State = w.leaps = { found: [], frames: 0, open: false, stop: () => { running = false; document.removeEventListener('input', types, true); document.removeEventListener('transitionrun', glides, true) } }
   let columns = document.querySelectorAll('.app > .side-panel').length
   let running = true, ledBefore: Element[] = [], drawnBefore: Element[] = []
   // Read as the frame is drawn: after what the page puts right as it hears of new sizes (observers are told in the order they
@@ -76,12 +87,19 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
     // (Asked of the styles themselves: with a test's clock, and in WebKit, no entry says that it was painted.)
     const sheets = [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')]
     if (!document.body?.childElementCount || sheets.some((l) => !l.sheet)) return void next()
-    const led: Element[] = []
+    // Under the picture of the page before (theme.js) nothing is seen yet.
+    if (document.documentElement.dataset['back'] !== undefined) {
+      before = new Map()
+      moving.clear()
+      return void next()
+    }
+    const led = glided
+    glided = []
     const drawn: Element[] = []
     for (const a of document.getAnimations()) {
       if (a.playState === 'paused' || a.playState === 'idle' || !(a.effect instanceof KeyframeEffect)) continue
       const frames = a.effect.getKeyframes()
-      if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity && frames.some((k) => ROOM.some((m) => m in k))) led.push(a.effect.target?.closest('.app > *, body > *') ?? document.body)
+      if (a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity && frames.some((k) => ROOM.some((m) => m in k))) led.push(...leads(a.effect.target))
       if (a.effect.target && frames.some((k) => DRAWN.some((m) => m in k))) drawn.push(a.effect.target)
     }
     const now = new Map<Element, Seen>(), scrolls = new Map<Element, number>(), high = innerHeight, wide = innerWidth
@@ -122,7 +140,9 @@ function recorder({ within, kept }: { within: string; kept: boolean }) {
     const outer = leapt.filter(([el, m]) => { const up = el.parentElement && all.get(el.parentElement); return !up || Math.abs(up.x - m.x) > 1 || Math.abs(up.y - m.y) > 1 })
     if (outer.length) {
       const [el, m] = outer.sort((a, b) => Math.hypot(b[1].x, b[1].y) - Math.hypot(a[1].x, a[1].y))[0]!
-      state.found.push({ at: Math.round(m.at), x: Math.round(m.x), y: Math.round(m.y), what: outer.slice(0, 4).map(([e]) => label(e)).join(' | ') || label(el), count: leapt.length })
+      const leap = { at: Math.round(m.at), x: Math.round(m.x), y: Math.round(m.y), what: outer.slice(0, 4).map(([e]) => label(e)).join(' | ') || label(el), count: leapt.length }
+      state.found.push(leap)
+      w.tellLeap?.(leap)
     }
     before = now
     ledBefore = led

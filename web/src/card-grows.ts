@@ -21,13 +21,15 @@ export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => voi
   const types = () => { typed = true; setTimeout(() => { typed = false }) }
   card.addEventListener('input', types, true)
   const over = () => { run = null; delete card.dataset['grows']; stood = card.offsetHeight }
+  // What folds or glides in it takes the card along by itself, and its height on the way is not the one it goes to.
+  const led = () => card.querySelector('[data-grows]') !== null || card.getAnimations({ subtree: true }).some((a) => a instanceof CSSTransition && /^(grid-template-rows|padding-bottom)$/.test(a.transitionProperty))
   const changes = new MutationObserver(() => {
     const from = run ? card.offsetHeight : stood
     // Changed twice before it was drawn: measured without the height it was held at, or it stayed there and leapt a frame later.
     if (run) { run.onfinish = run.oncancel = null; run.cancel(); cancelAnimationFrame(held); card.style.height = ''; over() }
     const to = card.offsetHeight
     stood = to
-    if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion()) return placed?.(card)
+    if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion() || led()) return placed?.(card)
     const body = card.querySelector<HTMLElement>(':scope > :is(.modal-body, .panel-body)')
     // On the way it is lower than it will be: a bar only where there will be one.
     card.dataset['grows'] = body && body.scrollHeight > body.clientHeight ? 'bar' : ''

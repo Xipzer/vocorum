@@ -415,6 +415,8 @@ export type HubUpdate = {
   whileBusy?: boolean
   // With mode auto: until when the hub starts no install by itself (wall time, ms). A hub from before this does not say.
   kept_until?: number | null
+  // His press waits there: until a call is over (a restart cuts it), or the update before it. A hub from before this refuses it.
+  waits?: 'call' | 'update' | null
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; target?: string | null; checked_at: number; available: HubRelease[]; blocked: string | null } | null
   run: { to?: string; status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
   // The agent on the hub's computer still runs the programs of the version before; null or absent: it does not.
@@ -422,7 +424,8 @@ export type HubUpdate = {
   agent?: { machine: string; state: 'waiting' | 'working' | 'failed'; since?: number } | null
   // Where an update's new screens show: browser pages at once; the apps with their own next
   // update, or the next time they open when this hub serves signed UI bundles.
-  reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string } }
+  // screens: whether those of the version it runs are out for the apps, on their way, or not to come. An older hub does not say.
+  reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string }; screens?: 'out' | 'coming' | 'none' }
 }
 
 const LOST = "Can't reach the hub. Check the connection and try again."

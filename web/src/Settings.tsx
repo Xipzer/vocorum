@@ -40,6 +40,7 @@ import { chrome, WindowFrame } from './TitleBar.tsx'
 import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
+import { cameBack } from './update-press.ts'
 import { appInfo, native } from './native.ts'
 import { Waits } from './WaitRing.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -182,7 +183,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const stacked = phone && !compactFrame && !sheet && section !== null
   // Save only the scroll offset, while the page is still mounted. Back can
   // arrive before the last scroll event, especially with motion reduced.
-  const positions = useRef(new Map<string, number>())
+  const positions = useRef(new Map<string, number>(cameBack ? [['updates', cameBack.top]] : []))
   const opener = useRef<HTMLButtonElement | null>(null)
   const body = () => layer.current?.querySelector<HTMLElement>('.settings-push.page .settings-content')
   const returnToList = () => {
@@ -289,6 +290,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const page = layer.current?.querySelector<HTMLElement>('.settings-content')
     return page?.closest<HTMLElement>('.settings-body') ?? page?.closest<HTMLElement>('.settings-main') ?? null
   }
+  useLayoutEffect(() => {
+    if (cameBack && !phone) scroller()!.scrollTop = cameBack.top
+  }, [])
   useEffect(() => {
     const root = layer.current?.querySelector('.settings-content')
     const box = scroller()
@@ -1039,9 +1043,11 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
                   <div className="settings-label">{scope.name}</div>
                   <div className="settings-item-note">{[scope.where, s.level ? LEVEL_TEXT[s.level] : null, mutedText(s.muted_until)].filter(Boolean).join(' · ')}</div>
                 </div>
-                <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
-                  Reset
-                </button>
+                <div className="settings-actions">
+                  <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
+                    Reset
+                  </button>
+                </div>
               </div>
             )
           })}
@@ -2633,7 +2639,8 @@ export const channelSettingsFrom = (id: string, from: () => void) => (openFrom ?
 
 // Mounted once by the app: opens either layer through sessionActions.
 export function SettingsHost() {
-  const [open, setOpen] = useState<{ kind: 'user'; section?: string; n: number } | { kind: 'channel'; id: string; section?: string; from?: () => void; n: number } | null>(null)
+  // As an update ended the page before (update-press.ts) he was at Updates: this one opens there.
+  const [open, setOpen] = useState<{ kind: 'user'; section?: string; n: number } | { kind: 'channel'; id: string; section?: string; from?: () => void; n: number } | null>(() => cameBack?.in === 'updates' ? { kind: 'user', section: 'updates', n: 0 } : null)
   useEffect(() => {
     sessionActions.settings = (section) => setOpen({ kind: 'user', section, n: Date.now() })
     // At one of its sections too (a channel start's Add members or roles opens its Permissions).

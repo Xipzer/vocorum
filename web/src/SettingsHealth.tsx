@@ -210,30 +210,32 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                       {r.commands?.map((text) => <CommandLine key={text} text={text} />)}
                       {r === machine && mends && connect.bar}
                     </div>
-                    {r === machine && mends && connect.button}
-                    {r.open && (
-                      <button className="button" onClick={() => onOpen(r.open!.section)}>
-                        {r.open.label}
-                      </button>
-                    )}
-                    {r.ignorable && (
-                      <button className="button" onClick={() => ignore(r, !r.ignored)}>
-                        {r.ignored ? 'Show again' : 'Ignore'}
-                      </button>
-                    )}
-                    {r.alt && (
-                      <button className="button" onClick={servers}>
-                        {r.alt.label}
-                      </button>
-                    )}
-                    {r.root && !r.ignored && (
-                      <button className="button" onClick={() => setRoot(r.root!)}>Change folder</button>
-                    )}
-                    {r.run && offered(r.run) && !r.ignored && (
-                      <button className="button" disabled={running === r.id} onClick={() => run(r)}>
-                        <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
-                      </button>
-                    )}
+                    <div className="settings-actions">
+                      {r === machine && mends && connect.button}
+                      {r.open && (
+                        <button className="button" onClick={() => onOpen(r.open!.section)}>
+                          {r.open.label}
+                        </button>
+                      )}
+                      {r.ignorable && (
+                        <button className="button" onClick={() => ignore(r, !r.ignored)}>
+                          {r.ignored ? 'Show again' : 'Ignore'}
+                        </button>
+                      )}
+                      {r.alt && (
+                        <button className="button" onClick={servers}>
+                          {r.alt.label}
+                        </button>
+                      )}
+                      {r.root && !r.ignored && (
+                        <button className="button" onClick={() => setRoot(r.root!)}>Change folder</button>
+                      )}
+                      {r.run && offered(r.run) && !r.ignored && (
+                        <button className="button" disabled={running === r.id} onClick={() => run(r)}>
+                          <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

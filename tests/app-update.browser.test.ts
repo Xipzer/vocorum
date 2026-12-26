@@ -60,23 +60,23 @@ afterAll(async () => {
 
 check('a waiting update shows in the title bar, and a failed install leaves the dialog usable', async () => {
   const page = await open(false)
-  const button = page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true })
+  const button = page.getByRole('button', { name: 'Update to version 9.9.9', exact: true })
   await button.waitFor()
   // Beside the window buttons, never under them.
   const [mine, minimise] = await Promise.all([button.boundingBox(), page.getByRole('button', { name: 'Minimise', exact: true }).boundingBox()])
   expect(mine!.x + mine!.width).toBeLessThanOrEqual(minimise!.x)
 
+  // The press on it is the update.
   await button.click()
   const dialog = page.getByRole('dialog', { name: 'Vocorum updates', exact: true })
-  await dialog.getByText('Version 9.9.9 is ready to install.', { exact: true }).waitFor()
-  await expect.poll(() => dialog.getByRole('listitem').allInnerTexts()).toEqual(['Attachments arrive.', 'The long freezes are fixed.'])
-
-  await dialog.getByRole('button', { name: 'Restart to update', exact: true }).click()
   await dialog.getByText(FAILED, { exact: true }).waitFor()
-  // What changed stays to be read, and he may try again.
-  await expect.poll(() => dialog.getByRole('button', { name: 'Restart to update', exact: true }).isEnabled()).toBe(true)
-  expect(await dialog.getByRole('listitem').count()).toBe(2)
-  await dialog.getByRole('button', { name: 'Later', exact: true }).click()
+  expect(await installs(page)).toHaveLength(1)
+  // What there is stays said, and he may try again.
+  await dialog.getByText('Update available', { exact: true }).waitFor()
+  await dialog.getByText('Version 9.9.9.', { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Update now', exact: true }).click()
+  await expect.poll(() => installs(page)).toHaveLength(2)
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
   await dialog.waitFor({ state: 'hidden' })
 
   // Installed, or no longer offered: the app says so and the button goes.
@@ -86,27 +86,28 @@ check('a waiting update shows in the title bar, and a failed install leaves the 
   waiting = '9.9.9'
 })
 
-check('the key that opens the update dialog, held, does not restart the app to update', async () => {
+check('the key that starts the update, held, starts it once', async () => {
   const page = await open(false)
-  const button = page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true })
+  const button = page.getByRole('button', { name: 'Update to version 9.9.9', exact: true })
   await button.waitFor()
   await button.focus()
-  // Enter held: the dialog opens with the keyboard on Restart to update, and the repeats do not press it.
+  // Enter held: the dialog opens with the keyboard in it, and the repeats press nothing there.
   await page.keyboard.down('Enter')
-  const restart = page.getByRole('dialog', { name: 'Vocorum updates', exact: true }).getByRole('button', { name: 'Restart to update', exact: true })
-  await restart.waitFor()
-  await expect.poll(() => restart.evaluate((el) => el === document.activeElement)).toBe(true)
+  const dialog = page.getByRole('dialog', { name: 'Vocorum updates', exact: true }), again = dialog.getByRole('button', { name: 'Update now', exact: true })
+  await dialog.getByText(FAILED, { exact: true }).waitFor()
+  await expect.poll(() => again.isEnabled()).toBe(true)
+  await again.focus()
   for (let i = 0; i < 8; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(40) }
   await page.keyboard.up('Enter')
-  expect(await installs(page)).toEqual([])
+  expect(await installs(page)).toHaveLength(1)
   // A new press on it installs.
   await page.keyboard.press('Enter')
-  await expect.poll(() => installs(page)).toHaveLength(1)
+  await expect.poll(() => installs(page)).toHaveLength(2)
 })
 
 check('with automatic updates on, a waiting update installs after five minutes untouched, never sooner', async () => {
   const page = await open(true, (p) => p.clock.install())
-  await page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Update to version 9.9.9', exact: true }).waitFor()
   await page.clock.runFor('04:00')
   await page.keyboard.press('Shift')
   await page.clock.runFor('04:00')
@@ -119,7 +120,7 @@ check('with automatic updates on, a waiting update installs after five minutes u
 // stepping forward (a time sync) does not install while he is still at the keyboard.
 check('with automatic updates on, a wall clock step does not cut the five untouched minutes short', async () => {
   const page = await open(true, (p) => p.clock.install())
-  await page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Update to version 9.9.9', exact: true }).waitFor()
   await page.clock.runFor('04:00')
   await page.keyboard.press('Shift')
   await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 10 * 60_000)
@@ -132,7 +133,7 @@ check('with automatic updates on, a wall clock step does not cut the five untouc
 
 check('with automatic updates off, a waiting update waits for the person', async () => {
   const page = await open(false, (p) => p.clock.install())
-  await page.getByRole('button', { name: 'Version 9.9.9 is ready. Restart to update.', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Update to version 9.9.9', exact: true }).waitFor()
   await page.clock.runFor('12:00')
   expect(await installs(page)).toEqual([])
 })

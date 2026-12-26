@@ -104,6 +104,8 @@ import { liveFleet, offersProjects, plansAgents } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
+import { cameBack, isBack } from './update-press.ts'
+import { useUpdateSeen } from './updates.ts'
 import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
@@ -486,8 +488,6 @@ function UserPanel({ state }: { state: HubState }) {
   const [open, setOpen] = useState(false)
   const guest = useGuest()
   const [customOpen, setCustomOpen] = useState(false)
-  // Phones: his own profile as a sheet, as Discord's iPhone app opens it, in place of the menu.
-  const [self, setSelf] = useState<SheetSpec | null>(null)
   const [accent, setAccent] = useState(savedAccent)
   const chosen = useChosenAccent(accent)
   const me = state.users.find((u) => u.id === state.me.id)
@@ -547,6 +547,15 @@ function UserPanel({ state }: { state: HubState }) {
   const alerts = !phone && alertsTarget
   const bar = useBarItems()
   const desktop = useDesktop()
+  // A phone's own profile, as Discord's iPhone app opens it in place of the menu, and an iPad's in a form sheet as its iPad
+  // app shows it (its stills show a card 936pt wide, not a popover on the user bar).
+  const profile = (user: User): SheetSpec => ({ ...selfSheet(user, {
+    onStatus: () => setStatusOpen({}),
+    onCustom: () => setCustomOpen(true),
+    settings: () => sessionActions.settings?.(),
+    panels: isTablet() && document.documentElement.dataset['sideCollapsed'] === 'true' ? bar : undefined,
+  }), form: isTablet() })
+  const [self, setSelf] = useState(() => (cameBack?.self && me ? profile(me) : null))
   const pick = (value: string) => {
     setAccent(value)
     saveAccent(value)
@@ -556,14 +565,7 @@ function UserPanel({ state }: { state: HubState }) {
       <button ref={trigger} className="user-panel-me" {...(!guest && statusPress)} onClick={() => {
         // What is his here is all in Settings.
         if (guest) return void sessionActions.settings?.()
-        // A phone's own profile, and an iPad's in a form sheet as Discord's iPad app shows it (its stills
-        // show a card 936pt wide, not a popover on the user bar).
-        if ((isPhone() || isTablet()) && me) return setSelf({ ...selfSheet(me, {
-          onStatus: () => setStatusOpen({}),
-          onCustom: () => setCustomOpen(true),
-          settings: () => sessionActions.settings?.(),
-          panels: isTablet() && document.documentElement.dataset['sideCollapsed'] === 'true' ? bar : undefined,
-        }), form: isTablet() })
+        if ((isPhone() || isTablet()) && me) return setSelf(profile(me))
         setOpen(!open)
         setAccent(savedAccent())
       }} aria-expanded={open || Boolean(self)} aria-label="Settings" title="Settings">
@@ -2886,12 +2888,14 @@ function OfflineNotice({ home }: { home: Spot }) {
   // Opened on what this device kept: how old that is, from the first moment.
   const keptAt = useStore((d) => d.keptAt)
   const shown = useAwaySaid()
+  // The update he looks at says it there.
+  const told = useUpdateSeen()
   const { on, failed, retry } = useHubTry()
   const box = useRef<HTMLDivElement>(null)
   const spot = useSpot(box, home)
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
-  const away = !(keptAt === undefined && (online || !(shown || waiting)))
+  const away = !told && !(keptAt === undefined && (online || !(shown || waiting)))
   const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   const calm = Boolean(restarting || connecting)
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
@@ -4124,6 +4128,7 @@ const AGAIN_MS = 10_000
 
 export function App() {
   const [phase, setPhase] = useState<'loading' | 'login' | 'ready' | 'error'>('loading')
+  useLayoutEffect(() => { if (phase !== 'loading') isBack() }, [phase])
   // Signed in but in no server (never added, or removed from the last one): nothing to
   // open, and nothing wrong to retry.
   const noServer = useStore((d) => d.state !== null && !d.state.guild)

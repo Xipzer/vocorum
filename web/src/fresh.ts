@@ -15,9 +15,13 @@
 // call, a recording, an upload or an open shell: then the next time it comes to the front. A return after less
 // than a second away is not one: a menu, a dialog or a picker of the system took focus for a
 // moment (the desktop app counts focus). A switch to another app and back, two seconds, is one.
+//
+// All this is for updates nobody asked for. After his own press on one the page moves at once, and the next one opens where
+// he was (updates.ts).
 
 import { busy } from './busy.ts'
 import { appCan, invoke, native } from './native.ts'
+import { keptPress } from './update-press.ts'
 
 const ENTRY = /<script[^>]+type="module"[^>]+src="(\/assets\/[^"]+)"/
 const UNTOUCHED = 5 * 60_000
@@ -42,18 +46,53 @@ export function mayReloadOnResume(now: { busy: boolean; typing: boolean; hiddenM
   return !now.busy && !now.typing && (now.hiddenMs === undefined || now.hiddenMs >= AWAY)
 }
 
-// A box with focus that holds text: what he is writing.
-function typing() {
+/** A box with focus that holds text: what he is writing. */
+export function typing() {
   const el = document.activeElement
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return el.value.trim() !== ''
   return el instanceof HTMLElement && el.isContentEditable && (el.textContent ?? '').trim() !== ''
 }
 
+// The build this page runs; null: the dev server has none.
+const loadedEntry = () => document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src') ?? null
+
+/** The screens that stand ready in place of this page's own, by name, or null. Undefined: offline, or the hub is restarting. */
+export async function otherScreens(): Promise<string | null | undefined> {
+  let ready: string | null = null
+  if (native) {
+    const seq = await invoke<number | null>('ui_pending').catch(() => null)
+    if (seq) ready = `ui:${seq}`
+  } else try {
+    const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' })
+    const loaded = loadedEntry(), served = response.ok && loaded ? entryOf(await response.text()) : null
+    if (served !== loaded) ready = served
+  } catch {
+    return undefined
+  }
+  // Once per build: a page that still loads the old one after reloading (a cache in between) must not loop.
+  return sessionStorage.getItem(TRIED) === ready ? null : ready
+}
+
+let moving: Promise<never> | null = null
+/** Moves this page to them: it ends here, by `go`. Rejects when the app does not take them after all. */
+export const moveTo = (screens: string, go = () => location.reload()): Promise<never> => (moving ??= (async () => {
+  sessionStorage.setItem(TRIED, screens)
+  try {
+    if (native) await invoke('ui_apply')
+  } catch (error) {
+    // No reload took place. If the shell still offers this build on the next
+    // safe return, let it try again. Don't clear a newer build's guard.
+    if (sessionStorage.getItem(TRIED) === screens) sessionStorage.removeItem(TRIED)
+    moving = null
+    throw error
+  }
+  go()
+  return new Promise<never>(() => {})
+})())
+
 /** `onMaybeNew` calls back each time the connection to the hub has come back, or the hub says it serves another build. */
 export function keepFresh(onMaybeNew: (check: () => void) => void) {
-  const loaded = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src') ?? null
-  // The dev server has no build.
-  if (!loaded) return
+  if (!loadedEntry()) return
   if (native) drawn()
   let waiting: string | null = null
   let touched = performance.now()
@@ -61,33 +100,15 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
   const touch = () => (touched = performance.now())
   // `resumed`: back at the front of the app, after this long away (if the app says).
   const move = (resumed?: { hiddenMs?: number }) => {
-    if (!waiting) return
+    if (!waiting || keptPress()) return
     if (appCan('resumed') ? !resumed || !mayReloadOnResume({ busy: busy.size > 0, typing: typing(), hiddenMs: resumed.hiddenMs }) : !mayReload({ hidden: document.visibilityState === 'hidden', busy: busy.size > 0, sinceTouch: performance.now() - touched, sinceShown: performance.now() - shown })) return
-    // Once per build: a page that still loads the old one after reloading (a cache in between) must not loop.
-    if (sessionStorage.getItem(TRIED) === waiting) return
     const target = waiting
-    sessionStorage.setItem(TRIED, target)
-    if (native) void invoke('ui_apply').then(() => location.reload(), () => {
-      // No reload took place. If the shell still offers this build on the next
-      // safe return, let it try again. Don't clear a newer build's guard.
-      if (sessionStorage.getItem(TRIED) === target) sessionStorage.removeItem(TRIED)
-      if (waiting === target) waiting = null
-    })
-    else location.reload()
+    void moveTo(target).catch(() => { if (waiting === target) waiting = null })
   }
   const check = async (resumed?: { hiddenMs?: number }) => {
-    if (native) {
-      const ready = await invoke<number | null>('ui_pending').catch(() => null)
-      waiting = ready ? `ui:${ready}` : null
-      return move(resumed)
-    }
-    try {
-      const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' })
-      const served = response.ok ? entryOf(await response.text()) : null
-      waiting = served && served !== loaded ? served : null
-    } catch {
-      // Offline or the hub is restarting: the next reconnect asks again.
-    }
+    const found = await otherScreens()
+    // Not to be asked now: the next reconnect asks again.
+    if (found !== undefined) waiting = found
     move(resumed)
   }
   for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(type, touch, { capture: true, passive: true })

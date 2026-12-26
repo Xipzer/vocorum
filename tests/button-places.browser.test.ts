@@ -1,7 +1,7 @@
 // Buttons sit where Discord puts them on a desktop: on the line of the text they act on, at its
-// right edge, or in a row of buttons. On a phone one button stays there too and the text wraps; two, those beside a
-// server's picture, and a failed run's Resume at every width take their own row under the text. They are drawn
-// at Discord's sizes: 32px on a desktop, 36px on a phone with a 44pt touch area round them.
+// right edge, or in a row of buttons. On a phone one button stays there too, by the text's first two lines, and the
+// text wraps; two, those beside a server's picture, and a failed run's Resume at every width take their own row under
+// the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
 // FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
 
 import fs from 'node:fs'
@@ -133,6 +133,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
 const boxes = (l: Locator) => l.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } }))
 
 test.skipIf(!behaviour)('buttons share a line with their text on a desktop and on a phone take a row under it when there are two, at Discord\'s sizes', async () => {
+  const long: string[] = []
   for (const size of ['desktop', 'phone'] as const) {
     for (const s of scenes) {
       if (s.only && s.only !== size) continue
@@ -180,6 +181,20 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
           // On the text's line: some line of the text overlaps the button, and the button ends the line.
           expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)
           expect(drawn[0]!.left, `${s.name} ${size}: right of its text`).toBeGreaterThan(Math.max(...text.map((t) => t.right)))
+          // However long the text, by its first two lines.
+          const lines = await buttons.first().evaluate((el) => {
+            const text = el.closest('.settings-item, .settings-list-row, .settings-group-head')?.querySelector('.settings-item-text, .settings-group-head-text')
+            const words = document.createRange(), found: Array<{ top: number; bottom: number }> = []
+            for (const all = document.createTreeWalker(text ?? document.createElement('i'), NodeFilter.SHOW_TEXT); all.nextNode(); ) {
+              words.selectNodeContents(all.currentNode)
+              for (const r of words.getClientRects()) if (r.width > 1 && !(found.length && r.top < found.at(-1)!.bottom - 4)) found.push({ top: r.top, bottom: r.bottom })
+            }
+            return found
+          })
+          if (lines.length > 2) {
+            long.push(`${s.name} ${size}`)
+            expect(Math.abs((drawn[0]!.top + drawn[0]!.bottom) / 2 - (lines[0]!.top + lines[1]!.bottom) / 2), `${s.name} ${size}: by the first two lines`).toBeLessThanOrEqual(2)
+          }
         }
       } else {
         // A row: every button on the first one's line.
@@ -194,6 +209,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
       await p.context().close()
     }
   }
+  expect(long).toContain('invite phone')
 }, 300_000)
 
 test.skipIf(!behaviour)('a phone: a waiting row\'s "Open to answer" is one line of text to see and 44pt to touch', async () => {

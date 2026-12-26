@@ -177,12 +177,12 @@ fixes it.
 
 Your hub checks for a new version every six hours. When there is one, the
 hub's owner sees an update button at the bottom left of the app. It opens
-**Settings > Updates > Your hub**, which lists what changed.
+**Settings > Updates**, which lists what changed.
 
-- **Update now** installs it. The hub backs itself up, installs the new version and restarts. The app reconnects after a few seconds and reloads.
-- **Update automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn. It does so three hours after the last one at the earliest, with everything new by then, so the hub does not restart over and over on a busy day. **Update now** never waits.
+- **Update now** does all of it with one press. The hub backs itself up, installs the new version and restarts, the page you pressed it on takes its new screens and is back at the same place, and a desktop app that has a newer version of its own installs that as well. While you are in a call, record or send a file, it waits until that is over.
+- **Update automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn. It does so three hours after the last one at the earliest, with everything new by then, so the hub does not restart over and over on a busy day. **Update now** waits for none of this.
 - **Wait until no agent is working** (shown with it, on by default): turn it off and a version is installed as soon as it is ready. The apps reconnect for a few seconds. Kimaki sends again what the hub refused while it restarted, so agents carry on; a bot that does not can lose what it sent in those seconds.
-- **Check now** asks straight away.
+- **Check now** asks straight away, and installs what it finds.
 
 From a terminal on the hub computer:
 
@@ -206,7 +206,7 @@ Good to know:
 - `vocorum config set updatesApart 1` lets automatic updates follow each other after one hour instead of three; `0` installs each as soon as it is ready (0 to 24). Restart the hub afterwards.
 - If you changed files in the checkout, or added your own commits, the hub does not update itself. [Give the job to your agent](update-with-an-agent.md): a ready task that takes over the newest version, keeps your changes, tests both and restarts the hub after your yes.
 - If the app connected this computer's agent for you, the Kimaki and OpenCode it downloaded move with the hub. After an update the hub gets their new versions and starts the agent with them once it has no work and no open question (the page says since when that waits, and **Update now** does it at once); if they do not run, it goes back to the ones it had. `vocorum kimaki update` does it at once. A Kimaki or OpenCode you installed yourself is left alone.
-- The desktop app updates separately, from your hub: **Settings > Updates > This app**.
+- A desktop app gets its own new versions from your hub. **Update now** in that app installs them too, or it does so by itself: **Automatic updates** on the same page.
 
 ## When something goes wrong
 

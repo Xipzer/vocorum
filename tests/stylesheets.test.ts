@@ -145,6 +145,7 @@ test('a motion takes one of the shared speeds', () => {
     'styles/32-emoji-picker.css: emoji-ring 250ms ease-out both': "Discord's own ring, read from its web styles",
     'styles/03-user-panel.css: you-cog 1100ms linear both': "Discord's film of the cog",
     'styles/36-loading.css: mark-draw 0.6s var(--ease-out) var(--mark-wait, 0s) forwards': 'the loading mark draws itself once',
+    'styles/36-loading.css: 4s': 'how long a picture may stay, not a move',
     'styles/53-offline-skeleton-gaps.css: history-edge-pull 360ms ease-out': 'one bounce that says more is coming',
     'styles/53-offline-skeleton-gaps.css: retry-drain 1s linear both': 'a countdown: it is a second',
   }

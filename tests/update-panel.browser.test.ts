@@ -9,15 +9,17 @@ beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 
 afterAll(async () => { if (f) await f.stop() })
 
 const NOTES = Array.from({ length: 20 }, (_, i) => `- Change ${i + 1}: a list that moved under your hand stays where it was, and what you press answers at once.`).join('\n')
-// Every move of a card's height, from and to. A busy computer draws WebKit's page too seldom to count its frames on the way.
-const MOVES = `window.moves = []; const animate = Element.prototype.animate; Element.prototype.animate = function (frames, clock) {
+// Every move of a card's height, from and to, and every fold in it. A busy computer draws WebKit's page too seldom to count
+// its frames on the way.
+const MOVES = `window.moves = []; window.folds = 0; const animate = Element.prototype.animate; Element.prototype.animate = function (frames, clock) {
   if (this.matches('.modal') && frames[0].height) window.moves.push([parseFloat(frames[0].height), parseFloat(frames[1].height), clock.duration])
   return animate.call(this, frames, clock)
-}`
+}; addEventListener('transitionrun', (e) => { if (e.propertyName === 'grid-template-rows' && e.target.closest('.modal')) window.folds++ })`
 const moves = (p: Page): Promise<number[][]> => p.evaluate(() => (window as any).moves.splice(0))
+const folds = (p: Page): Promise<number> => p.evaluate(() => (window as any).folds)
 type Told = { answer: (update: object | null) => void; fail: (why: string) => void; ask: boolean }
 async function app(p: Page) {
-  await p.context().route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.20', platform: 'windows', paired: true, signedOut: false, origin: f.origin, device: 'desktop', pendingLink: null, update: '0.2.24', features: [] } }))
+  await p.context().route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.20', platform: 'windows', paired: true, signedOut: false, origin: f.origin, device: 'desktop', pendingLink: null, update: null, features: [] } }))
   await p.addInitScript(MOVES)
   await p.addInitScript(() => {
     const native = (window as any).__TAURI_INTERNALS__, invoke = native.invoke, told: Partial<Told> = { ask: false }
@@ -43,9 +45,14 @@ const film = (p: Page) => p.evaluate(() => {
 })
 type Seen = { height: number; over: number; hidden: boolean }[]
 const seen = (p: Page): Promise<Seen> => p.evaluate(() => (window as any).seen.splice(0))
-const leaps = (all: Seen) => Math.max(...all.slice(1).map((s, i) => Math.abs(s.height - all[i]!.height)))
+/** Nothing in the card moves any more. */
+const stands = (p: Page) => expect.poll(() => p.evaluate(async () => {
+  const card = document.querySelector<HTMLElement>('.update-check')!, was = card.offsetHeight
+  await new Promise((r) => setTimeout(r, 500))
+  return card.offsetHeight - was
+})).toBe(0)
 
-test.skipIf(!behaviour)('the update panel has no scroll bar while it checks, grows to its notes, and keeps them when an install fails', async () => {
+test.skipIf(!behaviour)('the update panel has no scroll bar while it checks, grows to its notes as it installs, and keeps them when that fails', async () => {
   const p = await f.page('desktop', {}, { windows: true })
   try {
     await app(p)
@@ -53,35 +60,41 @@ test.skipIf(!behaviour)('the update panel has no scroll bar while it checks, gro
     await film(p)
     await p.evaluate(() => { (window as any).told.ask = true; window.dispatchEvent(new Event('vocorum-update-check')) })
     const card = p.getByRole('dialog', { name: 'Vocorum updates' })
-    await card.getByText('Checking your hub').waitFor()
+    await card.getByText('Checking for updates').waitFor()
+    await stands(p)
+    const opens = await seen(p)
     // Two turns of the ring.
     await p.waitForTimeout(1900)
     const waits = await seen(p)
     expect(waits.length).toBeGreaterThan(20)
-    expect(waits.filter((s) => s.over > 0)).toEqual([])
+    expect([...opens, ...waits].filter((s) => s.over > 0)).toEqual([])
     expect(new Set(waits.map((s) => s.height)).size).toBe(1)
 
+    // What it finds goes in at once.
     await p.evaluate((notes) => (window as any).told.answer({ version: '0.2.24', notes }), NOTES)
-    await card.getByText('What changed').waitFor()
-    await expect.poll(() => card.evaluate((el) => el.getAnimations().length)).toBe(0)
+    await card.getByText('Installing on this computer.').waitFor()
+    await card.getByText('Show all 20 changes').waitFor()
+    await stands(p)
     const grew = await seen(p), first = waits[0]!.height, whole = grew.at(-1)!.height
-    expect(whole).toBeGreaterThan(first + 300)
-    expect(await moves(p)).toEqual([[first, whole, 300]])
+    expect(whole).toBeGreaterThan(first + 150)
+    expect(grew.filter((s) => s.over > 0)).toEqual([])
+    // The card goes along with what unfolds in it, and only ever up.
+    expect(await folds(p)).toBeGreaterThan(0)
+    expect(await moves(p)).toEqual([])
+    expect(grew.filter((s, i) => i > 0 && s.height < grew[i - 1]!.height - 1)).toEqual([])
     if (engine === 'chromium') expect(grew.filter((s) => s.height > first + 10 && s.height < whole - 10).length, JSON.stringify(grew.map((s) => s.height))).toBeGreaterThan(2)
 
-    await card.getByRole('button', { name: 'Restart to update' }).click()
-    await card.getByText('Installing version 0.2.24. Vocorum will restart.').waitFor()
-    await p.waitForTimeout(400)
-    expect(leaps(await seen(p))).toBe(0)
     await p.evaluate(() => (window as any).told.fail('The update didn\'t install.'))
     await card.getByText('The update didn\'t install.').waitFor()
-    await expect.poll(() => card.getByRole('button', { name: 'Restart to update' }).isEnabled()).toBe(true)
-    expect(await card.getByRole('listitem').count()).toBe(20)
-    await p.waitForTimeout(400)
-    const after = await seen(p)
-    expect(after.length).toBeGreaterThan(2)
-    expect(leaps(after)).toBe(0)
-    await card.getByRole('button', { name: 'Later' }).click()
+    await expect.poll(() => card.getByRole('button', { name: 'Update now' }).isEnabled()).toBe(true)
+    await stands(p)
+    // Only the bar goes.
+    const fell = await seen(p)
+    expect(fell.length).toBeGreaterThan(2)
+    expect(whole - fell.at(-1)!.height).toBeLessThan(30)
+    expect(fell.filter((s) => s.over > 0)).toEqual([])
+    expect(await card.getByRole('listitem').count()).toBe(3)
+    await card.getByRole('button', { name: 'Close' }).last().click()
     await card.waitFor({ state: 'detached' })
   } finally { await p.context().close() }
 }, 60_000)
@@ -94,11 +107,14 @@ test.skipIf(!behaviour)('a dialog that comes to little more shows no bar on the 
     await film(p)
     await p.evaluate(() => { (window as any).told.ask = true; window.dispatchEvent(new Event('vocorum-update-check')) })
     const card = p.getByRole('dialog', { name: 'Vocorum updates' })
-    await card.getByText('Checking your hub').waitFor()
-    await p.waitForTimeout(400)
+    await card.getByText('Checking for updates').waitFor()
+    await p.evaluate(() => (window as any).told.answer(null))
+    await card.getByText('Vocorum is up to date').waitFor()
+    await stands(p)
     await seen(p)
-    await p.evaluate(() => (window as any).told.answer({ version: '0.2.24', notes: '- Links open in your browser again.' }))
-    await card.getByText('What changed').waitFor()
+    await moves(p)
+    // A line that no fold brings along.
+    await card.evaluate((el) => { el.querySelector('.modal-body')!.append(Object.assign(document.createElement('p'), { textContent: 'Links open in your browser again.' })) })
     await expect.poll(() => card.evaluate((el) => el.getAnimations().length)).toBe(0)
     const all = await seen(p)
     expect(await moves(p)).toEqual([[all[0]!.height, all.at(-1)!.height, 300]])

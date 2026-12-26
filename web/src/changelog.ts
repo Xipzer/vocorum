@@ -22,6 +22,24 @@ export function changeDays(releases: Release[]): ChangeDay[] {
   return days
 }
 
+/** What the hub offers and what the signed desktop app does, as one list: both can describe the same release. One copy of a
+ *  note is kept, with the most recent changes first. The app's notes stay plain text. */
+export function changesOf(releases: Release[], app: { version: string; notes?: string } | null): ChangeDay[] {
+  const days = changeDays(releases)
+  if (app?.notes) days.push({
+    key: 'desktop', label: `Version ${app.version}`,
+    lines: app.notes.split('\n').map((text, i) => ({ id: String(i), text: text.trim().replace(/^- /, '') })),
+  })
+  const seen = new Set<string>()
+  for (const day of days) day.lines = day.lines.filter(line => {
+    const key = line.text.trim().toLowerCase()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return days.filter(day => day.lines.length)
+}
+
 // The first `count` lines, the days they fall in kept whole as headings.
 export function firstLines(days: ChangeDay[], count: number): ChangeDay[] {
   const kept: ChangeDay[] = []

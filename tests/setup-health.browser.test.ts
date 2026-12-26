@@ -190,20 +190,31 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and its one button at their right', async () => {
+test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, its one button by the first two lines of them, and two start under them', async () => {
   const p = await f.page('phone')
   try {
-    const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum.', ignorable: true }
-    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row, ...HEALTH.rows] } }))
-    const at = (await open(p, 'phone')).locator('[data-check="tailnet workshop"]')
-    await at.waitFor()
-    const box = async (s: string) => (await at.locator(s).first().boundingBox())!
-    const sign = await box('svg'), words = await box('.settings-item-text'), button = await box('.button')
-    expect(sign.x + sign.width).toBeLessThan(words.x)
-    expect(sign.y).toBeGreaterThanOrEqual(words.y)
-    expect(sign.y + sign.height).toBeLessThanOrEqual(words.y + words.height)
-    expect(button.x).toBeGreaterThanOrEqual(words.x + words.width)
-    expect(button.y).toBeLessThan(words.y + words.height)
+    const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum. It was last seen there a week ago, by its own name.', ignorable: true }
+    const two = { ...row, id: 'tailnet desk', title: 'desk', open: { label: 'Open', section: 'devices' } }
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row, two, ...HEALTH.rows] } }))
+    const content = await open(p, 'phone')
+    const places = async (id: string) => {
+      const at = content.locator(`[data-check="${id}"]`)
+      await at.waitFor()
+      const box = async (s: string) => (await at.locator(s).first().boundingBox())!
+      const [sign, words, note, button] = [await box('svg'), await box('.settings-item-text'), await box('.settings-item-note'), await box('.button')]
+      expect(sign.x + sign.width).toBeLessThan(words.x)
+      expect(sign.y).toBeGreaterThanOrEqual(words.y)
+      expect(sign.y + sign.height).toBeLessThanOrEqual(words.y + words.height)
+      return { words, note, button }
+    }
+    const one = await places('tailnet workshop')
+    expect(one.note.height).toBeGreaterThanOrEqual(3 * 18)
+    expect(one.button.x).toBeGreaterThanOrEqual(one.words.x + one.words.width)
+    // The middle of the label and the first line under it.
+    expect(Math.abs(one.button.y + one.button.height / 2 - (one.words.y + one.note.y + 18) / 2)).toBeLessThanOrEqual(1)
+    const { words, button } = await places('tailnet desk')
+    expect(button.y).toBeGreaterThanOrEqual(words.y + words.height)
+    expect(Math.abs(button.x - words.x)).toBeLessThanOrEqual(1)
   } finally {
     await p.context().close()
   }
