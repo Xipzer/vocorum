@@ -17,11 +17,11 @@ final class Service: UNNotificationServiceExtension {
     else { return finish(plain) }
     content.title = words.title
     content.body = words.body
-    content.threadIdentifier = words.channel_id ?? ""
+    content.threadIdentifier = words.place ?? ""
     if let badge = words.badge { content.badge = NSNumber(value: badge) }
     // Where a tap goes, in the place AlertTaps.swift reads it for the app's own alerts.
     var extra: [String: String] = ["alert_id": words.alert_id]
-    if let chat = words.channel_id, !chat.isEmpty { extra["channel_id"] = chat }
+    if let place = words.place { extra["channel_id"] = place }
     extra["message_id"] = words.message_id
     content.userInfo = ["__EXTRA__": extra]
     let first = kept.markShown(words.alert_id)

@@ -23,6 +23,7 @@ for c in cases {
   let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: bytes(c.device))
   check(c.name, Locked.words(bytes(c.message), device: key, secret: bytes(c.secret)) == c.words)
 }
+check("one about no chat leads to its page", cases.compactMap { $0.words?.place } .last == "x:usage")
 let c = cases[0], key = try P256.KeyAgreement.PrivateKey(rawRepresentation: bytes(c.device)), secret = bytes(c.secret), good = bytes(c.message)
 check("a new device key does not open it", Locked.open(good, device: P256.KeyAgreement.PrivateKey(), secret: secret) == nil)
 check("another secret does not open it", Locked.open(good, device: key, secret: Data(repeating: 7, count: 16)) == nil)

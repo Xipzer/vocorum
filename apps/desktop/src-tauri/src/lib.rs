@@ -1272,7 +1272,7 @@ struct OpenLink {
   message: Option<String>,
 }
 
-/// `vocorum://open/c/<channel>[/<message>]`, or with its hub `vocorum://open/h/<hub>/c/...`.
+/// `vocorum://open/c/<channel>[/<message>]` or a page, `vocorum://open/x/<name>`; with its hub `vocorum://open/h/<hub>/c/...`.
 fn open_link(url: &Url) -> Option<OpenLink> {
   if url.scheme() != "vocorum" || url.host_str() != Some("open") || url.query().is_some() || url.fragment().is_some() {
     return None;
@@ -1285,6 +1285,7 @@ fn open_link(url: &Url) -> Option<OpenLink> {
   };
   match chat {
     ["c", channel] if snowflake(channel) => Some(OpenLink { hub, channel: channel.to_string(), message: None }),
+    ["x", page] if place::page(page) => Some(OpenLink { hub, channel: format!("x:{page}"), message: None }),
     ["c", channel, message] if snowflake(channel) && snowflake(message) => Some(OpenLink { hub, channel: channel.to_string(), message: Some(message.to_string()) }),
     _ => None,
   }
@@ -1853,13 +1854,18 @@ mod tests {
   }
 
   #[test]
-  fn open_links_take_snowflakes_only() {
+  fn open_links_take_snowflakes_and_pages_only() {
     let open = |s: &str| open_link(&Url::parse(s).unwrap()).map(|l| (l.hub, l.channel, l.message));
     let hub = "0123456789abcdef";
     assert_eq!(open("vocorum://open/c/123"), Some((None, "123".into(), None)));
     assert_eq!(open("vocorum://open/c/123/456"), Some((None, "123".into(), Some("456".into()))));
     assert_eq!(open("vocorum://open/h/0123456789ABCDEF/c/123/456"), Some((Some(hub.into()), "123".into(), Some("456".into()))));
+    assert_eq!(open("vocorum://open/x/usage"), Some((None, "x:usage".into(), None)));
     for bad in [
+      "vocorum://open/x/",
+      "vocorum://open/x/usage/1",
+      "vocorum://open/x/Usage",
+      "vocorum://open/x/a%22b",
       "vocorum://open/c/",
       "vocorum://open/c/abc",
       "vocorum://open/c/0123",

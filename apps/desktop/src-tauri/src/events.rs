@@ -731,7 +731,7 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
   #[cfg(target_os = "linux")]
   let shown = {
     let id = |key: &str| d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
-    crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.clone(), body: text("body"), place: toast_place(home.id(), &d), opens: id("channel_id").map(|chat| (home.id().to_string(), chat, id("message_id"))), picture });
+    crate::desk_alerts::show(crate::desk_alerts::Alert { title: title.clone(), body: text("body"), place: toast_place(home.id(), &d), opens: crate::place::of_alert(&d).map(|chat| (home.id().to_string(), chat, id("message_id"))), picture });
     true
   };
   #[cfg(target_os = "macos")]
@@ -743,15 +743,18 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
     // The conversation rides in the alert itself (on iOS its userInfo, read by AlertTaps.swift when it is
     // tapped): the app may have been ended since, and the place kept in memory below with it.
     let mut alert = app.notification().builder().title(title).body(text("body"));
-    for key in ["channel_id", "message_id", "alert_id"] {
+    if let Some(place) = crate::place::of_alert(&d) {
+      alert = alert.extra("channel_id", place);
+    }
+    for key in ["message_id", "alert_id"] {
       if let Some(id) = d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()) {
         alert = alert.extra(key, id);
       }
     }
     // A chat's alerts lie together, as those that come through Apple do (alerts/ios/Service.swift).
     #[cfg(target_os = "ios")]
-    if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
-      alert = alert.group(if home.is_own() { chat.to_string() } else { format!("{}-{chat}", home.id()) });
+    if let Some(chat) = crate::place::of_alert(&d) {
+      alert = alert.group(if home.is_own() { chat } else { format!("{}-{chat}", home.id()) });
     }
     #[cfg(target_os = "ios")]
     if let Some(id) = place_of(home.id(), &d) {
@@ -762,7 +765,7 @@ fn notify(home: &Home, d: Value, #[cfg(desktop)] picture: Option<std::path::Path
     }
     let _ = alert.show();
   }
-  let target = d.get("channel_id").and_then(Value::as_str).map(str::to_string);
+  let target = crate::place::of_alert(&d);
   if let Ok(mut last) = crate::homes::shell(app).last_alert.lock() {
     *last = target.map(|c| (home.label.clone(), c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
   }
@@ -796,6 +799,9 @@ fn press_link(home: &Home, d: &Value) -> Option<String> {
 fn link_of(hub: Option<&str>, d: &Value) -> Option<String> {
   let id = |key: &str| d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
   let hub = hub.map(|ca| format!("h/{}/", ca.chars().take(16).collect::<String>().to_ascii_lowercase())).unwrap_or_default();
+  if let Some(page) = crate::place::of_alert(d).as_deref().and_then(|to| to.strip_prefix("x:")).filter(|page| crate::place::page(page)) {
+    return Some(format!("vocorum://open/{hub}x/{page}"));
+  }
   let message = id("message_id").map(|m| format!("/{m}")).unwrap_or_default();
   Some(format!("vocorum://open/{hub}c/{}{message}", id("channel_id")?))
 }
@@ -1158,6 +1164,8 @@ mod tests {
     let ca = "AB".repeat(32);
     assert_eq!(link_of(Some(&ca), &json!({ "channel_id": "123456789012345678" })).as_deref(), Some("vocorum://open/h/abababababababab/c/123456789012345678"));
     assert_eq!(link_of(None, &json!({ "channel_id": "1/../pair" })), None);
+    assert_eq!(link_of(Some(&ca), &json!({ "channel_id": "", "url": "/#/x/usage" })).as_deref(), Some("vocorum://open/h/abababababababab/x/usage"));
+    assert_eq!(link_of(None, &json!({ "channel_id": "x:../pair" })), None);
     assert_eq!(link_of(None, &json!({ "message_id": "223456789012345678" })), None);
   }
 

@@ -66,5 +66,20 @@
     "secret": "s35XMs08y35f8fJJ2Wig7A",
     "message": "nKwdX0jTc-iixkmUykMf5QAAEABBBOMH2cxrvE_3MQU5o71f4dZtArXWVudxGurrkSUfqHUP3jp1h1Sqp8A7h0o4YySOyre_I5sY5TitLUk07VE5JrWtNQ8svKdWd0xjMlDvoKD5hUwi9ARg",
     "words": null
+  },
+  {
+    "name": "an alert about a page and no chat",
+    "device": "Y_bpCStRZCQLdDwz3yALKgoTF38TYeaFTD0CY2zYsPo",
+    "secret": "s35XMs08y35f8fJJ2Wig7A",
+    "message": "GKd9WXNl7FjbpbvwgxZhzgAAEABBBHakg528zrkh9_wo1nVMyludFr5u-1whIQyEZOxjXD-nfrPSTx4Bcu2mrKfFyGoNoO1Rjo0mEl1FpZ07hC-m03D_GhwdZ-2sG5FaeHLrpLq3Lo6E-Fqi_kp-jttjHDXM7pF0yhJ3VDtuZ6L8UM5l2k67aTCsdj298kMPNz-cZOqiRmJ0g__O5K4NzFQsGqKXV9F89KihUyZ4esGESLM38Opx1UYjYMwd8uLOcKhm63lFoQIaTVrU85AAKpxY0RH2ElwRzCu8MFLwfI78R-0Yi9_tSpLiWltwHXgXKXCtZvfqzYHS",
+    "words": {
+      "v": 1,
+      "alert_id": "a3",
+      "kind": "needs_you",
+      "title": "Sign in to Claude again",
+      "body": "sam@example.com has ended",
+      "channel_id": "",
+      "url": "/#/x/usage"
+    }
   }
 ]

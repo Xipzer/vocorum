@@ -14,8 +14,16 @@ struct AlertWords: Decodable, Equatable {
   let body: String
   let channel_id: String?
   let message_id: String?
+  let url: String?
   let badge: Int?
   let sound: String?
+
+  // Where a tap goes: its chat, or the page it names where it is about none ("/#/x/usage" is "x:usage", place.rs).
+  var place: String? {
+    if let chat = channel_id, !chat.isEmpty { return chat }
+    guard let url = url, url.hasPrefix("/#/x/") else { return nil }
+    return "x:" + url.dropFirst(5)
+  }
 }
 
 enum Locked {

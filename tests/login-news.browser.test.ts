@@ -87,3 +87,14 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     await started('with no account')
   } finally { await p.context().close() }
 }, 120_000)
+
+// An app's alert opened the app and led nowhere: it carries the page now, and a cold start opens on it (place.rs).
+test.skipIf(!behaviour)('the notification leads to the page, also when it starts the app', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.goto(`${new URL(p.url()).origin}/?channel=x:usage`)
+    await p.locator('.pl-account').first().waitFor()
+    expect(new URL(p.url()).hash).toBe('#/x/usage')
+  } finally { await p.context().close() }
+}, 60_000)
