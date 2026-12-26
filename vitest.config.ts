@@ -4,6 +4,10 @@ import { ownTmp } from './tests/run-tmp.ts'
 
 ownTmp()
 
+// WebKit on Linux draws with Mesa's software renderer, which starts a thread per core for every page: with one, a page
+// that moves draws the same frames for half the processor time, and the load no longer counts hundreds of them.
+process.env['LP_NUM_THREADS'] ??= '1'
+
 // Test files run at once. Vitest's own default is one per core, and many files here start a hub
 // and a browser each: on a shared machine that alone put the load far over the number of cores,
 // and tests then fail on waits, not on what they test. A quarter of the cores unless
