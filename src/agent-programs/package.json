@@ -3,7 +3,7 @@
   "private": true,
   "description": "What the hub gets for a computer that has no Kimaki or no OpenCode (src/kimaki-setup.ts installKimaki): these versions, each file checked against package-lock.json. To move on: change a version here, then `npm install --package-lock-only --ignore-scripts` in this folder, then `node scripts/try-agent-programs.mjs --from <the last release>`.",
   "dependencies": {
-    "kimaki": "https://github.com/Xipzer/vocorum-kimaki/releases/download/v1.13.0-vocorum.2/kimaki-vocorum-1.13.0-vocorum.2.tgz"
+    "kimaki": "https://github.com/Xipzer/vocorum-kimaki/releases/download/v1.13.0-vocorum.4/kimaki-vocorum-1.13.0-vocorum.4.tgz"
   },
   "optionalDependencies": {
     "@opencode/cli-darwin-arm64": "2.5.1",
