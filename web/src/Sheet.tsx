@@ -649,7 +649,6 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         aria-haspopup={more ? 'menu' : undefined}
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
-        data-first-line={action.sub ? '' : undefined}
         data-costly={action.costly ? '' : undefined}
         disabled={action.disabled}
         onPointerEnter={isPhone ? undefined : (e) => {

@@ -1,26 +1,35 @@
 // What stands askew in a row or a list, measured in the page (surface-rules.browser.test.ts, menus-still.browser.test.ts).
 import type { Page } from 'playwright-core'
 
-export type Askew = { /** Which rule. */ rule: 'line' | 'field' | 'end' | 'height' | 'heading'; what: string; off: number; box: { x: number; y: number; width: number; height: number } }
+export type Askew = { /** Which rule. */ rule: 'middle' | 'field' | 'end' | 'height' | 'heading'; what: string; off: number; box: { x: number; y: number; width: number; height: number } }
 
-/** What stands in the middle of several lines on purpose. */
+/** Read in other ways, or not at all. */
 export const BARS = [
-  '.chat-header, .panel-tabs, .voice-strip, .shell-mark, .access-line, .locked-banner, .archived-bar, .selection-controls, .offline-notice', // a bar along an edge, as high as its controls
+  '.chat-header, .panel-head, .panel-tabs, .user-panel, .voice-strip, .shell-mark, .access-line, .locked-banner, .archived-bar, .selection-controls, .offline-notice', // a bar along an edge, as high as its controls
   '.select-trigger, .search-filter-field, .wsl-item', // a field, and a row round a large picture
   '.file-row, .text-file-foot, .message .section, .run-row, .channel-page-id', // a card round a large sign, and one whose tools are for all of it
   '.tl-lane', // a drawing of a day: a mark is at its hour
+  '.welcome-connect', // grows at its foot while an agent connects: its arrow stays beside its picture
+  '.updates-page > .settings-group:first-child > .settings-item:first-child', // its button never moves while an update says more (updates-page.browser.test.ts)
   '.composer, .vcard, .lightbox-foot', // the message box and what stands in its frame
+].join()
+/** Cards of several lines: what acts on one stands at its upper right corner, in line with its first words, and all that is
+ *  under them has the whole width (hold-row.css, `card`). Everywhere else it stands in the middle of its row. */
+export const CARDS = [
+  '[data-card], .job-row, .today-row, .inbox-alert, .inbox-by',
+  '.category, .run-head', // the heading of a list, and what is under it
 ].join()
 /** Words that the app says itself and that are never long: only names and what people write are. */
 export const SAID = '.settings-phone-row, .sheet-item:not(.two-line), .approval-head, .secret-ask-head, .secret-machine, .category-name, .model-badge, .send-waiting, .reply-bar, .self-group, .forward-item, .settings-select'
 
 /** Of all that is drawn inside `scope`:
- *  line: a sign, a switch or a button beside the words of a row, that stands on none of their lines but between two;
+ *  middle: a switch, a button or a tick beside the words of a row, that is not in the middle of them, however many lines they
+ *    are; a sign with nothing to press may stand on one of the lines too, and so does what acts on a card;
  *  field: a button beside a field, that is not on the middle of it (of the first line, where it has several);
  *  end: rows of one list whose last thing ends at an edge that is theirs all but for a few pixels;
  *  height: buttons side by side of different heights;
  *  heading: a first row nearer to its heading than the others on the page to theirs, or further away. */
-export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> => p.evaluate(({ scope, apart }) => {
+export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> => p.evaluate(({ scope, apart, cards }) => {
   const out: Askew[] = []
   const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   const name = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')}`
@@ -33,9 +42,12 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
     while (walk.nextNode()) {
       const node = walk.currentNode, on = node.parentElement!
       if (!node.textContent!.trim() || not?.contains(on) || !shown(on) || on.closest('.visually-hidden, svg')) continue
+      // Lines of long words that what holds them cuts off are not there to see.
+      let from = -Infinity, to = Infinity
+      for (let box: Element | null = on; box && box !== el.parentElement; box = box.parentElement) if (getComputedStyle(box).overflowY !== 'visible') { const b = box.getBoundingClientRect(); from = Math.max(from, b.top); to = Math.min(to, b.bottom) }
       const range = document.createRange()
       range.selectNodeContents(node)
-      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 4) all.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node: on })
+      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 4 && r.top + r.height / 2 > from && r.top + r.height / 2 < to) all.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node: on })
     }
     return all
   }
@@ -46,7 +58,7 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
     // --- a sign beside the words of its row
     for (const sign of root.querySelectorAll<HTMLElement>(SIGNS)) {
       const b = sign.getBoundingClientRect()
-      if (!b.width || !b.height || b.height > 44 || !shown(sign) || sign.closest(apart)) continue
+      if (!b.width || !b.height || b.height > 44 || !shown(sign) || sign.closest(`${apart}, .visually-hidden`)) continue
       // Alone on a ground of its own, the size of several lines, it is a picture.
       let ground: Element = sign
       while (ground.parentElement !== root && ground.parentElement!.childElementCount === 1 && !linesOf(ground.parentElement!).length) ground = ground.parentElement!
@@ -64,13 +76,14 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
       for (; row !== root.parentElement; row = row.parentElement!) {
         if (row.getBoundingClientRect().height > 220) { beside = []; break }
         const all = linesOf(row, sign)
-        beside = all.filter((l) => l.right <= b.left + 2 || l.left >= b.right - 2)
+        beside = all.filter((l) => (l.right <= b.left + 2 || l.left >= b.right - 2) && !l.node.closest('.button, .icon-button'))
         if (beside.some((l) => l.top < b.bottom && l.bottom > b.top)) break
         beside = []
       }
       if (!beside.length) continue
-      const off = Math.min(...beside.map((l) => Math.abs(l.mid - mid)))
-      if (off > 2.5) add('line', sign, `${name(row)} > ${name(sign)} "${words(sign) || words(row)}"`, off)
+      const middle = Math.abs((Math.min(...beside.map((l) => l.top)) + Math.max(...beside.map((l) => l.bottom))) / 2 - mid)
+      const off = sign.matches('svg') || sign.closest(cards) ? Math.min(middle, ...beside.map((l) => Math.abs(l.mid - mid))) : middle
+      if (off > 2.5) add('middle', sign, `${name(row)} > ${name(sign)} "${words(sign) || words(row)}"`, off)
     }
     // --- buttons side by side
     const buttons = [...root.querySelectorAll<HTMLElement>('.button, .icon-button, select')].filter((el) => !el.closest(apart) && shown(el) && el.offsetHeight > 0)
@@ -141,7 +154,7 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
     }
   }
   return out
-}, { scope, apart })
+}, { scope, apart, cards: CARDS })
 
 /** Names and notes of rows are as long as they may get: words are put after what stands there, for as long as `run` takes. */
 export async function grown<T>(p: Page, scope: string, run: () => Promise<T>): Promise<T> {

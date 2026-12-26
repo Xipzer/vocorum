@@ -1,7 +1,7 @@
 // Buttons sit where Discord puts them on a desktop: on the line of the text they act on, at its
-// right edge, or in a row of buttons. On a phone one button stays there too, by the text's first two lines, and the
-// text wraps; two, those beside a server's picture, and a failed run's Resume at every width take their own row under
-// the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
+// right edge, or in a row of buttons. On a phone one button stays there too, in the middle of its text however
+// many lines that has, and the text wraps; two, those beside a server's picture, and a failed run's Resume at every
+// width take their own row under the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
 // FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
 
 import fs from 'node:fs'
@@ -181,7 +181,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
           // On the text's line: some line of the text overlaps the button, and the button ends the line.
           expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)
           expect(drawn[0]!.left, `${s.name} ${size}: right of its text`).toBeGreaterThan(Math.max(...text.map((t) => t.right)))
-          // However long the text, on its first line.
+          // However long the text, in the middle of it.
           const lines = await buttons.first().evaluate((el) => {
             const text = el.closest('.settings-item, .settings-list-row, .settings-group-head')?.querySelector('.settings-item-text, .settings-group-head-text')
             const words = document.createRange(), found: Array<{ top: number; bottom: number }> = []
@@ -193,7 +193,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
           })
           if (lines.length > 1) {
             long.push(`${s.name} ${size}`)
-            expect(Math.abs((drawn[0]!.top + drawn[0]!.bottom) / 2 - (lines[0]!.top + lines[0]!.bottom) / 2), `${s.name} ${size}: on the first line`).toBeLessThanOrEqual(2)
+            expect(Math.abs((drawn[0]!.top + drawn[0]!.bottom) / 2 - (lines[0]!.top + lines.at(-1)!.bottom) / 2), `${s.name} ${size}: in the middle of its text`).toBeLessThanOrEqual(2)
           }
         }
       } else {

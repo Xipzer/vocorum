@@ -305,13 +305,13 @@ const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content')
   const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
   return [...out, ...[...page.querySelectorAll('.settings-item, .settings-list > *, .settings-channel:not(.category)')].filter((e) => drawn(e) && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)]
 }, phone)
-// What stands beside the words of a row stands on a line of them, also where names are long; rows end at one edge, and first
-// rows stand as far from their headings as the others on the page.
+// A switch or a button beside the words of a row stands in the middle of them, also where names are long and notes have several
+// lines; rows end at one edge, and first rows stand as far from their headings as the others on the page.
 const PLACES = '.app, .settings-layer, .overlay, .modal, .sheet, .side-panel, [role=dialog], .panel-page, .drawer, .wait-panel'
 const rows = async (p: Page) => [
   ...await askew(p, PLACES),
   ...await grown(p, PLACES, () => askew(p, PLACES, `${BARS}, ${SAID}`)),
-].map((x) => `${{ line: 'stands on no line of its row', field: 'is not on the middle of the field beside it', end: 'does not end where the others do', height: 'are not of one height', heading: 'is not as far from its heading as the others' }[x.rule]}, by ${x.off}: ${x.what}`)
+].map((x) => `${{ middle: 'is not in the middle of its row', field: 'is not on the middle of the field beside it', end: 'does not end where the others do', height: 'are not of one height', heading: 'is not as far from its heading as the others' }[x.rule]}, by ${x.off}: ${x.what}`)
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })
 for (const screen of ['computer', 'iPad', 'phone'] as const) {

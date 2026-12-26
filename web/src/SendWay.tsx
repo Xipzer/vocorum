@@ -620,7 +620,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
       </ol>
       {more > 0 && <div className="queue-more num">and {more} more</div>}
       {mergeAuto !== null && (
-        <div className="queue-auto" data-first-line="">
+        <div className="queue-auto">
           <span className="queue-auto-text">
             <span className="queue-auto-label">Merge by themselves</span>
             {/* Off while the list is not vouched for: the row says why, where the switch is. */}
