@@ -120,9 +120,11 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         tx.oncomplete = done; tx.onabort = () => fail(tx.error)
       })
       db.close()
+      location.hash = '#/c/${work}'
       return 1
     })()`)
-    await on('own', `(location.hash = '#/c/${work}', 1)`)
+    // The page looks for one as it begins.
+    await on('own', '(setTimeout(() => location.reload(), 100), 1)'); await sleep(2000); await signedIn()
     await until('the recording in the box', () => on('own', `document.querySelectorAll('.voice-recovery button').length`))
   }
 
@@ -166,6 +168,8 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       const told = await within(`${text} told`, 10, () => atHub(text)), took = await within(text, 90, () => inChat(text)).finally(() => back(way))
       const gone = await leftAfter(); await once(text)
       assert.deepEqual((await files(text)).sort(), [...pictured].sort())
+      const made = said().filter((l) => l.includes('made'))
+      assert.ok(made.some((l) => l.includes('made in front')), made.join(' | '))
       return `${gone}, the hub told after ${told} s, in the chat after ${took} s; ${carried()}`
     })
 
@@ -181,8 +185,10 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       const gone = await leftAfter(), lines = said()
       await once(text)
       assert.deepEqual(await files(text), [FILM.hash])
-      const [ios] = lines.filter((l) => l.includes('status 200'))
-      assert.match(ios ?? '', /made in front/, `iOS did not bring it: ${lines.join(' | ')}`)
+      // The first that is told of was made as he left. Where the line broke under it, a later one brought the film.
+      const made = lines.filter((l) => l.includes('made')), ios = made.find((l) => l.includes('status 200'))
+      assert.match(made[0] ?? '', /made in front/)
+      assert.ok(ios, `iOS did not bring it: ${lines.join(' | ')}`)
       return `${gone}, the hub told after ${told} s, in the chat after ${took} s; ${ios}`
     })
 
