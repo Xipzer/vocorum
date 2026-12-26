@@ -391,7 +391,7 @@ type MessagePage = Awaited<ReturnType<typeof api.messages>>
 const SLOW_MS = 600
 type PageAbove = { before: string; connection: number; gap: number; history: ReturnType<Store['beginHistory']>; answer: Promise<MessagePage>; got?: MessagePage; landing?: boolean }
 /** A chat's newest page, asked for with the state after a gap (askBeside). */
-type Beside = { page: Promise<MessagePage>; stop: AbortController; history: ReturnType<Store['beginHistory']>; gap: number; connection: number }
+type Beside = { page: Promise<MessagePage>; stop: AbortController; history: ReturnType<Store['beginHistory']>; replies?: Message[]; gap: number; connection: number }
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 /** How long after the hub's answer its event line may still be about to speak. */
 const SILENT_AFTER = 1000
@@ -1922,7 +1922,7 @@ class Store {
       if (!now?.list.length || now.loading || now.kept || now.initialPending || !readable(this.channel(id))) continue
       const stop = new AbortController(), page = api.messages(id, undefined, stop.signal)
       page.catch(() => {})
-      this.beside.set(id, { page, stop, history: this.beginHistory(id), gap: this.gaps, connection: this.connection })
+      this.beside.set(id, { page, stop, history: this.beginHistory(id), replies: this.data.privateReplies[id], gap: this.gaps, connection: this.connection })
     }
   }
   private dropBeside(asked = [...this.beside]) {
@@ -2050,7 +2050,8 @@ class Store {
     if (asked || read) this.withPage.set(channelId, seen)
     const stretch = read ? this.beginHistory(channelId) : undefined
     const beside = older || asked || read || (this.resuming && this.data.presencePending !== false) ? undefined : this.beside.get(channelId)
-    const ready = beside && beside.gap === this.gaps && beside.connection === this.connection && beside.history.valid() ? beside : undefined
+    // A private reply told or closed since is not in `history`: the page would undo it.
+    const ready = beside && beside.gap === this.gaps && beside.connection === this.connection && beside.history.valid() && beside.replies === this.data.privateReplies[channelId] ? beside : undefined
     if (ready) this.beside.delete(channelId)
     const history = above?.history ?? asked?.begun?.history ?? ready?.history ?? this.beginHistory(channelId)
     const gap = this.gaps, connection = this.connection, access = asked?.begun ? asked.begun.access : this.data.accessVersion
@@ -2097,10 +2098,14 @@ class Store {
       const ask = () => api.messages(channelId, before, signal, false, undefined, read)
       if (asked) signal?.addEventListener('abort', () => asked.stop.abort(), { once: true })
       if (ready) signal?.addEventListener('abort', () => ready.stop.abort(), { once: true })
-      let page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ready ? ready.page.catch(ask) : ask())
+      let sinceState = !ready
+      let page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ready ? ready.page.catch(() => { sinceState = true; return ask() }) : ask())
       // The state names a newer message, and the line has told of none: one that is not in any page, or that this page came
       // too early for. Asked for after the state, the page answers for it.
-      if (ready && snowflakeGt(through, page.messages.at(-1)?.id) && !history.changed.has(`${channelId}:${through}`)) page = await ask()
+      if (ready && snowflakeGt(through, page.messages.at(-1)?.id) && !history.changed.has(`${channelId}:${through}`)) {
+        sinceState = true
+        page = await ask()
+      }
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
       if (retired()) return
@@ -2162,7 +2167,9 @@ class Store {
           reconcileKeptPage(`${account.bot.id}:${account.me.id}`, channelId, untouched, page.messages, valid)
         }
       }
-      if (!keep || !first) this.setMessages(channelId, entered({ list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, staleFrom, readAt, through }), save)
+      // Asked for beside the state, it may be from before a change the state counts and no event tells (an import).
+      const version = sinceState ? readAt : undefined
+      if (!keep || !first) this.setMessages(channelId, entered({ list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, staleFrom, readAt: version, through }), save)
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
         // After a sleep only what was loaded when the socket closed is known to be whole:
@@ -2176,7 +2183,7 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, entered({ ...now, list, hasMore: page.hasMore && (!kept.length || (now?.hasMore ?? true)), loading: false, gaps: openGaps(list, gaps), staleFrom, early: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt, through }), save)
+        this.setMessages(channelId, entered({ ...now, list, hasMore: page.hasMore && (!kept.length || (now?.hasMore ?? true)), loading: false, gaps: openGaps(list, gaps), staleFrom, early: undefined, waiting: undefined, overdue: undefined, kept: undefined, readAt: version, through }), save)
         // What this device kept of before that page may have been edited or deleted while the app was closed, and so may
         // what came before the event line spoke, where the chat has changed since.
         const old = now?.kept || (now?.early !== undefined && now.early !== changesOf(this.data.state?.history, channelId)) ? kept.filter((m) => m.channel_id === channelId) : []
