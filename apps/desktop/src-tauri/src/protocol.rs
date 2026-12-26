@@ -279,9 +279,9 @@ fn mime(path: &str) -> &'static str {
 // "pair-code": pair_by_code finds the hub for a typed code; "pair-advanced": pair_advanced takes every part by hand (pairing.rs).
 // "hub-fresh": hub_fresh renews the connections to the hub (after a network change or a return to the front); iOS also sends vocorum:network on a path change.
 // "hub-socket": hub_socket_open/send/close bridge the hub's sockets on PATHS (sockets.rs).
-// "alerts-over": alerts_there names the alerts that stand on this device and alerts_over takes away those the page says are over; window event "vocorum:alert" after each one shown (events.rs).
+// "alerts-over": alerts_there names the alerts that stand on this device and alerts_over takes away those the page says are over; window event "vocorum:alert" after each one shown (events.rs). Not on a Mac yet.
 // "alerts": the alerts_on command says whether this device shows alerts (his choice, kept by the app, and the system's permission; lib.rs, events.rs).
-const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts", "alerts-over"];
+const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts"];
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
 // "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
@@ -315,6 +315,9 @@ const ON_DESKTOP: &[&str] = &["copy-image", "open-video", "saves", "close-waits"
 /// The feature words of the app built for `os` (std::env::consts::OS).
 fn features_on(os: &str) -> Vec<&'static str> {
   let mut words = EVERYWHERE.to_vec();
+  if os != "macos" {
+    words.push("alerts-over");
+  }
   if matches!(os, "macos" | "ios" | "windows") {
     words.extend(WITH_AN_APPROVAL_KEY);
   }
@@ -737,7 +740,8 @@ mod tests {
     was.extend(cfg!(feature = "dock").then_some("dock"));
     was.sort();
     assert_eq!(ios, was);
-    for word in ["upload-pieces", "resumed", "copy-image", "open-video", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts", "alerts-over"] {
+    assert!(features_on("windows").contains(&"alerts-over") && features_on("linux").contains(&"alerts-over") && !features_on("macos").contains(&"alerts-over"));
+    for word in ["upload-pieces", "resumed", "copy-image", "open-video", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
       for os in ["macos", "windows", "linux"] {
         assert!(features_on(os).contains(&word), "{os} lost {word}");
       }
