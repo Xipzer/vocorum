@@ -776,6 +776,11 @@ export class ClientEvents {
       if (!guildId || (data as { application_id?: string }).application_id !== this.hub.options.config.botUserId) return
       data = { guild_id: guildId, commands: await this.hub.twin.getRegisteredCommands({ guildId }) } as Data
     }
+    // How many of it there are now: an app can say that of a page of messages that was on its way, where "one more" could count twice.
+    if (event === 'MESSAGE_REACTION_ADD' || event === 'MESSAGE_REACTION_REMOVE') {
+      const { message_id: messageId, emoji } = data as { message_id?: string; emoji?: { name?: string } }
+      if (messageId && emoji?.name) data = { ...data, count: await this.hub.twin.prisma.reaction.count({ where: { messageId, emoji: emoji.name } }) } as Data
+    }
     if (event === 'MESSAGE_UPDATE' && data.id && this.hub.boards.carriers([data.id]).has(data.id)) data = { ...data, board_carrier: true }
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = (await this.hub.boards.withoutCarriers([{ ...data, id: data.id, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }]))[0]!
     // A DM's deletion says what its list line shows now; only its two sides hear it.

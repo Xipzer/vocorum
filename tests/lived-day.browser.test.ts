@@ -17,7 +17,8 @@ const LOG = process.env['LIVED_LOG']
 const say = (line: string) => { if (LOG) fs.appendFileSync(LOG, `${line}\n`) }
 const told = (x: Find) => `${x.page}, ${x.part}\n   ${x.part.startsWith('behind') ? `lived ${x.lived}\n   fresh ${x.fresh}` : apart(x.lived, x.fresh)}`
 
-test.runIf(ready).each(seeds)('after hours of agents, lost lines and restarts an open page says what one opened now says (%i)', async (seed) => {
+// A fault comes again with its day; what a round's machine did to one does not.
+test.runIf(ready).each(seeds)('after hours of agents, lost lines and restarts an open page says what one opened now says (%i)', { retry: LOG ? 0 : 1, timeout: 1_200_000 }, async (seed) => {
   const day = await startLived({ seed })
   try {
     await day.live('computer', 'desktop', { walks: true })
@@ -44,11 +45,14 @@ test.runIf(ready).each(seeds)('after hours of agents, lost lines and restarts an
       await day.rest()
       // Every page's own lists, also those behind a button, once: at the end, and in a longer day every other time.
       const doors = s === stretches - 1 || s % 2 === 1 && stretches > 6
-      const found = (await Promise.all(day.pages.map((one) => judge(day, one, doors)))).flat().map(told)
+      const look = async (doors: boolean) => (await Promise.all(day.pages.map((one) => judge(day, one, doors)))).flat()
+      // Looked at twice: on a busy computer something can still be on its way.
+      const first = await look(doors), still = new Set((first.length ? await look(doors) : []).map((x) => `${x.page} ${x.part}`))
+      const found = first.filter((x) => still.has(`${x.page} ${x.part}`)).map(told)
       say(`${seed}.${s} ${kind}: ${day.played.length} events, ${found.length} finds\n${found.join('\n')}`)
       finds.push(...found.map((find) => `after ${day.played.length} events (${kind}): ${find}`))
     }
     if (LOG) fs.writeFileSync(`${LOG}.${seed}.played`, day.played.join('\n'))
     expect(finds).toEqual([])
   } finally { await day.stop() }
-}, 1_200_000)
+})

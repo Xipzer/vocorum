@@ -227,6 +227,9 @@ async function behind(p: Page, [where, button, tab]: (typeof DOORS)[number]) {
     const open = [...document.querySelectorAll('.app > :not(nav, .chat, .skip-link), body > :not(#root, script, style)')]
     return open.flatMap((at) => [...at.querySelectorAll('*')]).flatMap((el) => {
       if (!el.checkVisibility() || el.closest('svg')) return []
+      // Read as it comes near: what is out of sight waits on both.
+      const box = el.getBoundingClientRect()
+      if (box.top > innerHeight || box.bottom < 0) return []
       const own = clocks([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ')), label = clocks(el.getAttribute('aria-label') ?? '')
       const row = pieces(el.closest('li, .message, [data-nav], [data-id], a, button')).slice(0, 60)
       return own || label ? [`${label && `[${label}] `}${own}   (in: ${row})`] : []
@@ -320,8 +323,10 @@ export async function judge(day: Day, one: Lived, doors = false): Promise<Find[]
       // One after the other: opening one can mark something as read for both.
       const a = await behind(one.p, door), b = await behind(fresh, door)
       if (!a || !b || a.join('\n') === b.join('\n')) continue
-      const only = (x: string[], y: string[]) => { const left = [...y]; return x.filter((l) => { const i = left.indexOf(l); if (i >= 0) left.splice(i, 1); return i < 0 }).slice(0, 12).join('\n           ') || '(the same lines)' }
-      finds.push({ page: one.name, chat: one.chat, part: `behind ${nameOf(door)}`, lived: `\n           ${only(a, b)}`, fresh: `\n           ${only(b, a)}` })
+      const only = (x: string[], y: string[]) => { const left = [...y]; return x.filter((l) => { const i = left.indexOf(l); if (i >= 0) left.splice(i, 1); return i < 0 }).slice(0, 12).join('\n           ') }
+      // The same lines, in another order: the first places that differ.
+      const moved = (x: string[], y: string[]) => x.map((l, i) => (l === y[i] ? '' : `${i}: ${l}`)).filter(Boolean).slice(0, 12).join('\n           ')
+      finds.push({ page: one.name, chat: one.chat, part: `behind ${nameOf(door)}`, lived: `\n           ${only(a, b) || moved(a, b)}`, fresh: `\n           ${only(b, a) || moved(b, a)}` })
     }
     return finds
   } finally { await fresh.context().close() }

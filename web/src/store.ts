@@ -1739,11 +1739,11 @@ class Store {
 
   // Remember changes only for the lifetime of the history request they
   // can overtake. A page may include a starter from its parent channel.
-  private readingHistory = new Set<{ channel: string; parent?: string | null; changed: Map<string, Message | null> }>()
+  private readingHistory = new Set<{ channel: string; parent?: string | null; changed: LiveChanges }>()
   private beginHistory(channel: string) {
     const { pendingAccess, accessVersion } = this.data
     const scope = this.channel(channel)
-    const read = { channel, parent: scope && THREAD_TYPES.has(scope.type) ? scope.parent_id : undefined, changed: new Map<string, Message | null>() }
+    const read = { channel, parent: scope && THREAD_TYPES.has(scope.type) ? scope.parent_id : undefined, changed: new LiveChanges() }
     this.readingHistory.add(read)
     return {
       changed: read.changed,
@@ -1772,7 +1772,7 @@ class Store {
 
   // Only a page that still owns its read may confirm a send. Match the hub's
   // rows before mixing in the cache, live arrivals or the rest of the window.
-  private acceptHistory(channelId: string, messages: Message[], current: ChannelMessages | undefined, changed: Map<string, Message | null>) {
+  private acceptHistory(channelId: string, messages: Message[], current: ChannelMessages | undefined, changed: LiveChanges) {
     const viewer = this.data.state?.me.id
     const previous = new Map<string, Message>()
     for (const m of current?.list ?? []) if (m.inbox || m.edited_timestamp || changed.size) previous.set(m.id, m)
@@ -1788,6 +1788,10 @@ class Store {
           !unfinished(newest) && !newest.private_reply && !newest.board_carrier && !row.board_carrier && !row.private_reply) {
         rows.push(this.receipts.row(viewer, newest, row))
       } else rows.push(row)
+    }
+    for (const [id, news] of changed.reactions) {
+      const at = rows.findIndex((m) => m.id === id)
+      if (at >= 0) rows[at] = reactedTo(rows[at]!, news)
     }
     const latest = current?.list ?? []
     const received = new Map<string, Message>()
@@ -2427,7 +2431,7 @@ class Store {
     return true
   }
   // The stretch round `id` in its place among what is here, with only the holes that remain. Nothing: it adds no message.
-  private withStretch(channelId: string, page: ChannelMessages, id: string, newer: Stretch, older: Stretch, changed: Map<string, Message | null>, deleted?: ReadonlySet<string>) {
+  private withStretch(channelId: string, page: ChannelMessages, id: string, newer: Stretch, older: Stretch, changed: LiveChanges, deleted?: ReadonlySet<string>) {
     const gap = page.gaps?.find(g => !snowflakeGt(g.after, id) && snowflakeGt(g.before, id))
     const before = gap?.before ?? page.list[0]?.id
     if (!before || !snowflakeGt(before, id)) return
@@ -2775,7 +2779,10 @@ class Store {
         if (grant !== this.data.accessVersion || (this.data.seen[channelId] ?? '0') !== after) return
         // A newer mention may already have landed while the count was in flight.
         if (before !== this.data.mentions[channelId]) return this.askMentions(channelId, after)
-        this.setMentions(channelId, mentions.filter((m) => !m.read).length)
+        const unread = mentions.filter((m) => !m.read).map((m) => m.message.id)
+        this.setMentions(channelId, unread.length)
+        // One of them may still be on its way over the event line: it is in this count.
+        this.justCounted = new Set([...this.justCounted, ...unread])
       },
       () => { if (this.asking.get(channelId) === read) this.asking.delete(channelId) },
     )
@@ -3206,7 +3213,9 @@ class Store {
     // The hub's newest at its answer; a message heard since is newer, and stays.
     const shown = this.previews.get(channel.id)
     if (last_message !== undefined && (!shown || (last_message && !snowflakeGt(shown.id, last_message.id)))) this.previews.set(channel.id, last_message)
-    if ('last_message_id' in heard) {
+    // The same for its last one: a new name can carry the last message from before the one heard since, or from before the
+    // state it is told again after. One that goes says so itself (MESSAGE_DELETE).
+    if ('last_message_id' in heard && !(held && snowflakeGt(this.last(channel.id), last_message_id ?? undefined))) {
       if (last_message_id !== this.last(channel.id) || last_author_id) this.writers.set(channel.id, last_message_id ? last_author_id : null)
       this.newest.set(channel.id, last_message_id || null)
     }
@@ -3649,7 +3658,8 @@ class Store {
           this.setSeen(id, at)
           // Marked unread, here or on another device: the mentions after it count again.
           if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
-        } else if (at && snowflakeGt(at, this.data.seen[id])) {
+        // Said again after a state that came later: the count that came with that is from before it.
+        } else if (at && (snowflakeGt(at, this.data.seen[id]) || (replay && at === this.data.seen[id]))) {
           this.setSeen(id, at)
           // Read on another device, message by message: without mentions here there is nothing to draw for it (markSeen).
           if (!this.data.mentions[id]) break
@@ -3750,22 +3760,12 @@ class Store {
         break
       case 'MESSAGE_REACTION_ADD':
       case 'MESSAGE_REACTION_REMOVE': {
-        const add = t === 'MESSAGE_REACTION_ADD'
-        const me = d.user_id === this.data.state?.me.id
-        const update = (list: Message[]) =>
-          list.map((m) => {
-            if (m.id !== d.message_id) return m
-            const reactions = [...(m.reactions_summary ?? [])]
-            const index = reactions.findIndex((r) => r.emoji === d.emoji.name)
-            const current = index >= 0 ? reactions[index]! : { emoji: d.emoji.name as string, count: 0, me: false }
-            if (me && current.me === add) return m
-            const next = { ...current, count: current.count + (add ? 1 : -1), me: me ? add : current.me }
-            if (index >= 0) reactions[index] = next
-            else reactions.push(next)
-            return { ...m, reactions_summary: reactions.filter((r) => r.count > 0) }
-          })
+        const news: ReactionNews = { emoji: d.emoji.name, add: t === 'MESSAGE_REACTION_ADD', me: d.user_id === this.data.state?.me.id, count: d.count }
+        const update = (list: Message[]) => list.map((m) => (m.id === d.message_id ? reactedTo(m, news) : m))
         for (const [channelId] of Object.entries(this.data.messages)) this.patchMessages(channelId, update)
         for (const page of [...this.above.values()].flat()) if (page.got) page.got.messages = update(page.got.messages)
+        // A page of the chat on its way can be from before it. How many there are now can be said of it again; one more could not.
+        if (news.count !== undefined) for (const { changed } of this.readingHistory) changed.reactions.push([d.message_id, news])
         break
       }
       case 'THREAD_CREATE':
@@ -3802,6 +3802,8 @@ class Store {
           ...(state.forms?.some(f => f.thread_id === d.id) && { forms: state.forms.filter(f => f.thread_id !== d.id) }),
         } })
         if (this.data.sessions[d.id]) this.updateSession(d.id)
+        this.setMentions(d.id, 0)
+        this.forgetSaved((id) => id !== d.id)
         this.newest.set(d.id, null)
         this.writers.set(d.id, null)
         break
@@ -4818,6 +4820,23 @@ function memberMachines(machines: MachineSummary[], sessions: Data['sessions']):
   }
   // First visible thread on another machine since the snapshot.
   return rows.concat([...totals.values()])
+}
+
+type ReactionNews = { emoji: string; add: boolean; me: boolean; /** How many there are now; a hub of before does not say. */ count?: number }
+/** The message once a reaction came or went. */
+function reactedTo(m: Message, { emoji, add, me, count }: ReactionNews): Message {
+  const reactions = [...(m.reactions_summary ?? [])]
+  const index = reactions.findIndex((r) => r.emoji === emoji)
+  const current = index >= 0 ? reactions[index]! : { emoji, count: 0, me: false }
+  if (me && current.me === add && (count === undefined || count === current.count)) return m
+  const next = { ...current, count: count ?? current.count + (add ? 1 : -1), me: me ? add : current.me }
+  if (index >= 0) reactions[index] = next
+  else reactions.push(next)
+  return { ...m, reactions_summary: reactions.filter((r) => r.count > 0) }
+}
+/** What happened to messages while a page of them was on its way: the later row, or null for one that went. */
+class LiveChanges extends Map<string, Message | null> {
+  reactions: Array<[id: string, news: ReactionNews]> = []
 }
 
 // Counts over every session and every mention, which the rail, the inbox button and the open chat

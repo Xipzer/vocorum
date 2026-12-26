@@ -101,7 +101,9 @@ export function when(iso: string) {
 
 export function useWhere() {
   const state = useStore((d) => d.state)
-  return (channel: FoundChannel) => {
+  return (found: FoundChannel) => {
+    // A found or saved message carries the name its chat had then.
+    const channel = store.channel(found.id) ?? found
     const parent = channel.parent_id ? state?.channels.find((c) => c.id === channel.parent_id) : undefined
     const name = plain(channel.name ?? '')
     return parent && parent.type !== 4 ? `#${parent.name} › ${name}` : `#${name}`

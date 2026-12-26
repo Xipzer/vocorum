@@ -2,7 +2,7 @@
 // its message is deleted, or an edit puts the name in or takes it out. And the dot for new pins is still there when the
 // page is opened again.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
+import type { Page, WebSocketRoute } from 'playwright-core'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice } from './helpers.ts'
 
@@ -16,6 +16,12 @@ test.runIf(ready)('a mention that is deleted, edited in or edited out is counted
   const at = await f.demo.kimaki.threads.create({ name: 'Harbour lamps' })
   await at.send('The lamps are lit.')
   const p = await f.page('desktop')
+  // What the hub says over the event line, held back by this much.
+  let late = 0
+  await p.routeWebSocket(/./, (page) => {
+    const hub = page.connectToServer()
+    hub.onMessage((m) => (late ? void setTimeout(() => page.send(m), late) : page.send(m)))
+  })
   let asked = 0
   p.on('request', (r) => { if (r.url().includes('/client/inbox')) asked++ })
   await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -31,9 +37,29 @@ test.runIf(ready)('a mention that is deleted, edited in or edited out is counted
   await (await pairedDevice(f.hub, 'elsewhere')).json(`/client/channels/${at.id}/messages/bulk-delete`, { method: 'POST', json: { message_ids: [two.id, three.id] } })
   await badge(p, at.id).waitFor({ state: 'detached' })
 
+  // Counted in the hub's answer already, and told late over the event line: once, not twice.
+  const four = await at.send(`${me} the buoy?`)
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+  let five = false
+  await p.route('**/client/inbox?*', async (route) => { if (!five) { five = true; await at.send(`${me} and the bell?`) } await route.continue() })
+  late = 1500
+  await four.delete()
+  await expect.poll(() => five, { timeout: 5000 }).toBe(true)
+  await p.waitForTimeout(2500)
+  expect(await badge(p, at.id).textContent()).toBe('1')
+  late = 0
+
+  // A thread that is deleted takes its mentions along.
+  const gone = await f.demo.kimaki.threads.create({ name: 'Old quay' })
+  await gone.send(`${me} still here?`)
+  await badge(p, gone.id).getByText('1', { exact: true }).waitFor()
+  const inAll = () => p.locator('.rail-badge').first().textContent().then(Number), was = await inAll()
+  await gone.delete()
+  await expect.poll(inAll).toBe(was - 1)
+
   // An answer that grows as it is written, in a chat that has a mention: not one question for each edit.
   await at.send(`${me} look here`)
-  await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+  await badge(p, at.id).getByText('2', { exact: true }).waitFor()
   const growing = await at.send('Tide'), before = asked
   for (let i = 0; i < 6; i++) await growing.edit(`Tide ${'in and out '.repeat(i + 1)}`)
   await p.locator(`.channel-list [data-nav="${at.id}"]`).click()
@@ -60,3 +86,89 @@ test.runIf(ready)('the dot for new pins outlasts the page, until the pins are lo
   await expect.poll(() => pins.getAttribute('aria-description')).toBeNull()
   await p.context().close()
 }, 60_000)
+
+test.runIf(ready)('a saved message names its chat as it is called now, and goes with it', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour bells' })
+  const m = await at.send('Two strokes at noon.')
+  await (await pairedDevice(f.hub, 'saver')).json(`/client/bookmarks/${at.id}/${m.id}`, { method: 'PUT' })
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.getByRole('button', { name: /^Inbox/ }).first().click()
+  await p.getByRole('tab', { name: 'Bookmarks' }).click()
+  const list = p.locator('.reminder-row')
+  await list.getByText('Harbour bells').waitFor()
+  await at.setName('Bells of the old pier')
+  await list.getByText('Bells of the old pier').waitFor()
+  await list.getByText('Harbour bells').waitFor({ state: 'detached' })
+  await at.delete()
+  await list.getByText('Two strokes at noon.').waitFor({ state: 'detached' })
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('a chat read elsewhere while a state is on its way keeps no mention that came with it', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour keys' }), beside = await f.demo.kimaki.threads.create({ name: 'Harbour doors' })
+  await at.send(`<@${f.owner}> which key first?`)
+  await beside.send(`<@${f.owner}> which door?`)
+  const p = await f.page('desktop'), lines = new Set<WebSocketRoute>(), other = await pairedDevice(f.hub, 'reader')
+  await p.routeWebSocket('**/client/events', (page) => { page.connectToServer(); lines.add(page) })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+  let held = 0
+  await p.route('**/client/state*', async (route) => { held++; const response = await route.fetch(); await p.waitForTimeout(2500); await route.fulfill({ response }) })
+  for (const line of lines) await line.close({ code: 1001 })
+  await expect.poll(() => held).toBeGreaterThan(0)
+  await p.waitForTimeout(500)
+  await other.json('/client/mentions/dismiss', { method: 'POST', json: { channel_id: beside.id } })
+  const last = await at.send('The left one.')
+  await other.json('/client/read', { method: 'PUT', json: { read: { [at.id]: last.id } } })
+  await badge(p, at.id).waitFor({ state: 'detached', timeout: 1500 })
+  await p.waitForTimeout(3500)
+  expect(await badge(p, at.id).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('a reaction that comes while the chat is on its way is there, and once', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour boats' })
+  const before = await at.send('The red boat is in.'), after = await at.send('The blue boat is in.')
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.route(`**/client/channels/${at.id}/messages*`, async (route) => {
+    await before.react('👍')
+    const response = await route.fetch()
+    await after.react('🎉')
+    await p.waitForTimeout(1200)
+    await route.fulfill({ response })
+  })
+  await p.locator(`.channel-list [data-nav="${at.id}"]`).click()
+  const says = (m: { id: string }) => p.locator(`#m-${m.id} .reaction:not(.add)`).allTextContents()
+  await p.getByText('The blue boat is in.').first().waitFor()
+  await expect.poll(async () => [await says(before), await says(after)]).toEqual([['1'], ['1']])
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('a new name told late does not bring back the last message of before', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour nets' }), first = await at.send('The nets are dry.')
+  const other = await pairedDevice(f.hub, 'mender')
+  await other.json('/client/read', { method: 'PUT', json: { read: { [at.id]: first.id } } })
+  const p = await f.page('desktop')
+  // The name was read before the message that came at the same time, and is told after it.
+  await p.routeWebSocket('**/client/events', (page) => {
+    const hub = page.connectToServer()
+    hub.onMessage((said) => {
+      const frame = JSON.parse(String(said)) as { t: string; d: { id?: string; last_message_id?: string } }
+      if (frame.t === 'THREAD_UPDATE' && frame.d.id === at.id) frame.d.last_message_id = first.id
+      page.send(JSON.stringify(frame))
+    })
+  })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  const row = p.locator(`.channel-list [data-nav="${at.id}"]`)
+  await row.waitFor()
+  await at.send('Two of them are torn.')
+  await expect.poll(async () => await row.getAttribute('aria-description') ?? '').toContain('Unread messages')
+  await at.setName('Nets of the old pier')
+  await row.getByText('Nets of the old pier').waitFor()
+  await p.waitForTimeout(500)
+  expect(await row.getAttribute('aria-description') ?? '').toContain('Unread messages')
+  await p.context().close()
+}, 60_000)
+

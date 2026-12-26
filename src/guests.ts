@@ -593,8 +593,8 @@ export const GUEST_EVENTS: Readonly<Record<string, Said>> = {
   MESSAGE_CREATE(userId, d) { return this.events.message(userId, d) },
   MESSAGE_UPDATE(userId, d) { return this.events.message(userId, d) },
   MESSAGE_DELETE(userId, d) { return this.events.aboutMessage(['id', 'channel_id', 'guild_id'], 'id')(userId, d) },
-  MESSAGE_REACTION_ADD(userId, d) { return this.events.aboutMessage(['message_id', 'channel_id', 'guild_id', 'user_id', 'emoji'], 'message_id')(userId, d) },
-  MESSAGE_REACTION_REMOVE(userId, d) { return this.events.aboutMessage(['message_id', 'channel_id', 'guild_id', 'user_id', 'emoji'], 'message_id')(userId, d) },
+  MESSAGE_REACTION_ADD(userId, d) { return this.events.aboutMessage(['message_id', 'channel_id', 'guild_id', 'user_id', 'emoji', 'count'], 'message_id')(userId, d) },
+  MESSAGE_REACTION_REMOVE(userId, d) { return this.events.aboutMessage(['message_id', 'channel_id', 'guild_id', 'user_id', 'emoji', 'count'], 'message_id')(userId, d) },
   TYPING_START(userId, d) { return this.events.typing(userId, d) },
   // Where they stand.
   THREAD_UPDATE(userId, d) { return this.events.row(userId, d) },
