@@ -908,12 +908,20 @@ const previewOf = (src: string) => ({ file: src.split('?')[0], width: Number(/[?
 
 // A picture not yet loaded is marked until it is, so the stylesheet can fade it in. One already
 // there (from the cache) is never marked: it is simply shown.
-function fadeIn(img: HTMLImageElement | null) {
+// Nor is one that came at once, from the same place: the browser says only in its next frame that it had it.
+const AT_ONCE = 100
+function fadeIn(img: HTMLImageElement | null, asked: () => number) {
   // Before visibility and sizing run, a sourceless img reports complete. Hide it from
   // its first paint so setting src cannot start a backwards transition from opaque.
   if (!img || (img.hasAttribute('src') && img.complete) || 'loading' in img.dataset) return
   img.dataset['loading'] = ''
-  const done = () => delete img.dataset['loading']
+  const done = () => {
+    if (performance.now() - asked() < AT_ONCE) {
+      img.style.transition = 'none'
+      requestAnimationFrame(() => requestAnimationFrame(() => img.style.removeProperty('transition')))
+    }
+    delete img.dataset['loading']
+  }
   img.addEventListener('load', done, { once: true })
   img.addEventListener('error', done, { once: true })
 }
@@ -1116,7 +1124,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
   useLayoutEffect(() => {
     const img = ref.current!, id = attachmentId(url)
     // The hub's address of what it shows, also when that is the device's own copy (kept-previews.ts).
-    let blob = '', wanted = '', reading = '', tried = ''
+    let blob = '', wanted = '', reading = '', tried = '', since = performance.now()
     const letGo = () => { if (blob) URL.revokeObjectURL(blob); blob = '' }
     const keep = (src: string) => { if (id) keepPreview(id, ...copyOf(id, src, img.clientWidth)) }
     const fromDevice = (src: string) => (reading = src, readPreview(id!)).then((kept) => {
@@ -1127,6 +1135,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
       img.src = kept ? `${kept}#${src}` : src
     })
     const draw = (src: string) => {
+      if (wanted !== src) since = performance.now()
       wanted = src
       tried = ''
       if (id && standsIn(id, src)) return void fromDevice(src)
@@ -1184,7 +1193,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
         keep(src)
       }, () => { /* the file's stays */ })
     }
-    fadeIn(img)
+    fadeIn(img, () => since)
     if (intrinsic) {
       if (sentPicture(url)) show(previewUrl(url, width, 550))
       else draw(previewUrl(url, width, 550))
@@ -1201,7 +1210,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
       // The same picture, drawn smaller: the copy it has does. Drawn larger: that copy stays until the sharper one is there.
       if (had?.file === next.file && had!.width >= next.width) return
       show(src)
-      if (had?.file !== next.file) fadeIn(img)
+      if (had?.file !== next.file) fadeIn(img, () => since)
     })
     const unwatch = watch(img, visible => {
       if (visible) resize.observe(img)
