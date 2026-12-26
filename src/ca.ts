@@ -52,7 +52,8 @@ export async function covers(certFile: string, names: string[], ips: string[]) {
 // program after another, and nobody reached the hub by its private address until the last had ended.
 const constraints = new Map<string, Promise<string>>()
 async function nameConstraints(certFile: string) {
-  const pem = await fs.promises.readFile(certFile, 'utf8')
+  // At once: waiting for this small file, five times over, let the whole start go first, and all that comes back with it.
+  const pem = fs.readFileSync(certFile, 'utf8')
   const known = constraints.get(pem)
   if (known) return known
   const read = run(['x509', '-noout', '-text', '-in', certFile])

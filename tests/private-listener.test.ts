@@ -85,9 +85,10 @@ test('prepared ahead, the private address opens at once, however much else a sta
   const ahead = listener(dir)
   ahead.prepareAhead()
   await new Promise((resolve) => setTimeout(resolve, 500))
-  const [now, before] = [await turns(ahead), await turns(listener(dir))]
-  expect(now).toBeLessThan(2)
-  expect(before).toBeGreaterThan(now + 1)
+  expect(await turns(ahead)).toBe(0)
+  // Nor does the look itself wait for anything but openssl, once for each certificate: in a start that is busy throughout,
+  // a look that waits for its files is not done when the address is to open.
+  expect(await turns(listener(dir))).toBe(0)
   fs.writeFileSync(caFiles(dir).caCert, 'no certificate')
   const broken = listener(dir)
   broken.prepareAhead()
