@@ -10,7 +10,7 @@
 import { Readable } from 'node:stream'
 import { finished } from 'node:stream/promises'
 import { HttpError } from './auth.ts'
-import type { Spoken } from './upload-parts.ts'
+import { spokenAs, type Spoken } from './upload-parts.ts'
 
 const HEAD_MOST = 1e6
 const MOST = 100
@@ -33,8 +33,8 @@ function headOf(text: string) {
   const { messages, files } = head as { messages: unknown[]; files: unknown[] }
   if (messages.length > MOST || files.length > MOST) throw bad('Too much at once')
   if (!messages.every((m): m is Body & { channel_id: string } => isObject(m) && typeof m['channel_id'] === 'string')) throw bad('A message has no channel_id')
-  if (!files.every((f): f is LeftFile => isObject(f) && typeof f['key'] === 'string' && typeof f['size'] === 'number' && typeof f['filename'] === 'string' && typeof f['type'] === 'string')) throw bad('A file has no key, size, filename or type')
-  return { messages, files }
+  if (!files.every((f): f is LeftFile => isObject(f) && typeof f['key'] === 'string' && Number.isSafeInteger(f['size']) && f['size'] as number >= 0 && typeof f['filename'] === 'string' && typeof f['type'] === 'string')) throw bad('A file has no key, size, filename or type')
+  return { messages, files: files.map(({ key, size, filename, type, voice }) => ({ key, size, filename, type, ...(isObject(voice) && { voice: spokenAs(voice['durationSecs'], voice['waveform']) }) })) }
 }
 
 /** What became of each message, in their order; a refused one does not hold the next one back, and neither does a file. */

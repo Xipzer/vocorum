@@ -36,7 +36,7 @@ import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowf
 import { channelToAPI, deleteRevision, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
-import type { Spoken } from './upload-parts.ts'
+import { spokenAs, type Spoken } from './upload-parts.ts'
 import { ATTEMPTS_FEATURE, attemptOf } from './attempts.ts'
 import { COPY_TYPE, type VideoCopy } from './video-copies.ts'
 import { hasCopy } from './mirror-files.ts'
@@ -183,10 +183,7 @@ const namedFile = (req: http.IncomingMessage) => {
   return { filename, type: String(req.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream' }
 }
 // What an upload says of the voice note it is: its length and its loudness.
-const spokenOf = (voice: unknown, secs: unknown, wave: unknown): Spoken | undefined => voice !== '1' ? undefined : {
-  durationSecs: Number.isFinite(Number(secs)) && Number(secs) > 0 ? Number(secs) : null,
-  waveform: typeof wave === 'string' && /^[A-Za-z0-9+/=]{0,400}$/.test(wave) ? wave : null,
-}
+const spokenOf = (voice: unknown, secs: unknown, wave: unknown): Spoken | undefined => voice === '1' ? spokenAs(secs, wave) : undefined
 const uploaded = (saved: AttachmentRow & { url: string }) => ({ id: saved.id, filename: saved.filename, size: saved.size, content_type: saved.contentType, url: saved.url, width: saved.width, height: saved.height })
 
 const badDelivery = (): never => {

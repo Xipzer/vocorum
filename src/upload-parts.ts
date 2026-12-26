@@ -23,6 +23,10 @@ const CONVERT_MOST = 100e6
 
 /** What a voice note says of itself: such an upload becomes what Discord's are (attachments.ts `toOggOpus`). */
 export type Spoken = { durationSecs: number | null; waveform: string | null }
+export const spokenAs = (secs: unknown, wave: unknown): Spoken => ({
+  durationSecs: Number.isFinite(Number(secs)) && Number(secs) > 0 ? Number(secs) : null,
+  waveform: typeof wave === 'string' && /^[A-Za-z0-9+/=]{0,400}$/.test(wave) ? wave : null,
+})
 // `made`: the file it became, beside the bytes that came (`<id>.made`), until it is in its place.
 type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string; named?: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
 

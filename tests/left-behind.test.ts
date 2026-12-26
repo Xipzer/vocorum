@@ -1,5 +1,7 @@
 // He sent with no line and put the phone away: iOS brings all of it in one request (src/left-behind.ts), once or many times.
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -108,4 +110,15 @@ test('what is not such a request is refused, and says so', async () => {
   }
   const stranger = await fetch(`${t.origin()}/client/left-behind`, { method: 'POST' })
   expect([401, 403]).toContain(stranger.status)
+})
+
+test('a file of a length that is none is refused at once, and what a note says of itself is what a note can say', async () => {
+  for (const size of [1.5, -1, 1e300]) {
+    const said = await bring(body({ messages: [], files: [{ ...file('left-odd-1', second), size }] }, second))
+    expect([said.status, said.error]).toEqual([400, expect.stringContaining('A file has no')])
+  }
+  const note = file('left-odd-2', second)
+  expect((await bring(body({ messages: [], files: [{ ...note, type: 'audio/webm', voice: { durationSecs: 'long', waveform: ['x'], more: 1 } }] }, second))).status).toBe(200)
+  const about = fs.readdirSync(t.hub.attachments.parts['dir']).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(t.hub.attachments.parts['dir'], f), 'utf8'))).find((a) => a.key === note.key)
+  expect(about.voice).toEqual({ durationSecs: null, waveform: null })
 })
