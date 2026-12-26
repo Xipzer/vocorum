@@ -1,5 +1,5 @@
 // Hold in a voice room (src/voice.ts): a bot there with its own user tells one person his sentence so far, and that
-// person's hold is told to the bots in his room alone. A talk with a thread's agent has its own (talk-post.test.ts).
+// person's hold is told to the bots in his room alone. It may ask how the names in what it heard are spelled. A talk with a thread's agent has its own (talk-post.test.ts).
 
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
@@ -173,4 +173,20 @@ test('a talk\'s hold is the Talk bot\'s alone; a call between two people has non
   await settled()
   expect(call.told).toEqual([])
   expect(Object.values(bots).flatMap((bot) => bot.holds)).toEqual([])
+})
+
+test('a bot in the room has the names of what it heard spelled as they are here, for who is in it with the bot', async () => {
+  await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'quillbrook-press', type: 0 } })
+  const ask = async (bot: Bot, body: Record<string, unknown>) => {
+    const answer = await fetch(`${t.hub.localUrl}/hub/voice-names`, { method: 'POST', headers: { authorization: `Bot ${bot.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return answer.ok ? ((await answer.json()) as { text: string }).text : answer.status
+  }
+  const heard = { channel_id: room, user_id: me, text: 'Is kwill brook press done yet?' }
+  await put(bots.helper, room)
+  expect(await ask(bots.helper, heard)).toBe(403)
+  await join(owner, room)
+  expect(await ask(bots.helper, heard)).toBe('Is quillbrook-press done yet?')
+  expect(await ask(bots.neighbour, heard)).toBe(403)
+  expect(await ask(bots.helper, { ...heard, user_id: sam.userId })).toBe(403)
+  expect(await ask(bots.helper, { ...heard, text: undefined })).toBe(400)
 })

@@ -3,6 +3,7 @@
 //
 //   a computer's agent wrote a voice note out ─▶ POST /hub/voice-names { message_id, text } ─▶ { text }
 //   the Talk bot posts what was said          ─▶ talk-post.ts
+//   a bot in a voice channel heard somebody   ─▶ POST /hub/voice-names { channel_id, user_id, text } ─▶ { text }
 //
 // What is written stands in the chat for all who read it, so a name is here only if every one of them may see it,
 // the agent that works there as well.
@@ -16,6 +17,7 @@ import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { namesBySound, spellNamesInTurns } from './names-by-sound.ts'
 import { machineLabel } from './shown-name.ts'
+import { botTokenKey } from './store.ts'
 
 const MOST = 200
 const KEPT_MS = 60_000
@@ -53,8 +55,14 @@ export async function spelledFor(hub: Hub, who: Who, text: string): Promise<stri
 
 export async function handleVoiceNames(hub: Hub, req: http.IncomingMessage, machine: string): Promise<{ text: string }> {
   if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
-  const { message_id: id, text } = await readJson(req)
-  if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || typeof text !== 'string' || text.length > LONGEST) throw new HttpError(400, 'message_id and text are required')
+  const { message_id: id, channel_id: channelId, user_id: userId, text } = await readJson(req)
+  if (id === undefined && typeof channelId === 'string' && typeof userId === 'string' && typeof text === 'string' && text.length <= LONGEST) {
+    // It hears him there already.
+    const hears = hub.botTokensIn(channelId).has(botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, '')))
+    if (!hears || !hub.voice.peopleIn(channelId).some((p) => p.user_id === userId)) throw new HttpError(403, 'Only a bot in this voice channel hears what is said there')
+    return { text: await spelledFor(hub, { channelId, userId }, text) }
+  }
+  if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || typeof text !== 'string' || text.length > LONGEST) throw new HttpError(400, 'text is required, with message_id, or channel_id and user_id')
   const note = await hub.twin.prisma.message.findUnique({ where: { id }, select: { authorId: true, channelId: true, flags: true, channel: { select: { guildId: true } } } })
   if (!note?.channel.guildId || !(note.flags & MessageFlags.IsVoiceMessage) || !(await hub.machineInGuild(machine, note.channel.guildId))) throw new HttpError(404, 'Unknown voice note')
   return { text: await spelledFor(hub, { channelId: note.channelId, userId: note.authorId }, text) }
