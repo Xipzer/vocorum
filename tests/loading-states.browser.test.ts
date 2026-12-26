@@ -162,7 +162,8 @@ test.skipIf(!behaviour)('phone: a chat page\u2019s Members and Links wait as out
     await search.free()
     await p.locator('.find-row').waitFor()
     search.hold()
-    await tab('Members').tap()
+    // An agent's thread: its people stand under the agent.
+    await tab('Agent').tap()
     await member.waitFor()
     expect(await wait.count()).toBe(0)
     await tab('Links').tap()
