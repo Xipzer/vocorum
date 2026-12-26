@@ -229,6 +229,8 @@ test('a chat begun only to ask another one is not the one he means: the other is
   expect(await sure()).toHaveLength(2)
   await t.hub.threadReading.wrote(errand, wall, true)
   expect(await sure()).toEqual([wall])
+  // Named in full it is the one he means, whatever it was begun for.
+  expect(((await find(desk, 'the Climbing Wall Height thread', from)).body.threads as Array<{ id: string; sure: boolean }>).filter((one) => one.sure).map((one) => one.id)).toEqual([errand])
   // One that has worked for a while before it asks is no such chat.
   await t.hub.store.db.execute({ sql: 'UPDATE thread_sends SET at = at + ? WHERE by = ?', args: [60 * 60_000, errand] })
   expect(await sure()).toHaveLength(2)

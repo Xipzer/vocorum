@@ -564,10 +564,9 @@ export class ThreadReading {
       const unasked = !(await this.may(asking, thread, 'drive')), read_by = unasked ? [] : await this.readThere(asking, thread)
       rows.push({ ...this.about(thread, project(thread.parentId), false), sure, ...(unasked && { unasked: true }), ...(read_by.length > 0 && { read_by: read_by.map((one) => one.name) }), ...(last && { last: { at: last.timestamp.toISOString(), text: String(covered({ text: last.content.slice(0, 2000) })?.['text'] ?? '').slice(0, 200) } }) })
     }
-    // A chat he began only to have one of the others asked is called after it: he means the other.
+    // A chat he began only to have another asked is called after it: where both fit, he means the other.
     for (const row of rows.filter((one) => one.sure)) {
-      const other = rows.find((one) => one.id === errands.get(row.id))
-      if (other) [row.sure, other.sure] = [false, true]
+      if (rows.find((one) => one.id === errands.get(row.id))?.sure) row.sure = false
     }
     // Of namesakes he means the one that is alive.
     const newest = Math.max(...rows.filter((row) => row.sure).map((row) => alive.get(row.id)!))
