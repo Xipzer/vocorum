@@ -263,12 +263,12 @@ function saidIn(turn: LiteMessage[], asking: LiteMessage, ownerId: string) {
   return said && asks(said, ownerId) ? said : asking
 }
 
-// What his press on a button leaves of the message: Kimaki takes the buttons off and writes which one it was.
-const PRESSED = /^-# clicked "([\s\S]+)"$/
-const pressOf = (m: LiteMessage) => (m.components.length ? undefined : PRESSED.exec(m.content.trim())?.[1])
+// What stands in place of a question's buttons once it is over: which one he pressed, or that its agent took it back.
+const OVER = /^-# (clicked "[\s\S]+"|no longer needed(: .+)?)$/
+const isOver = (m: LiteMessage) => !m.components.length && OVER.test(m.content.trim())
 
 // The last thing said above a message.
-const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !pressOf(m) && plainText(m.content.replace(FOOTER, '')))
+const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !isOver(m) && plainText(m.content.replace(FOOTER, '')))
 
 // What buttons sent as a message of their own stand under, whole: where the last thing said above them tells him about one
 // of them; else what it asks; else its last words.
@@ -281,13 +281,13 @@ function wordsAbove(turn: LiteMessage[], at: number, labels: string[]) {
 
 const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => clip(wordsAbove(turn, turn.indexOf(asking), choices.map((c) => c.label)), 160)
 
-/** What he answered with a press: the question in words alone that stood above its buttons, with nothing asked between.
- *  Buttons that are still open are not answered: Kimaki closes every copy of the ones he pressed. */
+/** What he answered with a press, or its agent took back: the question in words alone that stood above its buttons, with nothing
+ *  asked between. Buttons that are still open are not answered: Kimaki closes every copy of the ones he pressed. */
 function answered(turn: LiteMessage[], ownerId: string): (m: LiteMessage) => boolean {
   return (m) => {
     if (m.keys || hasOpenComponents(m.components)) return false
-    const at = turn.indexOf(m), next = turn.findIndex((o, i) => i > at && (pressOf(o) || hasOpenComponents(o.components)))
-    return next >= 0 && Boolean(pressOf(turn[next]!)) && !turn.slice(at + 1, next).some((o) => !isToolOnly(o) && (asks(o, ownerId) || plainText(o.content).includes('?')))
+    const at = turn.indexOf(m), next = turn.findIndex((o, i) => i > at && (isOver(o) || hasOpenComponents(o.components)))
+    return next >= 0 && isOver(turn[next]!) && !turn.slice(at + 1, next).some((o) => !isToolOnly(o) && (asks(o, ownerId) || plainText(o.content).includes('?')))
   }
 }
 

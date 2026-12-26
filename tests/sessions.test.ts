@@ -114,6 +114,16 @@ describe('deriveState', () => {
     expect(state(bot('Go on?', { components: buttons('Yes') }, 20), bot('You clicked "Yes" yesterday.', {}, 2)).state).toBe('waiting')
   })
 
+  test('a question its agent took back waits for him no more; another one still does', () => {
+    const you = `<@${OWNER}>`, state = (...turn: LiteMessage[]) => deriveState([owner('go', 60), ...turn], OWNER, { now: NOW })
+    // The second is what stands there once he has pressed it all the same.
+    for (const line of ['no longer needed', 'no longer needed: the agent took this question back']) {
+      expect(state(bot(`${you} may I restart it?`, {}, 20), bot(`-# ${line}`, {}, 1)).state, line).not.toBe('waiting')
+      expect(state(bot('Which colour?', { components: buttons('Blue') }, 20), bot(`-# ${line}`, {}, 1)).state, line).toBe('waiting')
+    }
+    expect(state(bot(`${you} may I restart it?`, {}, 20), bot('The old one is no longer needed.', {}, 2)).state).toBe('waiting')
+  })
+
   test('a press on a common word answers its own question only', () => {
     const you = `<@${OWNER}>`, state = (...turn: LiteMessage[]) => deriveState([owner('go', 60), ...turn], OWNER, { now: NOW })
     for (const names of [['Yes'], ['Yes', 'No']]) {
