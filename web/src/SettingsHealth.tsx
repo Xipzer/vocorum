@@ -89,7 +89,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   const [health, setHealth] = useState<SetupHealth | null>(() => knownHealth.get('') ?? null)
   useKnown(knownHealth, '', health)
   const latest = useRef<SetupHealth | null>(health)
-  const [checking, setChecking] = useState(false)
+  const [checking, setChecking] = useState(true)
   const [failed, setFailed] = useState<{ text: string; retry: () => void; unread?: boolean } | null>(null)
   const [back] = useState(() => {
     const r = returned
@@ -242,8 +242,8 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
             </Group>
           )
         })}
-      <TalkSetup />
-      <VoiceNotesGroup />
+      {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. */}
+      {(health || !checking) && <><TalkSetup /><VoiceNotesGroup /></>}
       {connect?.question}
       {hidden > 0 && (
         <button className="settings-health-hidden" onClick={() => setShowHidden(!showHidden)}>

@@ -60,7 +60,7 @@ for (const size of ['desktop', 'phone'] as const)
       const asked = await answer(p, fail)
       const content = await open(p, size)
       await content.locator('.settings-health-row').first().waitFor()
-      expect(await shownTexts(content.locator('.settings-heading'))).toEqual(['Discord', 'Security', 'Hub', 'Talk'])
+      await expect.poll(() => shownTexts(content.locator('.settings-heading'))).toEqual(['Discord', 'Security', 'Hub', 'Talk'])
       expect(await content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))).toEqual(['discord-import', 'bots', 'devices', 'security-level', 'service', 'hub'])
       await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^3 things need you\. Checked /)
       expect(asked).toEqual([''])
@@ -190,7 +190,7 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, its one button by the first two lines of them, and two start under them', async () => {
+test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, its one button by the middle of them, and two start under them', async () => {
   const p = await f.page('phone')
   try {
     const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum. It was last seen there a week ago, by its own name.', ignorable: true }
@@ -210,8 +210,7 @@ test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, its o
     const one = await places('tailnet workshop')
     expect(one.note.height).toBeGreaterThanOrEqual(3 * 18)
     expect(one.button.x).toBeGreaterThanOrEqual(one.words.x + one.words.width)
-    // The middle of the label and the first line under it.
-    expect(Math.abs(one.button.y + one.button.height / 2 - (one.words.y + one.note.y + 18) / 2)).toBeLessThanOrEqual(1)
+    expect(Math.abs(one.button.y + one.button.height / 2 - (one.words.y + one.words.height / 2))).toBeLessThanOrEqual(1)
     const { words, button } = await places('tailnet desk')
     expect(button.y).toBeGreaterThanOrEqual(words.y + words.height)
     expect(Math.abs(button.x - words.x)).toBeLessThanOrEqual(1)

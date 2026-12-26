@@ -280,8 +280,8 @@ test.skipIf(!behaviour)('no answer as the page opens: Talk comes by itself once 
   await p.context().close()
 }, 60_000)
 
-// The rows' shapes stood bare on the page, and "Talk" close under the last of them until the checks came.
-test.skipIf(!ready || !behaviour)('while the checks are read, Talk stands as far under them as after', async () => {
+// It stood under the shapes of the checks, and was pushed far down as they came.
+test.skipIf(!ready || !behaviour)('Talk comes with the checks it stands under, in its place at once', async () => {
   let go = () => {}
   const held = new Promise<void>((r) => { go = r })
   const p = await f.page('desktop')
@@ -289,16 +289,21 @@ test.skipIf(!ready || !behaviour)('while the checks are read, Talk stands as far
     await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'none', strength: null, options: [best, light] } }))
     await p.route('**/client/setup/health*', async (r) => { await held; await r.fallback().catch(() => {}) })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await health(p, 'desktop')
-    const gap = () => p.getByRole('heading', { name: 'Talk', exact: true }).evaluate((el) => {
-      const above = el.closest('.settings-group')!.previousElementSibling!.lastElementChild ?? el.closest('.settings-group')!.previousElementSibling!
-      return Math.round(el.getBoundingClientRect().top - above.getBoundingClientRect().bottom)
+    await p.evaluate(() => {
+      const seen: number[] = (window as unknown as { seen: number[] }).seen = []
+      const look = () => {
+        const talk = [...document.querySelectorAll<HTMLElement>('.settings-layer .settings-group')].find((g) => /^Talk/.test(g.innerText))
+        if (talk && talk.offsetTop !== seen.at(-1)) seen.push(talk.offsetTop)
+        requestAnimationFrame(look)
+      }
+      look()
     })
-    await p.locator('.settings-layer').getByRole('status', { name: 'Checking setup and health' }).or(p.locator('.settings-layer [aria-label="Checking setup and health"]')).first().waitFor()
-    const before = await gap()
+    await health(p, 'desktop')
+    await p.locator('.settings-layer [aria-label="Checking setup and health"]').first().waitFor()
+    await p.waitForTimeout(500)
     go()
-    await p.locator('.settings-health-row').first().waitFor()
+    await p.getByRole('heading', { name: 'Talk', exact: true }).waitFor()
     await p.waitForTimeout(700)
-    expect(await gap()).toBe(before)
+    expect(await p.evaluate(() => (window as unknown as { seen: number[] }).seen.length)).toBe(1)
   } finally { go(); await p.context().close() }
 }, 60_000)
