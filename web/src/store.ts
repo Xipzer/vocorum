@@ -1693,10 +1693,10 @@ class Store {
     return access === now || (this.start !== undefined && this.start.to === now && this.start.from === access)
   }
 
-  /** What the hub said last is all read, sessions included: not on a line that is only just back. */
+  /** What the hub said last is all read, sessions included: not on a line that is only just back, nor on what the device kept. */
   upToDate() {
     const d = this.data
-    return d.online && !d.presencePending && !d.pendingAccess && !this.loadingOverview && !d.sessionsFailed
+    return d.online && d.keptAt === undefined && !d.presencePending && !d.pendingAccess && !this.loadingOverview && !d.sessionsFailed
   }
 
   /** When the line to the hub last came up. */

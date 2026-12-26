@@ -56,6 +56,9 @@ test('nothing is judged by what the page knew before the line was cut, until all
   expect(s.upToDate()).toBe(false)
   Object.assign(s.data, { presencePending: false })
   expect(s.upToDate()).toBe(true)
+  Object.assign(s.data, { keptAt: 1 })
+  expect(s.upToDate()).toBe(false)
+  Object.assign(s.data, { keptAt: undefined })
   // The sessions are asked for apart, and come later.
   vi.stubGlobal('fetch', () => new Promise(() => {}))
   void s.loadOverview()
