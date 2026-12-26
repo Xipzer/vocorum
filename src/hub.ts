@@ -669,6 +669,7 @@ export class Hub {
     this.listeningAt = Date.now()
     // Without it the rest would write, and tell others. He can read meanwhile.
     if (charge) await timed('permission to write', () => charge.permitted())
+    void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
     await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
     await this.threadReading.start()

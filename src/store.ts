@@ -458,6 +458,9 @@ function memberships(rows: Row[]) {
   return out
 }
 
+// When the receipts here were last compared with those written with the messages (receiptsNotIn).
+const LOOKED = 'receipts_looked'
+
 export class HubStore {
   readonly db: SqliteDb
 
@@ -1193,15 +1196,26 @@ export class HubStore {
   // The receipts only this database has: sends taken by a version of the hub from before they were
   // written with the message, in the twin's. An ordinary start finds none. SQLite compares the two:
   // reading out the whole list, which grows with every message, kept the port closed for seconds.
+  // What was here a day before the last look was compared then: since, such a version can only have
+  // added newer ones.
   receiptsNotIn(twinDb: string) {
     const db = new DatabaseSync(this.db.file, { readOnly: true })
     try {
       db.prepare('ATTACH ? AS twin').run(twinDb)
+      const flags = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'hub_flags'").get()
+      const looked = Number((flags && db.prepare('SELECT value FROM hub_flags WHERE name = ?').get(LOOKED))?.['value'] ?? 0)
       return db.prepare(`SELECT channel_id AS channelId, author_id AS authorId, nonce, message_id AS messageId, created_at AS createdAt FROM message_nonces
-        WHERE NOT EXISTS (SELECT 1 FROM twin."MessageReceipt" r WHERE r."channelId" = channel_id AND r."authorId" = author_id AND r."nonce" = message_nonces.nonce)`).all() as Array<{ channelId: string; authorId: string; nonce: string; messageId: string; createdAt: number }>
+        WHERE created_at >= ? AND NOT EXISTS (SELECT 1 FROM twin."MessageReceipt" r WHERE r."channelId" = channel_id AND r."authorId" = author_id AND r."nonce" = message_nonces.nonce)`)
+        .all(looked - 86_400_000) as Array<{ channelId: string; authorId: string; nonce: string; messageId: string; createdAt: number }>
     } finally {
       db.close()
     }
+  }
+
+  // Those it gave are with their messages now.
+  async receiptsTaken() {
+    await this.db.execute('CREATE TABLE IF NOT EXISTS hub_flags (name TEXT PRIMARY KEY, value INTEGER NOT NULL)')
+    await this.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', args: [LOOKED, Date.now()] })
   }
 
   async saveNonce(channelId: string, authorId: string, nonce: string, messageId: string) {

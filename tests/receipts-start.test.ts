@@ -3,7 +3,7 @@
 // others: with 97,000 of them that was 5 to 7 seconds of every restart with the port closed.
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, phone: TestDevice, general: string
 beforeAll(async () => {
@@ -37,4 +37,20 @@ test('a start takes over only the receipts the messages do not have, and a send 
   const again = vi.spyOn(t.hub.twin, 'adoptReceipts')
   await t.hub.start()
   expect(again.mock.calls).toEqual([[[]]])
+})
+
+test('what was compared at the last start is not compared again, but for a day before it: only an older version adds receipts', async () => {
+  const { port } = t.hub
+  const db = t.hub.store.db, row = (nonce: string, at: number) => db.execute({ sql: 'INSERT INTO message_nonces (channel_id, author_id, nonce, message_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [general, t.config.ownerUserId, nonce, '1', at] })
+  const looked = async () => Number((await db.execute("SELECT value FROM hub_flags WHERE name = 'receipts_looked'")).rows[0]?.['value'] ?? 0)
+  await waitFor(async () => (await looked()) > 0)
+  const hour = 3_600_000, then = await looked()
+  await row('seen-long-ago', then - 25 * hour)
+  await row('just-before', then - 23 * hour)
+  await row('after', then + 1)
+  await t.hub.stop()
+  t.hub = new Hub({ paths: t.paths, config: t.config, port })
+  const taken = vi.spyOn(t.hub.twin, 'adoptReceipts')
+  await t.hub.start()
+  expect(taken.mock.calls[0]![0].map((r) => r.nonce).sort()).toEqual(['after', 'just-before'])
 })
