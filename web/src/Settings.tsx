@@ -17,7 +17,7 @@ import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlines } from './LoadingRows.tsx'
 import { knownDevices, useKnown } from './known.ts'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme } from './themes.ts'
 import { iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
@@ -435,7 +435,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const off = () => {
       if (section === null) return close()
       swiped.current = true
-      returnToList()
+      // Off the page before its slide lets go of it: it stood there again for a frame.
+      flushSync(returnToList)
     }
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || e.touches[0]!.clientX >= 24 || !modal.top()) return

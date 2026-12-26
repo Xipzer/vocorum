@@ -61,7 +61,8 @@ export async function inSight<T extends string>(p: Page, { png }: Painted, area:
   const seen = new Map<T, [from: number, to: number]>()
   for (let i = 0; i < px.length; i += 3) {
     const c = [...px.subarray(i, i + 3)], x = (i / 3) % wide
-    if (Math.max(...c) < 60) continue
+    // Words are grey, and the ground is dark.
+    if (Math.max(...c) < 60 || Math.min(...c) > 0.7 * Math.max(...c)) continue
     const is = pure(c), far = (of: number[]) => Math.hypot(...of.map((v, n) => v - is[n]!)), { name } = names.reduce((a, b) => (far(a.of) <= far(b.of) ? a : b)), at = seen.get(name)
     seen.set(name, at ? [Math.min(at[0], x), Math.max(at[1], x)] : [x, x])
   }
