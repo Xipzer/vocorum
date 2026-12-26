@@ -20,7 +20,7 @@ use tauri::http::{HeaderMap, HeaderName, HeaderValue};
 const LIMIT: u64 = 128 << 20;
 /// One file is held whole in memory to be checked, for each part of it a player asks for.
 pub const ONE: usize = 32 << 20;
-const DAY: Duration = Duration::from_secs(24 * 3600);
+pub const DAY: Duration = Duration::from_secs(24 * 3600);
 const SUM: usize = 32;
 
 /// A file as the hub gave it.
@@ -127,6 +127,11 @@ impl Kept {
   #[cfg(desktop)]
   pub fn file(&self, name: &str) -> Option<PathBuf> {
     self.dir.as_ref().map(|dir| dir.join(name)).filter(|file| file.is_file())
+  }
+
+  #[cfg(desktop)]
+  pub fn drop_file(&self, name: &str) {
+    self.remove(|file| file == name);
   }
 
   /// `file` as it is, under a name made with `key`.

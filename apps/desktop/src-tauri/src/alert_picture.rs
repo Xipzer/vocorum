@@ -17,7 +17,7 @@ use tokio::time::{timeout, timeout_at, Instant};
 
 use crate::homes::Home;
 use crate::hub::HubError;
-use crate::kept::{key, Kept};
+use crate::kept::{key, Kept, DAY};
 use crate::line::Carried;
 
 /// An alert waits no longer than this for its picture. A new connection to a hub far away takes four ways there and back,
@@ -90,9 +90,16 @@ impl Pictures {
     if let Some(file) = self.kept.file(&name) {
       return Some(file);
     }
+    let trying = format!("{name}.trying");
+    if self.kept.file(&trying).and_then(|file| file.metadata().ok()?.modified().ok()?.elapsed().ok()).is_some_and(|age| age < DAY) {
+      return None;
+    }
     let bytes = timeout(COMES, fetched(ask())).await.ok()??;
-    let small = tauri::async_runtime::spawn_blocking(move || small(&bytes)).await.ok()??;
-    self.kept.write(pairing, &name, &small);
+    // Should opening it end the app, the hub sends the alert again to the next start: it is not opened a second time that day.
+    self.kept.write(pairing, &trying, b"-");
+    let small = tauri::async_runtime::spawn_blocking(move || small(&bytes)).await.ok()?;
+    self.kept.drop_file(&trying);
+    self.kept.write(pairing, &name, &small?);
     self.kept.file(&name)
   }
 }
@@ -326,6 +333,24 @@ mod tests {
       assert_eq!(hub.asked(), 1, "{head}");
     }
     assert!(folder.names().is_empty());
+  }
+
+  #[tokio::test]
+  async fn one_that_ended_the_app_is_not_opened_again() {
+    let folder = Folder::new("faces-ended");
+    let hub = Fake::new("200 OK", picture(64, 64, ImageFormat::Png), Duration::ZERO).await;
+    let get = |path: &'static str| {
+      let (pictures, hub) = (Pictures::new(Some(folder.0.clone())), hub.clone());
+      async move { pictures.get("one", path, || hub.asks(path)).await }
+    };
+    let name = format!("{}.png", key("one", FACE));
+    assert!(get(FACE).await.is_some());
+    assert_eq!(folder.names(), [name.clone()]);
+    // As the app leaves it that ends while it opens the picture.
+    std::fs::rename(folder.0.join(&name), folder.0.join(format!("{name}.trying"))).unwrap();
+    assert_eq!(get(FACE).await, None);
+    assert_eq!(hub.asked(), 1);
+    assert!(get("/client/avatars/100000000000000001?v=b2").await.is_some());
   }
 
   #[tokio::test]
