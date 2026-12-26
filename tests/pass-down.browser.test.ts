@@ -17,10 +17,11 @@ const webkitPath = process.env['PLAYWRIGHT_WEBKIT'] ?? (fs.existsSync(path.join(
 
 test('every part that takes a registered property by name in the stylesheets is in passDown\'s list', () => {
   const css = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? css(path.join(dir, e.name)) : e.name.endsWith('.css') ? [path.join(dir, e.name)] : []))
-  const taken = new Set(css(src).flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/^\s*(--[a-z0-9-]+):\s*inherit;/gm)].map((m) => m[1]!)))
+  const all = css(src).map((f) => fs.readFileSync(f, 'utf8')).join('\n'), found = (what: RegExp) => new Set([...all.matchAll(what)].map((m) => m[1]!))
+  const registered = found(/@property (--[a-z0-9-]+) \{[^}]*inherits: false/g), taken = [...found(/(?<![\w-])(--[a-z0-9-]+):\s*inherit;/g)].filter((name) => registered.has(name))
   const listed = /const TAKERS[^{]*\{([^}]*)\}/s.exec(fs.readFileSync(path.join(src, 'pass-down.ts'), 'utf8'))![1]!
   const names = new Set([...listed.matchAll(/'(--[a-z0-9-]+)'\s*:/g)].map((m) => m[1]!))
-  expect([...taken].sort()).toEqual([...names].sort())
+  expect(taken.sort()).toEqual([...names].sort())
 })
 
 test.skipIf(!webkitPath)('WebKit: a dock that takes --attach-down by name follows the drawer when it is passed down, and stays behind when it is not', async () => {
