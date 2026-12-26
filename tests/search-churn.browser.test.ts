@@ -39,8 +39,6 @@ for (const removeFocus of [false, true]) {
       await field.fill(query)
       const active = p.locator(`[data-result="${three.id}"]`)
       await active.focus()
-      const more = p.getByRole('button', { name: 'Load more' })
-      await more.evaluate(el => (el as HTMLButtonElement).click()) // Keep the keyboard on the hit.
       await expect.poll(() => paused).toBe(true)
       const gone = removeFocus ? three : two
       await gone.delete()
@@ -50,12 +48,13 @@ for (const removeFocus of [false, true]) {
       release()
       const rows = p.locator('.search-panel [data-result]')
       await expect.poll(() => rows.filter({ hasText: 'Alpine newest' }).count(), { timeout: 3000 }).toBe(1)
-      await p.waitForTimeout(550) // The invalidation must settle, not start another page read.
-      expect(offsets).toEqual([0, 2, 0])
+      await p.waitForTimeout(550) // The invalidation must settle, not read on without end.
+      // From the start again, and the rest of the list after it, once.
+      expect(offsets).toEqual([0, 2, 0, 2])
       const ids = await rows.evaluateAll(els => els.map(el => el.getAttribute('data-result')))
       expect(new Set(ids).size).toBe(ids.length)
       expect(ids).not.toContain(gone.id)
-      expect(ids).not.toContain(one.id)
+      expect(ids).toContain(one.id)
       expect(await field.inputValue()).toBe(query)
       expect(await (removeFocus ? field : active).evaluate(el => el === document.activeElement)).toBe(true)
       if (removeFocus) {
@@ -98,11 +97,8 @@ test.skipIf(!ready)('overlapping pages consume the wire offset once and phone Ba
     await p.keyboard.press('Control+Shift+F')
     const field = p.locator('.search-page-field input')
     await field.fill('Alpine')
-    const more = p.getByRole('button', { name: 'Load more' })
-    await more.tap()
     await p.locator('.search-panel .result', { hasText: 'Alpine 2' }).waitFor()
     expect.soft(await p.locator('.search-panel .result').count()).toBe(3)
-    await more.tap()
     await expect.poll(() => offsets).toEqual([0, 2, 4])
     await p.locator('.search-panel .panel-back').tap()
     await field.waitFor({ state: 'detached' })

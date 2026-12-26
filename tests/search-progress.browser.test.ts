@@ -76,10 +76,8 @@ for (const [name, size, flags] of [
       else await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
       const field = p.getByRole('textbox', { name: 'Search messages' })
       const panel = p.locator('.search-panel')
-      const more = panel.getByRole('button', { name: 'Load more' })
       const results = panel.locator('.result')
       await field.fill('orchard')
-      await more.click()
       await expect.poll(() => attempts).toBe(1)
       await field.fill('harbour')
       await results.filter({ hasText: 'New harbour entry' }).waitFor()
@@ -91,7 +89,6 @@ for (const [name, size, flags] of [
       if (stage === 'before') continue
       expect(await results.allInnerTexts()).toEqual([expect.stringContaining('New harbour entry')])
       await field.fill('orchard')
-      await more.click()
       const retry = panel.getByRole('button', { name: 'Retry' })
       await retry.waitFor()
       expect(await results.count()).toBe(1)

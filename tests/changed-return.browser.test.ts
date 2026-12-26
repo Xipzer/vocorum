@@ -24,7 +24,7 @@ for (const remove of [false, true]) {
       await p.keyboard.press('Control+f')
       await p.getByLabel('Search the whole server').click()
       await field.fill(q)
-      await p.getByRole('button', { name: 'Load more' }).tap()
+      await rows.last().evaluate(el => el.scrollIntoView())
       await expect.poll(() => rows.count()).toBe(38)
       await hit.focus()
       await hit.evaluate(el => el.scrollIntoView({ block: 'center' }))
@@ -101,7 +101,9 @@ test.skipIf(!ready)('an edit invalidates the original hit during a cold jump', a
     const origin = `#/c/${f.demo.kimaki.id}`
     await f.go(p, origin)
     let paused = false
-    await p.route(`**/channels/${c.id}/messages?*`, async route => {
+    // The chat's newest page is held; the stretch round the message is asked for beside it.
+    const newest = (url: URL) => url.pathname.endsWith(`/channels/${c.id}/messages`) && !url.searchParams.has('before') && !url.searchParams.has('after')
+    await p.route(newest, async route => {
       const reply = await route.fetch()
       paused = true
       await hold.promise
@@ -116,7 +118,7 @@ test.skipIf(!ready)('an edit invalidates the original hit during a cold jump', a
     await m.edit('Gone from the results')
     await f.hub.events.flush()
     await f.hub.search.flush()
-    const arrived = p.waitForResponse(`**/channels/${c.id}/messages?*`)
+    const arrived = p.waitForResponse(r => newest(new URL(r.url())))
     hold.resolve()
     await arrived
     await p.waitForTimeout(350)

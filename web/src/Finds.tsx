@@ -18,10 +18,9 @@ import { when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
-import { Outlines } from './LoadingRows.tsx'
+import { Outlines, type OutlineShape } from './LoadingRows.tsx'
 import { keepFrom, scrollerOf, usePlaceBack } from './list-place.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
-import { Waits } from './WaitRing.tsx'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -78,7 +77,8 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     try {
       const next = await api.search(query, offset + (previous?.results.length ?? 0), order, within, context)
       if (id !== seq.current) return
-      let page = previous ? { ...next, results: [...previous.results, ...next.results] } : next
+      // A page with nothing on it is the end, whatever was counted.
+      let page = previous ? { ...next, total: next.results.length ? next.total : offset + previous.results.length, results: [...previous.results, ...next.results] } : next
       // Opened again as far down as he had it: read anew that far, or the rows he left would go from under him.
       while (last && page.results.length < last.results.length && page.results.length < page.total) {
         const more = await api.search(query, page.results.length, order, within, context)
@@ -146,11 +146,26 @@ export function ResultPages({ found }: { found: ReturnType<typeof useFinds> }) {
   </nav>
 }
 
-export function SearchPaging({ found }: { found: ReturnType<typeof useFinds> }) {
+// The next page is asked for a pane before the list's end comes into view, and the outlines of its rows stand there
+// meanwhile: he reads on, and presses nothing.
+export function SearchPaging({ found, of }: { found: ReturnType<typeof useFinds>; of: OutlineShape }) {
   const { results, total, busy, error, more, offset } = found
+  const edge = useRef<HTMLDivElement>(null), next = useRef(more)
+  useLayoutEffect(() => { next.current = more })
+  const rest = !error && total !== null && offset + results.length < total
+  useEffect(() => {
+    const el = edge.current
+    if (!el || !rest || busy) return
+    const near = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return
+      near.disconnect()
+      next.current()
+    }, { root: scrollerOf(el.parentElement!), rootMargin: '0px 0px 100% 0px' })
+    near.observe(el)
+    return () => near.disconnect()
+  }, [rest, busy, results])
   if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more}>{error}</NotLoaded>
-  if (total === null || offset + results.length >= total) return null
-  return <button className="button more" disabled={busy} onClick={more}><Waits on={busy} failed={null}>Load more</Waits></button>
+  return rest ? <div ref={edge}><Outlines of={of} rows={of === 'tile' ? 6 : 3} label="Loading more" /></div> : null
 }
 
 type Open = (r: SearchResult) => void
@@ -290,7 +305,7 @@ export const EMPTY: Record<FindKind, { icon: 'image' | 'link' | 'file'; title: s
   files: { icon: 'file', title: 'No files', line: 'Files sent here show here.' },
 }
 
-// One kind's list for a channel: its rows, Load more while the hub has more, and its empty state.
+// One kind's list for a channel: its rows, more of them as he nears their end, and its empty state.
 export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: string; onOpen: Open }) {
   const author = useResultAuthor()
   const media = useMediaSearch()
@@ -315,7 +330,7 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
     <div ref={body} className="panel-body finds">
       {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} rows={kind === 'media' ? 12 : 8} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
       {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={all && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
-      <SearchPaging found={found} />
+      <SearchPaging found={found} of={kind === 'media' ? 'tile' : 'find'} />
       {none && !error && (
         <Empty icon={empty.icon} title={empty.title}>
           {empty.line}

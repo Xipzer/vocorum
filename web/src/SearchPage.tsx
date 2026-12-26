@@ -300,6 +300,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const results = unique.filter(destination)
   const total = legacy === null && searching ? 0 : found.total === null ? null : Math.max(0, found.total - (unique.length - results.length))
   const numbered = desktop && found.numbered
+  const shape = tab === 'media' ? 'tile' : tab === 'links' || tab === 'files' ? 'find' : 'card'
   const resultPlace = useRef<ResultPlace | null>(null)
   // Focus parked in Search belongs to the old hit only until the reader
   // uses or leaves the field. Even a caret move or an edit that trims to
@@ -881,8 +882,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             ) : (
               results.map(result)
             )}
-            {busy && total === null && !error && <Outlines of={tab === 'media' ? 'tile' : tab === 'links' || tab === 'files' ? 'find' : 'card'} rows={tab === 'media' ? 12 : 8} label="Loading results" />}
-            {!numbered && <SearchPaging found={pager} />}
+            {busy && total === null && !error && <Outlines of={shape} rows={tab === 'media' ? 12 : 8} label="Loading results" />}
+            {!numbered && <SearchPaging found={pager} of={shape} />}
             {total === 0 && !busy && !error && (
               // With no words typed the list is simply empty: there are none here.
               <Empty icon={bare?.icon ?? 'search'} title={bare?.title ?? 'No results'}>

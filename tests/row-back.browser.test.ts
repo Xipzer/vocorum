@@ -25,7 +25,7 @@ for (const [name, size] of [['a phone', 'phone'], ['an iPad', { width: 1032, hei
       await p.getByRole('tab', { name: tab }).tap()
       const row = () => p.locator('.channel-panel [data-place]').filter({ hasText: /tree-12(?!\d)/ }).locator('visible=true').first()
       // On the list's second page: Back has both pages again.
-      if (tab === 'Links') await p.locator('.channel-panel').getByRole('button', { name: 'Load more' }).tap()
+      if (tab === 'Links') await p.locator('.channel-panel [data-place]').last().evaluate((el) => el.scrollIntoView())
       await row().waitFor()
       await row().evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await p.waitForTimeout(500)
