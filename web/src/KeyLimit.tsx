@@ -93,7 +93,7 @@ const percent = (typed: string) => {
 /** How much of a login's week agents may use before they go on with another: on every computer, and on one of its own. */
 export function UsageLimit({ account, name, onClose }: { account: PlanAccount; name: string; onClose: () => void }) {
   const nameOf = useMachineName(), machines = account.own_limit_on ?? [], several = machines.length > 1
-  const [all, setAll] = useState(String(account.own_limit?.all ?? (several ? '' : ownLimit(account, machines[0]) ?? '')))
+  const [all, setAll] = useState(String((several ? account.own_limit?.all : ownLimit(account, machines[0])) ?? ''))
   const [own, setOwn] = useState<Record<string, string>>(() => Object.fromEntries(machines.map((m) => [m, String(account.own_limit?.on?.[m] ?? '')])))
   const each = several ? machines.map((m) => [m, percent(own[m]!)] as const) : machines.map((m) => [m, undefined] as const)
   const every = percent(all), some = every !== undefined || each.some(([, v]) => v !== undefined)

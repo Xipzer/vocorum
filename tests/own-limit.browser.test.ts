@@ -82,3 +82,24 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await p.locator('.pl-track > b').count()).toBe(0)
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('what is typed stays while another machine reads the login, and on one machine its own limit is the one shown', async () => {
+  const p = await f.page('desktop'), account = p.locator('.pl-account', { hasText: 'sam' }), dialog = p.locator('.key-limit')
+  const read = (used: number) => bots[1]!.report([{ ...login('sam', used, true), id: 'laptop:sam' }])
+  const field = (label: string) => p.getByLabel(`${label}, per cent of the week`)
+  try {
+    await fleet()
+    await f.go(p, '#/x/usage')
+    await account.getByRole('button', { name: 'Set limit' }).click()
+    await field('All computers').fill('70'); await field('Laptop').fill('50')
+    await read(41)
+    await account.locator('.pl-numbers', { hasText: '41% used' }).waitFor()
+    expect([await field('All computers').inputValue(), await field('Laptop').inputValue()]).toEqual(['70', '50'])
+    await dialog.getByRole('button', { name: 'Save' }).click(); await dialog.waitFor({ state: 'detached' })
+    await account.getByRole('button', { name: 'Limit 70%, Laptop 50%' }).waitFor()
+    await bots[0]!.report([login('harbour', 72, true)])
+    await expect.poll(() => account.locator('.pl-where').textContent()).toBe('Saved on Laptop')
+    await account.getByRole('button', { name: /^Limit/ }).click()
+    expect(await field('Use up to').inputValue()).toBe('50')
+  } finally { await p.context().close() }
+}, 60_000)

@@ -4,7 +4,7 @@
 // page; when each limit resets. Its state is plain coloured text at the end of its first line.
 // What cannot be used comes first, then the nearest to a limit. No cards.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { call } from '../api.ts'
 import { actionNeeded, capped, limitMoney, NoPlan, ownLimitText, spendText } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
@@ -94,10 +94,8 @@ function Month({ label, limit, used, left, title, past }: { label: string; limit
 }
 
 // `away`: opened under "Signed out", where its line has said its name and its computers.
-function Account({ account, all, now, away, onOpen }: { account: PlanAccount; all: PlanAccount[]; now: number; away?: boolean; onOpen: (id: string) => void }) {
+function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAccount; all: PlanAccount[]; now: number; away?: boolean; onOpen: (id: string) => void; onLimit: (a: PlanAccount) => void }) {
   const [menu, setMenu] = useState<SheetSpec | null>(null)
-  // The login as it was when asked: what is being typed stays while new numbers come in.
-  const [limiting, setLimiting] = useState<PlanAccount | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
   const state = stateOf(account)
   const spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
@@ -131,7 +129,7 @@ function Account({ account, all, now, away, onOpen }: { account: PlanAccount; al
         ) : (
           away && <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
         )}
-        {account.own_limit_on && <button className="pl-uses" onClick={() => setLimiting(account)}>{account.own_limit ? `Limit ${ownLimitText(account)}` : 'Set limit'}</button>}
+        {account.own_limit_on && <button className="pl-uses" onClick={() => onLimit(account)}>{account.own_limit ? `Limit ${ownLimitText(account)}` : 'Set limit'}</button>}
         {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
         {!away && <InRows account={account} all={all} now={now} onThreads={list} />}
         {again.length > 0 && <span className="pl-where"><button type="button" className="pl-uses" aria-haspopup={again.length > 1 ? 'menu' : undefined} onClick={(e) => (again.length > 1 ? setMenu({ title: name, at: below(e.currentTarget, 'start'), groups: [signIns(again)] }) : signInAt(again[0])?.())}>Sign in again</button></span>}
@@ -168,7 +166,6 @@ function Account({ account, all, now, away, onOpen }: { account: PlanAccount; al
         )}
         {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits' : 'No limits reported'}</p>}
       </div>
-      {limiting && <UsageLimit account={limiting} name={name} onClose={() => setLimiting(null)} />}
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </li>
   )
@@ -191,6 +188,10 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const [now, setNow] = useState(Date.now())
+  // The login as it was when asked, and not with its line: that one is another as soon as another machine reads the login,
+  // and what is being typed went with it.
+  const [limiting, setLimiting] = useState<{ a: PlanAccount; ask: number } | null>(null)
+  const asks = useRef(0), limit = (a: PlanAccount) => setLimiting({ a, ask: ++asks.current })
   useEffect(() => {
     let live = true
     const read = () =>
@@ -234,12 +235,13 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
       </p>
       <ul className="pl-list" aria-label="Limits">
         {ordered.filter((a) => !signedOut.includes(a)).map((a) => (
-          <Account key={a.id} account={a} all={all} now={now} onOpen={onOpen} />
+          <Account key={a.id} account={a} all={all} now={now} onOpen={onOpen} onLimit={limit} />
         ))}
       </ul>
+      {limiting && <UsageLimit key={limiting.ask} account={limiting.a} name={named(limiting.a, accounts)} onClose={() => setLimiting((now) => (now === limiting ? null : now))} />}
       {signedOut.length > 0 && <section className="pl-away">
         <h3>Signed out · {signedOut.length}</h3>
-        {signedOut.map((a) => <Away key={a.id} account={a} all={all} now={now} onOpen={onOpen} />)}
+        {signedOut.map((a) => <Away key={a.id} account={a} all={all} now={now} onOpen={onOpen} onLimit={limit} />)}
       </section>}
     </div>
   )
