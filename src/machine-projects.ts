@@ -104,6 +104,8 @@ export class MachineProjects {
   waitMs = ASK_MS
   // Where the hub looks for folders to add for a Kimaki here (default: the projects folder and home).
   scan: string[] | null = null
+  // Where this Vocorum lies.
+  program = path.resolve(import.meta.dirname, '..')
   private waiting = new Map<string, { registration: Registration; done: (answer: Answer) => void; cancel: () => void }>()
   private pending = new Set<Registration>()
 
@@ -293,11 +295,16 @@ export class MachineProjects {
         if (expected !== undefined) throw new HttpError(502, 'The machine returned an invalid project response')
         return answer.body
       }
-      const { registration_id, ...body } = answer.body as Record<string, unknown>
+      const { registration_id, ...said } = answer.body as Record<string, unknown>, body = d['op'] === 'list' ? this.offered(machine, said) : said
       return expected === undefined ? body : { ...body, registration_id: registration.id }
     }
     const error = (answer.body as { error?: unknown } | null)?.error
     throw new HttpError(answer.status === 400 || answer.status === 409 ? answer.status : 502, typeof error === 'string' && error ? error.slice(0, 300) : `${machine} refused it`)
+  }
+
+  // Vocorum's own folder on this computer lies among his, and is no project he forgot. He can still add it by its path.
+  private offered(machine: string, body: Record<string, unknown>) {
+    return this.local(machine) && Array.isArray(body['candidates']) ? { ...body, candidates: body['candidates'].filter((c) => !c || typeof c.path !== 'string' || real(c.path) !== real(this.program)) } : body
   }
 
   // The machine's projects, for the app and the Setup and health rows; null when it cannot say.

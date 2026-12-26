@@ -73,6 +73,10 @@ test('the hub offers projects for the Kimaki on its own computer, and lists the 
   expect(listed.root).toEqual({ path: root, how: 'chosen' })
   expect(listed.projects).toEqual([])
   expect(listed.candidates.map((c: { name: string }) => c.name).sort()).toEqual(['mono', 'tool'])
+  // Vocorum's own clone lies among his folders: that is no project he forgot.
+  const program = t.hub.machineProjects.program
+  t.hub.machineProjects.program = path.join(elsewhere, 'tool')
+  try { expect(((await (await call('')).json()) as any).candidates.map((c: { name: string }) => c.name)).toEqual(['mono']) } finally { t.hub.machineProjects.program = program }
 })
 
 test('a new project: its folder, a git repository, and a channel made by that Kimaki; again is 409', async () => {
