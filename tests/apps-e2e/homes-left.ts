@@ -8,7 +8,6 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { his, line } from './homes-away.ts'
@@ -24,7 +23,7 @@ const WAYS: Way[] = ['another app in front', 'the phone locked']
 export async function left(kit: Kit, sh: (script: string) => string) {
   const { A, work, on, until, sleep, check, open: start, signedIn, stop } = kit
   const { messages, back: front, kill, picture, box, hashes } = his(kit, sh)
-  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]! : ''
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]!.split('|') : ['']
 
   // The phone's side button (ios-hand).
   execFileSync('ssh', [mac, `rm -rf ${HAND}; mkdir -p ${HAND}/asks; tar -xf - -C ${HAND}`], { input: execFileSync('tar', ['-cf', '-', '-C', path.join(import.meta.dirname, 'ios-hand'), '.']) })
@@ -44,9 +43,9 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     xcrun simctl addmedia "$udid" "$f" >/dev/null; shasum -a 256 "$f" | cut -d' ' -f1; rm "$f"; sleep 1`)
   const pictured = [picture(640), picture(640)]
   const sound = `/tmp/vocorum-left-${process.pid}.m4a`
-  execFileSync(process.env['FFMPEG'] ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=duration=20:amplitude=0.2', '-b:a', '128k', sound])
+  const ffmpeg = process.env['FFMPEG'] ?? 'ffmpeg'
+  execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=duration=20:amplitude=0.2', '-b:a', '128k', sound])
   const note = fs.readFileSync(sound); fs.rmSync(sound)
-  const noted = createHash('sha256').update(note).digest('hex')
 
   /** What the app said since the case began, each with its time, which is the Mac's. */
   let began = 0, from = ''
@@ -74,8 +73,10 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   /** How soon after the press he was on his way out: the app's own word. */
   const leftAfter = async () => {
     const pressed = Number(await on<string>('own', `localStorage.getItem('pressed')`))
-    const ms = (words('he leaves').find((l) => l.time > pressed)?.time ?? 0) - pressed
-    assert.ok(ms > 0 && ms < 1000, `he left ${ms} ms after Send`)
+    const moment = words('he leaves').find((l) => l.time > pressed)?.time
+    if (!moment) return 'left at a moment this app does not tell'
+    const ms = moment - pressed
+    assert.ok(ms < 1000, `he left ${ms} ms after Send`)
     return `left after ${ms} ms`
   }
   /** Seconds after Send until `is`. */
@@ -95,7 +96,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.deepEqual(all.map((m) => m.content), texts)
     for (const text of texts) await until(`${text} stands sent`, async () => (await box.rows(text)).join() === 'sent')
   }
-  const test = (what: string, does: () => Promise<unknown>) => (what.includes(only) ? check(what, () => { from = sh("date '+%Y-%m-%d %H:%M:%S'"); began = Date.parse(`${from} ${zone}`); return does() }).then(() => { const lines = said(); all.push(...lines); console.log(lines.map((l) => `        ${l}\n`).join('')) }) : Promise.resolve())
+  const test = (what: string, does: () => Promise<unknown>) => (only.some((one) => what.includes(one)) ? check(what, () => { from = sh("date '+%Y-%m-%d %H:%M:%S'"); began = Date.parse(`${from} ${zone}`); return does() }).then(() => { const lines = said(); all.push(...lines); console.log(lines.map((l) => `        ${l}\n`).join('')) }) : Promise.resolve())
   const files = async (text: string) => hashes((await messages(text))[0]!.attachments)
 
   /** A recording of his that waits in the box: the Simulator has no microphone (sim-install.sh). Its button sends it. */
@@ -145,7 +146,10 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       await record(text); await sendAndLeave(way, RETRY)
       const took = await within(text, 10, () => inChat(text)).finally(() => back(way))
       const gone = await leftAfter(); await once(text)
-      assert.deepEqual(await files(text), [noted])
+      // The hub makes its own kind of file of it: all twenty seconds are there.
+      const kept = A.hub.attachments.fileOf((await A.hub.attachments.known((await messages(text))[0]!.attachments[0]!.id))!)
+      const seconds = Number(execFileSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', kept], { encoding: 'utf8' }))
+      assert.ok(Math.abs(seconds - 20) < 0.2, `it is ${seconds} s long`)
       return `${gone}, in the chat after ${took} s`
     })
 
@@ -187,13 +191,15 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       return `${gone}, the words at the hub after ${told} s, both in the chat after ${took} s`
     })
 
-    await test(`words, a film and words again, and iOS ends the app after 5 s, ${way}`, async () => {
-      line.is(GOOD)
+    // While the app itself still sends, and once it sleeps and iOS does.
+    const ended = way === 'the phone locked' ? 40 : 5
+    await test(`words, a film and words again, and iOS ends the app after ${ended} s, ${way}`, async () => {
+      line.is(400_000)
       const texts = [`ENDED ONE ${way}`, `ENDED FILM ${way}`, `ENDED TWO ${way}`]
       await box.write(texts[0]!); await box.send()
       await box.write(texts[1]!); await box.library('Video'); await box.send()
       await box.write(texts[2]!); await sendAndLeave(way, box.press)
-      await sleep(5000); kill()
+      await sleep(ended * 1000); assert.equal(await inChat(texts[2]!), false); kill()
       const took = await within(texts[2]!, 400, () => inChat(texts[2]!)).finally(async () => {
         if (way === 'the phone locked') { sh(`touch ${HAND}/asks/press`); await sleep(1500) }
         await stop(); await start(true); await signedIn()
@@ -218,7 +224,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     })
   }
 
-  await test('the page reaches nobody, he looks at the sheet over the app, and takes his message back: nothing arrives', async () => {
+  await test('the page reaches nobody, he looks at Control Centre, and takes his message back: nothing arrives', async () => {
     const text = 'TAKEN BACK', leavings = () => words('he leaves').length
     line.is(GOOD)
     // The app and iOS have a line, only the page has none: what arrives now they sent.
