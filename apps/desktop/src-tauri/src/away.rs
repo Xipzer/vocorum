@@ -832,12 +832,14 @@ fn over(which: &str, status: u16, sent: u64, waited: u64) {
     let before = if status == 0 && sent > 0 { 0 } else { waits.get(which).copied().unwrap_or(0).max(waited * 2) };
     waits.insert(which.into(), before.clamp(*LATER.start(), *LATER.end()));
   }
-  if earlier_ones().remove(which) {
+  let earlier = earlier_ones().remove(which);
+  if earlier {
     turned();
   }
   let up = ups().get(which).cloned();
   if let Some(up) = up {
-    let given = up.given.swap(false, Ordering::SeqCst);
+    // One from an earlier start of the app was given to iOS as much as its own.
+    let given = up.given.swap(false, Ordering::SeqCst) || earlier;
     if given && up.own.is_some() && ends_it(status) {
       taken(&up);
     }
@@ -1112,6 +1114,22 @@ mod tests {
     over("e", 200);
     done(runs).await;
     assert_eq!(made.load(Ordering::SeqCst), 1);
+  }
+
+  #[tokio::test]
+  async fn what_ios_had_from_an_earlier_start_and_gave_up_as_the_app_sleeps_it_is_asked_for_again() {
+    let _one = alone().await;
+    gone();
+    earlier("h");
+    let (going, there) = (Arc::new(film("h")), Arc::new(AtomicBool::new(false)));
+    let (runs, made) = sends(&going, &there, false);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    ends();
+    // iOS wakes the app for a moment to say so.
+    over("h", 0);
+    within(1, || has("send h later 15")).await;
+    assert_eq!(made.load(Ordering::SeqCst), 0, "the app began to send, and is about to sleep");
+    runs.abort();
   }
 
   #[tokio::test]
