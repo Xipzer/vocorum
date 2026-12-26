@@ -797,7 +797,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     // The mapped channel isn't visible in this snapshot. Don't link to an unavailable chat.
     expect(await welcome.locator('> p').getByRole('button', { name: '#general' }).count()).toBe(0)
     // In a browser the app comes first; machines and Discord open Setup and health.
-    await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Invite people'])
+    await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 5)).toEqual(['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Your name and picture', 'Invite people'])
     if (process.env['APP_FIRST_SHOTS']) await welcome.screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/first-steps.png` })
     await welcome.locator('.welcome-step', { hasText: 'Move from Discord' }).click()
     await p.locator('.settings-layer').getByRole('heading', { name: 'Setup and health' }).waitFor()
