@@ -118,7 +118,7 @@ import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { errorText, isFailure, isRetryOnly, planCause, resumeParts, rowMore, unheard, waitLine, waitOver, wentOn } from './resume.ts'
 import { VoiceNoteRow } from './VoiceNotesHere.tsx'
-import { LoginContext } from './login.tsx'
+import { LoginContext, useAskedLogin } from './login.tsx'
 import { PlanRow, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
 import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers, useComing } from './ConnectComputer.tsx'
@@ -3980,6 +3980,7 @@ export function Chat({
   const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant'), hasLogin = commandNames.includes('login') && can(P.ADMINISTRATOR, channel)
   // Kimaki takes a login from the server's owner or an administrator alone.
   const login = useMemo(() => hasLogin ? () => void latest.current.runCommand('login') : undefined, [hasLogin])
+  useAskedLogin(channel.id, login)
   // A bot that takes a model by name: the thread's own sheets, at the chip; an older one: its commands.
   const direct = hasModel && switchesDirect(channel.id)
   const modelChange = useMemo<ModelChange>(() => {
