@@ -19,6 +19,7 @@ const KNOWN: [RegExp, string][] = [
 export const reasonFor = (why: string | undefined) => (why ? KNOWN.find(([cause]) => cause.test(why))?.[1] : undefined)
 
 const GONE = /^(unknown \w+|not found)\b/i, REFUSED = /^missing permissions?\b/i
+const GONE_SAID = 'It is no longer there.'
 const ENGINE = new Set(['TypeError', 'SyntaxError', 'RangeError', 'ReferenceError', 'NetworkError', 'UnknownError', 'InvalidStateError'])
 // A browser has many names for its own (a full disk, a closed database): one class holds them all.
 const ofEngine = (error: Error) => ENGINE.has(error.name) || (typeof DOMException !== 'undefined' && error instanceof DOMException)
@@ -38,7 +39,7 @@ export function reasonOf(error: unknown): string {
   const status = (error as { status?: unknown }).status
   if (typeof status !== 'number' || !status) return said
   if (status === 500 || ((status === 502 || status === 504) && !SENTENCE.test(said))) return ''
-  return GONE.test(said) ? 'It is no longer there.' : REFUSED.test(said) ? 'You don’t have permission.' : said
+  return GONE.test(said) ? GONE_SAID : REFUSED.test(said) ? 'You don’t have permission.' : said
 }
 
 /** What the app around the page answers when it could not do something: a plain string, its own sentence ("Only attachments
@@ -50,8 +51,16 @@ const calledOff = (error: unknown) => stopped(error) && !(error as Error).messag
 // One that stopped on its way says itself what became of it: "The change may have been made" is not "It was not made."
 const stopped = (error: unknown) => error instanceof Error && (error as { reason?: unknown }).reason === 'called-off'
 
+// Said by the request itself, where who asked has no words of its own.
+const byRequest = (error: unknown) => (error instanceof Error ? (error as { notDone?: string }).notDone : undefined)
+
 /** A failure as he reads it; empty for a press he called off. */
-export const failureText = (error: unknown, fallback = 'That didn’t work.') => calledOff(error) || error === '' ? '' : reasonOf(error) || fallback
+export function failureText(error: unknown, what = byRequest(error)) {
+  if (calledOff(error) || error === '') return ''
+  const why = reasonOf(error)
+  // "It is no longer there." alone does not say what.
+  return why === GONE_SAID && what ? `${what} ${why}` : why || what || 'That didn’t work.'
+}
 
 /** `what` was not done, and why where there is a reason for him: "The message was not pinned. It is no longer there." */
 export const because = (what: string, error: unknown) => stopped(error) ? (error as Error).message : `${what} ${reasonOf(error)}`.trim()

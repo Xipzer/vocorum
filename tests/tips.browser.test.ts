@@ -205,7 +205,7 @@ test.skipIf(!behaviour)('Settings, Accessibility: one switch, and it goes back w
     expect(await tipsOn.getAttribute('aria-checked')).toBe('false')
     await p.route('**/client/tips', (r) => r.fulfill({ status: 500, json: { error: 'disk' } }))
     await tipsOn.click()
-    await p.getByText('That didn’t work.').waitFor()
+    await p.getByText('The setting was not changed.').waitFor()
     expect(await tipsOn.getAttribute('aria-checked')).toBe('false')
     expect(await counts()).toEqual({ off: 1 })
   } finally { await p.context().close() }

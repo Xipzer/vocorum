@@ -451,6 +451,8 @@ export class ApiError extends Error {
     readonly reason?: string,
     // The hub's whole answer, when it was JSON.
     readonly body?: unknown,
+    // What was not done, for who has no words of his own for it (not-done.ts).
+    public notDone?: string,
   ) {
     super(message)
   }
@@ -460,6 +462,7 @@ export class ApiError extends Error {
 const UPLOAD_PIECE = 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
+import { notDone } from './not-done.ts'
 import { attempted, PRESS_WAIT_MS, repeated, sentOnce, UNSURE } from './writes.ts'
 import { guestOrNothing } from './guests/unclear.ts'
 import { loadFailed, loadWaited, type LoadCause } from './load-record.ts'
@@ -493,7 +496,12 @@ const CHANGE_MS = 60_000
 type Asks = RequestInit & { json?: unknown; limit?: number; /** The first of the answer is here. */ began?: () => void; /** A read that is to say at once whether the hub answers. */ once?: boolean }
 export function call<T>(path: string, { limit = CHANGE_MS, once, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
   const changes = init.method && !['GET', 'HEAD'].includes(init.method)
-  return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : changes ? ask<T>(path, init, expectedStatus) : read<T>(path, { ...init, once }, expectedStatus)
+  if (!changes) return read<T>(path, { ...init, once }, expectedStatus)
+  const asked = !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
+  return asked.catch((error) => {
+    if (error instanceof ApiError) error.notDone ??= notDone(init.method!, path)
+    throw error
+  })
 }
 
 // A question on its way as the line is lost (Wi-Fi to 5G) may never be answered, nor fail. Reads that still stand once
