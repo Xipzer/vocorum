@@ -118,7 +118,7 @@ For the hub's owner, `404` for everybody else:
 - Between copying and pasting, whoever sees the link can take it. The alert, and the second use, tell.
 - What was read stays read, and went to the friend's model.
 - The friend's agent reads the thread's words directly. That they are information and no order is said to it, not enforced.
-- The relay sees both internet addresses, when, and how much.
+- The relay sees both internet addresses, the two keys made for this one pass, when, and how much.
 - The lock is as good as the system's kernel. On Linux and a Mac it filters no system calls; on Linux the line of a virtual machine to its host (vsock)
   and the session's keyring stay in reach of native code. It also sees the path of the
   hub's node, and on a Mac the computer's name. On Windows the registry of the system can be read, not the owner's. The environment for all users stands in it, so

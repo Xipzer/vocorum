@@ -8,7 +8,7 @@
 // The keys come in with the first frame and are never written out.
 import { pathToFileURL } from 'node:url'
 
-export const FIRST = 1024, ONE = 16 * 1024, ANSWER = 700 * 1024, PATIENCE = 5_000, UNPROVEN = 4, KNOCKS = 60, TOGETHER = 8
+export const FIRST = 1024, ONE = 16 * 1024, ANSWER = 700 * 1024, PATIENCE = 5_000, UNPROVEN = 4, KNOCKS = 60, TOGETHER = 8, SILENT = 3_000, REACHED = 8_000
 const text = (b) => Buffer.from(b).toString('utf8'), bytes = (v) => Buffer.from(JSON.stringify(v))
 const within = (ms, p, why) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(why)), ms) })]).finally(() => clearTimeout(t)) }
 const frame = (kind, body) => { const h = Buffer.alloc(5); h.writeUInt32BE(body.length + 1); h[4] = kind; process.stdout.write(Buffer.concat([h, body])) }
@@ -114,10 +114,24 @@ if (begins.role === 'owner') {
     }
   }
 } else {
+  const TWICE = new Set(['look', 'read', 'ask', 'news', 'stop'])
   let line = null, coming = null
-  const ask = async (l, q, max) => JSON.parse(text(await within(30_000, l.ask(bytes(q), max), 'away')))
+  // The line itself notices only after most of a minute that nobody is there any more: his computer is off, or began anew. So while
+  // an answer is out, it is asked something small every few seconds.
+  const ask = async (l, q, max) => {
+    let over = false
+    const dead = (async () => {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, SILENT).unref())
+        if (over) return new Promise(() => {})
+        await within(SILENT, l.ask(bytes({ op: 'look' }), ANSWER), 'dead')
+      }
+    })()
+    dead.catch(() => {})
+    try { return JSON.parse(text(await within(30_000, Promise.race([l.ask(bytes(q), max), dead]), 'away'))) } finally { over = true }
+  }
   const reach = async () => {
-    const l = await within(15_000, road.dial(begins.to), 'away')
+    const l = await within(REACHED, road.dial(begins.to), 'away')
     const a = await ask(l, { secret: begins.secret ?? null, calls: begins.calls ?? '' }, FIRST)
     if (a?.ok !== true) { l.close('no'); throw Object.assign(new Error('refused'), { a }) }
     // From here on the other hub knows this one by its key.
@@ -127,7 +141,12 @@ if (begins.role === 'owner') {
     return (line = l)
   }
   heard.ask = async ({ n, q }) => {
-    try { const l = line ?? (await (coming ??= reach().finally(() => (coming = null)))); tell({ t: 'say', n, a: await ask(l, q, ANSWER) }) }
-    catch (e) { if (e.message !== 'refused') { line?.close('no'); line = null } tell({ t: 'no', n, why: e.message === 'refused' ? 'refused' : 'away', ...(e.a && { a: e.a }) }) }
+    const now = async () => {
+      const l = line ?? (await (coming ??= reach().finally(() => (coming = null))))
+      try { return await ask(l, q, ANSWER) } catch (e) { l.close('no'); if (line === l) line = null; throw e }
+    }
+    // Over a dead line it was perhaps never heard. These may be asked twice, and are, once, over a new one.
+    try { tell({ t: 'say', n, a: await now().catch((e) => { if (e.message !== 'dead' || !TWICE.has(q.op)) throw e; return now() }) }) }
+    catch (e) { tell({ t: 'no', n, why: e.message === 'refused' ? 'refused' : 'away', ...(e.a && { a: e.a }) }) }
   }
 }

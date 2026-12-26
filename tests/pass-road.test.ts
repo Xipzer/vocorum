@@ -210,6 +210,36 @@ test('one that keeps dying is started ever later, until it has stood for a minut
   } finally { vi.useRealTimers() }
 })
 
+// A computer that went off says nothing to anybody: its program is stopped where it stands.
+test.skipIf(!linux)('a line whose other end is gone is noticed in seconds, and a new one is tried by itself', { timeout: 90_000 }, async () => {
+  const key = crypto.randomBytes(32), heard: string[] = []
+  const his = () => road({ key, ask: async (_by, q) => { if (q['op'] !== 'open' && q['op'] !== 'look') heard.push(String(q['text'])); if (q['text'] === 'slow') await new Promise((r) => setTimeout(r, 8_000)); return { ok: true, said: q['text'] } } })
+  const under = (p: number): number[] => { try { return fs.readFileSync(`/proc/${p}/task/${p}/children`, 'utf8').trim().split(' ').filter(Boolean).flatMap((c) => [Number(c), ...under(Number(c))]) } catch { return [] } }
+  const off = (r: PassRoad) => { const { pid } = (r as unknown as { child: { pid: number } }).child, all = [pid, ...under(pid)]; for (const p of all) process.kill(p, 'SIGSTOP'); return () => { for (const p of all) process.kill(p, 'SIGCONT') } }
+  const sam = his(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } }), ask = (text: string, op = 'read') => mia.ask({ op, text })
+  await up(mia)
+  expect(await ask('one')).toMatchObject({ said: 'one' })
+  // One that takes long is waited for, as the line says it stands.
+  expect(await ask('slow')).toMatchObject({ said: 'slow' })
+  expect(heard).toEqual(['one', 'slow'])
+  let on = off(sam), at = Date.now()
+  try {
+    await expect(ask('two')).rejects.toThrow('away')
+    expect(Date.now() - at).toBeLessThan(20_000)
+  } finally { on() }
+  await waitFor(async () => (await ask('three').catch(() => null))?.['said'] === 'three', { timeout: 30_000 })
+  // He is back with a program of a new start, and the old line stands no more.
+  on = off(sam)
+  const again = his()
+  try {
+    await up(again)
+    at = Date.now()
+    expect(await ask('four')).toMatchObject({ said: 'four' })
+    expect(Date.now() - at).toBeLessThan(15_000)
+    expect(heard.filter((h) => h === 'four')).toHaveLength(1)
+  } finally { on() }
+})
+
 test('the relay goes and comes back', { timeout: 90_000 }, async () => {
   const sam = owner(), id = await up(sam), mia = road({ to: { id, secret: SECRET, calls: 'Mia' } })
   await mia.ask({ op: 'read' })
