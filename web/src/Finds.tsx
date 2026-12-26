@@ -61,7 +61,8 @@ const PAGE_SIZE = 25
 // during the typing delay only rows for the current query and order are usable.
 const kept = known<Page>()
 store.onEvent((type, data) => {
-  const gone: string[] = type === 'MESSAGE_DELETE' ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
+  // An edited message too: its old words are not shown again, and it may not match any more.
+  const gone: string[] = type === 'MESSAGE_DELETE' || type === 'MESSAGE_UPDATE' ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
   if (gone.length) kept.revise(page => page.results.some(r => gone.includes(r.message.id)) ? undefined : page)
 })
 

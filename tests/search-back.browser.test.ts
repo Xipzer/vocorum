@@ -41,3 +41,32 @@ for (const [name, size] of [['phone', 'phone'], ['iPad', { width: 820, height: 1
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+test.skipIf(!ready)('what was edited or deleted meanwhile does not come back with its old words', async () => {
+  const c = await f.demo.kimaki.threads.create({ name: 'Cellar' })
+  const sent = []
+  for (let i = 0; i < 3; i++) sent.push(await c.send(`Bottle ${i} of quince`))
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${c.id}`)
+    await p.locator('.app > .chat .message').first().waitFor()
+    await p.keyboard.press('Control+Shift+F')
+    await p.locator('.search-page-field input').fill('quince')
+    await p.locator('[data-result]').nth(2).waitFor()
+    await p.locator(`[data-result="${sent[0]!.id}"]`).click()
+    await p.locator('.search-page-field input').waitFor({ state: 'detached' })
+    await sent[1]!.edit('Bottle 1 of vinegar')
+    await p.locator('.app > .chat .message', { hasText: 'vinegar' }).waitFor()
+    // The hub answers late: only what the page kept could stand there.
+    await p.route('**/client/search?**', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue().catch(() => {}) })
+    await p.evaluate(() => {
+      const w = window as unknown as { old: number }
+      w.old = 0
+      const look = () => { if (/Bottle 1 of quince/.test(document.querySelector('.search-page-field') ? document.body.innerText : '')) w.old++; requestAnimationFrame(look) }
+      look()
+    })
+    await p.goBack()
+    await expect.poll(() => p.locator('[data-result]').count(), { timeout: 15_000 }).toBe(2)
+    expect(await p.evaluate(() => (window as unknown as { old: number }).old), 'frames with the old words').toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
