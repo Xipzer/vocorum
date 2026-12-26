@@ -80,7 +80,6 @@ libc = "0.2"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSDictionary", "NSUserDefaults", "NSValue", "NSError", "NSNotification", "NSOperation", "NSGeometry", "NSProcessInfo", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LABiometryType", "block2"] }
 core-foundation = "0.10"
-dispatch2 = "0.3"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -93,7 +92,6 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSBundle", "NSNotification", "NSOperation", "NSGeometry", "NSProcessInfo", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext"] }
 core-foundation = "0.10"
-dispatch2 = "0.3"
 block2 = "0.6"
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder", "block2"], optional = true }
 

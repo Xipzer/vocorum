@@ -79,26 +79,8 @@ pub fn not_the_hubs(answer: &mut Response<Cow<'static, [u8]>>) {
   answer.headers_mut().insert(APP_SAYS, HeaderValue::from_static(NO_CONNECTION));
 }
 
-/// What a page's request is answered through.
-///
-/// Apple's web view takes a request back on the main thread (a film paused or moved, a page left), and an answer to one that
-/// was taken back is an exception. Given from another thread, the answer could meet that between two of its steps, however
-/// often it is asked before; and where a panic ends the app, as in a finished build, so does that exception (seen on a Mac,
-/// under `didFinish`). So the whole answer is given on the main thread, in one turn.
-pub struct Answer(pub UriSchemeResponder);
-
-impl Answer {
-  pub fn respond(self, response: Response<Cow<'static, [u8]>>) {
-    #[cfg(target_vendor = "apple")]
-    if objc2::MainThreadMarker::new().is_none() {
-      return dispatch2::DispatchQueue::main().exec_async(move || self.0.respond(response));
-    }
-    self.0.respond(response)
-  }
-}
-
 /// `page`: the web view that asks. What it gets is its own hub's; a window of no hub gets the lock's page and nothing else.
-pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: Answer) {
+pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
   let path = request.uri().path().to_string();
   if path == "/app/lock" {
     return responder.respond(reply(StatusCode::OK, "text/html; charset=utf-8", crate::lock::page(app).into_bytes()));

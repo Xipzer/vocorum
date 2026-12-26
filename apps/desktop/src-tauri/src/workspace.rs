@@ -24,14 +24,13 @@ use std::sync::Arc;
 
 use reqwest::Method;
 use tauri::http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode};
-use tauri::AppHandle;
+use tauri::{AppHandle, UriSchemeResponder};
 
 use crate::hub::HubError;
 use crate::homes::{shell, Home};
 use crate::kept::{page_of, Copy, Kept, ONE};
 use crate::line::Carried;
 use crate::pieces::Pieces;
-use crate::protocol::Answer;
 
 pub const SCHEME: &str = "hubws";
 
@@ -128,7 +127,7 @@ fn refuse(status: StatusCode, message: &'static str) -> Response<Cow<'static, [u
     .unwrap()
 }
 
-pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: Answer) {
+pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
   let Some(home) = shell(app).of(page) else { return responder.respond(refuse(StatusCode::NOT_FOUND, "Not found.")) };
   tauri::async_runtime::spawn(async move { responder.respond(fetch(&home, request).await) });
 }
