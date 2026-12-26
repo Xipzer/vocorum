@@ -2405,7 +2405,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         {/* The first title under the name, unless the list of earlier names below already says it. */}
         {thread && was && earlier.length <= 1 && <div className="settings-was">was: {was}</div>}
         {thread && named && (
-          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Role" note="One line saying what this thread is for. It shows under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={checking || !mayEdit(channel, true)} placeholder="What this thread is for" onSave={(v) => saveField('role_line', v || null)} />
+          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Role" note="Shown under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={checking || !mayEdit(channel, true)} placeholder="What this thread is for" onSave={(v) => saveField('role_line', v || null)} />
         )}
         {thread && earlier.length > 1 && (
           <Item label="Earlier names" stack>

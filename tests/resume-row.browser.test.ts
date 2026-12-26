@@ -150,7 +150,7 @@ const EXPLAIN: Record<string, string> = {
   blocked: 'The provider blocked this reply. Pick another model to carry on.',
   models: 'The provider blocked this reply. Pick another model to carry on.',
   login: "The model's login expired. Log in again, then Resume here.",
-  request: 'The model can’t take the request as it was sent. “Resume without the image” fixes that and carries on.',
+  request: 'The model refused the request as sent. “Resume without the image” fixes that and carries on.',
 }
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {

@@ -180,7 +180,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       <div className="wsp-empty">
         <LitIcon icon="stop" />
         <p>The site has stopped.</p>
-        <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. {closed ? `${closed}.` : 'Ask the agent to start it again; the words go into your message box for you to send.'}</p>
+        <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. {closed ? `${closed}.` : 'Ask the agent to start it again: you send the message.'}</p>
         {!closed && <button className="button wsp-download" onClick={ask}>
           Ask to restart
         </button>}

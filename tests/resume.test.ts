@@ -35,7 +35,7 @@ test('the explanation follows the cause; login before blocked before request bef
   expect(resumeCause([button('run-resume:b1:blocked:openai/gpt-5.2'), button('run-resume:b1:network')])).toBe('blocked')
   expect(resumeCause([button('run-resume:c3:login', 'How to log in')])).toBe('login')
   expect(explain('login')).toBe("The model's login expired. Log in again, then Resume here.")
-  expect(explain('request', 'Resume after compacting')).toBe('The model can’t take the request as it was sent. “Resume after compacting” fixes that and carries on.')
+  expect(explain('request', 'Resume after compacting')).toBe('The model refused the request as sent. “Resume after compacting” fixes that and carries on.')
 })
 
 test('the error line loses its subtext mark and cross; lines under it stay', () => {
@@ -104,7 +104,7 @@ test('long waits still fold with the short retries before a failure, but never o
 test('an account out of credit and a model that is not there: their own causes and words', () => {
   expect(resumeControl('run-resume:a3:account')).toEqual({ attempt: 'a3', cause: 'account', model: null })
   expect(resumeControl('run-resume:a4:model')).toEqual({ attempt: 'a4', cause: 'model', model: null })
-  expect(explain('account')).toBe('The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.')
+  expect(explain('account')).toBe('Out of credit or at its limit. Resume once that has changed, or pick another model.')
   expect(explain('model')).toBe('This model is not available. Pick another model to carry on.')
   // A Resume button and a Switch model select of the same account failure read as account, not network.
   const controls = [{ type: 2, custom_id: 'run-resume:a3:account', label: 'Resume' }, { type: 3, custom_id: 'run-resume:a3:account', options: [] }] as unknown as Component[]

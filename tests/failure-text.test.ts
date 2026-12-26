@@ -40,7 +40,7 @@ test('a browser\'s own error says nothing of its own, whatever its name', () => 
 })
 
 test('a change that may have been made is not said to be undone', () => {
-  const unsure = 'The hub did not answer. The change may have been made: check it before you try again.'
+  const unsure = 'The hub did not answer. The change may have been made: check before trying again.'
   expect(because('The reminder was not saved.', refused(0, unsure, 'called-off'))).toBe(unsure)
 })
 

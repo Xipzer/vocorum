@@ -1273,7 +1273,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
                 <h3 className="cm-section-head">
                   {asking.length > 0 ? 'Everything else' : 'Mentions'}
                   {onDismiss && (
-                    <button className="cm-dismiss-all" onClick={(e) => dismissAll(below(e.currentTarget))} title="Dismiss every mention that does not need you, in the servers shown: they leave Mentions for good">
+                    <button className="cm-dismiss-all" onClick={(e) => dismissAll(below(e.currentTarget))} title="Dismiss all that need nothing from you, in the servers shown, for good">
                       Dismiss all
                     </button>
                   )}

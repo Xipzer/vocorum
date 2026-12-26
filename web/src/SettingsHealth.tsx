@@ -54,7 +54,7 @@ function useMachineCheck(): SetupHealthRow {
 
   const assigned = machines.find(m => m.name === home?.machine)
   if (!home && !known && !machines.length) {
-    return row('No machine is connected yet. This app can only check the connection. On the hub computer, install Kimaki if needed and finish setup. Then choose Check now.')
+    return row('No machine is connected yet. Set up Kimaki on the hub computer, then choose Check now.')
   }
   if (assigned?.online === false) return row(`${assigned.name} is offline. Start Kimaki on that computer, then choose Check now.`)
   if ((home && assigned?.online == null) || machines.every(m => m.online === null)) {
@@ -63,7 +63,7 @@ function useMachineCheck(): SetupHealthRow {
   const online = machines.filter(m => m.online).map(m => m.name)
   const offline = machines.filter(m => m.online === false).map(m => m.name)
   if (!online.length) return row(`Offline: ${offline.join(', ')}. Start Kimaki on the machine, then choose Check now.`)
-  if (!home) return row(`Online: ${online.join(', ')}. No machine is assigned to Home yet. If setup is running, let it finish, then choose Check now.`)
+  if (!home) return row(`Online: ${online.join(', ')}. None is assigned to Home yet. Let setup finish, then choose Check now.`)
   if (!visible) return row(`${home.machine} is online. The Home channel is unavailable. Check again when setup finishes.`)
   const others = online.filter(name => name !== home.machine)
   const lines = [`${home.machine} is online and assigned to Home #general.`]

@@ -93,7 +93,7 @@ for (const phone of [false, true]) {
       else await step.click()
       // Until the live connection is up, the row says it waits for the hub.
       await expect.poll(() => bots.innerText()).toContain('Kimaki')
-      expect.soft(await bots.innerText()).toContain('install Kimaki if needed')
+      expect.soft(await bots.innerText()).toContain('Set up Kimaki on the hub computer')
       expect.soft(await bots.innerText()).toContain('hub computer')
       expect.soft(await bots.innerText()).toContain('Check now')
       registered = true
@@ -106,7 +106,7 @@ for (const phone of [false, true]) {
       announce(machine('desk', null))
       await expect.poll(() => bots.innerText()).toContain('If Kimaki is starting')
       announce(machine('desk', false), machine('other', true))
-      await expect.poll(() => bots.innerText()).toContain('No machine is assigned to Home yet')
+      await expect.poll(() => bots.innerText()).toContain('None is assigned to Home yet')
       await step.waitFor({ state: 'detached' })
       // A machine can finish setup without supporting project creation.
       assigned = true

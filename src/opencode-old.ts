@@ -11,5 +11,5 @@ export function oldInLog(log: string, connected: string): OldOpencode | null {
   return last ? { version: last[1]!, needs: last[2]! } : null
 }
 
-export const oldOpencodeWords = ({ version, needs }: OldOpencode, where = 'this computer', then = 'try again') =>
-  `OpenCode ${version} is running on ${where}, and your agent needs ${needs} or newer. Run "opencode upgrade" and "opencode service restart" there, then ${then}.`
+export const oldOpencodeWords = ({ version }: OldOpencode, where = 'this computer', then = 'try again') =>
+  `OpenCode ${version} on ${where} is too old. Run "opencode upgrade" and "opencode service restart" there, then ${then}.`

@@ -71,7 +71,7 @@ function AgentVersion({ agent }: { agent: NonNullable<HubUpdate['agent']> }) {
   }
   const note = state === 'working' || asked ? 'Updating. It is away for a moment.'
     : state === 'failed' ? 'It could not be updated and runs the version it had.'
-    : since ? `Its new version has been ready since ${dateTime(since)}. It goes in when the agent has no work and no open question. Update now ends what it is doing.`
+    : since ? `A new version has waited since ${dateTime(since)} for the agent to finish. Update now ends its work.`
     : 'Getting its new version.'
   return <>
     <Item label={`Agent on ${machineName(agent.machine)}`} note={<span role="status">{note}</span>}>

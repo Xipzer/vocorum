@@ -413,7 +413,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         <div className="wsp-empty">
           <LitIcon icon="download" />
           <p>This version of the app cannot show pages.</p>
-          <p className="ws-meta">Update the app to see it here, or download the page and open it in a browser.</p>
+          <p className="ws-meta">Update the app, or download the page and open it in a browser.</p>
           <WorkspaceLink file={from} className="button success wsp-download" href={version.url} download={version.filename}>
             Download {version.filename}
           </WorkspaceLink>

@@ -135,7 +135,7 @@ test.skipIf(!ready)('the added ones are listed, one is removed after a question,
     await dialog(p).getByLabel('Which computer').selectOption('tower')
     await dialog(p).getByRole('button', { name: 'Get a code' }).click()
     await expect.poll(() => asked).toContain('POST /client/computers/line{"again":"tower"}')
-    await dialog(p).getByText('the address of the hub in your home network').waitFor()
+    await dialog(p).getByText('If the hub\'s address at home changes').waitFor()
     await still(p, 'add-desktop-home')
   } finally { await p.context().close() }
 }, 60_000)

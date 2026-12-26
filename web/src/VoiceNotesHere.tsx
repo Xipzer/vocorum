@@ -72,7 +72,7 @@ export function VoiceNoteRow({ note, said, retry, offer, why, comes, interact, o
   const asking = !!login && offer && !now && !never
   const failed = here?.state === 'failed' && here.asked
   const signIn = !!login && !on && why === null
-  const line = why ?? (failed ? here.why : on ? null : !login ? 'The owner can sign in to an AI plan that can listen.' : here || asking ? 'Sign in to an AI plan that can listen, or do it on this computer. Then the recording stays here.' : 'Sign in to an AI plan that can listen, then try again.')
+  const line = why ?? (failed ? here.why : on ? null : !login ? 'The owner can sign in to an AI plan that can listen.' : here || asking ? 'Sign in to a plan that listens, or let this computer do it: recordings stay here.' : 'Sign in to an AI plan that can listen, then try again.')
   return (
     <div ref={row} className="resume-row voice-note-row">
       {doing ? (
@@ -112,7 +112,7 @@ export function VoiceNotesGroup() {
   const feedback = useFeedback({ latestOnly: true, target: 'voice-notes' })
   if (!now || now.state === 'none') return null
   const going = now.state === 'loading'
-  const line = lost ? "The hub doesn't answer." : going ? getting(now) : now.state === 'failed' ? `Not working: ${now.why}` : "Those no AI plan listens to are turned into text on the hub's computer. Their recordings stay there."
+  const line = lost ? "The hub doesn't answer." : going ? getting(now) : now.state === 'failed' ? `Not working: ${now.why}` : "Where no AI plan listens, the hub's computer writes them out. Those recordings stay there."
   return (
     <Group title="Voice notes" note={line} action={!asked && <button type="button" className="button" onClick={() => setAsked(true)}>{going ? 'Cancel' : 'Remove'}</button>}>
       {going && <Bar percent={now.percent} />}

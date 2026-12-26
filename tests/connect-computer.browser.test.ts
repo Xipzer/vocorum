@@ -377,7 +377,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`from 
     // Where his own OpenCode is too old for it, that is said, with the way out.
     for (const now of [{ stage: 'start' }, { stage: 'failed', failed: 'start', old: { version: '2.0.10', needs: '2.0.29' } }]) expect(await during(next(now), 3000)).toEqual([])
     // The card says the same as the line, though it was the line that was pressed; and the button that came stands whole above the box.
-    expect(await card.innerText()).toMatch(/OpenCode 2\.0\.10 is running on .+, and your agent needs 2\.0\.29 or newer\. Run "opencode upgrade"/)
+    expect(await card.innerText()).toMatch(/OpenCode 2\.0\.10 on .+ is too old\. Run "opencode upgrade"/)
     const again = (await under.getByRole('button', { name: 'Try again' }).boundingBox())!, box = (await p.locator('.composer').boundingBox())!
     expect(again.y + again.height).toBeLessThanOrEqual(box.y)
   } finally { await p.context().close() }
@@ -477,7 +477,7 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
       await chat.send({ content: '-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.\n-# The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.', components: [{ type: 1, components: [control('account', 'Resume', 3)] }, { type: 1, components: [{ type: 3, custom_id: 'run-resume:mjm1:account:pick', placeholder: 'Switch model', options: [{ label: 'Another free one', value: 'opencode/other' }] }] }] } as never)
       await expect.poll(buttons).toEqual(['Sign in to your AI plan', 'Resume', 'Switch model'])
       expect(await last.innerText()).toContain('Your question is then asked again.')
-      expect(await last.innerText()).not.toContain('topped up')
+      expect(await last.innerText()).not.toContain('once that has changed')
       expect(await last.locator('.button.success').allInnerTexts()).toEqual(['Sign in to your AI plan'])
       // Once a later run took it up, nothing is left to press there.
       await chat.send('-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.\n-# Resumed on DeepSeek V4 Pro by the new sign-in')

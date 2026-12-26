@@ -126,7 +126,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
           </>}
           <p>It asks for this code, which works once.</p>
           <p className="settings-add-code"><code aria-label="Code">{line.code.slice(0, 3)} {line.code.slice(3)}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left</p>
-          {!page.tailscale && <p className="add-computer-note">This line holds the address of the hub in your home network. If that ever changes, make a new line and paste it there: it needs no code then. With Tailscale the address stays.</p>}
+          {!page.tailscale && <p className="add-computer-note">If the hub's address at home changes, make a new line and paste it there.</p>}
           <p role="status"><WaitLine>{now.line?.asking ? `${now.line.asking} is getting its agent` : 'Waiting for the computer'}</WaitLine></p>
           <Feedback text={feedback.text} />
         </> : <>

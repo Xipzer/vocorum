@@ -54,7 +54,7 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
   return (
     <Dialog
       title="Create Your Server"
-      sub="Give your new server a personality with a name and an icon. You can always change it later."
+      sub="You can change the name and the icon later."
       className="add-server"
       onClose={() => { cancel(); onClose() }}
       onSubmit={(close) => void create(close)}
@@ -91,7 +91,7 @@ export function LeaveServer({ guild, onClose }: { guild: { id: string; name: str
   }
   return (
     <Confirm title={`Leave '${guild.name}'`} action="Leave Server" danger onCancel={onClose} onConfirm={leave}>
-      <p>Are you sure you want to leave <b>{guild.name}</b>? You won't be able to rejoin this server unless you are re-invited.</p>
+      <p>You need a new invite to come back.</p>
     </Confirm>
   )
 }

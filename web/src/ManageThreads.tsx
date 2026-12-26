@@ -95,14 +95,14 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
         <label className="field">
           <span className="field-label">Message</span>
           <textarea rows={5} autoFocus value={draft.value.text} onChange={(e) => draft.change({ text: e.target.value })} />
-          <span className="field-description">Each gets it once. Where an agent is at work it waits for the run to end.</span>
+          <span className="field-description">Each gets it once, a busy agent after its run.</span>
         </label>
       ) : (
         <>
           <div className="field">
             <span className="field-label">Show</span>
             <SelectMenu label="Show" min={1} max={1} picked={[view]} options={VIEWS.map((v) => ({ value: v.id, label: v.label, description: threadsOf(of(v.id).length) }))} onPick={([next]) => { setPicked(next as View); setFlipped(new Set()) }} />
-            {view !== 'stopped' && view !== 'all' && <span className="field-description">Nobody wrote in them since. Not counted: threads with an agent at work, waiting or asleep, unread ones and favourites. A closed thread keeps its messages.</span>}
+            {view !== 'stopped' && view !== 'all' && <span className="field-description">Leaves out unread ones, favourites and agents not finished yet. Closing keeps the messages.</span>}
           </div>
           {list.length ? (
             <div className="settings-radios many-threads" role="group" aria-label="Threads">

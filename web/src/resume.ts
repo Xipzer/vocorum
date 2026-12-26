@@ -34,9 +34,9 @@ const EXPLAIN: Record<ResumeCause, string> = {
   network: 'Resume carries on the same task; nothing is posted in the chat.',
   blocked: 'The provider blocked this reply. Pick another model to carry on.',
   login: "The model's login expired. Log in again, then Resume here.",
-  request: 'The model can’t take the request as it was sent. The button fixes that and carries on.',
+  request: 'The model refused the request as sent. The button fixes that and carries on.',
   wait: 'It retries by itself then. Retry now, or carry on with another model.',
-  account: 'The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.',
+  account: 'Out of credit or at its limit. Resume once that has changed, or pick another model.',
   model: 'This model is not available. Pick another model to carry on.',
 }
 
@@ -51,7 +51,7 @@ export function resumeCause(controls: Component[]): ResumeCause {
 /** `label`: the button's label, which names the fix a request error gets ("Resume without the image"). */
 export function explain(cause: ResumeCause, label?: string, waiting = false) {
   if (cause === 'login' && waiting) return "The model's login expired. Log in again, then Retry now, or carry on with another model."
-  return cause === 'request' && label ? `The model can’t take the request as it was sent. “${label}” fixes that and carries on.` : EXPLAIN[cause]
+  return cause === 'request' && label ? `The model refused the request as sent. “${label}” fixes that and carries on.` : EXPLAIN[cause]
 }
 
 /** The error line and anything the bot wrote under it: "-# ✗ ECONNREFUSED: …" is "ECONNREFUSED: …". */

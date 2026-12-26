@@ -191,7 +191,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
 
   // His own OpenCode runs here and is too old for it: that is said, with what to do, and not again once it has gone.
   fs.writeFileSync(path.join(t.paths.root, 'old'), '')
-  await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow(/OpenCode 2\.0\.10 is running on this computer, and your agent needs 2\.0\.29 or newer\. Run "opencode upgrade"/)
+  await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow(/OpenCode 2\.0\.10 on this computer is too old\. Run "opencode upgrade"/)
   expect(await local()).toMatchObject({ failed: 'start', old: { version: '2.0.10', needs: '2.0.29' } })
   fs.rmSync(path.join(t.paths.root, 'old'))
   fs.writeFileSync(path.join(t.paths.root, 'break'), '')

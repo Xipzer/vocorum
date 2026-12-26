@@ -4323,7 +4323,7 @@ export function App() {
                 <p>What is shared with you shows here by itself.</p>
               </> : <>
                 <h1>No servers yet</h1>
-                <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
+                <p>Ask the person who runs the hub to add you.</p>
               </>}
             </div>
             <div className="login-choices">

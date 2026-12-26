@@ -215,7 +215,7 @@ check('one status for current, offered, running, failed, blocked and manually up
   await p.context().close()
   for (const [agent, says, button] of [
     [{ state: 'waiting' }, 'Getting its new version.', null],
-    [{ state: 'waiting', since: NOW - 3 * 86_400_000 }, 'It goes in when the agent has no work and no open question.', 'Update now'],
+    [{ state: 'waiting', since: NOW - 3 * 86_400_000 }, 'for the agent to finish. Update now ends its work.', 'Update now'],
     [{ state: 'working' }, 'It is away for a moment', null],
     [{ state: 'failed' }, 'could not be updated and runs the version it had', 'Try again'],
   ] as const) {
