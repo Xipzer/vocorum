@@ -121,6 +121,9 @@ const PLAN: [PlanCause, RegExp][] = [
   ['key', /^(?:\S+: )?(?:invalid x-api-key|incorrect api key provided|api key not valid|no auth credentials found)\b|^User not found\.?$/i],
   ['model', /^Model unavailable: \S+$/i],
 ]
+/** What the agent wrote under a failure that a later run took up ("Resumed on Claude Sonnet by the new sign-in"): nothing is left to do there. */
+export const wentOn = (content: string): string | null => /^-# ((?:Resumed\b|A newer run started).*)$/m.exec(errorText(content).more)?.[1] ?? null
+
 export function planCause(m: Message): PlanCause | null {
   if (!isFailure(m)) return null
   const { error } = errorText(m.content)

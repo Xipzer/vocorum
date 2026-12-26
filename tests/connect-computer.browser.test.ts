@@ -479,6 +479,9 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
       expect(await last.innerText()).toContain('Your question is then asked again.')
       expect(await last.innerText()).not.toContain('topped up')
       expect(await last.locator('.button.success').allInnerTexts()).toEqual(['Sign in to your AI plan'])
+      // Once a later run took it up, nothing is left to press there.
+      await chat.send('-# ✗ Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.\n-# Resumed on DeepSeek V4 Pro by the new sign-in')
+      await expect.poll(async () => (await last.innerText()).trim().split(/\n+/)).toEqual(['The free model has reached its limit for now.', 'Resumed on DeepSeek V4 Pro by the new sign-in'])
       // Where a sign-in has run out, it is one press too, and not a button that says how.
       await chat.send({ content: '-# ✗ Token refresh failed: 400 invalid_grant.\n-# The login expired. Log in again, then resume.', components: [{ type: 1, components: [control('login', 'How to log in', 2), control('network', 'Resume', 3)] }] } as never)
       await expect.poll(buttons).toEqual(['Sign in to your AI plan', 'Resume'])

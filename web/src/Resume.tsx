@@ -62,7 +62,7 @@ const PLAN: Record<PlanCause, { what: string; way: string }> = {
 const GOES_ON = 'first-plan-goes-on'
 
 /** What of his AI plan ended the run, and the way on. An agent without controls of its own goes on with the model this chat had, so that is changed here too. */
-export function PlanRow({ cause, said, machine, controls = [], interact }: { cause: PlanCause; said: string; machine?: string | null; controls?: Component[]; interact: Interact }) {
+export function PlanRow({ cause, said, went, machine, controls = [], interact }: { cause: PlanCause; said: string; went: string | null; machine?: string | null; controls?: Component[]; interact: Interact }) {
   const login = useContext(LoginContext)
   const { model } = useContext(ModelChangeContext)
   const { what, way: ways } = PLAN[cause]
@@ -74,8 +74,8 @@ export function PlanRow({ cause, said, machine, controls = [], interact }: { cau
         <Icon name="error" size={16} />
         <span title={said}>{what}</span>
       </div>
-      <span className="resume-why resume-act">{login ? way : 'The owner can sign in to an AI plan, then ask again.'}</span>
-      {(login || controls.length > 0) && (
+      <span className="resume-why resume-act">{went ?? (login ? way : 'The owner can sign in to an AI plan, then ask again.')}</span>
+      {!went && (login || controls.length > 0) && (
         <Controls controls={controls} interact={interact} signIn={login}>
           {login && model && !controls.length && <button type="button" className="button" onClick={(e) => void model(e.currentTarget)}>Switch model</button>}
         </Controls>
