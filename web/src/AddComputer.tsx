@@ -115,7 +115,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
         : page && can && <button type="button" className="button success" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
   return (
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
-      {!page ? (loading.text ? <NotLoaded reads={read}>The hub did not answer.</NotLoaded> : <LoadingMark />)
+      {!page ? (loading.text ? <NotLoaded reads={read}>Couldn’t load your computers.</NotLoaded> : <LoadingMark />)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{came.name} is connected.</WaitLine> : <WaitLine>{came.name} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>
