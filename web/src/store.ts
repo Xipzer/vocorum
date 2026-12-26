@@ -1726,13 +1726,14 @@ class Store {
     this.readingHistory.add(read)
     return {
       changed: read.changed,
-      // `start`: one from before the app's first greeting may land (stands).
+      // `start`: one from before the app's first greeting may land (stands), of a chat that was known when it was asked for:
+      // of any other there is nothing here to tell that it was taken away since.
       valid: (start = false) => {
         const now = this.channel(channel)
         // Every access change raises the version, so a read begun before one never counts. A read
         // begun while a check is under way was allowed by the hub after that change: the check's
         // own answer may bring new permissions, and the read stands while they allow history.
-        return (start ? this.stands(accessVersion) : accessVersion === this.data.accessVersion) && (!this.data.pendingAccess || pendingAccess === this.data.pendingAccess) &&
+        return (start && scope ? this.stands(accessVersion) : accessVersion === this.data.accessVersion) && (!this.data.pendingAccess || pendingAccess === this.data.pendingAccess) &&
           (!scope || (scope.type === now?.type && scope.guild_id === now.guild_id &&
             scope.parent_id === now.parent_id && (scope.permissions === now.permissions || (!!pendingAccess && readable(now)))))
       },
@@ -4378,7 +4379,7 @@ class Store {
     this.linkReads.set(channelId, read)
     try {
       const { links } = await api.links(channelId)
-      if (!this.stands(access) || this.linkReads.get(channelId) !== read) return
+      if (!this.stands(access) || (access !== this.data.accessVersion && !this.channel(channelId)) || this.linkReads.get(channelId) !== read) return
       const counts = { ...this.data.links, [channelId]: links.length }
       this.set({ linked: { ...this.data.linked, [channelId]: links }, links: counts })
     } finally {

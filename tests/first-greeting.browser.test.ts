@@ -127,6 +127,24 @@ describe('the store', () => {
     close()
   })
 
+  test('nor of a chat not known when they were asked for, and gone from the state that came since; nor its links', async () => {
+    const { s, state, close, read, ask, greet, shown } = setup()
+    const first = page(), links = Promise.withResolvers<Awaited<ReturnType<typeof api.links>>>()
+    vi.spyOn(api, 'links').mockReturnValue(links.promise)
+    s.data.state = { ...s.data.state!, threads: [] }
+    read.mockReturnValueOnce(first.promise).mockRejectedValue(new Error('refused'))
+    const opened = (await ask()).over, linked = s.loadLinks('8')
+    const resume = greet()
+    state.resolve()
+    await resume
+    first.resolve({ messages: [row('11')], hasMore: false })
+    links.resolve({ links: [{ id: '1' }] } as never)
+    await Promise.all([opened, linked])
+    expect(shown() ?? []).toEqual([])
+    expect(s.data.links['8']).toBeUndefined()
+    close()
+  })
+
   test('the page a device kept is caught up by the answer on its way, and then read again', async () => {
     const { s, state, close, read, ask, greet, shown } = setup()
     s.data.messages['8'] = { list: [row('10'), row('11')], staleFrom: '11', hasMore: true, kept: true, loading: false }
