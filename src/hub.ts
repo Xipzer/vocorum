@@ -1215,7 +1215,7 @@ export class Hub {
           size ??= (args.at(-1) as Record<string, unknown> | undefined)?.['content-length'] ?? this.getHeader('content-length')
           return (writeHead as (...args: unknown[]) => typeof res).apply(this, args)
         } as typeof writeHead
-        res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms, ready after ${Math.round((ready || performance.now()) - started)}ms${size ? `, ${size} bytes to ${from}` : ''}`))
+        res.once('finish', () => console.log(`[http] ${req.method} ${pathname}${req.url?.includes('again=1') ? ' again' : ''} ${res.statusCode} ${Math.round(performance.now() - started)}ms, ready after ${Math.round((ready || performance.now()) - started)}ms${size ? `, ${size} bytes to ${from}` : ''}`))
       }
       onlyReads(req)
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)

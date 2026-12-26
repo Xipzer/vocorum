@@ -7,6 +7,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type http from 'node:http'
+import type { Readable } from 'node:stream'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import { toOggOpus, type AttachmentStore } from './attachments.ts'
@@ -23,12 +24,18 @@ const CONVERT_MOST = 100e6
 /** What a voice note says of itself: such an upload becomes what Discord's are (attachments.ts `toOggOpus`). */
 export type Spoken = { durationSecs: number | null; waveform: string | null }
 // `made`: the file it became, beside the bytes that came (`<id>.made`), until it is in its place.
-type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
+type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string; named?: string; voice?: Spoken; made?: { size: number; filename: string; type: string } }
+
+// A request with a part of a file, or a file out of one that brings several (left-behind.ts).
+type Arriving = Readable & Partial<Pick<http.IncomingMessage, 'headers' | 'complete'>>
+
+/** A name an upload may have. */
+export const isKey = (key: string) => /^[A-Za-z0-9:_-]{8,100}$/.test(key)
 
 export class UploadParts {
   // The last request with bytes for an upload. The next one ends it: a phone that changed networks leaves one behind that
   // never closes by itself.
-  private readonly writing = new Map<string, http.IncomingMessage>()
+  private readonly writing = new Map<string, Arriving>()
   private readonly turn = new Map<string, Promise<unknown>>()
   // Whose the uploads are that were begun and not finished, read from the disk once.
   private begun: Promise<Map<string, string>> | null = null
@@ -118,9 +125,11 @@ export class UploadParts {
   }
 
   // `attachment`: what a voice note will be. Whoever has its message wait for it can tell that message by it.
-  // `hubOwner`: whether the hub's computer is that person's own.
-  async begin(input: { device: string; hubOwner: boolean; key: string; size: number; filename: string; type: string; voice?: Spoken }) {
-    if (!/^[A-Za-z0-9:_-]{8,100}$/.test(input.key)) throw new HttpError(400, 'x-upload-key must be 8 to 100 of A-Z a-z 0-9 : _ -')
+  // `hubOwner`: whether the hub's computer is that person's own. `named`: what a message calls it that came first, where
+  // the key is not the page's own (the app reads a photo of the phone's library itself).
+  async begin(input: { device: string; hubOwner: boolean; key: string; named?: string; size: number; filename: string; type: string; voice?: Spoken }) {
+    if (!isKey(input.key)) throw new HttpError(400, 'x-upload-key must be 8 to 100 of A-Z a-z 0-9 : _ -')
+    if (input.named !== undefined && !isKey(input.named)) throw new HttpError(400, 'x-upload-named must be 8 to 100 of A-Z a-z 0-9 : _ -')
     if (!Number.isSafeInteger(input.size) || input.size < 0) throw new HttpError(400, 'x-size must be the size of the file in bytes')
     await this.sweep()
     const id = crypto.createHash('sha256').update(JSON.stringify([input.device, input.key, input.size])).digest('hex').slice(0, 32)
@@ -129,7 +138,8 @@ export class UploadParts {
       const before = await this.about(id, input.device).catch(() => null)
       if (!(before && await this.attachments.known(before.attachment))) await this.room(input.size - await this.have(id), input.hubOwner)
       let attachment = before?.attachment ?? generateSnowflake()
-      const note = () => this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment, ...(input.voice && { voice: input.voice }) })
+      const named = input.named ?? before?.named
+      const note = () => this.note(id, { device: input.device, key: input.key, ...(named && { named }), size: input.size, filename: input.filename, type: input.type, attachment, ...(input.voice && { voice: input.voice }) })
       if (!before) {
         const unfinished = await this.unfinished()
         if ([...unfinished.values()].filter((device) => device === input.device).length >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
@@ -164,9 +174,22 @@ export class UploadParts {
     return { have: await this.attachments.known(attachment) ? size : await this.have(id), size }
   }
 
+  // The upload a message calls by its name; null until it is begun.
+  async byName(device: string, name: string): Promise<string | null> {
+    let found: { id: string; at: number } | null = null
+    for (const file of await fs.promises.readdir(this.dir).catch(() => [] as string[])) {
+      if (!file.endsWith('.json')) continue
+      const id = file.slice(0, -'.json'.length), about = await this.noted(id)
+      if (about?.device !== device || (about.key !== name && about.named !== name)) continue
+      const at = (await fs.promises.stat(path.join(this.dir, file)).catch(() => null))?.mtimeMs ?? 0
+      if (!found || at > found.at) found = { id, at }
+    }
+    return found?.id ?? null
+  }
+
   // What arrived of a part that was cut short stays. `again`: a phone sends a request that was cut once more by itself,
   // the same bytes from the same place, though part of them is here by now: those are passed over.
-  async part(id: string, device: string, at: number, req: http.IncomingMessage, again = false): Promise<{ ok: boolean; have: number }> {
+  async part(id: string, device: string, at: number, req: Arriving, again = false): Promise<{ ok: boolean; have: number }> {
     await this.about(id, device)
     this.writing.get(id)?.destroy()
     this.writing.set(id, req)
@@ -175,7 +198,7 @@ export class UploadParts {
       if (await this.attachments.known(attachment)) return { ok: again || at === size, have: size }
       const have = await this.have(id)
       if (again ? at > have : at !== have) return { ok: false, have }
-      if (Number(req.headers['content-length'] ?? 0) > size - at) throw new HttpError(400, `This part is longer than what is missing (${size - at} bytes)`)
+      if (Number(req.headers?.['content-length'] ?? 0) > size - at) throw new HttpError(400, `This part is longer than what is missing (${size - at} bytes)`)
       if (req.destroyed) return { ok: false, have }
       const whole = await this.write(id, req, size - have, have - at).then(() => true, (error: unknown) => {
         if (error instanceof HttpError || !req.destroyed || req.complete) throw error
@@ -190,7 +213,7 @@ export class UploadParts {
     })
   }
 
-  private async write(id: string, req: http.IncomingMessage, room: number, known: number) {
+  private async write(id: string, req: Arriving, room: number, known: number) {
     const file = await fs.promises.open(this.file(id), 'a', 0o600)
     try {
       for await (const brought of req as AsyncIterable<Buffer>) {

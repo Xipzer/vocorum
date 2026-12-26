@@ -8,17 +8,22 @@
 // the hub in between all find the one message. One the hub may not post (no right to write there any more) stays with the
 // reason until its sender looks, for a week at most.
 //
+// A file can be named before its upload is begun (`named:`, the page's own name for it): he left at once, and nothing but
+// the message got out. It waits for that upload then, whoever begins it.
+//
 // `after` keeps his order: a small picture whose files are whole first stays behind the video he sent before it, until that
 // one is sent, refused or taken back. Only an older row holds one back, so two can never wait for each other.
 import type { Hub } from './hub.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { schedulesRun } from './rehearsal.ts'
+import { isKey } from './upload-parts.ts'
 
 const KEPT_MS = 7 * 24 * 3600_000
 const LOOK_MS = 60_000
 const MOST = 100
 const UPLOAD = 'upload:'
+const NAMED = 'named:'
 // In place of the reason: he took it back. Its own request can still be on its way, on a line that hung.
 const TAKEN_BACK = 'taken back'
 
@@ -28,6 +33,7 @@ type Key = Pick<Row, 'channel_id' | 'user_id' | 'nonce'>
 
 const idsOf = (body: Body) => (Array.isArray(body['attachmentIds']) ? body['attachmentIds'] : []).filter((id): id is string => typeof id === 'string')
 const uploadsOf = (body: Body) => [...new Set(idsOf(body).filter((id) => id.startsWith(UPLOAD)).map((id) => id.slice(UPLOAD.length)))]
+const namesOf = (body: Body) => [...new Set(idsOf(body).filter((id) => id.startsWith(NAMED)))]
 const THIS = 'channel_id = ? AND user_id = ? AND nonce = ?'
 const args = (key: Key) => [key.channel_id, key.user_id, key.nonce]
 
@@ -38,7 +44,7 @@ export class WaitingSends {
   // From here on, not from start(): the hub is asked for uploads before that, and would sweep one a message waits for.
   constructor(private readonly hub: Hub) {
     this.parts.onWhole = (id) => void this.arrived(id).catch((error) => console.error('[waiting sends]', error))
-    this.parts.awaited = async () => new Set((await this.rows('1')).flatMap((row) => uploadsOf(JSON.parse(row.body) as Body)))
+    this.parts.awaited = async () => new Set((await Promise.all((await this.rows('1')).map(async (row) => uploadsOf(await this.bodyOf(row))))).flat())
   }
 
   private get db() {
@@ -76,6 +82,18 @@ export class WaitingSends {
     })().catch((error) => console.error('[waiting sends]', error))
   }
 
+  // With the uploads that are begun by now in place of their names.
+  private async bodyOf(row: Pick<Row, 'body' | 'device_id'>): Promise<Body> {
+    const body = JSON.parse(row.body) as Body, ids = new Map<string, string>()
+    for (const name of namesOf(body)) {
+      const upload = await this.parts.byName(row.device_id, name.slice(NAMED.length))
+      if (upload) ids.set(name, UPLOAD + upload)
+    }
+    if (!ids.size) return body
+    const said = body['descriptions'] && typeof body['descriptions'] === 'object' ? Object.entries(body['descriptions']) : []
+    return { ...body, attachmentIds: idsOf(body).map((id) => ids.get(id) ?? id), descriptions: Object.fromEntries(said.map(([id, text]) => [ids.get(id) ?? id, text])) }
+  }
+
   // The nonce of the message this one still stands behind.
   private async behind(row: Row): Promise<string | null> {
     const after = (JSON.parse(row.body) as Body)['after']
@@ -110,6 +128,7 @@ export class WaitingSends {
       if (before) return this.db.execute({ sql: `UPDATE waiting_sends SET error = NULL WHERE ${THIS} AND device_id = ?`, args: [...args(key), v.device.id] })
       await this.hub.api.writable(v, channelId)
       for (const id of uploadsOf(body)) await this.parts.state(id, v.device.id)
+      if (namesOf(body).some((name) => !isKey(name.slice(NAMED.length)))) throw new HttpError(400, 'A file has no such name')
       if ((await this.rows('device_id = ? AND error IS NOT ?', [v.device.id, TAKEN_BACK])).length >= MOST) throw new HttpError(429, 'Too many messages wait for their files')
       await this.keep(key, v.device.id, body)
     })
@@ -122,10 +141,12 @@ export class WaitingSends {
   }
 
   private async told(row: Row) {
-    const uploads = await Promise.all(uploadsOf(JSON.parse(row.body) as Body).map(async (id) => {
+    const body = await this.bodyOf(row)
+    const uploads: Array<{ id: string; have: number; size: number | null }> = await Promise.all(uploadsOf(body).map(async (id) => {
       const state = await this.parts.state(id, row.device_id).catch(() => null)
       return { id, have: state?.have ?? 0, size: state?.size ?? null }
     }))
+    for (const id of namesOf(body)) uploads.push({ id, have: 0, size: null })
     return { channel_id: row.channel_id, nonce: row.nonce, created_at: Number(row.created_at), uploads, after: await this.behind(row), error: row.error }
   }
 
@@ -153,7 +174,7 @@ export class WaitingSends {
   }
 
   private async arrived(upload: string) {
-    for (const row of await this.rows('error IS NULL')) if (uploadsOf(JSON.parse(row.body) as Body).includes(upload)) await this.send(row)
+    for (const row of await this.rows('error IS NULL')) if (uploadsOf(await this.bodyOf(row)).includes(upload)) await this.send(row)
   }
 
   private async look() {
@@ -172,8 +193,9 @@ export class WaitingSends {
         await this.forget(row)
         return null
       }
-      const { after: _, ...body } = JSON.parse(row.body) as Body
       if (await this.behind(row)) return null
+      const { after: _, ...body } = await this.bodyOf(row)
+      if (namesOf(body).length) return null
       try {
         const states = await Promise.all(uploadsOf(body).map(async (id) => ({ id, ...(await this.parts.state(id, row.device_id).catch(() => { throw new HttpError(409, 'A file of this message is not on the hub any more. Send it again.') })) })))
         if (states.some((state) => state.have !== state.size)) return null

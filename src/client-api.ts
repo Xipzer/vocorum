@@ -22,6 +22,7 @@ import { TIMELINE_FEATURE } from './telemetry-timeline.ts'
 import { SPEED_FEATURE } from './telemetry-speed.ts'
 import { AskSettled, NamesTaken } from './secret-asks.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
+import { takeLeftBehind } from './left-behind.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { readReplicaStatus } from './replica-status.ts'
@@ -162,6 +163,8 @@ const UPLOAD_PARTS_FEATURE = 'upload-parts'
 // A message can come before its files, and the hub sends it when they are here (waiting-sends.ts).
 const SEND_WHEN_UPLOADED_FEATURE = 'send-when-uploaded'
 const SEND_IN_ORDER_FEATURE = 'send-in-order'
+// POST /client/left-behind: all he had sent when he put the phone away, in one request (left-behind.ts).
+const LEFT_BEHIND_FEATURE = 'left-behind'
 // A voice note can come in parts too, so a message can come before it (upload-parts.ts `voice`).
 const VOICE_IN_PARTS_FEATURE = 'voice-in-parts'
 // A voice note may carry more files, the recording first, and `marks`: when one of them was tapped while it was spoken.
@@ -561,19 +564,21 @@ export class ClientApi {
     }
     if (method === 'GET' && pathname === '/client/messages/when-uploaded') return send(200, { waiting: await this.hub.waitingSends.list(v) })
     if (method === 'POST' && (params = match('/client/channels/:id/messages/when-uploaded', pathname))) {
-      const body = await readJson(req, TEXT_LIMIT)
-      await this.hub.passes.take(v, params['id']!, body)
       try {
-        checkForSecrets(body)
+        const { message, waiting } = await this.early(v, params['id']!, await readJson(req, TEXT_LIMIT))
+        return message ? send(200, await asRead(this.hub, v.userId, await this.hub.inbox.withInbox(v.userId, message))) : send(202, { waiting: true, ...waiting })
       } catch (error) {
         if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
         throw error
       }
-      const nonce = nonceOf(body['nonce'])
-      if (nonce === null || body['enforce_nonce'] !== true) throw new HttpError(400, 'nonce and enforce_nonce: true are required')
-      body['after'] = nonceOf(body['after'])
-      const { message, waiting } = await this.hub.waitingSends.accept(v, params['id']!, nonce, body)
-      return message ? send(200, await asRead(this.hub, v.userId, await this.hub.inbox.withInbox(v.userId, message))) : send(202, { waiting: true, ...waiting })
+    }
+    if (method === 'POST' && pathname === '/client/left-behind') {
+      const { parts } = this.hub.attachments, hubOwner = this.hub.access.isHubOwner(v.userId)
+      return send(200, await takeLeftBehind(req, {
+        begin: (file) => parts.begin({ ...file, device: device.id, hubOwner }),
+        post: async (channelId, body) => void (await this.early(v, channelId, body)),
+        bring: (id, bytes) => parts.part(id, device.id, 0, bytes, true),
+      }))
     }
     if (method === 'DELETE' && (params = match('/client/channels/:id/messages/when-uploaded/:nonce', pathname))) {
       const sent = await this.hub.waitingSends.cancel(v, params['id']!, nonceOf(params['nonce'])!)
@@ -995,7 +1000,7 @@ export class ClientApi {
     if (method === 'POST' && pathname === '/client/uploads/parts') {
       const asked = new URL(req.url ?? '/', 'http://x').searchParams
       const size = asked.get('size') ?? req.headers['x-size'], voice = spokenOf(asked.get('voice'), asked.get('durationSecs'), asked.get('waveform'))
-      return send(200, await this.hub.attachments.parts.begin({ device: device.id, hubOwner: this.hub.access.isHubOwner(v.userId), key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req), ...(voice && { voice, type: String(req.headers['content-type'] || 'application/octet-stream') }) }))
+      return send(200, await this.hub.attachments.parts.begin({ device: device.id, hubOwner: this.hub.access.isHubOwner(v.userId), ...(typeof req.headers['x-upload-named'] === 'string' && { named: req.headers['x-upload-named'] }), key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req), ...(voice && { voice, type: String(req.headers['content-type'] || 'application/octet-stream') }) }))
     }
     if ((params = match('/client/uploads/parts/:id', pathname)) && method === 'PUT') {
       const asked = new URL(req.url ?? '/', 'http://x').searchParams, at = asked.get('at') ?? ''
@@ -1211,7 +1216,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, COORDINATOR_OFFER, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, BACKGROUND_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, LEFT_BEHIND_FEATURE, VOICE_IN_PARTS_FEATURE, VOICE_WITH_FILES_FEATURE, SCHEDULE_EDIT_FEATURE, SCHEDULE_FILES_FEATURE, SCHEDULE_ATTEMPTS_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), ...(this.hub.passes.on ? [PASSES_FEATURE] : this.hub.passes.off ? ['passes-off'] : this.hub.passes.refused ? ['passes-refused'] : []), FULL_ACCESS_FEATURE, ADD_COMPUTER_FEATURE, KEY_LIMIT_FEATURE, TODAY_FEATURE, ...(this.hub.queues.saying(ASKS_FEATURE).length ? [ASKS_FEATURE] : []), MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, TIMELINE_FEATURE, SPEED_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), TALK_SETUP_FEATURE, ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       ...(this.hub.passes.on && this.hub.access.isHubOwner(userId) && { passes: this.hub.passes.names(userId) }),
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
@@ -1811,6 +1816,16 @@ export class ClientApi {
     await this.hub.twin.announceIfOwed(messageId)
     const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
     return messageToAPI(row, author, channel.guildId ?? undefined)
+  }
+
+  // A message that comes before its files.
+  private async early(v: Viewer, channelId: string, body: Body) {
+    await this.hub.passes.take(v, channelId, body)
+    checkForSecrets(body)
+    const nonce = nonceOf(body['nonce'])
+    if (nonce === null || body['enforce_nonce'] !== true) throw new HttpError(400, 'nonce and enforce_nonce: true are required')
+    body['after'] = nonceOf(body['after'])
+    return this.hub.waitingSends.accept(v, channelId, nonce, body)
   }
 
   // The channel, where this person may write in it now.
