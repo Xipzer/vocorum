@@ -132,6 +132,30 @@ test('a card that is deleted while it waits counts as dismissed: its agent does 
   expect((await press(owner, id, 'save', { rows: [{ asked: 'GONE_KEY', name: 'GONE_KEY', value: 'x' }] })).status).toBe(409)
 })
 
+test('keys he puts into the vault another way answer the card, once all of them are open to its machine', async () => {
+  const vault = (name: string, method: string, json: object) => owner.fetch(`/client/secrets${name && `/${name}`}`, { method, json })
+  const state = async (id: string) => (await card(id)).secret_ask.state
+  const { id } = await ask(['WAY_ONE', 'WAY_TWO'])
+  expect((await vault('', 'POST', { name: 'WAY_ONE', value: 'x', machines: ['fixture-runner'] })).status).toBe(200)
+  expect(await state(id)).toBe('open')
+  // There, but not for this machine.
+  expect((await vault('', 'POST', { name: 'WAY_TWO', value: 'x', machines: ['fixture-other'] })).status).toBe(200)
+  expect(await state(id)).toBe('open')
+  expect((await vault('WAY_TWO', 'DELETE', {})).status).toBe(200)
+  expect((await vault('', 'POST', { name: 'WAY_TWO', value: 'x', machines: ['fixture-runner'] })).status).toBe(200)
+  expect((await card(id)).secret_ask).toMatchObject({ state: 'saved', saved: [{ asked: 'WAY_ONE', name: 'WAY_ONE' }, { asked: 'WAY_TWO', name: 'WAY_TWO' }] })
+  await vi.waitFor(() => expect(woken).toContain(id))
+  expect((await ended()).find((a: { id: string }) => a.id === id)).toMatchObject({ state: 'saved', missing: [], user: { id: t.config.ownerUserId } })
+
+  // Asked for new values of ones it has: only those are the answer.
+  const again = await ask(['WAY_ONE'], { new: true })
+  await vault('', 'POST', { name: 'WAY_THREE', value: 'x', machines: ['fixture-runner'] })
+  expect(await state(again.id)).toBe('open')
+  await vault('WAY_ONE', 'DELETE', {})
+  await vault('', 'POST', { name: 'WAY_ONE', value: 'y', machines: ['fixture-runner'] })
+  expect(await state(again.id)).toBe('saved')
+})
+
 test('the link is given only on a hub anyone can be sent to', async () => {
   // An address of his own network opens nothing from Discord and is not told there.
   for (const own of ['https://10.0.0.7:47443', 'https://[fd00::7]:47443', 'https://desk.example.ts.net:47443', 'https://hub.home.arpa', 'https://localhost:4', 'http://hub.test', null]) {

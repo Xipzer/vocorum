@@ -178,7 +178,11 @@ export class Vault {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
     if (pathname === '/client/secrets' && method === 'GET') return { secrets: await this.list(v.userId) }
-    if (pathname === '/client/secrets' && method === 'POST') return this.add(v, await readJson(req))
+    if (pathname === '/client/secrets' && method === 'POST') {
+      const added = await this.add(v, await readJson(req))
+      await this.hub.secretAsks.given(v.userId)
+      return added
+    }
     if ((params = match('/client/secrets/:name/confirm', pathname)) && method === 'POST') {
       const body = await readJson(req)
       const action = body['action'] === 'change' ? 'change' : 'reveal'
@@ -203,6 +207,7 @@ export class Vault {
         sql: 'UPDATE vault_secrets SET iv = ?, tag = ?, data = ?, machines = ?, updated_at = ? WHERE owner = ? AND name = ?',
         args: [sealed?.iv ?? row['iv'], sealed?.tag ?? row['tag'], sealed?.data ?? row['data'], JSON.stringify(machines), Date.now(), v.userId, name] as never[],
       })
+      await this.hub.secretAsks.given(v.userId)
       return (await this.list(v.userId)).find((s) => s.name === name)!
     }
     if ((params = match('/client/secrets/:name', pathname)) && method === 'DELETE') return this.remove(v, params['name']!)
@@ -213,8 +218,8 @@ export class Vault {
   // --- agents, with their machine's bot token
 
   // The secrets a thread's agent on this machine may use: names only.
-  private async usable(machine: string, thread: string) {
-    const rows = (await this.db.execute('SELECT owner, name, machines FROM vault_secrets')).rows
+  private async usable(machine: string, thread: string, since = 0) {
+    const rows = (await this.db.execute({ sql: 'SELECT owner, name, machines FROM vault_secrets WHERE updated_at >= ?', args: [since] })).rows
     const out: Array<{ owner: string; name: string }> = []
     for (const r of rows) {
       if (!(JSON.parse(String(r['machines'])) as string[]).includes(machine.toLowerCase())) continue
@@ -225,9 +230,9 @@ export class Vault {
     return out
   }
 
-  /** The names an agent in this thread on this machine may use. */
-  async names(machine: string, thread: string) {
-    return [...new Set((await this.usable(machine, thread)).map((s) => s.name))].sort()
+  /** The names an agent in this thread on this machine may use; `since`: of those, the ones put in or changed from then on. */
+  async names(machine: string, thread: string, since = 0) {
+    return [...new Set((await this.usable(machine, thread, since)).map((s) => s.name))].sort()
   }
 
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {

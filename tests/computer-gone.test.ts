@@ -54,6 +54,7 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
   await post(`/hub/jobs/${runs.id}/copy`, 'PUT', { label: 'Copying the maps', value: 40, max: 100, at: Date.now() })
   await post('/hub/mirror/routines', 'PUT', { routines: [{ id: '7', prompt: 'Look at the tide', schedule: '0 9 * * *', channel_id: project.id, status: 'failed' }] })
   await activity([{ id: runs.id, running: true, workers: false, waiting: false, startedAt: Date.now() }])
+  const key = await post('/hub/secret-asks', 'POST', { thread: asks.id, names: ['TIDE_KEY'] })
   await bot.destroy()
   const message = (await owner.json(`/client/channels/${runs.id}/messages`, { method: 'POST', json: { content: 'And the pier?' } })) as { id: string }
   const inbox = async () => ((await owner.json(`/client/channels/${runs.id}/messages`)) as { messages: Array<{ id: string; inbox?: { state: string; reason?: string } }> }).messages.find((m) => m.id === message.id)?.inbox
@@ -63,9 +64,13 @@ test('what a removed computer owed, ran, asked and planned ends with it', async 
   expect((await job()).state).toBe('running')
   expect(await routines()).toHaveLength(1)
 
+  const card = async () => ((await owner.json(`/client/channels/${asks.id}/messages`)) as { messages: Array<{ id: string; secret_ask?: { state: string } }> }).messages.find((m) => m.id === key.message_id)?.secret_ask?.state
+  expect(await card()).toBe('open')
+
   await t.hub.store.revokeBot(machine)
   await t.hub.reload()
   const ended = async () => {
+    expect(await card()).toBe('dismissed')
     expect(await inbox()).toMatchObject({ state: 'failed', reason: 'This computer was removed.' })
     expect(await job()).toMatchObject({ state: 'failed', error: 'This computer was removed.' })
     expect(await routines()).toEqual([])

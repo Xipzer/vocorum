@@ -85,9 +85,10 @@ function left(checked: Checked | undefined, commit: string): Checked | undefined
 function onto(saved: Saved, commit: string | null, at: number): Saved {
   if (!commit) return saved
   const { run } = saved, checked = left(saved.checked, commit)
-  const worked = run?.status === 'running' && (run.step === 'restart' || run.step === 'app') && run.to === commit
+  // One that failed is over too once its version runs, however it was put there.
+  const worked = run?.to === commit && (run.status === 'failed' || (run.status === 'running' && (run.step === 'restart' || run.step === 'app')))
   if (!worked && checked === saved.checked) return saved
-  return { ...saved, ...(checked && { checked }), ...(worked && { run: { ...run, status: 'done', finished_at: at } }) }
+  return { ...saved, ...(checked && { checked }), ...(worked && { run: { ...run, status: 'done', error: null, finished_at: at } }) }
 }
 
 // What a hub updates from. The default is the git checkout it runs in (gitCheckout, below);

@@ -50,10 +50,12 @@ const whose = () => (store.data.state ? inputOwner(store.data.state) : null)
 // An app's own words name the button of its menu. Here it is the one beside them.
 const errorText = (e: unknown, instead?: string) => (typeof e === 'string' ? appSaid(e)?.replace(' Choose Restart to update to try again.', '') ?? failureText(undefined, instead) : failureText(e, instead))
 export const pending = (hub: HubUpdate | null) => hub?.checked?.supported && !hub.checked.blocked ? hub.checked.available : []
+/** Whether the hub's last update failed and its version still waits: one put in another way, or no longer offered, is past. */
+export const updateFailed = (hub: HubUpdate | null) => hub?.run?.status === 'failed' && hub.checked?.supported === true && hub.run.to === hub.checked.target
 // Whether a pending version of the hub is for its owner to install: one that updates itself installs its
 // own, except a version that failed (the hub's Updates.next).
 export const hubAsks = (hub: HubUpdate | null) => pending(hub).length > 0 &&
-  (hub?.mode !== 'auto' || (hub.run?.status === 'failed' && hub.checked?.supported === true && hub.run.to === hub.checked.target))
+  (hub?.mode !== 'auto' || updateFailed(hub))
 /** Whether there is something to install: the hub's, or this app's own once it is known that the hub has nothing. */
 export const offered = (s: Updates) => pending(s.hub).length > 0 || (s.app !== null && !s.hubError && (s.hub !== null || !owner()))
 const hubRunning = (s: Updates) => s.hub?.run?.status === 'running'

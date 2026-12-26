@@ -1194,12 +1194,12 @@ class Store {
     void this.loadInboxList('reminders').catch(() => {})
     void this.loadInboxList('bookmarks').catch(() => {})
     const viewer = this.data.viewerVersion
-    void api.routines().then(({ machines }) => {
+    void this.insist(() => api.routines().then(({ machines }) => {
       if (viewer === this.data.viewerVersion) this.set({ routines: machines })
-    }, () => { if (viewer === this.data.viewerVersion) this.set({ routines: [] }) })
+    }))
     // Services and machine health are the hub owner's alone.
     if (state.hub_owner !== false) {
-      void this.loadServices().catch(() => {})
+      void this.insist(() => this.loadServices())
       void this.loadInboxList('requests').catch(() => {})
     } else {
       this.inboxLoads.delete('requests')
@@ -4586,6 +4586,12 @@ class Store {
     this.stateRetry = window.setTimeout(() => {
       if (this.data.online) void this.loadState().catch(() => this.retryState(Math.min(delay * 2, 30_000)))
     }, delay)
+  }
+
+  // What stands on the screen as true until it is read again, and has no Retry of its own: read until an answer comes.
+  private async insist(read: () => Promise<unknown>, delay = 2000) {
+    const viewer = this.data.viewerVersion
+    await read().catch(() => window.setTimeout(() => { if (viewer === this.data.viewerVersion && this.data.online) void this.insist(read, Math.min(delay * 2, 30_000)) }, delay))
   }
 
   /** After a reconnect (`focus`: a new hub connection, whose focus reply carries the live runs) or a missed frame. */

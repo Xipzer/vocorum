@@ -20,7 +20,7 @@ import { machineName, store, useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { cameBack, drawn } from './update-press.ts'
-import { changeHub, checkUpdates, desktopUpdates, hubAsks, offered, pending, pressUpdate, showsUpdate, under, useUpdates, type Under, type Updates } from './updates.ts'
+import { changeHub, checkUpdates, desktopUpdates, hubAsks, offered, pending, pressUpdate, showsUpdate, under, updateFailed, useUpdates, type Under, type Updates } from './updates.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 
 /** What the update arrow does, or null while nothing waits for him: Settings > Updates says when a hub that updates itself installs next. */
@@ -118,9 +118,7 @@ export function useUpdateView() {
   const blocked = checked?.supported && checked.blocked
   const run = hub?.run
   const waiting = offered(status), first = pending(hub).length > 0, onlyApp = waiting && !first
-  // One that failed for an older version is past once a newer one waits.
-  const past = onlyApp || (first && checked?.supported && checked.target && run?.to && run.to !== checked.target)
-  const failed = !on && run?.status === 'failed' && !past
+  const failed = !on && !onlyApp && updateFailed(hub)
   const loading = owner && !hub && !hubError
   // What he pressed and did not work is the pill, and the page stays as it was; what lasts is said by the label and the line under it.
   const wrong = hubError || appError
@@ -139,7 +137,7 @@ export function useUpdateView() {
     : !canCheck ? 'Update checks are off'
     : checked?.supported || desktopUpdates ? 'Vocorum is up to date' : 'Not checked yet'
   const note = now ? now.says
-    : failed ? `The hub kept its previous version. ${run.error ?? ''}`.trim()
+    : failed ? `The hub kept its previous version. ${run?.error ?? ''}`.trim()
     : blocked ? blocked
     : waiting && alone ? `Installs by itself after ${alone}, with everything new by then.`
     : onlyApp ? `Version ${app!.version}.`

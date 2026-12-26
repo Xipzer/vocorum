@@ -4,6 +4,8 @@ export type SecretAsk = {
   id: string
   machine: string
   names: string[]
+  /** The ones he had no longer worked: only new values are an answer. */
+  fresh?: true
   why: string | null
   /** Whom the agent works for here: who wrote to it last. He may answer, and the hub's owner. */
   user_id: string | null

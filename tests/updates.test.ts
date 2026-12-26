@@ -314,6 +314,19 @@ test('a hub that comes back on the version it was told to install says so to the
     updater(newest, 'check')
     runs = newest
     expect((await comesBack()).run.status).toBe('running')
+
+    // One that failed, and was then put in by hand: it runs, so nothing is said to have failed.
+    const failed = (to: string) => {
+      updater(to)
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+      fs.writeFileSync(file, JSON.stringify({ ...saved, run: { ...saved.run, status: 'failed', error: 'It did not start.', finished_at: Date.now() } }))
+    }
+    failed(newest)
+    runs = old
+    expect((await comesBack()).run).toMatchObject({ status: 'failed', error: 'It did not start.' })
+    failed(newest)
+    runs = newest
+    expect(await comesBack()).toMatchObject({ ...upToDate, run: { ...upToDate.run, error: null } })
   } finally {
     updateSources.pop()
     await t.cleanup()

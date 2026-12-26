@@ -106,7 +106,7 @@ export class SecretAsks {
   /** `rows`: {asked, name, value}, or {asked, name, kept: true} for one already in his vault that this machine may use. */
   async save(v: Viewer, thread: string, id: string, body: Record<string, unknown>) {
     await this.mayAnswer(v, thread)
-    return this.serial(thread, async () => {
+    const answer = await this.serial(thread, async () => {
       const { machine, message, ask } = await this.find(thread, id)
       if (!this.hub.access.isHubOwner(v.userId) && ask.user_id !== v.userId) throw new HttpError(403, 'Only whom the agent works for here can answer')
       if (ask.state !== 'open') throw new AskSettled(ask)
@@ -128,6 +128,34 @@ export class SecretAsks {
       if (taken.length) throw new NamesTaken(taken)
       await this.settled(thread, machine, message, done)
       return { ask: done }
+    })
+    await this.given(v.userId)
+    return answer
+  }
+
+  /** Something in a vault is new or open to more machines: an ask whose keys are all there now, however he put them in, has its answer. */
+  async given(by: string) {
+    for (const row of (await this.db.execute(`SELECT id, thread, at FROM secret_asks WHERE state = 'open'`)).rows) {
+      await this.end(String(row['thread']), String(row['id']), by, async (ask) => {
+        const there = new Set(await this.hub.vault.names(ask.machine, String(row['thread']), ask.fresh ? Number(row['at']) : 0))
+        return ask.names.every((name) => there.has(name)) ? { ...ask, state: 'saved', saved: ask.names.map((name) => ({ asked: name, name })) } : null
+      })
+    }
+  }
+
+  async computerGone(name: string) {
+    for (const row of (await this.db.execute({ sql: `SELECT id, thread FROM secret_asks WHERE machine = ? COLLATE NOCASE AND state = 'open'`, args: [name] })).rows) {
+      await this.end(String(row['thread']), String(row['id']), null, async (ask) => ({ ...ask, state: 'dismissed' }))
+    }
+  }
+
+  // An ask that ends without a press on its card.
+  private end(thread: string, id: string, by: string | null, how: (ask: SecretAsk) => Promise<SecretAsk | null>) {
+    return this.serial(thread, async () => {
+      const { machine, message, ask } = await this.find(thread, id), done = ask.state === 'open' ? await how(ask) : null
+      if (!done) return
+      await this.db.execute(this.settle(done, by))
+      await this.settled(thread, machine, message, done)
     })
   }
 
@@ -173,7 +201,7 @@ export class SecretAsks {
       const before = (await this.db.execute({ sql: `SELECT id FROM secret_asks WHERE thread = ? AND state = 'open'`, args: [thread] })).rows
       const bots = (await this.hub.twin.prisma.user.findMany({ where: { bot: true }, select: { id: true } })).map((u) => u.id)
       const writer = await this.hub.twin.prisma.message.findFirst({ where: { channelId: thread, type: { in: [MessageType.Default, MessageType.Reply] }, authorId: { notIn: bots } }, orderBy: { id: 'desc' }, select: { authorId: true } })
-      const ask: SecretAsk = { id: crypto.randomBytes(9).toString('base64url'), machine, names, why, user_id: writer?.authorId ?? null, state: 'open' }
+      const ask: SecretAsk = { id: crypto.randomBytes(9).toString('base64url'), machine, names, why, user_id: writer?.authorId ?? null, state: 'open', ...(body['new'] === true && { fresh: true as const }) }
       // For a window from before this card, for his notifications and the thread's line in a list.
       const content = `Needs ${names.length > 1 ? `${names.length} keys` : 'a key'}${why ? ` ${/^(?:for|to)\b/i.test(why) ? why : `for ${why}`}` : ''}: ${listed(names.map((n) => `\`${n}\``))}`
       const sent = await this.hub.twin.simulateUserMessage({ channelId: thread, userId: this.hub.options.config.botUserId, content, extra: { secret_ask: ask } })
@@ -219,14 +247,7 @@ export class SecretAsks {
     for (const message of messages) {
       const row = (await this.db.execute({ sql: `SELECT id, thread FROM secret_asks WHERE message = ? AND state = 'open'`, args: [message] })).rows[0]
       if (!row) continue
-      const thread = String(row['thread'])
-      await this.serial(thread, async () => {
-        const { machine, ask } = await this.find(thread, String(row['id']))
-        if (ask.state !== 'open') return
-        const done: SecretAsk = { ...ask, state: 'dismissed' }
-        await this.db.execute(this.settle(done, null))
-        await this.settled(thread, machine, message, done)
-      })
+      await this.end(String(row['thread']), String(row['id']), null, async (ask) => ({ ...ask, state: 'dismissed' }))
     }
   }
 

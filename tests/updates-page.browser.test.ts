@@ -201,7 +201,7 @@ check('one status for current, offered, running, failed, blocked and manually up
   expect([await actions(p), await button(p).isEnabled()]).toEqual([['Update now'], false])
   expect(await p.locator('.changelog-lines li').count()).toBe(3)
   await p.context().close()
-  p = await open({ checked: checked(), run: run('failed', 'restart', 'Build failed') })
+  p = await open({ checked: checked(MIXED, { target: 'b'.repeat(40) }), run: run('failed', 'restart', 'Build failed') })
   await actionsAre(p, ['Try again'])
   // What lasts is no red note: the label says it, the line under it says why.
   await expect.poll(() => status(p)).toBe('Update unsuccessful\nThe hub kept its previous version. Build failed')
@@ -291,6 +291,8 @@ check('the arrow is there only when a press does something he needs', async () =
     [{ mode: 'auto', kept_until: NOW + 3_600_000, checked: checked(MIXED, { target }) }, {}, 0],
     [{ mode: 'auto', checked: checked(MIXED, { target }), run: run('failed', 'check', 'It did not start') }, {}, 1, 'Update unsuccessful'],
     [{ mode: 'auto', checked: checked(MIXED, { target: 'c'.repeat(40) }), run: run('failed', 'check', 'It did not start') }, {}, 0],
+    // Put in by hand since, or taken back by its publisher: nothing waits, and nothing is said to have failed.
+    [{ checked: checked([], { target: null }), run: run('failed', 'check', 'It did not start') }, {}, 0, 'Vocorum is up to date'],
     [{ mode: 'auto', checked: checked() }, { app: APP }, 1],
   ] as const) {
     const p = await open(answer, options)
@@ -742,7 +744,7 @@ for (const [name, width] of [['a computer', 0], ['a phone', 393], ['a window 320
     ['up to date', { checked: checked([]) }, 'Vocorum is up to date'],
     ['offered', { checked: checked() }, 'Update available'],
     ['installs by itself', { mode: 'auto', kept_until: NOW + 100 * 60_000, checked: checked() }, 'Update available'],
-    ['failed', { checked: checked(), run: run('failed', 'restart', 'The new version did not start: a file it needs is held open by another program.') }, 'Update unsuccessful'],
+    ['failed', { checked: checked(MIXED, { target: 'b'.repeat(40) }), run: run('failed', 'restart', 'The new version did not start: a file it needs is held open by another program.') }, 'Update unsuccessful'],
     ['blocked', { checked: checked(MIXED, { blocked: LONG }) }, 'Update blocked'],
     ['not known yet', { checked: null }, 'Not checked yet'],
     ['under way', { checked: checked(), run: run('running', 'build') }, 'Updating Vocorum'],
