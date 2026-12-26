@@ -27,7 +27,7 @@ import { useAwaySaid } from './hub-away.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { dismissForm } from './workspace-items.ts'
 import type { OpenForm } from '../../src/form-types.ts'
-import { useMessageAge } from './message-age.ts'
+import { ageIn, useMessageAge } from './message-age.ts'
 import { keepRunClock } from './run-clock.ts'
 import { drawn } from './perf.ts'
 import { plain } from './text.ts'
@@ -35,14 +35,6 @@ import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
-
-function age(ms: number) {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return 'now'
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`
-  return `${Math.floor(s / 86_400)}d`
-}
 
 export const STYLE: Record<number, string> = { 1: ' primary', 3: ' success', 4: ' danger' }
 
@@ -128,7 +120,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   // Fixed when the row is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
   const machineName = useMachineName()
-  const ago = useMessageAge(session.since, at => age(Date.now() - at))
+  const ago = useMessageAge(session.since, at => ageIn(Date.now() - at))
   const desktop = useDesktop()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -326,7 +318,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>
-            {items.length > 0 && <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />}
+            {items.length > 0 && <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={ageIn} known={known.current} />}
             {beside.length > 0 && <h3><BackgroundSign className="ov-section-icon" />In the background · <span className="num">{beside.length}</span></h3>}
             {beside.map((s) => <BesideRow key={s.id} session={s} names={names} onOpen={onOpen} />)}
           </> : <>

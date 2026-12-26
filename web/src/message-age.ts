@@ -63,6 +63,12 @@ export function useMessageAge(time: number | string | undefined, format: (at: nu
   return useSyncExternalStore(subscribe, () => Number.isFinite(at) ? format(at) : '')
 }
 
+/** An age beside a line, in one unit: "now", "4m", "3h", "2d". */
+export function ageIn(ms: number) {
+  const m = Math.floor(ms / minute)
+  return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`
+}
+
 /** How long ago, in one unit: "just now", "4m ago", "3h ago", "2d ago". */
 export function agoIn(ms: number) {
   const m = Math.floor(ms / minute)

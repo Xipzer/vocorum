@@ -3,6 +3,7 @@ import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 const FOOTER = '-# *shop ⋅ main ⋅ 2m 30s ⋅ 31% ⋅ model*'
@@ -70,6 +71,28 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await expect.poll(() => p.locator('.messages:visible').last().innerText()).toContain('Pictures load only when they come into view')
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('a wait is as old as the question on its line, on Today as on Waiting', async () => {
+  const p = await f.page('desktop'), ago = (h: number) => new Date(Date.now() - h * 3_600_000 - 60_000).toISOString()
+  try {
+    let asked = ''
+    // Its page of questions stands there since this morning, what it asks in the thread for an hour.
+    await p.route('**/client/overview*', async (r) => {
+      const reply = await (await r.fetch()).json() as { sessions: Array<{ id: string; state: string; since: string }> }
+      for (const s of reply.sessions) if (s.state === 'waiting') { asked = s.id; s.since = ago(1) }
+      await r.fulfill({ json: reply })
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await expect.poll(() => asked).not.toBe('')
+    await rewriteState(p, (s) => ({ ...s, forms: [{ thread_id: asked, id: 'questions', title: 'Seven questions', machine: 'workstation', v: 1, asks: 7, owed: 0, at: ago(7) }] as never }))
+    await p.reload()
+    await p.locator('.agents-button:visible').first().click()
+    await p.getByRole('tab', { name: 'Today' }).click()
+    await expect.poll(() => section(p, 'Waits for you').locator('.today-time').allTextContents()).toEqual(['1h'])
+    await p.getByRole('tab', { name: 'Waiting' }).click()
+    await expect.poll(() => p.locator('.agents-panel .ov-item .ov-age').allTextContents()).toEqual(['1h'])
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('a run that ends while the board is open is on it, and no reading goes on once it is closed', async () => {
   const p = await f.page('desktop')

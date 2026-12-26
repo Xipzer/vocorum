@@ -16,7 +16,7 @@ import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
 import { Outlines } from './LoadingRows.tsx'
-import { useMessageAge, useRunAge } from './message-age.ts'
+import { ageIn, useMessageAge, useRunAge } from './message-age.ts'
 import { isUnopened, OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import type { Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
@@ -114,20 +114,18 @@ const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOp
   )
 })
 
-export const age = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d` }
-
 type Go = { open: (id: string) => void; jump: Jump; form: (form: OpenForm) => void; names: (text: string) => string }
 const WaitRow = memo(function WaitRow({ id, at, title, text, form, go }: { id: string; at: string; title: string; text: string; form?: OpenForm; go: Go }) {
-  const time = useMessageAge(at, (t) => age(Date.now() - t))
+  const time = useMessageAge(at, (t) => ageIn(Date.now() - t))
   return <Row dot="waiting" title={title} text={text} time={time} opens={form ? undefined : id} onOpen={() => (form ? go.form(form) : go.open(id))} />
 })
 const WorkRow = memo(function WorkRow({ s, job, go }: { s: SessionSummary; job?: TodayProgress; go: Go }) {
-  const run = useRunAge(s, age), beside = s.state !== 'busy'
+  const run = useRunAge(s, ageIn), beside = s.state !== 'busy'
   const count = job && `${job.label}: ${job.max ? `${job.value} of ${job.max}` : job.value}${job.unit ? ` ${job.unit}` : ''}`
   return <Row dot={beside ? 'background' : 'busy'} title={go.names(s.title)} text={count ?? (beside ? `${backgroundOf(s)} running in the background` : s.lastStep ? go.names(s.lastStep) : 'Working')} time={beside ? '' : run} opens={s.id} onOpen={() => go.open(s.id)} />
 })
 const FailedRow = memo(function FailedRow({ s, go }: { s: SessionSummary; go: Go }) {
-  const time = useMessageAge(s.since, (t) => age(Date.now() - t))
+  const time = useMessageAge(s.since, (t) => ageIn(Date.now() - t))
   return <Row dot="failed" title={go.names(s.title)} text={go.names(failureLine(s, s.error) ?? 'The run failed')} time={time} opens={s.id} onOpen={() => go.open(s.id)} />
 })
 const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unread: boolean; go: Go }) {
@@ -200,7 +198,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
         {waits.length > 0 && <section aria-label="Waits for you"><Head count={waits.length}>Waits for you</Head><div className="db-card">
-          {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? `${form.title} · ${formAsks(form)}` : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
+          {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? `${form.title} · ${formAsks(form)}` : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
         </div></section>}
         {broken.length > 0 && <section aria-label="Failed"><Head count={broken.length}>Failed</Head><div className="db-card">{broken.map((s) => <FailedRow key={s.id} s={s} go={go} />)}</div></section>}
         {working.length > 0 && <section aria-label="Working now"><Head count={working.length}>Working now</Head><div className="db-card">{working.map((s) => <WorkRow key={s.id} s={s} job={day?.jobs[s.id]} go={go} />)}</div></section>}

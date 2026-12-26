@@ -10,13 +10,12 @@ import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
 import { Outlines } from './LoadingRows.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { useMessageAge } from './message-age.ts'
+import { ageIn, useMessageAge } from './message-age.ts'
 import { Panel, type Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
 import { machineName, nameVersion, store, useStore } from './store.ts'
 import { plain } from './text.ts'
-import { age } from './Today.tsx'
 import { whileSeen } from './while-seen.ts'
 
 export const hasAsked = () => store.data.state?.features?.includes('asks') === true
@@ -70,7 +69,7 @@ type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a:
 /** `said`: he said so here just now. What stood in its lines stays, so that nothing in the row moves under his finger. */
 const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a: Ask; note: string | undefined; said: boolean; dot: string; /** In its own thread, whose name says nothing. */ here: boolean; busy: boolean; go: Go }) {
   drawn('ask-row')
-  const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => age(Date.now() - t))
+  const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => ageIn(Date.now() - t))
   // Being worked on says little once nothing has changed for days.
   const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? days(silent) : ''
   const from = `${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}${here ? '' : go.names(a.title)}`
